@@ -22,6 +22,7 @@ async function api(path,body){
     ...(body===undefined?{}:{body:JSON.stringify({...scope,...body})})});
   if([401,403].includes(r.status)||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1'){
     lost=true;current=null;$('work-context').replaceChildren();
+    if(!manage && !readOnly)showCitationChoices([]);
     for(const input of document.querySelectorAll('textarea,input'))input.value='';
     for(const button of document.querySelectorAll('button'))button.disabled=true;
     if($('grants'))$('grants').replaceChildren();if($('limits'))$('limits').textContent='';
@@ -50,6 +51,52 @@ function attachmentPath(kind,revision,index){
 }
 function sameFile(a,b){
   return a && b && a.name===b.name && a.digest===b.digest && a.bytes===b.bytes && a.role===b.role;
+}
+function citationSelectionChanged(){
+  $('insert-citation').disabled=!$('cite-proposal').value || !$('cite-decision').value;
+  $('citation-status').textContent='';
+}
+function showCitationChoices(history,decisions){
+  const proposal=$('cite-proposal'),owner=$('cite-decision'),panel=$('review-citation');
+  proposal.replaceChildren();
+  owner.replaceChildren();
+  addText(proposal,'option','Choose a proposal').value='';
+  addText(owner,'option','Choose a decision').value='';
+  for(let index=history.length-1;index>=0;index--){
+    const revision=history[index];
+    if(revision.continuation){
+      const label='r'+revision.revision+' · '+revision.continuation.next_action;
+      addText(proposal,'option',label).value=String(revision.revision);
+    }
+    const review=revision.return_reassessment;
+    const use=review?decisions.get(review.use?.fingerprint)?.use.return_use:revision.return_use;
+    if(use?.decision){
+      const label='r'+revision.revision+' ('+use.original.file.name+' · '+(review??use).decision+')';
+      addText(owner,'option',label).value=String(revision.revision);
+    }
+  }
+  proposal.value=owner.value='';
+  panel.hidden=proposal.children.length<2 || owner.children.length<2;
+  if(panel.hidden)panel.open=false;
+  citationSelectionChanged();
+}
+function insertReviewCitation(){
+  const proposal=$('cite-proposal'),owner=$('cite-decision'),report=$('report');
+  if($('update-fields').disabled || !proposal.value || !owner.value)return;
+  const citation='Recipient proposal r'+proposal.value+' ↔ Owner decision '+owner.selectedOptions[0].textContent;
+  const feedback=$('citation-status');
+  if(report.value.split('\n').includes(citation)){
+    feedback.textContent='This citation is already in the report.';
+    return;
+  }
+  const separator=report.value && !report.value.endsWith('\n')?'\n':'';
+  const draft=report.value+separator+citation;
+  if(draft.length>report.maxLength){
+    feedback.textContent='The citation does not fit. Shorten the report to insert it.';
+    return;
+  }
+  report.value=draft;
+  feedback.textContent='Citation inserted into the report.';
 }
 function showFileDecision(parent,revision,useRecord,history,head){
   const use=useRecord.return_use;
@@ -114,6 +161,10 @@ function showRecipientBrief(box,value,history){
     paragraph(box,'No owner decision on a returned file has been recorded.');
   }
   const last=history.findLast(revision=>revision.continuation);
+  if(!readOnly){
+    const canCite=value.remaining_updates>0 && ordered.length && last;
+    showCitationChoices(canCite?history:[],decisions);
+  }
   if(last){
     const update=last.continuation;
     addText(box,'h2','Latest recipient report');
@@ -216,6 +267,8 @@ if(manage){
   });
   $('grants-more').onclick=()=>run(()=>grants(true));
 }else if(!readOnly){
+  $('cite-proposal').onchange=$('cite-decision').onchange=citationSelectionChanged;
+  $('insert-citation').onclick=insertReviewCitation;
   $('update-form').onsubmit=e=>{e.preventDefault();run(async()=>{
     const body={request_key:pending?.request_key??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},report:$('report').value,next_action:$('next-action').value};
     // Retain only an operation locator across reload, never private authored text.
