@@ -1459,7 +1459,7 @@ function assertFrozenSource(identityBefore, verificationContext) {
   if (head !== identityBefore.head_sha || dirty) throw Object.assign(new Error("source_input_changed"), { code: "source_input_changed" });
 }
 
-function lifecycleStateRestored(before, after) {
+export function lifecycleStateRestored(before, after) {
   if (!before || !after) return false;
   if (before.status === "live" || before.status === "starting") {
     return after.status === "live";
