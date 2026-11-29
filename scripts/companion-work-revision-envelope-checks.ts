@@ -4,6 +4,7 @@ import { channel } from "node:diagnostics_channel";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import Database from "better-sqlite3";
 import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
@@ -128,6 +129,7 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
     "x-augnes-runtime-generation": identity.generation_id, "x-augnes-runtime-repository": identity.repository_fingerprint };
   let loseInitialResponse = false;
   let loseRevisionResponse = false;
+  let holdWriterForNextRevisionRequest = false;
   const revisionTarget = "/api/augnes/repository-work-revision?scope=repository:local";
   type RaceRequests = { bodies: unknown[]; handlers: Promise<void>[] };
   let raceRequests: RaceRequests | undefined;
@@ -154,7 +156,17 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
       });
       const route = url.pathname === "/api/augnes/repository-work-revision" ? revisionPOST
         : url.pathname.endsWith("codex-repository-work-sources") ? sourcesPOST : resumePOST;
-      const response = await route(request);
+      let response: Response;
+      if (route === revisionPOST && holdWriterForNextRevisionRequest) {
+        holdWriterForNextRevisionRequest = false;
+        db.exec("BEGIN IMMEDIATE");
+        // The other connection can release its lock only when the route yields.
+        const release = nextTurn().then(() => db.exec("ROLLBACK"));
+        try { response = await route(request); }
+        finally { await release; }
+      } else {
+        response = await route(request);
+      }
       const body = await response.text();
       if (route === revisionPOST) {
         const input = JSON.parse(bytes.toString());
@@ -226,6 +238,7 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
     assert.equal((await call("augnes_define_repository_initial_work", firstSave)).reason, "first_work_write_failed");
     assert.deepEqual(db.serialize(), beforeInitialFailure, "admission and initial packet roll back together");
     db.exec("DROP TRIGGER fail_initial_write");
+    holdWriterForNextRevisionRequest = true;
     loseInitialResponse = true;
     const dispatches = observations.length;
     assert.equal((await call("augnes_define_repository_initial_work", firstSave)).status, "outcome_unknown");
@@ -313,6 +326,7 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
       assert.equal(reads, length === "64001" ? 0 : 2); assert(cancelled); assert.equal(stream.locked, false);
     }
     assert.deepEqual(db.serialize(), before, "every preview and refusal preserves all state");
+    holdWriterForNextRevisionRequest = true;
     const saved = await call("augnes_save_repository_work_revision", saveArgs);
     assert.equal(saved.status, "saved");
     const saveObservation = observations.at(-1)!;

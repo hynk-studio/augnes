@@ -3,6 +3,7 @@ import { inspectRevisableProjectWorkChainV01 } from "@/lib/vnext/runtime/project
 import { compareNewProjectWorkV01, currentPreparationRootBindingV01, NewProjectWorkPreparationErrorV01 } from "@/lib/vnext/runtime/new-project-work-preparation";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { getDatabasePath } from "@/lib/db";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, normalizeNativeSelectedWorkSources, readSelectedWorkSources } from "@/lib/intake/selected-work-source-comparison";
@@ -62,6 +63,43 @@ export function parseRepositoryWorkRevisionInputV01(value: unknown): RepositoryW
   return input as unknown as RepositoryWorkRevisionInputV01;
 }
 
+// A synchronous SQLite busy handler would also block a local lock holder
+// that needs the event loop to finish its transaction.
+function tryBeginWorkWrite(db: Database.Database, busyTimeoutMs: number) {
+  db.pragma("busy_timeout = 0");
+  try {
+    db.exec("BEGIN IMMEDIATE");
+  } finally {
+    db.pragma(`busy_timeout = ${busyTimeoutMs}`);
+  }
+}
+
+async function beginWorkTransaction(db: Database.Database, action: RepositoryWorkRevisionInputV01["action"]) {
+  if (db.inTransaction) refuse("work_revision_transaction_conflict");
+  if (action === "preview") {
+    db.exec("BEGIN");
+    return;
+  }
+
+  const busyTimeoutMs = Number(db.pragma("busy_timeout", { simple: true }));
+  const deadline = performance.now() + busyTimeoutMs;
+  let delayMs = 1;
+  for (;;) {
+    try {
+      tryBeginWorkWrite(db, busyTimeoutMs);
+      return;
+    } catch (error) {
+      if (!(error instanceof Database.SqliteError) || !/^SQLITE_BUSY(?:_|$)/u.test(error.code)) throw error;
+      const remainingMs = deadline - performance.now();
+      if (remainingMs <= 0) throw error;
+      // As with SQLite's busy handler, the last wait earns one immediate probe.
+      await delay(Math.min(delayMs, remainingMs));
+      if (db.inTransaction) refuse("work_revision_transaction_conflict");
+      delayMs = Math.min(delayMs * 2, 50);
+    }
+  }
+}
+
 /** Dedicated connection: coherent preview snapshot, and write reservation BEFORE
  * asynchronous repository resolution and every save check. No borrowed transaction. */
 export async function reviseCodexRepositoryWorkV01(
@@ -73,8 +111,7 @@ export async function reviseCodexRepositoryWorkV01(
   const input = parseRepositoryWorkRevisionInputV01(value);
   if (input.intent === "initial_work") refuse("invalid_revision_input", 400);
   if (!channel.key || !channel.instance_id || !channel.generation_id || !channel.repository_fingerprint) refuse("companion_unavailable", 503);
-  if (db.inTransaction) refuse("work_revision_transaction_conflict");
-  db.exec(input.action === "save" ? "BEGIN IMMEDIATE" : "BEGIN");
+  await beginWorkTransaction(db, input.action);
   let stale = false;
   try {
     const resolution = await resolveCodexRepositoryProjectV01(db, input, dependencies);
@@ -200,8 +237,7 @@ export async function initializeCodexRepositoryWorkV01(
   const input = parseRepositoryWorkRevisionInputV01(value);
   if (input.intent !== "initial_work") refuse("invalid_revision_input", 400);
   if (!channel.key || !channel.instance_id || !channel.generation_id || !channel.repository_fingerprint) refuse("companion_unavailable", 503);
-  if (db.inTransaction) refuse("work_revision_transaction_conflict");
-  db.exec(input.action === "save" ? "BEGIN IMMEDIATE" : "BEGIN");
+  await beginWorkTransaction(db, input.action);
   try {
     const resolution = await resolveCodexRepositoryProjectV01(db, input, dependencies);
     if (resolution.status !== "resolved_exact") refuse("repository_unresolved");
