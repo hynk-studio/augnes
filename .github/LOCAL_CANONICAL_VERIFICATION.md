@@ -696,9 +696,33 @@ slot within the same host budget. It retains existing markers, including those
 with unsettled consumers. An unreadable or mismatched marker refuses admission
 in either slot order. A canonical-checkout owner not accounted for by a capacity slot
 (such as an older executor or a runtime handoff) also refuses concurrent admission.
+If an owner releases between an exclusive-open collision and inspection, the
+allocator may try the confirmed empty name once more and continue to another
+enabled slot. A replacement with a different physical identity requires a fresh
+admission decision.
 Quick and static feedback do not consume a heavy slot, but still obey applicable
 checkout ownership. Uncontrolled outside host load can still fail fixed timing
 gates; no deadline or assertion changes are permitted to obtain a parallel pass.
+
+On the registered Mac, `npm run verify:local:slots -- inspect` reports each
+physical slot, counts for the enabled slots, disk headroom, and whether the
+canonical checkout owner is accounted for. A refusal identifies its scope and
+reason. Inspection is read-only. Its free count is a snapshot. Admission still
+has to acquire a slot exclusively. For a verification-only worktree, append
+`--checkout-context isolated-worktree` to either slot command.
+
+After its consumers and resources settle, the canonical verifier records
+the original marker bytes, file identity, slot and invocation before releasing
+its marker. If the owner exits during this final step and leaves the marker in
+place, inspect the slot and run
+`npm run verify:local:slots -- recover --slot N --owner OWNERSHIP_ID`.
+Recovery requires both the named owner's settlement record and its matching
+physical marker with a verifiably departed owner. It atomically archives that
+marker and reports the archive location. Repeating the command verifies the
+existing archive even if a successor has acquired the slot. A mid-run exit or
+an older marker without settlement evidence remains quarantined. Recovery
+operates only on the named slot. Checkout ownership, originals, attempts and
+receipts retain their independent disposition.
 
 SIGINT/SIGTERM cancellation stops new phase admission and invokes existing bounded
 verified-process-tree settlement for the current phase. A cancelled run stays
