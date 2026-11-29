@@ -17,6 +17,7 @@ import { CODEX_REPOSITORY_RESULT_WORK_VERSION_V01, type RepositoryResultWorkInpu
 import { resolveCodexRepositoryProjectV01, type CodexRepositoryContinuityDependenciesV01 } from "./codex-repository-continuity";
 import { projectSelectedWorkSourcesV01 } from "./codex-repository-work-sources";
 import type { CompanionWorkChannelV01 } from "./codex-repository-work-revision";
+import { beginRepositoryWorkTransaction } from "./repository-work-transaction";
 
 export class RepositoryResultWorkTransportErrorV01 extends Error {
   constructor(readonly code: string, readonly status = 409) { super(code); }
@@ -58,9 +59,8 @@ export async function prepareCodexRepositoryResultWorkV01(db: Database.Database,
 ): Promise<RepositoryResultWorkProjectionV01> {
   const input = parseRepositoryResultWorkInputV01(value);
   if (!channel.key || !channel.instance_id || !channel.generation_id || !channel.repository_fingerprint) refuse("companion_unavailable", 503);
-  if (db.inTransaction) refuse("result_work_transaction_conflict");
   const saved = input.action === "save";
-  db.exec(saved ? "BEGIN IMMEDIATE" : "BEGIN");
+  await beginRepositoryWorkTransaction(db, saved, () => refuse("result_work_transaction_conflict"));
   try {
     const resolution = await resolveCodexRepositoryProjectV01(db, input, dependencies);
     if (resolution.status !== "resolved_exact") refuse("repository_unresolved");
