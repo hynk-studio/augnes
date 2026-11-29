@@ -129,9 +129,37 @@ function readBoundedMetadata(fd) {
 }
 
 function refuseExistingOwner(state, fingerprint) {
+  const value = inspectExistingOwner(state, fingerprint);
+  if (!value) throw ownerError("checkout_owner_ambiguous");
+  const birth = readProcessBirthIdentity(value.owner_pid);
+  if (birth.state === "missing" || (birth.state === "present" && birth.identity !== value.owner_process_identity)) {
+    throw ownerError("checkout_owner_stale_refused");
+  }
+  throw ownerError(birth.state === "present" ? "checkout_owner_busy" : "checkout_owner_ambiguous");
+}
+
+// Read an existing marker with the same physical and metadata checks as an
+// exclusive acquisition. This path never creates, replaces or releases it.
+export function inspectCheckoutVerificationOwner(root) {
+  const parent = path.join(root, LOCAL_ARTIFACT_DIRECTORY);
+  const parentPhysical = lstatSync(parent, { throwIfNoEntry: false });
+  if (!parentPhysical) return null;
+  const value = inspectExistingOwner({
+    root, rootPhysical: lstatSync(root), parent, parentPhysical,
+    file: path.join(parent, CHECKOUT_OWNER_FILE),
+  }, checkoutVerificationFingerprint(root));
+  if (value) {
+    const birth = readProcessBirthIdentity(value.owner_pid);
+    if (birth.state !== "present" && birth.state !== "missing") throw ownerError("checkout_owner_ambiguous");
+  }
+  return value;
+}
+
+function inspectExistingOwner(state, fingerprint) {
   assertBoundary(state);
   const entry = lstatSync(state.file, { throwIfNoEntry: false });
-  if (!entry?.isFile() || entry.isSymbolicLink() || entry.nlink !== 1) throw ownerError("checkout_owner_unsafe_path");
+  if (!entry) return null;
+  if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 1) throw ownerError("checkout_owner_unsafe_path");
   let fd;
   let value;
   try {
@@ -150,9 +178,5 @@ function refuseExistingOwner(state, fingerprint) {
       typeof value?.acquired_at !== "string" || !Number.isFinite(Date.parse(value.acquired_at))) {
     throw ownerError("checkout_owner_ambiguous");
   }
-  const birth = readProcessBirthIdentity(value.owner_pid);
-  if (birth.state === "missing" || (birth.state === "present" && birth.identity !== value.owner_process_identity)) {
-    throw ownerError("checkout_owner_stale_refused");
-  }
-  throw ownerError(birth.state === "present" ? "checkout_owner_busy" : "checkout_owner_ambiguous");
+  return value;
 }

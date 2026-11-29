@@ -635,9 +635,11 @@ cannot briefly disrupt existing lanes as an unaccounted canonical owner. At leas
 24 GiB physical memory admit at most two heavy lanes; smaller supported hosts
 admit one. Current free disk must cover the existing 15 GiB budget per admitted
 lane. The slot uses the same exclusive file, physical identity and process-birth
-owner as checkout exclusion; it is not a queue or a throughput guarantee. Busy
-capacity refuses immediately. Stale, replaced or unsettled owners remain refused
-and retained. A canonical-checkout owner not accounted for by a capacity slot
+owner as checkout exclusion; it is not a queue or a throughput guarantee. A live owner and a validated marker whose process birth identity is no longer
+present each occupy one slot. Admission may exclusively acquire another free
+slot within the same host budget. It retains existing markers, including those
+with unsettled consumers. An unreadable or mismatched marker refuses admission
+in either slot order. A canonical-checkout owner not accounted for by a capacity slot
 (such as an older executor or a runtime handoff) also refuses concurrent admission.
 Quick and static feedback do not consume a heavy slot, but still obey applicable
 checkout ownership. Uncontrolled outside host load can still fail fixed timing
