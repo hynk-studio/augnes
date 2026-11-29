@@ -25,7 +25,9 @@ A shorter description must preserve meaningful authority, safety, data and compa
 - Focused checks and results:
 - For added checks or reruns: concrete uncertainty and the decision they inform;
   retain applicable prior results and identify invalidated coverage.
-- Local Canonical planner result, when applicable:
+- Local Canonical planner result, when applicable. If you used
+  [`--selection`](https://github.com/hynk-studio/augnes/blob/main/.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-checks-for-a-reviewed-change),
+  summarize or link the proposed checks and the risk they cover.
 - Deciding exact-head command and result, when applicable:
 - Receipt path/fingerprint; execution/coverage, validity, safety and current-main applicability:
 - Attempt family and any substantiated infrastructure repair/recovery:
@@ -40,7 +42,7 @@ reproduction, approval, publication authority, or merge authority.
 
 ## Skipped checks / remaining risks
 
-- Skipped checks with concrete reasons:
+- Explain why any selected checks did not run. Report planner exclusions separately when relevant.
 - Required blockers and their resolution conditions, if any:
 - Optional improvements and remaining limitations, if any:
 
