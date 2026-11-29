@@ -276,6 +276,14 @@ does not exempt executable readers, package inputs, or unknown consumers.
 Nested agent instructions, executable/package Markdown, unknown test consumers,
 unsafe modes/statuses and unregistered path dispositions remain conservative.
 
+For some readers the manifest records the exact document and the reviewed Git
+blob of the source that mentions it. A reader may fingerprint the document or
+use the same filename for a fixture or generated output. The planner checks the
+reader in both trees. If its implementation changes, review its use of the
+document before updating the recorded blob. For example, the Web planning
+integration test uses a section of the nested Web README as input, while edits
+to the root README can take the static route.
+
 For an authority/contract edit, run the standalone validator with
 `--plan operating-policy-only`. It reads the exact Git tree and checks links,
 anchors, private-path additions, and the documented commands and instruction

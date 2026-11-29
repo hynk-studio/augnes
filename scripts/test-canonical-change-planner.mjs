@@ -61,6 +61,7 @@ const targetedPhaseIds = (...ownerPhaseIds) => [
 
 try {
   runDocumentationScopeCases();
+  runAuditedDocumentationReaderCases();
   runSameNameMarkdownConsumerCases();
   runContinuationDocumentationCases();
   // Optional read-only audit: replay the same exact fixture commits through a
@@ -771,6 +772,8 @@ try {
   for (const reference of [
     { path: "apps/web_planning/AGENTS.md", targets: ["docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md"], scope: "Not a prose reference" },
     { path: "apps/web_planning/README.md", targets: ["docs/unregistered.md"], scope: "Outside this owner" },
+    { blobs: { "scripts/reader.mjs": "unreviewed" }, targets: ["docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md"], scope: "Invalid blob" },
+    { path: "apps/web_planning/README.md", blobs: {}, targets: ["docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md"], scope: "Conflicting reference forms" },
   ]) {
     const invalid = structuredClone(ownerManifest);
     invalid.documentation_owners.find((owner) => owner.id === "active-authority-documentation").reference_consumers = [reference];
@@ -847,6 +850,53 @@ function runDocumentationScopeCases() {
   assert.throws(() => assertVerificationDocumentation({ "AGENTS.md": sources["AGENTS.md"].replace(".github/LOCAL_CANONICAL_VERIFICATION.md", "docs/retired.md") }), /delegate verification/u);
   assert.throws(() => assertVerificationDocumentation({ "AGENTS.md": sources["AGENTS.md"].replace("small, durable repository constitution for Augnes", "unidentified repository") }), /instruction marker/u);
   results.push("prose-and-layout-free-executable-documentation-interfaces-retained");
+}
+
+function runAuditedDocumentationReaderCases() {
+  const proofReader = "scripts/local-canonical-prospective-requalification.mjs";
+  const webReader = "scripts/web-planning-need-request-checks.mjs";
+  const webGuide = "apps/web_planning/README.md";
+  const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";
+  const repo = createRepository("audited-documentation-readers", false);
+  for (const reader of [proofReader, webReader]) {
+    repo.write(reader, readFileSync(new URL("../" + reader, import.meta.url)));
+  }
+  repo.write(webGuide, "# Web contract\n");
+  commitAll(repo.cwd, "retain the actual proof and Web documentation readers");
+
+  function check(name, edit, expected, reason) {
+    const baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    edit();
+    commitAll(repo.cwd, name);
+    const headSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    const plan = planCanonicalChange({eventName: "pull_request", cwd: repo.cwd, baseSha, headSha});
+    assert.equal(plan.plan, expected, name);
+    assert.deepEqual(plan.full_reasons, reason ? [reason] : [], name);
+    if (!reason) assert.deepEqual(plan.browser_phase_ids, [], name);
+    results.push(name);
+  }
+
+  check("audited-readers-allow-root-documentation-edits", () => {
+    repo.write("AGENTS.md", "# Instructions\nUpdated review guidance.\n");
+    repo.write("README.md", "# Product\nUpdated introduction.\n");
+    repo.write(policy, "# Policy\nUpdated verification guidance.\n");
+  }, "operating-policy-only");
+  check("same-reader-consumes-the-nested-web-contract", () => {
+    repo.write(webGuide, "# Web contract\nChanged integration input.\n");
+  }, "full-canonical", `unproven_documentation_consumer:${webGuide}:${webReader}`);
+
+  repo.write(proofReader, 'export const parsePolicy = file => readFileSync(file, "utf8").split("\\n");\n');
+  commitAll(repo.cwd, "a previously audited source now interprets the instructions");
+  check("changed-reader-at-the-same-path-needs-review", () => {
+    repo.write("AGENTS.md", "# Instructions\nChanged interpreted text.\n");
+  }, "full-canonical", `unproven_documentation_consumer:AGENTS.md:${proofReader}`);
+
+  repo.remove(proofReader);
+  repo.symlink(path.posix.basename(webReader), proofReader);
+  commitAll(repo.cwd, "the audited path is now a symlink");
+  check("audited-reader-must-remain-a-regular-blob", () => {
+    repo.write("AGENTS.md", "# Instructions\nUpdated again.\n");
+  }, "full-canonical", `unproven_documentation_consumer:AGENTS.md:${proofReader}`);
 }
 
 function runPlanCase(name, expectedPlan, mutate, expected = {}) {
