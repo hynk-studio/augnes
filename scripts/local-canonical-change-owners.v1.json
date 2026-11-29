@@ -437,6 +437,65 @@
         "scripts/test-workflow-cost-publication.mjs",
         "scripts/web-planning-reassessment-checks.mjs"
       ],
+      "reference_consumers": [
+        {
+          "path": "plugins/augnes-operator/INSTALL.md",
+          "targets": [
+            "README.md"
+          ],
+          "scope": "This installation guide links to the root README's local-source-setup anchor. The static validator checks the incoming link against the proposed tree."
+        },
+        {
+          "targets": [
+            "AGENTS.md",
+            ".github/LOCAL_CANONICAL_VERIFICATION.md"
+          ],
+          "blobs": {
+            "scripts/local-canonical-prospective-requalification.mjs": "f5c6d19b97fe4dea94fa6ac5dcc97070a10adc56"
+          },
+          "scope": "Source equivalence checks permitted Git paths, regular blobs and the exact patch. It fingerprints document bytes without interpreting their wording."
+        },
+        {
+          "targets": [
+            ".github/LOCAL_CANONICAL_VERIFICATION.md"
+          ],
+          "blobs": {
+            "scripts/local-canonical-attempts.mjs": "9ea6281e10cccd630efb438b6cbb48ef36c2c499",
+            "scripts/local-canonical-companion-matrix-integration.mjs": "8abcf153244db4f3d17463a0b32302cf333fe3b1",
+            "scripts/local-canonical-failed-integration-fixture.mjs": "6a08d4b09cd0ad292d423d0f124be6c60c87ea90",
+            "scripts/local-canonical-fixture-validity-witness.mjs": "8543faa1b592bb266ae4b9a63cf07466c93547da",
+            "scripts/local-canonical-initial-preparation.mjs": "11a2838185087e03b49f2c6dd20699be3957419a",
+            "scripts/local-canonical-maintenance-reader-incident.mjs": "4a4b16978de60fed127d8a808794da6631e5cc63",
+            "scripts/local-canonical-whole-file-git.mjs": "2e3fb66986929535526ef6a7b9939a3ef76c0462"
+          },
+          "scope": "These admission readers compare allowed or forbidden paths, Git entries, patches and evidence for a particular revision. Those checks retain their exact inputs when that admission is used."
+        },
+        {
+          "targets": [
+            ".github/LOCAL_CANONICAL_VERIFICATION.md"
+          ],
+          "blobs": {
+            "scripts/fixtures/local-canonical-companion-matrix-integration.mjs": "00fa015e980591471e355576153ec34b6d70ff9d",
+            "scripts/fixtures/local-canonical-failed-integration-maintenance.mjs": "4e9fee31f61d9655241bfa242e746f35fabd18fe",
+            "scripts/fixtures/local-canonical-maintenance-reader.mjs": "92ea4bc242b95d1a0cc2e0249a3aa93c83755684",
+            "scripts/fixtures/local-canonical-ordinary-watchdog-integration.mjs": "46e2dfcaf0e72877707e3ac2d0b31248cf675b89",
+            "scripts/test-local-canonical-initial-preparation.mjs": "3af99c9ce3234310474da5eb1a1e2e9ecfd07b3e"
+          },
+          "scope": "These fixtures use the policy filename for controlled Git or in-memory evidence and compare fixture content and identities."
+        },
+        {
+          "targets": [
+            "README.md"
+          ],
+          "blobs": {
+            "scripts/fixtures/local-canonical-fixture-budget.mjs": "e8afd433578eadad03d1f273ba68a55f04814702",
+            "scripts/prepare-llama-connection.mjs": "c61ef135bda673bed065221f34337e5a66568bef",
+            "scripts/test-prepare-llama-connection.mjs": "a42f4fd4647b237fe0a3afa0402459fd5432ec76",
+            "scripts/web-planning-need-request-checks.mjs": "521177dbd56252fe3f159fd236d47eb0d96284e5"
+          },
+          "scope": "These README names refer to controlled fixture commits, generated connection guides, or the nested Web planning contract used as integration input. Each of those artifacts retains its own checks."
+        }
+      ],
       "disposition": "full",
       "consumer_scope": "Documented interfaces, doctor file-presence checks, repository instruction marker readers, suggested-file context, and incidental names in disposable repository/CODEX_HOME/font fixtures. The executor hashes declared policy inputs for in-run preservation; git-observation lists allowed verification paths. Neither evaluates document prose. These source/input protections remain unchanged. Only regular in-place changes are admitted; these readers do not grant deletion or semantic authority. Nested App instructions reference their own README and AGENTS heading. Operator skills delegate root-policy authority or show changed-file examples; wording/authority review remains required. Additional README basename hits were traced to nested App links, workflow-cost release-local files and material verification, software-compatibility preparation records, research-registration names, synthetic receipt paths, and disposable Web/envelope fixtures. Those readers preserve their own exact artifact checks; they do not read the root README bytes. This registration does not admit new readers or changes to packaged material."
     },

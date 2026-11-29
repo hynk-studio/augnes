@@ -691,21 +691,9 @@ function classifyDocumentationChange(change, context) {
     if (/(^|\/)AGENTS\.md$/u.test(file) && file !== "AGENTS.md") {
       return fullClassification("unregistered-documentation-contract", `unregistered_documentation_contract:${file}`);
     }
-    const references = owner?.reference_consumers?.filter((reference) => reference.targets.includes(file)) ?? [];
-    // Check registered reference modes even when git grep does not read a
-    // symlink. Registration admits neither this consumer's edits nor other edges.
-    const unsafeReference = references.find((reference) =>
-      [context.baseSha, context.headSha].some((revision) => {
-        const mode = context.treeModes.get(revision).get(reference.path);
-        return mode !== undefined && mode !== "100644";
-      }));
-    if (unsafeReference) {
-      return fullClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unsafeReference.path}`);
-    }
-    const unknown = [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)].filter((consumer) =>
-      !owner?.consumer_paths.includes(consumer) && !references.some((reference) => reference.path === consumer));
-    if (unknown.length) {
-      return fullClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unknown[0]}`);
+    const unknown = unprovenDocumentationConsumer(file, owner, context);
+    if (unknown) {
+      return fullClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unknown}`);
     }
   }
   const responsibility = authority ? "authority-contract" : isDisposition ? "disposition" : "ordinary";
@@ -720,6 +708,25 @@ function classifyDocumentationChange(change, context) {
     documentation: [{ paths: [...new Set(paths)], responsibility, disposition: pathDisposition || removedAnchor,
       consumer_review: "required; static references do not prove absence of dynamic or external obligations" }],
   };
+}
+
+function unprovenDocumentationConsumer(file, owner, context) {
+  const admitted = new Set(owner?.consumer_paths);
+  for (const reference of owner?.reference_consumers ?? []) {
+    if (!reference.targets.includes(file)) continue;
+    const bindings = reference.path ? [[reference.path, null]] : Object.entries(reference.blobs);
+    for (const [source, blob] of bindings) {
+      const entries = [context.baseSha, context.headSha]
+        .map(revision => context.reader.tree(revision).get(source)).filter(Boolean);
+      // A different reader can use a computed path, and git grep can omit
+      // symlinks. Check both trees independently of the text search.
+      if (entries.some(entry =>
+        entry.mode !== "100644" || (blob !== null && entry.oid !== blob))) return source;
+      admitted.add(source);
+    }
+  }
+  return [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)]
+    .find(consumer => !admitted.has(consumer));
 }
 
 export function extractMarkdownDestinations(markdown) {
@@ -848,6 +855,23 @@ function matchesPathRules(relativePath, rules) {
   );
 }
 
+function validDocumentationReference(owner, reference) {
+  if (!Array.isArray(reference?.targets) || !reference.targets.length ||
+      reference.targets.some(target => !owner.paths.includes(target)) ||
+      typeof reference.scope !== "string" || !reference.scope.trim()) return false;
+
+  if (Object.hasOwn(reference, "path")) {
+    return !Object.hasOwn(reference, "blobs") && typeof reference.path === "string" &&
+      reference.path === normalizeRepositoryPath(reference.path) && reference.path.endsWith(".md") &&
+      !/(^|\/)(?:AGENTS|SKILL)\.md$/iu.test(reference.path);
+  }
+  if (!reference.blobs || typeof reference.blobs !== "object" || Array.isArray(reference.blobs)) return false;
+  const bindings = Object.entries(reference.blobs);
+  return bindings.length > 0 && bindings.every(([source, blob]) =>
+    source === normalizeRepositoryPath(source) && !source.toLowerCase().endsWith(".md") &&
+    !owner.consumer_paths.includes(source) && typeof blob === "string" && SHA_PATTERN.test(blob));
+}
+
 export function validateChangeOwnerManifest(manifest) {
   if (
     manifest?.schema !== "augnes.local-canonical-change-owners.v1" ||
@@ -866,13 +890,7 @@ export function validateChangeOwnerManifest(manifest) {
       throw new Error("invalid documentation owner contract");
     }
     const references = owner.reference_consumers ?? [];
-    if (!Array.isArray(references) || references.some((reference) =>
-      typeof reference?.path !== "string" ||
-      reference.path !== normalizeRepositoryPath(reference.path) ||
-      !reference.path.endsWith(".md") || /(^|\/)(?:AGENTS|SKILL)\.md$/iu.test(reference.path) ||
-      !Array.isArray(reference.targets) || !reference.targets.length ||
-      reference.targets.some((target) => !owner.paths.includes(target)) ||
-      typeof reference.scope !== "string" || !reference.scope.trim())) {
+    if (!Array.isArray(references) || references.some(reference => !validDocumentationReference(owner, reference))) {
       throw new Error("invalid documentation reference consumer contract");
     }
     for (const file of owner.paths) {
