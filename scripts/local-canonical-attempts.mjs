@@ -387,6 +387,8 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   if (observeRevision && (!(isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) || typeof observeRevision !== "function" || typeof assertCurrent !== "function")) throw fail("revision_observer_invalid");
   if ((requiresPreparedEligibility(sourceCorrection) || isReproducedRootLayout(sourceCorrection)) && inputContract === null) throw fail("input_contract_owner_invalid");
   if (inputContract !== null) assertInputContractBinding(inputContract, contractFingerprint);
+  const selectionHash = inputContract?.snapshot().binding?.selection_sha256 ?? null;
+  if (selectionHash !== null && !sha(selectionHash)) throw fail("attempt_selection_invalid");
   const binding = digest({ sourceCorrection, branch, head, tree, acceptedMain, revisionInputs });
   let dependencyPrerequisites = null;
   const correction = sourceCorrection ? prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tree, proof: sourceCorrection, acceptedMain, reserve: true,
@@ -427,6 +429,7 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     if (tip.family_id !== familyId || tip.reviewed_revision_consumed) throw fail("attempt_candidate_superseded");
     if (entries.includes("correction-successor.json")) throw fail("attempt_candidate_superseded");
     if (entries.includes("attempt-2.json") || !entries.includes("completion-1.json")) throw fail("attempt_budget_or_unsettled");
+    if ((previous.selection_sha256 ?? null) !== selectionHash) throw fail("attempt_recovery_selection_changed");
     prior = read(path.join(root, "completion-1.json"));
     if (prior.attempt_id !== previous.attempt_id || prior.disposition !== "infrastructure_interruption" || prior.cleanup_complete !== true ||
         previous.head !== head || previous.tree !== tree || !sha(prior.receipt_fingerprint) ||
@@ -435,6 +438,7 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   } else if (recoveryProof || entries.length) throw fail("attempt_missing_predecessor");
   const record = { contract: ATTEMPT_CONTRACT, family_id: familyId, attempt_id: runId, number, branch,
     head, tree, contract_fingerprint: contractFingerprint, started_at: new Date().toISOString(),
+    ...(selectionHash ? { selection_sha256: selectionHash } : {}),
     prior_attempt_id: prior?.attempt_id ?? null, prior_receipt_fingerprint: prior?.receipt_fingerprint ?? null,
     recovery: number === 2 ? recoveryProof : null, source_correction: sourceCorrection,
     ...(isReviewedRevision(sourceCorrection) ? { revision_authority: revisionAuthorization.observations } : {}),
@@ -594,8 +598,10 @@ function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, rec
         digest(original) !== digest(attempt) || completion.attempt_id !== receipt.run.id ||
         completion.receipt_fingerprint !== receipt.integrity.content_fingerprint ||
         completion.disposition !== receipt.outcome.disposition || completion.cleanup_complete !== receipt.cleanup.completed) return false;
+    if ((attempt.selection_sha256 ?? null) !== (receipt.inputs?.binding?.selection_sha256 ?? null)) return false;
     if (attempt.number === 2) {
-      if (hasRetiredQualificationMarker(read(path.join(root, "attempt-1.json")))) return false;
+      const first = read(path.join(root, "attempt-1.json"));
+      if (hasRetiredQualificationMarker(first) || (first.selection_sha256 ?? null) !== (attempt.selection_sha256 ?? null)) return false;
       const prior = read(path.join(root, "completion-1.json"));
       if (prior.disposition !== "infrastructure_interruption" || !validRecoveryProof(attempt.recovery, prior)) return false;
     }

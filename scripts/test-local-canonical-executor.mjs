@@ -539,6 +539,11 @@ assert.equal(ownerTargetedPhases[3].timeoutMs, 600_000);
 assert.equal(ownerTargetedPhases[3].exclusive, true);
 assert.equal(ownerTargetedPhases[4].display, "npm test");
 assert.equal(ownerTargetedPhases[4].exclusive, true);
+const recipientCheckPhases = buildPhasePlan({
+  mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
+  targetedPhaseIds: [...ownerTargetedUnitPhaseIds.slice(0, 4), "web-recipient-typecheck", "web-recipient-build",
+    "web-continuation-client", "web-succession-browser"],
+});
 const reusePhaseIds = [...ownerTargetedUnitPhaseIds.slice(0, 4), ...CODEX_REUSE_PHASE_IDS];
 const reusePhases = buildPhasePlan({
   mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
@@ -870,7 +875,7 @@ assert(
 );
 for (const phaseId of RESOURCE_EXCLUSIVE_PHASE_IDS) {
   assert.equal(
-    [...fullPlan, ...reusePhases].find((phase) => phase.id === phaseId)?.exclusive,
+    [...fullPlan, ...reusePhases, ...recipientCheckPhases].find((phase) => phase.id === phaseId)?.exclusive,
     true,
     phaseId,
   );
