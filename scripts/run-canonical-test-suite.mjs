@@ -6,6 +6,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
+import { GUIDE_BRIEF_COMPONENT_TEST } from "./canonical-verification-selection.mjs";
 import { loadResearchTestSteps } from "./canonical-research-registration.mjs";
 
 import {
@@ -442,9 +443,7 @@ const suites = {
     {
       label:
         "GuideBrief bounded Browser interaction component and owner contract",
-      ...rootNode(
-        "scripts/test-vnext-guide-brief-interaction-component.ts",
-      ),
+      ...rootNode(GUIDE_BRIEF_COMPONENT_TEST),
       timeoutMs: 30_000,
     },
     {
@@ -1477,6 +1476,11 @@ const suites = {
       label: "canonical change planner and documentation validator",
       ...rootNode("scripts/test-canonical-change-planner.mjs"),
       timeoutMs: 60_000,
+    },
+    {
+      label: "exact-target reviewed verification selection",
+      ...rootNode("scripts/test-canonical-verification-selection.mjs"),
+      timeoutMs: 30_000,
     },
     {
       label: "dependency-lock graph compatibility normalization",

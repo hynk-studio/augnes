@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -258,6 +258,11 @@ async function observedChild({ consumes = false, mutation = changed, observerFai
       probe: { exit_status: 0, cleanup_complete: true, artifact_sha256: digest(probe), finished_at: new Date().toISOString() } };
     // A completed fix and probe do not make a retired proof eligible for recovery.
     assert.throws(() => beginAttempt({ ...request, recoveryProof: { ...proof, guide_authority: false } }), { code: "qualification_route_retired" });
+    const selectionContract = freezeInputContract({ pathKind: "canonical-conservative-v1",
+      resources: [{ id: "scope-fixture", file: config, classification: "execution" }],
+      binding: { selection_sha256: digest("reviewed selection") } });
+    const selectedInput = { inputContract: selectionContract, contractFingerprint: selectionContract.snapshot().fingerprint };
+    assert.throws(() => beginAttempt({ ...request, ...selectedInput, recoveryProof: proof }), { code: "attempt_recovery_selection_changed" });
     const attempt2 = beginAttempt({ ...request, runId: "recovery-run", recoveryProof: proof });
     assert.equal(attempt2.number, 2); assert.equal(attempt2.prior_attempt_id, "initial-run");
     const completeRecovery = await runPhasesSequentially({ phases: [{ id: "first" }, { id: "second" }], execute: async phase => {
@@ -279,6 +284,23 @@ async function observedChild({ consumes = false, mutation = changed, observerFai
     } finally { writeFileSync(initialFile, initialBytes); }
     assert.equal(reconstructAttemptTip({ anchorRoot: root, branch: request.branch }).number, 2);
     assert(!inspectAttemptRecords({ anchorRoot: root, receipt: { ...linked, integrity: { content_fingerprint: "0".repeat(64) } } }));
+    const selectedRequest = { ...request, ...selectedInput, branch: "codex/disposable-selected-recovery", runId: "selected-initial" };
+    const selectedFirst = beginAttempt(selectedRequest);
+    finishAttempt(selectedFirst, { receiptFingerprint: "4".repeat(64), disposition, cleanupComplete: true, infrastructureCode: "ENOENT" });
+    const selectedProbe = await runCanonicalChild({ suite: "classification", label: "selected-repaired-executable",
+      command: missing, args: [], cwd: root, env, timeoutMs: 1000, stdout: quiet, stderr: quiet, log() {} });
+    assert.equal(selectedProbe.exit_code, 0);
+    const selectedProof = { ...proof, prior_attempt_id: selectedFirst.attempt_id,
+      probe: { ...proof.probe, artifact_sha256: digest(selectedProbe), finished_at: new Date().toISOString() } };
+    assert.throws(() => beginAttempt({ ...request, branch: selectedRequest.branch, recoveryProof: selectedProof }),
+      { code: "attempt_recovery_selection_changed" });
+    const selectedSecond = beginAttempt({ ...selectedRequest, runId: "selected-recovery", recoveryProof: selectedProof });
+    assert.equal(selectedSecond.number, 2);
+    finishAttempt(selectedSecond, { receiptFingerprint: "6".repeat(64), disposition: "completed_success", cleanupComplete: true });
+    const selectedReceipt = { ...linked, repository: { branch: selectedRequest.branch }, run: { id: selectedSecond.attempt_id },
+      attempt: selectedSecond, inputs: { binding: { selection_sha256: digest("reviewed selection") } } };
+    assert(inspectAttemptRecords({ anchorRoot: root, receipt: selectedReceipt }));
+    assert(!inspectAttemptRecords({ anchorRoot: root, receipt: { ...selectedReceipt, inputs: {} } }));
     const proofPath = path.join(root, "repair.json"), causePath = path.join(root, "cause.json"), probePath = path.join(root, "probe.json");
     write(causePath, JSON.stringify({ prior_receipt_fingerprint: proof.prior_receipt_fingerprint, spawn_error_code: "ENOENT" }));
     write(probePath, JSON.stringify(probe));
@@ -587,8 +609,12 @@ async function observedChild({ consumes = false, mutation = changed, observerFai
   chmodSync(path.join(headersRoot, "node_api.h"), 0o666);
   assert.equal(afterMutation.check({ force: true }).disposition, "observer_failure");
   chmodSync(path.join(headersRoot, "node_api.h"), 0o600);
-  symlinkSync(config, path.join(headersRoot, "escape.h"));
-  assert.throws(() => createInputReader()(headersRoot, { nodeHeaders: true, force: true }), /browser_bundle_link_escape/);
+  const escapeLink = path.join(headersRoot, "escape.h");
+  symlinkSync(config, escapeLink);
+  // Some filesystems expose symlinks with writable mode bits. The bundle
+  // reader rejects that metadata before it can inspect the external target.
+  const expectedEscapeError = (lstatSync(escapeLink).mode & 0o022) ? "browser_bundle_entry_unsafe" : "browser_bundle_link_escape";
+  assert.throws(() => createInputReader()(headersRoot, { nodeHeaders: true, force: true }), { code: expectedEscapeError });
   rmSync(path.join(headersRoot, "escape.h"));
   note("runtime/header pair and version bind actual bytes; clean preparation output remains separate; fresh reader agrees; wrong role, legacy, mutation, permissions and external aliases refuse");
   const dependencyProject = path.join(root, "prepared-project"), dependencyRoot = path.join(dependencyProject, "node_modules");
