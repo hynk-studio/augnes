@@ -256,6 +256,8 @@ itself an approved objective; existing shared-verification conditions still appl
 - For changes requiring deciding pull-request verification, ask the Local
   Canonical planner for the final exact head and follow the
   [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
+- A plan of `operating-policy-only` calls for the standalone document validator.
+  For runtime changes, you may [propose registered checks for the risk in the diff](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-checks-for-a-reviewed-change).
 - Deciding evidence binds the exact clean repository, origin, base, head,
   environment, selected plan, and completed cleanup. It does not transfer to a
   different source head or environment.
