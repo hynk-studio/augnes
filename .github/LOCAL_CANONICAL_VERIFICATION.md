@@ -301,16 +301,63 @@ exemption; absence of a text match is insufficient. No permanent audit report,
 new approval ritual, dependency install or runtime suite is required for this
 reference proof.
 
-An `owner-targeted` result is available only when every non-documentation
-change matches a checked-in responsibility owner in
-[`scripts/local-canonical-change-owners.v1.json`](../scripts/local-canonical-change-owners.v1.json).
-That manifest may select only a fixed ordered subset of existing Canonical
-phases. The plan always begins with an exact-base/head validator that recomputes
-the planner result, runs `git diff --check`, and validates any changed Markdown;
-the executor then replaces all three installed dependency trees through the same
-sequential root, Apps and web-planning `npm ci` preparation used by Full Canonical before it
-runs the manifest-selected typecheck, unit or named unit checks, authority, integration, operability,
-or Browser owners sequentially. Callers cannot supply tests or phases.
+The change planner considers every path in the exact base-to-head diff. An
+`owner-targeted` plan requires a bounded responsibility for every runtime
+change. The [owner manifest](../scripts/local-canonical-change-owners.v1.json)
+defines the ordinary floors. Its first phase independently rechecks the plan,
+runs `git diff --check`, and validates changed Markdown. Three sequential
+`npm ci` phases then prepare root, Apps and web-planning dependencies.
+
+#### Choosing checks for a reviewed change
+
+A contributor or AI may read the diff, identify a failure that would change
+acceptance, and nominate the smallest registered checks that exercise it. Use
+the ordinary planner with no proposal when it already covers the change.
+For an optional proposal, preview the result with
+`node scripts/canonical-change-planner.mjs --event pull_request --base BASE --head HEAD --selection FILE`.
+The same file is an optional input to `npm run verify:local:changed -- --base BASE --head HEAD --selection FILE`.
+Keep the file outside the checkout. Its UTF-8 JSON has six fields.
+
+| Field | Value |
+| --- | --- |
+| `schema` | `augnes.verification-selection.v1` |
+| `base`, `head`, `tree` | Exact commit SHAs and the head tree from `git rev-parse 'HEAD^{tree}'` |
+| `checks` | One or more behavioral IDs from the manifest's `targeted_phase_order` |
+| `reason` | A public-safe sentence describing the observed risk and what the checks establish |
+
+The proposal selects from repository-owned commands. The planner adds every
+applicable floor and counts an enclosing suite once. An independent source
+review still checks that changed assertions exercise the intended behavior.
+No model call occurs during execution or fresh receipt validation. Static
+documentation retains its ordinary validator. Submit a runtime proposal only
+when reviewing a runtime change.
+
+The first additional responsibilities are recipient presentation and the
+GuideBrief interaction component's registered Unit test. The former selects
+web TypeScript, the recipient production bundle in a disposable directory,
+the client's actual integration-test export, and the real succession Browser
+journey. All four have distinct rows when run directly. Unit contains web
+TypeScript, Integration contains the build and client check, and Project
+Experience contains the same Browser operation. The GuideBrief regression
+retains Unit alongside its product owner's checks.
+
+For the mixed recipient client the planner compares the two Git blobs. The
+existing transport, grants, write and reconciliation handlers must agree.
+Earlier presentation statements can move as complete units and newly
+introduced operations must fit a restricted set of DOM and read operations.
+The pinned Node executable's bundled JavaScript parser reads source as data
+before dependency installation. An unavailable parser, unrecognised change,
+or new storage/authority responsibility retains Full. The same default covers
+unassigned files, shared infrastructure and changes to selection itself.
+Full retains the applicable Browser floor and adds requested Browser owners.
+Explicit Full continues to select all seven permanent Browser phases.
+
+The original receipt binds the normalized proposal, executable phase
+definitions and observed rows to the frozen inputs. A fresh validator derives
+them again from the recorded proposal and exact Git trees. Ordinary recovery
+retains the original selection under the same grant and attempt limits. Record
+the selected count and outcomes separately from the unselected checks.
+Private review and host evidence follow the usual PR handoff.
 
 The six exact files registered to the explicit reuse-hook and operator-plugin
 setup owners select three named checks: `codex-companion-discovery`,

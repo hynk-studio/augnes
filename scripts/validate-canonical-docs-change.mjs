@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { collectMarkdownAnchors, extractMarkdownDestinations, planCanonicalChange } from "./canonical-change-planner.mjs";
+import { readVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 
 const repositoryRoot = path.resolve(
@@ -51,6 +52,7 @@ export function validateCanonicalOperatingPolicyChange({
 }
 
 export function validateCanonicalOwnerTargetedChange({
+  selection = null,
   baseSha,
   headSha,
   cwd = repositoryRoot,
@@ -59,6 +61,7 @@ export function validateCanonicalOwnerTargetedChange({
     baseSha,
     headSha,
     cwd,
+    selection,
     expectedPlan: "owner-targeted",
     test: "canonical-owner-targeted-change",
   });
@@ -69,10 +72,12 @@ function validateCanonicalMarkdownChange({
   headSha,
   cwd,
   expectedPlan,
+  selection = null,
   test,
 }) {
   const plan = planCanonicalChange({
     eventName: "pull_request",
+    selection,
     baseSha,
     headSha,
     cwd,
@@ -341,6 +346,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const args = parseCliArguments(process.argv.slice(2));
     const expectedPlan = args.get("plan") ?? "documentation-only";
+    const selection = args.has("selection") ? readVerificationSelection(args.get("selection")) :
+      args.has("selection-data") ? JSON.parse(Buffer.from(args.get("selection-data"), "base64url").toString("utf8")) : null;
     let result;
     if (expectedPlan === "documentation-only") {
       result = validateCanonicalDocumentationChange({
@@ -354,11 +361,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       });
     } else if (expectedPlan === "owner-targeted") {
       result = validateCanonicalOwnerTargetedChange({
+        selection,
         baseSha: args.get("base"),
         headSha: args.get("head"),
       });
     } else if (expectedPlan === "full-canonical") {
-      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, test: "canonical-full-change-documentation" });
+      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, selection, test: "canonical-full-change-documentation" });
     } else {
       throw new Error(`unsupported Markdown validator plan: ${expectedPlan}`);
     }
