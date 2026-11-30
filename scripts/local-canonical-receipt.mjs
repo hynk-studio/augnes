@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { CANONICAL_REPOSITORY_ID } from "./canonical-repository-identity.mjs";
 import { INTEGRATION_BASE_CONTRACT, LEGACY_INTEGRATION_BASE_CONTRACT, validAdmittedIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { requiresCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_OWNER_IDS, CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { VERIFICATION_CONTEXT_CONTRACT } from "./local-canonical-verification-context.mjs";
 import { VERIFICATION_CAPACITY_CONTRACT, verificationCapacityLimit } from "./local-canonical-capacity.mjs";
@@ -151,6 +152,8 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     expectedSelectedPlan = null,
     currentEnvironment = null,
     expectedPhaseIds = null,
+    expectedSelection = null,
+    expectedDefinitions = null,
     expectedOwnerIds = null,
     expectedTargetedPhaseIds = null,
     currentIntegrationBase = null,
@@ -421,6 +424,27 @@ export function inspectReceiptForDecision(receipt, options = {}) {
       JSON.stringify(plannerTargetedPhaseIds)
   ) {
     issues.push("receipt_targeted_phase_inventory_mismatch");
+  }
+  const selection = receipt?.evidence?.verification_selection;
+  const frozenSelection = receipt?.inputs?.binding?.selection_sha256;
+  const recipientRows = phases.filter(phase => RECIPIENT_CHECK_IDS.includes(phase?.id));
+  if (selection || frozenSelection || expectedSelection || recipientRows.length) {
+    if (mode !== "changed" || receipt?.receipt_version !== 4 || !selection || !expectedSelection ||
+        digest(selection) !== digest(expectedSelection) || frozenSelection !== selectionDigest(expectedSelection) ||
+        !Array.isArray(expectedDefinitions) || receipt.inputs?.binding?.phase_inventory !== digest(expectedDefinitions) ||
+        digest(receipt.evidence.planner_browser_phase_ids ?? null) !==
+          digest(expectedDefinitions?.filter(row => row.browser).map(row => row.id) ?? null) ||
+        phases.length !== expectedDefinitions?.length ||
+        phases.some((row, index) => row?.command !== expectedDefinitions?.[index]?.display)) {
+      issues.push("receipt_verification_selection_mismatch");
+    }
+    for (const phase of recipientRows) {
+      const check = RECIPIENT_CHECKS[phase.id];
+      if (phase.command !== [check.npm ? "npm" : "node", ...check.args].join(" ") ||
+          phase.cwd_scope !== "root" || phase.exclusive !== true || phase.browser !== (phase.id === RECIPIENT_BROWSER) ||
+          phase.cleanup?.termination_reason !== "natural_exit" || phase.cleanup?.exit_observed !== true ||
+          phase.cleanup?.streams_closed !== true) issues.push("receipt_recipient_check_execution_invalid");
+    }
   }
   if (selectedPlan === "owner-targeted") {
     const reusePhases = phases.filter((phase) => CODEX_REUSE_PHASE_IDS.includes(phase?.id));

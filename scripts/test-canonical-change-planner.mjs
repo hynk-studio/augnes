@@ -52,7 +52,7 @@ const projectExperienceVerificationPaths = [
   "scripts/project-experience-hydration-boundary-v1.mjs",
   "scripts/test-project-experience-hydration-boundary-v1.mjs",
 ];
-let comparisonPlanner = null;
+let comparison = null;
 const targetedPhaseIds = (...ownerPhaseIds) => [
   "targeted-change-validator",
   ...OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
@@ -60,11 +60,8 @@ const targetedPhaseIds = (...ownerPhaseIds) => [
 ];
 
 try {
-  runDocumentationScopeCases();
-  runSameNameMarkdownConsumerCases();
-  runContinuationDocumentationCases();
-  // Optional read-only audit: replay the same exact fixture commits through a
-  // pre-change planner and its two manifests. This never chooses deciding tests.
+  // Optional audit. Keep the historical code, its dependencies and its phase
+  // builder together. The source checkout and its index are read-only inputs.
   if (process.argv.length > 2) {
     assert.equal(process.argv[2], "--compare-base");
     assert.equal(process.argv.length, 4);
@@ -73,19 +70,28 @@ try {
     const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const snapshotRoot = path.join(temporaryRoot, "baseline-planner");
     mkdirSync(snapshotRoot);
-    for (const name of [
-      "canonical-change-planner.mjs",
-      "local-canonical-change-owners.v1.json",
-      "browser-verification-owners.v1.json",
-    ]) {
-      writeFileSync(path.join(snapshotRoot, name), git(sourceRoot, [
-        "show", `${comparisonBase}:scripts/${name}`,
-      ]));
-    }
-    comparisonPlanner = (await import(pathToFileURL(
-      path.join(snapshotRoot, "canonical-change-planner.mjs"),
-    ).href)).planCanonicalChange;
+    const sourceGitDir = git(sourceRoot, ["rev-parse", "--absolute-git-dir"]).trim();
+    const snapshotArgs = [
+      `--git-dir=${sourceGitDir}`, `--work-tree=${snapshotRoot}`,
+      "-c", `core.hooksPath=${path.join(temporaryRoot, "no-hooks")}`,
+      "-c", "core.autocrlf=false", "-c", "core.sparseCheckout=false", "-c", "core.fsmonitor=false",
+    ];
+    const env = { ...process.env, GIT_INDEX_FILE: path.join(temporaryRoot, "baseline.index") };
+    git(snapshotRoot, [...snapshotArgs, "read-tree", comparisonBase], env);
+    git(snapshotRoot, [...snapshotArgs, "checkout-index", "--all"], env);
+    const load = name => import(pathToFileURL(path.join(snapshotRoot, "scripts", name)).href);
+    const planner = await load("canonical-change-planner.mjs");
+    const executor = await load("run-local-canonical-verification.mjs");
+    comparison = {
+      base: comparisonBase,
+      plan: planner.planCanonicalChange,
+      phases: executor.buildPhasePlan,
+    };
   }
+  runDocumentationScopeCases();
+  runAuditedDocumentationReaderCases();
+  runSameNameMarkdownConsumerCases();
+  runContinuationDocumentationCases();
   runPlanCase("README-only", "operating-policy-only", ({ write }) => {
     write("README.md", "# Updated\n");
   });
@@ -771,6 +777,8 @@ try {
   for (const reference of [
     { path: "apps/web_planning/AGENTS.md", targets: ["docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md"], scope: "Not a prose reference" },
     { path: "apps/web_planning/README.md", targets: ["docs/unregistered.md"], scope: "Outside this owner" },
+    { blobs: { "scripts/reader.mjs": "unreviewed" }, targets: ["docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md"], scope: "Invalid blob" },
+    { path: "apps/web_planning/README.md", blobs: {}, targets: ["docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md"], scope: "Conflicting reference forms" },
   ]) {
     const invalid = structuredClone(ownerManifest);
     invalid.documentation_owners.find((owner) => owner.id === "active-authority-documentation").reference_consumers = [reference];
@@ -798,7 +806,7 @@ try {
         cases: results,
         fail_closed: true,
         documentation_validation: true,
-        ...(comparisonPlanner ? { comparisons } : {}),
+        ...(comparison ? { comparison_base: comparison.base, comparisons } : {}),
       },
       null,
       2,
@@ -849,39 +857,88 @@ function runDocumentationScopeCases() {
   results.push("prose-and-layout-free-executable-documentation-interfaces-retained");
 }
 
+function runAuditedDocumentationReaderCases() {
+  const proofReader = "scripts/local-canonical-prospective-requalification.mjs";
+  const webReader = "scripts/web-planning-need-request-checks.mjs";
+  const webGuide = "apps/web_planning/README.md";
+  const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";
+  const repo = createRepository("audited-documentation-readers", false);
+  for (const reader of [proofReader, webReader]) {
+    repo.write(reader, readFileSync(new URL("../" + reader, import.meta.url)));
+  }
+  repo.write(webGuide, "# Web contract\n");
+  commitAll(repo.cwd, "retain the actual proof and Web documentation readers");
+
+  function check(name, edit, expected, reason) {
+    const baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    edit();
+    commitAll(repo.cwd, name);
+    const headSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    const query = { eventName: "pull_request", cwd: repo.cwd, baseSha, headSha };
+    const plan = planCanonicalChange(query);
+    if (comparison) recordComparison(name, query, plan);
+    assert.equal(plan.plan, expected, name);
+    assert.deepEqual(plan.full_reasons, reason ? [reason] : [], name);
+    if (!reason) assert.deepEqual(plan.browser_phase_ids, [], name);
+    results.push(name);
+  }
+
+  check("audited-readers-allow-root-documentation-edits", () => {
+    repo.write("AGENTS.md", "# Instructions\nUpdated review guidance.\n");
+    repo.write("README.md", "# Product\nUpdated introduction.\n");
+    repo.write(policy, "# Policy\nUpdated verification guidance.\n");
+  }, "operating-policy-only");
+  check("same-reader-consumes-the-nested-web-contract", () => {
+    repo.write(webGuide, "# Web contract\nChanged integration input.\n");
+  }, "full-canonical", `unproven_documentation_consumer:${webGuide}:${webReader}`);
+
+  repo.write(proofReader, 'export const parsePolicy = file => readFileSync(file, "utf8").split("\\n");\n');
+  commitAll(repo.cwd, "a previously audited source now interprets the instructions");
+  check("changed-reader-at-the-same-path-needs-review", () => {
+    repo.write("AGENTS.md", "# Instructions\nChanged interpreted text.\n");
+  }, "full-canonical", `unproven_documentation_consumer:AGENTS.md:${proofReader}`);
+
+  repo.remove(proofReader);
+  repo.symlink(path.posix.basename(webReader), proofReader);
+  commitAll(repo.cwd, "the audited path is now a symlink");
+  check("audited-reader-must-remain-a-regular-blob", () => {
+    repo.write("AGENTS.md", "# Instructions\nUpdated again.\n");
+  }, "full-canonical", `unproven_documentation_consumer:AGENTS.md:${proofReader}`);
+}
+
+function recordComparison(name, query, candidate) {
+  const summarize = (plan, buildPhases) => ({
+    plan: plan.plan,
+    phases: buildPhases({
+      mode: "changed", selectedPlan: plan.plan, baseSha: query.baseSha, headSha: query.headSha,
+      browserPhaseIds: plan.browser_phase_ids, targetedPhaseIds: plan.targeted_phase_ids,
+    }).map(phase => phase.id),
+    owners: plan.owner_ids,
+    targeted_phases: plan.targeted_phase_ids,
+    browser_phases: plan.browser_phase_ids,
+    full_reasons: plan.full_reasons,
+  });
+  comparisons.push({
+    name, base: query.baseSha, head: query.headSha,
+    old: summarize(comparison.plan(query), comparison.phases),
+    new: summarize(candidate, buildPhasePlan),
+  });
+}
+
 function runPlanCase(name, expectedPlan, mutate, expected = {}) {
   const repository = createRepository(name, expected.seedProjectVerification ?? true);
   mutate(repository);
   commitAll(repository.cwd, `case: ${name}`);
   const headSha = git(repository.cwd, ["rev-parse", "HEAD"]).trim();
-  const plan = planCanonicalChange({
+  const query = {
     eventName: "pull_request",
     baseSha: repository.baseSha,
     headSha,
     cwd: repository.cwd,
-  });
-  if (comparisonPlanner && ["docs-only", "README-only", "AGENTS.md", "AGENTS-plus-documentation", "AGENTS-plus-verification-policy", "pure-doc-deletion", "pure-doc-rename", "documentation-deletion", "targeted-owner-plus-documentation", "planner-receipt-executor-self-change"].includes(name)) {
-    const oldPlan = comparisonPlanner({
-      eventName: "pull_request",
-      baseSha: repository.baseSha,
-      headSha,
-      cwd: repository.cwd,
-    });
-    const summarize = (value) => ({
-      plan: value.plan,
-      phases: buildPhasePlan({
-        mode: "changed", selectedPlan: value.plan,
-        baseSha: repository.baseSha, headSha,
-        browserPhaseIds: value.browser_phase_ids,
-        targetedPhaseIds: value.targeted_phase_ids,
-      }).map((phase) => phase.id),
-      owners: value.owner_ids,
-      targeted_phases: value.targeted_phase_ids,
-      browser_phases: value.browser_phase_ids,
-      full_reasons: value.full_reasons,
-    });
-    comparisons.push({ name, base: repository.baseSha, head: headSha,
-      old: summarize(oldPlan), new: summarize(plan) });
+  };
+  const plan = planCanonicalChange(query);
+  if (comparison && ["docs-only", "README-only", "AGENTS.md", "AGENTS-plus-documentation", "AGENTS-plus-verification-policy", "pure-doc-deletion", "pure-doc-rename", "documentation-deletion", "targeted-owner-plus-documentation", "planner-receipt-executor-self-change"].includes(name)) {
+    recordComparison(name, query, plan);
   }
   assert.equal(plan.plan, expectedPlan, name);
   if (expected.reason) assert.equal(plan.reason, expected.reason, name);
@@ -1804,9 +1861,10 @@ function commitAll(cwd, message) {
   git(cwd, ["commit", "--quiet", "-m", message]);
 }
 
-function git(cwd, args) {
+function git(cwd, args, env) {
   const result = spawnSync("git", args, {
     cwd,
+    env,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });

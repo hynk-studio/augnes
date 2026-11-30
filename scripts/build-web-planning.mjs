@@ -1,7 +1,8 @@
 import { build } from "esbuild";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 export const webRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../apps/web_planning");
 export async function bundleWebPlanning(entry=path.join(webRoot,"src/worker.ts"),conditions) {
@@ -55,8 +56,18 @@ export async function buildCloudflarePlanning(out=path.join(webRoot,'dist-cloudf
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
   const target=process.argv[2];
-  if(process.argv.length>3 || (target && !['cloudflare','recipient'].includes(target)))throw new Error('Use cloudflare, recipient or no argument for Sites');
-  const result=target==='recipient'?await buildCloudflarePlanning(path.join(webRoot,'dist-recipient'),{recipient:true}):
-    target==='cloudflare'?await buildCloudflarePlanning():await buildWebPlanning();
-  console.log(JSON.stringify(result));
+  if (target === "verify-recipient" && process.argv.length === 3) {
+    const scratch = await mkdtemp(path.join(tmpdir(), "ag-recipient-build-"));
+    try {
+      await buildCloudflarePlanning(path.join(scratch, "bundle"), { recipient: true });
+      console.log("Recipient Worker production bundle built");
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  } else {
+    if(process.argv.length>3 || (target && !['cloudflare','recipient'].includes(target)))throw new Error('Use cloudflare, recipient, verify-recipient or no argument for Sites');
+    const result=target==='recipient'?await buildCloudflarePlanning(path.join(webRoot,'dist-recipient'),{recipient:true}):
+      target==='cloudflare'?await buildCloudflarePlanning():await buildWebPlanning();
+    console.log(JSON.stringify(result));
+  }
 }

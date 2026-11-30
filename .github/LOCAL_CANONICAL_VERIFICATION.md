@@ -276,6 +276,14 @@ does not exempt executable readers, package inputs, or unknown consumers.
 Nested agent instructions, executable/package Markdown, unknown test consumers,
 unsafe modes/statuses and unregistered path dispositions remain conservative.
 
+For some readers the manifest records the exact document and the reviewed Git
+blob of the source that mentions it. A reader may fingerprint the document or
+use the same filename for a fixture or generated output. The planner checks the
+reader in both trees. If its implementation changes, review its use of the
+document before updating the recorded blob. For example, the Web planning
+integration test uses a section of the nested Web README as input, while edits
+to the root README can take the static route.
+
 For an authority/contract edit, run the standalone validator with
 `--plan operating-policy-only`. It reads the exact Git tree and checks links,
 anchors, private-path additions, and the documented commands and instruction
@@ -301,16 +309,63 @@ exemption; absence of a text match is insufficient. No permanent audit report,
 new approval ritual, dependency install or runtime suite is required for this
 reference proof.
 
-An `owner-targeted` result is available only when every non-documentation
-change matches a checked-in responsibility owner in
-[`scripts/local-canonical-change-owners.v1.json`](../scripts/local-canonical-change-owners.v1.json).
-That manifest may select only a fixed ordered subset of existing Canonical
-phases. The plan always begins with an exact-base/head validator that recomputes
-the planner result, runs `git diff --check`, and validates any changed Markdown;
-the executor then replaces all three installed dependency trees through the same
-sequential root, Apps and web-planning `npm ci` preparation used by Full Canonical before it
-runs the manifest-selected typecheck, unit or named unit checks, authority, integration, operability,
-or Browser owners sequentially. Callers cannot supply tests or phases.
+The change planner considers every path in the exact base-to-head diff. An
+`owner-targeted` plan requires a bounded responsibility for every runtime
+change. The [owner manifest](../scripts/local-canonical-change-owners.v1.json)
+defines the ordinary floors. Its first phase independently rechecks the plan,
+runs `git diff --check`, and validates changed Markdown. Three sequential
+`npm ci` phases then prepare root, Apps and web-planning dependencies.
+
+#### Choosing checks for a reviewed change
+
+A contributor or AI may read the diff, identify a failure that would change
+acceptance, and nominate the smallest registered checks that exercise it. Use
+the ordinary planner with no proposal when it already covers the change.
+For an optional proposal, preview the result with
+`node scripts/canonical-change-planner.mjs --event pull_request --base BASE --head HEAD --selection FILE`.
+The same file is an optional input to `npm run verify:local:changed -- --base BASE --head HEAD --selection FILE`.
+Keep the file outside the checkout. Its UTF-8 JSON has six fields.
+
+| Field | Value |
+| --- | --- |
+| `schema` | `augnes.verification-selection.v1` |
+| `base`, `head`, `tree` | Exact commit SHAs and the head tree from `git rev-parse 'HEAD^{tree}'` |
+| `checks` | One or more behavioral IDs from the manifest's `targeted_phase_order` |
+| `reason` | A public-safe sentence describing the observed risk and what the checks establish |
+
+The proposal selects from repository-owned commands. The planner adds every
+applicable floor and counts an enclosing suite once. An independent source
+review still checks that changed assertions exercise the intended behavior.
+No model call occurs during execution or fresh receipt validation. Static
+documentation retains its ordinary validator. Submit a runtime proposal only
+when reviewing a runtime change.
+
+The first additional responsibilities are recipient presentation and the
+GuideBrief interaction component's registered Unit test. The former selects
+web TypeScript, the recipient production bundle in a disposable directory,
+the client's actual integration-test export, and the real succession Browser
+journey. All four have distinct rows when run directly. Unit contains web
+TypeScript, Integration contains the build and client check, and Project
+Experience contains the same Browser operation. The GuideBrief regression
+retains Unit alongside its product owner's checks.
+
+For the mixed recipient client the planner compares the two Git blobs. The
+existing transport, grants, write and reconciliation handlers must agree.
+Earlier presentation statements can move as complete units and newly
+introduced operations must fit a restricted set of DOM and read operations.
+The pinned Node executable's bundled JavaScript parser reads source as data
+before dependency installation. An unavailable parser, unrecognised change,
+or new storage/authority responsibility retains Full. The same default covers
+unassigned files, shared infrastructure and changes to selection itself.
+Full retains the applicable Browser floor and adds requested Browser owners.
+Explicit Full continues to select all seven permanent Browser phases.
+
+The original receipt binds the normalized proposal, executable phase
+definitions and observed rows to the frozen inputs. A fresh validator derives
+them again from the recorded proposal and exact Git trees. Ordinary recovery
+retains the original selection under the same grant and attempt limits. Record
+the selected count and outcomes separately from the unselected checks.
+Private review and host evidence follow the usual PR handoff.
 
 The six exact files registered to the explicit reuse-hook and operator-plugin
 setup owners select three named checks: `codex-companion-discovery`,
@@ -635,13 +690,39 @@ cannot briefly disrupt existing lanes as an unaccounted canonical owner. At leas
 24 GiB physical memory admit at most two heavy lanes; smaller supported hosts
 admit one. Current free disk must cover the existing 15 GiB budget per admitted
 lane. The slot uses the same exclusive file, physical identity and process-birth
-owner as checkout exclusion; it is not a queue or a throughput guarantee. Busy
-capacity refuses immediately. Stale, replaced or unsettled owners remain refused
-and retained. A canonical-checkout owner not accounted for by a capacity slot
+owner as checkout exclusion; it is not a queue or a throughput guarantee. A live owner and a validated marker whose process birth identity is no longer
+present each occupy one slot. Admission may exclusively acquire another free
+slot within the same host budget. It retains existing markers, including those
+with unsettled consumers. An unreadable or mismatched marker refuses admission
+in either slot order. A canonical-checkout owner not accounted for by a capacity slot
 (such as an older executor or a runtime handoff) also refuses concurrent admission.
+If an owner releases between an exclusive-open collision and inspection, the
+allocator may try the confirmed empty name once more and continue to another
+enabled slot. A replacement with a different physical identity requires a fresh
+admission decision.
 Quick and static feedback do not consume a heavy slot, but still obey applicable
 checkout ownership. Uncontrolled outside host load can still fail fixed timing
 gates; no deadline or assertion changes are permitted to obtain a parallel pass.
+
+On the registered Mac, `npm run verify:local:slots -- inspect` reports each
+physical slot, counts for the enabled slots, disk headroom, and whether the
+canonical checkout owner is accounted for. A refusal identifies its scope and
+reason. Inspection is read-only. Its free count is a snapshot. Admission still
+has to acquire a slot exclusively. For a verification-only worktree, append
+`--checkout-context isolated-worktree` to either slot command.
+
+After its consumers and resources settle, the canonical verifier records
+the original marker bytes, file identity, slot and invocation before releasing
+its marker. If the owner exits during this final step and leaves the marker in
+place, inspect the slot and run
+`npm run verify:local:slots -- recover --slot N --owner OWNERSHIP_ID`.
+Recovery requires both the named owner's settlement record and its matching
+physical marker with a verifiably departed owner. It atomically archives that
+marker and reports the archive location. Repeating the command verifies the
+existing archive even if a successor has acquired the slot. A mid-run exit or
+an older marker without settlement evidence remains quarantined. Recovery
+operates only on the named slot. Checkout ownership, originals, attempts and
+receipts retain their independent disposition.
 
 SIGINT/SIGTERM cancellation stops new phase admission and invokes existing bounded
 verified-process-tree settlement for the current phase. A cancelled run stays

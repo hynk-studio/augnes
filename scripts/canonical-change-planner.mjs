@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, validateVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 import {
   RESEARCH_REGISTRATION_PATH, RESEARCH_SOURCE_PATHS, RESEARCH_OWNER_ID,
@@ -58,6 +59,7 @@ export function planCanonicalChange({
   baseSha,
   headSha,
   cwd = repositoryRoot,
+  selection = null,
 }) {
   // Both entry points classify the actual exact-tree delta. A push is not an
   // implicit request to expand explanatory documentation into runtime testing.
@@ -72,6 +74,10 @@ export function planCanonicalChange({
   }
 
   const reader = createCanonicalRevisionReader(cwd);
+  const review = selection === null ? null : validateVerificationSelection(selection, {
+    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
+    allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
+  });
   const changes = readGitChanges({ cwd, baseSha, headSha, reader });
   if (changes.length === 0) {
     throw new Error("canonical planner found no pull-request changes");
@@ -95,7 +101,17 @@ export function planCanonicalChange({
   }
 
   const documentContext = createDocumentationContext({ cwd, baseSha, headSha, changes, reader });
-  const classifications = changes.map((change) => classifyChangeResponsibility(change, documentContext));
+  const classifications = changes.map(change => {
+    const original = classifyChangeResponsibility(change, documentContext);
+    if (!review || original.ownerId !== "unknown-owner") return original;
+    let candidate;
+    try { candidate = reviewedUnknownOwner(change, { reader, baseSha, headSha }); }
+    catch { return original; } // Missing or oversized source cannot discharge the original Full obligation.
+    if (!candidate) return original;
+    const parents = candidate.ownerId === "reviewed-recipient-presentation"
+      ? ["unit", "integration", "e2e-project-experience"] : [];
+    return review.checks.some(id => candidate.phaseIds.includes(id) || parents.includes(id)) ? candidate : original;
+  });
   const fullReasons = classifications
     .filter((classification) => classification.kind === "full")
     .map((classification) => classification.reason);
@@ -110,13 +126,14 @@ export function planCanonicalChange({
     classifications.every((item) => ["documentation", "policy-documentation", "targeted"].includes(item.kind));
   let targetedPhaseIds = targeted
     ? orderedTargetedPhases(
-        classifications.flatMap((classification) => classification.phaseIds),
+        [...classifications.flatMap(item => item.phaseIds ?? []), ...(review?.checks ?? [])],
       )
     : [];
   let targetedBrowserPhaseIds = targetedPhaseIds.filter((phaseId) =>
-    PERMANENT_BROWSER_PHASE_IDS.includes(phaseId),
+    PERMANENT_BROWSER_PHASE_IDS.includes(phaseId) || phaseId === RECIPIENT_BROWSER,
   );
-  if (targetedBrowserPhaseIds.length > 1) {
+  const multiBrowser = targetedBrowserPhaseIds.length > 1;
+  if (multiBrowser) {
     uniqueReasons = [
       "multi_browser_owner_product_composition",
     ];
@@ -137,17 +154,27 @@ export function planCanonicalChange({
   // raw path-only Browser selection must remain conservative.
   const browserChanges = changes.filter((_, index) =>
     !["documentation", "policy-documentation"].includes(classifications[index].kind));
-  const browserPhaseIds =
+  let browserPhaseIds =
     operatingPolicyOnly || documentationOnly
       ? []
       : selectedPlan === OWNER_TARGETED_PLAN
         ? targetedBrowserPhaseIds
-        : selectCanonicalBrowserPhasesForChanges(browserChanges);
+        : review && multiBrowser ? [...PERMANENT_BROWSER_PHASE_IDS] : selectCanonicalBrowserPhasesForChanges(browserChanges);
 
+  if (review && (documentationOnly || operatingPolicyOnly)) {
+    throw Object.assign(new Error("static documentation plan has no runtime selection; use the ordinary planner"), { code: "invalid_verification_selection" });
+  }
+  if (review && selectedPlan === "full-canonical") {
+    // The full suites already include every named non-Browser check. Expand
+    // the owning Browser when a requested journey falls outside the floor.
+    const requested = review.checks.map(id => id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
+    browserPhaseIds = PERMANENT_BROWSER_PHASE_IDS.filter(id => browserPhaseIds.includes(id) || requested.includes(id));
+  }
   return boundedSummary({
     schema_version: 2,
     event: eventName,
     plan: selectedPlan,
+    ...(review ? { verification_selection: review } : {}),
     reason: operatingPolicyOnly
       ? "documentation_responsibilities"
       : documentationOnly
@@ -664,21 +691,9 @@ function classifyDocumentationChange(change, context) {
     if (/(^|\/)AGENTS\.md$/u.test(file) && file !== "AGENTS.md") {
       return fullClassification("unregistered-documentation-contract", `unregistered_documentation_contract:${file}`);
     }
-    const references = owner?.reference_consumers?.filter((reference) => reference.targets.includes(file)) ?? [];
-    // Check registered reference modes even when git grep does not read a
-    // symlink. Registration admits neither this consumer's edits nor other edges.
-    const unsafeReference = references.find((reference) =>
-      [context.baseSha, context.headSha].some((revision) => {
-        const mode = context.treeModes.get(revision).get(reference.path);
-        return mode !== undefined && mode !== "100644";
-      }));
-    if (unsafeReference) {
-      return fullClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unsafeReference.path}`);
-    }
-    const unknown = [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)].filter((consumer) =>
-      !owner?.consumer_paths.includes(consumer) && !references.some((reference) => reference.path === consumer));
-    if (unknown.length) {
-      return fullClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unknown[0]}`);
+    const unknown = unprovenDocumentationConsumer(file, owner, context);
+    if (unknown) {
+      return fullClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unknown}`);
     }
   }
   const responsibility = authority ? "authority-contract" : isDisposition ? "disposition" : "ordinary";
@@ -693,6 +708,25 @@ function classifyDocumentationChange(change, context) {
     documentation: [{ paths: [...new Set(paths)], responsibility, disposition: pathDisposition || removedAnchor,
       consumer_review: "required; static references do not prove absence of dynamic or external obligations" }],
   };
+}
+
+function unprovenDocumentationConsumer(file, owner, context) {
+  const admitted = new Set(owner?.consumer_paths);
+  for (const reference of owner?.reference_consumers ?? []) {
+    if (!reference.targets.includes(file)) continue;
+    const bindings = reference.path ? [[reference.path, null]] : Object.entries(reference.blobs);
+    for (const [source, blob] of bindings) {
+      const entries = [context.baseSha, context.headSha]
+        .map(revision => context.reader.tree(revision).get(source)).filter(Boolean);
+      // A different reader can use a computed path, and git grep can omit
+      // symlinks. Check both trees independently of the text search.
+      if (entries.some(entry =>
+        entry.mode !== "100644" || (blob !== null && entry.oid !== blob))) return source;
+      admitted.add(source);
+    }
+  }
+  return [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)]
+    .find(consumer => !admitted.has(consumer));
 }
 
 export function extractMarkdownDestinations(markdown) {
@@ -775,7 +809,15 @@ function orderedTargetedPhases(phaseIds) {
   // retain that broader obligation without running the same checks twice.
   if (selected.has("unit")) {
     for (const id of CODEX_REUSE_PHASE_IDS) selected.delete(id);
+    selected.delete("web-recipient-typecheck");
+  } else if (CODEX_REUSE_PHASE_IDS.some(id => selected.has(id))) {
+    for (const id of CODEX_REUSE_PHASE_IDS) selected.add(id);
   }
+  if (selected.has("integration")) {
+    selected.delete("web-continuation-client");
+    selected.delete("web-recipient-build");
+  }
+  if (selected.has("e2e-project-experience")) selected.delete(RECIPIENT_BROWSER);
   const ordered = TARGETED_PHASE_ORDER.filter((phaseId) =>
     selected.has(phaseId)
   );
@@ -813,6 +855,23 @@ function matchesPathRules(relativePath, rules) {
   );
 }
 
+function validDocumentationReference(owner, reference) {
+  if (!Array.isArray(reference?.targets) || !reference.targets.length ||
+      reference.targets.some(target => !owner.paths.includes(target)) ||
+      typeof reference.scope !== "string" || !reference.scope.trim()) return false;
+
+  if (Object.hasOwn(reference, "path")) {
+    return !Object.hasOwn(reference, "blobs") && typeof reference.path === "string" &&
+      reference.path === normalizeRepositoryPath(reference.path) && reference.path.endsWith(".md") &&
+      !/(^|\/)(?:AGENTS|SKILL)\.md$/iu.test(reference.path);
+  }
+  if (!reference.blobs || typeof reference.blobs !== "object" || Array.isArray(reference.blobs)) return false;
+  const bindings = Object.entries(reference.blobs);
+  return bindings.length > 0 && bindings.every(([source, blob]) =>
+    source === normalizeRepositoryPath(source) && !source.toLowerCase().endsWith(".md") &&
+    !owner.consumer_paths.includes(source) && typeof blob === "string" && SHA_PATTERN.test(blob));
+}
+
 export function validateChangeOwnerManifest(manifest) {
   if (
     manifest?.schema !== "augnes.local-canonical-change-owners.v1" ||
@@ -831,13 +890,7 @@ export function validateChangeOwnerManifest(manifest) {
       throw new Error("invalid documentation owner contract");
     }
     const references = owner.reference_consumers ?? [];
-    if (!Array.isArray(references) || references.some((reference) =>
-      typeof reference?.path !== "string" ||
-      reference.path !== normalizeRepositoryPath(reference.path) ||
-      !reference.path.endsWith(".md") || /(^|\/)(?:AGENTS|SKILL)\.md$/iu.test(reference.path) ||
-      !Array.isArray(reference.targets) || !reference.targets.length ||
-      reference.targets.some((target) => !owner.paths.includes(target)) ||
-      typeof reference.scope !== "string" || !reference.scope.trim())) {
+    if (!Array.isArray(references) || references.some(reference => !validDocumentationReference(owner, reference))) {
       throw new Error("invalid documentation reference consumer contract");
     }
     for (const file of owner.paths) {
@@ -852,9 +905,11 @@ export function validateChangeOwnerManifest(manifest) {
     "typecheck",
     "unit",
     ...CODEX_REUSE_PHASE_IDS,
+    ...RECIPIENT_CHECK_IDS.filter(id => id !== RECIPIENT_BROWSER),
     "authority",
     "integration",
     "operability",
+    RECIPIENT_BROWSER,
     ...PERMANENT_BROWSER_PHASE_IDS,
   ];
   if (
@@ -1079,6 +1134,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const args = parseCliArguments(process.argv.slice(2));
     const plan = planCanonicalChange({
       eventName: args.get("event"),
+      selection: args.has("selection") ? readVerificationSelection(args.get("selection")) : null,
       baseSha: args.get("base"),
       headSha: args.get("head"),
     });

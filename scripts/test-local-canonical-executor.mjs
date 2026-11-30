@@ -59,6 +59,7 @@ import {
   evaluateWorktreePolicy,
   generatedNextEntryPresent,
   isPostExecutionIdentityValid,
+  lifecycleStateRestored,
   managesGeneratedNextState,
   removeBoundedGeneratedNextState,
   resolveVerificationPlan,
@@ -539,6 +540,11 @@ assert.equal(ownerTargetedPhases[3].timeoutMs, 600_000);
 assert.equal(ownerTargetedPhases[3].exclusive, true);
 assert.equal(ownerTargetedPhases[4].display, "npm test");
 assert.equal(ownerTargetedPhases[4].exclusive, true);
+const recipientCheckPhases = buildPhasePlan({
+  mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
+  targetedPhaseIds: [...ownerTargetedUnitPhaseIds.slice(0, 4), "web-recipient-typecheck", "web-recipient-build",
+    "web-continuation-client", "web-succession-browser"],
+});
 const reusePhaseIds = [...ownerTargetedUnitPhaseIds.slice(0, 4), ...CODEX_REUSE_PHASE_IDS];
 const reusePhases = buildPhasePlan({
   mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
@@ -870,7 +876,7 @@ assert(
 );
 for (const phaseId of RESOURCE_EXCLUSIVE_PHASE_IDS) {
   assert.equal(
-    [...fullPlan, ...reusePhases].find((phase) => phase.id === phaseId)?.exclusive,
+    [...fullPlan, ...reusePhases, ...recipientCheckPhases].find((phase) => phase.id === phaseId)?.exclusive,
     true,
     phaseId,
   );
@@ -1020,8 +1026,10 @@ assert.ok(maintenanceReleaseIndex > generatedNextFinalRemovalIndex);
 // generated state and mocked service/process owners. No live executor, service
 // maintenance or phase command is started by this regression.
 const ownedBlockStart = executorSource.indexOf("  const generatedNextManaged =");
-const ownedBlockEnd = executorSource.indexOf("\n  const serviceLifecycleRestored =", ownedBlockStart);
-assert.ok(ownedBlockStart > 0 && ownedBlockEnd > ownedBlockStart);
+const capacityReleaseIndex = executorSource.indexOf("releaseVerificationCapacity(capacityLease,", ownedBlockStart);
+const ownedBlockEnd = executorSource.indexOf("\n  if (!serviceLifecycleRestored)", capacityReleaseIndex);
+assert.ok(ownedBlockStart > 0 && capacityReleaseIndex > ownedBlockStart && ownedBlockEnd > capacityReleaseIndex,
+  "the fixture must include slot release before checking the service restoration result");
 const ownedBlock = executorSource.slice(ownedBlockStart, ownedBlockEnd);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"].flatMap(graph => ["missing", "invalid", "ready"].map(state => `${prefix}historical_${graph}_${state}`))), "wrong_npm","checkout_busy","capacity_busy","acquisition_failure","owned_failure","unsettled_failure","success","absent_success","stopped_success","quick_success","isolated_success","isolated_unsettled","isolated_observation_invalid","pre_lock_state_race","maintenance_state_race","revision_authority_refused","revision_changed_after_authority","revision_partial_workload_refused","revision_runtime_success","revision_settlement_success","revision_settlement_unsafe","revision_browser_preservation_refused","revision_dependencies_observation_failure","isolated_observer_settled","isolated_observer_cleanup_failed","isolated_observer_unknown",]) {
@@ -1140,7 +1148,8 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
         assert.equal(calls.checkoutAcquire, 0, "capacity refusal cannot publish a checkout owner that disrupts other lanes");
         throw Object.assign(new Error(), { code: "verification_capacity_busy" });
       },
-      dependencyMaintenance: null, dependencyMaintenanceRelease: null, serviceLifecycleBefore: null, serviceLifecycleAfter: null, serviceObservations: {before:null,after:null},
+      maintenanceAttempted: false, dependencyMaintenance: null, dependencyMaintenanceRelease: null,
+      serviceLifecycleBefore: null, serviceLifecycleAfter: null, serviceObservations: {before:null,after:null}, lifecycleStateRestored,
       console: { log() {}, error() {} }, RECEIPT_RETENTION: 20, LOG_RUN_RETENTION: 5,
       managesGeneratedNextState,
       generatedNextEntryPresent: () => { assertObservationOwned(); return existsSync(next); },
@@ -1223,7 +1232,10 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
           cleanup: { completed: !unsettled, exit_observed: true, streams_closed: !unsettled, remaining_owned_processes: unsettled ? null : 0 } };
       },
     };
-    const result = await new AsyncFunction(...Object.keys(context), ownedBlock + "\nreturn { nextState, windowsHelperState, sharedGeneratedStateOwned, cleanupComplete, cleanupReason, cleanupErrors, executionReason, executionFailure, checkoutOwnership, serviceLifecycleBefore, serviceLifecycleAfter, generatedWindowsHelperPresentAfter }; ")(...Object.values(context));
+    const result = await new AsyncFunction(...Object.keys(context), ownedBlock + "\nreturn { nextState, windowsHelperState, sharedGeneratedStateOwned, cleanupComplete, cleanupReason, cleanupErrors, executionReason, executionFailure, checkoutOwnership, serviceLifecycleBefore, serviceLifecycleAfter, serviceLifecycleRestored, generatedWindowsHelperPresentAfter }; ")(...Object.values(context));
+    if (scenario === "success" || scenario === "isolated_success") {
+      assert.equal(result.serviceLifecycleRestored, true, scenario);
+    }
     if (historical) assert.deepEqual(historicalReads, [historicalGraph]);
     if (historicalRefusal) {
       assert.equal(attemptClaims, 0, "missing/invalid preparation cannot consume the attempt");
@@ -1232,6 +1244,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
       assert.equal(privateResource, null, "refusal precedes isolated resource creation");
     }
     if (historicalRefusal || ["wrong_npm", "checkout_busy", "capacity_busy", "acquisition_failure", "isolated_observation_invalid"].includes(scenario)) {
+      assert.equal(result.serviceLifecycleRestored, false, scenario);
       assert.equal(calls.phases, 0); assert.equal(calls.remove, 0); assert.equal(calls.release, 0);
       assert.equal(result.sharedGeneratedStateOwned, false);
       assert.equal(result.nextState.removed_after_execution, false);
