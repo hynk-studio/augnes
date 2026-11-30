@@ -1089,19 +1089,19 @@ passes the usual fresh-process receipt check. An interrupted predecessor
 supplies no passing coverage. A recorded failure keeps its existing correction
 and recovery rules.
 
-Keep the old linked worktree and its evidence. Use a separate clean detached
-worktree at the exact PR head. The registered host checks the original
-reservation, run pin, physical checkout and owner. When the old executor
-recorded that all its consumers had settled, the observer can use that evidence
-after the writer has exited. For older records with no complete accounting of
-children, a verified subsequent kernel boot can establish that they have exited.
-A free slot, missing PID or elapsed time alone cannot establish this. If an
-original receipt or completion surfaces first, reconcile it with the original
-reservation. A later recovery of an original failure on the same code and an
-overlapping check is reported as conflicting evidence for a successful successor.
+Leave available evidence in place and start the successor in a clean detached
+worktree at the exact PR head. After a subsequent boot of the registered host,
+the observer reads the kernel boot time and the original reservation from the
+host's ledger. If the reservation predates that boot, the old processes have
+exited. This works even if the earlier checkout, owner marker or pin is gone.
+On the same boot, the original checkout can supply the executor's evidence
+that its consumers settled and the writer exited. A recovered receipt or
+completion is reconciled with its original reservation. A recovered failure
+on the same code and an overlapping check remains conflicting evidence.
 
 From the candidate worktree, prepare the authorization scope with
-`node scripts/prepare-local-canonical-interruption.mjs --pull-request N --previous-checkout ABSOLUTE_PATH --maximum-total-attempts TOTAL`.
+`node scripts/prepare-local-canonical-interruption.mjs --pull-request N --maximum-total-attempts TOTAL`.
+For the same-boot settlement check, include `--previous-checkout ABSOLUTE_PATH`.
 For a reviewed selection pass the same `--selection FILE` to preparation and
 execution. Preparation reads the ledger and prints the private JSON to stdout
 and a short authorization statement to stderr. Save the JSON under
