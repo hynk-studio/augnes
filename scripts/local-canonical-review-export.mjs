@@ -1,4 +1,5 @@
 import { hasMaintenanceMarker } from "./local-canonical-maintenance.mjs";
+import { isInterruptedSuccessor } from "./local-canonical-interruption-authority.mjs";
 import { REVIEWED_REVISION_SCHEMA, isReviewedRevision, validReviewedRevisionAttempt, hasRetiredQualificationMarker, supportsSourceCorrection, hasReviewedIntegrationMarker } from "./local-canonical-attempts.mjs";
 import { isBrowserRevision, browserBindingMatches } from "./local-canonical-browser-revision.mjs";
 import { browserConsumersForPhase } from "./local-canonical-browser-identity.mjs";
@@ -14,6 +15,10 @@ import { isWholeFileGitRevision } from "./local-canonical-whole-file-git.mjs";
 export const REVIEW_EXPORT_SCHEMA = "augnes.local-canonical-private-review.v1";
 const pick = (value, names) => Object.fromEntries(names.filter(name => value?.[name] !== undefined).map(name => [name, value[name]]));
 export function createPrivateReviewExport(receipt) {
+  // The original carries the old reservation, the interruption witness and the
+  // cumulative grant. The historical export cannot reproduce this linkage.
+  if (isInterruptedSuccessor(receipt?.attempt?.source_correction))
+    throw new Error("review_export_interruption_requires_original");
   // This lossy historical projection is not a source for the new contract.
   // Retain the original receipt and its private artifact references instead.
   if (hasMaintenanceMarker(receipt)) throw new Error("review_export_maintenance_requires_original");
@@ -89,7 +94,8 @@ export function inspectPrivateReviewExport(value) {
   const copy = structuredClone(value); delete copy.export_fingerprint;
   let safe = true; try { assertPublicSafeReceipt(value); } catch { safe = false; }
   const revisionValid = (value.attempt?.source_correction?.schema === REVIEWED_REVISION_SCHEMA) || value.attempt?.source_correction?.kind === "reviewed_revision" || value.attempt?.revision_authority ? validReviewedRevisionAttempt(value.attempt) && value.receipt_version === 4 : true;
-  const correctionValid = !value.attempt?.source_correction || (supportsSourceCorrection(value.attempt.source_correction) && value.receipt_version === 4);
+  const correctionValid = !value.attempt?.source_correction || (!isInterruptedSuccessor(value.attempt.source_correction) &&
+    supportsSourceCorrection(value.attempt.source_correction) && value.receipt_version === 4);
   const p = value.attempt?.source_correction, runtime = value.inputs?.runtime_inputs;
   const browserValid = isBrowserRevision(p) ? validCanonicalRuntimeInputs(runtime) && !!runtime.browser &&
     digest(runtime) === p.inputs.identity_sha256 && Array.isArray(value.phases) && value.phases.every(phase => {

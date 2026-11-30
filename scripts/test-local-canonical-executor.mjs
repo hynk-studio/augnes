@@ -2,6 +2,7 @@
 import { ORDINARY_INITIAL_PREPARATION, isOrdinaryInitialPreparationRevision } from "./local-canonical-initial-preparation.mjs";
 import { isMaintenance } from "./local-canonical-maintenance.mjs";
 import { isImprovement } from "./local-canonical-improvement.mjs";
+import { isInterruptedSuccessor } from "./local-canonical-interruption-authority.mjs";
 import { hasRetiredQualificationMarker, supportsSourceCorrection, isReviewedIntegration, isReviewedRevision, REVIEWED_REVISION_PHASES, readSourceCorrectionProof as readCorrectionProof } from "./local-canonical-attempts.mjs";
 
 import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, MATERIAL_SOURCE_CORRECTION,
@@ -1096,7 +1097,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
     };
     const context = {
       checkoutContext: isolated ? "isolated-worktree" : "canonical", verificationContext: {}, signal: { aborted: false },
-      controller: new AbortController(), recoveryProofPath: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
+      controller: new AbortController(), recoveryProofPath: null, interruptionProof: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
       isMaintenance, isImprovement, isReviewedIntegration, isReviewedRevision, isBrowserRevision, isGitObservationRevision, isInventoryBoundRevision, isSerialAggregateRevision, isOrdinaryInitialPreparationRevision, digest, REVIEWED_REVISION_PHASES,
       sourceCorrection: revisionLane ? { schema: browserRefusal ? "augnes.local-canonical-source-correction.v8" : "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision", ...(revisionSettlement ? { settlement: { sha256: "c".repeat(64) } } : {}) } : null,
       authorizeReviewedRevision: async () => { authorityObserved = true; if (scenario === "revision_authority_refused") throw Object.assign(new Error("synthetic_authority_refusal"), { code: "synthetic_authority_refusal" }); return {}; },
@@ -1126,7 +1127,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
         else assert.equal(current?.live ?? null, revisionSettlement ? settlementLive : null);
         attemptClaims++;
         return {};
-      }, pinVerificationEvidence() {}, assertFrozenSource() {},
+      }, recordInterruptionConsumerSettlement() { return null; }, assertFrozenSource() {},
       createIsolatedInvocationResources: id => (privateResource = createIsolatedInvocationResources(id)),
       readPreparedR8ADependencies: repository => historicalRead("r8a", repository),
       readPreparedDurableDependencies: repository => historicalRead("durable", repository),
@@ -1375,7 +1376,7 @@ const successionProfiles = [
   { schema: "augnes.local-canonical-source-correction.v9", kind: "reviewed_revision" },
 ];
 const dispatchStart = executorSource.indexOf("            const reviewed = isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection);");
-const dispatchEnd = executorSource.indexOf("            pinVerificationEvidence(", dispatchStart);
+const dispatchEnd = executorSource.indexOf("\n          }\n          checkoutConsumersSettled = false;", dispatchStart);
 assert(dispatchStart > 0 && dispatchEnd > dispatchStart);
 const admissionDispatch = executorSource.slice(dispatchStart, dispatchEnd);
 const stockDispatchStart = executorSource.indexOf("  let runtimeInputs = null;", executorSource.indexOf("export async function validateReceiptAgainstCurrentRepository"));
@@ -1393,7 +1394,7 @@ function dispatchContext(candidate, authority, settlement = async () => null) {
   };
   const frozenInputs = { binding: {tree:"b".repeat(40)}, fingerprint:"c".repeat(64) };
   return { get observed() { return observed; }, get inspectedOptions() { return inspectedOptions; }, context: {
-    sourceCorrection:candidate, receipt:{receipt_version:4,inputs:frozenInputs,attempt:{source_correction:candidate}},
+    sourceCorrection:candidate, interruptionProof:null, isInterruptedSuccessor, receipt:{receipt_version:4,inputs:frozenInputs,attempt:{source_correction:candidate}},
     inputs:{snapshot:()=>frozenInputs,check(){}}, repositoryRoot:coexistenceRoot,
     isMaintenance,isImprovement,isReviewedIntegration,isReviewedRevision,isBrowserRevision,isGitObservationRevision,isInventoryBoundRevision,isSerialAggregateRevision,isMaterialSourceRevision,isProspectiveRequalification,isOrdinaryInitialPreparationRevision,
     GIT_CURRENT_STOCK_COMPARISON,gitRevisionInventory,gitRevisionStockComparison,
