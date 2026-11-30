@@ -2,68 +2,77 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readVerificationSelection, selectionDigest } from './canonical-verification-selection.mjs';
-import { AUTHORIZED_GITHUB_REPOSITORY, createGitHubObserverAuthorizationTransport } from './github-main-branch-transport.mjs';
+import { createGitHubObserverAuthorizationTransport } from './github-main-branch-transport.mjs';
 import { inspectAttemptHistory } from './local-canonical-attempts.mjs';
 import { collectRepositoryIdentity, runGit } from './local-canonical-environment.mjs';
-import { INTERRUPTION_SCHEMA, interruptionGrantText } from './local-canonical-interruption-authority.mjs';
-import { inspectInterruptionWitness } from './local-canonical-interruption-witness.mjs';
+import { assertTaskCapacity, checkPullRequestTarget, INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA,
+  interruptionGrantText, verificationTask } from './local-canonical-interruption-authority.mjs';
+import { inspectInterruptionWitness, inspectPriorBootInterruptionWitness } from './local-canonical-interruption-witness.mjs';
 import { admitVerificationContext, verificationAnchorRoot } from './local-canonical-verification-context.mjs';
 import { admitAndResolveVerificationPlan, buildPhasePlan } from './run-local-canonical-verification.mjs';
 
-import { interruptionGrantBlock } from './local-canonical-interruption-authority.mjs';
-
-// Rebuild the scope against the same witness and history at preparation and admission.
-export async function prepareInterruptionScope(values, current = {}) {
-  const number = Number(values['pull-request']);
-  const oneMore = current.oneMore === true && values['maximum-total-attempts'] === null;
-  let maximum = oneMore ? 1 : Number(values['maximum-total-attempts']);
-  const predecessorRoot = values['previous-checkout'];
-  if (!Number.isSafeInteger(number) || number <= 0 || !Number.isSafeInteger(maximum) || maximum <= 0 ||
-      !predecessorRoot || !path.isAbsolute(predecessorRoot) || !['changed', 'full'].includes(values.mode) ||
-      (values.mode === 'full' && values.selection)) throw new Error('Expected --pull-request NUMBER --previous-checkout ABSOLUTE_PATH --maximum-total-attempts NUMBER [--mode changed|full] [--selection FILE]');
-  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const context = current.context ?? admitVerificationContext({ repositoryRoot, kind: 'isolated-worktree' });
-  const anchorRoot = verificationAnchorRoot(context);
-  const identity = current.identity ?? collectRepositoryIdentity(repositoryRoot, { verificationContext: context });
-  const pr = current.pr ?? await createGitHubObserverAuthorizationTransport(number).pullRequest();
-  if (pr.number !== number || pr.state !== 'open' || pr.base?.repo?.full_name !== AUTHORIZED_GITHUB_REPOSITORY || pr.base.ref !== 'main' ||
-      pr.head?.repo?.full_name !== AUTHORIZED_GITHUB_REPOSITORY || identity.worktree_dirty || !identity.detached ||
-      identity.head_sha !== pr.head.sha) throw new Error('Use a clean detached worktree at the open pull request head');
-  const history = inspectAttemptHistory({ anchorRoot, repositoryRoot, branch: pr.head.ref });
-  if (oneMore) maximum += history.consumed_attempts;
-  if (history.restricted_history) throw new Error('This attempt has a separate authorization contract.');
-  if (history.completion_present) throw new Error('The predecessor has a completion. Reconcile its original receipt.');
-  if (history.consumed_attempts >= maximum) throw new Error('The proposed cumulative budget has no remaining attempts');
-  const witness = inspectInterruptionWitness({ anchorRoot, predecessorRoot, repositoryRoot, previous: history.previous });
-  const selection = values.selection ? readVerificationSelection(values.selection) : null;
-  const baseSha = pr.base.sha, headSha = pr.head.sha;
-  const { plan, integrationBase } = current.admission ?? await admitAndResolveVerificationPlan({ mode: values.mode, baseSha, headSha, root: repositoryRoot, selection });
-  if (integrationBase?.status !== 'admitted' || !['full-canonical', 'owner-targeted'].includes(plan.selected_plan))
-    throw new Error('The target has no admitted deciding verification plan');
-  const phases = current.phases ?? buildPhasePlan({ mode: values.mode, selectedPlan: plan.selected_plan, baseSha, headSha,
-    browserPhaseIds: plan.planner_browser_phase_ids, targetedPhaseIds: plan.planner_targeted_phase_ids, selection: plan.verification_selection });
-  const proof = { schema: INTERRUPTION_SCHEMA, kind: 'interruption_successor', pull_request: number, branch: pr.head.ref,
-    base: baseSha, head: headSha, tree: runGit(repositoryRoot, ['rev-parse', 'HEAD^{tree}']).trim(),
-    selection_sha256: plan.verification_selection ? selectionDigest(plan.verification_selection) : null,
-    phase_ids: phases.map(phase => phase.id), prior_family_id: history.family_id, prior_number: history.number,
-    prior_attempt_id: history.attempt_id, prior_reservation_sha256: history.prior_reservation_sha256,
-    prior_checkout_fingerprint: witness.checkout_fingerprint, consumed_attempts: history.consumed_attempts,
-    maximum_total_attempts: maximum, grant_comment_id: null };
-  return proof;
+// Preparation observes the same target and predecessor for both admission formats.
+// Only the family reservation consumes an invocation.
+export function prepareVerificationTask({ anchorRoot, repositoryRoot, identity, pr, target, previousCheckout, taskScope = null, legacy = false }) {
+  // The ordinary integration-base contract verifies the declared range. An
+  // older comment-bound grant also requires the PR's current base SHA.
+  checkPullRequestTarget(pr, target.pull_request, legacy ? target.base : null, target.head, identity.branch ?? null);
+  if (identity.worktree_dirty || identity.head_sha !== target.head || (previousCheckout != null && !path.isAbsolute(previousCheckout)))
+    throw new Error('Use the clean worktree for the open pull request');
+  const scope = { ...target, branch:pr.head.ref, tree:runGit(repositoryRoot, ['rev-parse', 'HEAD^{tree}']).trim() };
+  const history = inspectAttemptHistory({ anchorRoot, repositoryRoot, branch:scope.branch, allowMissing:true });
+  const task = verificationTask(scope, taskScope ?? history?.verification_task?.scope ?? 'exact');
+  if (!history && !legacy && previousCheckout == null) return { branch:scope.branch, task };
+  if (!history || !identity.detached || history.restricted_history || history.completion_present)
+    throw new Error('A detached successor needs the latest ordinary reservation without a completion');
+  if (!legacy) {
+    const prior = history.verification_task;
+    if (!prior || prior.scope !== task.scope || prior.target_sha256 !== task.target_sha256 ||
+        (scope.maximum_total_attempts !== null && scope.maximum_total_attempts !== prior.maximum_total_attempts))
+      throw new Error('This target or allowance is outside the recorded verification task');
+    scope.maximum_total_attempts = prior.maximum_total_attempts;
+  }
+  assertTaskCapacity(history.verification_task, history.consumed_attempts);
+  assertTaskCapacity(scope, history.consumed_attempts);
+  const subject = { anchorRoot, repositoryRoot, previous:history.previous };
+  let boundary;
+  if (previousCheckout == null) {
+    const witness = inspectPriorBootInterruptionWitness(subject);
+    boundary = { schema:INTERRUPTION_BOOT_SCHEMA, prior_boot_seconds:witness.prior_boot_seconds, anchor_fingerprint:witness.anchor_fingerprint };
+  } else {
+    const witness = inspectInterruptionWitness({ ...subject, predecessorRoot:previousCheckout });
+    boundary = { schema:INTERRUPTION_SCHEMA, prior_checkout_fingerprint:witness.checkout_fingerprint };
+  }
+  return { proof:{ ...boundary, kind:'interruption_successor', ...scope, prior_family_id:history.family_id, prior_number:history.number,
+    prior_attempt_id:history.attempt_id, prior_reservation_sha256:history.prior_reservation_sha256,
+    consumed_attempts:history.consumed_attempts, ...(legacy ? { grant_comment_id:null } : { authority:'task' }) } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) try {
-  const { values } = parseArgs({ options: {
-    'pull-request': { type: 'string' }, 'previous-checkout': { type: 'string' },
-    'maximum-total-attempts': { type: 'string' }, selection: { type: 'string' },
-    mode: { type: 'string', default: 'changed' }, 'grant-record': { type: 'boolean' },
+  const { values } = parseArgs({ options:{
+    'pull-request':{type:'string'}, 'previous-checkout':{type:'string'}, 'maximum-total-attempts':{type:'string'},
+    selection:{type:'string'}, mode:{type:'string',default:'changed'},
   } });
-  const proof = await prepareInterruptionScope(values);
-  if (values['grant-record']) console.log(interruptionGrantBlock(proof));
-  else {
-    console.log(JSON.stringify(proof, null, 2));
-    console.error(interruptionGrantText(proof));
-  }
+  const number = Number(values['pull-request']), maximum = Number(values['maximum-total-attempts']);
+  if (!Number.isSafeInteger(maximum) || maximum < 1 || !['changed', 'full'].includes(values.mode) ||
+      (values.mode === 'full' && values.selection)) throw new Error('Expected --pull-request NUMBER --maximum-total-attempts NUMBER [--previous-checkout PATH] [--mode changed|full] [--selection FILE]');
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const context = admitVerificationContext({ repositoryRoot, kind:'isolated-worktree' });
+  const identity = collectRepositoryIdentity(repositoryRoot, { verificationContext:context });
+  const pr = await createGitHubObserverAuthorizationTransport(number).pullRequest();
+  const baseSha = pr.base.sha, headSha = pr.head.sha, mode = values.mode;
+  const selection = values.selection ? readVerificationSelection(values.selection) : null;
+  const { plan, integrationBase } = await admitAndResolveVerificationPlan({ mode, baseSha, headSha, root:repositoryRoot, selection });
+  if (integrationBase?.status !== 'admitted' || !['full-canonical', 'owner-targeted'].includes(plan.selected_plan))
+    throw new Error('The target has no admitted deciding verification plan');
+  const phases = buildPhasePlan({ mode, selectedPlan:plan.selected_plan, baseSha, headSha,
+    browserPhaseIds:plan.planner_browser_phase_ids, targetedPhaseIds:plan.planner_targeted_phase_ids, selection:plan.verification_selection });
+  const { proof } = prepareVerificationTask({ anchorRoot:verificationAnchorRoot(context), repositoryRoot, identity, pr,
+    target:{ pull_request:number, base:baseSha, head:headSha, phase_ids:phases.map(phase => phase.id),
+      selection_sha256:plan.verification_selection ? selectionDigest(plan.verification_selection) : null, maximum_total_attempts:maximum },
+    previousCheckout:values['previous-checkout'], legacy:true });
+  console.log(JSON.stringify(proof, null, 2));
+  console.error(interruptionGrantText(proof));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

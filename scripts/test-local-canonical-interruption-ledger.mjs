@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import childProcess, { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,9 +10,11 @@ import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "
 import { beginAttempt, finishAttempt, inspectAttemptHistory, inspectAttemptRecords } from "./local-canonical-attempts.mjs";
 import { acquireCheckoutVerificationOwnership, checkoutVerificationFingerprint, releaseCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
 import { freezeInputContract, digest } from "./local-canonical-inputs.mjs";
-import { INTERRUPTION_SCHEMA, interruptionGrantText, observeInterruptionAuthorization } from "./local-canonical-interruption-authority.mjs";
+import { INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA, interruptionGrantText, observeInterruptionAuthorization } from "./local-canonical-interruption-authority.mjs";
 import { recordInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { finalizeReceipt } from "./local-canonical-receipt.mjs";
+import { physicalFingerprint } from "./local-canonical-verification-context.mjs";
+import { prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const artifact = ".augnes-local-verification";
@@ -44,7 +47,8 @@ function receipt(attempt, repositoryRoot, base, finishedAt = new Date().toISOStr
   const interrupted = attempt.source_correction?.kind === "interruption_successor";
   return finalizeReceipt({ receipt_version: 4, run: { id: attempt.attempt_id, finished_at: finishedAt },
     repository: { head_sha: attempt.head, tree_sha: attempt.tree, base_sha: base, branch: interrupted ? null : branch, detached: interrupted },
-    attempt, evidence: { mode: "changed" }, verification_context: {kind: "isolated-worktree"},
+    attempt, evidence: { mode: "changed" }, verification_context: {kind: "isolated-worktree",
+      anchor_fingerprint: physicalFingerprint(path.join(path.dirname(repositoryRoot), "anchor"))},
     checkout_ownership: { checkout_fingerprint: checkoutVerificationFingerprint(repositoryRoot) },
     inputs: { binding: { selection_sha256: selected } }, phases: phaseIds.map(id => ({ id })),
     outcome: { disposition: "completed_success" }, cleanup: { completed: true } });
@@ -73,12 +77,32 @@ function installOriginalPair(root, state, {finishedAt = state.previous.started_a
   return { original, terminal, saved };
 }
 
-function initial(root) {
+function taskPlan(root, label, previous, maximum = null, changes = {}, taskScope = null) {
+  const anchorRoot = path.join(root, "anchor"), repositoryRoot = path.join(root, label);
+  const base = git(anchorRoot, "rev-parse", "HEAD^"), head = git(repositoryRoot, "rev-parse", "HEAD");
+  const ref = (ref, sha) => ({repo:{full_name:repo}, ref, sha});
+  const pr = {number:3, state:"open", base:ref("main",base), head:ref(branch,head)};
+  return prepareVerificationTask({anchorRoot, repositoryRoot, pr, taskScope,
+    identity:{head_sha:head, branch:label === "old" ? branch : null, detached:label !== "old", worktree_dirty:false},
+    previousCheckout:previous ? path.join(root,previous) : null,
+    target:{pull_request:3, base, head, selection_sha256:selected, phase_ids:phaseIds, maximum_total_attempts:maximum, ...changes}});
+}
+
+function initial(root, legacy, taskLimit) {
   const anchorRoot = path.join(root, "anchor"), repositoryRoot = path.join(root, "old");
   const head = git(repositoryRoot, "rev-parse", "HEAD"), tree = git(repositoryRoot, "rev-parse", "HEAD^{tree}");
   const owner = acquireCheckoutVerificationOwnership({ repositoryRoot }), inputs = input(repositoryRoot, head, tree);
   const attempt = beginAttempt({ anchorRoot, repositoryRoot, checkoutOwner: owner, branch, head, tree, runId: "original",
+    ...(taskLimit !== undefined ? { task:taskPlan(root,"old",null,taskLimit,{},taskLimit === null ? "pull-request" : "exact").task, acceptedMain:git(anchorRoot,"rev-parse","HEAD^") } : {}),
     contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs });
+  if (legacy) {
+    // Model the earlier format and a writer that exited before releasing its marker or publishing a receipt.
+    const file = path.join(familyPath(root, attempt.family_id), "attempt-1.json");
+    const record = read(file);
+    delete record.consumer_settlement_sha256;
+    fs.writeFileSync(file, JSON.stringify(record) + "\n");
+    return;
+  }
   releaseConsumers(repositoryRoot, owner, attempt);
   releaseCheckoutVerificationOwnership(owner, repositoryRoot);
 }
@@ -118,7 +142,7 @@ async function candidate(root, label, action) {
   } finally { releaseCheckoutVerificationOwnership(owner, repositoryRoot); }
 }
 
-function fixture(root, name) {
+function fixture(root, name, {legacy = false, taskLimit} = {}) {
   const dir = path.join(root, name), anchor = path.join(dir, "anchor");
   fs.mkdirSync(anchor, {recursive:true});
   git(anchor, "init", "--initial-branch=main");
@@ -126,9 +150,15 @@ function fixture(root, name) {
   git(anchor, "remote", "add", "origin", "https://github.com/" + repo + ".git");
   fs.writeFileSync(path.join(anchor, "file"), "old"); git(anchor, "add", "file"); git(anchor, "commit", "-m", "initial");
   git(anchor, "worktree", "add", "-b", branch, path.join(dir, "old"));
+  if (taskLimit === null) {
+    const old = path.join(dir, "old");
+    fs.writeFileSync(path.join(old, "file"), "first PR revision");
+    git(old, "commit", "-am", "first PR revision");
+  }
   fs.writeFileSync(path.join(anchor, "file"), "updated"); git(anchor, "commit", "-am", "updated");
+  if (typeof taskLimit === "number") git(path.join(dir,"old"), "merge", "--ff-only", "main");
   for (const label of ["one","two","three"]) git(anchor, "worktree", "add", "--detach", path.join(dir, label), "HEAD");
-  execFileSync(process.execPath, [script, "initial"], {cwd:dir});
+  execFileSync(process.execPath, [script, "initial", ...(legacy ? ["legacy"] : taskLimit !== undefined ? ["task", JSON.stringify(taskLimit)] : [])], {cwd:dir});
   return dir;
 }
 
@@ -139,7 +169,7 @@ function request(root, predecessor, grantId, at, adjust = {}) {
     base:git(anchorRoot, "rev-parse", "HEAD^"), head:git(anchorRoot, "rev-parse", "HEAD"), tree:git(anchorRoot, "rev-parse", "HEAD^{tree}"),
     selection_sha256:selected, phase_ids:[...phaseIds], prior_family_id:history.family_id, prior_number:history.number,
     prior_attempt_id:history.attempt_id, prior_reservation_sha256:history.prior_reservation_sha256,
-    prior_checkout_fingerprint:checkoutVerificationFingerprint(path.join(root, predecessor)),
+    ...(predecessor ? {prior_checkout_fingerprint:checkoutVerificationFingerprint(path.join(root, predecessor))} : {}),
     consumed_attempts:history.consumed_attempts, maximum_total_attempts:history.consumed_attempts + 1, grant_comment_id:grantId, ...adjust };
   const state = { proof, previous:history.previous, at:at ?? new Date().toISOString() };
   const file = path.join(root, "request.json");
@@ -153,8 +183,7 @@ function invoke(root, label, action) {
   return read(path.join(root, label + ".result"));
 }
 
-async function raceAndStock(root) {
-  const state = request(root,"old",47);
+async function raceAndReadStock(root, state) {
   const labels = ["one","two"];
   const exits = labels.map(label => once(spawn(process.execPath, [script, label, "race"], {cwd:root, stdio:["ignore","ignore","inherit"]}), "exit"));
   const deadline = Date.now() + 10000;
@@ -183,7 +212,13 @@ async function raceAndStock(root) {
   assert.deepEqual(fs.readdirSync(source).sort(),["attempt-1.json","correction-successor.json"]);
   assert.equal(invoke(root,"three","ordinary").admitted,false);
   assert.equal(inspectAttemptHistory({anchorRoot,repositoryRoot,branch}).consumed_attempts,2);
+  return {context, source, edgeFile, originalRaw, edgeBytes};
+}
 
+async function raceAndStock(root) {
+  const state = request(root,"old",47);
+  const {context,source,edgeFile,originalRaw,edgeBytes} = await raceAndReadStock(root, state);
+  const anchorRoot = context.anchorRoot;
   // Quarantined original runs only regain their genuine historical outcome
   // from a matching pair that predates the new invocation.
   const late = installOriginalPair(root,state), terminalBytes = fs.readFileSync(late.terminal);
@@ -240,9 +275,136 @@ async function cumulative(root) {
   assert.equal(tip.completion_present,true);
 }
 
+// Installed only in disposable fixture processes; all Git worktrees and attempt files are real.
+function simulateKernelBoot(seconds) {
+  const readFile = fs.readFileSync, spawnSync = childProcess.spawnSync;
+  fs.readFileSync = (file, ...args) => file === "/proc/stat" ? `btime ${seconds}\n` : readFile(file, ...args);
+  childProcess.spawnSync = (command, args, ...rest) => {
+    if (command === "/usr/sbin/sysctl" && args.join(" ") === "-n kern.boottime") {
+      return {status: 0, stdout: `{ sec = ${seconds}, usec = 0 }\n`};
+    }
+    return spawnSync(command, args, ...rest);
+  };
+  syncBuiltinESMExports();
+}
+
+async function bootSuccessor(root) {
+  const anchorRoot = path.join(root, "anchor"), oldRoot = path.join(root, "old"), candidateRoot = path.join(root, "one");
+  const history = inspectAttemptHistory({anchorRoot, repositoryRoot: candidateRoot, branch});
+  const previous = history.previous, family = familyPath(root, previous.family_id);
+  const reservation = path.join(family, "attempt-1.json"), originalBytes = fs.readFileSync(reservation);
+  const oldReceipt = receipt(previous, oldRoot, git(anchorRoot, "rev-parse", "HEAD^"), previous.started_at);
+  assert.equal(previous.consumer_settlement_sha256, undefined);
+  assert.ok(fs.existsSync(path.join(oldRoot, artifact, "checkout-owner.json")));
+  assert.ok(fs.existsSync(path.join(oldRoot, artifact, "pins", "original.json")));
+  const boot = Math.floor(Date.now() / 1000) + 1;
+  await delay(boot * 1000 - Date.now() + 5);
+  const settings = {schema: INTERRUPTION_BOOT_SCHEMA, prior_boot_seconds: boot, anchor_fingerprint: physicalFingerprint(anchorRoot)};
+  const bootFile = path.join(root, "fixture-boot.json");
+  const setBoot = seconds => fs.writeFileSync(bootFile, JSON.stringify(seconds));
+  const refuse = (adjust, code) => {
+    request(root, null, 81, null, {...settings, ...adjust});
+    const result = invoke(root, "one", "ordinary");
+    assert.deepEqual(result, {admitted: false, code});
+    assert.deepEqual(fs.readdirSync(family), ["attempt-1.json"]);
+    fs.unlinkSync(path.join(root, "one.result"));
+  };
+  setBoot(boot);
+  const originalFile = receiptPath(oldRoot, previous);
+  fs.mkdirSync(path.dirname(originalFile), {recursive: true, mode: 0o700});
+  write(originalFile, oldReceipt);
+  refuse({}, "interruption_predecessor_receipt_present");
+  fs.unlinkSync(originalFile);
+
+  // Preserve the checkout as an archive outside its registered location. The old path and marker are unavailable to admission.
+  fs.renameSync(oldRoot, path.join(root, "archived-checkout"));
+  assert.equal(fs.existsSync(oldRoot), false);
+  const olderBoot = Math.floor(Date.parse(previous.started_at) / 1000) - 60;
+  setBoot(olderBoot);
+  refuse({prior_boot_seconds: olderBoot}, "interruption_processes_unsettled");
+  const declaredBoot = boot - 1;
+  setBoot(boot);
+  refuse({prior_boot_seconds: declaredBoot}, "interruption_boot_changed");
+  refuse({anchor_fingerprint: physicalFingerprint(candidateRoot)}, "interruption_predecessor_changed");
+  const anchorReceipt = receiptPath(anchorRoot, previous);
+  fs.mkdirSync(path.dirname(anchorReceipt), {recursive: true, mode: 0o700});
+  write(anchorReceipt, oldReceipt);
+  refuse({}, "interruption_predecessor_receipt_present");
+  fs.unlinkSync(anchorReceipt);
+
+  simulateKernelBoot(boot);
+  const state = request(root, null, 81, null, settings);
+  const {context,edgeFile,edgeBytes} = await raceAndReadStock(root, state);
+  const nextBoot = Math.floor(Date.now() / 1000);
+  if (nextBoot <= boot) await delay((boot + 1) * 1000 - Date.now() + 5);
+  simulateKernelBoot(Math.floor(Date.now() / 1000));
+  assert.equal(inspectAttemptRecords(context), true, "the recorded grant still validates after another host boot");
+  write(anchorReceipt, oldReceipt);
+  assert.equal(inspectAttemptRecords(context), false, "late partial originals invalidate a favorable stock read");
+  fs.unlinkSync(anchorReceipt);
+  const completion = path.join(family, "completion-1.json");
+  write(completion, {contract: previous.contract, attempt_id: previous.attempt_id,
+    receipt_fingerprint: oldReceipt.integrity.content_fingerprint, disposition: oldReceipt.outcome.disposition,
+    cleanup_complete: true, infrastructure_code: null, finished_at: previous.started_at});
+  assert.equal(inspectAttemptRecords(context), false, "a completion alone cannot determine the old result");
+  const foreignReceipt = finalizeReceipt({...oldReceipt, verification_context: {kind: "isolated-worktree", anchor_fingerprint: physicalFingerprint(candidateRoot)}});
+  const completionBytes = fs.readFileSync(completion);
+  fs.writeFileSync(completion, JSON.stringify({...JSON.parse(completionBytes), receipt_fingerprint: foreignReceipt.integrity.content_fingerprint}));
+  write(anchorReceipt, foreignReceipt);
+  assert.equal(inspectAttemptRecords(context), false, "a receipt and matching completion from the wrong anchor cannot settle this attempt");
+  fs.unlinkSync(anchorReceipt);
+  fs.writeFileSync(completion, completionBytes);
+  write(anchorReceipt, oldReceipt);
+  assert.equal(inspectAttemptRecords(context), true, "a recovered, matching historical pair reconciles to the original attempt");
+  assert.deepEqual(fs.readFileSync(reservation), originalBytes);
+  assert.deepEqual(fs.readFileSync(edgeFile), edgeBytes);
+  assert.equal(fs.existsSync(oldRoot), false);
+}
+
+async function taskContinuations(root, limit) {
+  const file = path.join(root, "request.json");
+  if (limit !== null) {
+    assert.throws(() => taskPlan(root,"one","old",null,{phase_ids:["different"]}), /outside the recorded/);
+    assert.throws(() => taskPlan(root,"one","old",null,{},"pull-request"), /outside the recorded/);
+  } else assert.notEqual(git(path.join(root,"old"),"rev-parse","HEAD"),git(path.join(root,"one"),"rev-parse","HEAD"));
+  for (const [label, prior] of [["one","old"],["two","one"]]) {
+    const {proof} = taskPlan(root,label,prior);
+    assert.equal(proof.maximum_total_attempts,limit);
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+    write(file,{proof});
+    const result=invoke(root,label,limit === null && label === "two" ? "complete" : "abandon");
+    assert.equal(result.admitted,true);
+    assert.equal(result.attempt.interruption_grant,undefined);
+    if (limit === null && label === "two") {
+      const repositoryRoot=path.join(root,label);
+      assert.ok(inspectAttemptRecords({anchorRoot:path.join(root,"anchor"),repositoryRoot,
+        receipt:read(receiptPath(repositoryRoot,result.attempt)),interruptionAuthorization:await observer(proof)}));
+    }
+  }
+  const history = inspectAttemptHistory({anchorRoot:path.join(root,"anchor"),repositoryRoot:path.join(root,"three"),branch});
+  assert.equal(history.consumed_attempts,3);
+  assert.deepEqual(history.used_grants,[]);
+  if (limit !== null) {
+    assert.throws(() => taskPlan(root,"three","two"), /verification_task_budget_exhausted/);
+    assert.throws(() => taskPlan(root,"three","two",limit+1), /outside the recorded/);
+    const fourth = request(root,"two",99);
+    delete fourth.proof.grant_comment_id;
+    fourth.proof.authority = "task";
+    fs.unlinkSync(file);
+    write(file,fourth);
+    assert.deepEqual(invoke(root,"three","abandon"),{admitted:false,code:"verification_task_budget_exhausted"});
+    assert.equal(inspectAttemptHistory({anchorRoot:path.join(root,"anchor"),repositoryRoot:path.join(root,"three"),branch}).consumed_attempts,limit);
+  }
+}
+
 const root=fs.realpathSync(".");
-if (process.argv[2] === "initial") initial(root);
-else if (process.argv[2]) await candidate(root,process.argv[2],process.argv[3]);
+if (process.argv[2] === "initial") initial(root, process.argv[3] === "legacy", process.argv[3] === "task" ? JSON.parse(process.argv[4]) : undefined);
+else if (process.argv[2] === "boot-successor") await bootSuccessor(root);
+else if (process.argv[2]) {
+  const bootFile = path.join(root, "fixture-boot.json");
+  if (fs.existsSync(bootFile)) simulateKernelBoot(read(bootFile));
+  await candidate(root,process.argv[2],process.argv[3]);
+}
 else {
   const resource=createCanonicalTestResourceRoot("ag-resource-test-");
   try {
@@ -251,8 +413,10 @@ else {
     assert.deepEqual(invoke(recovery,"one","restore"),{admitted:false,code:"interruption_original_present"});
     assert.deepEqual(fs.readdirSync(familyPath(recovery,state.previous.family_id)).sort(),["attempt-1.json","completion-1.json"]);
     await cumulative(fixture(resource.root,"cumulative"));
+    for (const limit of [3,null]) await taskContinuations(fixture(resource.root,"task-"+limit,{taskLimit:limit}),limit);
     await lateFailure(fixture(resource.root,"failure"),true);
     await lateFailure(fixture(resource.root,"corrected"),false);
+    execFileSync(process.execPath, [script, "boot-successor"], {cwd: fixture(resource.root, "boot", {legacy: true}), stdio: "inherit"});
   } finally { assert.ok(cleanupCanonicalTestResources([resource]).every(r=>r.completed)); }
   console.log("interruption ledger: one concurrent admission, restored originals reconciled, grant and cumulative lineage verified");
 }

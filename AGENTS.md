@@ -106,8 +106,9 @@ A different method, candidate, delegate or round carries the same consumption.
 Count outstanding reservations once. Preserve exact grants, explicit limits and
 stop instructions. A timeout leaves the outcome unknown. For an interrupted
 run, preserve the reservation and fence the old writer before spending any
-remaining authority. Read an existing scoped approval at its source and
-  reconcile each use with the shared ledger.
+remaining authority. Contributors decide whether another run can change the
+acceptance decision within that delegation. Seek a new decision when the work
+would exceed its scope or an explicit limit.
 
 ### Bounded completion and problem response
 
@@ -193,19 +194,13 @@ Acceptance and authority to merge remain separate.
 - Do not retry a failed exact-head deciding run merely to obtain a pass. A
   source change creates a new verification target; when deciding execution is
   applicable, it requires a new deciding run. The Local Canonical policy permits
-  at most one linked recovery invocation for a frozen candidate only after a
-  substantiated infrastructure cause has been corrected and verified. Product
-  failures, unknown timeouts, safety violations and cosmetic commits do not
-  reset or acquire that allowance. The policy's separately authenticated
-  [prospective-requalification path](.github/LOCAL_CANONICAL_VERIFICATION.md#explicit-prospective-requalification-after-a-settled-watchdog-failure)
-  can authorize a new bounded verification decision after a supported settled
-  watchdog failure without claiming a repair. It neither replenishes recovery
-  nor changes the historical result, required evidence or issued grant limits.
+  a linked recovery for a settled infrastructure failure with a demonstrated
+  remedy. Preserve product failures and explicit grant limits.
 - Repeated focused checks can diagnose intermittent behavior within the task
   budget. Retain the outcome of every run and report the series together.
   An admitted run interrupted before its terminal receipt remains spent with
   an unknown outcome. The [interrupted-attempt procedure](.github/LOCAL_CANONICAL_VERIFICATION.md#interrupted-attempts-without-a-terminal-receipt)
-  can admit a separately authorized successor after the old execution is fenced.
+  can admit another run under the original task delegation after the old execution is fenced.
 
 ## Pull requests
 

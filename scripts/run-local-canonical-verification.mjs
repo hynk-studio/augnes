@@ -28,8 +28,9 @@ import { freezeInputContract, monitorInputContract, digest, deriveOperationalDis
 import { beginAttempt, finishAttempt, prepareAttemptDependencies, readRecoveryProof, readSourceCorrectionProof, inspectAttemptRecords, hasRetiredQualificationMarker, isReviewedRevision, isWebPlanningClientRevision, authorizeReviewedRevision, REVIEWED_REVISION_PHASES, improvementMaterial, maintenanceMaterial, isReviewedIntegration, hasReviewedIntegrationMarker, integrationMaterial, authorizeIntegration, observeIntegrationAuthority } from "./local-canonical-attempts.mjs";
 import { isImprovement, hasImprovementMarker, authorizeImprovement, observeImprovementAuthority } from "./local-canonical-improvement.mjs";
 import { readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
-import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
-import { prepareInterruptionScope } from "./prepare-local-canonical-interruption.mjs";
+import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
+import { createGitHubObserverAuthorizationTransport } from "./github-main-branch-transport.mjs";
+import { prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
 import { recordInterruptionConsumerSettlement, discardInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, gitRevisionInventory,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
@@ -169,7 +170,6 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-attempts.mjs",
   "scripts/local-canonical-legacy-admission.mjs",
   "scripts/local-canonical-interruption-authority.mjs",
-  "scripts/local-canonical-grant-prose.mjs",
   "scripts/local-canonical-interruption-witness.mjs",
   "scripts/prepare-local-canonical-interruption.mjs",
   "scripts/local-canonical-interruption-ledger.mjs",
@@ -536,8 +536,9 @@ export async function executeLocalCanonicalVerification({
   recoveryProofPath = null,
   interruptionProofPath = null,
   interruptionGrantId = null,
-  interruptionRecord = null,
-  interruptionPr = null,
+  pullRequest = null,
+  taskScope = null,
+  maximumTotalAttempts = null,
   predecessorRoot = null,
   selection = null,
   sourceCorrectionProofPath = null,
@@ -581,11 +582,11 @@ export async function executeLocalCanonicalVerification({
   });
 
   const sourceCorrection = sourceCorrectionProofPath ? readSourceCorrectionProof(resolveArtifactPath(sourceCorrectionProofPath), repositoryRoot) : null;
-  if ((interruptionRecord === null) !== (interruptionPr === null) ||
-      (predecessorRoot !== null && (!interruptionRecord || !path.isAbsolute(predecessorRoot))) ||
-      (interruptionRecord !== null && (interruptionProofPath || interruptionGrantId !== null))) {
-    throw Object.assign(new Error("interruption_grant_invalid"), { code: "interruption_grant_invalid" });
-  }
+  const decidingTask = integrationBase?.status === "admitted" && ["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan);
+  if ((pullRequest === null && (taskScope !== null || maximumTotalAttempts !== null || predecessorRoot !== null)) ||
+      (pullRequest !== null && (interruptionProofPath || interruptionGrantId !== null || recoveryProofPath || sourceCorrectionProofPath ||
+        !["changed","full"].includes(mode) || (!decidingTask && (predecessorRoot !== null || maximumTotalAttempts !== null)))))
+    throw Object.assign(new Error("verification_task_arguments_invalid"), { code:"verification_task_arguments_invalid" });
   const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
     mode,
     selectedPlan: plan.selected_plan,
@@ -595,11 +596,15 @@ export async function executeLocalCanonicalVerification({
     targetedPhaseIds: plan.planner_targeted_phase_ids,
     selection: plan.verification_selection,
   });
-  const interruptionProof = interruptionRecord !== null ? await readInterruptionAuthorization(Number(interruptionPr), interruptionRecord,
-    (pr, maximum) => prepareInterruptionScope({
-      'pull-request': interruptionPr, 'maximum-total-attempts': maximum, 'previous-checkout': predecessorRoot ?? undefined, mode,
-    }, { oneMore: maximum === null, context: verificationContext, identity: identityBefore, pr, admission: { plan, integrationBase }, phases: phaseDefinitions })) :
-    interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null;
+  const taskAdmission = pullRequest === null || !decidingTask ? null : prepareVerificationTask({
+    anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, identity: identityBefore, taskScope,
+    pr: await createGitHubObserverAuthorizationTransport(Number(pullRequest)).pullRequest(),
+    target: { pull_request:Number(pullRequest), base:baseSha, head:headSha, phase_ids:phaseDefinitions.map(phase => phase.id),
+      selection_sha256:plan.verification_selection ? selectionDigest(plan.verification_selection) : null,
+      maximum_total_attempts:maximumTotalAttempts === null ? null : Number(maximumTotalAttempts) }, previousCheckout:predecessorRoot,
+  });
+  const interruptionProof = taskAdmission?.proof ??
+    (interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null);
   if ((interruptionGrantId !== null && !interruptionProof) || isInterruptedSuccessor(sourceCorrection) || (interruptionProof &&
       (recoveryProofPath || sourceCorrectionProofPath || !["changed", "full"].includes(mode) ||
        checkoutContext !== "isolated-worktree" || !identityBefore.detached ||
@@ -852,7 +857,7 @@ export async function executeLocalCanonicalVerification({
             if (reviewed && (((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || plan.selected_plan !== "full-canonical" ||
                 digest(phaseDefinitions.map(p => p.id)) !== digest(REVIEWED_REVISION_PHASES))) throw Object.assign(new Error("reviewed_revision_workload_invalid"), { code: "reviewed_revision_workload_invalid" });
             attempt = await beginAttempt({ anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, checkoutOwner,
-              branch: identityBefore.branch, head: headSha, tree: inputs.snapshot().binding.tree, runId,
+              branch: taskAdmission?.branch ?? identityBefore.branch, task: taskAdmission?.task, head: headSha, tree: inputs.snapshot().binding.tree, runId,
               contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs, acceptedMain: baseSha,
               recoveryProof: recoveryProofPath ? readRecoveryProof(resolveArtifactPath(recoveryProofPath)) : null,
               ...(interruptionProof ? { interruption: {
@@ -2559,7 +2564,8 @@ function parseCli(argv) {
   if (["changed", "full"].includes(mode)) {
     allowed.add("interruption-successor");
     allowed.add("interruption-grant");
-    allowed.add("interruption-authorization");
+    allowed.add("maximum-total-attempts");
+    allowed.add("task-scope");
     allowed.add("pull-request");
     allowed.add("previous-checkout");
   }
@@ -2596,8 +2602,9 @@ function parseCli(argv) {
     recoveryProofPath: options.get("recovery-proof") ?? null,
     interruptionProofPath: options.get("interruption-successor") ?? null,
     interruptionGrantId: options.get("interruption-grant") ?? null,
-    interruptionRecord: options.get("interruption-authorization") ?? null,
-    interruptionPr: options.get("pull-request") ?? null,
+    maximumTotalAttempts: options.get("maximum-total-attempts") ?? null,
+    taskScope: options.get("task-scope") ?? null,
+    pullRequest: options.get("pull-request") ?? null,
     predecessorRoot: options.get("previous-checkout") ?? null,
     sourceCorrectionProofPath: options.get("source-correction-proof") ?? null,
   };

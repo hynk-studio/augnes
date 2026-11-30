@@ -24,7 +24,8 @@ any separately authorized repository action remains outside verification.
 For changes confined to verification tooling, review the affected behavior on
 the exact diff. This includes a change to the selector itself. Use the accepted
 base to establish the workload and check the proposed classifier against
-representative changes. Use the registered host for claims about its kernel,
+representative changes. Check existing product and packaging consumers in both
+trees before treating a script as verification-only. Use the registered host for claims about its kernel,
 sockets, installed services or shared resources. A product Full run is
 appropriate when a product effect or an existing grant requires its coverage.
 
@@ -68,9 +69,11 @@ below; none require a Local Canonical receipt:
 ```bash
 npm run verify:local:quick
 npm run verify:local:changed -- \
+  --pull-request <number> \
   --base <exact-40-character-base-sha> \
   --head <exact-40-character-head-sha>
 npm run verify:local:full -- \
+  --pull-request <number> \
   --base <exact-40-character-base-sha> \
   --head <exact-40-character-head-sha>
 ```
@@ -118,7 +121,7 @@ Create a task-owned Git worktree registered to `/Users/hynk/code/augnes` from
 the intended candidate, then invoke its own executor from that checkout:
 
 ```bash
-npm run verify:local:changed -- --checkout-context isolated-worktree \
+npm run verify:local:changed -- --pull-request <number> --checkout-context isolated-worktree \
   --base <exact-40-character-base-sha> --head <exact-40-character-head-sha>
 ```
 
@@ -1009,7 +1012,7 @@ keyed by repository and branch, not by wrapper PID, checkout or commit. It
 consumes one initial complete invocation only after admission. A pre-admission
 refusal records no executed coverage. A started but unsettled attempt blocks
 automatic admission. The [interrupted-attempt procedure](#interrupted-attempts-without-a-terminal-receipt)
-governs a separately authorized successor. Original attempt and completion
+governs continuation under the recorded task delegation or a previously issued grant. Original attempt and completion
 records are never overwritten.
 
 At most one explicit recovery invocation is available for the same frozen
@@ -1044,40 +1047,38 @@ passes the usual fresh-process receipt check. An interrupted predecessor
 supplies no passing coverage. A recorded failure keeps its existing correction
 and recovery rules.
 
-Keep the old linked worktree and its evidence. Use a separate clean detached
-worktree at the exact PR head. The registered host checks the original
-reservation, run pin, physical checkout and owner. When the old executor
-recorded that all its consumers had settled, the observer can use that evidence
-after the writer has exited. For older records with no complete accounting of
-children, a verified subsequent kernel boot can establish that they have exited.
-A free slot, missing PID or elapsed time alone cannot establish this. If an
-original receipt or completion surfaces first, reconcile it with the original
-reservation. A later recovery of an original failure on the same code and an
-overlapping check is reported as conflicting evidence for a successful successor.
+For an ordinary delegated PR task, pass `--pull-request N` to Changed or Full
+with the exact base, head and intended selection. On the first admission, record
+`--maximum-total-attempts TOTAL` if the assignment specifies a count. The
+executor binds the PR, branch, base, head, tree and ordered checks to the first
+reservation by default. If the assignment covers later revisions of that PR
+and their planned checks, record `--task-scope pull-request` at first admission.
+Each successor qualifies its own exact range and workload under the same
+cumulative allowance. A task without a count still runs within its assigned time, cost
+and resource limits. The operator accounts for those limits and any stop or
+withdrawal before each launch. A run with its own one-use grant keeps that limit.
 
-From the candidate worktree, prepare the authorization scope with
-`node scripts/prepare-local-canonical-interruption.mjs --pull-request N --previous-checkout ABSOLUTE_PATH --maximum-total-attempts TOTAL`.
-For a reviewed selection pass the same `--selection FILE` to preparation and
-execution. The runner can read an existing scoped approval directly.
-Pass the exact base and head, `--checkout-context isolated-worktree`,
-`--pull-request N` and `--interruption-authorization review:ID` or
-`comment:ID` to the usual Changed or Full command. Supply the checkout witness
-when the applicable fencing method needs it. A review can identify its target
-through its reviewed commit. A comment must identify the exact commit.
+After an interruption, use the same command in a fresh detached worktree with
+`--checkout-context isolated-worktree`. The executor reads the task and the
+spent reservations from the shared branch ledger. It checks the current PR
+and the exact workload. One contender can reserve the successor. No additional
+approval message or proof file is needed. A change of scope, a spent explicit
+ceiling or conflicting evidence needs a separate decision.
 
-The verifier reads explicit affirmative grants in English or Korean, including
-an additional run or a standing cumulative allowance. It checks the original
-author's permission, PR, commit, workload and remaining count. A standing grant
-can cover successive interruptions up to its original ceiling. The receipt
-binds the original text and the ledger records each use. Quoted instructions,
-conditions the verifier cannot establish, an edited source and ambiguous
-scope do not authorize a run. A general review approval carries no execution
-allowance. The source and the ledger determine when fresh authority is needed.
+Preserve any available originals. A later kernel boot on the registered host
+can fence the old execution using the original reservation and host anchor.
+For a settled writer on the same boot, pass `--previous-checkout PATH` so the
+observer can inspect its checkout and child settlement. A free slot, a missing
+PID or a timeout alone leaves ownership unresolved. Reconcile any recovered
+receipt with its own reservation. An overlapping original product failure
+on identical code remains visible when reading a successful successor.
 
-Previously prepared structured grants still work. To request a newly scoped
-grant in that form, add `--grant-record` to preparation. For the original
-proof-file format, use `--interruption-successor PATH --interruption-grant
-COMMENT_ID`.
+Older admissions keep their recorded authority. For a previously issued
+comment-bound grant, the executor accepts `--interruption-successor PATH`
+and `--interruption-grant COMMENT_ID` and checks its original scope, author,
+consumption and fence. A historical reservation alone supplies no new
+delegation. The [previous admission procedure](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#interrupted-attempts-without-a-terminal-receipt)
+documents that format.
 
 ### Existing verification commissions
 

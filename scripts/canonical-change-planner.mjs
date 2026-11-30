@@ -130,7 +130,7 @@ export function planCanonicalChange({
   });
   // Human review chooses the relevant evidence for verifier-only work. Keep the
   // product classifier and its owner registry outside the candidate's discretion.
-  const toolingOnly = !review && isVerifierOnlyChange(changes, classifications, reader, baseSha, headSha, documentContext);
+  const toolingOnly = !review && isVerifierOnlyChange(changes, classifications, reader, cwd, baseSha, headSha, documentContext);
   const fullReasons = classifications
     .filter((classification) => classification.kind === "full")
     .map((classification) => classification.reason);
@@ -247,7 +247,44 @@ function planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, sele
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
-function isVerifierOnlyChange(changes, classifications, reader, base, head, documentContext) {
+// A script can be shared through another script or through the product package.
+// Follow literal consumers in both trees, including files outside the diff.
+function productConsumesTooling(cwd, revision, files, reader) {
+  const visited = new Set(files);
+  let pending = [...visited];
+  while (pending.length) {
+    const names = pending.map(file => path.posix.basename(file, path.posix.extname(file)));
+    const match = spawnSync("git", ["grep", "-I", "-l", "-z", "-F", ...names.flatMap(name => ["-e", name]), revision,
+      "--", "app", "apps", "components", "data", "lib", "native", "plugins", "types", "scripts", "package.json",
+      "proxy.ts", ":(top,glob)*.config.*", ":(exclude,glob)**/*.md"],
+    { cwd, encoding:"utf8", timeout:30_000, maxBuffer:MAX_DIFF_BYTES });
+    if (match.error || ![0, 1].includes(match.status)) return true;
+    pending = [];
+    for (const entry of match.stdout.split("\0").filter(Boolean)) {
+      const file = entry.slice(revision.length + 1);
+      if (visited.has(file)) continue;
+      if (file === "package.json") {
+        const { scripts = {}, ...manifest } = JSON.parse(reader.read(revision, file));
+        // Verification/test entry points are tooling. A shipped entry point,
+        // lifecycle hook or ordinary command referencing one is a consumer.
+        const commands = new Set(names);
+        for (const [key, value] of Object.entries(scripts)) {
+          if (/^(test|verify)(:|$)/u.test(key) && names.some(name => value.includes(name))) commands.add(key);
+        }
+        const product = JSON.stringify([manifest, Object.entries(scripts).filter(([key]) => !/^(test|verify)(:|$)/u.test(key))]);
+        if ([...commands].some(name => product.includes(name))) return true;
+      } else if (file.startsWith("scripts/")) {
+        visited.add(file);
+        pending.push(file);
+      } else {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isVerifierOnlyChange(changes, classifications, reader, cwd, base, head, documentContext) {
   const toolingPath = /^scripts\/(?:fixtures\/)?(?:test-|prepare-|run-)?local-canonical-[a-z0-9-]+\.mjs$/u;
   const verifierPath = file => toolingPath.test(file) || plannerReviewFiles.has(file);
   const toolingChange = change => {
@@ -271,6 +308,8 @@ function isVerifierOnlyChange(changes, classifications, reader, base, head, docu
     return !unprovenDocumentationConsumer(policy, owner, documentContext, covered);
   });
   if (!owned) return false;
+  const files = changes.filter(toolingChange).map(change => change.newPath ?? change.oldPath);
+  if ([base, head].some(revision => productConsumesTooling(cwd, revision, files, reader))) return false;
   if (changes.some(change => plannerInputs.includes(change.newPath) || plannerInputs.includes(change.oldPath)) &&
       !plannerInputs.every(file => reader.tree(base).get(file)?.mode === "100644")) return false;
   // Approval comes from the running accepted classifier and its accepted

@@ -633,6 +633,13 @@ try {
     repo.write(".github/LOCAL_CANONICAL_VERIFICATION.md", "# Changed policy with a product consumer\n");
     commitAll(repo.cwd, "edit verifier and product-consumed policy");
     assert.equal(planCanonicalChange({ ...query(), baseSha: productBase }).plan, "full-canonical");
+    repo.write("scripts/shared-helper.mjs", 'export * from "./local-canonical-interruption-witness.mjs";\n');
+    repo.write("lib/existing-consumer.ts", 'export * from "../scripts/shared-helper.mjs";\n');
+    commitAll(repo.cwd, "share an existing verification module with the product");
+    const sharedBase = git(repo.cwd, ["rev-parse","HEAD"]).trim();
+    repo.write(verifier, "export const version = 4;\n");
+    commitAll(repo.cwd, "edit only the shared verification module");
+    assert.equal(planCanonicalChange({ ...query(), baseSha: sharedBase }).plan, "full-canonical");
     results.push("verifier-review-from-accepted-base-and-mixed-product-full");
   }
   for (const relativePath of [

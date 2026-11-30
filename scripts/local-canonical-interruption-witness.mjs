@@ -14,6 +14,7 @@ import { ensureBoundedLocalDirectory, LOCAL_ARTIFACT_DIRECTORY } from "./local-c
 import { validInterruptionProof } from "./local-canonical-interruption-authority.mjs";
 import { MAX_RECEIPT_BYTES } from "./local-canonical-receipt.mjs";
 import { recoveryConsumersSettled } from "./local-canonical-slot-recovery.mjs";
+import { physicalFingerprint } from "./local-canonical-verification-context.mjs";
 import { readProcessBirthIdentity } from "./local-process-ownership.mjs";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -145,6 +146,41 @@ export function inspectInterruptionOriginals({ anchorRoot, predecessorRoot, prev
   return terminalFiles(anchorRoot, predecessorRoot, ledgerFiles(previous));
 }
 
+function registeredTerminalFiles(anchorRoot, repositoryRoot, files, rows) {
+  const completion = original(anchorRoot, files.completion, 64 * 1024, { optional: true });
+  const roots = new Map([[anchorRoot, null], [repositoryRoot, null]]);
+  for (const row of rows) {
+    if (roots.has(row.root)) continue;
+    // An exact run filename can survive a branch change. Avoid opening another
+    // checkout or requiring it to be mounted when there is no such evidence.
+    let seen;
+    try {
+      seen = stat(path.join(row.root, files.receipt));
+    } catch (error) {
+      if (["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) continue;
+      throw error;
+    }
+    if (!seen) continue;
+    registeredLink(anchorRoot, row.root, rows);
+    roots.set(row.root, seen);
+  }
+  let receiptBytes;
+  for (const [root, seen] of roots) {
+    const receipt = original(root, files.receipt, MAX_RECEIPT_BYTES + 1, { optional: !seen });
+    if (!receipt) continue;
+    if (seen && !sameFile(seen, receipt.stat)) fail("interruption_original_changed");
+    if (receiptBytes && !receiptBytes.equals(receipt.bytes)) fail("interruption_receipts_conflict");
+    receiptBytes = receipt.bytes;
+  }
+  return { receipt: receiptBytes ? parse(receiptBytes) : null, completion: completion && parse(completion.bytes) };
+}
+
+export function inspectPriorBootInterruptionOriginals({ anchorRoot, repositoryRoot = anchorRoot, previous }) {
+  const rows = worktrees(anchorRoot);
+  if (repositoryRoot !== anchorRoot) registeredLink(anchorRoot, repositoryRoot, rows);
+  return registeredTerminalFiles(anchorRoot, repositoryRoot, ledgerFiles(previous), rows);
+}
+
 function currentBootStart() {
   let seconds;
   if (process.platform === "darwin") {
@@ -156,6 +192,37 @@ function currentBootStart() {
   }
   if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds * 1000 > Date.now()) fail("interruption_boot_unverifiable");
   return BigInt(seconds) * 1_000_000_000n;
+}
+
+// A later kernel boot fences every writer of an earlier reservation, including
+// detached consumers. The registered anchor retains that reservation even when
+// the historical checkout and all its local artifacts have been removed.
+export function inspectPriorBootInterruptionWitness({ anchorRoot, repositoryRoot, previous, proof = null, historical = false }) {
+  const files = ledgerFiles(previous), rows = worktrees(anchorRoot);
+  if (!historical || repositoryRoot !== anchorRoot) registeredLink(anchorRoot, repositoryRoot, rows);
+  const fingerprint = physicalFingerprint(anchorRoot);
+  const reservation = original(anchorRoot, files.attempt, 64 * 1024);
+  if (!isDeepStrictEqual(parse(reservation.bytes), previous)) fail("interruption_predecessor_attempt_changed");
+  const attemptHash = sha256(reservation.bytes);
+  if (proof && (proof.prior_reservation_sha256 !== attemptHash || proof.anchor_fingerprint !== fingerprint))
+    fail("interruption_predecessor_changed");
+  if (!historical) {
+    const { receipt, completion } = registeredTerminalFiles(anchorRoot, repositoryRoot, files, rows);
+    if (completion !== null) fail("interruption_predecessor_completion_present");
+    if (receipt !== null) fail("interruption_predecessor_receipt_present");
+  }
+  const currentSeconds = Number(currentBootStart() / 1_000_000_000n);
+  // A cold reader may be on a later boot. Reproduce the boundary bound in the
+  // prospective grant, while admission must observe that exact live boot.
+  const seconds = proof ? proof.prior_boot_seconds : currentSeconds;
+  if ((historical && !proof) || !Number.isSafeInteger(seconds) || seconds <= 0 ||
+      (historical ? seconds > currentSeconds : seconds !== currentSeconds)) fail("interruption_boot_changed");
+  const boundary = BigInt(seconds) * 1_000_000_000n;
+  if (reservation.stat.ctimeNs >= boundary || reservation.stat.mtimeNs >= boundary ||
+      BigInt(Date.parse(previous.started_at)) * 1_000_000n >= boundary) fail("interruption_processes_unsettled");
+  if (physicalFingerprint(anchorRoot) !== fingerprint) fail("interruption_predecessor_changed");
+  return { schema: "augnes.local-canonical-interruption-witness.v2", process_boundary: "prior_boot",
+    attempt_sha256: attemptHash, anchor_fingerprint: fingerprint, prior_boot_seconds: seconds };
 }
 
 function ownershipSubject(metadata, file) {
