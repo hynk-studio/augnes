@@ -1,4 +1,5 @@
 // Synthetic contract material only. Never a source of real review or authority.
+import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -9,6 +10,8 @@ import { beginAttempt, finishAttempt, readSourceCorrectionProof, REVIEWED_REVISI
 import { acquireCheckoutVerificationOwnership, checkoutVerificationFingerprint } from "../local-canonical-checkout-ownership.mjs";
 import { IMPROVEMENT_KIND, IMPROVEMENT_SCHEMA, IMPROVEMENT_CLAIMS, IMPROVEMENT_ACCEPT, IMPROVEMENT_GRANT, improvementAuthorityObservation, readImprovementOwnerRegistration } from "../local-canonical-improvement.mjs";
 import { CANONICAL_NODE_VERSION } from "../local-canonical-environment.mjs";
+// Each simulated invocation owns its evidence pin, even when a case rewinds the synthetic ledger.
+export const fixtureRunId = label => `${label}-${randomUUID()}`;
 export const write = (file,value) => {mkdirSync(path.dirname(file),{recursive:true,mode:0o700});writeFileSync(file,Buffer.isBuffer(value)||typeof value==="string"?value:canonicalSerialize(value),{mode:0o600});};
 const time=n=>new Date(Date.now()-120000+n).toISOString();
 export const natural={exit_code:0,signal:null,timed_out:false,cancelled:false,cleanup_completed:true,exit_observed:true,streams_closed:true,remaining_owned_processes:0,termination_reason:"natural_exit",duration_ms:100};
@@ -102,7 +105,7 @@ export function createImprovementFixture(root,env) {
   };
   c.proof=c.rebuild();
   c.transport=()=>({review:async()=>c.records.acceptance,grant:async()=>c.records.grant,permission:async()=>c.records.acceptance_permission,pullRequest:async()=>c.records.pull_request});
-  c.request=()=>({...request,head:c.head,tree:c.tree,runId:"prospective",acceptedMain:c.base,sourceCorrection:c.proof,revisionInputs:c.inputs,assertCurrent:()=>{}});
+  c.request=(label="prospective")=>({...request,head:c.head,tree:c.tree,runId:fixtureRunId(label),acceptedMain:c.base,sourceCorrection:c.proof,revisionInputs:c.inputs,assertCurrent:()=>{}});
   return c;
 }
 

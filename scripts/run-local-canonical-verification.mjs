@@ -27,7 +27,9 @@ import os from "node:os";
 import { freezeInputContract, monitorInputContract, digest, deriveOperationalDisposition, createInputReader, classifyInputChange, nonFaultInputChange, inputReadOptions, supportedInputContract, createGitTrackingResource, observeCanonicalRuntimeInputs, canonicalRuntimeInputEnvironment, observePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
 import { beginAttempt, finishAttempt, prepareAttemptDependencies, readRecoveryProof, readSourceCorrectionProof, inspectAttemptRecords, hasRetiredQualificationMarker, isReviewedRevision, isWebPlanningClientRevision, authorizeReviewedRevision, REVIEWED_REVISION_PHASES, improvementMaterial, maintenanceMaterial, isReviewedIntegration, hasReviewedIntegrationMarker, integrationMaterial, authorizeIntegration, observeIntegrationAuthority } from "./local-canonical-attempts.mjs";
 import { isImprovement, hasImprovementMarker, authorizeImprovement, observeImprovementAuthority } from "./local-canonical-improvement.mjs";
-import { pinVerificationEvidence, readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
+import { readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
+import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
+import { recordInterruptionConsumerSettlement, discardInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, gitRevisionInventory,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
 import { isProspectiveRequalification } from "./local-canonical-prospective-requalification.mjs";
@@ -164,6 +166,9 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-receipt.mjs",
   "scripts/local-canonical-inputs.mjs",
   "scripts/local-canonical-attempts.mjs",
+  "scripts/local-canonical-interruption-authority.mjs",
+  "scripts/local-canonical-interruption-witness.mjs",
+  "scripts/local-canonical-interruption-ledger.mjs",
   "scripts/local-canonical-initial-preparation.mjs",
   "scripts/local-canonical-improvement.mjs",
   "scripts/local-canonical-maintenance.mjs",
@@ -525,6 +530,8 @@ export async function executeLocalCanonicalVerification({
   checkoutContext = "canonical",
   signal: externalSignal,
   recoveryProofPath = null,
+  interruptionProofPath = null,
+  interruptionGrantId = null,
   selection = null,
   sourceCorrectionProofPath = null,
   ...retiredOptions
@@ -556,6 +563,14 @@ export async function executeLocalCanonicalVerification({
   });
 
   const sourceCorrection = sourceCorrectionProofPath ? readSourceCorrectionProof(resolveArtifactPath(sourceCorrectionProofPath), repositoryRoot) : null;
+  const interruptionProof = interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null;
+  if ((interruptionGrantId !== null && !interruptionProof) || isInterruptedSuccessor(sourceCorrection) || (interruptionProof &&
+      (recoveryProofPath || sourceCorrectionProofPath || !["changed", "full"].includes(mode) ||
+       checkoutContext !== "isolated-worktree" || !identityBefore.detached ||
+       !["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan) ||
+       interruptionProof.base !== baseSha || interruptionProof.head !== headSha || identityBefore.head_sha !== headSha))) {
+    throw Object.assign(new Error("interruption_target_invalid"), { code: "interruption_target_invalid" });
+  }
   if ((isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && (((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || recoveryProofPath || plan.selected_plan !== "full-canonical"))
     throw Object.assign(new Error("reviewed_revision_full_route_required"), { code: "reviewed_revision_full_route_required" });
   const hostResult = collectHostEnvironment(repositoryRoot);
@@ -652,6 +667,7 @@ export async function executeLocalCanonicalVerification({
 
   const generatedNextManaged = managesGeneratedNextState(plan.selected_plan);
   let inputs = null, inputMonitor = null, attempt = null;
+  let interruptionSettlement = null;
   let checkoutOwner = null;
   const checkoutOwnership = {
     required: requiresCheckoutVerificationOwnership(plan.selected_plan) || checkoutContext === "isolated-worktree" || (mode !== "quick" && phaseDefinitions.length > 0),
@@ -811,6 +827,9 @@ export async function executeLocalCanonicalVerification({
               branch: identityBefore.branch, head: headSha, tree: inputs.snapshot().binding.tree, runId,
               contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs, acceptedMain: baseSha,
               recoveryProof: recoveryProofPath ? readRecoveryProof(resolveArtifactPath(recoveryProofPath)) : null,
+              ...(interruptionProof ? { interruption: {
+                proof: interruptionProof, observation: await observeInterruptionAuthorization(interruptionProof),
+              } } : {}),
               sourceCorrection, revisionInputs: runtimeInputs,
               observeRevision: reviewed ? async () => {
                 if (isReviewedIntegration(sourceCorrection)) {
@@ -848,7 +867,6 @@ export async function executeLocalCanonicalVerification({
                 inputs.check({ force: true });
                 if (inputMonitor.check() || signal.aborted) throw Object.assign(new Error("input_admission_refused"), { code: "input_admission_refused" });
               } });
-            pinVerificationEvidence({ root: repositoryRoot, checkoutOwner, runId, reason: "attempt_family" });
           }
           checkoutConsumersSettled = false;
           const result = await executePhase({
@@ -1010,7 +1028,21 @@ export async function executeLocalCanonicalVerification({
       }
       inputMonitor?.stop();
       if (inputMonitor?.fault()) executionFailure = true;
+      serviceLifecycleRestored = checkoutContext === "isolated-worktree"
+        ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true &&
+          JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
+        : lifecycleStateRestored(serviceLifecycleBefore, serviceLifecycleAfter);
+      const consumerState = {
+        cleanupComplete: cleanupComplete && cleanupReason === null, serviceLifecycleRestored,
+        checkoutConsumersSettled, phaseReceipts, maintenanceAttempted, dependencyMaintenance, dependencyMaintenanceRelease,
+        isolatedResources, isolatedResourceCleanup, historicalInputs, historicalInputCleanup,
+      };
       if (checkoutOwner) {
+        if (attempt && checkoutContext === "isolated-worktree") {
+          interruptionSettlement = recordInterruptionConsumerSettlement({
+            repositoryRoot, checkoutOwner, attempt, ...consumerState,
+          });
+        }
         try {
           Object.assign(checkoutOwnership, releaseCheckoutVerificationOwnership(checkoutOwner, repositoryRoot, {
             consumersSettled: checkoutConsumersSettled && (!historicalInputs || historicalInputCleanup?.completed === true),
@@ -1020,21 +1052,12 @@ export async function executeLocalCanonicalVerification({
           checkoutOwnership.failure_code = safeErrorCode(error);
         }
       }
-      serviceLifecycleRestored = checkoutContext === "isolated-worktree"
-        ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true &&
-          JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
-        : lifecycleStateRestored(serviceLifecycleBefore, serviceLifecycleAfter);
       if (capacityLease) {
         try {
           Object.assign(capacityOwnership, releaseVerificationCapacity(capacityLease, {
             consumersSettled: checkoutConsumersSettled && (!isolatedResources || isolatedResourceCleanup?.completed === true) &&
               (!historicalInputs || historicalInputCleanup?.completed === true),
-            recoveryEligible: recoveryObligationsSettled({
-              cleanupComplete: cleanupComplete && cleanupReason === null, serviceLifecycleRestored,
-              checkoutConsumersSettled, phaseReceipts,
-              checkoutOwnership, maintenanceAttempted, dependencyMaintenance, dependencyMaintenanceRelease,
-              isolatedResources, isolatedResourceCleanup, historicalInputs, historicalInputCleanup,
-            }),
+            recoveryEligible: recoveryObligationsSettled({ ...consumerState, checkoutOwnership }),
           }));
         } catch (error) {
           recordCleanupFailure(safeErrorCode(error));
@@ -1324,6 +1347,7 @@ export async function executeLocalCanonicalVerification({
   if (attempt) finishAttempt(attempt, { receiptFingerprint: receipt.integrity.content_fingerprint,
     disposition, cleanupComplete: receipt.cleanup.completed,
     infrastructureCode: phaseReceipts.find(p => p.spawn_error_code)?.spawn_error_code ?? null });
+  if (interruptionSettlement) discardInterruptionConsumerSettlement(interruptionSettlement);
   externalSignal?.removeEventListener("abort", forwardCancellation);
   console.log(
     `[local-canonical] receipt=${receiptRelativePath} fingerprint=${receipt.integrity.content_fingerprint}`,
@@ -1481,7 +1505,7 @@ export function readStockMachineIdentity(receipt, machineRoot) {
   if (hasRetiredQualificationMarker(receipt)) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
   // These revisions replay existing machine identity without creating or repairing it.
   const attempt = receipt.attempt;
-  const revision = hasReviewedIntegrationMarker(receipt) || hasMaintenanceMarker(receipt) || hasImprovementMarker(receipt) || isWebPlanningClientRevision(attempt?.source_correction) ||
+  const revision = isInterruptedSuccessor(attempt?.source_correction) || hasReviewedIntegrationMarker(receipt) || hasMaintenanceMarker(receipt) || hasImprovementMarker(receipt) || isWebPlanningClientRevision(attempt?.source_correction) ||
     (attempt?.source_correction?.schema === "augnes.local-canonical-source-correction.v7") ||
     attempt?.source_correction?.kind === "reviewed_revision" || attempt?.revision_authority || attempt?.reviewed_revision_consumed;
   return revision
@@ -1637,6 +1661,7 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   let improvementCurrentIssue = null, maintenanceCurrentIssues = [], integrationCurrentIssues = [], currentAttemptRecordsValid = null;
   let historicalMaterialIntegrationPrefix = false;
   let historicalProspectiveIntegrationPrefix = false;
+  let interruptionConflict = null;
   const gitCurrentStockContract = receipt.receipt_version === 4 && (isMaterialSourceRevision(receipt.attempt?.source_correction) || isProspectiveRequalification(receipt.attempt?.source_correction))
     ? GIT_CURRENT_STOCK_COMPARISON : null;
   let gitCurrentStockComparison = null;
@@ -1649,6 +1674,17 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
     ({currentAttemptRecordsValid,improvementCurrentIssue}=await inspectImprovementStock({
       anchorRoot:verificationAnchorRoot(verificationContext),repositoryRoot,receipt,runtimeInputs,assertCurrent:checkCurrentInputs,
     }));
+  } else if (receipt.receipt_version === 4 && isInterruptedSuccessor(receipt.attempt?.source_correction)) {
+    try {
+      const interruptionAuthorization = await observeInterruptionAuthorization(receipt.attempt.source_correction);
+      currentAttemptRecordsValid = await inspectAttemptRecords({
+        anchorRoot:verificationAnchorRoot(verificationContext), repositoryRoot, receipt,
+        interruptionAuthorization, assertCurrent:checkCurrentInputs,
+        onInterruptionConflict: code => { interruptionConflict = code; },
+      });
+    } catch {
+      currentAttemptRecordsValid = false;
+    }
   } else if (receipt.receipt_version === 4) currentAttemptRecordsValid = await inspectAttemptRecords({
     anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, receipt, revisionInputs: runtimeInputs,
     onHistoricalPrefix:kind=>{if(kind==="successful_prospective_integration")historicalProspectiveIntegrationPrefix=true;else historicalMaterialIntegrationPrefix=true;},
@@ -1676,6 +1712,7 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   const currentStock = inspectReceiptForDecision(receipt, {
     currentInputStateValid,
     currentAttemptRecordsValid,
+    interruptionConflict,
     historicalMaterialIntegrationPrefix,
     historicalProspectiveIntegrationPrefix,
     improvementCurrentIssue,
@@ -2491,6 +2528,10 @@ function parseCli(argv) {
   const allowed =
     mode === "validate" ? new Set(["receipt", "checkout-context"]) : new Set(["base", "head", "checkout-context", "recovery-proof", "source-correction-proof"]);
   if (mode === "changed") allowed.add("selection");
+  if (["changed", "full"].includes(mode)) {
+    allowed.add("interruption-successor");
+    allowed.add("interruption-grant");
+  }
   for (const key of options.keys()) {
     if (key === "browser-replacement-proof") throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
     if (!allowed.has(key)) {
@@ -2522,6 +2563,8 @@ function parseCli(argv) {
     checkoutContext: options.get("checkout-context") ?? "canonical",
     selection: options.has("selection") ? readVerificationSelection(options.get("selection")) : null,
     recoveryProofPath: options.get("recovery-proof") ?? null,
+    interruptionProofPath: options.get("interruption-successor") ?? null,
+    interruptionGrantId: options.get("interruption-grant") ?? null,
     sourceCorrectionProofPath: options.get("source-correction-proof") ?? null,
   };
 }

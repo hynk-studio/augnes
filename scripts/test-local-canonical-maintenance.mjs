@@ -28,7 +28,7 @@ const additionalRefusals=[];
 let c;
 const note=name=>{cases.push({name,status:"pass"});console.log(JSON.stringify(cases.at(-1)));};
 const material=()=>maintenanceMaterial(c.checkout,c.proof);
-const reserve=async extra=>beginAttempt({...c.request(),runId:"maintenance",observeRevision:async()=>({authorization:await authorizeMaintenance(c.proof,material(),c.transport()),live:null}),...extra});
+const reserve=async extra=>beginAttempt({...c.request("maintenance"),observeRevision:async()=>({authorization:await authorizeMaintenance(c.proof,material(),c.transport()),live:null}),...extra});
 const dependencyLocations=[["dependencies-root",""],["dependencies-nested","apps/augnes_apps"],["dependencies-web-planning","apps/web_planning"]];
 const npmCli=fs.realpathSync(path.resolve(path.dirname(process.execPath),process.platform==="win32"?"node_modules/npm/bin/npm-cli.js":"../lib/node_modules/npm/bin/npm-cli.js"));
 async function child(label,command,args,cwd) {
@@ -193,7 +193,7 @@ async function successfulMaintenanceIntegrationControls() {
     };
     let proof=rebuild();
     const prepare=()=>prepareAcceptedMainIntegrationCandidate({anchorRoot:c.anchor,repositoryRoot:c.checkout,proof,acceptedMain:main});
-    const admit=extra=>beginAttempt({...c.request(),head:proof.head,tree:proof.tree,sourceCorrection:proof,acceptedMain:main,runId:"success-integration",...extra});
+    const admit=extra=>beginAttempt({...c.request("success-integration"),head:proof.head,tree:proof.tree,sourceCorrection:proof,acceptedMain:main,...extra});
     const noEdge=()=>assert(!fs.existsSync(path.join(priorRoot,"correction-successor.json")));
     try {
       assert.deepEqual(prepare(),{eligible_evidence:true,authorized:false,reserved:false,head,tree,accepted_main:main,
@@ -243,7 +243,7 @@ async function failedIntegrationMaintenanceControls({receipt,context,partitionSo
     f=createFailedIntegrationMaintenanceFixture({c,successfulReceipt:receipt,context,partitionSources});
     const edge=path.join(f.priorRoot,"correction-successor.json"),noEdge=()=>assert(!fs.existsSync(edge));
     const material=()=>f.material(),prepare=async()=>prepareMaintenanceCandidate({anchorRoot:c.anchor,repositoryRoot:c.checkout,proof:f.proof,runtimeInputs:f.inputs,live:async()=>structuredClone(f.live)});
-    const request=extra=>({...c.request(),head:f.head,tree:f.tree,acceptedMain:f.base,runId:"failed-integration-maintenance",sourceCorrection:f.proof,revisionInputs:f.inputs,revisionLive:f.live,...extra});
+    const request=extra=>({...c.request("failed-integration-maintenance"),head:f.head,tree:f.tree,acceptedMain:f.base,sourceCorrection:f.proof,revisionInputs:f.inputs,revisionLive:f.live,...extra});
     const reserve=async extra=>beginAttempt(request({observeRevision:async()=>({authorization:await authorizeMaintenance(f.proof,material(),f.transport()),live:structuredClone(f.live)}),...extra}));
     const originalFiles=new Map(["attempt","completion"].map(kind=>{const file=path.join(f.priorRoot,kind+"-1.json");return[file,fs.readFileSync(file)];}));
     for(const relative of [f.p.prior_receipt_path,f.nativePath]){const file=path.join(c.checkout,relative);originalFiles.set(file,fs.readFileSync(file));}
@@ -409,7 +409,7 @@ async function reviewedIntegrationControls() {
       }
       for(const disposition of ["product_failure","safety_violation","input_invalidation","user_cancellation"]){write(completionFile,{...JSON.parse(completion),disposition});assert.throws(prepare);write(completionFile,completion);}
       write(completionFile,{...JSON.parse(completion),cleanup_complete:false});assert.throws(prepare);write(completionFile,completion);
-      const admit=extra=>beginAttempt({...c.request(),head,tree,acceptedMain:main,sourceCorrection:proof,runId:"reviewed-integration",...extra});
+      const admit=extra=>beginAttempt({...c.request("reviewed-integration"),head,tree,acceptedMain:main,sourceCorrection:proof,...extra});
       assert.throws(()=>admit(),/authority/);assert(!fs.existsSync(edge));
       await assert.rejects(()=>authorizeIntegration(proof,integrationMaterial(c.checkout,proof,c.anchor),c.transport()),/authority/);
       await new Promise(resolve=>setTimeout(resolve,5));
