@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readVerificationSelection, selectionDigest } from './canonical-verification-selection.mjs';
 import { createGitHubObserverAuthorizationTransport } from './github-main-branch-transport.mjs';
-import { inspectAttemptHistory } from './local-canonical-attempts.mjs';
+import { assertCorrectionTask, inspectAttemptHistory } from './local-canonical-attempts.mjs';
 import { collectRepositoryIdentity, runGit } from './local-canonical-environment.mjs';
 import { assertTaskCapacity, checkPullRequestTarget, INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA,
   interruptionGrantText, verificationTask } from './local-canonical-interruption-authority.mjs';
@@ -13,7 +13,7 @@ import { admitAndResolveVerificationPlan, buildPhasePlan } from './run-local-can
 
 // Preparation observes the same target and predecessor for both admission formats.
 // Only the family reservation consumes an invocation.
-export function prepareVerificationTask({ anchorRoot, repositoryRoot, identity, pr, target, previousCheckout, taskScope = null, legacy = false }) {
+export function prepareVerificationTask({ anchorRoot, repositoryRoot, identity, pr, target, previousCheckout, taskScope = null, legacy = false, sourceCorrection = null }) {
   // The ordinary integration-base contract verifies the declared range. An
   // older comment-bound grant also requires the PR's current base SHA.
   checkPullRequestTarget(pr, target.pull_request, legacy ? target.base : null, target.head, identity.branch ?? null);
@@ -21,7 +21,15 @@ export function prepareVerificationTask({ anchorRoot, repositoryRoot, identity, 
     throw new Error('Use the clean worktree for the open pull request');
   const scope = { ...target, branch:pr.head.ref, tree:runGit(repositoryRoot, ['rev-parse', 'HEAD^{tree}']).trim() };
   const history = inspectAttemptHistory({ anchorRoot, repositoryRoot, branch:scope.branch, allowMissing:true });
-  const task = verificationTask(scope, taskScope ?? history?.verification_task?.scope ?? 'exact');
+  const task = verificationTask(scope, taskScope ?? (sourceCorrection ? 'exact' : history?.verification_task?.scope ?? 'exact'));
+  if (sourceCorrection) {
+    if (legacy || previousCheckout != null || !history?.completion_present || history.restricted_history ||
+        history.attempt_id !== sourceCorrection.prior_attempt_id || sourceCorrection.branch !== scope.branch ||
+        sourceCorrection.head !== scope.head || sourceCorrection.tree !== scope.tree)
+      throw new Error('The correction needs its settled predecessor and current PR target');
+    assertCorrectionTask(history.verification_task, history.consumed_attempts, task, sourceCorrection);
+    return { branch:scope.branch, task };
+  }
   if (!history && !legacy && previousCheckout == null) return { branch:scope.branch, task };
   if (!history || !identity.detached || history.restricted_history || history.completion_present)
     throw new Error('A detached successor needs the latest ordinary reservation without a completion');

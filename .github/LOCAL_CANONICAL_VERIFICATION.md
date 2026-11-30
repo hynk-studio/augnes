@@ -1081,6 +1081,14 @@ consumption and fence. A historical reservation alone supplies no new
 delegation. The [previous admission procedure](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#interrupted-attempts-without-a-terminal-receipt)
 documents that format.
 
+When a later decision delegates one corrected head after a recorded PR task
+has settled, supply its ordinary v2 source or verifier correction proof with
+`--source-correction-proof PATH --pull-request N --maximum-total-attempts TOTAL`.
+Set TOTAL to the number already consumed plus one. This records the decision on
+the exact successor with its own workload and preserves the original task and
+its ceiling. The existing source review, predecessor receipt and regression
+witnesses still qualify the correction.
+
 ### Existing verification commissions
 
 Ordinary work uses the current verification and interruption routes. Closed or

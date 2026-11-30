@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { observeInputFile, classifyInputChange, freezeInputContract, monitorInputContract, digest } from "./local-canonical-inputs.mjs";
 import { beginBrowserUse, validBrowserUse, browserConsumersForPhase, BROWSER_IDENTITY_PREFIX } from "./local-canonical-browser-identity.mjs";
-import { beginAttempt, finishAttempt, inspectAttemptRecords, readSourceCorrectionProof } from "./local-canonical-attempts.mjs";
+import { beginAttempt, finishAttempt, inspectAttemptHistory, inspectAttemptRecords, readSourceCorrectionProof } from "./local-canonical-attempts.mjs";
+import { prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
 import { acquireCheckoutVerificationOwnership, releaseCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
 import { createCanonicalTestResourceRoot, beginCanonicalTestResourceUse, settleCanonicalTestResourceUse, cleanupCanonicalTestResources, buildCanonicalChildEnvironment } from "./canonical-test-environment.mjs";
 import { createIsolatedInvocationResources, cleanupIsolatedInvocationResources } from "./local-canonical-isolated-resources.mjs";
@@ -372,9 +373,21 @@ async function successionControls() {
     const artifacts = path.join(checkout, ".augnes-local-verification", "successor"); mkdirSync(artifacts);
     const receiptDir = path.join(checkout, ".augnes-local-verification", "receipts"); mkdirSync(receiptDir);
     const request = { anchorRoot: root, repositoryRoot: checkout, checkoutOwner, branch: "codex/fixture", head: oldHead, tree: oldTree, runId: "original", contractFingerprint: "a".repeat(64) };
+    function delegatedRequest(head, tree, total, sourceCorrection = null) {
+      const target = {pull_request:42, base:oldHead, head, phase_ids:["authority"], selection_sha256:null, maximum_total_attempts:total};
+      const ref = (ref, sha) => ({ref, sha, repo:{full_name:"hynk-studio/augnes"}});
+      const identity = {head_sha:head, worktree_dirty:false, detached:!!sourceCorrection, branch:sourceCorrection ? null : request.branch};
+      const admission = prepareVerificationTask({anchorRoot:root, repositoryRoot:checkout, target, identity, sourceCorrection,
+        pr:{number:42, state:"open", base:ref("main",oldHead), head:ref(request.branch,head)}});
+      const inputContract = freezeInputContract({resources:[{id:"fixture", file:moduleFile, classification:"execution"}],
+        pathKind:"isolated-model-free-v1", binding:{head, tree, selection_sha256:null,
+          phase_environment_fingerprints:[{id:"authority", fingerprint:digest("authority")}] }});
+      return {...admission, acceptedMain:oldHead, inputContract, contractFingerprint:inputContract.snapshot().fingerprint};
+    }
     const priors = {};
-    for (const disposition of ["completed_success", "safety_violation", "unknown_relevance", "unclassified_timeout", "unsettled"]) {
-      const a = beginAttempt({ ...request, branch: `codex/${disposition}`, runId: disposition });
+    for (const disposition of ["completed_success", "product_failure", "safety_violation", "unknown_relevance", "unclassified_timeout", "unsettled"]) {
+      const a = beginAttempt({ ...request, branch: `codex/${disposition}`, runId: disposition,
+        ...(disposition === "product_failure" ? delegatedRequest(oldHead, oldTree, 1) : {}) });
       const original = finalizeReceipt({ repository: { head_sha: oldHead, tree_sha: oldTree, base_sha: "0".repeat(40) }, run: { id: disposition },
         inputs: { first_fault: disposition === "safety_violation" ? { disposition, resource: "browser-executable" } : null }, outcome: { disposition }, cleanup: { completed: true } });
       write(path.join(receiptDir, `${disposition}.json`), original);
@@ -411,6 +424,32 @@ async function successionControls() {
       const file = path.join(artifacts, "proof.json"); write(file, proof); return readSourceCorrectionProof(file, checkout);
     };
     const successor = (key, proof, extra = {}) => beginAttempt({ ...request, branch: priors[key].a.branch, head: proof.head, tree: proof.tree, runId: `successor-${key}`, sourceCorrection: proof, ...extra });
+    {
+      git("checkout", "--detach", head);
+      const key = "product_failure", proof = makeProof(key, "source_revision");
+      const history = () => inspectAttemptHistory({anchorRoot:root, repositoryRoot:checkout, branch:request.branch});
+      const originalFile = path.join(root, ".augnes-local-verification", "families", priors[key].a.family_id, "attempt-1.json");
+      const originalBytes = readFileSync(originalFile);
+      assert.throws(() => successor(key, proof), /verification_task_budget_exhausted/);
+      for (const total of [null, 1, 3]) assert.throws(() => delegatedRequest(head, tree, total, proof), /verification_correction_task_invalid/);
+      const options = delegatedRequest(head, tree, 2, proof);
+      assert.throws(() => successor(key, proof, {...options, task:{...options.task, pull_request:43}}), /verification_correction_task_invalid/);
+      assert.throws(() => successor(key, proof, {...options, task:{...options.task, target_sha256:digest("wrong target")}}), /verification_task_target_mismatch/);
+      assert.equal(history().consumed_attempts, 1);
+      const attempt = successor(key, proof, options);
+      const receipt = finalizeReceipt({attempt, repository:{branch:null, detached:true, base_sha:oldHead, head_sha:head, tree_sha:tree},
+        run:{id:attempt.attempt_id}, phases:[{id:"authority"}], inputs:options.inputContract.snapshot(),
+        outcome:{disposition:"completed_success"}, cleanup:{completed:true}});
+      finishAttempt(attempt, {receiptFingerprint:receipt.integrity.content_fingerprint, disposition:"completed_success", cleanupComplete:true});
+      assert(inspectAttemptRecords({anchorRoot:root, repositoryRoot:checkout, receipt}));
+      assert.equal(history().consumed_attempts, 2);
+      assert.equal(history().verification_task.maximum_total_attempts, 1);
+      assert.deepEqual(attempt.verification_task, options.task);
+      assert.deepEqual(readFileSync(originalFile), originalBytes);
+      assert.throws(() => successor(key, proof, options), /verification_correction_task_invalid/);
+      assert.equal(history().consumed_attempts, 2);
+      git("checkout", request.branch);
+    }
     assert.throws(() => makeProof("completed_success", "source_revision", cosmeticHead, cosmeticTree, {
       after: { artifact: "cosmetic.json", sha256: digest(readFileSync(path.join(artifacts, "cosmetic.json"))), source_sha256: cosmeticRecord.source_sha256 }
     }), /source_correction_witness_invalid/);

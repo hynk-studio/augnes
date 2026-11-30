@@ -584,8 +584,8 @@ export async function executeLocalCanonicalVerification({
   const sourceCorrection = sourceCorrectionProofPath ? readSourceCorrectionProof(resolveArtifactPath(sourceCorrectionProofPath), repositoryRoot) : null;
   const decidingTask = integrationBase?.status === "admitted" && ["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan);
   if ((pullRequest === null && (taskScope !== null || maximumTotalAttempts !== null || predecessorRoot !== null)) ||
-      (pullRequest !== null && (interruptionProofPath || interruptionGrantId !== null || recoveryProofPath || sourceCorrectionProofPath ||
-        !["changed","full"].includes(mode) || (!decidingTask && (predecessorRoot !== null || maximumTotalAttempts !== null)))))
+      (pullRequest !== null && (interruptionProofPath || interruptionGrantId !== null || recoveryProofPath ||
+        !["changed","full"].includes(mode) || (!decidingTask && (sourceCorrectionProofPath || predecessorRoot !== null || maximumTotalAttempts !== null)))))
     throw Object.assign(new Error("verification_task_arguments_invalid"), { code:"verification_task_arguments_invalid" });
   const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
     mode,
@@ -597,7 +597,7 @@ export async function executeLocalCanonicalVerification({
     selection: plan.verification_selection,
   });
   const taskAdmission = pullRequest === null || !decidingTask ? null : prepareVerificationTask({
-    anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, identity: identityBefore, taskScope,
+    anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, identity: identityBefore, taskScope, sourceCorrection,
     pr: await createGitHubObserverAuthorizationTransport(Number(pullRequest)).pullRequest(),
     target: { pull_request:Number(pullRequest), base:baseSha, head:headSha, phase_ids:phaseDefinitions.map(phase => phase.id),
       selection_sha256:plan.verification_selection ? selectionDigest(plan.verification_selection) : null,
