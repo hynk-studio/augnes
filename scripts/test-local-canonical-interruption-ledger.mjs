@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import childProcess, { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,8 +10,8 @@ import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "
 import { beginAttempt, finishAttempt, inspectAttemptHistory, inspectAttemptRecords } from "./local-canonical-attempts.mjs";
 import { acquireCheckoutVerificationOwnership, checkoutVerificationFingerprint, releaseCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
 import { freezeInputContract, digest } from "./local-canonical-inputs.mjs";
-import { INTERRUPTION_SCHEMA, interruptionGrantText, observeInterruptionAuthorization } from "./local-canonical-interruption-authority.mjs";
-import { recordInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
+import { INTERRUPTION_SCHEMA, PRESERVED_INTERRUPTION_SCHEMA, interruptionGrantText, observeInterruptionAuthorization } from "./local-canonical-interruption-authority.mjs";
+import { inspectInterruptionWitness, recordInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { finalizeReceipt } from "./local-canonical-receipt.mjs";
 
 const script = fileURLToPath(import.meta.url);
@@ -50,20 +51,20 @@ function receipt(attempt, repositoryRoot, base, finishedAt = new Date().toISOStr
     outcome: { disposition: "completed_success" }, cleanup: { completed: true } });
 }
 
-async function observer(proof, at) {
+async function observer(proof, at, grantedProof = proof) {
   const user = { id: 17, type: "User", login: "maintainer" };
   const ref = (ref, sha) => ({ repo: { full_name: repo }, ref, sha });
   return observeInterruptionAuthorization(proof, {
     async pullRequest() { return { number: proof.pull_request, state: "open", base: ref("main", proof.base), head: ref(branch, proof.head) }; },
     async grant() { return { id: proof.grant_comment_id, user, issue_url: "https://api.github.com/repos/" + repo + "/issues/" + proof.pull_request,
-      created_at: at, updated_at: at, body: interruptionGrantText(proof) }; },
+      created_at: at, updated_at: at, body: interruptionGrantText(grantedProof) }; },
     async permission() { return { user, permission: "admin" }; },
   });
 }
 
-function installOriginalPair(root, state, {finishedAt = state.previous.started_at, failed = null} = {}) {
+function installOriginalPair(root, state, {finishedAt = state.previous.started_at, failed = null, originalReceipt} = {}) {
   const oldRoot = path.join(root, "old"), old = state.previous;
-  let saved = receipt(old, oldRoot, state.proof.base, finishedAt);
+  let saved = originalReceipt ?? receipt(old, oldRoot, state.proof.base, finishedAt);
   if (failed) saved = finalizeReceipt({...saved, outcome:{disposition:"product_failure"}, phases:[{id:failed, status:"failure"}]});
   const original = receiptPath(oldRoot, old), terminal = path.join(familyPath(root, old.family_id), "completion-1.json");
   fs.mkdirSync(path.dirname(original), { recursive: true, mode: 0o700 });
@@ -73,12 +74,20 @@ function installOriginalPair(root, state, {finishedAt = state.previous.started_a
   return { original, terminal, saved };
 }
 
-function initial(root) {
+function initial(root, legacy) {
   const anchorRoot = path.join(root, "anchor"), repositoryRoot = path.join(root, "old");
   const head = git(repositoryRoot, "rev-parse", "HEAD"), tree = git(repositoryRoot, "rev-parse", "HEAD^{tree}");
   const owner = acquireCheckoutVerificationOwnership({ repositoryRoot }), inputs = input(repositoryRoot, head, tree);
   const attempt = beginAttempt({ anchorRoot, repositoryRoot, checkoutOwner: owner, branch, head, tree, runId: "original",
     contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs });
+  if (legacy) {
+    // Construct the pre-commitment record and leave the writer's actual marker in place.
+    const ledger = path.join(familyPath(root, attempt.family_id), "attempt-1.json");
+    const previous = read(ledger);
+    delete previous.consumer_settlement_sha256;
+    fs.writeFileSync(ledger, JSON.stringify(previous) + "\n");
+    return;
+  }
   releaseConsumers(repositoryRoot, owner, attempt);
   releaseCheckoutVerificationOwnership(owner, repositoryRoot);
 }
@@ -88,7 +97,7 @@ async function candidate(root, label, action) {
   const state = read(path.join(root, "request.json")), proof = state.proof;
   const owner = acquireCheckoutVerificationOwnership({repositoryRoot});
   try {
-    const inputs = input(repositoryRoot, proof.head, proof.tree), observation = await observer(proof, state.at);
+    const inputs = input(repositoryRoot, proof.head, proof.tree), observation = await observer(proof, state.at, state.grantedProof);
     let observations = 0;
     const assertCurrent = () => {
       if (++observations === 1 && action === "race") {
@@ -118,7 +127,7 @@ async function candidate(root, label, action) {
   } finally { releaseCheckoutVerificationOwnership(owner, repositoryRoot); }
 }
 
-function fixture(root, name) {
+function fixture(root, name, { legacy = false } = {}) {
   const dir = path.join(root, name), anchor = path.join(dir, "anchor");
   fs.mkdirSync(anchor, {recursive:true});
   git(anchor, "init", "--initial-branch=main");
@@ -128,7 +137,7 @@ function fixture(root, name) {
   git(anchor, "worktree", "add", "-b", branch, path.join(dir, "old"));
   fs.writeFileSync(path.join(anchor, "file"), "updated"); git(anchor, "commit", "-am", "updated");
   for (const label of ["one","two","three"]) git(anchor, "worktree", "add", "--detach", path.join(dir, label), "HEAD");
-  execFileSync(process.execPath, [script, "initial"], {cwd:dir});
+  execFileSync(process.execPath, [script, "initial", ...(legacy ? ["legacy"] : [])], {cwd:dir});
   return dir;
 }
 
@@ -153,8 +162,7 @@ function invoke(root, label, action) {
   return read(path.join(root, label + ".result"));
 }
 
-async function raceAndStock(root) {
-  const state = request(root,"old",47);
+async function raceAndStock(root, state = request(root,"old",47), originalReceipt) {
   const labels = ["one","two"];
   const exits = labels.map(label => once(spawn(process.execPath, [script, label, "race"], {cwd:root, stdio:["ignore","ignore","inherit"]}), "exit"));
   const deadline = Date.now() + 10000;
@@ -186,7 +194,13 @@ async function raceAndStock(root) {
 
   // Quarantined original runs only regain their genuine historical outcome
   // from a matching pair that predates the new invocation.
-  const late = installOriginalPair(root,state), terminalBytes = fs.readFileSync(late.terminal);
+  if (originalReceipt) {
+    const wrong = installOriginalPair(root, state); // Receipt binds today's checkout instead of the recorded one.
+    assert.equal(inspectAttemptRecords(context), false);
+    fs.unlinkSync(wrong.original);
+    fs.unlinkSync(wrong.terminal);
+  }
+  const late = installOriginalPair(root,state,{originalReceipt}), terminalBytes = fs.readFileSync(late.terminal);
   assert.equal(inspectAttemptRecords(context),true);
   assert.equal(inspectAttemptRecords({anchorRoot,repositoryRoot:path.join(root,"old"),receipt:late.saved}),false);
   fs.unlinkSync(late.terminal); assert.equal(inspectAttemptRecords(context),false);
@@ -199,6 +213,7 @@ async function raceAndStock(root) {
   assert.equal(inspectAttemptRecords(context),true);
   assert.deepEqual(fs.readFileSync(edgeFile),edgeBytes);
   assert.deepEqual(fs.readFileSync(path.join(source,"attempt-1.json")),originalRaw);
+  return context;
 }
 
 async function lateFailure(root, sameSource) {
@@ -240,9 +255,74 @@ async function cumulative(root) {
   assert.equal(tip.completion_present,true);
 }
 
+// This fixture runs in its own Node processes. Only the kernel's boot-time query is simulated.
+function simulateBoot(seconds) {
+  const readFile = fs.readFileSync, spawnSync = childProcess.spawnSync;
+  fs.readFileSync = (file, ...args) => file === "/proc/stat" ? `btime ${seconds}\n` : readFile(file, ...args);
+  childProcess.spawnSync = (command, args, ...rest) => {
+    if (command === "/usr/sbin/sysctl" && args.join(" ") === "-n kern.boottime") {
+      return { status: 0, stdout: `{ sec = ${seconds}, usec = 0 }\n` };
+    }
+    return spawnSync(command, args, ...rest);
+  };
+  syncBuiltinESMExports();
+}
+
+async function preservedCheckout(root) {
+  const anchorRoot = path.join(root, "anchor"), predecessorRoot = path.join(root, "old"), repositoryRoot = path.join(root, "three");
+  const history = inspectAttemptHistory({anchorRoot, repositoryRoot, branch}), previous = history.previous;
+  const marker = path.join(predecessorRoot, artifact, "checkout-owner.json"), pin = path.join(predecessorRoot, artifact, "pins", "original.json");
+  const reservation = path.join(familyPath(root, previous.family_id), "attempt-1.json");
+  const originalBytes = [marker, pin, reservation].map(file => fs.readFileSync(file));
+  const priorFingerprint = checkoutVerificationFingerprint(predecessorRoot);
+  const originalReceipt = receipt(previous, predecessorRoot, git(anchorRoot, "rev-parse", "HEAD^"), previous.started_at);
+  assert.equal(originalReceipt.checkout_ownership.checkout_fingerprint, priorFingerprint);
+  assert.equal(read(marker).checkout_fingerprint, priorFingerprint);
+  assert.equal(previous.consumer_settlement_sha256, undefined);
+
+  const oldDirectory = path.join(root, "retained-directory");
+  fs.renameSync(predecessorRoot, oldDirectory);
+  fs.mkdirSync(predecessorRoot, {mode: 0o700});
+  for (const name of fs.readdirSync(oldDirectory)) {
+    fs.renameSync(path.join(oldDirectory, name), path.join(predecessorRoot, name));
+  }
+  const currentFingerprint = checkoutVerificationFingerprint(predecessorRoot);
+  assert.notEqual(currentFingerprint, priorFingerprint);
+  const options = {anchorRoot, predecessorRoot, repositoryRoot, previous, preservedCheckout: true};
+  assert.throws(() => inspectInterruptionWitness(options), {code: "interruption_processes_unsettled"});
+  const boot = Math.floor(Date.now() / 1_000) + 1;
+  await delay(boot * 1_000 - Date.now() + 5);
+  write(path.join(root, "fixture-boot.json"), boot);
+  simulateBoot(boot);
+  const witness = inspectInterruptionWitness(options);
+  const state = request(root, "old", 81, null, {schema: PRESERVED_INTERRUPTION_SCHEMA,
+    prior_checkout_fingerprint: priorFingerprint, evidence_checkout_fingerprint: currentFingerprint, prior_witness_sha256: digest(witness)});
+
+  const requestFile = path.join(root, "request.json"), signed = fs.readFileSync(requestFile);
+  const swapped = {...state.proof, prior_witness_sha256: digest("other preserved owner")};
+  fs.writeFileSync(requestFile, JSON.stringify({...state, proof: swapped, grantedProof: state.proof}));
+  assert.deepEqual(invoke(root, "three", "ordinary"), {admitted: false, code: "interruption_grant_invalid"});
+  fs.unlinkSync(path.join(root, "three.result"));
+  fs.writeFileSync(requestFile, JSON.stringify({...state, proof: swapped}));
+  assert.deepEqual(invoke(root, "three", "ordinary"), {admitted: false, code: "interruption_predecessor_changed"});
+  fs.unlinkSync(path.join(root, "three.result"));
+  fs.writeFileSync(requestFile, signed);
+
+  const context = await raceAndStock(root, state, originalReceipt);
+  assert.deepEqual([marker, pin, reservation].map(file => fs.readFileSync(file)), originalBytes);
+  const substitute = {...read(marker), ownership_id: "5a".repeat(16)};
+  fs.writeFileSync(marker, JSON.stringify(substitute) + "\n");
+  assert.equal(inspectAttemptRecords(context), false);
+}
+
 const root=fs.realpathSync(".");
-if (process.argv[2] === "initial") initial(root);
-else if (process.argv[2]) await candidate(root,process.argv[2],process.argv[3]);
+if (process.argv[2] === "initial") initial(root, process.argv[3] === "legacy");
+else if (process.argv[2] === "preserved") await preservedCheckout(root);
+else if (process.argv[2]) {
+  const bootFile = path.join(root, "fixture-boot.json");
+  if (fs.existsSync(bootFile)) simulateBoot(read(bootFile));
+  await candidate(root,process.argv[2],process.argv[3]);
+}
 else {
   const resource=createCanonicalTestResourceRoot("ag-resource-test-");
   try {
@@ -253,6 +333,7 @@ else {
     await cumulative(fixture(resource.root,"cumulative"));
     await lateFailure(fixture(resource.root,"failure"),true);
     await lateFailure(fixture(resource.root,"corrected"),false);
+    execFileSync(process.execPath, [script, "preserved"], {cwd: fixture(resource.root, "preserved", {legacy: true}), stdio: "inherit"});
   } finally { assert.ok(cleanupCanonicalTestResources([resource]).every(r=>r.completed)); }
   console.log("interruption ledger: one concurrent admission, restored originals reconciled, grant and cumulative lineage verified");
 }

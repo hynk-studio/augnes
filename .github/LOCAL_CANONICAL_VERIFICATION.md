@@ -1100,6 +1100,19 @@ original receipt or completion surfaces first, reconcile it with the original
 reservation. A later recovery of an original failure on the same code and an
 overlapping check is reported as conflicting evidence for a successful successor.
 
+If the original physical checkout cannot be identified, its registered worktree
+may still hold the original owner marker and run pin. Leave that worktree and
+its ownership untouched. Add `--preserved-checkout` to preparation only after
+checking the retained reservation, run pin and owner bytes against the earlier
+host record. The verifier checks their Git registration, a separate detached
+successor, an inactive recorded writer, and a later kernel boot on the registered
+host that excludes surviving children. It refuses this route if the recorded
+checkout is present, any required record is unavailable, or an original outcome
+is awaiting reconciliation. The maintainer grant binds the present evidence
+location and exact observed files as well as the original checkout fingerprint.
+Admission and the fresh receipt reader verify those bindings. Recovered receipts
+remain attributed to the checkout recorded by the original writer.
+
 From the candidate worktree, prepare the authorization scope with
 `node scripts/prepare-local-canonical-interruption.mjs --pull-request N --previous-checkout ABSOLUTE_PATH --maximum-total-attempts TOTAL`.
 For a reviewed selection pass the same `--selection FILE` to preparation and

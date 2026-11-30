@@ -180,7 +180,8 @@ function inspectExistingOwner(state, fingerprint) {
     if (!sameObject(entry, fstatSync(fd, { bigint: true }))) throw ownerError("checkout_owner_ambiguous");
     const bytes = readMarkerBytes(fd);
     if (BigInt(bytes.length) !== entry.size) throw ownerError("checkout_owner_ambiguous");
-    const owner = describeMarker(bytes, fingerprint);
+    const owner = observeRecordedCheckoutOwner(bytes);
+    if (owner.metadata.checkout_fingerprint !== fingerprint) throw ownerError("checkout_owner_ambiguous");
     assertBoundary(state);
     const current = lstatSync(state.file, { bigint: true, throwIfNoEntry: false });
     if (!current) return null;
@@ -191,10 +192,12 @@ function inspectExistingOwner(state, fingerprint) {
   } finally { closeSync(fd); }
 }
 
-function describeMarker(bytes, fingerprint) {
+// A read of the recorded identity confers no ownership of the directory
+// containing it. Ordinary exclusion still compares the live physical root.
+export function observeRecordedCheckoutOwner(bytes) {
   const value = parseMetadata(bytes);
   if (value?.contract !== CHECKOUT_OWNERSHIP_CONTRACT || value?.repository_id !== CANONICAL_REPOSITORY_ID ||
-      value?.checkout_fingerprint !== fingerprint || !/^[0-9a-f]{32}$/u.test(value?.ownership_id ?? "") ||
+      !/^[0-9a-f]{64}$/u.test(value?.checkout_fingerprint ?? "") || !/^[0-9a-f]{32}$/u.test(value?.ownership_id ?? "") ||
       (value.capacity_invocation_id !== undefined && !validCapacityInvocationId(value.capacity_invocation_id)) ||
       !Number.isSafeInteger(value?.owner_pid) || value.owner_pid <= 0 ||
       !/^[0-9a-f]{64}$/u.test(value?.owner_process_identity ?? "") ||

@@ -169,13 +169,28 @@ async function exercise(root) {
     assert.throws(() => inspectInterruptionWitness({ ...options, repositoryRoot: files.predecessorRoot }), errorCode("interruption_predecessor_checkout_changed"));
     assert.throws(() => inspectInterruptionWitness({ ...options, previous: { ...options.previous, started_at: "1970-01-01T00:00:00.000Z" } }), errorCode("interruption_predecessor_attempt_changed"));
     const past = Math.floor(Date.now() / 1000) - 60, next = past + 180;
+    const preserved = { ...options, preservedCheckout: true };
     simulatedBoot(next, () => assert.throws(() => inspectInterruptionWitness(options), errorCode("interruption_predecessor_owner_unsettled")));
     simulatedBoot(next, () => assert.throws(() => inspectInterruptionWitness(options), errorCode("checkout_owner_ambiguous")), owner.pid);
+    simulatedBoot(next, () => assert.throws(() => inspectInterruptionWitness(preserved), errorCode("interruption_predecessor_owner_unsettled")));
+    simulatedBoot(next, () => assert.throws(() => inspectInterruptionWitness(preserved), errorCode("checkout_owner_ambiguous")), owner.pid);
     finish("owner");
     assert.deepEqual(await exited, [0, null]);
     const orphan = JSON.parse(fs.readFileSync(path.join(root, "consumer.ready"), "utf8"));
     process.kill(orphan, 0);
     simulatedBoot(past, () => assert.throws(() => inspectInterruptionWitness(options), errorCode("interruption_processes_unsettled")));
+    const recorded = JSON.parse(originalMarker);
+    try {
+      for (const visible of [fingerprint, checkoutVerificationFingerprint(files.anchorRoot)]) {
+        fs.writeFileSync(files.marker, JSON.stringify({ ...recorded, checkout_fingerprint: visible }));
+        simulatedBoot(next, () => assert.throws(() => inspectInterruptionWitness(preserved), errorCode("interruption_original_checkout_registered")));
+      }
+      fs.writeFileSync(files.marker, JSON.stringify({ ...recorded, checkout_fingerprint: "e".repeat(64) }));
+      simulatedBoot(past, () => assert.throws(() => inspectInterruptionWitness(preserved), errorCode("interruption_processes_unsettled")));
+      assert.throws(() => inspectInterruptionWitness(options), errorCode("checkout_owner_ambiguous"));
+    } finally {
+      fs.writeFileSync(files.marker, originalMarker);
+    }
     finish("consumer");
     await waitFile(path.join(root, "consumer.done"));
     const observe = extra => simulatedBoot(next, () => inspectInterruptionWitness({ ...options, ...extra }));

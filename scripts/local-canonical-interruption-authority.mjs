@@ -4,6 +4,7 @@ import { AUTHORIZED_GITHUB_REPOSITORY, createGitHubObserverAuthorizationTranspor
 import { digest } from './local-canonical-inputs.mjs';
 
 export const INTERRUPTION_SCHEMA = 'augnes.local-canonical-interruption-successor.v1';
+export const PRESERVED_INTERRUPTION_SCHEMA = 'augnes.local-canonical-interruption-successor.v2';
 const kind = 'interruption_successor';
 const observations = new WeakMap();
 const commit = value => typeof value === 'string' && /^[0-9a-f]{40}$/u.test(value);
@@ -15,11 +16,15 @@ const fields = ['schema', 'kind', 'pull_request', 'branch', 'base', 'head', 'tre
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
 export function isInterruptedSuccessor(proof) {
-  return proof?.schema === INTERRUPTION_SCHEMA && proof.kind === kind;
+  return (proof?.schema === INTERRUPTION_SCHEMA || proof?.schema === PRESERVED_INTERRUPTION_SCHEMA) && proof.kind === kind;
 }
 
 export function validInterruptionProof(proof, { preparing = false } = {}) {
-  return isInterruptedSuccessor(proof) && Object.keys(proof).length === fields.length &&
+  if (!isInterruptedSuccessor(proof)) return false;
+  const preserved = proof.schema === PRESERVED_INTERRUPTION_SCHEMA;
+  if (preserved && (!fingerprint(proof.evidence_checkout_fingerprint) || !fingerprint(proof.prior_witness_sha256) ||
+      proof.evidence_checkout_fingerprint === proof.prior_checkout_fingerprint)) return false;
+  return Object.keys(proof).length === fields.length + (preserved ? 2 : 0) &&
     fields.every(name => Object.hasOwn(proof, name)) && ordinal(proof.pull_request) &&
     typeof proof.branch === 'string' && proof.branch.length > 0 && !/[\s\u0000-\u001f\u007f]/u.test(proof.branch) &&
     [proof.base, proof.head, proof.tree].every(commit) &&
@@ -56,6 +61,7 @@ export function interruptionGrantText(proof) {
   const scope = { ...proof };
   delete scope.grant_comment_id;
   return `Authorize one verification after an interrupted attempt for #${proof.pull_request} at ${proof.head}.\n` +
+    (proof.schema === PRESERVED_INTERRUPTION_SCHEMA ? 'Evidence: retained checkout records and a later host boot.\n' : '') +
     `Cumulative attempts: ${proof.consumed_attempts} consumed, ${proof.maximum_total_attempts} authorized.\n` +
     `Scope SHA-256: ${digest(scope)}`;
 }

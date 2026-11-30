@@ -6,7 +6,7 @@ import path from "node:path";
 import { digest } from "./local-canonical-inputs.mjs";
 import { verifyReceiptIntegrity } from "./local-canonical-receipt.mjs";
 import {
-  assertInterruptionAuthorization, INTERRUPTION_SCHEMA, isInterruptedSuccessor, validInterruptionGrant, validInterruptionProof,
+  assertInterruptionAuthorization, INTERRUPTION_SCHEMA, PRESERVED_INTERRUPTION_SCHEMA, isInterruptedSuccessor, validInterruptionGrant, validInterruptionProof,
 } from "./local-canonical-interruption-authority.mjs";
 import {
   inspectInterruptionOriginals, inspectInterruptionWitness, resolveInterruptionPredecessorRoot,
@@ -67,7 +67,8 @@ export function isInterruptionEdge(edge) {
 
 export function hasInterruptionMarker(attempt) {
   return Boolean(attempt && (Object.hasOwn(attempt, "interruption_grant") ||
-    attempt.source_correction?.schema === INTERRUPTION_SCHEMA || attempt.source_correction?.kind === "interruption_successor"));
+    [INTERRUPTION_SCHEMA, PRESERVED_INTERRUPTION_SCHEMA].includes(attempt.source_correction?.schema) ||
+    attempt.source_correction?.kind === "interruption_successor"));
 }
 
 export function validInterruptionAttempt(attempt) {
@@ -91,13 +92,20 @@ function verifyPredecessor(proof, previous, spent) {
       proof.consumed_attempts !== spent) fail("interruption_predecessor_mismatch");
 }
 
-function observed(anchorRoot, repositoryRoot, proof, previous, historical = false) {
-  const predecessorRoot = resolveInterruptionPredecessorRoot(anchorRoot, proof.prior_checkout_fingerprint);
-  const context = { anchorRoot, predecessorRoot, repositoryRoot, previous, historical };
+function observationContext(anchorRoot, repositoryRoot, proof, previous, historical = false) {
+  const preservedCheckout = proof.schema === PRESERVED_INTERRUPTION_SCHEMA;
+  const locator = preservedCheckout ? proof.evidence_checkout_fingerprint : proof.prior_checkout_fingerprint;
+  const predecessorRoot = resolveInterruptionPredecessorRoot(anchorRoot, locator);
+  return { anchorRoot, predecessorRoot, repositoryRoot, previous, historical, preservedCheckout };
+}
+
+function verifiedWitness(context, proof) {
   const witness = inspectInterruptionWitness(context);
-  if (witness.checkout_fingerprint !== proof.prior_checkout_fingerprint || witness.attempt_sha256 !== proof.prior_reservation_sha256)
+  if (witness.checkout_fingerprint !== proof.prior_checkout_fingerprint || witness.attempt_sha256 !== proof.prior_reservation_sha256 ||
+      (context.preservedCheckout && (witness.evidence_checkout_fingerprint !== proof.evidence_checkout_fingerprint ||
+        digest(witness) !== proof.prior_witness_sha256)))
     fail("interruption_predecessor_changed");
-  return { context, witness };
+  return witness;
 }
 
 function verifyLateOriginals(context, edge, stockReceipt) {
@@ -133,10 +141,11 @@ export function interruptionReservation({ anchorRoot, repositoryRoot, root, cand
       !same(grant, record.interruption_grant) || !(time(previous.started_at) <= time(grant.created_at)))
     fail("interruption_reservation_invalid");
   return underFamilyMutation(root, () => {
-    const { context, witness } = observed(anchorRoot, repositoryRoot, proof, previous);
     assertCurrent();
+    const context = observationContext(anchorRoot, repositoryRoot, proof, previous);
     const {receipt, completion} = inspectInterruptionOriginals(context);
     if (receipt !== null || completion !== null) fail("interruption_original_present");
+    const witness = verifiedWitness(context, proof);
     if (stat(path.join(root, "correction-successor.json")) || stat(path.join(root, "attempt-" + (previous.number + 1) + ".json")) ||
         stat(path.join(candidateRoot, "attempt-1.json"))) fail("attempt_candidate_superseded");
     const edge = { contract: edgeContract, kind: proof.kind, family_id: record.family_id,
@@ -158,7 +167,8 @@ export function readInterruptionEdge({anchorRoot, repositoryRoot, previous, spen
       candidateId(proof.branch, proof) !== edge.family_id || next.attempt_id === previous.attempt_id ||
       !Number.isFinite(time(previous.started_at)) || time(next.interruption_grant.created_at) < time(previous.started_at))
     fail("interruption_edge_invalid");
-  const { context, witness } = observed(anchorRoot, repositoryRoot, proof, previous, true);
+  const context = observationContext(anchorRoot, repositoryRoot, proof, previous, true);
+  const witness = verifiedWitness(context, proof);
   if (!same(witness, edge.witness)) fail("interruption_predecessor_changed");
   verifyLateOriginals(context, edge, stockReceipt);
   return next;

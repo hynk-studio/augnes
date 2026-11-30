@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from './canonical-test-environment.mjs';
 import {
-  INTERRUPTION_SCHEMA, assertInterruptionAuthorization, interruptionGrantText, observeInterruptionAuthorization,
+  INTERRUPTION_SCHEMA, PRESERVED_INTERRUPTION_SCHEMA, assertInterruptionAuthorization, interruptionGrantText, observeInterruptionAuthorization,
   readInterruptionProof, validInterruptionGrant, validInterruptionProof,
 } from './local-canonical-interruption-authority.mjs';
 
@@ -30,6 +30,18 @@ assert.throws(() => assertInterruptionAuthorization(proof, { ...observation }), 
 assert(!validInterruptionProof(draft));
 assert(validInterruptionProof(draft, { preparing: true }));
 assert(!validInterruptionProof({ ...proof, maximum_total_attempts: 1 }));
+const preserved = { ...proof, schema: PRESERVED_INTERRUPTION_SCHEMA,
+  evidence_checkout_fingerprint: '5'.repeat(64), prior_witness_sha256: '6'.repeat(64) };
+assert(validInterruptionProof(preserved));
+assert(!validInterruptionProof({ ...proof, schema: PRESERVED_INTERRUPTION_SCHEMA }));
+assert(!validInterruptionProof({ ...preserved, schema: INTERRUPTION_SCHEMA }));
+assert(!validInterruptionProof({ ...preserved, evidence_checkout_fingerprint: proof.prior_checkout_fingerprint }));
+const preservedGrant = transport({ grant: () => ({ ...grant, body: interruptionGrantText(preserved) }) });
+assert(validInterruptionGrant(preserved, await observeInterruptionAuthorization(preserved, preservedGrant)));
+for (const altered of [proof, { ...preserved, evidence_checkout_fingerprint: '7'.repeat(64) },
+  { ...preserved, prior_witness_sha256: '8'.repeat(64) }])
+  await assert.rejects(observeInterruptionAuthorization(altered, preservedGrant), reason('interruption_grant_invalid'));
+await assert.rejects(observeInterruptionAuthorization(preserved, transport()), reason('interruption_grant_invalid'));
 for (const changed of [{ head: 'd'.repeat(40) }, { prior_reservation_sha256: '5'.repeat(64) },
   { consumed_attempts: 2, maximum_total_attempts: 3 }, { selection_sha256: null }, { phase_ids: [...proof.phase_ids].reverse() }]) {
   assert.throws(() => assertInterruptionAuthorization({ ...proof, ...changed }, observation), reason('interruption_authenticated_grant_required'));

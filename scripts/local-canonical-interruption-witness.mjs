@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { CANONICAL_ORIGIN_URL } from "./canonical-repository-identity.mjs";
 import {
   assertCheckoutVerificationOwnership, CHECKOUT_OWNER_FILE, checkoutVerificationFingerprint, inspectCheckoutVerificationMarker,
+  observeRecordedCheckoutOwner,
 } from "./local-canonical-checkout-ownership.mjs";
 import { ensureBoundedLocalDirectory, LOCAL_ARTIFACT_DIRECTORY } from "./local-canonical-environment.mjs";
 import { validInterruptionProof } from "./local-canonical-interruption-authority.mjs";
@@ -101,13 +102,17 @@ function registeredLink(anchorRoot, root, rows) {
   return matches[0];
 }
 
-export function resolveInterruptionPredecessorRoot(anchorRoot, fingerprint) {
-  if (!/^[0-9a-f]{64}$/u.test(fingerprint)) fail("interruption_checkout_fingerprint_invalid");
-  const rows = worktrees(anchorRoot);
-  const found = rows.filter(({ root }) => {
+function matchingCheckouts(anchorRoot, rows, fingerprint) {
+  return rows.filter(({ root }) => {
     if (root === anchorRoot || !stat(root)?.isDirectory() || realpathSync(root) !== root) return false;
     return checkoutVerificationFingerprint(root) === fingerprint;
   });
+}
+
+export function resolveInterruptionPredecessorRoot(anchorRoot, fingerprint) {
+  if (!/^[0-9a-f]{64}$/u.test(fingerprint)) fail("interruption_checkout_fingerprint_invalid");
+  const rows = worktrees(anchorRoot);
+  const found = matchingCheckouts(anchorRoot, rows, fingerprint);
   if (found.length !== 1) fail("interruption_predecessor_checkout_unresolved");
   registeredLink(anchorRoot, found[0].root, rows);
   return found[0].root;
@@ -241,10 +246,11 @@ function disclosedOwner(root, previous) {
   } catch { return null; }
 }
 
-export function inspectInterruptionWitness({ anchorRoot, predecessorRoot, repositoryRoot, previous, historical = false }) {
+export function inspectInterruptionWitness({ anchorRoot, predecessorRoot, repositoryRoot, previous, historical = false, preservedCheckout = false }) {
   const files = ledgerFiles(previous), rows = worktrees(anchorRoot);
   const predecessor = registeredLink(anchorRoot, predecessorRoot, rows);
-  registeredLink(anchorRoot, repositoryRoot, rows);
+  const candidate = registeredLink(anchorRoot, repositoryRoot, rows);
+  if (preservedCheckout && !candidate.detached) fail("interruption_detached_successor_required");
   const priorProof = previous.source_correction;
   const priorDetached = predecessor.detached && validInterruptionProof(priorProof) && priorProof.branch === previous.branch &&
     priorProof.head === previous.head && priorProof.tree === previous.tree;
@@ -261,12 +267,23 @@ export function inspectInterruptionWitness({ anchorRoot, predecessorRoot, reposi
   const pin = original(predecessorRoot, files.pin, 2048);
   if (!isDeepStrictEqual(parse(pin.bytes), { schema: "augnes.local-canonical-evidence-pin.v1", run_id: previous.attempt_id, reason: "attempt_family" }))
     fail("interruption_predecessor_pin_mismatch");
-  const inspected = inspectCheckoutVerificationMarker(predecessorRoot);
+  const preservedMarker = preservedCheckout && original(predecessorRoot, ownerPath, 4096);
+  const inspected = preservedCheckout ? observeRecordedCheckoutOwner(preservedMarker.bytes) : inspectCheckoutVerificationMarker(predecessorRoot);
   if (inspected && inspected.state !== "quarantined") fail("interruption_predecessor_owner_unsettled");
-  const marker = inspected && original(predecessorRoot, ownerPath, 4096);
-  if (marker && (!marker.bytes.equals(inspected.bytes) || String(marker.stat.dev) !== inspected.identity.dev || String(marker.stat.ino) !== inspected.identity.ino ||
-      Date.parse(inspected.metadata.acquired_at) > Date.parse(previous.started_at))) fail("interruption_predecessor_owner_changed");
-  const observed = marker && ownershipSubject(inspected.metadata, marker), settled = disclosedOwner(predecessorRoot, previous);
+  const marker = preservedMarker || (inspected && original(predecessorRoot, ownerPath, 4096));
+  if (marker && Date.parse(inspected.metadata.acquired_at) > Date.parse(previous.started_at))
+    fail("interruption_predecessor_owner_changed");
+  if (!preservedCheckout && marker && (!marker.bytes.equals(inspected.bytes) ||
+      String(marker.stat.dev) !== inspected.identity.dev || String(marker.stat.ino) !== inspected.identity.ino))
+    fail("interruption_predecessor_owner_changed");
+  // A retained marker cannot stand in for a still registered original. A
+  // different evidence directory can never release the recorded owner or use
+  // a consumer seal to infer the existence of a physical checkout.
+  if (preservedCheckout && (inspected.metadata.checkout_fingerprint === checkoutVerificationFingerprint(anchorRoot) ||
+      matchingCheckouts(anchorRoot, rows, inspected.metadata.checkout_fingerprint).length))
+    fail("interruption_original_checkout_registered");
+  const observed = marker && ownershipSubject(inspected.metadata, marker);
+  const settled = preservedCheckout ? null : disclosedOwner(predecessorRoot, previous);
 
   if (settled) {
     if (observed && !isDeepStrictEqual(observed, settled)) fail("interruption_predecessor_owner_changed");
@@ -286,7 +303,15 @@ export function inspectInterruptionWitness({ anchorRoot, predecessorRoot, reposi
         BigInt(Date.parse(previous.started_at)) * 1_000_000n >= boot) fail("interruption_processes_unsettled");
   }
   const subject = settled ?? observed;
-  return { schema: "augnes.local-canonical-interruption-witness.v1", checkout_fingerprint: subject.checkout_fingerprint,
+  const witness = { schema: "augnes.local-canonical-interruption-witness.v1", checkout_fingerprint: subject.checkout_fingerprint,
     attempt_sha256: sha256(reservation.bytes), pin_sha256: sha256(pin.bytes), owner_sha256: subject.owner_sha256,
     owner_dev: subject.owner_dev, owner_ino: subject.owner_ino, owner_id: subject.owner_id, process_boundary: settled ? "owner_settled" : "prior_boot" };
+  if (!preservedCheckout) return witness;
+  // Bind the objects reviewed before the grant. A second real boot can still
+  // verify the same boundary without changing this historical witness.
+  return { ...witness, schema: "augnes.local-canonical-interruption-witness.v2",
+    anchor_fingerprint: checkoutVerificationFingerprint(anchorRoot),
+    evidence_checkout_fingerprint: checkoutVerificationFingerprint(predecessorRoot),
+    evidence_files: [reservation, pin, marker].map(({ stat: s }) =>
+      ({ dev: String(s.dev), ino: String(s.ino), ctime_ns: String(s.ctimeNs), mtime_ns: String(s.mtimeNs) })) };
 }
