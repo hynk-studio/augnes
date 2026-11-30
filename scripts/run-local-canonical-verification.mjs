@@ -594,8 +594,9 @@ export async function executeLocalCanonicalVerification({
     selection: plan.verification_selection,
   });
   const interruptionProof = interruptionRecord !== null ? await readInterruptionAuthorization(Number(interruptionPr), interruptionRecord,
-    (pr, maximum) => prepareInterruptionScope({ repositoryRoot, anchorRoot: verificationAnchorRoot(verificationContext),
-      pr, maximum, predecessorRoot, plan, phases: phaseDefinitions })) :
+    (pr, maximum) => prepareInterruptionScope({
+      'pull-request': interruptionPr, 'maximum-total-attempts': maximum, 'previous-checkout': predecessorRoot ?? undefined, mode,
+    }, { context: verificationContext, identity: identityBefore, pr, admission: { plan, integrationBase }, phases: phaseDefinitions })) :
     interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null;
   if ((interruptionGrantId !== null && !interruptionProof) || isInterruptedSuccessor(sourceCorrection) || (interruptionProof &&
       (recoveryProofPath || sourceCorrectionProofPath || !["changed", "full"].includes(mode) ||

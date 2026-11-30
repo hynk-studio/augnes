@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { interruptionGrantBlock, readInterruptionAuthorization } from './local-canonical-interruption-authority.mjs';
 import path from 'node:path';
 import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from './canonical-test-environment.mjs';
 import {
-  INTERRUPTION_SCHEMA, INTERRUPTION_RECORD_SCHEMA, readInterruptionAuthorization, assertInterruptionAuthorization, interruptionGrantText, observeInterruptionAuthorization,
+  INTERRUPTION_SCHEMA, assertInterruptionAuthorization, interruptionGrantText, observeInterruptionAuthorization,
   readInterruptionProof, validInterruptionGrant, validInterruptionProof,
 } from './local-canonical-interruption-authority.mjs';
 
@@ -44,15 +45,24 @@ for (const lower of [{ permission: 'read', role_name: 'triage' }, { permission: 
   { permission: 'read', role_name: 'maintain' }])
   await assert.rejects(observeInterruptionAuthorization(proof, transport({ permission: () => ({ user, ...lower }) })), reason('interruption_grant_authority_invalid'));
 await assert.rejects(observeInterruptionAuthorization(proof, transport({ pullRequest: () => ({ ...pr, head: { ...pr.head, sha: '9'.repeat(40) } }) })), reason('interruption_target_not_current'));
-const { grant_comment_id, ...common } = proof;
-const proposal = { ...common, schema: INTERRUPTION_RECORD_SCHEMA, prior_checkout_fingerprint: null,
-  grant_source: null, grant_id: null };
-const block = interruptionGrantText(proposal);
+const owner = createCanonicalTestResourceRoot('ag-resource-test-');
+try {
+  const file = path.join(owner.root, 'scope.json');
+  fs.writeFileSync(file, JSON.stringify(draft));
+  assert.deepEqual(readInterruptionProof(file, { grantCommentId: '101' }), proof);
+  assert.throws(() => readInterruptionProof(file), reason('interruption_proof_invalid'));
+  fs.writeFileSync(file, JSON.stringify(proof));
+  assert.throws(() => readInterruptionProof(file, { grantCommentId: '102' }), reason('interruption_grant_invalid'));
+} finally {
+  assert(cleanupCanonicalTestResources([owner]).every(result => result.completed));
+}
+const proposal = { ...proof, grant_comment_id: null };
+const block = interruptionGrantBlock(proposal);
 assert(!block.includes(proposal.prior_attempt_id));
 const review = { id: 101, user, state: 'COMMENTED', commit_id: proof.head, submitted_at: issued,
   body: 'Review of the change.\n' + block, pull_request_url: `https://api.github.com/repos/${repo}/pulls/42` };
 const reviewApi = more => transport({ review: () => review, reviewBodyIsOriginal: () => true, ...more });
-const prepare = (target, maximum) => { assert.equal(target.head.sha, proof.head); return { ...proposal, maximum_total_attempts: maximum }; };
+const prepare = async (target, maximum) => { assert.equal(target.head.sha, proof.head); return { ...proposal, maximum_total_attempts: maximum }; };
 const issuedReview = await readInterruptionAuthorization(42, 'review:101', prepare, reviewApi());
 const reviewObservation = await observeInterruptionAuthorization(issuedReview, reviewApi());
 assert.equal(reviewObservation.grant_id, 'review:101');
@@ -65,17 +75,6 @@ for (const changed of [{ body: 'Approved.' }, { body: block + '\n' + block }, { 
 await assert.rejects(observeInterruptionAuthorization(issuedReview, reviewApi({ reviewBodyIsOriginal: () => false })));
 const commentApi = transport({ grant: () => ({ ...grant, body: block + '\nOne additional run.' }) });
 const issuedComment = await readInterruptionAuthorization(42, 'comment:101', prepare, commentApi);
-assert.equal((await observeInterruptionAuthorization(issuedComment, commentApi)).grant_id, 101);
+assert.equal((await observeInterruptionAuthorization(issuedComment, commentApi)).grant_id, 'comment:101');
 await assert.rejects(observeInterruptionAuthorization({ ...issuedComment, maximum_total_attempts: 3 }, commentApi));
-const owner = createCanonicalTestResourceRoot('ag-resource-test-');
-try {
-  const file = path.join(owner.root, 'scope.json');
-  fs.writeFileSync(file, JSON.stringify(draft));
-  assert.deepEqual(readInterruptionProof(file, { grantCommentId: '101' }), proof);
-  assert.throws(() => readInterruptionProof(file), reason('interruption_proof_invalid'));
-  fs.writeFileSync(file, JSON.stringify(proof));
-  assert.throws(() => readInterruptionProof(file, { grantCommentId: '102' }), reason('interruption_grant_invalid'));
-} finally {
-  assert(cleanupCanonicalTestResources([owner]).every(result => result.completed));
-}
 console.log('interruption authority: target, selection, cumulative budget and current maintainer grant verified');

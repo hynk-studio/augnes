@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import childProcess, { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
-import { simulatedBoot } from "./fixtures/local-canonical-interruption-boot.mjs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -97,6 +97,26 @@ async function participant(role) {
   // Exit without the owner-only release. This is the lost-supervisor condition.
 }
 
+// Override only the OS probe in this disposable process. No host is rebooted or
+// aged. The successor, the historical checkout and the independent owner are real.
+function simulatedBoot(when, check, unreadablePid = 0) {
+  const read = fs.readFileSync, command = childProcess.spawnSync, now = Date.now;
+  Date.now = () => Math.max(now(), when * 1000 + 1_000);
+  fs.readFileSync = (file, ...args) => {
+    if (file === "/proc/stat") return `btime ${when}\n`;
+    if (unreadablePid && file === `/proc/${unreadablePid}/stat`) throw Object.assign(new Error("fixture restricted"), { code: "EACCES" });
+    return read(file, ...args);
+  };
+  childProcess.spawnSync = (file, args, options) => {
+    if (file === "/usr/sbin/sysctl" && args.join(" ") === "-n kern.boottime") return { status: 0, stdout: `{ sec = ${when}, usec = 0 }\n` };
+    if (unreadablePid && file === "/bin/ps" && args.at(-1) === String(unreadablePid)) return { status: 1, stdout: "" };
+    return command(file, args, options);
+  };
+  syncBuiltinESMExports();
+  try { return check(); }
+  finally { fs.readFileSync = read; childProcess.spawnSync = command; Date.now = now; syncBuiltinESMExports(); }
+}
+
 function setup(root) {
   const files = paths(root);
   fs.mkdirSync(files.anchorRoot);
@@ -166,19 +186,6 @@ async function exercise(root) {
     assert.deepEqual(fs.readFileSync(files.marker), originalMarker);
     assert.deepEqual(fs.readFileSync(files.pin), originalPin);
     assert.equal(fs.existsSync(path.dirname(files.receipt)), false);
-    const fresh = path.join(root, "post-reservation");
-    git(files.anchorRoot, "worktree", "add", "--detach", fresh, options.previous.head);
-    const bootOptions = { ...options, repositoryRoot: fresh, predecessorRoot: null };
-    simulatedBoot(past, () => assert.throws(() => inspectInterruptionWitness(bootOptions), errorCode("interruption_processes_unsettled")));
-    simulatedBoot(next, () => assert.throws(() => inspectInterruptionWitness({ ...bootOptions, repositoryRoot: files.repositoryRoot }),
-      errorCode("interruption_fresh_checkout_required")));
-    fs.renameSync(files.predecessorRoot, files.predecessorRoot + ".held");
-    try {
-      const fenced = simulatedBoot(next, () => inspectInterruptionWitness(bootOptions));
-      assert.equal(fenced.process_boundary, "reservation_prior_boot");
-      assert.equal(fenced.checkout_fingerprint, null);
-      assert.deepEqual(fs.readFileSync(files.attempt), Buffer.from(JSON.stringify(options.previous) + "\n"));
-    } finally { fs.renameSync(files.predecessorRoot + ".held", files.predecessorRoot); }
     checkDetachedAndUnsealed(files, options.previous, past, next);
     fs.renameSync(files.pin, files.pin + ".held");
     fs.symlinkSync(files.pin + ".held", files.pin);
@@ -244,7 +251,7 @@ async function observeIssuedSettlement(root) {
 
 async function discardCompletedRecord(root) {
   setup(root); fs.writeFileSync(path.join(root, "owner.finish"), "");
-  const result = spawnSync(process.execPath, [self, "ordinary-completion"], { cwd: root, timeout, encoding: "utf8" });
+  const result = childProcess.spawnSync(process.execPath, [self, "ordinary-completion"], { cwd: root, timeout, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
 }
 

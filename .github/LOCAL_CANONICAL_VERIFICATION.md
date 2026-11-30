@@ -1047,31 +1047,35 @@ passes the usual fresh-process receipt check. An interrupted predecessor
 supplies no passing coverage. A recorded failure keeps its existing correction
 and recovery rules.
 
-Keep the original evidence in place. On the same boot, use the original
-checkout's consumer-settlement evidence and verify that the writer exited.
-After a later kernel boot on the registered host, the anchor's pre-boot
-reservation fences the old process tree. Use a separate clean detached
-worktree registered after that reservation. The verifier checks for an
-original completion at the anchor and for the run's receipt in registered
-worktrees. A recovered pair belongs to the predecessor. A conflicting failure
-on the same code and overlapping checks remains visible during receipt review.
+Keep the old linked worktree and its evidence. Use a separate clean detached
+worktree at the exact PR head. The registered host checks the original
+reservation, run pin, physical checkout and owner. When the old executor
+recorded that all its consumers had settled, the observer can use that evidence
+after the writer has exited. For older records with no complete accounting of
+children, a verified subsequent kernel boot can establish that they have exited.
+A free slot, missing PID or elapsed time alone cannot establish this. If an
+original receipt or completion surfaces first, reconcile it with the original
+reservation. A later recovery of an original failure on the same code and an
+overlapping check is reported as conflicting evidence for a successful successor.
 
-An existing, verifiable maintainer authorization can cover one successor. To display its
-public scope, run `node scripts/prepare-local-canonical-interruption.mjs
---pull-request N --maximum-total-attempts TOTAL` from the candidate. Include
-the same mode and selection as the execution. On the same boot, add
-`--previous-checkout ABSOLUTE_PATH --grant-record` to use consumer-settlement
-evidence. Preparation prints the head, cumulative allowance and a digest of the
-private scope. It reserves nothing. An unedited submitted maintainer review or PR comment can carry that grant alongside ordinary prose.
+From the candidate worktree, prepare the authorization scope with
+`node scripts/prepare-local-canonical-interruption.mjs --pull-request N --previous-checkout ABSOLUTE_PATH --maximum-total-attempts TOTAL`.
+For a reviewed selection pass the same `--selection FILE` to preparation and
+execution. Add `--grant-record` to print the head, the cumulative allowance and a
+digest of the private scope. Preparation reserves nothing. An unedited submitted
+maintainer review or PR comment may include this block alongside ordinary prose.
 
 Run the usual Changed or Full command with the exact base and head,
-`--checkout-context isolated-worktree --pull-request N --interruption-authorization
-review:ID` (or `comment:ID`). Supply the same previous checkout if used.
-Admission reads the source directly, verifies the maintainer and PR, and
-reconstructs the scope from the current ledger and plan. The locked reservation
-consumes the grant once. Previously issued comment grants and their saved
-`--interruption-successor` / `--interruption-grant` inputs remain valid under
-their original terms.
+`--checkout-context isolated-worktree --pull-request N` and
+`--interruption-authorization review:ID` or `comment:ID`. Use the same checkout
+witness inputs as in preparation. The verifier reads the source, checks the
+maintainer and PR, reconstructs the scope, and spends the grant on reservation.
+
+Existing grants in the original comment format also work. For those, save the
+private preparation output under `.augnes-local-verification/` and supply
+`--interruption-successor PATH --interruption-grant COMMENT_ID`. Both forms
+bind the predecessor, PR, base, head, tree, selection, phases and cumulative
+ceiling. The successor must supply a fresh receipt for review.
 
 ### Existing verification commissions
 
