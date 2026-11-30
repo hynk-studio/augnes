@@ -49,6 +49,7 @@ import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs"
 import { admitIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { admitVerificationContext, assertVerificationContext, verificationAnchorRoot, inspectVerificationCompanionPreservation, observeReviewedRevisionSettlementState } from "./local-canonical-verification-context.mjs";
 import { acquireVerificationCapacity, assertVerificationCapacity, releaseVerificationCapacity } from "./local-canonical-capacity.mjs";
+import { recoveryObligationsSettled } from "./local-canonical-slot-recovery.mjs";
 import { createIsolatedInvocationResources, isolatedInvocationEnvironment, cleanupIsolatedInvocationResources } from "./local-canonical-isolated-resources.mjs";
 import { R8A_PROVISION_MANIFEST, readPreparedR8ADependencies } from "./merged-r8a-dependency-provision.mjs";
 import { DURABLE_PROVISION_MANIFEST, readPreparedDurableDependencies } from "./durable-work-dependency-provision.mjs";
@@ -188,6 +189,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-checkout-ownership.mjs",
   "scripts/local-canonical-verification-context.mjs",
   "scripts/local-canonical-capacity.mjs",
+  "scripts/local-canonical-slot-recovery.mjs",
   "scripts/local-canonical-isolated-resources.mjs",
   "scripts/local-canonical-historical-inputs.mjs",
   "scripts/canonical-historical-evidence.mjs",
@@ -590,6 +592,7 @@ export async function executeLocalCanonicalVerification({
   let serviceObservations = { before: null, after: null };
   let dependencyMaintenance = null;
   let dependencyMaintenanceRelease = null;
+  let maintenanceAttempted = false;
   const preflightIssues = integrationBase?.status === "refused"
     ? [integrationBase.reason_code] : [];
   const selectedBrowserPhases = phaseDefinitions.filter(
@@ -683,6 +686,7 @@ export async function executeLocalCanonicalVerification({
   };
   let executionFailure = preflightIssues.length > 0;
   let cleanupComplete = true;
+  let serviceLifecycleRestored = false;
   let cleanupReason = null;
   let executionReason = null;
   const cleanupErrors = [];
@@ -739,6 +743,7 @@ export async function executeLocalCanonicalVerification({
         plan.selected_plan === "full-canonical" ||
         plan.selected_plan === OWNER_TARGETED_PLAN
       ) {
+        maintenanceAttempted = true;
         dependencyMaintenance = await acquireCompanionServiceMaintenance({
           repositoryRoot,
           operationId: `local-canonical-dependencies:${runId}`,
@@ -901,7 +906,10 @@ export async function executeLocalCanonicalVerification({
     if (checkoutOwnership.required && !checkoutOwnership.acquired) {
       checkoutOwnership.failure_code = executionReason;
     }
-    if (capacityOwnership.required && !capacityOwnership.acquired) capacityOwnership.failure_code = executionReason;
+    if (capacityOwnership.required && !capacityOwnership.acquired) {
+      capacityOwnership.failure_code = executionReason;
+      if (error.capacity_status) console.error("[local-canonical] capacity " + JSON.stringify(error.capacity_status));
+    }
     console.error(`[local-canonical] failure phase=executor code=${executionReason}`);
   } finally {
     console.log("[local-canonical] cleanup_start");
@@ -1012,11 +1020,21 @@ export async function executeLocalCanonicalVerification({
           checkoutOwnership.failure_code = safeErrorCode(error);
         }
       }
+      serviceLifecycleRestored = checkoutContext === "isolated-worktree"
+        ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true &&
+          JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
+        : lifecycleStateRestored(serviceLifecycleBefore, serviceLifecycleAfter);
       if (capacityLease) {
         try {
           Object.assign(capacityOwnership, releaseVerificationCapacity(capacityLease, {
             consumersSettled: checkoutConsumersSettled && (!isolatedResources || isolatedResourceCleanup?.completed === true) &&
               (!historicalInputs || historicalInputCleanup?.completed === true),
+            recoveryEligible: recoveryObligationsSettled({
+              cleanupComplete: cleanupComplete && cleanupReason === null, serviceLifecycleRestored,
+              checkoutConsumersSettled, phaseReceipts,
+              checkoutOwnership, maintenanceAttempted, dependencyMaintenance, dependencyMaintenanceRelease,
+              isolatedResources, isolatedResourceCleanup, historicalInputs, historicalInputCleanup,
+            }),
           }));
         } catch (error) {
           recordCleanupFailure(safeErrorCode(error));
@@ -1041,12 +1059,6 @@ export async function executeLocalCanonicalVerification({
       (historicalInputs && (historicalInputCleanup?.completed !== true || historicalInputCleanup?.unchanged !== true)))
     recordCleanupFailure("executor_resource_settlement_unobserved");
 
-  const serviceLifecycleRestored = checkoutContext === "isolated-worktree"
-    ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true && JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
-    : lifecycleStateRestored(
-    serviceLifecycleBefore,
-    serviceLifecycleAfter,
-  );
   if (!serviceLifecycleRestored) {
     inputs?.reportSafetyEvent("installed_service_change");
     executionFailure = true;
@@ -1447,7 +1459,7 @@ function assertFrozenSource(identityBefore, verificationContext) {
   if (head !== identityBefore.head_sha || dirty) throw Object.assign(new Error("source_input_changed"), { code: "source_input_changed" });
 }
 
-function lifecycleStateRestored(before, after) {
+export function lifecycleStateRestored(before, after) {
   if (!before || !after) return false;
   if (before.status === "live" || before.status === "starting") {
     return after.status === "live";

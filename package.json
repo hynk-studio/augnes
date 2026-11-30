@@ -152,6 +152,7 @@
     "verify:local:changed": "node scripts/run-local-canonical-verification.mjs changed",
     "verify:local:full": "node scripts/run-local-canonical-verification.mjs full",
     "verify:local:receipt": "node scripts/run-local-canonical-verification.mjs validate",
+    "verify:local:slots": "node scripts/local-canonical-slots.mjs",
     "test": "node scripts/run-canonical-test-suite.mjs unit",
     "test:integration": "node scripts/run-canonical-test-suite.mjs integration",
     "test:integration:operator": "node scripts/run-canonical-test-suite.mjs integration-operator",

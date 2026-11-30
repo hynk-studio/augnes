@@ -1536,6 +1536,13 @@ const suites = {
       requireNaturalExit: true,
     },
     {
+      id: "local-canonical-slot-recovery",
+      label: "evidence-bound verification slot recovery and replay",
+      ...rootNode("scripts/test-local-canonical-slot-recovery.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    {
       id: "local-canonical-classification",
       label: "classified verification inputs, operational recovery and private evidence controls",
       ...rootNode("scripts/test-local-canonical-classification.mjs"),

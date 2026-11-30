@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import {
   admitVerificationContext, assertVerificationContext, assertIsolatedMutableResources,
   inspectVerificationCompanionPreservation, observeReviewedRevisionSettlementState,
 } from "./local-canonical-verification-context.mjs";
-import { acquireVerificationCapacity, assertVerificationCapacity, releaseVerificationCapacity, verificationCapacityLimit } from "./local-canonical-capacity.mjs";
-import { acquireCheckoutVerificationOwnership, releaseCheckoutVerificationOwnership, CHECKOUT_OWNER_FILE } from "./local-canonical-checkout-ownership.mjs";
+import { acquireVerificationCapacity, assertVerificationCapacity, inspectVerificationCapacity, releaseVerificationCapacity, verificationCapacityLimit } from "./local-canonical-capacity.mjs";
+import { acquireCheckoutVerificationOwnership, inspectCheckoutVerificationMarker, releaseCheckoutVerificationOwnership, CHECKOUT_OWNER_FILE } from "./local-canonical-checkout-ownership.mjs";
 import { createIsolatedInvocationResources, isolatedInvocationEnvironment, cleanupIsolatedInvocationResources } from "./local-canonical-isolated-resources.mjs";
 import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "./canonical-test-environment.mjs";
 import { runCanonicalChild, canonicalChildAcceptanceFailure } from "./canonical-child-runner.mjs";
@@ -36,6 +38,23 @@ function git(root, ...args) {
 }
 function admit(root = a, options = {}) {
   return admitVerificationContext({ repositoryRoot: root, canonicalRoot: anchor, platform: "darwin", kind: "isolated-worktree", ...options });
+}
+
+// Control interleavings without a timing hook in the allocator. Each filesystem
+// call, including O_EXCL and the competing release or mkdir, is real.
+function withFileCall(method, file, onCall, work) {
+  const original = fs[method];
+  let inside = false;
+  fs[method] = (name, first, ...rest) => {
+    const call = () => original(name, first, ...rest);
+    if (name !== file || inside) return call();
+    inside = true;
+    try { return onCall(first, call); }
+    finally { inside = false; }
+  };
+  syncBuiltinESMExports();
+  try { return work(); }
+  finally { fs[method] = original; syncBuiltinESMExports(); }
 }
 
 // The accepted reader uses fetch just like the installed Companion reader.
@@ -74,7 +93,7 @@ async function checkFreshPreservationTransport(context, inspector, original) {
   }
 }
 
-try {
+async function checkIsolation() {
   mkdirSync(anchor);
   git(anchor, "init", "--initial-branch=main"); git(anchor, "remote", "add", "origin", origin);
   for (const relative of ["apps/augnes_apps", "apps/web_planning"]) {
@@ -189,11 +208,35 @@ try {
   assert.equal(verificationCapacityLimit(host), 2);
   assert.equal(verificationCapacityLimit({ ...host, physical_memory_bytes: 16 * 1024 ** 3 }), 1);
   assert.equal(verificationCapacityLimit({ ...host, logical_cpu_count: 8 }), 1);
-  assert.throws(() => acquireVerificationCapacity({ context: contextA, host: { ...host, disk_free_bytes_at_start: 29 * 1024 ** 3 }, invocationId: invocationA }), hasCode("verification_capacity_disk_insufficient"));
+  const inspect = (capacityHost = host) => inspectVerificationCapacity({ context: contextA, host: capacityHost });
+  const empty = { live: 0, quarantined: 0, free: 2, unverified: 0 };
+  const capacityDir = path.join(anchor, ".augnes-local-verification", "capacity");
+  assert.equal(existsSync(capacityDir), false);
+  assert.deepEqual(inspect().counts, empty);
+  assert.equal(existsSync(capacityDir), false, "status never initializes slot storage");
+  assert.throws(() => acquireVerificationCapacity({ context: contextA, host: { ...host, disk_free_bytes_at_start: 29 * 1024 ** 3 }, invocationId: invocationA }), error => {
+    assert.equal(error.code, "verification_capacity_disk_insufficient");
+    assert.equal(error.capacity_status.refusal.scope, "host");
+    assert.equal(error.capacity_status.disk_required_bytes, 30 * 1024 ** 3);
+    assert.deepEqual(error.capacity_status.counts, empty);
+    return true;
+  });
   const slotRoot = path.join(anchor, ".augnes-local-verification", "capacity", "slot-1");
   const slotFile = path.join(slotRoot, ".augnes-local-verification", CHECKOUT_OWNER_FILE);
+  const firstAdmission = () => acquireVerificationCapacity({ context: contextA, host, invocationId: invocationA });
+  const externalDirectory = path.join(fixture, "other-storage");
+  mkdirSync(externalDirectory);
+  withFileCall("mkdirSync", capacityDir, (_options, mkdir) => {
+    symlinkSync(externalDirectory, capacityDir, "dir");
+    return mkdir();
+  }, () => assert.throws(firstAdmission, hasCode("unsafe_local_artifact_directory")));
+  assert.equal(existsSync(path.join(externalDirectory, "slot-1")), false);
+  rmSync(capacityDir);
   // Failed release retains the exact artifact and cannot admit a successor.
-  const unsettledLease = acquireVerificationCapacity({ context: contextA, host, invocationId: invocationA });
+  const unsettledLease = withFileCall("mkdirSync", capacityDir, (_options, mkdir) => {
+    mkdir(); // A peer creates the real capacity directory after our absence check.
+    return mkdir();
+  }, firstAdmission);
   assert.throws(() => releaseVerificationCapacity(unsettledLease, { consumersSettled: false }), hasCode("checkout_owner_consumers_unsettled"));
   assert.equal(existsSync(slotFile), true); rmSync(slotFile); // fixture-owned artifact only
   const replacedLease = acquireVerificationCapacity({ context: contextA, host, invocationId: invocationA });
@@ -213,18 +256,115 @@ try {
     context: contextA, host: capacityHost, invocationId: invocationA,
   });
   const single = { ...host, logical_cpu_count: 8 };
+  const release = lease => releaseVerificationCapacity(lease, { consumersSettled: true });
+  for (const boundary of ["exclusive collision", "before marker open", "after marker open"]) {
+    const holder = acquire();
+    let released = false;
+    const admitted = withFileCall("openSync", slotFile, (flags, open) => {
+      if (!released && boundary === "exclusive collision" && (flags & fs.constants.O_EXCL)) {
+        try { return open(); }
+        catch (error) {
+          assert.equal(error.code, "EEXIST");
+          release(holder);
+          released = true;
+          throw error;
+        }
+      }
+      if (!released && boundary !== "exclusive collision" && !(flags & fs.constants.O_EXCL)) {
+        const descriptor = boundary === "after marker open" ? open() : undefined;
+        release(holder);
+        released = true;
+        if (descriptor !== undefined) return descriptor;
+      }
+      return open();
+    }, () => acquire(single));
+    try { assert(released); assert.equal(admitted.slot, 1); }
+    finally { release(admitted); }
+  }
+  const lateHolder = acquire(single);
+  let reads = 0;
+  const afterObservation = withFileCall("openSync", slotFile, (flags, open) => {
+    // The first read identifies the holder. It exits during the next observation.
+    if (!(flags & fs.constants.O_EXCL) && ++reads === 2) release(lateHolder);
+    return open();
+  }, () => acquire(single));
+  try { assert(reads >= 2); assert.equal(afterObservation.slot, 1); }
+  finally { release(afterObservation); }
+  let collisions = 0;
+  const finishDuringCollision = (flags, open) => {
+    if (!(flags & fs.constants.O_EXCL)) return open();
+    const holder = acquireCheckoutVerificationOwnership({ repositoryRoot: slotRoot });
+    try { return open(); }
+    catch (error) { assert.equal(error.code, "EEXIST"); collisions++; throw error; }
+    finally { releaseCheckoutVerificationOwnership(holder, slotRoot); }
+  };
+  const afterChurn = withFileCall("openSync", slotFile, finishDuringCollision, acquire);
+  try { assert.equal(collisions, 2); assert.equal(afterChurn.slot, 2); }
+  finally { release(afterChurn); }
+  collisions = 0;
+  withFileCall("openSync", slotFile, finishDuringCollision,
+    () => assert.throws(() => acquire(single), hasCode("verification_capacity_changing")));
+  assert.equal(collisions, 2);
+
+  // A different physical marker with identical bytes is not a disappearance.
+  const holder = acquire();
+  let replacedWhileReading = false;
+  try {
+    withFileCall("openSync", slotFile, (flags, open) => {
+      if (!replacedWhileReading && !(flags & fs.constants.O_EXCL)) {
+        renameSync(slotFile, moved);
+        writeFileSync(slotFile, readFileSync(moved), { mode: 0o600 });
+        replacedWhileReading = true;
+      }
+      return open();
+    }, () => assert.throws(acquire, hasCode("checkout_owner_ambiguous")));
+    assert(replacedWhileReading);
+    assert.equal(existsSync(slot2File), false);
+  } finally {
+    if (replacedWhileReading) { rmSync(slotFile); renameSync(moved, slotFile); }
+    release(holder);
+  }
+  // Even an unlinked marker must be refused if the pinned bytes we read were invalid.
+  const malformed = acquireCheckoutVerificationOwnership({ repositoryRoot: slotRoot });
+  const ownerBytes = readFileSync(slotFile);
+  try {
+    writeFileSync(slotFile, "{}");
+    withFileCall("openSync", slotFile, (flags, open) => {
+      const fd = open();
+      if (!(flags & fs.constants.O_EXCL)) renameSync(slotFile, moved);
+      return fd;
+    }, () => assert.throws(acquire, hasCode("checkout_owner_ambiguous")));
+    assert.equal(existsSync(slot2File), false);
+  } finally {
+    if (existsSync(moved)) renameSync(moved, slotFile);
+    writeFileSync(slotFile, ownerBytes);
+    releaseCheckoutVerificationOwnership(malformed, slotRoot);
+  }
   for (const [root, file, freeSlot] of [[slotRoot, slotFile, 2], [slot2Root, slot2File, 1]]) {
     await abandonedFixtureOwner(root);
     const before = readFileSync(file), inode = lstatSync(file).ino;
+    const marker = inspectCheckoutVerificationMarker(root);
+    assert.deepEqual(marker.bytes, before);
+    assert.equal(marker.identity.ino, String(lstatSync(file, { bigint: true }).ino));
+    assert.equal(marker.identity.sha256, createHash("sha256").update(before).digest("hex"));
+    assert.equal(marker.state, "quarantined");
+    assert.deepEqual(inspect().counts, { live: 0, quarantined: 1, free: 1, unverified: 0 });
     const admitted = acquire();
     try {
       assert.equal(admitted.slot, freeSlot);
-      assert.throws(acquire, hasCode("verification_capacity_busy"));
+      assert.throws(acquire, error => {
+        assert.equal(error.code, "verification_capacity_busy");
+        assert.equal(error.capacity_status.refusal.scope, "capacity");
+        assert.deepEqual(error.capacity_status.counts, { live: 1, quarantined: 1, free: 0, unverified: 0 });
+        return true;
+      });
     } finally { releaseVerificationCapacity(admitted, { consumersSettled: true }); }
     assert.throws(() => acquire(single), hasCode(freeSlot === 2 ? "verification_capacity_busy" : "verification_capacity_limit_conflict"));
     assert.deepEqual(readFileSync(file), before);
     assert.equal(lstatSync(file).ino, inode);
     writeFileSync(file, "{}");
+    assert.deepEqual(inspect().counts, { live: 0, quarantined: 0, free: 1, unverified: 1 });
+    assert.deepEqual(inspect().refusal, { scope: "host", code: "checkout_owner_ambiguous" });
     assert.throws(acquire, hasCode("checkout_owner_ambiguous"));
     assert.equal(existsSync(freeSlot === 1 ? slotFile : slot2File), false);
     rmSync(file);
@@ -272,6 +412,7 @@ try {
   await Promise.all([contender("left", "right"), contender("right", "left")]);
   assert.deepEqual(["left", "right"].map(id => readFileSync(path.join(fixture, id + ".result"), "utf8")).sort(), ["2", "refused"]);
   await abandonedFixtureOwner(slot2Root);
+  assert.deepEqual(inspect().counts, { live: 0, quarantined: 2, free: 0, unverified: 0 });
   assert.throws(acquire, hasCode("verification_capacity_busy"));
   rmSync(slot2File);
   assert.deepEqual(readFileSync(slotFile), original);
@@ -279,11 +420,20 @@ try {
   for (const file of retained) rmSync(file);
   rmSync(slotFile);
   await abandonedFixtureOwner(anchor);
+  assert.equal(inspect().canonical_owner, "unaccounted");
+  assert.deepEqual(inspect().refusal, { scope: "host", code: "verification_unaccounted_canonical_owner" });
   assert.throws(() => acquireVerificationCapacity({ context: contextA, host, invocationId: invocationA }), hasCode("verification_unaccounted_canonical_owner"));
   assert.equal(existsSync(slotFile), false);
   rmSync(path.join(anchor, ".augnes-local-verification", CHECKOUT_OWNER_FILE));
+  const sameProcessCheckout = acquireCheckoutVerificationOwnership({ repositoryRoot: anchor });
+  try {
+    assert.equal(inspect().canonical_owner, "unaccounted");
+    assert.throws(acquire, hasCode("verification_unaccounted_canonical_owner"));
+    assert.equal(existsSync(slotFile), false);
+  } finally { releaseCheckoutVerificationOwnership(sameProcessCheckout, anchor); }
   const leaseA = acquireVerificationCapacity({ context: contextA, host, invocationId: invocationA }); leases.push(leaseA);
   const leaseB = acquireVerificationCapacity({ context: contextB, host, invocationId: invocationB }); leases.push(leaseB);
+  assert.deepEqual(inspect().counts, { live: 2, quarantined: 0, free: 0, unverified: 0 });
   assert.notEqual(leaseA.slot, leaseB.slot); assert.notEqual(leaseA.ownership_id, leaseB.ownership_id);
   assert.throws(() => acquireVerificationCapacity({ context: contextA, host, invocationId: invocationA }), hasCode("verification_capacity_busy"));
   assert.equal(assertVerificationCapacity(leaseB), true);
@@ -299,6 +449,10 @@ try {
     `], cwd: fixture, env: process.env, timeoutMs: 10_000,
   });
   assert.equal(busyChild.exit_code, 0); assert.equal(busyChild.remaining_owned_processes, 0);
+  if (process.argv.length === 3 && process.argv[2] === "--capacity-only") {
+    console.log(JSON.stringify({ test: "local-canonical-capacity", status: "pass", evidence: "contract_fixtures_not_deciding" }));
+    return;
+  }
 
   for (const id of [invocationA, invocationB]) resources.push(createIsolatedInvocationResources(id));
   const [resourceA, resourceB] = resources;
@@ -372,8 +526,13 @@ try {
   finally { releaseCheckoutVerificationOwnership(owner, a); }
   console.log(JSON.stringify({ test: "local-canonical-isolation", status: "pass", evidence: "contract_fixtures_not_deciding",
     registered_worktree_admission: true, aliases_and_shared_mutable_state_refused: true, bounded_capacity: true,
-    interprocess_capacity_contention: true, orphan_retained_and_free_slot_exclusive: true, replaced_unsettled_capacity_refused: true, unaccounted_canonical_owner_refused: true, cancelled_A_leaves_B_working: true, unsettled_resources_refused: true,
+    interprocess_capacity_contention: true, orphan_retained_and_free_slot_exclusive: true, bounded_release_race_reobservation: true,
+    read_only_capacity_diagnostics: true, replaced_unsettled_capacity_refused: true, unaccounted_canonical_owner_refused: true, cancelled_A_leaves_B_working: true, unsettled_resources_refused: true,
     private_outer_environment: true, private_historical_inputs: true, actual_nested_tsx_socket: true, owned_processes_and_listeners: 0 }));
+}
+
+try {
+  await checkIsolation();
 } finally {
   for (const controller of controllers) controller.abort();
   await Promise.allSettled(pending);
