@@ -68,8 +68,8 @@ function recordPaths(root, ownershipId) {
 // Unlike an ordinary release, an interrupted release needs durable positive
 // evidence for every acquired obligation. Setup can throw with a rollback
 // report before returning its handle.
-export function recoveryObligationsSettled({
-  cleanupComplete, serviceLifecycleRestored, checkoutConsumersSettled, phaseReceipts, checkoutOwnership,
+export function recoveryConsumersSettled({
+  cleanupComplete, serviceLifecycleRestored, checkoutConsumersSettled, phaseReceipts,
   maintenanceAttempted, dependencyMaintenance, dependencyMaintenanceRelease,
   isolatedResources, isolatedResourceCleanup, historicalInputs, historicalInputCleanup,
 }) {
@@ -78,7 +78,6 @@ export function recoveryObligationsSettled({
       phase.cleanup?.completed === true && phase.cleanup.exit_observed === true &&
       phase.cleanup.streams_closed === true && phase.cleanup.remaining_owned_processes === 0
     )) &&
-    checkoutOwnership.acquired === true && checkoutOwnership.released === true &&
     ((maintenanceAttempted === false && !dependencyMaintenance) ||
       (dependencyMaintenance?.acquired === false && dependencyMaintenance.lease === null) ||
       (dependencyMaintenance?.acquired === true && dependencyMaintenanceRelease?.released === true)) &&
@@ -86,6 +85,11 @@ export function recoveryObligationsSettled({
       (isolatedResourceCleanup?.completed === true && isolatedResourceCleanup.failure_count === 0)) &&
     ((!historicalInputs && !historicalInputCleanup) ||
       (historicalInputCleanup?.completed === true && historicalInputCleanup.unchanged === true));
+}
+
+export function recoveryObligationsSettled(state) {
+  return state.checkoutOwnership.acquired === true && state.checkoutOwnership.released === true &&
+    recoveryConsumersSettled(state);
 }
 
 // Only the holder of the in-process capability can seal a release. Capture the
@@ -153,11 +157,9 @@ function matchesSettlement(original, proof, markerBytes) {
     markerIdentity(original.stat).every((value, i) => value === proof.marker_identity[i]);
 }
 
-// All recovery callers for this slot take the same kernel-backed SQLite writer
-// lock. Process exit releases it, including a crash after the filesystem move.
-// Normal admission and normal release never open this database.
-function withRecoveryLock(directory, work) {
-  const file = path.join(directory, "recovery-lock.sqlite");
+// The zero-byte SQLite file coordinates writers of the same record.
+// Process exit releases its lock even if the protected mutation was interrupted.
+export function withVerificationRecordLock(file, work, { busyCode, unsafeCode, waitMillis = 0 }) {
   const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | noFollow, 0o600);
   let db;
   try {
@@ -165,21 +167,30 @@ function withRecoveryLock(directory, work) {
     if (!pinned.isFile() || pinned.nlink !== 1n || pinned.uid !== BigInt(process.getuid()) ||
         (pinned.mode & 0o077n) !== 0n || !sameFile(pinned, stat(file)) || pinned.size !== 0n ||
         ["-journal", "-wal", "-shm"].some(suffix => stat(file + suffix)))
-      fail("verification_slot_recovery_lock_unsafe");
+      fail(unsafeCode);
     const { DatabaseSync } = require("node:sqlite");
     db = new DatabaseSync(file);
     // This database holds no data. Keep SQLite's rollback journal in memory so
     // process death cannot leave a hot sidecar that blocks the next recovery.
-    try { db.exec("PRAGMA journal_mode=MEMORY; BEGIN IMMEDIATE"); }
+    try {
+      if (waitMillis) db.exec("PRAGMA busy_timeout=" + waitMillis);
+      db.exec("PRAGMA journal_mode=MEMORY; BEGIN IMMEDIATE");
+    }
     catch (error) {
-      if ([5, 6].includes(error.errcode)) fail("verification_slot_recovery_busy");
+      if ([5, 6].includes(error.errcode)) fail(busyCode);
       throw error;
     }
-    if (!sameFile(pinned, stat(file))) fail("verification_slot_recovery_lock_unsafe");
+    if (!sameFile(pinned, stat(file))) fail(unsafeCode);
     return work();
   } finally {
     try { db?.close(); } finally { closeSync(fd); }
   }
+}
+
+function withRecoveryLock(directory, work) {
+  return withVerificationRecordLock(path.join(directory, "recovery-lock.sqlite"), work, {
+    unsafeCode: "verification_slot_recovery_lock_unsafe", busyCode: "verification_slot_recovery_busy",
+  });
 }
 
 export function recoverVerificationSlot({ context, slot, ownershipId }) {

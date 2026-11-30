@@ -275,6 +275,11 @@ itself an approved objective; existing shared-verification conditions still appl
   can authorize a new bounded verification decision after a supported settled
   watchdog failure without claiming a repair. It neither replenishes recovery
   nor changes the historical result, required evidence or issued grant limits.
+- Repeated focused checks can diagnose intermittent behavior within the task
+  budget. Retain the outcome of every run and report the series together.
+  An admitted run interrupted before its terminal receipt remains spent with
+  an unknown outcome. The [interrupted-attempt procedure](.github/LOCAL_CANONICAL_VERIFICATION.md#interrupted-attempts-without-a-terminal-receipt)
+  can admit a separately authorized successor after the old execution is fenced.
 
 ## Pull requests
 

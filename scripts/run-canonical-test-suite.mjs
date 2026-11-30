@@ -1542,6 +1542,13 @@ const suites = {
       timeoutMs: 30_000,
       requireNaturalExit: true,
     },
+    ...["authority", "witness", "ledger"].map(component => ({
+      id: `local-canonical-interruption-${component}`,
+      label: `interrupted verification ${component}`,
+      ...rootNode(`scripts/test-local-canonical-interruption-${component}.mjs`),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    })),
     {
       id: "local-canonical-classification",
       label: "classified verification inputs, operational recovery and private evidence controls",

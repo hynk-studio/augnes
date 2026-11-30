@@ -1,3 +1,5 @@
+import { hasInterruptionMarker, validInterruptionAttempt } from "./local-canonical-interruption-ledger.mjs";
+import { isInterruptedSuccessor } from "./local-canonical-interruption-authority.mjs";
 import { isMaintenance, hasMaintenanceMarker, validMaintenanceAttempt } from "./local-canonical-maintenance.mjs";
 import { isProspectiveRequalification, hasProspectiveRequalificationMarker } from "./local-canonical-prospective-requalification.mjs";
 import { hasSerialAccounting } from "./local-canonical-serial-aggregate.mjs";
@@ -146,6 +148,7 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     integrationCurrentIssues = ["receipt_integration_current_authorization_unverified"],
     maintenanceCurrentIssues = ["receipt_maintenance_current_authorization_unverified"],
     improvementCurrentIssue = "receipt_improvement_current_authorization_unverified",
+    interruptionConflict = null,
     currentIdentity = null,
     currentLocks = null,
     currentExecutorFingerprint = null,
@@ -162,11 +165,21 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     expectedRunId = null,
   } = options ?? {};
   const issues = [];
+  if (hasInterruptionMarker(receipt?.attempt)) {
+    const attempt = receipt.attempt;
+    if (!validInterruptionAttempt(attempt) || receipt.receipt_version !== 4 ||
+        !["changed", "full"].includes(receipt.evidence?.mode) || receipt.verification_context?.kind !== "isolated-worktree" ||
+        receipt.repository?.detached !== true || receipt.repository.branch !== null ||
+        receipt.repository.base_sha !== attempt.source_correction.base ||
+        !Array.isArray(receipt.phases) || digest(receipt.phases.map(phase => phase?.id)) !== digest(attempt.source_correction.phase_ids))
+      issues.push("receipt_interruption_successor_invalid");
+  }
   if(isReviewedIntegration(receipt?.attempt?.source_correction))issues.push(...integrationCurrentIssues);
   if(hasReviewedIntegrationMarker(receipt)&&!validReviewedIntegrationAttempt(receipt?.attempt))issues.push("receipt_integration_invalid");
   if(isMaintenance(receipt?.attempt?.source_correction))issues.push(...maintenanceCurrentIssues);
   if(hasMaintenanceMarker(receipt)&&!validMaintenanceAttempt(receipt?.attempt))issues.push("receipt_maintenance_invalid");
   if (isImprovement(receipt?.attempt?.source_correction) && improvementCurrentIssue) issues.push(improvementCurrentIssue);
+  if (interruptionConflict === "receipt_interruption_conflicting_product_failure") issues.push(interruptionConflict);
   if (hasImprovementMarker(receipt) && !validImprovementAttempt(receipt?.attempt)) issues.push("receipt_improvement_invalid");
   if (hasRetiredQualificationMarker(receipt)) issues.push("receipt_qualification_route_retired");
   if (hasProspectiveRequalificationMarker(receipt) && (!isProspectiveRequalification(receipt?.attempt?.source_correction) ||
@@ -787,8 +800,8 @@ export function inspectClassifiedEvidence(receipt, issues, incomplete = null) {
   }
   if (receipt.evidence.mode !== "quick" && (attempt?.contract !== ATTEMPT_CONTRACT || ![1, 2].includes(attempt.number) ||
       attempt.attempt_id !== receipt.run.id || attempt.head !== receipt.repository.head_sha || attempt.tree !== receipt.repository.tree_sha ||
-      attempt.contract_fingerprint !== input.fingerprint || attempt.budget?.initial !== 1 || attempt.budget?.recovery !== (isReviewedIntegration(attempt.source_correction) || isReviewedRevision(attempt.source_correction) || isImprovement(attempt.source_correction) || isMaintenance(attempt.source_correction) ? 0 : 1) ||
-      (attempt.number === 1 && (attempt.prior_attempt_id !== null || attempt.recovery !== null)) ||
+      attempt.contract_fingerprint !== input.fingerprint || attempt.budget?.initial !== 1 || attempt.budget?.recovery !== (isInterruptedSuccessor(attempt.source_correction) || isReviewedIntegration(attempt.source_correction) || isReviewedRevision(attempt.source_correction) || isImprovement(attempt.source_correction) || isMaintenance(attempt.source_correction) ? 0 : 1) ||
+      (attempt.number === 1 && ((!isInterruptedSuccessor(attempt.source_correction) && attempt.prior_attempt_id !== null) || attempt.recovery !== null)) ||
       (attempt.number === 2 && (!SHA256_PATTERN.test(attempt.prior_receipt_fingerprint ?? "") || !attempt.recovery)))) issues.push("receipt_attempt_lineage_invalid");
   if (hasSerialAccounting(attempt?.source_correction) && receipt.phases.some(p => p.id === "e2e-project-experience" && p.status === "pass" && !validProjectExperienceAccounting(p.serial_budget)))
     issues.push("receipt_serial_budget_invalid");

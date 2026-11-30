@@ -991,7 +991,9 @@ A task starts an append-only family at the authorized anchor,
 keyed by repository and branch, not by wrapper PID, checkout or commit. It
 consumes one initial complete invocation only after admission. A pre-admission
 refusal records no executed coverage. A started but unsettled attempt blocks
-further admission. Original attempt and completion records are never overwritten.
+automatic admission. The [interrupted-attempt procedure](#interrupted-attempts-without-a-terminal-receipt)
+governs a separately authorized successor. Original attempt and completion
+records are never overwritten.
 
 At most one explicit recovery invocation is available for the same frozen
 head/tree, only after a substantiated infrastructure cause is corrected and a
@@ -1075,6 +1077,47 @@ historical authorization is preserved at the pinned Git revision in
 [Retired qualification routes](#retired-qualification-routes). The Identity
 contracts allowance below is a separately bound prospective fixture judgment.
 No other child/phase bound changes.
+
+#### Interrupted attempts without a terminal receipt
+
+Preserve each run and the allowance it consumed. A missing terminal receipt
+leaves its result unknown. An ordinary task may continue when its earlier
+writer and children can no longer interfere, its branch history identifies
+one latest reservation, and the authorized cumulative budget covers another
+invocation. The successor supplies all of its own planner-selected results and
+passes the usual fresh-process receipt check. An interrupted predecessor
+supplies no passing coverage. A recorded failure keeps its existing correction
+and recovery rules.
+
+Keep the old linked worktree and its evidence. Use a separate clean detached
+worktree at the exact PR head. The registered host checks the original
+reservation, run pin, physical checkout and owner. When the old executor
+recorded that all its consumers had settled, the observer can use that evidence
+after the writer has exited. For older records with no complete accounting of
+children, a verified subsequent kernel boot can establish that they have exited.
+A free slot, missing PID or elapsed time alone cannot establish this. If an
+original receipt or completion surfaces first, reconcile it with the original
+reservation. A later recovery of an original failure on the same code and an
+overlapping check is reported as conflicting evidence for a successful successor.
+
+From the candidate worktree, prepare the authorization scope with
+`node scripts/prepare-local-canonical-interruption.mjs --pull-request N --previous-checkout ABSOLUTE_PATH --maximum-total-attempts TOTAL`.
+For a reviewed selection pass the same `--selection FILE` to preparation and
+execution. Preparation reads the ledger and prints the private JSON to stdout
+and a short authorization statement to stderr. Save the JSON under
+`.augnes-local-verification/`. Use the ID of an existing unedited maintainer
+comment on that PR granting the exact scope, or have the maintainer issue it
+within the applicable task budget. The scope binds the predecessor, PR,
+base/head/tree, selection, ordered phases and cumulative ceiling. A reservation
+consumes the grant even if the successor is interrupted.
+
+Run the usual `changed` or `full` command with `--checkout-context isolated-worktree`,
+its exact base and head, `--interruption-successor PATH` and
+`--interruption-grant COMMENT_ID`. Use the original receipt for independent
+review. For a suspected intermittent failure, bounded diagnostic runs may
+exercise the responsible check repeatedly. Keep the entire series, including
+failures and incomplete runs, and retain their distinction from formal
+qualification.
 
 ### One-candidate product replacement disposition (#1430 / #1608)
 
