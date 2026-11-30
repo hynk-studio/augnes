@@ -4,6 +4,9 @@ import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readd
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { digest, INPUT_CONTRACT, inputEventIdentity, createGitTrackingResource, freezeInputContract } from "../local-canonical-inputs.mjs";
+import { CHECKOUT_OWNER_FILE } from "../local-canonical-checkout-ownership.mjs";
+import { readPinnedEvidence } from "../local-canonical-evidence-retention.mjs";
+import { underFamilyMutation } from "../local-canonical-interruption-ledger.mjs";
 import { CANONICAL_NODE_VERSION } from "../local-canonical-environment.mjs";
 import { finalizeReceipt } from "../local-canonical-receipt.mjs";
 import { createPrivateReviewExport, inspectPrivateReviewExport } from "../local-canonical-review-export.mjs";
@@ -1108,6 +1111,24 @@ export async function runGitInputRevisionControls(c,h,sourceSuccessor=false,life
   // fork, so interruption cannot become another allowance.
   const raceAnchor=path.join(c.root,"race-anchor"),go=path.join(c.root,"race-go"),ready=[],packets=[];
   cpSync(c.anchor,raceAnchor,{recursive:true});
+  const raceFamilies=path.join(raceAnchor,".augnes-local-verification","families");
+  const priorRoot=path.join(raceFamilies,proof.prior_family_id);
+  const inheritedPins=readPinnedEvidence(c.checkout);
+  if (!direct && typeof process.getuid==="function") {
+    // The mutex can refuse a contender before its peer has published any edge.
+    underFamilyMutation(priorRoot,()=>{
+      assert.throws(()=>h.begin({...c,anchor:raceAnchor},proof,cap),error=>{
+        assert.equal(error.code,"attempt_family_mutation_busy");
+        h.assertRaceRefusal(error,raceAnchor,proof);
+        return true;
+      });
+      assert.equal(existsSync(path.join(priorRoot,"correction-successor.json")),false);
+      assert.deepEqual(readdirSync(raceFamilies),[proof.prior_family_id]);
+      assert.deepEqual(readPinnedEvidence(c.checkout),inheritedPins);
+    });
+    for (const code of ["attempt_family_lock_unsafe","SQLITE_BUSY"])
+      assert.throws(()=>h.assertRaceRefusal({code},raceAnchor,proof),{code:"ERR_ASSERTION"});
+  }
   for(let i=0;i<2;i++){
     const checkout=path.join(c.root,"racing-checkout-"+i),file=path.join(c.root,"race-packet-"+i+".json"),readyFile=path.join(c.root,"race-ready-"+i);
     cpSync(c.checkout,checkout,{recursive:true,filter:source=>source!==path.join(c.checkout,".augnes-local-verification/checkout-owner.json")});
@@ -1125,10 +1146,14 @@ export async function runGitInputRevisionControls(c,h,sourceSuccessor=false,life
     reached=ready.every(existsSync);
   }finally{h.write(go,"go");results=await Promise.allSettled(racing);}
   assert(reached);
-  for(const r of results){assert.equal(r.status,"fulfilled");assert.equal(r.value.exit_code,0);assert(r.value.cleanup_completed && r.value.remaining_owned_processes===0);}
+  for (const r of results) {
+    assert.equal(r.status,"fulfilled");
+    assert.equal(r.value.exit_code,0);
+    assert.equal(r.value.termination_reason,"natural_exit");
+    assert(r.value.exit_observed && r.value.streams_closed && r.value.cleanup_completed && r.value.remaining_owned_processes===0);
+  }
   assert.equal(raceOutput.split("\n").filter(v=>v==="admitted").length,1);
   assert.equal(raceOutput.split("\n").filter(v=>v==="refused").length,1);
-  const raceFamilies=path.join(raceAnchor,".augnes-local-verification/families");
   const reserved=readdirSync(raceFamilies).filter(id=>id!==p.prior_family_id);
   assert.equal(reserved.length,1);
   const winnerRoot = path.join(raceFamilies, reserved[0]);
@@ -1136,6 +1161,18 @@ export async function runGitInputRevisionControls(c,h,sourceSuccessor=false,life
   const winner = h.read(path.join(winnerRoot, "attempt-1.json"));
   assert.equal(winner.family_id, reserved[0]);
   assert.deepEqual(winner.source_correction, proof);
+  assert.equal(winner.number,1);
+  assert.equal(winner.head,proof.head);
+  assert.equal(winner.tree,proof.tree);
+  const newPins=[];
+  for (const packet of packets) {
+    const {checkout}=h.read(packet);
+    assert.equal(existsSync(path.join(checkout,".augnes-local-verification",CHECKOUT_OWNER_FILE)),false);
+    const pins=readPinnedEvidence(checkout);
+    for (const id of inheritedPins) assert(pins.has(id));
+    newPins.push(...[...pins].filter(id=>!inheritedPins.has(id)));
+  }
+  assert.deepEqual(newPins,[winner.attempt_id]);
   // Exercise this losing interleaving even if the actual loser reached wx.
   const superseded = {code:"attempt_candidate_superseded"};
   h.assertRaceRefusal(superseded, raceAnchor, proof);

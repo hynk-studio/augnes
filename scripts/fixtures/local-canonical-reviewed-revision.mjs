@@ -63,6 +63,9 @@ const auth=(c,p,mutate)=>authorizeReviewedRevision(p,{transport:transport(c,muta
   }})} : {})});
 const begin=(c,p,a,extra={})=>beginAttempt({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:p.branch,head:p.head,tree:p.tree,acceptedMain:p.base,runId:fixtureRunId("revision-"+p.commission.ordinal),contractFingerprint:digest("contract"),sourceCorrection:p,revisionAuthorization:a,revisionInputs:c.inputs,revisionLive:c.live,...extra});
 function assertRaceRefusal(error, anchor, proof) {
+  // The predecessor mutex can refuse a writer before the winning edge exists.
+  // The parent checks the physical reservation after both contenders exit.
+  if (error.code === "attempt_family_mutation_busy") return;
   if (error.code !== "attempt_candidate_superseded") {
     assert(["EEXIST","ENOENT","attempt_latest_tip_required","revision_validated_lineage_changed","revision_material_changed_during_validation"].includes(error.code), error.message);
     return;
