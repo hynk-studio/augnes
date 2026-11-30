@@ -19,6 +19,11 @@ export function continuationPage(s:Access,csrf:string,id:string,mode:'manage'|'c
   <button id="grant-reconcile" hidden>Check the pending delegation</button><div id="grants"></div><button id="grants-more" hidden>More delegations</button>`:
   `${readOnly?'':`<form id="update-form"><h2>Record an update</h2><p>Your report is attributed to your sign-in. This permission grants no model calls, external actions, subdelegation or new execution budget.</p>
   <fieldset id="update-fields" disabled><label for="report">What you found or did, with its basis and limits</label><textarea id="report" maxlength="500" required></textarea>
+  <details id="review-citation" hidden><summary>Cite reviewed revisions</summary>
+  <label for="cite-proposal">Recipient proposal</label><select id="cite-proposal"></select>
+  <label for="cite-decision">Owner decision on a returned file</label><select id="cite-decision"></select>
+  <button id="insert-citation" type="button" disabled>Insert citation into report</button>
+  <small id="citation-status" role="status"></small></details>
   <label for="next-action">Next meaningful action / remaining obligation</label><textarea id="next-action" maxlength="500" required></textarea></fieldset><button id="update-submit" disabled>Save attributed update</button></form>
   <button id="resolve" hidden>Check the pending save</button>`}
   <button id="refresh">Read current work</button> <a id="setup" href="/api/continuation/${id}/setup">Download this continuation setup</a>`}

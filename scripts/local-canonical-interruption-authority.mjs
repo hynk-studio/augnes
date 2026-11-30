@@ -4,6 +4,7 @@ import { AUTHORIZED_GITHUB_REPOSITORY, createGitHubObserverAuthorizationTranspor
 import { digest } from './local-canonical-inputs.mjs';
 
 export const INTERRUPTION_SCHEMA = 'augnes.local-canonical-interruption-successor.v1';
+export const INTERRUPTION_BOOT_SCHEMA = 'augnes.local-canonical-post-boot-successor.v1';
 const kind = 'interruption_successor';
 const observations = new WeakMap();
 const commit = value => typeof value === 'string' && /^[0-9a-f]{40}$/u.test(value);
@@ -11,23 +12,29 @@ const fingerprint = value => typeof value === 'string' && /^[0-9a-f]{64}$/u.test
 const ordinal = value => Number.isSafeInteger(value) && value > 0;
 const fields = ['schema', 'kind', 'pull_request', 'branch', 'base', 'head', 'tree', 'selection_sha256',
   'phase_ids', 'prior_family_id', 'prior_number', 'prior_attempt_id', 'prior_reservation_sha256',
-  'prior_checkout_fingerprint', 'consumed_attempts', 'maximum_total_attempts', 'grant_comment_id'];
+  'consumed_attempts', 'maximum_total_attempts', 'grant_comment_id'];
+const checkoutFields = [...fields, 'prior_checkout_fingerprint'];
+const bootFields = [...fields, 'anchor_fingerprint', 'prior_boot_seconds'];
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
 export function isInterruptedSuccessor(proof) {
-  return proof?.schema === INTERRUPTION_SCHEMA && proof.kind === kind;
+  return proof?.kind === kind && [INTERRUPTION_SCHEMA, INTERRUPTION_BOOT_SCHEMA].includes(proof.schema);
 }
 
 export function validInterruptionProof(proof, { preparing = false } = {}) {
-  return isInterruptedSuccessor(proof) && Object.keys(proof).length === fields.length &&
-    fields.every(name => Object.hasOwn(proof, name)) && ordinal(proof.pull_request) &&
+  if (!isInterruptedSuccessor(proof)) return false;
+  const postBoot = proof.schema === INTERRUPTION_BOOT_SCHEMA;
+  const required = postBoot ? bootFields : checkoutFields;
+  return Object.keys(proof).length === required.length && required.every(name => Object.hasOwn(proof, name)) &&
+    (postBoot ? fingerprint(proof.anchor_fingerprint) && ordinal(proof.prior_boot_seconds) : fingerprint(proof.prior_checkout_fingerprint)) &&
+    ordinal(proof.pull_request) &&
     typeof proof.branch === 'string' && proof.branch.length > 0 && !/[\s\u0000-\u001f\u007f]/u.test(proof.branch) &&
     [proof.base, proof.head, proof.tree].every(commit) &&
     (proof.selection_sha256 === null || fingerprint(proof.selection_sha256)) &&
     Array.isArray(proof.phase_ids) && proof.phase_ids.length > 0 &&
     proof.phase_ids.every(id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/u.test(id)) &&
     new Set(proof.phase_ids).size === proof.phase_ids.length &&
-    [proof.prior_family_id, proof.prior_reservation_sha256, proof.prior_checkout_fingerprint].every(fingerprint) &&
+    [proof.prior_family_id, proof.prior_reservation_sha256].every(fingerprint) &&
     [1, 2].includes(proof.prior_number) && typeof proof.prior_attempt_id === 'string' &&
     /^[A-Za-z0-9_-]{1,160}$/u.test(proof.prior_attempt_id) && ordinal(proof.consumed_attempts) &&
     ordinal(proof.maximum_total_attempts) && proof.maximum_total_attempts > proof.consumed_attempts &&
@@ -63,7 +70,8 @@ export function interruptionGrantText(proof) {
 export function validInterruptionGrant(proof, record) {
   return validInterruptionProof(proof) && record?.grant_id === proof.grant_comment_id &&
     record.grant_fingerprint === digest(interruptionGrantText(proof)) && ordinal(record.author_id) &&
-    typeof record.created_at === 'string' && Number.isFinite(Date.parse(record.created_at));
+    typeof record.created_at === 'string' && Number.isFinite(Date.parse(record.created_at)) &&
+    (proof.schema !== INTERRUPTION_BOOT_SCHEMA || proof.prior_boot_seconds <= Date.parse(record.created_at) / 1000);
 }
 
 export async function observeInterruptionAuthorization(proof, transport) {

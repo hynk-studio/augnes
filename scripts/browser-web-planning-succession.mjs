@@ -124,7 +124,27 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   assert.deepEqual(evidence,['/api/continuation/'+grant+'/exchange-files/'+source.revision+'/'+source.fingerprint.slice(7)+'/0',200,'Tuesday is unavailable.']);
   await fresh.eval(`document.querySelector('a[href="#revision-${original.revision}"]').click()`);
   assert.equal(await fresh.eval(`$('saved-history').open && $('revision-${original.revision}').parentElement.open && JSON.parse($('revision-${original.revision}').nextElementSibling.textContent).fingerprint`),original.fingerprint);
-  await set(fresh,'report','The 18:00 measurement is 38 dBA; the venue email gives a 40 dBA limit.');await set(fresh,'next-action','Owner reviews the measured result before sending the notice.');
+  const measurement='The 18:00 measurement is 38 dBA; the venue email gives a 40 dBA limit.';
+  const nextAction='Owner reviews the measured result before sending the notice.';
+  await set(fresh,'report',measurement);
+  await set(fresh,'next-action',nextAction);
+  await fresh.eval("document.querySelector('#review-citation > summary').click()");
+  assert.equal(await fresh.eval("$('review-citation').open && $('insert-citation').disabled"),true);
+  assert.deepEqual(await fresh.eval("[$('cite-proposal').value,$('cite-decision').value]"),['','']);
+  const proposalRevision=original.revision+1;
+  for(const [id,revision] of [['cite-proposal',proposalRevision],['cite-decision',original.revision]]){
+    await set(fresh,id,String(revision));
+    await fresh.eval(`$(${JSON.stringify(id)}).dispatchEvent(new Event('change',{bubbles:true}))`);
+  }
+  assert.equal(await fresh.eval("document.documentElement.scrollWidth<=innerWidth"),true);
+  await click(fresh,'insert-citation');
+  await settled(fresh);
+  const referencedReport=await fresh.eval("$('report').value");
+  assert.ok(referencedReport.startsWith(measurement));
+  assert.equal(referencedReport.slice(measurement.length).trim(),
+    `Recipient proposal r${proposalRevision} ↔ Owner decision r${original.revision} (reply.txt · deferred)`);
+  assert.equal(await fresh.eval("$('next-action').value"),nextAction);
+  assert.deepEqual(await fresh.eval("[current.saved.revision,current.remaining_updates]"),[proposalRevision,1]);
   await click(fresh,'update-submit');await settled(fresh);
   assert.equal(await fresh.eval('current.saved.revision'),original.revision+2);assert.equal(await fresh.eval('current.remaining_updates'),0);assert.equal(await fresh.eval("$('update-submit').disabled"),true);
   assert.equal(await fresh.eval("$('update-fields').disabled && !$('go-to-update')"),true);
@@ -152,10 +172,14 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   await openFromHome(fresh);
   assert.equal(await fresh.eval('current.role'),'read-work-v1');assert.equal(await fresh.eval('current.remaining_updates'),0);
   assert.equal(await fresh.eval("!!document.getElementById('update-form')"),false);
+  const savedReview=await fresh.eval('current.saved.continuation');
+  assert.equal(savedReview.report,referencedReport);
+  assert.equal(savedReview.next_action,nextAction);
+  assert.ok((await fresh.eval("$('work-context').innerText")).includes(referencedReport));
   assert.match(await fresh.eval("$('work-context').innerText"),/The venue declined Tuesday\./);
   assert.match(await fresh.eval("$('work-context').textContent"),/38 dBA/);
   assert.match(await fresh.eval("$('limits').textContent"),/Read only/);
-  checks.push('Read-only browser share: owner selects the permission, recipient discovers the existing history and reads the recorded measurement without an edit form');
+  checks.push('A recipient inserts two explicitly selected revisions into an existing draft at 390px, retains the remaining update until save, and reopens the exact cited report and next action through a read-only grant');
   const spans=layouts.map(({width,height,span})=>width+'×'+height+' / '+span.toFixed(1)+' CSS px').join(', ');
   checks.push('From shared home at 390px: recorded file decision and conflicting recipient suggestion are distinct, exact evidence bytes and decision revision open, exhausted and read-only grants expose no update action. '+
     'Decision and full proposal fit together after scrolling: '+spans);
