@@ -8,17 +8,11 @@ verification principles. Product doctrine, Core/protocol meaning,
 implementation status, and evaluation belong to their active owners;
 temporary program history belongs to supporting historical records.
 
-- Task owners define the goal, acceptance criteria, scope, non-goals, invariants,
-  authority, required evidence, total budget, and stopping conditions at a scale
-  appropriate to the task. Reviewers independently audit source and evidence.
-- Contributors own current-source inspection, implementation search, file,
-  function, and test choice, implementation, verification, and Draft
-  pull-request creation within their authorized scope.
-- Issues and pull requests constrain outcomes and invariants. Proposed methods,
-  files, and tests are revisable on evidence unless an explicit scope limit,
-  current compatibility contract, or authority boundary fixes them.
-- Implementation and verification do not grant user-decision, repository
-  approval, or merge authority.
+- The task owner sets the outcome and grants the scope and resources it needs.
+  Contributors choose methods and checks within that scope and may revise them
+  as evidence changes. Honor explicit limits and existing contracts.
+- Implementation, review and a passing check each carry only their assigned
+  authority. A user decision or a merge requires its own authorization.
 
 These responsibilities apply to human and automated contributors. Versioned
 repository contracts remain the reference for development and review.
@@ -41,9 +35,8 @@ repository contracts remain the reference for development and review.
   `hynk-studio/augnes-perspective-lab`, remain provenance and rollback material
   only. They grant no current development, project, execution, verification,
   provider, or GitHub-write authority.
-- Before repository work and again before deciding verification, resolve the
-  exact repository root, origin, branch, `HEAD`, base, and clean/dirty
-  worktree state. Stop on a mismatch.
+- Work against the intended repository and revision. Resolve a mismatch before
+  editing that checkout or relying on its evidence.
 - Preserve unrelated user work. Do not reset, stash, discard, overwrite, or
   relocate it to make a task or verification pass.
 - New development, issues, pull requests, and verification target only the
@@ -100,25 +93,10 @@ compatibility, or runtime behavior.
 
 ### Joint method improvement
 
-For a method change or a claim of improved quality, capability, cost, latency,
-reliability, or user burden, connect: observed loss or improvement opportunity
-→ hypothesis → allowed change surface and resource boundary → development
-iteration → observed behavioral/result change → next decision. An approved new
-capability or simpler path can justify improvement without inventing a defect;
-vague possibility alone cannot expand scope. Scale this to the task, without a
-research form for ordinary fixes or documentation or universal search counts.
-
-- Task owners and reviewers distinguish observation from interpretation,
-  implementation or method failure, insufficient observation, and negative
-  evidence. Contributors diagnose the actual path and may challenge a proposed
-  cause, choose a simpler method, or find that no implementation is needed.
-  Explain the expected behavioral effect and the evidence for continuing or
-  stopping. Method exploration does not expand scope, authority, or resources.
-- Keep development iteration, exact-source correctness verification, and fixed
-  usefulness evaluation distinct. Read the
-  [method-improvement evidence guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence)
-  for comparisons, exposure, burden, and next-decision reporting; existing
-  verification, provenance, and deciding-run refusal rules still apply.
+Contributors may change the method within the task's scope and budget. When
+claiming an improvement, compare the relevant behavior, cost or user outcome
+and explain what the observation supports. For a formal usefulness evaluation,
+use the [method-improvement evidence guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence).
 
 ### Task delegation and execution accounting
 
@@ -187,7 +165,7 @@ Acceptance and authority to merge remain separate.
 ## Verification
 
 - Run focused checks owned by the changed behavior or documentation contract.
-  Report exact commands and results, plus concrete reasons for skipped checks.
+  Report the result and any coverage gap that could change acceptance.
 - Ordinary explanatory documentation needs exact diff review and appropriate
   content checks, not Local Canonical execution or a receipt. Authority/contracts and
   dispositions follow the documentation responsibilities in the policy below.
@@ -230,10 +208,7 @@ Acceptance and authority to merge remain separate.
 
 ## Pull requests
 
-Use the user-authorized branch, stage only intended files, and keep the pull
-request Draft unless the user explicitly authorizes otherwise. Report the
-changed files, user/workflow and authority impact, data/Core/execution/
-compatibility impact, focused checks, planner-selected exact-head verification
-when applicable (otherwise state why it is not applicable),
-skipped checks, and unresolved risks. Ready, merge, and auto-merge remain subject
-to the explicit authority requirements above.
+Use the authorized branch and stage the intended changes. Open a Draft PR with
+the outcome and the evidence for accepting it. Include material effects or
+unresolved questions relevant to that decision. Ready, merge and auto-merge
+require explicit authorization.
