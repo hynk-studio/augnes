@@ -588,8 +588,10 @@ try {
   );
   {
     const repo = createRepository("verifier-review");
-    for (const file of ["scripts/canonical-change-planner.mjs", "scripts/local-canonical-change-owners.v1.json"]) {
-      repo.write(file, readFileSync(new URL("./" + path.basename(file), import.meta.url), "utf8"));
+    for (const name of ["canonical-change-planner.mjs", "canonical-verification-selection.mjs", "canonical-recipient-view.cjs",
+      "canonical-revision-reader.mjs", "canonical-research-registration.mjs", "codex-reuse-verification-ownership.mjs",
+      "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json"]) {
+      repo.write("scripts/" + name, readFileSync(new URL("./" + name, import.meta.url), "utf8"));
     }
     const verifier = "scripts/local-canonical-interruption-witness.mjs";
     repo.write(verifier, "export const version = 1;\n");
@@ -607,6 +609,20 @@ try {
     assert.deepEqual(scope.browser_phase_ids, []);
     assert.deepEqual(scope.targeted_phase_ids, []);
     assert.equal(resolveVerificationPlan({ ...query(), mode: "full" }).selected_plan, "full-canonical");
+    const plannerPath = "scripts/canonical-change-planner.mjs";
+    const acceptedPlanner = readFileSync(path.join(repo.cwd, plannerPath), "utf8");
+    repo.write(plannerPath, acceptedPlanner.replace("review_affected_verifier_behavior", "review_from_frozen_base"));
+    commitAll(repo.cwd, "install independent fixture classifier");
+    const selectorBase = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    repo.write(plannerPath, 'throw new Error("candidate planner must never run in the base reader");\n');
+    commitAll(repo.cwd, "candidate changes the classifier");
+    const external = planCanonicalChange({ ...query(), baseSha: selectorBase });
+    assert.equal(external.plan, "verification-review");
+    assert.equal(external.reason, "review_from_frozen_base");
+    repo.write("lib/db.ts", "export const product = true;\n");
+    commitAll(repo.cwd, "selector proposal also changes the product");
+    assert.equal(planCanonicalChange({ ...query(), baseSha: selectorBase }).plan, "full-canonical");
+    repo.write(plannerPath, acceptedPlanner);
     repo.write("lib/db.ts", "export const product = true;\n");
     commitAll(repo.cwd, "include product storage");
     assert.equal(planCanonicalChange(query()).plan, "full-canonical");

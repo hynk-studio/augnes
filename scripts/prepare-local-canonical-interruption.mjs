@@ -15,7 +15,8 @@ import { interruptionGrantBlock } from './local-canonical-interruption-authority
 // Rebuild the scope against the same witness and history at preparation and admission.
 export async function prepareInterruptionScope(values, current = {}) {
   const number = Number(values['pull-request']);
-  const maximum = Number(values['maximum-total-attempts']);
+  const oneMore = current.oneMore === true && values['maximum-total-attempts'] === null;
+  let maximum = oneMore ? 1 : Number(values['maximum-total-attempts']);
   const predecessorRoot = values['previous-checkout'];
   if (!Number.isSafeInteger(number) || number <= 0 || !Number.isSafeInteger(maximum) || maximum <= 0 ||
       !predecessorRoot || !path.isAbsolute(predecessorRoot) || !['changed', 'full'].includes(values.mode) ||
@@ -29,6 +30,7 @@ export async function prepareInterruptionScope(values, current = {}) {
       pr.head?.repo?.full_name !== AUTHORIZED_GITHUB_REPOSITORY || identity.worktree_dirty || !identity.detached ||
       identity.head_sha !== pr.head.sha) throw new Error('Use a clean detached worktree at the open pull request head');
   const history = inspectAttemptHistory({ anchorRoot, repositoryRoot, branch: pr.head.ref });
+  if (oneMore) maximum += history.consumed_attempts;
   if (history.restricted_history) throw new Error('This attempt has a separate authorization contract.');
   if (history.completion_present) throw new Error('The predecessor has a completion. Reconcile its original receipt.');
   if (history.consumed_attempts >= maximum) throw new Error('The proposed cumulative budget has no remaining attempts');

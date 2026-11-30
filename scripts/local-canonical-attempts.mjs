@@ -1,3 +1,4 @@
+import { assertExistingLegacyGrant } from "./local-canonical-legacy-admission.mjs";
 import {
   assertInterruptionAuthorization, isInterruptedSuccessor, validInterruptionProof,
 } from "./local-canonical-interruption-authority.mjs";
@@ -470,10 +471,19 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     revisionAuthorization = current.authorization;
     revisionLive = current.live;
   }
+  const historicalCommission = isReviewedRevision(sourceCorrection) || isReviewedIntegration(sourceCorrection) ||
+    (isMaintenance(sourceCorrection) && Object.hasOwn(sourceCorrection, "incident_case"));
   const boundary = () => {
     assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
     if (assertCurrent?.()?.then) throw fail("revision_boundary_must_be_synchronous");
     assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
+    if (historicalCommission) {
+      const records = revisionAuthorization?.observations;
+      const currentMain = revisionCapabilities.get(revisionAuthorization)?.currentMain ??
+        revisionAuthorization?.records?.pull_request?.base?.sha;
+      assertExistingLegacyGrant(repositoryRoot, currentMain,
+        (records?.execution_commission ?? records?.prospective_grant)?.timestamp);
+    }
     assertUnchanged();
   };
   if ((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && Buffer.byteLength(JSON.stringify({contract:ATTEMPT_CONTRACT,family_id:familyId,attempt_id:runId,number:1,branch,head,tree,
@@ -2256,7 +2266,8 @@ export async function authorizeReviewedRevision(p, { transport = createGitHubObs
   // an evidence-kind string alone cannot relax current-main comparison.
   const publicationEvidence = fixtureValidityWindowEvidence(p) || isProspectiveRequalification(p) || isOrdinaryInitialPreparationRevision(p)
     ? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot) : null;
-  const observations = validateReviewedRevisionAuthorityRecords(p, review, grant, permissions, await transport.pullRequest(), settlementReview, contractReview, delegation, forward, publicationEvidence?.original);
+  const currentPr = await transport.pullRequest();
+  const observations = validateReviewedRevisionAuthorityRecords(p, review, grant, permissions, currentPr, settlementReview, contractReview, delegation, forward, publicationEvidence?.original);
   if (isSingleInvocationRevision(p) || isOrdinaryInitialPreparationRevision(p)) {
     const evidence = publicationEvidence ?? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot);
     if (Date.parse(delegation.created_at) <= Date.parse(evidence.completion.finished_at) ||
@@ -2277,7 +2288,7 @@ export async function authorizeReviewedRevision(p, { transport = createGitHubObs
   }
   const capability = Object.freeze({ observations });
   const grantText = grant.body.replaceAll("*", "").replaceAll("`", "").replace(/\s+/gu, " ");
-  revisionCapabilities.set(capability, { proof: digest(p), observations: digest(observations),
+  revisionCapabilities.set(capability, { proof: digest(p), observations: digest(observations), currentMain: currentPr.base.sha,
     prospectiveSettlement: !!observations.settlement_review, prospectivePostPass: !!postPass,
     prospectiveDependencySafety: grant.body.includes(p.commission.root_receipt_fingerprint) &&
       /Preserve the original safety_violation \/ blocked receipt/iu.test(grantText) && /clean prospective dependency preparation and current safety checks/iu.test(grantText) });

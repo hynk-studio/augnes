@@ -21,14 +21,12 @@ limitations. It does not claim that local evidence is stronger than independent
 reproduction. Local Canonical does not publish evidence or write GitHub state;
 any separately authorized repository action remains outside verification.
 
-For changes confined to verification tooling, reviewers choose checks for the
-affected behavior. Run the accepted-base planner against the exact diff when
-the change can affect its own selection. An edit to the classifier itself uses
-the accepted rules for that PR. The planner's `verification-review` result
-leaves acceptance to this review. A reviewer can exercise pure logic on any
-supported environment. Use the registered host for claims about its kernel,
-sockets, installed services or shared resources. Record what was actually
-observed. Existing commissions retain their named workloads and limits.
+For changes confined to verification tooling, review the affected behavior on
+the exact diff. This includes a change to the selector itself. Use the accepted
+base to establish the workload and check the proposed classifier against
+representative changes. Use the registered host for claims about its kernel,
+sockets, installed services or shared resources. A product Full run is
+appropriate when a product effect or an existing grant requires its coverage.
 
 The receipt preserves the established evidence vocabulary:
 
@@ -325,16 +323,15 @@ defines the ordinary floors. Its first phase independently rechecks the plan,
 runs `git diff --check`, and validates changed Markdown. Three sequential
 `npm ci` phases then prepare root, Apps and web-planning dependencies.
 
-For edits confined to established Local Canonical modules and their tests,
-`verification-review` selects no product phases. The reviewer compares the
-accepted behavior with the candidate and uses the checks that answer the
-change's actual risks. Existing PR evidence is sufficient to record the
-decision. The Changed executor reports `review_required` (exit 2) without
-reserving an attempt or emitting a passing receipt. The standalone Markdown
-validator also accepts `--plan verification-review` for any accompanying
-documentation. Mixed product changes and edits to the selector or its owner
-registry follow the applicable runtime plan. Explicit Full remains available
-when its coverage bears on the decision or an existing grant specifies it.
+For edits confined to verification tooling and its planning rules,
+`verification-review` selects no product phases. Changed returns
+`review_required` (exit 2) without spending an attempt. Reviewers choose the
+evidence needed for the decision. If a proposal changes the selector or its
+inputs, planning runs the accepted-base implementation against both immutable
+Git revisions. An independent reviewer can run the planner from a clean
+checkout of that base. A base that predates this rule keeps its own result.
+Mixed product changes retain their product obligations. The document validator
+accepts `--plan verification-review` for collateral Markdown.
 
 #### Choosing checks for a reviewed change
 
@@ -1061,31 +1058,38 @@ overlapping check is reported as conflicting evidence for a successful successor
 From the candidate worktree, prepare the authorization scope with
 `node scripts/prepare-local-canonical-interruption.mjs --pull-request N --previous-checkout ABSOLUTE_PATH --maximum-total-attempts TOTAL`.
 For a reviewed selection pass the same `--selection FILE` to preparation and
-execution. Add `--grant-record` to print the head, the cumulative allowance and a
-digest of the private scope. Preparation reserves nothing. An unedited submitted
-maintainer review or PR comment may include this block alongside ordinary prose.
+execution. The runner can read an existing scoped approval directly.
+Pass the exact base and head, `--checkout-context isolated-worktree`,
+`--pull-request N` and `--interruption-authorization review:ID` or
+`comment:ID` to the usual Changed or Full command. Supply the checkout witness
+when the applicable fencing method needs it. A review can identify its target
+through its reviewed commit. A comment must identify the exact commit.
 
-Run the usual Changed or Full command with the exact base and head,
-`--checkout-context isolated-worktree --pull-request N` and
-`--interruption-authorization review:ID` or `comment:ID`. Use the same checkout
-witness inputs as in preparation. The verifier reads the source, checks the
-maintainer and PR, reconstructs the scope, and spends the grant on reservation.
+The verifier reads explicit affirmative grants in English or Korean, including
+an additional run or a standing cumulative allowance. It checks the original
+author's permission, PR, commit, workload and remaining count. A standing grant
+can cover successive interruptions up to its original ceiling. The receipt
+binds the original text and the ledger records each use. Quoted instructions,
+conditions the verifier cannot establish, an edited source and ambiguous
+scope do not authorize a run. A general review approval carries no execution
+allowance. The source and the ledger determine when fresh authority is needed.
 
-Existing grants in the original comment format also work. For those, save the
-private preparation output under `.augnes-local-verification/` and supply
-`--interruption-successor PATH --interruption-grant COMMENT_ID`. Both forms
-bind the predecessor, PR, base, head, tree, selection, phases and cumulative
-ceiling. The successor must supply a fresh receipt for review.
+Previously prepared structured grants still work. To request a newly scoped
+grant in that form, add `--grant-record` to preparation. For the original
+proof-file format, use `--interruption-successor PATH --interruption-grant
+COMMENT_ID`.
 
 ### Existing verification commissions
 
-Ordinary development uses the grant, checks and evidence appropriate to the
-current task. A past incident supplies no standing requirement to repeat its
-commission, prepare its proof, or create a prerequisite PR. An outstanding
-commission still follows its recorded scope and executor contract. Completed
-cases retain their original receipts, charges and authority boundaries.
-Use the applicable reference when resuming a commissioned run or reading its
-history.
+Ordinary work uses the current verification and interruption routes. Closed or
+spent cases supply historical evidence. Their procedures confer no new
+authority. The executor closes new commissions for reviewed revisions v7–v10,
+reviewed v2 integrations and incident-specific v2 maintenance when this policy
+first enters the first-parent history of accepted main. An authenticated grant
+issued earlier may finish on its original open PR within its existing scope
+and remaining allowance. Ordinary v1/v2 corrections, reusable improvement and
+general maintenance keep their existing contracts. Historical inspection reads
+the original records independently of admission.
 
 <a id="one-candidate-product-replacement-disposition-1430--1608"></a>
 <a id="combined-native-qualification-after-the-git-fixture-repair-1430--1608"></a>
@@ -1119,14 +1123,8 @@ history.
 <a id="completed-source-correction-routes-v3-v6"></a>
 <a id="completed-browser-input-replacement-receipt-version-5"></a>
 
-| Existing record or operation | Contract reference |
-| --- | --- |
-| Source correction, improvement and maintenance | [Prospective behavior-preserving improvement](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#prospective-behavior-preserving-improvement-source-correction-v2) · [Separately commissioned maintenance](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#separately-commissioned-maintenance-source-correction-v2) |
-| Reviewed integration and adopted fixtures | [Reviewed ordinary watchdog integration successor](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#reviewed-ordinary-watchdog-integration-successor) · [Submitting an adopted fixture correction at its merge commit](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#submitting-an-adopted-fixture-correction-at-its-merge-commit) |
-| Reviewed revision and prospective authorization | [Reviewed source and execution-input revision](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#reviewed-source-and-execution-input-revision-source-correction-v7) · [Explicit prospective requalification after a settled watchdog failure](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#explicit-prospective-requalification-after-a-settled-watchdog-failure) |
-| Aggregate, material and fixture corrections | [Prospective serial aggregate budget correction from v2](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#prospective-serial-aggregate-budget-correction-from-v2) · [Reusable prospective material-source correction](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#reusable-prospective-material-source-correction) · [Selective integration fixture workload correction](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#selective-integration-fixture-workload-correction) |
-| Browser and Git observation | [Settled ordinary browser input](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#settled-ordinary-browser-input-source-correction-v8) · [Source correction after the first reviewed browser execution](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#source-correction-after-the-first-reviewed-browser-execution-source-correction-v9) · [Corrected source after a protected Git observation interruption](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#corrected-source-after-a-protected-git-observation-interruption-source-correction-v10) · [Proposed stable protected Git-input target within v10](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#proposed-stable-protected-git-input-target-within-v10) · [Directly observed protected Git-input interruption within v10](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#directly-observed-protected-git-input-interruption-within-v10) · [Whole-file Git invalidation during integration](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#whole-file-git-invalidation-during-integration) |
-| Completed one-use and retired cases | [One-candidate product replacement disposition](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#one-candidate-product-replacement-disposition-1430--1608) · [Combined Native qualification after the Git fixture repair](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#combined-native-qualification-after-the-git-fixture-repair-1430--1608) · [Completed source-correction routes v3-v6](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#completed-source-correction-routes-v3-v6) · [Completed Browser input replacement](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#completed-browser-input-replacement-receipt-version-5) |
+The [pinned policy and commission history](https://github.com/hynk-studio/augnes/blob/125957ca366055e9177e675a56c47d555e44477e/.github/LOCAL_CANONICAL_VERIFICATION.md#one-candidate-product-replacement-disposition-1430--1608)
+preserve the original instructions, source references and receipt interpretation.
 
 ### Private review export
 

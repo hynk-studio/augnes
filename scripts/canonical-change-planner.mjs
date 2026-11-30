@@ -2,7 +2,8 @@
 
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, validateVerificationSelection } from "./canonical-verification-selection.mjs";
@@ -16,6 +17,15 @@ const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
+
+// These are the files the accepted planner loads when classifying a Git diff.
+const plannerInputs = [
+  "canonical-change-planner.mjs", "canonical-verification-selection.mjs", "canonical-recipient-view.cjs",
+  "canonical-revision-reader.mjs", "canonical-research-registration.mjs", "codex-reuse-verification-ownership.mjs",
+  "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json",
+].map(name => "scripts/" + name);
+const plannerReviewFiles = new Set([...plannerInputs, "scripts/test-canonical-change-planner.mjs",
+  "scripts/test-canonical-verification-selection.mjs", "scripts/validate-canonical-docs-change.mjs"]);
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const MAX_DIFF_BYTES = 8 * 1024 * 1024;
@@ -75,14 +85,19 @@ export function planCanonicalChange({
   }
 
   const reader = createCanonicalRevisionReader(cwd);
-  const review = selection === null ? null : validateVerificationSelection(selection, {
-    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
-    allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
-  });
   const changes = readGitChanges({ cwd, baseSha, headSha, reader });
   if (changes.length === 0) {
     throw new Error("canonical planner found no pull-request changes");
   }
+  if (changes.length <= MAX_CHANGED_PATHS && changes.some(change => plannerInputs.includes(change.oldPath) || plannerInputs.includes(change.newPath))) {
+    const accepted = planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, selection });
+    if (accepted) return { ...accepted, changes };
+  }
+
+  const review = selection === null ? null : validateVerificationSelection(selection, {
+    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
+    allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
+  });
   if (changes.length > MAX_CHANGED_PATHS) {
     return boundedSummary({
       schema_version: 2,
@@ -205,11 +220,39 @@ export function planCanonicalChange({
   });
 }
 
+function planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, selection }) {
+  const tree = reader.tree(baseSha);
+  // Older or synthetic trees without a complete planner keep their conservative
+  // classification. They cannot confer the verifier-review rule on themselves.
+  if (!plannerInputs.every(file => tree.get(file)?.mode === "100644")) return null;
+  const inputs = plannerInputs.map(file => [file, reader.read(baseSha, file)]);
+  if (inputs.every(([file, source]) => readFileSync(path.join(repositoryRoot, file), "utf8") === source)) return null;
+  const root = mkdtempSync(path.join(tmpdir(), "augnes-base-planner-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    for (const [file, source] of inputs) writeFileSync(path.join(root, file), source);
+    // The dependency-free base program reads both original revisions in cwd.
+    // No candidate module, temporary Git ref, install or verification slot is needed.
+    const program = 'import { pathToFileURL } from "node:url";' +
+      'const { planCanonicalChange } = await import(pathToFileURL(process.argv[2]).href);' +
+      'const { changes, ...result } = planCanonicalChange(JSON.parse(process.argv[3]));' +
+      'process.stdout.write(JSON.stringify(result));';
+    const worker = spawnSync(process.execPath, ["--input-type=module", "-e", program, "accepted-planner", path.join(root, plannerInputs[0]),
+      JSON.stringify({ cwd: path.resolve(cwd), eventName, baseSha, headSha, selection })],
+    { cwd, encoding: "utf8", timeout: 120_000, maxBuffer: MAX_SUMMARY_BYTES + 1024 });
+    if (worker.error || worker.status !== 0) throw new Error("accepted-base planner could not verify this change");
+    const result = JSON.parse(worker.stdout);
+    if (result.base_sha !== baseSha || result.head_sha !== headSha) throw new Error("accepted-base planner target mismatch");
+    return result;
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
 function isVerifierOnlyChange(changes, classifications, reader, base, head, documentContext) {
   const toolingPath = /^scripts\/(?:fixtures\/)?(?:test-|prepare-|run-)?local-canonical-[a-z0-9-]+\.mjs$/u;
+  const verifierPath = file => toolingPath.test(file) || plannerReviewFiles.has(file);
   const toolingChange = change => {
     const file = change.newPath ?? change.oldPath;
-    return toolingPath.test(file) && ["A", "M", "D"].includes(change.status) &&
+    return verifierPath(file) && ["A", "M", "D"].includes(change.status) &&
       (!change.oldPath || change.oldMode === "100644") && (!change.newPath || change.newMode === "100644");
   };
   if (!changes.some(toolingChange)) return false;
@@ -221,20 +264,20 @@ function isVerifierOnlyChange(changes, classifications, reader, base, head, docu
     // A stale verifier-reader pin calls for reviewing that reader with the
     // verifier. A product consumer or unsafe path still requires the broader plan.
     const owner = changeOwnerManifest.documentation_owners.find(entry => entry.paths.includes(policy));
-    const covered = source => toolingPath.test(source) && [base, head].every(rev => {
+    const covered = source => verifierPath(source) && [base, head].every(rev => {
       const entry = reader.tree(rev).get(source);
       return !entry || entry.mode === "100644";
     });
     return !unprovenDocumentationConsumer(policy, owner, documentContext, covered);
   });
   if (!owned) return false;
-  // No bootstrap exemption. The accepted planner and registry must already
-  // own the classification. Mixed product work keeps its normal workload.
-  return ["scripts/canonical-change-planner.mjs", "scripts/local-canonical-change-owners.v1.json"].every(file => {
-    const accepted = reader.tree(base).get(file), candidate = reader.tree(head).get(file);
-    return accepted?.mode === "100644" && candidate?.mode === accepted.mode && candidate.oid === accepted.oid &&
-      reader.read(base, file) === readFileSync(path.join(repositoryRoot, file), "utf8");
-  });
+  if (changes.some(change => plannerInputs.includes(change.newPath) || plannerInputs.includes(change.oldPath)) &&
+      !plannerInputs.every(file => reader.tree(base).get(file)?.mode === "100644")) return false;
+  // Approval comes from the running accepted classifier and its accepted
+  // registry. A candidate may propose changing either one.
+  return ["scripts/canonical-change-planner.mjs", "scripts/local-canonical-change-owners.v1.json"].every(file =>
+    reader.tree(base).get(file)?.mode === "100644" &&
+    reader.read(base, file) === readFileSync(path.join(repositoryRoot, file), "utf8"));
 }
 
 export function selectCanonicalBrowserPhasesForChanges(changes) {

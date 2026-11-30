@@ -167,7 +167,9 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-receipt.mjs",
   "scripts/local-canonical-inputs.mjs",
   "scripts/local-canonical-attempts.mjs",
+  "scripts/local-canonical-legacy-admission.mjs",
   "scripts/local-canonical-interruption-authority.mjs",
+  "scripts/local-canonical-grant-prose.mjs",
   "scripts/local-canonical-interruption-witness.mjs",
   "scripts/prepare-local-canonical-interruption.mjs",
   "scripts/local-canonical-interruption-ledger.mjs",
@@ -596,7 +598,7 @@ export async function executeLocalCanonicalVerification({
   const interruptionProof = interruptionRecord !== null ? await readInterruptionAuthorization(Number(interruptionPr), interruptionRecord,
     (pr, maximum) => prepareInterruptionScope({
       'pull-request': interruptionPr, 'maximum-total-attempts': maximum, 'previous-checkout': predecessorRoot ?? undefined, mode,
-    }, { context: verificationContext, identity: identityBefore, pr, admission: { plan, integrationBase }, phases: phaseDefinitions })) :
+    }, { oneMore: maximum === null, context: verificationContext, identity: identityBefore, pr, admission: { plan, integrationBase }, phases: phaseDefinitions })) :
     interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null;
   if ((interruptionGrantId !== null && !interruptionProof) || isInterruptedSuccessor(sourceCorrection) || (interruptionProof &&
       (recoveryProofPath || sourceCorrectionProofPath || !["changed", "full"].includes(mode) ||

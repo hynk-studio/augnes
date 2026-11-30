@@ -106,7 +106,8 @@ A different method, candidate, delegate or round carries the same consumption.
 Count outstanding reservations once. Preserve exact grants, explicit limits and
 stop instructions. A timeout leaves the outcome unknown. For an interrupted
 run, preserve the reservation and fence the old writer before spending any
-remaining authority. Resolve duplicate requests against the shared ledger.
+remaining authority. Read an existing scoped approval at its source and
+  reconcile each use with the shared ledger.
 
 ### Bounded completion and problem response
 
@@ -176,8 +177,8 @@ Acceptance and authority to merge remain separate.
 - For changes requiring deciding pull-request verification, ask the Local
   Canonical planner for the final exact head and follow the
   [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
-- For a `verification-review` plan, choose evidence for the affected verifier
-  behavior using the accepted base and the exact candidate. Use the reference
+- For a `verification-review` plan, including changes to the selector, choose
+  evidence for the affected verifier behavior using the accepted base and the exact candidate. Use the reference
   host when the conclusion depends on its process, filesystem or installed
   state. Record the result in the PR. An explicit task or grant can prescribe
   a broader workload.

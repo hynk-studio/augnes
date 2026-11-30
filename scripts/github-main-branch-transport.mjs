@@ -27,7 +27,7 @@ export function createGitHubMainBranchTransport({ runner = runGhApi } = {}) {
   });
 }
 
-// Bounded, read-only authorization observations for the specified PR.
+// Same bounded GET-only authenticated transport, with an exact case PR binding.
 export function createGitHubObserverAuthorizationTransport(pullRequest, { runner = runGhApi } = {}) {
   if (!Number.isSafeInteger(pullRequest) || pullRequest <= 0) throw transportError("github_pull_request_invalid", "Invalid pull request identity");
   const get = endpoint => invoke(runner, { operation: "fetch_browser_authority", args: ["api", `repos/${AUTHORIZED_GITHUB_REPOSITORY}/${endpoint}`, "--hostname", "github.com", "--method", "GET", "--header", "Cache-Control: no-cache"] });
@@ -35,16 +35,6 @@ export function createGitHubObserverAuthorizationTransport(pullRequest, { runner
   return Object.freeze({
     pullRequest() { return get(`pulls/${pullRequest}`); },
     review(value) { return get(`pulls/${pullRequest}/reviews/${id(value)}`); },
-    async reviewBodyIsOriginal(review) {
-      if (!/^[A-Za-z0-9_=-]{1,160}$/u.test(review?.node_id ?? "")) return false;
-      const response = await invoke(runner, { operation: "fetch_review_edit_history", args: [
-        "api", "graphql", "--hostname", "github.com", "-f",
-        "query=query($id:ID!){node(id:$id){... on PullRequestReview{id body lastEditedAt}}}",
-        "-f", `id=${review.node_id}`,
-      ] });
-      const node = response?.data?.node;
-      return node?.id === review.node_id && node.lastEditedAt === null && node.body === review.body;
-    },
     grant(value) { return get(`issues/comments/${id(value)}`); },
     permission(login) { if (!/^[A-Za-z0-9-]{1,39}$/u.test(login ?? "")) throw transportError("github_author_invalid", "Invalid author identity"); return get(`collaborators/${login}/permission`); },
   });
@@ -52,7 +42,7 @@ export function createGitHubObserverAuthorizationTransport(pullRequest, { runner
 
 function runGhApi({ operation, args }) {
   if (
-    !["fetch_branch_head", "fetch_browser_authority", "fetch_review_edit_history"].includes(operation) ||
+    !["fetch_branch_head", "fetch_browser_authority"].includes(operation) ||
     !Array.isArray(args) ||
     args.some((arg) => typeof arg !== "string")
   ) {
