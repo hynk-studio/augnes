@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { createHmac } from "node:crypto";
 import { openDatabase } from "@/lib/db";
 import { resolveCodexRepositoryProjectV01 } from "./codex-repository-continuity/codex-repository-continuity";
+import { beginRepositoryWorkTransaction } from "./codex-repository-continuity/repository-work-transaction";
 import { projectSelectedWorkSourcesV01 } from "./codex-repository-continuity/codex-repository-work-sources";
 import { readProjectWorkInitializationSnapshotV01 } from "./runtime/project-work-initialization";
 import { readProjectWorkBindingV01 } from "./runtime/project-work-binding";
@@ -268,11 +269,12 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
         if (reviewer && input.connection_ref !== c.id)
             refuseReview("review_access_refused", 403);
         const scope = await resolveReviewScope(db, c);
-        // Finish asynchronous physical discovery before reserving the synchronous
-        // SQLite writer. Otherwise a second request's busy wait blocks the first
-        // request's event loop. Recheck the registered and physical roots inside
-        // the transaction; material and replay checks have no asynchronous gap.
-        db.exec(["status", "prepare_use", "reassess", "prepare_reassessed_use"].includes(input.action) ? "BEGIN" : "BEGIN IMMEDIATE");
+        if (["status", "prepare_use", "reassess", "prepare_reassessed_use"].includes(input.action)) {
+            db.exec("BEGIN");
+        } else {
+            // A concurrent work save may need this event loop to finish its transaction.
+            await beginRepositoryWorkTransaction(db, true, () => { throw new Error("review_transaction_already_active"); });
+        }
         const registration = readCanonicalProjectWithRootV01(db, scope);
         if (!registration || canonical(inspectNativeHostPhysicalRootIdentitySynchronouslyV01(c.repository_root)) !==
             canonical(inspectNativeHostPhysicalRootIdentitySynchronouslyV01(registration.root_binding.local_root.normalized_path)))
