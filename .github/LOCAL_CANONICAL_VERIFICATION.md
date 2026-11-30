@@ -1051,8 +1051,9 @@ For an ordinary delegated PR task, pass `--pull-request N` to Changed or Full
 with the exact base, head and intended selection. On the first admission, record
 `--maximum-total-attempts TOTAL` if the assignment specifies a count. The
 executor binds the PR, branch, base, head, tree and ordered checks to the first
-reservation by default. If the assignment covers later revisions of that PR
-and their planned checks, record `--task-scope pull-request` at first admission.
+reservation by default. Keep that default for a single approved candidate and use
+`--task-scope pull-request` at first admission only to record a delegation that
+already covers later revisions of the same PR and their planned checks.
 Each successor qualifies its own exact range and workload under the same
 cumulative allowance. A task without a count still runs within its assigned time, cost
 and resource limits. The operator accounts for those limits and any stop or
