@@ -6,7 +6,7 @@ import path from "node:path";
 import { digest } from "./local-canonical-inputs.mjs";
 import { verifyReceiptIntegrity } from "./local-canonical-receipt.mjs";
 import {
-  assertInterruptionAuthorization, INTERRUPTION_SCHEMA, isInterruptedSuccessor, validInterruptionGrant, validInterruptionProof,
+  assertInterruptionAuthorization, INTERRUPTION_SCHEMA, INTERRUPTION_RECORD_SCHEMA, isInterruptedSuccessor, validInterruptionGrant, validInterruptionProof,
 } from "./local-canonical-interruption-authority.mjs";
 import {
   inspectInterruptionOriginals, inspectInterruptionWitness, resolveInterruptionPredecessorRoot,
@@ -67,7 +67,7 @@ export function isInterruptionEdge(edge) {
 
 export function hasInterruptionMarker(attempt) {
   return Boolean(attempt && (Object.hasOwn(attempt, "interruption_grant") ||
-    attempt.source_correction?.schema === INTERRUPTION_SCHEMA || attempt.source_correction?.kind === "interruption_successor"));
+    [INTERRUPTION_SCHEMA, INTERRUPTION_RECORD_SCHEMA].includes(attempt.source_correction?.schema) || attempt.source_correction?.kind === "interruption_successor"));
 }
 
 export function validInterruptionAttempt(attempt) {
@@ -92,7 +92,8 @@ function verifyPredecessor(proof, previous, spent) {
 }
 
 function observed(anchorRoot, repositoryRoot, proof, previous, historical = false) {
-  const predecessorRoot = resolveInterruptionPredecessorRoot(anchorRoot, proof.prior_checkout_fingerprint);
+  const predecessorRoot = proof.prior_checkout_fingerprint === null ? null :
+    resolveInterruptionPredecessorRoot(anchorRoot, proof.prior_checkout_fingerprint);
   const context = { anchorRoot, predecessorRoot, repositoryRoot, previous, historical };
   const witness = inspectInterruptionWitness(context);
   if (witness.checkout_fingerprint !== proof.prior_checkout_fingerprint || witness.attempt_sha256 !== proof.prior_reservation_sha256)
@@ -107,7 +108,8 @@ function verifyLateOriginals(context, edge, stockReceipt) {
   if (!receipt || !completion || !verifyReceiptIntegrity(receipt) ||
       receipt.run?.id !== previous.attempt_id || receipt.repository?.head_sha !== previous.head ||
       receipt.repository?.tree_sha !== previous.tree || !same(receipt.attempt, previous) ||
-      receipt.checkout_ownership?.checkout_fingerprint !== edge.witness.checkout_fingerprint ||
+      !sha(receipt.checkout_ownership?.checkout_fingerprint) ||
+      (edge.witness.checkout_fingerprint !== null && receipt.checkout_ownership.checkout_fingerprint !== edge.witness.checkout_fingerprint) ||
       completion.contract !== previous.contract || completion.attempt_id !== previous.attempt_id ||
       completion.receipt_fingerprint !== receipt.integrity.content_fingerprint ||
       completion.disposition !== receipt.outcome?.disposition || completion.cleanup_complete !== receipt.cleanup?.completed ||

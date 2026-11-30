@@ -365,8 +365,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         baseSha: args.get("base"),
         headSha: args.get("head"),
       });
-    } else if (expectedPlan === "full-canonical") {
-      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, selection, test: "canonical-full-change-documentation" });
+    } else if (expectedPlan === "full-canonical" || expectedPlan === "verification-review") {
+      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, selection, test: expectedPlan === "full-canonical" ? "canonical-full-change-documentation" : "verifier-change-documentation" });
     } else {
       throw new Error(`unsupported Markdown validator plan: ${expectedPlan}`);
     }

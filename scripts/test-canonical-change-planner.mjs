@@ -586,6 +586,39 @@ try {
       ],
     },
   );
+  {
+    const repo = createRepository("verifier-review");
+    for (const file of ["scripts/canonical-change-planner.mjs", "scripts/local-canonical-change-owners.v1.json"]) {
+      repo.write(file, readFileSync(new URL("./" + path.basename(file), import.meta.url), "utf8"));
+    }
+    const verifier = "scripts/local-canonical-interruption-witness.mjs";
+    repo.write(verifier, "export const version = 1;\n");
+    // An older policy-reader pin may lag behind a verifier-only revision.
+    repo.write("scripts/local-canonical-attempts.mjs", 'export const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";\n');
+    commitAll(repo.cwd, "accepted verification policy");
+    const baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    const query = () => ({ cwd: repo.cwd, eventName: "pull_request", baseSha, headSha: git(repo.cwd, ["rev-parse", "HEAD"]).trim() });
+    repo.write(verifier, "export const version = 2;\n");
+    repo.write("scripts/fixtures/local-canonical-interruption-example.mjs", "export {};\n");
+    repo.write(".github/LOCAL_CANONICAL_VERIFICATION.md", "# Updated fixture policy\n");
+    commitAll(repo.cwd, "revise verifier and its fixture");
+    const scope = planCanonicalChange(query());
+    assert.equal(scope.plan, "verification-review");
+    assert.deepEqual(scope.browser_phase_ids, []);
+    assert.deepEqual(scope.targeted_phase_ids, []);
+    assert.equal(resolveVerificationPlan({ ...query(), mode: "full" }).selected_plan, "full-canonical");
+    repo.write("lib/db.ts", "export const product = true;\n");
+    commitAll(repo.cwd, "include product storage");
+    assert.equal(planCanonicalChange(query()).plan, "full-canonical");
+    repo.write("lib/policy-consumer.ts", 'export const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";\n');
+    commitAll(repo.cwd, "introduce a product policy consumer");
+    const productBase = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    repo.write(verifier, "export const version = 3;\n");
+    repo.write(".github/LOCAL_CANONICAL_VERIFICATION.md", "# Changed policy with a product consumer\n");
+    commitAll(repo.cwd, "edit verifier and product-consumed policy");
+    assert.equal(planCanonicalChange({ ...query(), baseSha: productBase }).plan, "full-canonical");
+    results.push("verifier-review-from-accepted-base-and-mixed-product-full");
+  }
   for (const relativePath of [
     "scripts/local-canonical-integration-base.mjs",
     "scripts/local-canonical-checkout-ownership.mjs",

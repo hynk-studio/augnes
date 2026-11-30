@@ -87,7 +87,7 @@ assert.match(
 );
 const mainSurface = source.slice(source.indexOf("export function createGitHubMainBranchTransport"), source.indexOf("export function createGitHubObserverAuthorizationTransport"));
 assert.doesNotMatch(mainSurface, /pulls|issues|comments|graphql|search\//iu);
-assert.doesNotMatch(source, /graphql|search\//iu);
+assert.doesNotMatch(source, /mutation|search\//iu);
 const authorityRequests = [];
 const authority = createGitHubObserverAuthorizationTransport(1700, { runner: async request => { authorityRequests.push(request); return {}; } });
 await authority.pullRequest(); await authority.review(101); await authority.grant(202); await authority.permission("fixture-owner");
@@ -97,6 +97,18 @@ for (const value of [-1, 0, "1700", "https://other.example", Infinity]) {
   assert.throws(() => createGitHubObserverAuthorizationTransport(value));
   assert.throws(() => authority.review(value)); assert.throws(() => authority.grant(value));
 }
+const review = { node_id: "PRR_abc123", body: "Authorized scope" };
+let node = { id: review.node_id, body: review.body, lastEditedAt: null };
+const reviews = createGitHubObserverAuthorizationTransport(1700, { runner: async request => {
+  assert.equal(request.operation, "fetch_review_edit_history");
+  assert.deepEqual(request.args, ["api", "graphql", "--hostname", "github.com", "-f",
+    "query=query($id:ID!){node(id:$id){... on PullRequestReview{id body lastEditedAt}}}", "-f", "id=PRR_abc123"]);
+  return { data: { node } };
+} });
+assert(await reviews.reviewBodyIsOriginal(review));
+node = { ...node, lastEditedAt: "2026-01-02T00:00:00Z" };
+assert.equal(await reviews.reviewBodyIsOriginal(review), false);
+assert.equal(await reviews.reviewBodyIsOriginal({ ...review, node_id: null }), false);
 assert.throws(() => authority.permission("../outside"));
 assert.doesNotMatch(source, /--input|"POST"|"PATCH"|"DELETE"/u);
 assert.doesNotMatch(

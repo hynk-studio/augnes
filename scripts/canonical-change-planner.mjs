@@ -32,6 +32,7 @@ const changeOwnerManifest = JSON.parse(
 export const PERMANENT_BROWSER_PHASE_IDS = Object.freeze([
   ...browserOwnerManifest.canonical_phase_order,
 ]);
+export const VERIFIER_REVIEW_PLAN = "verification-review";
 export const OWNER_TARGETED_PLAN = "owner-targeted";
 export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = Object.freeze([
   "dependencies-root",
@@ -112,6 +113,9 @@ export function planCanonicalChange({
       ? ["unit", "integration", "e2e-project-experience"] : [];
     return review.checks.some(id => candidate.phaseIds.includes(id) || parents.includes(id)) ? candidate : original;
   });
+  // Human review chooses the relevant evidence for verifier-only work. Keep the
+  // product classifier and its owner registry outside the candidate's discretion.
+  const toolingOnly = !review && isVerifierOnlyChange(changes, classifications, reader, baseSha, headSha, documentContext);
   const fullReasons = classifications
     .filter((classification) => classification.kind === "full")
     .map((classification) => classification.reason);
@@ -143,7 +147,7 @@ export function planCanonicalChange({
     targetedPhaseIds = [];
     targetedBrowserPhaseIds = [];
   }
-  const selectedPlan = operatingPolicyOnly
+  const selectedPlan = toolingOnly ? VERIFIER_REVIEW_PLAN : operatingPolicyOnly
     ? "operating-policy-only"
     : documentationOnly
       ? "documentation-only"
@@ -155,7 +159,7 @@ export function planCanonicalChange({
   const browserChanges = changes.filter((_, index) =>
     !["documentation", "policy-documentation"].includes(classifications[index].kind));
   let browserPhaseIds =
-    operatingPolicyOnly || documentationOnly
+    toolingOnly || operatingPolicyOnly || documentationOnly
       ? []
       : selectedPlan === OWNER_TARGETED_PLAN
         ? targetedBrowserPhaseIds
@@ -175,7 +179,7 @@ export function planCanonicalChange({
     event: eventName,
     plan: selectedPlan,
     ...(review ? { verification_selection: review } : {}),
-    reason: operatingPolicyOnly
+    reason: toolingOnly ? "review_affected_verifier_behavior" : operatingPolicyOnly
       ? "documentation_responsibilities"
       : documentationOnly
         ? "ordinary_documentation_with_review_obligations"
@@ -189,14 +193,47 @@ export function planCanonicalChange({
       .map((change) => change.newPath ?? change.oldPath)
       .filter(Boolean)
       .slice(0, MAX_SUMMARY_PATHS),
-    full_reasons: uniqueReasons,
-    owner_ids: uniqueOwnerIds,
+    full_reasons: toolingOnly ? [] : uniqueReasons,
+    owner_ids: toolingOnly ? [...new Set(["local-canonical-integrity", ...classifications
+      .filter(item => item.documentation).map(item => item.ownerId)])].sort() : uniqueOwnerIds,
     targeted_phase_ids: targetedPhaseIds,
     browser_phase_ids: browserPhaseIds,
     documentation_responsibilities: classifications.flatMap((item) => item.documentation ?? []),
     documentation_checks: [...new Set(classifications.flatMap((item) => item.checks ?? []))].sort(),
     documentation_review_required: classifications.some((item) => item.documentation),
     changes,
+  });
+}
+
+function isVerifierOnlyChange(changes, classifications, reader, base, head, documentContext) {
+  const toolingPath = /^scripts\/(?:fixtures\/)?(?:test-|prepare-|run-)?local-canonical-[a-z0-9-]+\.mjs$/u;
+  const toolingChange = change => {
+    const file = change.newPath ?? change.oldPath;
+    return toolingPath.test(file) && ["A", "M", "D"].includes(change.status) &&
+      (!change.oldPath || change.oldMode === "100644") && (!change.newPath || change.newMode === "100644");
+  };
+  if (!changes.some(toolingChange)) return false;
+  const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";
+  const owned = changes.every((change, index) => {
+    const item = classifications[index];
+    if (toolingChange(change) || ["documentation", "policy-documentation"].includes(item.kind)) return true;
+    if (item.ownerId !== "unproven-documentation-consumers" || change.newPath !== policy || change.status !== "M") return false;
+    // A stale verifier-reader pin calls for reviewing that reader with the
+    // verifier. A product consumer or unsafe path still requires the broader plan.
+    const owner = changeOwnerManifest.documentation_owners.find(entry => entry.paths.includes(policy));
+    const covered = source => toolingPath.test(source) && [base, head].every(rev => {
+      const entry = reader.tree(rev).get(source);
+      return !entry || entry.mode === "100644";
+    });
+    return !unprovenDocumentationConsumer(policy, owner, documentContext, covered);
+  });
+  if (!owned) return false;
+  // No bootstrap exemption. The accepted planner and registry must already
+  // own the classification. Mixed product work keeps its normal workload.
+  return ["scripts/canonical-change-planner.mjs", "scripts/local-canonical-change-owners.v1.json"].every(file => {
+    const accepted = reader.tree(base).get(file), candidate = reader.tree(head).get(file);
+    return accepted?.mode === "100644" && candidate?.mode === accepted.mode && candidate.oid === accepted.oid &&
+      reader.read(base, file) === readFileSync(path.join(repositoryRoot, file), "utf8");
   });
 }
 
@@ -710,7 +747,7 @@ function classifyDocumentationChange(change, context) {
   };
 }
 
-function unprovenDocumentationConsumer(file, owner, context) {
+function unprovenDocumentationConsumer(file, owner, context, covered = () => false) {
   const admitted = new Set(owner?.consumer_paths);
   for (const reference of owner?.reference_consumers ?? []) {
     if (!reference.targets.includes(file)) continue;
@@ -721,12 +758,12 @@ function unprovenDocumentationConsumer(file, owner, context) {
       // A different reader can use a computed path, and git grep can omit
       // symlinks. Check both trees independently of the text search.
       if (entries.some(entry =>
-        entry.mode !== "100644" || (blob !== null && entry.oid !== blob))) return source;
+        entry.mode !== "100644" || (blob !== null && entry.oid !== blob && !covered(source)))) return source;
       admitted.add(source);
     }
   }
   return [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)]
-    .find(consumer => !admitted.has(consumer));
+    .find(consumer => !admitted.has(consumer) && !covered(consumer));
 }
 
 export function extractMarkdownDestinations(markdown) {

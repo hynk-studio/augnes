@@ -28,7 +28,8 @@ import { freezeInputContract, monitorInputContract, digest, deriveOperationalDis
 import { beginAttempt, finishAttempt, prepareAttemptDependencies, readRecoveryProof, readSourceCorrectionProof, inspectAttemptRecords, hasRetiredQualificationMarker, isReviewedRevision, isWebPlanningClientRevision, authorizeReviewedRevision, REVIEWED_REVISION_PHASES, improvementMaterial, maintenanceMaterial, isReviewedIntegration, hasReviewedIntegrationMarker, integrationMaterial, authorizeIntegration, observeIntegrationAuthority } from "./local-canonical-attempts.mjs";
 import { isImprovement, hasImprovementMarker, authorizeImprovement, observeImprovementAuthority } from "./local-canonical-improvement.mjs";
 import { readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
-import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
+import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
+import { prepareInterruptionScope } from "./prepare-local-canonical-interruption.mjs";
 import { recordInterruptionConsumerSettlement, discardInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, gitRevisionInventory,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
@@ -39,7 +40,7 @@ import { BROWSER_IDENTITY_PREFIX, validPhaseBrowserUse, browserConsumersForPhase
 import { fileURLToPath } from "node:url";
 
 import {
-  OWNER_TARGETED_PLAN,
+  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN,
   OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
   PERMANENT_BROWSER_PHASE_IDS,
   TARGETED_PHASE_ORDER,
@@ -168,6 +169,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-attempts.mjs",
   "scripts/local-canonical-interruption-authority.mjs",
   "scripts/local-canonical-interruption-witness.mjs",
+  "scripts/prepare-local-canonical-interruption.mjs",
   "scripts/local-canonical-interruption-ledger.mjs",
   "scripts/local-canonical-initial-preparation.mjs",
   "scripts/local-canonical-improvement.mjs",
@@ -532,6 +534,9 @@ export async function executeLocalCanonicalVerification({
   recoveryProofPath = null,
   interruptionProofPath = null,
   interruptionGrantId = null,
+  interruptionRecord = null,
+  interruptionPr = null,
+  predecessorRoot = null,
   selection = null,
   sourceCorrectionProofPath = null,
   ...retiredOptions
@@ -539,11 +544,22 @@ export async function executeLocalCanonicalVerification({
   if (Object.hasOwn(retiredOptions, "browserReplacementProofPath")) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
   const controller = new AbortController();
   const forwardCancellation = () => controller.abort({ disposition: "user_cancellation" });
-  externalSignal?.addEventListener("abort", forwardCancellation, { once: true });
-  if (externalSignal?.aborted) forwardCancellation();
   const signal = controller.signal;
   const startedMs = Date.now();
   const startedAt = new Date(startedMs).toISOString();
+  // Review-only work has no physical-host reservation or receipt. Planning
+  // from immutable Git objects is also available away from the reference host.
+  const declared = mode === "quick" ? null : await admitAndResolveVerificationPlan({
+    mode, baseSha: requestedBaseSha, headSha: requestedHeadSha, selection,
+  });
+  if (declared?.plan.selected_plan === VERIFIER_REVIEW_PLAN) {
+    const result = { selected_plan: VERIFIER_REVIEW_PLAN, base: requestedBaseSha, head: requestedHeadSha,
+      status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
+    console.log(JSON.stringify(result));
+    return { exitCode: 2, ...result };
+  }
+  externalSignal?.addEventListener("abort", forwardCancellation, { once: true });
+  if (externalSignal?.aborted) forwardCancellation();
   const verificationContext = admitVerificationContext({ repositoryRoot, kind: checkoutContext });
   const identityBefore = collectRepositoryIdentity(repositoryRoot, { verificationContext });
   const baseSha =
@@ -558,12 +574,29 @@ export async function executeLocalCanonicalVerification({
   assertCommitExists(repositoryRoot, baseSha, "base");
   assertCommitExists(repositoryRoot, headSha, "head");
 
-  const { integrationBase, plan } = await admitAndResolveVerificationPlan({
+  const { integrationBase, plan } = declared ?? await admitAndResolveVerificationPlan({
     mode, baseSha, headSha, selection,
   });
 
   const sourceCorrection = sourceCorrectionProofPath ? readSourceCorrectionProof(resolveArtifactPath(sourceCorrectionProofPath), repositoryRoot) : null;
-  const interruptionProof = interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null;
+  if ((interruptionRecord === null) !== (interruptionPr === null) ||
+      (predecessorRoot !== null && (!interruptionRecord || !path.isAbsolute(predecessorRoot))) ||
+      (interruptionRecord !== null && (interruptionProofPath || interruptionGrantId !== null))) {
+    throw Object.assign(new Error("interruption_grant_invalid"), { code: "interruption_grant_invalid" });
+  }
+  const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
+    mode,
+    selectedPlan: plan.selected_plan,
+    baseSha,
+    headSha,
+    browserPhaseIds: plan.planner_browser_phase_ids,
+    targetedPhaseIds: plan.planner_targeted_phase_ids,
+    selection: plan.verification_selection,
+  });
+  const interruptionProof = interruptionRecord !== null ? await readInterruptionAuthorization(Number(interruptionPr), interruptionRecord,
+    (pr, maximum) => prepareInterruptionScope({ repositoryRoot, anchorRoot: verificationAnchorRoot(verificationContext),
+      pr, maximum, predecessorRoot, plan, phases: phaseDefinitions })) :
+    interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null;
   if ((interruptionGrantId !== null && !interruptionProof) || isInterruptedSuccessor(sourceCorrection) || (interruptionProof &&
       (recoveryProofPath || sourceCorrectionProofPath || !["changed", "full"].includes(mode) ||
        checkoutContext !== "isolated-worktree" || !identityBefore.detached ||
@@ -592,15 +625,7 @@ export async function executeLocalCanonicalVerification({
     mode,
     worktreeDirty: identityBefore.worktree_dirty,
   });
-  const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
-    mode,
-    selectedPlan: plan.selected_plan,
-    baseSha,
-    headSha,
-    browserPhaseIds: plan.planner_browser_phase_ids,
-    targetedPhaseIds: plan.planner_targeted_phase_ids,
-    selection: plan.verification_selection,
-  });
+
   const phaseReceipts = phaseDefinitions.map(phase => ({ ...notRunPhaseReceipt(phase), invocation_id: invocationId }));
   let serviceLifecycleBefore = null;
   let serviceLifecycleAfter = null;
@@ -2531,6 +2556,9 @@ function parseCli(argv) {
   if (["changed", "full"].includes(mode)) {
     allowed.add("interruption-successor");
     allowed.add("interruption-grant");
+    allowed.add("interruption-authorization");
+    allowed.add("pull-request");
+    allowed.add("previous-checkout");
   }
   for (const key of options.keys()) {
     if (key === "browser-replacement-proof") throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
@@ -2565,6 +2593,9 @@ function parseCli(argv) {
     recoveryProofPath: options.get("recovery-proof") ?? null,
     interruptionProofPath: options.get("interruption-successor") ?? null,
     interruptionGrantId: options.get("interruption-grant") ?? null,
+    interruptionRecord: options.get("interruption-authorization") ?? null,
+    interruptionPr: options.get("pull-request") ?? null,
+    predecessorRoot: options.get("previous-checkout") ?? null,
     sourceCorrectionProofPath: options.get("source-correction-proof") ?? null,
   };
 }

@@ -9,8 +9,9 @@ import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "
 import { beginAttempt, finishAttempt, inspectAttemptHistory, inspectAttemptRecords } from "./local-canonical-attempts.mjs";
 import { acquireCheckoutVerificationOwnership, checkoutVerificationFingerprint, releaseCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
 import { freezeInputContract, digest } from "./local-canonical-inputs.mjs";
-import { INTERRUPTION_SCHEMA, interruptionGrantText, observeInterruptionAuthorization } from "./local-canonical-interruption-authority.mjs";
+import { INTERRUPTION_SCHEMA, INTERRUPTION_RECORD_SCHEMA, interruptionGrantText, observeInterruptionAuthorization } from "./local-canonical-interruption-authority.mjs";
 import { recordInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
+import { simulatedBoot } from "./fixtures/local-canonical-interruption-boot.mjs";
 import { finalizeReceipt } from "./local-canonical-receipt.mjs";
 
 const script = fileURLToPath(import.meta.url);
@@ -55,6 +56,9 @@ async function observer(proof, at) {
   const ref = (ref, sha) => ({ repo: { full_name: repo }, ref, sha });
   return observeInterruptionAuthorization(proof, {
     async pullRequest() { return { number: proof.pull_request, state: "open", base: ref("main", proof.base), head: ref(branch, proof.head) }; },
+    async reviewBodyIsOriginal() { return true; },
+    async review() { return { id: proof.grant_id, user, pull_request_url: `https://api.github.com/repos/${repo}/pulls/${proof.pull_request}`,
+      submitted_at: at, commit_id: proof.head, state: "COMMENTED", body: interruptionGrantText(proof) }; },
     async grant() { return { id: proof.grant_comment_id, user, issue_url: "https://api.github.com/repos/" + repo + "/issues/" + proof.pull_request,
       created_at: at, updated_at: at, body: interruptionGrantText(proof) }; },
     async permission() { return { user, permission: "admin" }; },
@@ -101,9 +105,10 @@ async function candidate(root, label, action) {
       }
       if (observations === 2 && action === "restore") installOriginalPair(root, state);
     };
-    const attempt = beginAttempt({ anchorRoot, repositoryRoot, checkoutOwner: owner, branch: null, head: proof.head, tree: proof.tree,
+    const reserve = () => beginAttempt({ anchorRoot, repositoryRoot, checkoutOwner: owner, branch: null, head: proof.head, tree: proof.tree,
       runId: label + "-run", contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs, acceptedMain: proof.base,
       interruption: {proof, observation}, assertCurrent });
+    const attempt = state.boot ? simulatedBoot(state.boot, reserve) : reserve();
     if (action === "abandon") releaseConsumers(repositoryRoot, owner, attempt);
     else {
       const saved = receipt(attempt, repositoryRoot, proof.base), file = receiptPath(repositoryRoot, attempt);
@@ -220,6 +225,34 @@ async function lateFailure(root, sameSource) {
   assert.equal(inspectAttemptHistory({anchorRoot,repositoryRoot,branch}).consumed_attempts,2);
 }
 
+async function afterBoot(root) {
+  const anchorRoot = path.join(root, "anchor"), old = path.join(root, "old"), fresh = path.join(root, "fresh");
+  const state = request(root, "old", 81);
+  const { grant_comment_id, ...previousScope } = state.proof;
+  state.proof = { ...previousScope, schema: INTERRUPTION_RECORD_SCHEMA, grant_source: "review", grant_id: 81,
+    prior_checkout_fingerprint: null };
+  state.boot = Math.floor(Date.now() / 1000) + 60;
+  fs.writeFileSync(path.join(root, "request.json"), JSON.stringify(state));
+  git(anchorRoot, "worktree", "add", "--detach", fresh, state.proof.head);
+  fs.renameSync(old, old + ".held");
+  try {
+    assert.equal(invoke(root, "fresh", "ordinary").admitted, true);
+    const attempt = read(path.join(root, "fresh.result")).attempt;
+    const saved = read(receiptPath(fresh, attempt));
+    const context = { anchorRoot, repositoryRoot: fresh, receipt: saved,
+      interruptionAuthorization: await observer(state.proof, state.at) };
+    assert.equal(simulatedBoot(state.boot, () => inspectAttemptRecords(context)), true);
+    assert.equal(invoke(root, "three", "ordinary").admitted, false);
+    fs.renameSync(old + ".held", old);
+    const pair = installOriginalPair(root, state);
+    assert.equal(simulatedBoot(state.boot, () => inspectAttemptRecords(context)), true);
+    fs.unlinkSync(pair.terminal);
+    assert.equal(simulatedBoot(state.boot, () => inspectAttemptRecords(context)), false);
+  } finally {
+    if (fs.existsSync(old + ".held")) fs.renameSync(old + ".held", old);
+  }
+}
+
 async function cumulative(root) {
   const first = request(root,"old",61);
   assert.equal(invoke(root,"one","abandon").admitted,true);
@@ -251,6 +284,7 @@ else {
     assert.deepEqual(invoke(recovery,"one","restore"),{admitted:false,code:"interruption_original_present"});
     assert.deepEqual(fs.readdirSync(familyPath(recovery,state.previous.family_id)).sort(),["attempt-1.json","completion-1.json"]);
     await cumulative(fixture(resource.root,"cumulative"));
+    await afterBoot(fixture(resource.root,"boot"));
     await lateFailure(fixture(resource.root,"failure"),true);
     await lateFailure(fixture(resource.root,"corrected"),false);
   } finally { assert.ok(cleanupCanonicalTestResources([resource]).every(r=>r.completed)); }

@@ -141,8 +141,23 @@ function terminalFiles(anchorRoot, predecessorRoot, files) {
 // Stock must validate the recovered pair itself. Finding JSON at either path is
 // sufficient to refuse ordinary interruption admission, never to assert an outcome.
 export function inspectInterruptionOriginals({ anchorRoot, predecessorRoot, previous }) {
-  registeredLink(anchorRoot, predecessorRoot, worktrees(anchorRoot));
-  return terminalFiles(anchorRoot, predecessorRoot, ledgerFiles(previous));
+  const rows = worktrees(anchorRoot), files = ledgerFiles(previous);
+  if (predecessorRoot) {
+    registeredLink(anchorRoot, predecessorRoot, rows);
+    return terminalFiles(anchorRoot, predecessorRoot, files);
+  }
+  // The family completion lives at the anchor. A checkout receipt is looked
+  // up by run ID, even if its physical directory identity has since changed.
+  const completion = original(anchorRoot, files.completion, 64 * 1024, { optional: true });
+  let receipt = null;
+  for (const { root } of rows) {
+    if (!stat(path.join(root, files.receipt))) continue;
+    if (root !== anchorRoot) registeredLink(anchorRoot, root, rows);
+    const candidate = parse(original(root, files.receipt, MAX_RECEIPT_BYTES + 1).bytes);
+    if (receipt !== null) fail("interruption_original_ambiguous");
+    receipt = candidate;
+  }
+  return { completion: completion && parse(completion.bytes), receipt };
 }
 
 function currentBootStart() {
@@ -241,8 +256,35 @@ function disclosedOwner(root, previous) {
   } catch { return null; }
 }
 
+function reservationBeforeBoot(reservation, previous) {
+  const boot = currentBootStart();
+  if (reservation.stat.ctimeNs >= boot || reservation.stat.mtimeNs >= boot ||
+      BigInt(Date.parse(previous.started_at)) * 1_000_000n >= boot) fail("interruption_processes_unsettled");
+}
+
+// The append-only reservation is local to the admitted anchor. A subsequent
+// boot fences all of its original processes, including reparented children.
+function inspectBootReservation({anchorRoot, repositoryRoot, previous, historical}, rows, files, reservation) {
+  reservationBeforeBoot(reservation, previous);
+  if (!historical) {
+    const candidate = registeredLink(anchorRoot, repositoryRoot, rows);
+    const registration = original(repositoryRoot, ".git", 4096);
+    const gitDir = path.resolve(repositoryRoot, registration.bytes.toString("utf8").trimEnd().slice(8));
+    if (!candidate.detached || checkedDirectory(repositoryRoot).birthtimeNs <= reservation.stat.ctimeNs ||
+        checkedDirectory(gitDir).birthtimeNs <= reservation.stat.ctimeNs ||
+        original(repositoryRoot, files.pin, 2048, { optional: true })) fail("interruption_fresh_checkout_required");
+    const originals = inspectInterruptionOriginals({anchorRoot, previous});
+    if (originals.receipt || originals.completion) fail("interruption_original_present");
+  }
+  return { schema: "augnes.local-canonical-interruption-witness.v2", process_boundary: "reservation_prior_boot",
+    checkout_fingerprint: null, attempt_sha256: sha256(reservation.bytes) };
+}
+
 export function inspectInterruptionWitness({ anchorRoot, predecessorRoot, repositoryRoot, previous, historical = false }) {
   const files = ledgerFiles(previous), rows = worktrees(anchorRoot);
+  const reservation = original(anchorRoot, files.attempt, 64 * 1024);
+  if (!isDeepStrictEqual(parse(reservation.bytes), previous)) fail("interruption_predecessor_attempt_changed");
+  if (!predecessorRoot) return inspectBootReservation({anchorRoot, repositoryRoot, previous, historical}, rows, files, reservation);
   const predecessor = registeredLink(anchorRoot, predecessorRoot, rows);
   registeredLink(anchorRoot, repositoryRoot, rows);
   const priorProof = previous.source_correction;
@@ -252,8 +294,6 @@ export function inspectInterruptionWitness({ anchorRoot, predecessorRoot, reposi
       predecessor.head !== previous.head || (predecessor.branch !== previous.branch && !priorDetached) ||
       git(path.join(anchorRoot, ".git"), ["rev-parse", `${previous.head}^{tree}`]).trimEnd() !== previous.tree)
     fail("interruption_predecessor_checkout_changed");
-  const reservation = original(anchorRoot, files.attempt, 64 * 1024);
-  if (!isDeepStrictEqual(parse(reservation.bytes), previous)) fail("interruption_predecessor_attempt_changed");
   const originals = terminalFiles(anchorRoot, predecessorRoot, files);
   if (!historical && originals.completion !== null) fail("interruption_predecessor_completion_present");
   if (!historical && originals.receipt !== null) fail("interruption_predecessor_receipt_present");
