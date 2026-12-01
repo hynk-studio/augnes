@@ -544,6 +544,17 @@ try {
   ]) {
     assert.equal(classifyCanonicalBrowserOwnership([{ status: "R", oldPath, newPath }]).status, "unknown");
   }
+  for (const reverse of [false, true]) {
+    const known = "components/blank-state/known.tsx", unknown = "components/new-area/panel.tsx";
+    const [from, to] = reverse ? [unknown, known] : [known, unknown];
+    runPlanCase("rename-retains-known-journey-" + reverse, "consumer-review", repo => {
+      repo.write(from, "export const view = 1;\n");
+      commitAll(repo.cwd, "source before rename");
+      repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+      repo.rename(from, to);
+    }, { productFloor: "owner-targeted", requiredBrowser: ["e2e-project-experience"],
+      obligations: ["inspect_browser_consumers:" + unknown, "inspect_rename_consumers:" + from + "->" + to] });
+  }
   results.push("browser-rename-checks-both-ends");
   runPlanCase("documentation-deletion", "consumer-review", ({ remove }) => {
     remove("docs/existing.md");
@@ -1060,6 +1071,7 @@ function runPlanCase(name, expectedPlan, mutate, expected = {}) {
     assert.deepEqual(plan.targeted_phase_ids, [], name);
   }
   if (expected.obligations) assert.deepEqual(plan.review_obligations, expected.obligations, name);
+  if (expected.requiredBrowser) assert.deepEqual(plan.required_product_plan.browser_phase_ids, expected.requiredBrowser, name);
   if (expected.productFloor) assert.equal(plan.required_product_plan?.plan ?? plan.plan, expected.productFloor, name);
   if (expected.reason) assert.equal(plan.reason, expected.reason, name);
   if (expected.ownerIds) {

@@ -97,6 +97,10 @@ export function planCanonicalChange({
   const documentContext = createDocumentationContext({ cwd, baseSha, headSha, changes, reader });
   const classifications = changes.map(change => {
     const original = classifyChangeResponsibility(change, documentContext);
+    if (original.kind === "review" && (["C", "D", "R", "T", "U"].includes(change.status) ||
+        change.oldMode && change.newMode && change.oldMode !== change.newMode)) {
+      return retainChangedPathOwners(change, original);
+    }
     return original.ownerId === "unknown-owner" ? reviewedUnknownOwner(change, review) ?? original : original;
   });
   classifyVerificationTooling(changes, classifications, reader, cwd, baseSha, headSha);
@@ -105,8 +109,8 @@ export function planCanonicalChange({
   const unavailable = new Set(classifications.flatMap(item => item.acceptedInputsToReview ?? []));
   if (unavailable.size) reviews.push({ kind: "review",
     obligations: [...unavailable].map(file => "inspect_accepted_planner_input:" + file) });
-  const products = classifications.filter(item => item.kind === "targeted" || item.kind === "full" || item.phaseIds?.length);
-  const fullReasons = products.filter(item => item.kind === "full").map(item => item.reason);
+  const products = classifications.filter(item => item.kind === "targeted" || item.kind === "full" || item.fullReasons?.length || item.phaseIds?.length);
+  const fullReasons = products.flatMap(item => item.kind === "full" ? [item.reason] : item.fullReasons ?? []);
   const productPlan = fullReasons.length ? "full-canonical" : products.length ? OWNER_TARGETED_PLAN : null;
   const documentationOnly = classifications.every(item => item.kind === "documentation");
   const operatingPolicyOnly = !documentationOnly && classifications.every(item =>
@@ -115,7 +119,7 @@ export function planCanonicalChange({
     ? orderedTargetedPhases([...products.flatMap(item => item.phaseIds), ...(review?.checks ?? [])]) : [];
   let browserPhaseIds = targetedPhaseIds.filter(id => PERMANENT_BROWSER_PHASE_IDS.includes(id) || id === RECIPIENT_BROWSER);
   if (productPlan === "full-canonical") {
-    const fullChanges = changes.filter((_, i) => classifications[i].kind === "full");
+    const fullChanges = changes.filter((_, i) => classifications[i].kind === "full" || classifications[i].fullReasons?.length);
     const browser = classifyCanonicalBrowserOwnership(fullChanges);
     const floor = new Set(browser.phase_ids);
     for (const product of products) {
@@ -555,6 +559,33 @@ function readGitChanges({ cwd, baseSha, headSha, reader }) {
   }));
 }
 
+function exactRiskMatch(file, owner) {
+  const { literal_exact_paths, exact_paths } = owner.path_rules;
+  return matchesPathRules(file, { literal_exact_paths, exact_paths });
+}
+
+function retainChangedPathOwners(change, item) {
+  const phases = new Set();
+  const obligations = new Set(item.obligations ?? [item.reason]);
+  const fullReasons = [];
+  for (const file of new Set(changedPaths(change))) {
+    if (isDocumentationCandidate(file) || /(^|\/)AGENTS\.md$/u.test(file)) continue;
+    const risk = changeOwnerManifest.high_risk_owners.find(owner => exactRiskMatch(file, owner));
+    if (risk) fullReasons.push(risk.reason + ":" + file);
+    const owner = changeOwnerManifest.targeted_owners.find(owner => matchesPathRules(file, owner.path_rules));
+    if (owner) {
+      for (const id of owner.phase_ids) phases.add(id);
+    } else if (matchesAnyPrefix(file, changeOwnerManifest.browser_targeted.eligible_path_prefixes)) {
+      const browser = classifyCanonicalBrowserOwnership([{ newPath: file }]);
+      if (browser.status === "unknown") obligations.add("inspect_browser_consumers:" + file);
+      if (browser.phase_ids.length) {
+        for (const id of [...changeOwnerManifest.browser_targeted.base_phase_ids, ...browser.phase_ids]) phases.add(id);
+      }
+    }
+  }
+  return { ...item, phaseIds: [...phases], fullReasons, obligations: [...obligations] };
+}
+
 function classifyChangeResponsibility(change, documentContext) {
   if (change.status === "T" || change.status === "U") {
     return reviewClassification(
@@ -604,9 +635,7 @@ function classifyChangeResponsibility(change, documentContext) {
   const highRiskOwners = changeOwnerManifest.high_risk_owners.filter(owner =>
     matchesPathRules(relativePath, owner.path_rules));
   if (highRiskOwners.length) {
-    const explicit = highRiskOwners.find(({ path_rules: rules }) => matchesPathRules(relativePath, {
-      literal_exact_paths: rules.literal_exact_paths, exact_paths: rules.exact_paths,
-    }));
+    const explicit = highRiskOwners.find(owner => exactRiskMatch(relativePath, owner));
     const owner = explicit ?? highRiskOwners[0];
     const classify = explicit ? fullClassification : reviewClassification;
     return classify(owner.id, owner.reason + ":" + relativePath);
