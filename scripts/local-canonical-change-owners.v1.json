@@ -35,7 +35,6 @@
         "authority",
         "e2e-project-experience"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
           "scripts/browser-validate-project-experience-v1.mjs",
@@ -55,7 +54,6 @@
         "augnes-operator-plugin-setup",
         "codex-user-hook-migration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
           ".codex/hooks/augnes-reuse-intake-user-prompt-submit.mjs",
@@ -71,7 +69,6 @@
         "augnes-operator-plugin-setup",
         "codex-user-hook-migration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
           "plugins/augnes-operator/.codex-plugin/plugin.json",
@@ -86,14 +83,8 @@
         "typecheck",
         "integration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "exact_paths": [
-          "lib/vnext/native-host/codex-qualified-runtime-registry.v1.json",
-          "lib/vnext/native-host/codex-qualified-runtime-registry.ts",
-          "lib/vnext/native-host/codex-production-runtime.ts",
-          "lib/vnext/native-host/codex-app-server-adapter.ts",
-          "lib/vnext/native-host/codex-isolated-auth-projection.ts",
           "scripts/test-codex-qualified-runtime-registry.ts",
           "scripts/test-codex-production-runtime.ts"
         ]
@@ -105,12 +96,9 @@
         "typecheck",
         "integration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "exact_paths": [
-          "lib/vnext/native-host/codex-ordinary-runtime-candidate.ts",
           "scripts/test-codex-ordinary-runtime-candidate.ts",
-          "lib/vnext/native-host/codex-rolling-stable-candidate.ts",
           "scripts/run-codex-rolling-stable-candidate.ts",
           "scripts/test-codex-rolling-stable-candidate.ts"
         ]
@@ -122,10 +110,17 @@
         "typecheck",
         "authority"
       ],
-      "deletion_policy": "full",
       "path_rules": {
-        "path_prefixes": [
-          "lib/temporal-interpretation/"
+        "literal_exact_paths": [
+          "lib/temporal-interpretation/admission.ts",
+          "lib/temporal-interpretation/context.ts",
+          "lib/temporal-interpretation/fixtures.ts",
+          "lib/temporal-interpretation/guardrails.ts",
+          "lib/temporal-interpretation/mock.ts",
+          "lib/temporal-interpretation/preview-contract.ts",
+          "lib/temporal-interpretation/preview-route-handler.ts",
+          "lib/temporal-interpretation/preview.ts",
+          "lib/temporal-interpretation/types.ts"
         ]
       }
     },
@@ -135,38 +130,19 @@
         "typecheck",
         "integration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "exact_paths": [
-          "lib/vnext/native-host/codex-managed-runtime-store.ts",
-          "lib/vnext/native-host/codex-runtime-implementation-binding.ts",
           "scripts/test-codex-managed-runtime-store.ts"
-        ]
-      }
-    },
-    {
-      "id": "local-canonical-owner-contract-fixture",
-      "phase_ids": [
-        "unit"
-      ],
-      "deletion_policy": "targeted",
-      "path_rules": {
-        "path_prefixes": [
-          "fixtures/local-canonical-owner-contract/"
         ]
       }
     },
     {
       "id": "hypothesis-cache-study",
       "phase_ids": [
-        "typecheck",
-        "unit",
-        "authority"
+        "unit"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
-          "scripts/canonical-research-tests.v1.json",
           "scripts/hypothesis-cache-study/README.md",
           "scripts/hypothesis-cache-study/check.mjs",
           "scripts/hypothesis-cache-study/environment.mjs",
@@ -198,8 +174,7 @@
       "e2e-operator-multi-candidate": "product-multi-candidate",
       "e2e-continuity": "product-continuity",
       "e2e-operator-work-expectation": "product-work-expectation"
-    },
-    "deletion_policy": "full"
+    }
   },
   "high_risk_owners": [
     {
@@ -260,9 +235,7 @@
           "scripts/test-local-canonical-receipt.mjs",
           "scripts/test-local-canonical-verification-contract.mjs",
           "scripts/test-harness-process-lifecycle.mjs",
-          "scripts/validate-canonical-docs-change.mjs",
-          "scripts/canonical-research-registration.mjs",
-          "scripts/test-canonical-research-registration.mjs"
+          "scripts/validate-canonical-docs-change.mjs"
         ]
       }
     },
@@ -456,7 +429,6 @@
         "scripts/browser-web-planning-reassessment-safety.mjs",
         "scripts/browser-web-planning-reassessment.mjs",
         "scripts/build-workflow-cost-publication.mjs",
-        "scripts/canonical-research-registration.mjs",
         "scripts/companion-work-revision-envelope-checks.ts",
         "scripts/configure-review-connection.mjs",
         "scripts/executable-reuse/README.md",
@@ -465,7 +437,6 @@
         "scripts/fixtures/local-canonical-receipt-v3.mjs",
         "scripts/software-compatibility-case/freeze-ready.json",
         "scripts/software-compatibility-case/prepare-manifest.mjs",
-        "scripts/test-canonical-research-registration.mjs",
         "scripts/test-workflow-cost-plugin.mjs",
         "scripts/test-workflow-cost-publication.mjs",
         "scripts/web-planning-reassessment-checks.mjs"
@@ -604,13 +575,11 @@
         "publications/workflow-cost-v1/manifest.json",
         "scripts/augnes-codex-doctor.mjs",
         "scripts/build-workflow-cost-publication.mjs",
-        "scripts/canonical-research-registration.mjs",
         "scripts/companion-work-revision-envelope-checks.ts",
         "scripts/executable-reuse/README.md",
         "scripts/executable-reuse/exact_linear.py",
         "scripts/executable-reuse/test_public_consumer.py",
         "scripts/test-c8-semantic-visual-contract.mjs",
-        "scripts/test-canonical-research-registration.mjs",
         "scripts/test-codex-repository-continuity.ts",
         "scripts/test-distributable-package.mjs",
         "scripts/test-local-canonical-verification-contract.mjs",

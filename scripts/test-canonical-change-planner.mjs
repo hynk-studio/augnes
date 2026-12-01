@@ -260,28 +260,6 @@ try {
     },
   );
   runPlanCase(
-    "fixture-only-leaf-known-owner",
-    "owner-targeted",
-    ({ write }) => {
-      write("fixtures/local-canonical-owner-contract/current.json", "{}\n");
-    },
-    {
-      ownerIds: ["local-canonical-owner-contract-fixture"],
-      phaseIds: targetedPhaseIds("unit"),
-    },
-  );
-  runPlanCase(
-    "consumer-proven-leaf-deletion",
-    "owner-targeted",
-    ({ remove }) => {
-      remove("fixtures/local-canonical-owner-contract/retired.json");
-    },
-    {
-      ownerIds: ["local-canonical-owner-contract-fixture"],
-      phaseIds: targetedPhaseIds("unit"),
-    },
-  );
-  runPlanCase(
     "single-browser-owner",
     "owner-targeted",
     ({ write }) => {
@@ -403,7 +381,7 @@ try {
   }
   runPlanCase("reuse-mixed-aggregate-owner", "owner-targeted", ({ write }) => {
     write("scripts/test-codex-augnes-user-hook-migration.mjs", "changed\n");
-    write("fixtures/local-canonical-owner-contract/current.json", "{}\n");
+    write("scripts/test-hypothesis-cache-study.mjs", "// updated study assertion\n");
   }, { phaseIds: targetedPhaseIds("unit") });
   for (const relativePath of [
     ".codex/hooks.json", ".codex/hooks/augnes-operator-pre-tool-use-policy.mjs",
@@ -599,7 +577,7 @@ try {
   {
     const repo = createRepository("verifier-review");
     for (const name of ["canonical-change-planner.mjs", "canonical-verification-selection.mjs", "canonical-recipient-view.cjs",
-      "canonical-revision-reader.mjs", "canonical-research-registration.mjs", "codex-reuse-verification-ownership.mjs",
+      "canonical-revision-reader.mjs", "codex-reuse-verification-ownership.mjs",
       "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json"]) {
       repo.write("scripts/" + name, readFileSync(new URL("./" + name, import.meta.url), "utf8"));
     }
@@ -1151,11 +1129,6 @@ function repositorySeed(seedProjectVerification) {
   for (const relativePath of seedProjectVerification ? projectExperienceVerificationPaths : []) {
     write(cwd, relativePath, "export const baseline = true;\n");
   }
-  write(
-    cwd,
-    "fixtures/local-canonical-owner-contract/retired.json",
-    "{}\n",
-  );
   if (seedProjectVerification) {
     write(
       cwd,

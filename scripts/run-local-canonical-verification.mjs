@@ -152,7 +152,6 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/run-web-planning.mjs",
   "scripts/build-web-planning.mjs",
   "scripts/codex-reuse-verification-ownership.mjs",
-  "scripts/canonical-research-registration.mjs",
   "scripts/canonical-research-tests.v1.json",
   "scripts/run-canonical-test-suite.mjs",
   "scripts/canonical-child-runner.mjs",

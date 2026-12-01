@@ -8,11 +8,6 @@ import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, validateVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
-import {
-  RESEARCH_REGISTRATION_PATH, RESEARCH_SOURCE_PATHS, RESEARCH_OWNER_ID,
-  validateResearchRegistration, assertAdditiveResearchRegistration,
-} from "./canonical-research-registration.mjs";
-
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -21,7 +16,7 @@ const repositoryRoot = path.resolve(
 // These are the files the accepted planner loads when classifying a Git diff.
 const plannerInputs = [
   "canonical-change-planner.mjs", "canonical-verification-selection.mjs", "canonical-recipient-view.cjs",
-  "canonical-revision-reader.mjs", "canonical-research-registration.mjs", "codex-reuse-verification-ownership.mjs",
+  "canonical-revision-reader.mjs", "codex-reuse-verification-ownership.mjs",
   "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json",
 ].map(name => "scripts/" + name);
 const plannerReviewFiles = new Set([...plannerInputs, "scripts/test-canonical-change-planner.mjs",
@@ -221,6 +216,10 @@ function planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, sele
   try {
     mkdirSync(path.join(root, "scripts"));
     for (const [file, source] of inputs) writeFileSync(path.join(root, file), source);
+    // Previous accepted planners can still import helpers retired by the candidate.
+    for (const file of ["scripts/canonical-research-registration.mjs"]) {
+      if (tree.get(file)?.mode === "100644") writeFileSync(path.join(root, file), reader.read(baseSha, file));
+    }
     // The dependency-free base program reads both original revisions in cwd.
     // No candidate module, temporary Git ref, install or verification slot is needed.
     const program = `
@@ -645,33 +644,13 @@ function classifyChangeResponsibility(change, documentContext) {
     );
   }
 
-  if ([RESEARCH_REGISTRATION_PATH, ...RESEARCH_SOURCE_PATHS].includes(relativePath)) {
-    try {
-      if (!["A", "M"].includes(change.status)) throw new Error("research_registration_destructive_change");
-      if (!documentContext.researchRegistrationChecked) {
-        const ids = [documentContext.baseSha, documentContext.headSha].map(revision =>
-          validateResearchRegistration(
-            documentContext.reader.read(revision, RESEARCH_REGISTRATION_PATH, 4096),
-            file => documentContext.treeModes.get(revision).get(file),
-          ));
-        assertAdditiveResearchRegistration(...ids);
-        documentContext.researchRegistrationChecked = true;
-      }
-    } catch {
-      return fullClassification(RESEARCH_OWNER_ID, `unproven_research_registration:${relativePath}`);
-    }
-  }
-
   const targetedOwner = changeOwnerManifest.targeted_owners.find((owner) =>
     changedPaths(change).every((changedPath) =>
       matchesPathRules(changedPath, owner.path_rules)
     )
   );
   if (targetedOwner) {
-    if (
-      change.status === "D" &&
-      targetedOwner.deletion_policy !== "targeted"
-    ) {
+    if (change.status === "D") {
       return fullClassification(
         targetedOwner.id,
         `owner_deletion_requires_full:${relativePath}`,
@@ -735,8 +714,7 @@ const DOCUMENTATION_INFRASTRUCTURE = new Set([
 ]);
 
 function createDocumentationContext({ cwd, baseSha, headSha, changes, reader }) {
-  if (!changes.some((change) => changedPaths(change).some((p) => isDocumentationCandidate(p) || p === "AGENTS.md" ||
-      p === RESEARCH_REGISTRATION_PATH || RESEARCH_SOURCE_PATHS.includes(p)))) {
+  if (!changes.some((change) => changedPaths(change).some((p) => isDocumentationCandidate(p) || p === "AGENTS.md"))) {
     return null;
   }
   const delegated = new Set();
@@ -1142,8 +1120,7 @@ export function validateChangeOwnerManifest(manifest) {
       !Array.isArray(owner.phase_ids) ||
       owner.phase_ids.length === 0 ||
       new Set(owner.phase_ids).size !== owner.phase_ids.length ||
-      owner.phase_ids.some((phaseId) => !allowedPhases.has(phaseId)) ||
-      !["full", "targeted"].includes(owner.deletion_policy)
+      owner.phase_ids.some((phaseId) => !allowedPhases.has(phaseId))
     ) {
       throw new Error(`canonical targeted owner is invalid: ${owner.id}`);
     }
@@ -1165,8 +1142,7 @@ export function validateChangeOwnerManifest(manifest) {
     !Array.isArray(browserTargeted.eligible_path_prefixes) ||
     browserTargeted.eligible_path_prefixes.length === 0 ||
     !Array.isArray(browserTargeted.base_phase_ids) ||
-    browserTargeted.base_phase_ids.some((phaseId) => !allowedPhases.has(phaseId)) ||
-    browserTargeted.deletion_policy !== "full"
+    browserTargeted.base_phase_ids.some((phaseId) => !allowedPhases.has(phaseId))
   ) {
     throw new Error("canonical browser targeted owner contract is invalid");
   }

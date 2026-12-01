@@ -446,26 +446,10 @@ Browser scripts, shared fixture/lifecycle helpers, or owner manifests. The
 [verification architecture audit](../docs/verification/VERIFICATION_OWNERSHIP_AUDIT.md)
 records consumers, exclusions, comparative plans, and retained responsibilities.
 
-The audited `hypothesis-cache-study` research family has a separate exact-path
-owner. It retains the exact-change validator, all three clean installations,
-typecheck, complete unit and authority suites. Its unit child uses the unchanged
-10-second natural-exit bound and existing resource/cleanup owner. The data file
-`scripts/canonical-research-tests.v1.json` may only enable reviewed test IDs;
-it cannot choose commands, arguments, phases, resource requirements or deadlines.
-Changes to the shared loader or owner mapping are outside this targeted
-research registration. Use the accepted base to determine whether they qualify
-for verification review or also require product checks.
-
-Narrow registration requires valid, canonical data in both exact trees, no
-removed or replaced IDs, no duplicate/unknown IDs, and the complete regular-file
-source/test inventory. Any source in this family requires its registration and
-test even in Full. Deletion, rename, mode changes, unregistered helpers, missing
-or conflicting registration and unknown consumers remain conservative. Existing
-suite children cannot be replaced. This is one source-reviewed family, not a
-research-directory or generic test-addition exemption. For the original #1429
-runner/guard diff, Full was required by the accepted base at the time. Its
-development evaluation did not substitute for that exact-head qualification.
-Current proposals use the accepted base for their own workload.
+The exact research sources for `hypothesis-cache-study` select Unit. Unit
+registers the study test directly with a 10-second deadline and requires a
+natural exit. Historical fixture witnesses still bind
+`scripts/canonical-research-tests.v1.json` as an input to those witnesses.
 
 Deletion is classified by the responsibility being removed. The audited pure-doc
 disposition path above is separate from executable deletion. Only an explicitly
