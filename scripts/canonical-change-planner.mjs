@@ -280,9 +280,16 @@ function packageToolingUse(reader, revision, files, confirmed) {
       const [program, ...args] = part.trim().split(/\s+/u);
       if (!program) continue;
       if (["node", "tsx", "tsc", "next"].includes(program)) {
-        if (args.some(arg => confirmed.has(path.posix.join(directory, arg)))) return { product: true };
-        if (args.some(arg => ["-e", "--eval", "-p", "--print"].includes(arg)) ||
-            names.some(name => part.includes(name))) unresolved.add("inspect_package_command:" + owner);
+        if (program === "node" || program === "tsx") {
+          let i = 0;
+          while (["--import", "--require", "-r", "--tsconfig"].includes(args[i]) && args[i + 1]) {
+            if (args[i] !== "--tsconfig" && confirmed.has(path.posix.join(directory, args[i + 1]))) return { product: true };
+            i += 2;
+          }
+          if (args[i] && confirmed.has(path.posix.join(directory, args[i]))) return { product: true };
+          if (args[i]?.startsWith("-")) unresolved.add("inspect_package_command:" + owner);
+        }
+        if (names.some(name => part.includes(name))) unresolved.add("inspect_package_command:" + owner);
         continue;
       }
       if (program !== "npm") { unresolved.add("inspect_package_command:" + owner); continue; }

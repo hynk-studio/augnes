@@ -638,7 +638,7 @@ try {
       ["indirect audit", { start: "npm run audit:release", "audit:release": "npm run audit:leaf",
         "audit:leaf": `node ${verifier}` }, "full-canonical"],
       ["implicit npm lifecycle", { start: "npm t", test: "node tests.mjs", pretest: `node ${verifier}` }, "full-canonical"],
-      ["independent audit cycle", { start: "node app.cjs", "audit:a": "npm run audit:b",
+      ["independent audit cycle", { start: "node app.cjs", "web:typecheck": "tsc -p apps/web_planning/tsconfig.json --noEmit", "audit:a": "npm run audit:b",
         "audit:b": `node ${verifier} && npm run audit:a` }, "verification-review"],
       ["opaque npm dispatch", { start: "npm run \"$CHECK\"", "audit:leaf": `node ${verifier}` }, "consumer-review"],
     ]) {
