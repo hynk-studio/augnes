@@ -147,7 +147,6 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/browser-verification-owners.v1.json",
   "scripts/canonical-change-planner.mjs",
   "scripts/canonical-verification-selection.mjs",
-  "scripts/canonical-recipient-view.cjs",
   "scripts/verify-recipient-continuation-client.mjs",
   "scripts/run-web-planning.mjs",
   "scripts/build-web-planning.mjs",
@@ -415,6 +414,7 @@ export function resolveVerificationPlan({
       mode === "full" && result.plan !== "full-canonical"
         ? "full_mode_explicitly_expands_narrow_plan"
         : result.reason,
+    ...(result.required_product_plan ? { required_product_plan: result.required_product_plan } : {}),
     ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
     planner_change_count: result.change_count,
     planner_changed_paths: result.changed_paths,
@@ -538,6 +538,7 @@ export async function executeLocalCanonicalVerification({
   });
   if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(declared?.plan.selected_plan)) {
     const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
+      ...(declared.plan.required_product_plan ? { required_product_plan: declared.plan.required_product_plan } : {}),
       ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
       status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
     console.log(JSON.stringify(result));

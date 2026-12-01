@@ -272,7 +272,7 @@ Document responsibilities are distinct from runtime qualification:
 | Ordinary explanatory documentation | `documentation-only`; exact diff and content review, optional standalone validator, no deciding run or receipt. Source search is a refusal screen, not proof of absent consumers. |
 | Authority/contract documentation | `operating-policy-only`; exact-tree references and actual machine-consumed interfaces. Review material authority changes explicitly. No runtime Full Canonical merely for wording, file count, or delegation from another document. |
 | Proven documentation disposition (path or anchor) | Incoming-reference validation against the proposed tree, plus owner/consumer/retention review. An anchor removal is reported even in an otherwise ordinary edit. No runtime PASS is claimed. |
-| Unresolved consumer of an in-place Markdown edit | `consumer-review` lists the source paths to inspect when the diff contains only documentation or eligible verification tooling. Resolve each use before accepting the change. |
+| Unresolved consumer or disposition | `consumer-review` identifies the source to inspect and retains independently established product checks. Resolve each use before accepting the change. |
 | Unknown or unsupported disposition | Review retained consumers and external obligations. Preserve the applicable product checks for mixed changes. |
 
 The existing change-owner manifest records audited documentation consumers and
@@ -284,11 +284,9 @@ historical identifiers, and template length are not machine contracts. Tests
 must exercise implemented security and authority behavior rather than assert
 that explanatory prose contains prescribed phrases. vNext owners, including
 the architecture owner, retain meaning review and reference checks.
-An in-place edit to a document delegated by an authority owner receives static
-authority-documentation review even without a separate manifest entry. This
-does not exempt executable readers, package inputs, or unknown consumers.
-Nested agent instructions, executable/package Markdown, unknown test consumers,
-unsafe modes/statuses and unregistered path dispositions remain conservative.
+The manifest identifies authority documents. A link from one of them receives
+the ordinary exact-tree reference check. Unregistered dispositions, changes of
+file type or mode, and unresolved readers are reported for review.
 
 For some readers the manifest records the exact document and the reviewed Git
 blob of the source that mentions it. A reader may fingerprint the document or
@@ -334,7 +332,7 @@ For edits confined to verification tooling and its planning rules,
 `verification-review` asks for evidence of the affected verifier behavior.
 An unresolved consumer yields `consumer-review` with the relevant source or
 package command. Both results return `review_required` (exit 2) from Changed
-before reserving an attempt. Inspect the sources in both revisions. A path in
+before reserving an attempt. Mixed changes report their known product checks in `required_product_plan`. Inspect the sources in both revisions. A path in
 an evidence record calls for checking that reference. A reader, product
 command or packaged input calls for checks of the behavior that consumes it.
 Record the resolved obligation and evidence in the PR. The standalone Markdown
@@ -381,17 +379,12 @@ TypeScript, Integration contains the build and client check, and Project
 Experience contains the same Browser operation. The GuideBrief regression
 retains Unit alongside its product owner's checks.
 
-For the mixed recipient client the planner compares the two Git blobs. The
-existing transport, grants, write and reconciliation handlers must agree.
-Earlier presentation statements can move as complete units and newly
-introduced operations must fit a restricted set of DOM and read operations.
-The pinned Node executable's bundled JavaScript parser reads source as data
-before dependency installation. An unavailable parser, unrecognised change,
-or new storage/authority responsibility retains Full. Unassigned or shared
-product changes retain conservative selection. Changes confined to verification
-tooling or selection use the accepted-base review rule above when eligible.
-Full retains the applicable Browser floor and adds requested Browser owners.
-Explicit Full continues to select all seven permanent Browser phases.
+Changes to the mixed recipient page or client need a reviewer to inspect the
+exact diff for changes to transport, grants, storage and reconciliation. The
+planner reports these paths together with the four registered product checks.
+A check proposal cannot resolve the semantic question. Changes confined to
+the registered recipient tests may use a proposal for their four checks.
+An explicit Full still includes all seven permanent Browser phases.
 
 The original receipt binds the normalized proposal, executable phase
 definitions and observed rows to the frozen inputs. A fresh validator derives
@@ -413,27 +406,18 @@ renames, deletions, and unmatched paths retain their applicable classification.
 For changes to verification machinery or selection, apply the accepted-base
 review rule above; mixed product changes retain their product obligations.
 
-The manifest is intentionally a narrow admission list, not an inference engine.
-A top-level `scripts/`, `lib/`, `app/`, `components/`, `tests/`, or `fixtures/`
-path does not by itself select either targeted or full verification. Known
-single-owner product changes include the corresponding detailed Browser owner;
-multiple Browser owners, shared composition, or unknown Browser ownership fail
-closed to `full-canonical`. Documentation may accompany a targeted owner
-without dropping its behavioral phases; the exact-change validator retains the
-affected Markdown/reference and machine-interface checks. A runtime
-receipt does not replace those focused checks. Full plans retain the same focused
-documentation obligations in addition to runtime qualification.
+Changed combines the checks of known product owners. Independent Browser
+journeys contribute their own phases. An explicit composition mapping adds
+Golden. Unknown paths, name-only risk matches, unsupported file changes and
+unresolved document readers report their paths for review. For a mixed edit,
+the review result also reports any established product floor, including Full
+when an explicit shared product boundary requires it. Changed returns before
+reserving a slot. The reviewer resolves the open obligation and arranges the
+reported product checks under the task's grant.
 
-For changed-mode Full plans, Browser selection uses the remaining changes after
-the exact-tree responsibility classifier has admitted documentation. An admitted
-document does not add unrelated Browser owners; its static checks and semantic
-review obligations remain. A path or Markdown extension alone grants no
-exclusion: unknown or unsafe documents and documents whose executable consumers
-are not covered by an admitted responsibility retain conservative selection.
-All nine non-Browser Full phases remain required. Both pull-request and push
-planner entry points classify their exact base-to-head delta; push does not
-implicitly expand a documentation change. Explicit `verify:local:full` still
-selects every permanent Browser phase.
+An ordinary document adds no Browser phases. Full retains all nine non-Browser
+phases and its applicable Browser inventory. Pull-request and push events
+classify the same two exact trees.
 
 The exact project-experience verification family has a separate targeted owner:
 its Browser executable, private fixture builder, keyed result contract,

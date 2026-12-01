@@ -191,6 +191,7 @@ function validateCanonicalMarkdownChange({
     preexisting_broken_references: preexisting,
     historical_references: historical,
     documentation_responsibilities: plan.documentation_responsibilities,
+    ...(plan.required_product_plan ? { required_product_plan: plan.required_product_plan } : {}),
     ...(plan.review_obligations ? { review_obligations: plan.review_obligations } : {}),
     required_contract_checks: plan.documentation_checks.filter((check) => check !== "references"),
     review_required: "meaning, dynamic/external consumers, retention and authority; link checks do not prove these",

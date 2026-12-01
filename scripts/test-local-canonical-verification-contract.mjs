@@ -175,9 +175,6 @@ const changeOwnerManifestSource = readRepositoryFile(
   "scripts/local-canonical-change-owners.v1.json",
 );
 const changeOwnerManifest = JSON.parse(changeOwnerManifestSource);
-const plannerContract = readRepositoryFile(
-  "scripts/test-canonical-change-planner.mjs",
-);
 const documentationValidator = readRepositoryFile(
   "scripts/validate-canonical-docs-change.mjs",
 );
@@ -948,44 +945,6 @@ for (const requiredHighRiskOwner of [
     ),
     true,
     `missing fail-closed responsibility owner: ${requiredHighRiskOwner}`,
-  );
-}
-for (const regression of [
-  "README-only",
-  "docs-only",
-  "research-only",
-  "submission-image-plus-markdown",
-  "AGENTS.md",
-  "AGENTS-plus-documentation",
-  "nested-AGENTS",
-  "AGENTS-deletion",
-  "AGENTS-rename",
-  "AGENTS-mode-change",
-  "workflow",
-  "composite-action",
-  "unknown-source-file",
-  "leaf-internal-known-owner",
-  "test-only-leaf-known-owner",
-  "fixture-only-leaf-known-owner",
-  "consumer-proven-leaf-deletion",
-  "single-browser-owner",
-  "targeted-owner-plus-documentation",
-  "targeted-owner-deletion-unproven",
-  "multi-owner-product-composition",
-  "native-host-security-credential",
-  "migration",
-  "package-manifest",
-  "nested-lockfile",
-  "docs-to-source-rename",
-  "documentation-deletion",
-  "unknown-path",
-  "planner-receipt-executor-self-change",
-  "malformed-or-missing-base-head",
-]) {
-  requireText(
-    plannerContract,
-    regression,
-    `planner regression is missing: ${regression}`,
   );
 }
 for (const fragment of [

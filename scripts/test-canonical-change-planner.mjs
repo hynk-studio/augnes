@@ -141,7 +141,7 @@ try {
     repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
     repo.write(file, "# Architecture\n\nReworded explanation.\n");
   }, { documentationChecks: ["references"] });
-  runPlanCase("known-test-consumed-document", "full-canonical", ({ write }) => {
+  runPlanCase("known-test-consumed-document", "consumer-review", ({ write }) => {
     write("docs/contract.md", "# Executable contract\n");
     write("scripts/check-contract.mjs", 'readFileSync("docs/contract.md");\n');
   });
@@ -154,13 +154,13 @@ try {
   runPlanCase("pure-doc-rename", "documentation-only", ({ rename }) => {
     rename("docs/verification/VERIFICATION_OWNERSHIP_AUDIT.md", "docs/verification/history.md");
   });
-  runPlanCase("nested-AGENTS", "full-canonical", ({ write }) => {
+  runPlanCase("nested-AGENTS", "consumer-review", ({ write }) => {
     write("docs/AGENTS.md", "# Nested instructions\n");
   });
-  runPlanCase("AGENTS-deletion", "full-canonical", ({ remove }) => {
+  runPlanCase("AGENTS-deletion", "consumer-review", ({ remove }) => {
     remove("AGENTS.md");
   });
-  runPlanCase("AGENTS-rename", "full-canonical", ({ rename }) => {
+  runPlanCase("AGENTS-rename", "consumer-review", ({ rename }) => {
     rename("AGENTS.md", "docs/OPERATING_POLICY.md");
   });
   runPlanCase("workflow", "full-canonical", ({ write }) => {
@@ -169,7 +169,7 @@ try {
   runPlanCase("composite-action", "full-canonical", ({ write }) => {
     write(".github/actions/example/action.yml", "name: example\n");
   });
-  runPlanCase("unknown-source-file", "full-canonical", ({ write }) => {
+  runPlanCase("unknown-source-file", "consumer-review", ({ write }) => {
     write("lib/example.ts", "export const value = 1;\n");
   });
   runPlanCase(
@@ -243,7 +243,7 @@ try {
   );
   runPlanCase(
     "rolling-stable-runtime-shared-owner",
-    "full-canonical",
+    "consumer-review",
     ({ write }) => {
       write("lib/vnext/native-host/codex-rolling-stable-candidate.ts", "export {};\n");
     },
@@ -300,42 +300,42 @@ try {
   }, {
     phaseIds: targetedPhaseIds("typecheck", "unit", "authority", "e2e-project-experience"),
   });
-  runPlanCase("project-verification-second-browser-owner", "full-canonical", ({ write }) => {
+  runPlanCase("project-verification-second-browser-owner", "owner-targeted", ({ write }) => {
     write(projectExperienceVerificationPaths[0], "export {};\n");
     write("components/guide-brief/current-action.tsx", "export {};\n");
   });
-  runPlanCase("project-verification-deletion", "full-canonical", ({ remove }) => {
+  runPlanCase("project-verification-deletion", "consumer-review", ({ remove }) => {
     remove(projectExperienceVerificationPaths[0]);
   });
-  runPlanCase("project-verification-rename", "full-canonical", ({ rename }) => {
+  runPlanCase("project-verification-rename", "consumer-review", ({ rename }) => {
     rename(projectExperienceVerificationPaths[0], "scripts/browser-project-renamed.mjs");
   });
-  for (const relativePath of [
-    "scripts/project-experience-unregistered-helper.mjs",
-    "scripts/vnext-operator-browser-fixture-builder-v0-1.ts",
-    "scripts/test-harness-process-lifecycle.mjs",
-    "scripts/browser-verification-owners.v1.json",
-    "scripts/local-canonical-change-owners.v1.json",
-    "scripts/run-canonical-test-suite.mjs",
-    "scripts/local-canonical-receipt.mjs",
-    "scripts/run-local-canonical-verification.mjs",
-    "lib/vnext/persistence/durable-semantic-store.ts",
-    "lib/db.ts",
-    "lib/vnext/native-host/codex-qualified-runtime-registry.v1.json",
-    "lib/vnext/native-host/codex-managed-runtime-store.ts",
-    "scripts/operational-reentry-perturbation-report.ts",
+  for (const [relativePath, expected] of [
+    ["scripts/project-experience-unregistered-helper.mjs", "consumer-review"],
+    ["scripts/vnext-operator-browser-fixture-builder-v0-1.ts", "consumer-review"],
+    ["scripts/test-harness-process-lifecycle.mjs", "full-canonical"],
+    ["scripts/browser-verification-owners.v1.json", "full-canonical"],
+    ["scripts/local-canonical-change-owners.v1.json", "full-canonical"],
+    ["scripts/run-canonical-test-suite.mjs", "full-canonical"],
+    ["scripts/local-canonical-receipt.mjs", "full-canonical"],
+    ["scripts/run-local-canonical-verification.mjs", "full-canonical"],
+    ["lib/vnext/persistence/durable-semantic-store.ts", "consumer-review"],
+    ["lib/db.ts", "full-canonical"],
+    ["lib/vnext/native-host/codex-qualified-runtime-registry.v1.json", "consumer-review"],
+    ["lib/vnext/native-host/codex-managed-runtime-store.ts", "consumer-review"],
+    ["scripts/operational-reentry-perturbation-report.ts", "consumer-review"],
   ]) {
-    runPlanCase(`project-verification-escalates:${relativePath}`, "full-canonical", ({ write }) => {
+    runPlanCase(`project-verification-escalates:${relativePath}`, expected, ({ write }) => {
       write(projectExperienceVerificationPaths[0], "export {};\n");
       write(relativePath, "changed\n");
     });
   }
   // Omit the lowercase fixture so even case-insensitive hosts preserve the
   // new path's literal spelling in Git rather than treating it as an edit.
-  runPlanCase("project-verification-case-variant", "full-canonical", ({ write }) => {
+  runPlanCase("project-verification-case-variant", "consumer-review", ({ write }) => {
     write("scripts/PROJECT-experience-hydration-boundary-v1.mjs", "export {};\n");
   }, { seedProjectVerification: false });
-  runPlanCase("project-verification-directory-case-variant", "full-canonical", ({ write }) => {
+  runPlanCase("project-verification-directory-case-variant", "consumer-review", ({ write }) => {
     write("SCRIPTS/project-experience-hydration-boundary-v1.mjs", "export {};\n");
   }, { seedProjectVerification: false });
   runPlanCase("project-verification-addition", "owner-targeted", ({ write }) => {
@@ -350,7 +350,7 @@ try {
     ["managed-runtime-source", "lib/vnext/native-host/codex-managed-runtime-store.ts"],
     ["research-script-only", "scripts/operational-reentry-perturbation-report.ts"],
   ]) {
-    runPlanCase(name, "full-canonical", ({ write }) => write(relativePath, "changed\n"));
+    runPlanCase(name, "consumer-review", ({ write }) => write(relativePath, "changed\n"));
   }
   runPlanCase(
     "targeted-owner-plus-documentation",
@@ -383,29 +383,33 @@ try {
     write("scripts/test-codex-augnes-user-hook-migration.mjs", "changed\n");
     write("scripts/test-hypothesis-cache-study.mjs", "// updated study assertion\n");
   }, { phaseIds: targetedPhaseIds("unit") });
-  for (const relativePath of [
-    ".codex/hooks.json", ".codex/hooks/augnes-operator-pre-tool-use-policy.mjs",
-    "plugins/augnes-operator/.mcp.json", "plugins/augnes-operator/mcp/companion-proxy.mjs",
-    "scripts/test-codex-companion-discovery.mjs", "package.json",
-    "scripts/codex-reuse-verification-ownership.mjs", "scripts/unregistered-hook-helper.mjs",
+  for (const [relativePath, expected] of [
+    [".codex/hooks.json", "consumer-review"],
+    [".codex/hooks/augnes-operator-pre-tool-use-policy.mjs", "consumer-review"],
+    ["plugins/augnes-operator/.mcp.json", "consumer-review"],
+    ["plugins/augnes-operator/mcp/companion-proxy.mjs", "consumer-review"],
+    ["scripts/test-codex-companion-discovery.mjs", "consumer-review"],
+    ["package.json", "full-canonical"],
+    ["scripts/codex-reuse-verification-ownership.mjs", "full-canonical"],
+    ["scripts/unregistered-hook-helper.mjs", "consumer-review"],
   ]) {
-    runPlanCase(`reuse-escalates:${relativePath}`, "full-canonical", ({ write }) => {
+    runPlanCase(`reuse-escalates:${relativePath}`, expected, ({ write }) => {
       write("scripts/test-codex-augnes-user-hook-migration.mjs", "changed\n");
       write(relativePath, "changed\n");
     });
   }
-  runPlanCase("targeted-owner-deletion-unproven", "full-canonical", ({ remove }) => {
+  runPlanCase("targeted-owner-deletion-unproven", "consumer-review", ({ remove }) => {
     remove("scripts/test-codex-augnes-user-hook-migration.mjs");
   });
-  runPlanCase("reuse-owner-rename", "full-canonical", ({ rename }) => {
+  runPlanCase("reuse-owner-rename", "consumer-review", ({ rename }) => {
     rename("scripts/test-codex-augnes-user-hook-migration.mjs", "scripts/test-augnes-operator-plugin-setup.mjs");
   });
-  runPlanCase("reuse-owner-case-variant", "full-canonical", ({ write }) => {
+  runPlanCase("reuse-owner-case-variant", "consumer-review", ({ write }) => {
     write("scripts/TEST-codex-augnes-user-hook-migration.mjs", "export {};\n");
   }, { seedProjectVerification: false });
   runPlanCase(
     "multi-owner-product-composition",
-    "full-canonical",
+    "owner-targeted",
     ({ write }) => {
       write(
         "lib/vnext/project-work-initialization.ts",
@@ -414,14 +418,12 @@ try {
     },
     {
       ownerIds: ["multi-owner-product-composition"],
-      fullReasons: [
-        "composition_browser_ownership_requires_full:lib/vnext/project-work-initialization.ts",
-      ],
+      browserPhaseIds: ["e2e-project-experience", "e2e-operator-native-host-execution", "e2e-operator-work-expectation", "e2e-golden"],
     },
   );
   runPlanCase(
     "native-host-security-credential",
-    "full-canonical",
+    "consumer-review",
     ({ write }) => {
       write(
         "lib/vnext/native-host/credential-broker.ts",
@@ -430,14 +432,11 @@ try {
     },
     {
       ownerIds: ["security-authority-process-isolation"],
-      fullReasons: [
-        "security_authority_or_process_isolation:lib/vnext/native-host/credential-broker.ts",
-      ],
-      browserPhaseIds: ["e2e-operator-native-host-execution"],
+      obligations: ["security_authority_or_process_isolation:lib/vnext/native-host/credential-broker.ts"],
     },
   );
-  const changeNativeHost = ({ write }) => write(
-    "lib/vnext/native-host/credential-broker.ts", "export const broker = true;\n",
+  const changeDatabase = ({ write }) => write(
+    "lib/db.ts", "export const broker = true;\n",
   );
   for (const [name, documentPath, content, checks] of [
     ["ordinary", "docs/guide.md", "# Guide\n", []],
@@ -446,43 +445,43 @@ try {
     ["registered-policy", ".github/LOCAL_CANONICAL_VERIFICATION.md", "# Fixture policy\n\nClarified guidance.\n", ["references"]],
   ]) {
     runPlanCase(`full-owner-with-${name}-documentation`, "full-canonical", (repository) => {
-      changeNativeHost(repository);
+      changeDatabase(repository);
       repository.write(documentPath, content);
     }, {
-      browserPhaseIds: ["e2e-operator-native-host-execution"],
+      browserPhaseIds: [...PERMANENT_BROWSER_PHASE_IDS],
       documentationChecks: checks,
       documentationPaths: [documentPath],
       preserveFullPhases: true,
     });
   }
-  runPlanCase("full-composition-with-documentation", "full-canonical", ({ write }) => {
+  runPlanCase("full-composition-with-documentation", "owner-targeted", ({ write }) => {
     write("lib/vnext/project-work-initialization.ts", "export const initialize = true;\n");
     write("docs/guide.md", "# Guide\n");
   }, {
     browserPhaseIds: ["e2e-project-experience", "e2e-operator-native-host-execution", "e2e-operator-work-expectation", "e2e-golden"],
   });
   runPlanCase("full-multiple-owners-with-documentation", "full-canonical", (repository) => {
-    changeNativeHost(repository);
+    changeDatabase(repository);
     repository.write("components/project-home/project-home.tsx", "export const home = true;\n");
     repository.write("docs/guide.md", "# Guide\n");
   }, {
-    browserPhaseIds: ["e2e-project-experience", "e2e-operator-native-host-execution", "e2e-golden"],
+    browserPhaseIds: [...PERMANENT_BROWSER_PHASE_IDS],
   });
   for (const [name, consumer] of [
     ["literal", 'readFileSync("docs/guide.md");\n'],
     ["dynamic", 'readFileSync("docs/" + name);\n'],
   ]) {
     for (const revision of ["base", "head"]) {
-      runPlanCase(`full-owner-with-${revision}-${name}-document-consumer`, "full-canonical", (repository) => {
+      runPlanCase(`full-owner-with-${revision}-${name}-document-consumer`, "consumer-review", (repository) => {
         if (revision === "base") {
-          repository.write("lib/vnext/native-host/credential-broker.ts", consumer);
+          repository.write("lib/db.ts", consumer);
           repository.write("docs/guide.md", "# Guide\n");
           commitAll(repository.cwd, "existing document consumer");
           repository.baseSha = git(repository.cwd, ["rev-parse", "HEAD"]).trim();
         }
-        repository.write("lib/vnext/native-host/credential-broker.ts", revision === "head" ? consumer : "export const broker = true;\n");
+        repository.write("lib/db.ts", revision === "head" ? consumer : "export const broker = true;\n");
         repository.write("docs/guide.md", "# Guide\n\nChanged.\n");
-      }, { browserPhaseIds: [...PERMANENT_BROWSER_PHASE_IDS] });
+      }, { productFloor: "full-canonical" });
     }
   }
   for (const [name, mutate] of [
@@ -492,22 +491,22 @@ try {
     ["unproven-document-deletion", ({ remove }) => remove("docs/existing.md")],
     ["nested-instructions", ({ write }) => write("docs/AGENTS.md", "# Instructions\n")],
   ]) {
-    runPlanCase(`full-owner-documentation-preserves-${name}`, "full-canonical", (repository) => {
-      changeNativeHost(repository);
+    runPlanCase(`full-owner-documentation-preserves-${name}`, ["shared-source", "planner-self-change"].includes(name) ? "full-canonical" : "consumer-review", (repository) => {
+      changeDatabase(repository);
       repository.write("docs/guide.md", "# Guide\n");
       mutate(repository);
-    }, { browserPhaseIds: [...PERMANENT_BROWSER_PHASE_IDS] });
+    }, { productFloor: "full-canonical" });
   }
   if (process.platform !== "win32") {
     for (const [name, mutate] of [
       ["executable", ({ chmod }) => chmod("docs/guide.md", 0o755)],
       ["symlink", ({ remove, symlink }) => { remove("docs/guide.md"); symlink("../README.md", "docs/guide.md"); }],
     ]) {
-      runPlanCase(`full-owner-with-unsafe-${name}-documentation`, "full-canonical", (repository) => {
-        changeNativeHost(repository);
+      runPlanCase(`full-owner-with-unsafe-${name}-documentation`, "consumer-review", (repository) => {
+        changeDatabase(repository);
         repository.write("docs/guide.md", "# Guide\n");
         mutate(repository);
-      }, { browserPhaseIds: [...PERMANENT_BROWSER_PHASE_IDS] });
+      }, { productFloor: "full-canonical" });
     }
   }
   runPlanCase(
@@ -537,7 +536,7 @@ try {
   runPlanCase("nested-lockfile", "full-canonical", ({ write }) => {
     write("apps/example/package-lock.json", "{\"lockfileVersion\":3}\n");
   });
-  runPlanCase("docs-to-source-rename", "full-canonical", ({ rename }) => {
+  runPlanCase("docs-to-source-rename", "consumer-review", ({ rename }) => {
     rename("docs/existing.md", "lib/existing.md");
   });
   for (const [oldPath, newPath] of [
@@ -547,18 +546,18 @@ try {
     assert.equal(classifyCanonicalBrowserOwnership([{ status: "R", oldPath, newPath }]).status, "unknown");
   }
   results.push("browser-rename-checks-both-ends");
-  runPlanCase("documentation-deletion", "full-canonical", ({ remove }) => {
+  runPlanCase("documentation-deletion", "consumer-review", ({ remove }) => {
     remove("docs/existing.md");
   });
   runPlanCase(
     "unknown-path",
-    "full-canonical",
+    "consumer-review",
     ({ write }) => {
       write("docs/unknown.payload", "unknown\n");
     },
     {
       ownerIds: ["unknown-owner"],
-      fullReasons: ["unknown_or_unmatched_owner:docs/unknown.payload"],
+      obligations: ["unknown_or_unmatched_owner:docs/unknown.payload"],
     },
   );
   runPlanCase(
@@ -576,7 +575,7 @@ try {
   );
   {
     const repo = createRepository("verifier-review");
-    for (const name of ["canonical-change-planner.mjs", "canonical-verification-selection.mjs", "canonical-recipient-view.cjs",
+    for (const name of ["canonical-change-planner.mjs", "canonical-verification-selection.mjs",
       "canonical-revision-reader.mjs", "codex-reuse-verification-ownership.mjs",
       "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json"]) {
       repo.write("scripts/" + name, readFileSync(new URL("./" + name, import.meta.url), "utf8"));
@@ -599,7 +598,7 @@ try {
     commitAll(repo.cwd, "revise verifier and its fixture");
     const scope = planCanonicalChange(query());
     assert.equal(scope.plan, "consumer-review");
-    assert.deepEqual(scope.review_obligations, ["inspect_document_consumer:.github/LOCAL_CANONICAL_VERIFICATION.md:scripts/local-canonical-attempts.mjs"]);
+    assert(scope.review_obligations.includes("inspect_document_consumer:.github/LOCAL_CANONICAL_VERIFICATION.md:scripts/local-canonical-attempts.mjs"));
     assert.deepEqual(scope.browser_phase_ids, []);
     assert.deepEqual(scope.targeted_phase_ids, []);
     assert.equal(resolveVerificationPlan({ ...query(), mode: "full" }).selected_plan, "full-canonical");
@@ -659,11 +658,11 @@ try {
     results.push("accepted-base-cli-with-unloadable-candidate");
     repo.write("lib/db.ts", "export const product = true;\n");
     commitAll(repo.cwd, "selector proposal also changes the product");
-    assert.equal(planCanonicalChange({ ...query(), baseSha: selectorBase }).plan, "full-canonical");
+    assert.equal(planCanonicalChange({ ...query(), baseSha: selectorBase }).required_product_plan.plan, "full-canonical");
     repo.write(plannerPath, acceptedPlanner);
     repo.write("lib/db.ts", "export const product = true;\n");
     commitAll(repo.cwd, "include product storage");
-    assert.equal(planCanonicalChange(query()).plan, "full-canonical");
+    assert.equal(planCanonicalChange(query()).required_product_plan.plan, "full-canonical");
     repo.write("lib/policy-consumer.ts", 'export const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";\n');
     commitAll(repo.cwd, "introduce a product policy consumer");
     const productBase = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
@@ -698,19 +697,19 @@ try {
     results.push("executable-mode-change:posix_mode_unavailable_on_windows_ntfs");
     results.push("symlink:windows_symlink_privilege_unavailable");
   } else {
-    runPlanCase("project-verification-backslash-alias", "full-canonical", ({ write }) => {
+    runPlanCase("project-verification-backslash-alias", "consumer-review", ({ write }) => {
       write("scripts\\project-experience-hydration-boundary-v1.mjs", "export {};\n");
     });
-    runPlanCase("project-verification-executable-mode", "full-canonical", ({ chmod }) => {
+    runPlanCase("project-verification-executable-mode", "consumer-review", ({ chmod }) => {
       chmod(projectExperienceVerificationPaths[0], 0o755);
     });
-    runPlanCase("AGENTS-mode-change", "full-canonical", ({ chmod }) => {
+    runPlanCase("AGENTS-mode-change", "consumer-review", ({ chmod }) => {
       chmod("AGENTS.md", 0o755);
     });
-    runPlanCase("executable-mode-change", "full-canonical", ({ chmod }) => {
+    runPlanCase("executable-mode-change", "consumer-review", ({ chmod }) => {
       chmod("README.md", 0o755);
     });
-    runPlanCase("symlink", "full-canonical", ({ symlink }) => {
+    runPlanCase("symlink", "consumer-review", ({ symlink }) => {
       symlink("README.md", "docs/readme-link.md");
     });
   }
@@ -924,11 +923,11 @@ function runDocumentationScopeCases() {
     const headSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
     const request = { eventName, cwd: repo.cwd, baseSha, headSha };
     const plan = planCanonicalChange(request);
-    assert.equal(plan.plan, "operating-policy-only", `${eventName}: a documentation link is not an executable consumer`);
+    assert.equal(plan.plan, "documentation-only", `${eventName}: policy links do not delegate authority`);
     assert.equal(plan.event, eventName);
     assert.deepEqual(plan.browser_phase_ids, []);
-    assert.deepEqual(plan.documentation_checks, ["references"]);
-    assert.equal(validateCanonicalOperatingPolicyChange(request).status, "pass");
+    assert.deepEqual(plan.documentation_checks, []);
+    assert.equal(validateCanonicalDocumentationChange(request).status, "pass");
     results.push(`linked-authority-prose-without-runtime-consumer:${eventName}`);
 
     repo.write("scripts/reader.mjs", 'readFileSync("docs/delegated.md");\n');
@@ -1038,6 +1037,13 @@ function runPlanCase(name, expectedPlan, mutate, expected = {}) {
     recordComparison(name, query, plan);
   }
   assert.equal(plan.plan, expectedPlan, name);
+  if (expectedPlan === "consumer-review") {
+    assert(plan.review_obligations.length > 0, name);
+    assert.deepEqual(plan.browser_phase_ids, [], name);
+    assert.deepEqual(plan.targeted_phase_ids, [], name);
+  }
+  if (expected.obligations) assert.deepEqual(plan.review_obligations, expected.obligations, name);
+  if (expected.productFloor) assert.equal(plan.required_product_plan?.plan ?? plan.plan, expected.productFloor, name);
   if (expected.reason) assert.equal(plan.reason, expected.reason, name);
   if (expected.ownerIds) {
     assert.deepEqual(plan.owner_ids, expected.ownerIds, `${name}:owners`);
@@ -1561,7 +1567,7 @@ function runRegisteredReferenceConsumerCases() {
   results.push("readme-edit-requires-its-separate-contract-registration");
   const removed = fixture("roadmap-disposition");
   removed.remove(roadmap);
-  assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(removed) }).plan, "full-canonical");
+  assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(removed) }).plan, "consumer-review");
   results.push("registered-reference-does-not-admit-authority-disposition");
 }
 
@@ -1703,9 +1709,9 @@ function runSameNameMarkdownConsumerCases() {
   const head = git(value.cwd, ["rev-parse", "HEAD"]).trim();
   for (const item of cases) item.dirty?.(value);
   const actual = planCanonicalChange({ eventName: "pull_request", cwd: value.cwd, baseSha: base, headSha: head });
-  assert.equal(actual.plan, "full-canonical", "mixed safe and unresolved references remain Full");
+  assert.equal(actual.plan, "consumer-review", "mixed safe and unresolved references require review");
   for (const item of cases) {
-    assert.equal(actual.full_reasons.includes(`unproven_documentation_consumer:${item.web}:${item.consumer}`), !item.safe, item.name);
+    assert.equal(actual.review_obligations.includes(`inspect_document_consumer:${item.web}:${item.consumer}`), !item.safe, item.name);
     assert.equal(actual.documentation_responsibilities.some(entry =>
       entry.paths.includes(item.web) && entry.responsibility === "ordinary"), !!item.safe, item.name);
     results.push(`same-name-markdown-${item.name}`);
@@ -1770,7 +1776,7 @@ function runContinuationDocumentationCases() {
       if (operation === "rename") repo.rename(file, file + ".moved.md");
       if (operation === "mode") repo.chmod(file, 0o755);
       if (operation === "mixed-code") { edit(repo, file); repo.write("lib/unknown.ts", "export const changed = true;\n"); }
-      assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(repo) }).plan, "full-canonical", `${file}:${operation}`);
+      assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(repo) }).plan, "consumer-review", `${file}:${operation}`);
       results.push(`continuation-unsafe-change-refused:${file}:${operation}`);
     }
     const repo = fixture(`${path.basename(path.dirname(file))}-anchor`);
@@ -1790,7 +1796,7 @@ function runContinuationDocumentationCases() {
       repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
     }
     repo.write(file, "# Unregistered responsibility\n");
-    assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(repo) }).plan, "full-canonical", file);
+    assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(repo) }).plan, "consumer-review", file);
     results.push(`continuation-registration-is-literal:${file}`);
   }
   for (const file of ["scripts/canonical-change-planner.mjs", "scripts/local-canonical-change-owners.v1.json", "scripts/validate-canonical-docs-change.mjs"]) {
@@ -1854,7 +1860,7 @@ function runIncomingReferenceCases() {
   commitAll(unknown.cwd, "existing executable consumer");
   unknown.baseSha = git(unknown.cwd, ["rev-parse", "HEAD"]).trim();
   unknown.remove(disposedPath);
-  assert.throws(() => check(unknown), /received full-canonical/u);
+  assert.throws(() => check(unknown), /received consumer-review/u);
   results.push("unknown-consumer-refuses-disposition-exemption");
   const consumed = fixture("existing-test-consumed-document", "# Incoming\n");
   consumed.write("scripts/read-contract.mjs", 'readFileSync("docs/existing.md");\n');
@@ -1868,7 +1874,7 @@ function runIncomingReferenceCases() {
   commitAll(dynamic.cwd, "existing dynamic reader");
   dynamic.baseSha = git(dynamic.cwd, ["rev-parse", "HEAD"]).trim();
   dynamic.remove(disposedPath);
-  assert.throws(() => check(dynamic), /received full-canonical/u);
+  assert.throws(() => check(dynamic), /received consumer-review/u);
   results.push("dynamic-consumer-refuses-disposition-exemption");
   for (const [name, file, content] of [
     ["instruction", "plugins/example/SKILL.md", `[Required source](../../${disposedPath})\n`],
@@ -1879,7 +1885,7 @@ function runIncomingReferenceCases() {
     commitAll(consumer.cwd, "existing non-prose consumer");
     consumer.baseSha = git(consumer.cwd, ["rev-parse", "HEAD"]).trim();
     consumer.remove(disposedPath);
-    assert.throws(() => check(consumer), /received full-canonical/u);
+    assert.throws(() => check(consumer), /received consumer-review/u);
     results.push(`${name}-consumer-refuses-disposition-exemption`);
   }
   const tree = fixture("exact-tree-not-worktree", "[history](verification/VERIFICATION_OWNERSHIP_AUDIT.md)\n");

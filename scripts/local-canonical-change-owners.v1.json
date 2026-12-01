@@ -185,7 +185,6 @@
           "scripts/browser-verification-owners.v1.json",
           "scripts/canonical-change-planner.mjs",
           "scripts/canonical-verification-selection.mjs",
-          "scripts/canonical-recipient-view.cjs",
           "scripts/verify-recipient-continuation-client.mjs",
           "scripts/run-web-planning.mjs",
           "scripts/build-web-planning.mjs",
