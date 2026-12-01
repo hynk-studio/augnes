@@ -307,10 +307,10 @@ Structured records should use exact labels and summaries:
   elsewhere; recording the row must not execute replay or attempt duplicate
   publish.
 
-Every PR should report the returned `evidence_id` values in the Structured
-Evidence Records section. If records were not created, state the exact reason:
-local runtime unavailable, evidence API unavailable, docs-only PR, external
-check not applicable, or another concrete reason.
+When a task uses Evidence Pack, link the relevant `evidence_id` values in its
+existing verification report or PR. If expected records could not be created,
+record the specific gap and why it matters. PRs outside that workflow do not
+need a separate Evidence Pack section or an explanation for not using it.
 
 ## Codex Session Adapter v0.2 Closeout Review
 

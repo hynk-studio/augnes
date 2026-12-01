@@ -130,9 +130,12 @@ validation. There is no caller-supplied canonical anchor or arbitrary path
 qualification. Admission resolves the physical checkout, exact origin, common
 Git directory, registered worktree entry and backlink to the authorized Mac
 checkout. Nested roots, path aliases, unregistered clones and non-Mac isolated
-contexts fail closed. Exact clean head, authenticated current base, ancestry,
-Canonical Node, host policy and the unchanged planner remain mandatory for
-qualification. The context is rechecked before each phase and after execution.
+contexts fail closed. Exact clean head, declared base ancestry, Canonical Node,
+host policy, and the applicable planner remain mandatory. Current `main` is
+reported separately from exact-range validity for ordinary integration-base v2.
+Retained v1 receipts and routes with their own accepted-base authority keep
+their original requirements. The context is rechecked before each phase and
+after execution.
 
 Each lane owns its checkout and its three installed dependency trees, generated
 build state, logs and receipts. Before mutation, the executor refuses aliased
@@ -375,8 +378,9 @@ Earlier presentation statements can move as complete units and newly
 introduced operations must fit a restricted set of DOM and read operations.
 The pinned Node executable's bundled JavaScript parser reads source as data
 before dependency installation. An unavailable parser, unrecognised change,
-or new storage/authority responsibility retains Full. The same default covers
-unassigned files, shared infrastructure and changes to selection itself.
+or new storage/authority responsibility retains Full. Unassigned or shared
+product changes retain conservative selection. Changes confined to verification
+tooling or selection use the accepted-base review rule above when eligible.
 Full retains the applicable Browser floor and adds requested Browser owners.
 Explicit Full continues to select all seven permanent Browser phases.
 
@@ -396,8 +400,9 @@ Each check has its own phase and receipt row; this is not an aggregate unit
 PASS. All three clean dependency installations remain required. Full unit
 retains all of these checks; a mixed owner requiring unit subsumes the named
 checks. Shared hooks/configuration, MCP implementation, package changes,
-renames, deletions, unmatched paths and verification machinery retain their
-broader classification. Changes to this selection itself require Full.
+renames, deletions, and unmatched paths retain their applicable classification.
+For changes to verification machinery or selection, apply the accepted-base
+review rule above; mixed product changes retain their product obligations.
 
 The manifest is intentionally a narrow admission list, not an inference engine.
 A top-level `scripts/`, `lib/`, `app/`, `components/`, `tests/`, or `fixtures/`
@@ -438,8 +443,9 @@ typecheck, complete unit and authority suites. Its unit child uses the unchanged
 10-second natural-exit bound and existing resource/cleanup owner. The data file
 `scripts/canonical-research-tests.v1.json` may only enable reviewed test IDs;
 it cannot choose commands, arguments, phases, resource requirements or deadlines.
-The shared loader and owner mapping are verification integrity implementation:
-changing either still requires Full Canonical.
+Changes to the shared loader or owner mapping are outside this targeted
+research registration. Use the accepted base to determine whether they qualify
+for verification review or also require product checks.
 
 Narrow registration requires valid, canonical data in both exact trees, no
 removed or replaced IDs, no duplicate/unknown IDs, and the complete regular-file
@@ -447,15 +453,10 @@ source/test inventory. Any source in this family requires its registration and
 test even in Full. Deletion, rename, mode changes, unregistered helpers, missing
 or conflicting registration and unknown consumers remain conservative. Existing
 suite children cannot be replaced. This is one source-reviewed family, not a
-research-directory or generic test-addition exemption. Its initial registration
-is empty until that separate implementation enables it. The original #1429
-runner/guard diff still requires Full; this policy does not qualify that PR.
-
-Before this policy is on main, execution of a representative future registration
-is development evaluation only. It must record the actual source/base/head,
-selected and completed checks, failures, elapsed time and cleanup separately
-from the introducing policy PR's required exact-head Full qualification. Never
-substitute a hypothetical integration base or a development report for a receipt.
+research-directory or generic test-addition exemption. For the original #1429
+runner/guard diff, Full was required by the accepted base at the time. Its
+development evaluation did not substitute for that exact-head qualification.
+Current proposals use the accepted base for their own workload.
 
 Deletion is classified by the responsibility being removed. The audited pure-doc
 disposition path above is separate from executable deletion. Only an explicitly
