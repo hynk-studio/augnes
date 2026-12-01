@@ -352,7 +352,8 @@ the ordinary planner with no proposal when it already covers the change.
 For an optional proposal, preview the result with
 `node scripts/canonical-change-planner.mjs --event pull_request --base BASE --head HEAD --selection FILE`.
 The same file is an optional input to `npm run verify:local:changed -- --base BASE --head HEAD --selection FILE`.
-Keep the file outside the checkout. Its UTF-8 JSON has six fields.
+Keep the file outside the checkout. Its UTF-8 JSON has six required fields and
+an optional exact consumer-review binding described below.
 
 | Field | Value |
 | --- | --- |
@@ -380,8 +381,15 @@ retains Unit alongside its product owner's checks.
 Changes to the mixed recipient page or client need a reviewer to inspect the
 exact diff for changes to transport, grants, storage and reconciliation. The
 planner reports these paths together with the four registered product checks.
-A check proposal cannot resolve the semantic question. Changes confined to
-the registered recipient tests may use a proposal for their four checks.
+A check proposal does not itself answer a semantic question. After inspecting
+the consumers, record the conclusion and coverage in the existing PR and add
+the planner's exact `review_obligations` array to the existing proposal as
+`resolved_review_obligations`. The proposal's reason explains the relevant
+coverage. This binds the review to the exact base/head/tree; it is not a grant
+or proof that inspection occurred. It cannot waive verifier review, missing
+accepted inputs, or any registered product floor. The executor and receipt
+reader both recompute coverage. Changes confined to the registered recipient
+tests may use an ordinary proposal for their four checks.
 An explicit Full still includes all seven permanent Browser phases.
 
 The original receipt binds the normalized proposal, executable phase
@@ -1061,7 +1069,21 @@ has settled, supply its ordinary v2 source or verifier correction proof with
 Set TOTAL to the number already consumed plus one. This records the decision on
 the exact successor with its own workload and preserves the original task and
 its ceiling. The existing source review, predecessor receipt and regression
-witnesses still qualify the correction.
+witnesses still qualify a defect correction. For an exact accepted-main
+integration, use a v2 `accepted_main_integration` proof: the actual two-parent
+merge and its complete diff must match the reviewed predecessor and declared
+base. Under the same separate delegation this can follow a cleanly settled
+product failure or timeout, without claiming that integration fixed a defect.
+The original receipt and settlement remain unchanged and must agree.
+
+Older reservations may lack the current PR-task field. When the current PR
+and its branch authenticate normally, the executor can corroborate the old
+head's same-PR association using GitHub's commit-to-PR read, record only that
+association on the successor, and retain the old consumption. Missing or
+different attribution refuses. The exact new task and cumulative ceiling still
+come from the operator's real delegation, not from the association. The
+candidate review binds the full changed-path inventory and diff digest within
+the existing bounded file reader, without a fixed path-count cutoff.
 
 ### Existing verification commissions
 

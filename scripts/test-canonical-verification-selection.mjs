@@ -87,6 +87,25 @@ try {
   assert.equal(nameOnly.plan, "consumer-review");
   assert.equal(nameOnly.required_product_plan, undefined);
 
+  const mixedConsumer = change({
+    "lib/vnext/request-bound-review.ts": "export const read = true;\n",
+    [client]: "function show(value) { return value.label; }",
+  });
+  const unresolvedConsumer = plan(mixedConsumer);
+  assert.equal(unresolvedConsumer.plan, "consumer-review");
+  const resolved = { ...review(mixedConsumer, ["integration"]),
+    resolved_review_obligations: unresolvedConsumer.review_obligations };
+  const resolvedPlan = plan(mixedConsumer, resolved);
+  assert.equal(resolvedPlan.plan, "owner-targeted");
+  assert(resolvedPlan.targeted_phase_ids.includes("integration"));
+  assert(resolvedPlan.browser_phase_ids.includes("web-succession-browser"));
+  for (const obligations of [[], ["not-an-obligation"], resolved.resolved_review_obligations.slice(1)]) {
+    assert.throws(() => plan(mixedConsumer, { ...resolved, resolved_review_obligations: obligations }),
+      { code: "invalid_verification_selection" });
+  }
+  assert.throws(() => plan(mixedConsumer, { ...resolved, tree: baseSha }), { code: "invalid_verification_selection" });
+  assert.doesNotThrow(() => validateCanonicalOwnerTargetedChange({ cwd, baseSha, headSha: mixedConsumer, selection: resolved }));
+
   const renamedPage = "apps/web_planning/src/renamed-page.ts";
   git("checkout", "--quiet", "--detach", baseSha);
   git("mv", page, renamedPage);

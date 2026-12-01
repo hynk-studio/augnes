@@ -107,7 +107,8 @@ export function planCanonicalChange({
     obligations: [...unavailable].map(file => "inspect_accepted_planner_input:" + file) });
   const products = classifications.filter(item => item.kind === "targeted" || item.kind === "full" || item.fullReasons?.length || item.phaseIds?.length);
   const fullReasons = products.flatMap(item => item.kind === "full" ? [item.reason] : item.fullReasons ?? []);
-  const productPlan = fullReasons.length ? "full-canonical" : products.length ? OWNER_TARGETED_PLAN : null;
+  const reviewedConsumers = review?.resolved_review_obligations;
+  const productPlan = fullReasons.length ? "full-canonical" : products.length || reviewedConsumers ? OWNER_TARGETED_PLAN : null;
   const documentationOnly = classifications.every(item => item.kind === "documentation");
   const operatingPolicyOnly = !documentationOnly && classifications.every(item =>
     ["documentation", "policy-documentation"].includes(item.kind));
@@ -126,10 +127,17 @@ export function planCanonicalChange({
       reviews.push({ kind: "review", obligations: browser.unassigned_paths.map(file => "inspect_browser_consumers:" + file) });
     }
   }
-  const pending = reviews.some(item => item.kind === "review") ? CONSUMER_REVIEW_PLAN
+  const obligations = [...new Set(reviews.flatMap(item => item.obligations ?? [item.reason]))].sort();
+  // The operator records the inspection in the existing PR. This only binds
+  // that decision to exact accepted-base obligations and registered checks.
+  // It is neither a grant nor a way to waive verifier review or product floors.
+  if (reviewedConsumers && (!reviews.length || unavailable.size || reviews.some(item => item.kind !== "review") ||
+      JSON.stringify(reviewedConsumers) !== JSON.stringify(obligations))) {
+    throw Object.assign(new Error("selection does not resolve the exact consumer review"), { code: "invalid_verification_selection" });
+  }
+  const pending = reviewedConsumers ? null : reviews.some(item => item.kind === "review") ? CONSUMER_REVIEW_PLAN
     : reviews.length ? VERIFIER_REVIEW_PLAN : null;
   const selectedPlan = pending ?? productPlan ?? (operatingPolicyOnly ? "operating-policy-only" : "documentation-only");
-  const obligations = [...new Set(reviews.flatMap(item => item.obligations ?? [item.reason]))].sort();
 
   if (review && pending) {
     throw Object.assign(new Error("resolve review obligations before selecting runtime checks"), { code: "invalid_verification_selection" });
@@ -148,7 +156,8 @@ export function planCanonicalChange({
     event: eventName,
     plan: selectedPlan,
     ...(review ? { verification_selection: review } : {}),
-    reason: pending === CONSUMER_REVIEW_PLAN ? "resolve_consumers_before_selecting_checks"
+    reason: reviewedConsumers ? "consumer_review_resolved_with_registered_checks"
+      : pending === CONSUMER_REVIEW_PLAN ? "resolve_consumers_before_selecting_checks"
       : pending ? "review_affected_verifier_behavior" : operatingPolicyOnly
       ? "documentation_responsibilities"
       : documentationOnly
@@ -164,7 +173,7 @@ export function planCanonicalChange({
       .filter(Boolean)
       .slice(0, MAX_SUMMARY_PATHS),
     full_reasons: [...new Set(fullReasons)].sort(),
-    ...(obligations.length ? { review_obligations: obligations } : {}),
+    ...(pending && obligations.length ? { review_obligations: obligations } : {}),
     ...(pending && productPlan ? { required_product_plan: { plan: productPlan,
       targeted_phase_ids: targetedPhaseIds, browser_phase_ids: browserPhaseIds } } : {}),
     owner_ids: owners,

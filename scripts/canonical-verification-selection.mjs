@@ -63,7 +63,12 @@ export function readVerificationSelection(file) {
 }
 
 export function validateVerificationSelection(value, { baseSha, headSha, treeSha, allowedChecks }) {
-  if (!value || Object.keys(value).sort().join(",") !== "base,checks,head,reason,schema,tree" ||
+  const resolved = value?.resolved_review_obligations;
+  const keys = "base,checks,head,reason," + (resolved === undefined ? "" : "resolved_review_obligations,") + "schema,tree";
+  if (!value || Object.keys(value).sort().join(",") !== keys ||
+      (resolved !== undefined && (!Array.isArray(resolved) || !resolved.length ||
+        resolved.some(item => typeof item !== "string" || !item || /[\u0000-\u001f\u007f]/u.test(item)) ||
+        new Set(resolved).size !== resolved.length)) ||
       value.schema !== schema || ![baseSha, headSha, treeSha].every(v => sha.test(v)) ||
       value.base !== baseSha || value.head !== headSha || value.tree !== treeSha ||
       typeof value.reason !== "string" || !value.reason.trim() || value.reason.length > 640 ||
@@ -73,7 +78,8 @@ export function validateVerificationSelection(value, { baseSha, headSha, treeSha
     throw Object.assign(new Error("invalid or stale exact-target verification selection"), { code: "invalid_verification_selection" });
   }
   return { schema, base: baseSha, head: headSha, tree: treeSha,
-    checks: allowedChecks.filter(id => value.checks.includes(id)), reason: value.reason };
+    checks: allowedChecks.filter(id => value.checks.includes(id)), reason: value.reason,
+    ...(resolved === undefined ? {} : { resolved_review_obligations: [...resolved].sort() }) };
 }
 
 export function selectionDigest(selection) {
