@@ -1249,7 +1249,6 @@
       "exact_paths": [
         "package.json",
         "package-lock.json",
-        "scripts/operator-work-expectation-browser-actions-v1.mjs",
         "scripts/canonical-child-runner.mjs",
         "scripts/run-canonical-test-suite.mjs",
         "scripts/test-harness-process-lifecycle.mjs"

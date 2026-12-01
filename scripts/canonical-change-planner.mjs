@@ -403,6 +403,11 @@ export function classifyCanonicalBrowserOwnership(changes) {
     const changedPaths = [change.oldPath, change.newPath].filter(Boolean);
     if (!changedPaths.length) throw new Error("canonical browser ownership requires a source path");
     for (const changedPath of new Set(changedPaths)) {
+      const registered = changeOwnerManifest.targeted_owners.find(owner => matchesPathRules(changedPath, owner.path_rules));
+      if (registered) {
+        for (const id of registered.phase_ids) if (PERMANENT_BROWSER_PHASE_IDS.includes(id)) add(id);
+        continue;
+      }
       let matchedPath = false;
       const normalized = normalizeRepositoryPath(changedPath).toLowerCase();
       if (matchesOwnershipRule(normalized, rules.project_experience)) {

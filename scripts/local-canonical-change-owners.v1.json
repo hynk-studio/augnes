@@ -154,6 +154,19 @@
           "scripts/test-hypothesis-cache-study.mjs"
         ]
       }
+    },
+    {
+      "id": "operator-expectation-browser-actions",
+      "phase_ids": [
+        "authority",
+        "e2e-operator-native-host-execution",
+        "e2e-operator-work-expectation"
+      ],
+      "path_rules": {
+        "literal_exact_paths": [
+          "scripts/operator-work-expectation-browser-actions-v1.mjs"
+        ]
+      }
     }
   ],
   "browser_targeted": {

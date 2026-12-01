@@ -774,7 +774,12 @@ try {
   ]);
   assert.deepEqual(splitOwners.unassigned_paths, ["README.md"]);
   assert.deepEqual(splitOwners.phase_ids, ["e2e-operator-native-host-execution"]);
-  assert.deepEqual(selectCanonicalBrowserPhasesForChanges([{ newPath: "scripts/operator-work-expectation-browser-actions-v1.mjs" }]), PERMANENT_BROWSER_PHASE_IDS);
+  const actionHelper = "scripts/operator-work-expectation-browser-actions-v1.mjs";
+  const actionJourneys = ["e2e-operator-native-host-execution", "e2e-operator-work-expectation"];
+  assert.deepEqual(selectCanonicalBrowserPhasesForChanges([{ newPath: actionHelper }]), actionJourneys);
+  runPlanCase("expectation-actions-keep-their-three-consumers", "owner-targeted", ({ write }) => {
+    write(actionHelper, "export const helper = true;\n");
+  }, { phaseIds: targetedPhaseIds("authority", ...actionJourneys), browserPhaseIds: actionJourneys });
   assert.deepEqual(selectCanonicalBrowserPhasesForChanges([{ newPath: "unclassified/expectation-source.ts" }]), []);
   assert.equal(PERMANENT_BROWSER_PHASE_IDS.length, 7);
 
