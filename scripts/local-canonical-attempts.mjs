@@ -1390,7 +1390,7 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
         review.predecessor_head !== prior.head || review.predecessor_tree !== prior.tree ||
         Date.parse(review.reviewed_at) <= Date.parse(completion.finished_at) ||
         review.delta_sha256 !== digest(git(["diff", "--binary", "--no-ext-diff", "--no-textconv", prior.head, head, "--"])) ||
-        digest(review.changed_paths) !== digest(git(["diff", "--name-only", prior.head, head, "--"]).toString().trim().split("\n").sort()))
+        digest(review.changed_paths) !== digest(candidateChangedPaths(git, prior.head, head)))
       throw fail("candidate_review_binding_invalid");
     if (proof.kind === "verifier_correction" && (!VERIFIER_MODULES.includes(proof.source_module) ||
         original.inputs?.first_fault?.disposition !== completion.disposition || review.addresses_disposition !== completion.disposition ||
@@ -1577,6 +1577,19 @@ function verifyRevisionOriginals(anchorRoot, repositoryRoot, proof, materialFile
   return priorRoot;
 }
 
+// Name-only output with NUL framing is a Git tree inventory, not a
+// shell argument or a local filesystem path. Do not rely on Git's display
+// quoting or exclude normal paths such as Next's [projectId] segments.
+function candidateChangedPaths(git, from, to) {
+  const paths = new TextDecoder("utf-8", { fatal:true, ignoreBOM:true }).decode(git(["diff", "--name-only", "-z", from, to, "--"]));
+  return paths.split("\0").slice(0, -1).sort();
+}
+
+function validCandidateReviewPath(value) {
+  return typeof value === "string" && !/[\u0000-\u001f\u007f\\]/u.test(value) &&
+    value.split("/").every(part => part && part !== "." && part !== "..");
+}
+
 function readCandidateReview(file, proof) {
   if (!["source_revision", "verifier_correction", "accepted_main_integration"].includes(proof.kind) ||
       !sha(proof.prior_family_id) || ![1, 2].includes(proof.prior_number) || !sha(proof.prior_receipt_fingerprint) ||
@@ -1587,7 +1600,7 @@ function readCandidateReview(file, proof) {
       review.head !== proof.head || review.tree !== proof.tree || review.kind !== proof.kind ||
       review.source_review !== "complete" || !sha(review.delta_sha256) ||
       !Array.isArray(review.changed_paths) || review.changed_paths.length === 0 ||
-      !review.changed_paths.every(p => typeof p === "string" && /^[A-Za-z0-9_./-]+$/u.test(p) && !p.split("/").includes("..")) ||
+      !review.changed_paths.every(validCandidateReviewPath) ||
       typeof review.authority_reference !== "string" || !/^https:\/\/github\.com\/hynk-studio\/augnes\/(?:issues|pull)\/[0-9]+(?:#[A-Za-z0-9_-]+)?$/u.test(review.authority_reference) ||
       !Number.isFinite(Date.parse(review.reviewed_at)) || Date.parse(review.reviewed_at) > Date.now()) throw fail("candidate_review_invalid");
   return review;

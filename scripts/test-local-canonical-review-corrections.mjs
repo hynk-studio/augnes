@@ -419,7 +419,7 @@ async function successionControls() {
       const review = { schema: "augnes.local-canonical-candidate-review.v1", kind, head: targetHead, tree: targetTree, predecessor_head: oldHead, predecessor_tree: oldTree,
         source_review: "complete", addresses_disposition: key, addresses_resource: original.inputs?.first_fault?.resource ?? null, prior_fault_fingerprint: digest(original.inputs?.first_fault ?? null), authority_reference: "https://github.com/hynk-studio/augnes/issues/1530",
         reviewed_at: new Date().toISOString(), delta_sha256: digest(execFileSync("git", ["diff", "--binary", "--no-ext-diff", "--no-textconv", oldHead, targetHead, "--"], { cwd: checkout })),
-        changed_paths: git("diff", "--name-only", oldHead, targetHead, "--").split("\n").sort() };
+        changed_paths: git("diff", "--name-only", "-z", oldHead, targetHead, "--").split("\0").slice(0, -1).sort() };
       write(path.join(artifacts, "review.json"), review);
       const proof = { schema: "augnes.local-canonical-source-correction.v2", kind, branch: a.branch, prior_family_id: a.family_id, prior_number: a.number,
         prior_attempt_id: a.attempt_id, prior_receipt_fingerprint: original.integrity.content_fingerprint, prior_receipt_path: `.augnes-local-verification/receipts/${key}.json`,
@@ -511,6 +511,8 @@ async function successionControls() {
     for (let i = 0; i < 205; i++) write(path.join(checkout, "scripts", `incoming-${i}.mjs`), "export const accepted=true;\n");
     const earlierMain = commit("earlier accepted main");
     write(overlapFile, "// slot A\n\nexport const name = 'review';\n\n// main change\n");
+    write(path.join(checkout, "scripts", "[route]-test.mjs"), "export const route = true;\n");
+    write(path.join(checkout, "scripts", "review notes.mjs"), "export const reviewed = true;\n");
     const legacyMain = commit("same-file update on accepted main");
     git("checkout", "-b", "published", oldHead);
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "merge", "--no-ff", "--no-edit", earlierMain);
