@@ -82,9 +82,7 @@ export function selectionDigest(selection) {
 
 // A proposal selects registered checks. The mixed client and page also need a
 // reviewer to inspect changes to transport, grants, storage and reconciliation.
-export function reviewedUnknownOwner(change, selection) {
-  if (change.status !== "M" || change.oldMode !== "100644" || change.newMode !== "100644") return null;
-  const file = change.newPath;
+export function reviewedPathOwner(file, selection = null) {
   if (file === GUIDE_BRIEF_COMPONENT_TEST) {
     return { kind: "targeted", ownerId: "reviewed-guide-brief-unit", phaseIds: ["unit"] };
   }

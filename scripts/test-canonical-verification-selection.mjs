@@ -26,13 +26,14 @@ const page = "apps/web_planning/src/continuation-page.ts";
 const component = "components/blank-state/blank-state-client.tsx";
 const clientSource = "function show(value) { return value; }\n";
 const pageSource = "export const page = '<p>Report</p>';\n";
+const nativeRoundTrip = "lib/vnext/runtime/direct-native-host-round-trip.ts";
 const recipientTest = "scripts/test-web-planning-continuation-client.mjs";
 const prefix = ["targeted-change-validator", "dependencies-root", "dependencies-nested", "dependencies-web-planning"];
 const eventName = "pull_request";
 try {
   git("init", "-q");
   const baseSha = commit({ [client]: clientSource, [page]: pageSource, [recipientTest]: "check(1);\n", [component]: "export const view=1;\n",
-    [GUIDE_BRIEF_COMPONENT_TEST]: "check(1);\n", "docs/simple.md": "# Guide\n" });
+    [nativeRoundTrip]: "export const version=1;\n", [GUIDE_BRIEF_COMPONENT_TEST]: "check(1);\n", "docs/simple.md": "# Guide\n" });
   const change = (files) => { git("checkout", "--quiet", "--detach", baseSha); return commit(files); };
   const headSha = change({ [recipientTest]: "check(2);\n" });
   const review = (head, checks) => ({ schema: "augnes.verification-selection.v1", base: baseSha, head, tree: git("rev-parse", head + "^{tree}"),
@@ -73,6 +74,33 @@ try {
     assert.deepEqual(unresolved.review_obligations, ["inspect_recipient_view_transport_and_grants:" + file]);
     assert.deepEqual(unresolved.required_product_plan.targeted_phase_ids, [...prefix, ...RECIPIENT_CHECK_IDS]);
     assert.throws(() => plan(head, review(head, ["web-continuation-client"])), { code: "invalid_verification_selection" });
+  }
+  const native = plan(change({ [nativeRoundTrip]: "export const version=2;\n" }));
+  assert.equal(native.plan, "consumer-review");
+  assert.deepEqual(native.review_obligations, ["shared_native_host_or_runtime_composition:" + nativeRoundTrip]);
+  assert.deepEqual(native.browser_phase_ids, []);
+  const journeys = ["e2e-project-experience", "e2e-operator-native-host-execution", "e2e-operator-work-expectation", "e2e-golden"];
+  assert.deepEqual(native.required_product_plan, {
+    plan: "owner-targeted", targeted_phase_ids: [...prefix, "typecheck", "unit", ...journeys], browser_phase_ids: journeys,
+  });
+  const nameOnly = plan(change({ "lib/vnext/runtime/another-native-host-round-trip.ts": "export {};\n" }));
+  assert.equal(nameOnly.plan, "consumer-review");
+  assert.equal(nameOnly.required_product_plan, undefined);
+
+  const renamedPage = "apps/web_planning/src/renamed-page.ts";
+  git("checkout", "--quiet", "--detach", baseSha);
+  git("mv", page, renamedPage);
+  const renameHead = commit({});
+  for (const [base, head, from, to] of [
+    [baseSha, renameHead, page, renamedPage], [renameHead, baseSha, renamedPage, page],
+  ]) {
+    const renamed = planCanonicalChange({ cwd, eventName, baseSha: base, headSha: head });
+    assert.equal(renamed.plan, "consumer-review");
+    assert.deepEqual(renamed.review_obligations, ["inspect_rename_consumers:" + from + "->" + to]);
+    assert.deepEqual(renamed.targeted_phase_ids, []);
+    assert.deepEqual(renamed.required_product_plan, {
+      plan: "owner-targeted", targeted_phase_ids: [...prefix, ...RECIPIENT_CHECK_IDS], browser_phase_ids: ["web-succession-browser"],
+    });
   }
   const project = change({ [component]: "export const view=2;\n", [GUIDE_BRIEF_COMPONENT_TEST]: "check(2);\n" });
   const mixed = plan(project, review(project, ["unit", "web-recipient-typecheck"]));

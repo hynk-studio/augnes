@@ -655,9 +655,11 @@ and documentation dispositions use the bounded static checks and consumer review
 in the Local Canonical policy. Static checks do not qualify runtime behavior.
 
 `quick` is non-deciding developer feedback. `changed` runs the exact-SHA
-planner-selected lane. A `verification-review` result selects no product tests.
-Reviewers use the accepted base to judge the changed verifier and choose the
-environment its behavior requires. `full` runs the complete surface. Canonical
+planner-selected lane. On `verification-review` or `consumer-review`, it stops
+before execution and reports what needs review. Inspect `review_obligations`
+and carry forward the checks in `required_product_plan` when present.
+For a verifier change, use the accepted base to judge the exact candidate in
+the environment its behavior requires. `full` runs the complete surface. Canonical
 verification requires the exact clean head, repository-required Node/npm
 versions, planner-selected scope, successful cleanup, and a validated local
 receipt.

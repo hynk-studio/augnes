@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, targetedDependencies, TARGETED_DEPENDENCIES, validateVerificationSelection } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedPathOwner, targetedDependencies, TARGETED_DEPENDENCIES, validateVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -96,12 +96,8 @@ export function planCanonicalChange({
 
   const documentContext = createDocumentationContext({ cwd, baseSha, headSha, changes, reader });
   const classifications = changes.map(change => {
-    const original = classifyChangeResponsibility(change, documentContext);
-    if (original.kind === "review" && (["C", "D", "R", "T", "U"].includes(change.status) ||
-        change.oldMode && change.newMode && change.oldMode !== change.newMode)) {
-      return retainChangedPathOwners(change, original);
-    }
-    return original.ownerId === "unknown-owner" ? reviewedUnknownOwner(change, review) ?? original : original;
+    const item = classifyChangeResponsibility(change, documentContext, review);
+    return item.kind === "review" ? retainChangedPathOwners(change, item) : item;
   });
   classifyVerificationTooling(changes, classifications, reader, cwd, baseSha, headSha);
   const owners = [...new Set(classifications.map(item => item.ownerId))].sort(compareCodeUnits);
@@ -393,7 +389,7 @@ export function selectCanonicalBrowserPhasesForChanges(changes) {
   return classifyCanonicalBrowserOwnership(changes).phase_ids;
 }
 
-export function classifyCanonicalBrowserOwnership(changes) {
+export function classifyCanonicalBrowserOwnership(changes, { exactPathsOnly = false } = {}) {
   if (!Array.isArray(changes) || changes.length === 0) {
     throw new Error("canonical browser ownership requires changed paths");
   }
@@ -414,38 +410,40 @@ export function classifyCanonicalBrowserOwnership(changes) {
       }
       let matchedPath = false;
       const normalized = normalizeRepositoryPath(changedPath).toLowerCase();
-      if (matchesOwnershipRule(normalized, rules.project_experience)) {
+      const matches = rule => rule.exact_paths?.some(candidate => candidate.toLowerCase() === normalized) ||
+        (!exactPathsOnly && rule.path_fragments?.some(fragment => normalized.includes(fragment.toLowerCase())));
+      if (matches(rules.project_experience)) {
         add("e2e-project-experience");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_review_control)) {
+      if (matches(rules.operator_review_control)) {
         add("e2e-operator-review-control");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_native_host_execution)) {
+      if (matches(rules.operator_native_host_execution)) {
         add("e2e-operator-native-host-execution");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_work_expectation)) {
+      if (matches(rules.operator_work_expectation)) {
         add("e2e-operator-work-expectation");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_multi_candidate)) {
+      if (matches(rules.operator_multi_candidate)) {
         add("e2e-operator-multi-candidate");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.continuity)) {
+      if (matches(rules.continuity)) {
         add("e2e-continuity");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.project_composition)) {
+      if (matches(rules.project_composition)) {
         add("e2e-project-experience");
         add("e2e-operator-native-host-execution");
         add("e2e-operator-work-expectation");
         composition = true;
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.shared_cross_boundary)) {
+      if (matches(rules.shared_cross_boundary)) {
         shared = true;
         matchedPath = true;
       }
@@ -565,7 +563,9 @@ function exactRiskMatch(file, owner) {
 }
 
 function retainChangedPathOwners(change, item) {
-  const phases = new Set();
+  const phases = new Set(item.phaseIds);
+  const structural = !["A", "M"].includes(change.status) ||
+    (change.status === "M" && change.oldMode !== change.newMode);
   const obligations = new Set(item.obligations ?? [item.reason]);
   const fullReasons = [];
   for (const file of new Set(changedPaths(change))) {
@@ -573,11 +573,13 @@ function retainChangedPathOwners(change, item) {
     const risk = changeOwnerManifest.high_risk_owners.find(owner => exactRiskMatch(file, owner));
     if (risk) fullReasons.push(risk.reason + ":" + file);
     const owner = changeOwnerManifest.targeted_owners.find(owner => matchesPathRules(file, owner.path_rules));
-    if (owner) {
-      for (const id of owner.phase_ids) phases.add(id);
+    const checks = owner?.phase_ids ?? reviewedPathOwner(file)?.phaseIds;
+    if (checks) {
+      for (const id of checks) phases.add(id);
     } else if (matchesAnyPrefix(file, changeOwnerManifest.browser_targeted.eligible_path_prefixes)) {
-      const browser = classifyCanonicalBrowserOwnership([{ newPath: file }]);
-      if (browser.status === "unknown") obligations.add("inspect_browser_consumers:" + file);
+      // A name that raised a review question cannot also establish its product checks.
+      const browser = classifyCanonicalBrowserOwnership([{ newPath: file }], { exactPathsOnly: !structural });
+      if (structural && browser.status === "unknown") obligations.add("inspect_browser_consumers:" + file);
       if (browser.phase_ids.length) {
         for (const id of [...changeOwnerManifest.browser_targeted.base_phase_ids, ...browser.phase_ids]) phases.add(id);
       }
@@ -586,7 +588,7 @@ function retainChangedPathOwners(change, item) {
   return { ...item, phaseIds: [...phases], fullReasons, obligations: [...obligations] };
 }
 
-function classifyChangeResponsibility(change, documentContext) {
+function classifyChangeResponsibility(change, documentContext, selection) {
   if (change.status === "T" || change.status === "U") {
     return reviewClassification(
       "unknown-change-status",
@@ -685,6 +687,10 @@ function classifyChangeResponsibility(change, documentContext) {
     );
   }
 
+  if (change.status === "M") {
+    const owner = reviewedPathOwner(relativePath, selection);
+    if (owner) return owner;
+  }
   return reviewClassification(
     "unknown-owner",
     `unknown_or_unmatched_owner:${relativePath}`,
@@ -1253,14 +1259,6 @@ function normalizeRepositoryPath(relativePath) {
 
 function isSafeRegularMode(mode) {
   return mode === "100644";
-}
-
-function matchesOwnershipRule(relativePath, rule) {
-  return (
-    rule.exact_paths?.some((candidate) => candidate.toLowerCase() === relativePath) ||
-    rule.path_fragments?.some((fragment) => relativePath.includes(fragment.toLowerCase())) ||
-    false
-  );
 }
 
 function compareCodeUnits(left, right) {
