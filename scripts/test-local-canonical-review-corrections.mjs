@@ -369,6 +369,10 @@ async function successionControls() {
   try {
     git("init", "-b", "codex/fixture"); mkdirSync(path.join(checkout, "scripts"));
     const modulePath = "scripts/local-canonical-inputs.mjs", moduleFile = path.join(checkout, modulePath);
+    const overlapFile = path.join(checkout, "scripts", "overlap.mjs");
+    write(overlapFile, "// slot A\n\nexport const name = 'review';\n\n// slot B\n");
+    const common = commit("shared ancestor");
+    write(overlapFile, "// product change\n\nexport const name = 'review';\n\n// slot B\n");
     write(moduleFile, "export const value=1;\n"); const oldHead = commit("original"), oldTree = git("rev-parse", "HEAD^{tree}");
     const artifacts = path.join(checkout, ".augnes-local-verification", "successor"); mkdirSync(artifacts);
     const receiptDir = path.join(checkout, ".augnes-local-verification", "receipts"); mkdirSync(receiptDir);
@@ -415,7 +419,7 @@ async function successionControls() {
       const review = { schema: "augnes.local-canonical-candidate-review.v1", kind, head: targetHead, tree: targetTree, predecessor_head: oldHead, predecessor_tree: oldTree,
         source_review: "complete", addresses_disposition: key, addresses_resource: original.inputs?.first_fault?.resource ?? null, prior_fault_fingerprint: digest(original.inputs?.first_fault ?? null), authority_reference: "https://github.com/hynk-studio/augnes/issues/1530",
         reviewed_at: new Date().toISOString(), delta_sha256: digest(execFileSync("git", ["diff", "--binary", "--no-ext-diff", "--no-textconv", oldHead, targetHead, "--"], { cwd: checkout })),
-        changed_paths: git("diff", "--name-only", oldHead, targetHead, "--").split("\n").sort() };
+        changed_paths: git("diff", "--name-only", "-z", oldHead, targetHead, "--").split("\0").slice(0, -1).sort() };
       write(path.join(artifacts, "review.json"), review);
       const proof = { schema: "augnes.local-canonical-source-correction.v2", kind, branch: a.branch, prior_family_id: a.family_id, prior_number: a.number,
         prior_attempt_id: a.attempt_id, prior_receipt_fingerprint: original.integrity.content_fingerprint, prior_receipt_path: `.augnes-local-verification/receipts/${key}.json`,
@@ -474,7 +478,9 @@ async function successionControls() {
     }
     // A pure accepted-main merge has its own exact two-parent/tree proof. It
     // does not relabel the predecessor, claim a defect fixed or need a fake fail.
-    git("checkout", "-b", "main", oldHead); write(path.join(checkout, "scripts", "incoming.mjs"), "export const accepted=true;\n"); const main = commit("accepted main change");
+    git("checkout", "-b", "main", oldHead);
+    for (let i = 0; i < 205; i++) write(path.join(checkout, "scripts", `incoming-${i}.mjs`), "export const accepted=true;\n");
+    const main = commit("accepted main change");
     git("checkout", "-b", "integrate", oldHead); git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "merge", "--no-ff", "--no-edit", main);
     const mergeHead = git("rev-parse", "HEAD"), mergeTree = git("rev-parse", "HEAD^{tree}");
     const a = beginAttempt({ ...request, branch: "codex/integration", runId: "integration-original" });
@@ -486,6 +492,63 @@ async function successionControls() {
     const merged = successor("integration", proof, { acceptedMain: main }); assert.equal(merged.number, 1);
     finishAttempt(merged, { receiptFingerprint: "c".repeat(64), disposition: "completed_success", cleanupComplete: true });
     assert.throws(() => successor("integration", proof, { acceptedMain: main }));
+    const legacy = beginAttempt({ ...request, branch:"codex/legacy-integration", runId:"legacy-original" });
+    const legacyReceipt = finalizeReceipt({ ...priors.product_failure.original, run:{id:legacy.attempt_id}, attempt:legacy,
+      repository:{...priors.product_failure.original.repository, repository_id:"hynk-studio/augnes",
+        origin:"https://github.com/hynk-studio/augnes.git"} });
+    write(path.join(receiptDir, "legacy.json"), legacyReceipt);
+    finishAttempt(legacy, {receiptFingerprint:legacyReceipt.integrity.content_fingerprint, disposition:"product_failure", cleanupComplete:true});
+    priors.legacy = {a:legacy, original:legacyReceipt};
+    const originalPath = path.join(root, ".augnes-local-verification", "families", legacy.family_id, "attempt-1.json");
+    const priorBytes = readFileSync(originalPath);
+    const settlementPath = path.join(path.dirname(originalPath), "completion-1.json");
+    const settledBytes = readFileSync(settlementPath);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    // The published tip is already an integration, and latest main also
+    // touches the product's file on different lines. The old merge-shape
+    // test rejects both histories even though the Git merge is clean.
+    git("checkout", "-b", "legacy-main", common);
+    for (let i = 0; i < 205; i++) write(path.join(checkout, "scripts", `incoming-${i}.mjs`), "export const accepted=true;\n");
+    const earlierMain = commit("earlier accepted main");
+    write(overlapFile, "// slot A\n\nexport const name = 'review';\n\n// main change\n");
+    write(path.join(checkout, "scripts", "[route]-test.mjs"), "export const route = true;\n");
+    write(path.join(checkout, "scripts", "review notes.mjs"), "export const reviewed = true;\n");
+    const legacyMain = commit("same-file update on accepted main");
+    git("checkout", "-b", "published", oldHead);
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "merge", "--no-ff", "--no-edit", earlierMain);
+    const publishedTip = git("rev-parse", "HEAD");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "merge", "--no-ff", "--no-edit", legacyMain);
+    const legacyHead = git("rev-parse", "HEAD"), legacyTree = git("rev-parse", "HEAD^{tree}");
+    assert.equal(git("show", "-s", "--format=%P", legacyHead), `${publishedTip} ${legacyMain}`);
+    assert.notEqual(publishedTip, oldHead);
+    assert.match(readFileSync(overlapFile, "utf8"), /product change[\s\S]+main change/);
+    const legacyProof = makeProof("legacy", "accepted_main_integration", legacyHead, legacyTree, {accepted_main:legacyMain});
+    const ref = (ref, sha) => ({ref, sha, repo:{full_name:"hynk-studio/augnes"}});
+    const pr = {number:42, state:"open", base:ref("main",legacyMain), head:ref(legacy.branch,legacyHead)};
+    const prepare = (rows, total = 2) => prepareVerificationTask({anchorRoot:root, repositoryRoot:checkout, pr,
+      identity:{head_sha:legacyHead, worktree_dirty:false, detached:true, branch:null}, sourceCorrection:legacyProof,
+      target:{pull_request:42, base:legacyMain, head:legacyHead, phase_ids:["authority"], selection_sha256:null, maximum_total_attempts:total},
+      associatedPullRequests:old => { assert.equal(old, oldHead); return rows; }});
+    await assert.rejects(prepare([{...pr, number:43}]), /verification_correction_task_invalid/);
+    await assert.rejects(prepare([pr], 1), /verification_correction_task_invalid/);
+    const legacyAdmission = await prepare([pr]);
+    const inputContract = freezeInputContract({resources:[{id:"fixture", file:moduleFile, classification:"execution"}],
+      pathKind:"isolated-model-free-v1", binding:{head:legacyHead, tree:legacyTree, selection_sha256:null,
+        phase_environment_fingerprints:[{id:"authority", fingerprint:digest("authority")}] }});
+    const legacyOptions = {...legacyAdmission, acceptedMain:legacyMain, inputContract, contractFingerprint:inputContract.snapshot().fingerprint};
+    assert.throws(() => successor("legacy", legacyProof, {...legacyOptions, predecessorPr:null}), /verification_correction_task_invalid/);
+    assert.throws(() => successor("legacy", legacyProof, {acceptedMain:legacyMain}), /source_correction_predecessor_invalid/);
+    const qualified = successor("legacy", legacyProof, legacyOptions);
+    const qualifiedReceipt = finalizeReceipt({attempt:qualified, repository:{branch:null, detached:true, base_sha:legacyMain, head_sha:legacyHead, tree_sha:legacyTree},
+      run:{id:qualified.attempt_id}, phases:[{id:"authority"}], inputs:inputContract.snapshot(),
+      outcome:{disposition:"completed_success"}, cleanup:{completed:true}});
+    finishAttempt(qualified, {receiptFingerprint:qualifiedReceipt.integrity.content_fingerprint, disposition:"completed_success", cleanupComplete:true});
+    assert(inspectAttemptRecords({anchorRoot:root, repositoryRoot:checkout, receipt:qualifiedReceipt}));
+    assert.equal(inspectAttemptHistory({anchorRoot:root, repositoryRoot:checkout, branch:legacy.branch}).consumed_attempts, 2);
+    assert.deepEqual(readFileSync(originalPath), priorBytes);
+    assert.deepEqual(readFileSync(settlementPath), settledBytes);
+    assert.throws(() => successor("legacy", legacyProof, legacyOptions));
+    findings.push("a settled legacy failure with authenticated same-PR association takes one delegated reviewed integration over 200 paths with published history and same-file edits; prior records, wrong-PR, spent and duplicate controls hold");
     findings.push("meaningful revision after PASS, proved verifier correction after safety stop and exact accepted-main merge have immutable successors; unknown/timeout/unsettled/cosmetic/restart/wrong-main/changed-proof controls refuse");
   } finally { releaseCheckoutVerificationOwnership(checkoutOwner, checkout); }
 }
