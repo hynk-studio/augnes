@@ -1,6 +1,6 @@
 # Verification Evidence Pack
 
-A Verification Evidence Pack is the small review bundle Codex should leave behind after repo work. It records what was checked across commands, Browser/Chrome, ChatGPT Developer Mode, MCP/widget flows, and artifacts without committing generated outputs.
+A Verification Evidence Pack collects the observations from a task that uses this workflow. It records the commands, Browser/Chrome checks, ChatGPT Developer Mode checks, MCP/widget flows, and artifacts used by that task.
 
 ## Goals
 
@@ -261,7 +261,8 @@ mode still records observation rows one at a time through the same local API.
 PR body text remains useful for human review: it explains context, failures,
 environment limits, screenshots, and artifacts. `verification_evidence_records`
 are the machine-readable Core evidence layer for the same bounded observations.
-Future Codex PRs should include both when a local runtime is available.
+When a task uses Evidence Pack, record its structured observations through the
+available local runtime and link them from the PR.
 
 Evidence Pack can read matching structured records for the selected work,
 publication, delivery, or target and reduce gaps in `verification_trace` and

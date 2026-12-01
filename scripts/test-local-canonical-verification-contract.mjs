@@ -519,7 +519,6 @@ for (const fragment of [
   `deciding_mode_requires_clean_worktree`,
   `identityBefore.head_sha !== headSha`,
   `intended_head_mismatch`,
-  `planner_failure_requires_full_canonical`,
   `documentation-validator`,
   `operating-policy-validator`,
   `operating_policy_only_no_dependency_install`,
@@ -909,28 +908,6 @@ for (const forbiddenConfig of [
   );
 }
 
-for (const fragment of [
-  `["pull_request", "push"].includes(eventName)`,
-  `plan: "full-canonical"`,
-  `--name-status`,
-  `--find-renames=50%`,
-  `unsupported canonical diff status`,
-  `mode_change:`,
-  `classifyDocumentationChange`,
-  `documentation_responsibilities`,
-  `operating-policy-only`,
-  `OWNER_TARGETED_PLAN`,
-  `all_changes_have_owner_complete_targeted_coverage`,
-  `local-canonical-change-owners.v1.json`,
-  `multi_browser_owner_product_composition`,
-  `unknown_or_unmatched_owner`,
-]) {
-  requireText(
-    plannerSource,
-    fragment,
-    `planner fail-closed contract is missing: ${fragment}`,
-  );
-}
 assert.doesNotMatch(
   plannerSource,
   /GITHUB_OUTPUT|write-github-output|appendFileSync/u,

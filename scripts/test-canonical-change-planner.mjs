@@ -102,7 +102,7 @@ try {
     repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
     repo.write("README.md", "# Updated product explanation\n");
   });
-  runPlanCase("README-prose-with-unknown-reader", "full-canonical", (repo) => {
+  runPlanCase("README-prose-with-unknown-reader", "consumer-review", (repo) => {
     repo.write("scripts/unknown-readme-reader.mjs", 'readFileSync("README.md");\n');
     commitAll(repo.cwd, "existing unknown root README reader");
     repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
@@ -145,8 +145,11 @@ try {
     write("docs/contract.md", "# Executable contract\n");
     write("scripts/check-contract.mjs", 'readFileSync("docs/contract.md");\n');
   });
-  runPlanCase("pure-doc-deletion", "documentation-only", ({ remove }) => {
-    remove("docs/verification/VERIFICATION_OWNERSHIP_AUDIT.md");
+  runPlanCase("pure-doc-deletion", "documentation-only", (repo) => {
+    repo.write(".github/LOCAL_CANONICAL_VERIFICATION.md", "[Supporting audit](../docs/verification/VERIFICATION_OWNERSHIP_AUDIT.md)\n");
+    commitAll(repo.cwd, "existing informational link from policy");
+    repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    repo.remove("docs/verification/VERIFICATION_OWNERSHIP_AUDIT.md");
   });
   runPlanCase("pure-doc-rename", "documentation-only", ({ rename }) => {
     rename("docs/verification/VERIFICATION_OWNERSHIP_AUDIT.md", "docs/verification/history.md");
@@ -559,6 +562,13 @@ try {
   runPlanCase("docs-to-source-rename", "full-canonical", ({ rename }) => {
     rename("docs/existing.md", "lib/existing.md");
   });
+  for (const [oldPath, newPath] of [
+    ["components/project-home/panel.tsx", "components/new-area/panel.tsx"],
+    ["components/new-area/panel.tsx", "components/project-home/panel.tsx"],
+  ]) {
+    assert.equal(classifyCanonicalBrowserOwnership([{ status: "R", oldPath, newPath }]).status, "unknown");
+  }
+  results.push("browser-rename-checks-both-ends");
   runPlanCase("documentation-deletion", "full-canonical", ({ remove }) => {
     remove("docs/existing.md");
   });
@@ -610,7 +620,8 @@ try {
     repo.write(".github/LOCAL_CANONICAL_VERIFICATION.md", "# Updated fixture policy\n");
     commitAll(repo.cwd, "revise verifier and its fixture");
     const scope = planCanonicalChange(query());
-    assert.equal(scope.plan, "verification-review");
+    assert.equal(scope.plan, "consumer-review");
+    assert.deepEqual(scope.review_obligations, ["inspect_document_consumer:.github/LOCAL_CANONICAL_VERIFICATION.md:scripts/local-canonical-attempts.mjs"]);
     assert.deepEqual(scope.browser_phase_ids, []);
     assert.deepEqual(scope.targeted_phase_ids, []);
     assert.equal(resolveVerificationPlan({ ...query(), mode: "full" }).selected_plan, "full-canonical");
@@ -623,6 +634,28 @@ try {
     repo.write(verifier, "export const version = 3;\n");
     commitAll(repo.cwd, "modify the verifier used by that command");
     assert.equal(planCanonicalChange({ ...query(), baseSha: lifecycleBase }).plan, "full-canonical");
+    for (const [name, scripts, expected] of [
+      ["indirect audit", { start: "npm run audit:release", "audit:release": "npm run audit:leaf",
+        "audit:leaf": `node ${verifier}` }, "full-canonical"],
+      ["implicit npm lifecycle", { start: "npm t", test: "node tests.mjs", pretest: `node ${verifier}` }, "full-canonical"],
+      ["independent audit cycle", { start: "node app.cjs", "audit:a": "npm run audit:b",
+        "audit:b": `node ${verifier} && npm run audit:a` }, "verification-review"],
+      ["opaque npm dispatch", { start: "npm run \"$CHECK\"", "audit:leaf": `node ${verifier}` }, "consumer-review"],
+    ]) {
+      repo.write("package.json", JSON.stringify({ scripts }));
+      commitAll(repo.cwd, name + " manifest");
+      const base = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+      repo.write(verifier, `export const name = ${JSON.stringify(name)};\n`);
+      commitAll(repo.cwd, name + " source change");
+      const actual = planCanonicalChange({ ...query(), baseSha: base });
+      assert.equal(actual.plan, expected, name);
+      if (expected === "consumer-review") {
+        assert.deepEqual(actual.review_obligations, ["inspect_package_command:package.json:start"]);
+        assert.deepEqual(actual.browser_phase_ids, []);
+        assert.deepEqual(actual.targeted_phase_ids, []);
+      }
+      results.push("package-tooling-" + name);
+    }
     repo.write("package.json", JSON.stringify({ scripts: {
       test: `node ${verifier}`,
       "audit:boundary-coverage": `node ${verifier}`,
@@ -639,6 +672,13 @@ try {
     const external = planCanonicalChange({ ...query(), baseSha: selectorBase });
     assert.equal(external.plan, "verification-review");
     assert.equal(external.reason, "review_from_frozen_base");
+    const baseCheckout = path.join(temporaryRoot, "accepted-selector-checkout");
+    git(repo.cwd, ["worktree", "add", "--detach", baseCheckout, selectorBase]);
+    const trustedCli = spawnSync(process.execPath, [plannerPath, "--event", "pull_request",
+      "--base", selectorBase, "--head", query().headSha], { cwd: baseCheckout, encoding: "utf8" });
+    assert.equal(trustedCli.status, 0, trustedCli.stderr);
+    assert.equal(JSON.parse(trustedCli.stdout).reason, "review_from_frozen_base");
+    results.push("accepted-base-cli-with-unloadable-candidate");
     repo.write("lib/db.ts", "export const product = true;\n");
     commitAll(repo.cwd, "selector proposal also changes the product");
     assert.equal(planCanonicalChange({ ...query(), baseSha: selectorBase }).plan, "full-canonical");
@@ -652,7 +692,9 @@ try {
     repo.write(verifier, "export const version = 3;\n");
     repo.write(".github/LOCAL_CANONICAL_VERIFICATION.md", "# Changed policy with a product consumer\n");
     commitAll(repo.cwd, "edit verifier and product-consumed policy");
-    assert.equal(planCanonicalChange({ ...query(), baseSha: productBase }).plan, "full-canonical");
+    const recordedPath = planCanonicalChange({ ...query(), baseSha: productBase });
+    assert.equal(recordedPath.plan, "consumer-review");
+    assert(recordedPath.review_obligations.includes("inspect_document_consumer:.github/LOCAL_CANONICAL_VERIFICATION.md:lib/policy-consumer.ts"));
     repo.write("scripts/shared-helper.mjs", 'export * from "./local-canonical-interruption-witness.mjs";\n');
     repo.write("lib/existing-consumer.ts", 'export * from "../scripts/shared-helper.mjs";\n');
     commitAll(repo.cwd, "share an existing verification module with the product");
@@ -917,8 +959,8 @@ function runDocumentationScopeCases() {
     repo.write("docs/delegated.md", "# Contract\n\nChanged executable input.\n");
     commitAll(repo.cwd, "executable input change");
     const consumed = planCanonicalChange({ ...request, baseSha: consumedBase, headSha: git(repo.cwd, ["rev-parse", "HEAD"]).trim() });
-    assert.equal(consumed.plan, "full-canonical");
-    assert(consumed.full_reasons.some(reason => reason.startsWith("unproven_documentation_consumer:")));
+    assert.equal(consumed.plan, "consumer-review");
+    assert.deepEqual(consumed.review_obligations, ["inspect_document_consumer:docs/delegated.md:scripts/reader.mjs"]);
     results.push(`linked-authority-executable-consumer-retained:${eventName}`);
   }
   const sources = {
@@ -954,7 +996,8 @@ function runAuditedDocumentationReaderCases() {
     const plan = planCanonicalChange(query);
     if (comparison) recordComparison(name, query, plan);
     assert.equal(plan.plan, expected, name);
-    assert.deepEqual(plan.full_reasons, reason ? [reason] : [], name);
+    assert.deepEqual(plan.review_obligations ?? [], reason ? [reason] : [], name);
+    assert.deepEqual(plan.full_reasons, [], name);
     if (!reason) assert.deepEqual(plan.browser_phase_ids, [], name);
     results.push(name);
   }
@@ -966,26 +1009,26 @@ function runAuditedDocumentationReaderCases() {
   }, "operating-policy-only");
   check("same-reader-consumes-the-nested-web-contract", () => {
     repo.write(webGuide, "# Web contract\nChanged integration input.\n");
-  }, "full-canonical", `unproven_documentation_consumer:${webGuide}:${webReader}`);
+  }, "consumer-review", `inspect_document_consumer:${webGuide}:${webReader}`);
 
   repo.write(proofReader, 'export const parsePolicy = file => readFileSync(file, "utf8").split("\\n");\n');
   commitAll(repo.cwd, "a previously audited source now interprets the instructions");
   check("changed-reader-at-the-same-path-needs-review", () => {
     repo.write("AGENTS.md", "# Instructions\nChanged interpreted text.\n");
-  }, "full-canonical", `unproven_documentation_consumer:AGENTS.md:${proofReader}`);
+  }, "consumer-review", `inspect_document_consumer:AGENTS.md:${proofReader}`);
 
   repo.remove(proofReader);
   repo.symlink(path.posix.basename(webReader), proofReader);
   commitAll(repo.cwd, "the audited path is now a symlink");
   check("audited-reader-must-remain-a-regular-blob", () => {
     repo.write("AGENTS.md", "# Instructions\nUpdated again.\n");
-  }, "full-canonical", `unproven_documentation_consumer:AGENTS.md:${proofReader}`);
+  }, "consumer-review", `inspect_document_consumer:AGENTS.md:${proofReader}`);
 }
 
 function recordComparison(name, query, candidate) {
   const summarize = (plan, buildPhases) => ({
     plan: plan.plan,
-    phases: buildPhases({
+    phases: ["consumer-review", "verification-review"].includes(plan.plan) ? [] : buildPhases({
       mode: "changed", selectedPlan: plan.plan, baseSha: query.baseSha, headSha: query.headSha,
       browserPhaseIds: plan.browser_phase_ids, targetedPhaseIds: plan.targeted_phase_ids,
     }).map(phase => phase.id),
@@ -1511,8 +1554,8 @@ function runRegisteredReferenceConsumerCases() {
   ]) {
     const repo = fixture(name, (value) => value.write(consumer, content));
     const plan = planCanonicalChange({ eventName: "pull_request", ...proposed(repo) });
-    assert.equal(plan.plan, "full-canonical", name);
-    assert.ok(plan.full_reasons.includes(`unproven_documentation_consumer:${roadmap}:${consumer}`), name);
+    assert.equal(plan.plan, "consumer-review", name);
+    assert.ok(plan.review_obligations.includes(`inspect_document_consumer:${roadmap}:${consumer}`), name);
     results.push(`registered-reference-preserves-${name}-refusal`);
   }
   if (process.platform !== "win32") {
@@ -1522,8 +1565,8 @@ function runRegisteredReferenceConsumerCases() {
     ]) {
       const unsafe = fixture(`${mode}-readme`, seed);
       const plan = planCanonicalChange({ eventName: "pull_request", ...proposed(unsafe) });
-      assert.equal(plan.plan, "full-canonical");
-      assert.ok(plan.full_reasons.includes(`unproven_documentation_consumer:${roadmap}:${readme}`));
+      assert.equal(plan.plan, "consumer-review");
+      assert.ok(plan.review_obligations.includes(`inspect_document_consumer:${roadmap}:${readme}`));
       results.push(`registered-readme-${mode}-mode-refused`);
     }
   }
@@ -1534,8 +1577,8 @@ function runRegisteredReferenceConsumerCases() {
   });
   other.write(otherTarget, "# Updated evaluation\n");
   const otherPlan = planCanonicalChange({ eventName: "pull_request", ...proposed(other) });
-  assert.equal(otherPlan.plan, "full-canonical");
-  assert.ok(otherPlan.full_reasons.includes(`unproven_documentation_consumer:${otherTarget}:${readme}`));
+  assert.equal(otherPlan.plan, "consumer-review");
+  assert.ok(otherPlan.review_obligations.includes(`inspect_document_consumer:${otherTarget}:${readme}`));
   results.push("registered-reference-does-not-admit-other-authority-targets");
   const changed = fixture("readme-edit");
   changed.write(readme, incoming + "Changed Web contract.\n");
@@ -1576,7 +1619,8 @@ function runSameNameMarkdownConsumerCases() {
   commitAll(repo.cwd, "clarify with residual consumer");
   const ambiguous = planCanonicalChange({ eventName: "pull_request", cwd: repo.cwd,
     baseSha: ambiguousBase, headSha: git(repo.cwd, ["rev-parse", "HEAD"]).trim() });
-  assert.deepEqual(ambiguous.full_reasons, [`unproven_documentation_consumer:${web}:${bundledPath}`]);
+  assert.equal(ambiguous.plan, "consumer-review");
+  assert.deepEqual(ambiguous.review_obligations, [`inspect_document_consumer:${web}:${bundledPath}`]);
   results.push("same-name-markdown-unrelated-skill-does-not-hide-bundled-bare-mention");
 
   // Distinct basenames let one exact-tree comparison assert every edge without
@@ -1738,7 +1782,7 @@ function runContinuationDocumentationCases() {
   ]) {
     const repo = fixture(name, seed);
     edit(repo, native); edit(repo, web);
-    assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(repo) }).plan, "full-canonical", name);
+    assert.equal(planCanonicalChange({ eventName: "pull_request", ...proposed(repo) }).plan, "consumer-review", name);
     results.push(`continuation-unknown-consumer-refused:${name}`);
   }
   for (const file of [native, web]) {
@@ -1844,7 +1888,7 @@ function runIncomingReferenceCases() {
   commitAll(consumed.cwd, "existing test reader");
   consumed.baseSha = git(consumed.cwd, ["rev-parse", "HEAD"]).trim();
   consumed.write("docs/existing.md", "# Existing\n\nChanged contract.\n");
-  assert.throws(() => check(consumed), /received full-canonical/u);
+  assert.throws(() => check(consumed), /received consumer-review/u);
   results.push("unchanged-test-consumer-blocks-ordinary-prose-path");
   const dynamic = fixture("dynamic-document-consumer", "# Incoming\n");
   dynamic.write("scripts/dynamic-reader.mjs", 'readFileSync("docs/verification/" + requestedName);\n');

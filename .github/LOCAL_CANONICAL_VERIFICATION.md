@@ -261,9 +261,9 @@ node scripts/validate-canonical-docs-change.mjs \
   --head <exact-head-sha>
 ```
 
-It does not install dependencies or run unrelated runtime suites. A planner
-classification failure or ambiguous/unsupported change is not documentation-only
-and fails closed to the applicable behavior-affecting verification surface.
+It does not install dependencies or run unrelated runtime suites. If planning
+fails or the exact range exceeds its input bounds, Changed stops before taking
+a slot. Resolve the reported error or review the range before choosing checks.
 
 Document responsibilities are distinct from runtime qualification:
 
@@ -272,7 +272,8 @@ Document responsibilities are distinct from runtime qualification:
 | Ordinary explanatory documentation | `documentation-only`; exact diff and content review, optional standalone validator, no deciding run or receipt. Source search is a refusal screen, not proof of absent consumers. |
 | Authority/contract documentation | `operating-policy-only`; exact-tree references and actual machine-consumed interfaces. Review material authority changes explicitly. No runtime Full Canonical merely for wording, file count, or delegation from another document. |
 | Proven documentation disposition (path or anchor) | Incoming-reference validation against the proposed tree, plus owner/consumer/retention review. An anchor removal is reported even in an otherwise ordinary edit. No runtime PASS is claimed. |
-| Unknown or unsupported consumers/disposition | No cheap exemption. Preserve the conservative plan and resolve the material obligation in review; Full Canonical alone cannot prove safe deletion. |
+| Unresolved consumer of an in-place Markdown edit | `consumer-review` lists the source paths to inspect when the diff contains only documentation or eligible verification tooling. Resolve each use before accepting the change. |
+| Unknown or unsupported disposition | Review retained consumers and external obligations. Preserve the applicable product checks for mixed changes. |
 
 The existing change-owner manifest records audited documentation consumers and
 one reference-safe supporting-analysis disposition family. Root `AGENTS.md`,
@@ -330,14 +331,22 @@ runs `git diff --check`, and validates changed Markdown. Three sequential
 `npm ci` phases then prepare root, Apps and web-planning dependencies.
 
 For edits confined to verification tooling and its planning rules,
-`verification-review` selects no product phases. Changed returns
-`review_required` (exit 2) without spending an attempt. Reviewers choose the
-evidence needed for the decision. If a proposal changes the selector or its
-inputs, planning runs the accepted-base implementation against both immutable
-Git revisions. An independent reviewer can run the planner from a clean
-checkout of that base. A base that predates this rule keeps its own result.
-Mixed product changes retain their product obligations. The document validator
-accepts `--plan verification-review` for collateral Markdown.
+`verification-review` asks for evidence of the affected verifier behavior.
+An unresolved consumer yields `consumer-review` with the relevant source or
+package command. Both results return `review_required` (exit 2) from Changed
+before reserving an attempt. Inspect the sources in both revisions. A path in
+an evidence record calls for checking that reference. A reader, product
+command or packaged input calls for checks of the behavior that consumes it.
+Record the resolved obligation and evidence in the PR. The standalone Markdown
+validator accepts either plan for the static part of this review.
+
+When the proposal changes the selector, its inputs or the verification entry
+point, run the planner command above from a clean checkout of the accepted
+base with both Git commits available. Confirm that checkout's HEAD equals the
+accepted base before invoking Node. This starts the decision in trusted code.
+A candidate-side preview may forward to the base after it loads its own
+modules. Use that preview for development only. A base that predates a new
+rule keeps its own result. Mixed product changes retain their product obligations.
 
 #### Choosing checks for a reviewed change
 
@@ -501,10 +510,11 @@ Existing test deadlines and historical fixture inputs remain unchanged.
 
 Core/protocol, schema/migration/current-data, security/credentials/authority/
 process-isolation, shared native-host/runtime, package/build/distribution,
-compatibility, broad product composition, and unknown responsibilities remain
-full. Changes to the planner, owner manifests, executor, receipt, evidence
-projection, or their integrity contracts also remain full: a new narrow policy
-cannot approve its own implementation.
+compatibility, broad product composition, and unknown product responsibilities
+retain their applicable Full coverage. For changes to the planner, owner
+manifests, executor, receipt, evidence projection or their integrity contracts,
+apply the accepted-base Changed rules above. An explicit Full request selects
+the complete workload.
 
 Focused integration and operability commands remain available:
 

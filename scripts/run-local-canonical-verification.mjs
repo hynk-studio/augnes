@@ -41,7 +41,7 @@ import { BROWSER_IDENTITY_PREFIX, validPhaseBrowserUse, browserConsumersForPhase
 import { fileURLToPath } from "node:url";
 
 import {
-  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN,
+  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN,
   OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
   PERMANENT_BROWSER_PHASE_IDS,
   TARGETED_PHASE_ORDER,
@@ -325,8 +325,7 @@ export async function admitAndResolveVerificationPlan({
   const integrationBase = mode === "quick" ? null : await admitIntegrationBase({
     repositoryRoot: root, baseSha, headSha, transport,
   });
-  // A refused base must never reach responsibility selection, including its
-  // fail-closed-to-full fallback. Preserve a failed receipt with no phases.
+  // A refused base must never reach responsibility selection or any phases.
   const plan = integrationBase?.status === "refused" ? {
     planner_event: "pull_request",
     planner_status: "not_run",
@@ -401,50 +400,33 @@ export function resolveVerificationPlan({
     error.code = "identical_base_and_head";
     throw error;
   }
-  try {
-    const result = planner({
-      eventName: "pull_request",
-      baseSha,
-      headSha,
-      cwd, selection,
-    });
-    return {
-      ...(result.verification_selection ? { verification_selection: result.verification_selection } : {}),
-      planner_event: result.event,
-      planner_status: "pass",
-      planner_plan: result.plan,
-      selected_plan: mode === "full" ? "full-canonical" : result.plan,
-      planner_reason:
-        mode === "full" && result.plan !== "full-canonical"
-          ? "full_mode_explicitly_expands_narrow_plan"
-          : result.reason,
-      planner_change_count: result.change_count,
-      planner_changed_paths: result.changed_paths,
-      planner_full_reasons: result.full_reasons,
-      planner_owner_ids: result.owner_ids,
-      planner_targeted_phase_ids: result.targeted_phase_ids,
-      planner_browser_phase_ids:
-        mode === "full"
-          ? [...PERMANENT_BROWSER_PHASE_IDS]
-          : result.browser_phase_ids,
-    };
-  } catch (error) {
-    if (error.code === "invalid_verification_selection") throw error;
-    if (mode === "changed") {
-      return {
-        planner_event: "pull_request",
-        planner_status: "failed_closed_to_full",
-        planner_plan: null,
-        selected_plan: "full-canonical",
-        planner_reason: "planner_failure_requires_full_canonical",
-        planner_error_code: safeErrorCode(error),
-        planner_owner_ids: ["planner-failure"],
-        planner_targeted_phase_ids: [],
-        planner_browser_phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-      };
-    }
-    throw error;
-  }
+  const result = planner({
+    eventName: "pull_request",
+    baseSha,
+    headSha,
+    cwd, selection,
+  });
+  return {
+    ...(result.verification_selection ? { verification_selection: result.verification_selection } : {}),
+    planner_event: result.event,
+    planner_status: "pass",
+    planner_plan: result.plan,
+    selected_plan: mode === "full" ? "full-canonical" : result.plan,
+    planner_reason:
+      mode === "full" && result.plan !== "full-canonical"
+        ? "full_mode_explicitly_expands_narrow_plan"
+        : result.reason,
+    ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
+    planner_change_count: result.change_count,
+    planner_changed_paths: result.changed_paths,
+    planner_full_reasons: result.full_reasons,
+    planner_owner_ids: result.owner_ids,
+    planner_targeted_phase_ids: result.targeted_phase_ids,
+    planner_browser_phase_ids:
+      mode === "full"
+        ? [...PERMANENT_BROWSER_PHASE_IDS]
+        : result.browser_phase_ids,
+  };
 }
 
 export function buildPhasePlan({
@@ -555,8 +537,9 @@ export async function executeLocalCanonicalVerification({
   const declared = mode === "quick" ? null : await admitAndResolveVerificationPlan({
     mode, baseSha: requestedBaseSha, headSha: requestedHeadSha, selection,
   });
-  if (declared?.plan.selected_plan === VERIFIER_REVIEW_PLAN) {
-    const result = { selected_plan: VERIFIER_REVIEW_PLAN, base: requestedBaseSha, head: requestedHeadSha,
+  if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(declared?.plan.selected_plan)) {
+    const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
+      ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
       status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
     console.log(JSON.stringify(result));
     return { exitCode: 2, ...result };
