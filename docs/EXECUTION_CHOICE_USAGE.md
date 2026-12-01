@@ -34,10 +34,22 @@ this implementation does not install it or activate a reviewer.
 4. For configured review, the chosen option needs a currently configured
    `review_connection` for `action: participate`. Supply the actual consumer's `purpose`, `question`,
    `success`, `checks`, `dependency_order`, `material_refs` and `recheck` conditions.
-   Select whole excerpts whose bytes suffice for that bounded review. Inspect the
-   returned material and request arguments, then explicitly use the existing
-   `augnes_review_repository_work` request action. The reviewer uses
-   `augnes_read_review_request` before `augnes_reply_to_review`. No Events activation
+   Use `material_refs` to name the whole excerpts needed to answer the question.
+   Before sending, check what this recipient can read. Even if the request names
+   one excerpt, `augnes_read_review_request` returns the question, the work
+   definition and every selected note in the current packet, including the saved
+   choice.
+
+   If that scope exceeds what the recipient needs or is permitted to see,
+   narrow the source selection through ordinary revision and prepare a fresh
+   choice and request on the revised work. To keep the work definition or other
+   selected notes private, choose the
+   [manual contribution route](#manual-contribution-without-a-configured-reviewer-1511),
+   select only the permitted excerpts, and inspect `delivery` before relaying it.
+
+   Inspect the prepared material and request arguments before using the `request`
+   action of `augnes_review_repository_work` to send a configured request. The
+   reviewer reads that request before using `augnes_reply_to_review`. No Events activation
    is needed for this supported explicit-call path. Configured access alone is
    neither delivery nor observed competence.
 5. Read back the exact returned response. Deliberately use, partly use, retain,
