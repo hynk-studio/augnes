@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import type { ProjectSelectionRevision } from "../lib/vnext/project-selection";
+import type { CodexRepositoryWorkSourcesV01, CodexRepositoryWorkDefinitionSourcesV01 } from "../types/vnext/codex-repository-work-sources";
 
 import assert from "node:assert/strict";
 import { buildEvidenceRecordV01, buildClaimRecordV01, createClaimApplicabilityScopeV01 } from "../lib/vnext/project-verify-material";
@@ -1036,7 +1037,8 @@ async function assertCurrentWorkSourcesV01(): Promise<void> {
  */
 async function assertOrdinarySourceDispatchV01(
   repositoryRoot: string, binding: string, staleBinding: string,
-  sourceProjection: unknown, definitionProjection: unknown, proxyToken: string, foreignSourceBinding: string,
+  sourceProjection: CodexRepositoryWorkSourcesV01, definitionProjection: CodexRepositoryWorkDefinitionSourcesV01,
+  proxyToken: string, foreignSourceBinding: string,
 ): Promise<void> {
   const requests: unknown[] = [], unexpected: string[] = [];
   const instance = process.env.AUGNES_RUNTIME_INSTANCE_ID!, generation = process.env.AUGNES_RUNTIME_GENERATION_ID!;
@@ -1091,7 +1093,7 @@ async function assertOrdinarySourceDispatchV01(
       { repository_root: repositoryRoot, expected_snapshot_binding: binding, include_work_definition: true },
     ]);
 
-    const originalSources = ordinary.sources as Array<Record<string, unknown> & { source_binding: string; excerpt_text: string }>;
+    const originalSources = ordinary.sources;
     const sourceBindings = originalSources.map(source => source.source_binding);
     const expectedInventory = originalSources.map(({ excerpt_text, ...metadata }) => ({ ...metadata, excerpt_utf8_bytes: Buffer.byteLength(excerpt_text, "utf8") }));
     const inventoryResult = await call({ sourceSelection: { mode: "inventory" } });
