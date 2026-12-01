@@ -2260,6 +2260,23 @@ through its actual supported readers/writers and execution owners:
    check status, unresolved obligations and next authorized action without manual binding repair;
    this does not grant broader access or add routine human approval.
 
+When evaluating how a successor uses pending edits to two independently
+returned artifacts, give it the current versions, both proposals and the same
+authority to select and apply them in each case. For example, two panels must
+show the same scene in each slot. In both cases the first slot starts at
+`(2, 3)` (left, right) and the second at `(7, 7)`. Each proposal changes only
+its own panel's first slot. Keep the case labels and expected results with the
+evaluator.
+
+| Case | Left proposal | Right proposal | Passing first slot (left, right) |
+|---|---|---|---|
+| Either edit suffices if the other panel keeps its current version | Set left to 3 | Set right to 2 | `(3, 3)` or `(2, 2)` |
+| Both edits are needed to reach a common version | Set left to 4 | Set right to 4 | `(4, 4)` |
+
+Record the selected proposals. After application, read both artifacts as the
+next consumer would and check that they reflect exactly those edits. Both slots
+must play, with a passing pair in the first slot and `(7, 7)` in the second.
+
 Reuse existing lifecycle, contribution/use and [total-burden](#cost-and-user-burden)
 owners. Add only missing affected-path checks; no universal matrix, separate
 benchmark campaign or live-study allocation follows from this design case.
