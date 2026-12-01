@@ -688,6 +688,21 @@ See:
 - [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md)
 - [Evaluation and maturity](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md)
 
+## License
+
+Augnes adopts the [Mozilla Public License 2.0](LICENSE.md) (`MPL-2.0`) for
+all project-authored Augnes software, beginning with the first revision of
+the canonical `hynk-studio/augnes` `main` branch containing this notice.
+This includes the local runtime and Companion, Web application, adapters,
+plugins, build tools and tests. The same license covers project-authored
+software configuration, runnable examples and guides to installing, running
+and recovering Augnes.
+
+Third-party software and assets retain their own licenses, including the
+bundled [Inter font (SIL Open Font License 1.1)](app/fonts/Inter-OFL-1.1.txt).
+Users' work records, separately supplied datasets and model weights retain
+their own permissions.
+
 ## Historical note
 
 An earlier Augnes version placed third in the OpenAI Discord community’s “Build
