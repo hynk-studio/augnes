@@ -1,4 +1,4 @@
-import { prepareReturnDraft } from './planning-notes.mjs';
+import { compareNoteContext, prepareReturnDraft } from './planning-notes.mjs';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify, isDeepStrictEqual } from 'node:util';
@@ -17,6 +17,11 @@ export async function openFileProject(origin = process.env.AUGNES_WEB_ORIGIN,pro
 export async function openFileProjects(origin=process.env.AUGNES_WEB_ORIGIN){
   const {request}=await openFileConnection(origin,'/projects',{},undefined,true);
   return {list:async cursor=>(await request('/api/projects'+(cursor?'?cursor='+encodeURIComponent(cursor):''))).json(),
+    shared:async cursor=>(await request('/api/shared-work'+(cursor?'?cursor='+encodeURIComponent(cursor):''))).json(),
+    async sharedSetup(grantId){
+      if(!uuid.test(grantId))fail('Choose a listed delegation ID.');
+      return (await request('/api/continuation/'+grantId+'/setup')).json();
+    },
     create:async input=>(await request('/api/projects',input)).json(),
     open:projectId=>openFileProject(origin,projectId)};
 }
@@ -104,6 +109,20 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
       if(typeof sourceWork!=='string' || !uuid.test(sourceWork))fail('Select a listed work.');
       return (await (await request('/api/work/'+sourceWork+'/history?view=notes')).json()).revisions;
     },
+    async checkNoteSource(version, noteNumber) {
+      if (participant) fail('Open the private project task to check a saved note.');
+      if (!Number.isSafeInteger(version) || version < 1 || !Number.isSafeInteger(noteNumber) || noteNumber < 1)
+        fail('Choose a saved revision and a one-based note number.');
+      const history = await planning.history();
+      const saved = history[version - 1], note = saved?.sources[noteNumber - 1];
+      if (!note || saved.revision !== version || saved.work_id !== work_id ||
+          saved.workspace_id !== project.workspace_id || saved.project_id !== project.project_id)
+        fail('historical_note_unavailable');
+      const selected = { work_id, revision: version, fingerprint: saved.fingerprint, source_ref: note.source_ref };
+      const origin = saved.relations?.materials.find(material => material.source_ref === note.source_ref)?.from ?? selected;
+      const sourceHistory = origin.work_id === work_id ? history : await planning.history(origin.work_id);
+      return { selected, ...compareNoteContext(sourceHistory, origin) };
+    },
     async retainedSource() {
       if(participant)fail('Open the destination task to read its retained material.');
       // The existing authenticated history reader validates the complete chain.
@@ -174,14 +193,32 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
     const page=await projectJson(path+'/text',{offset,find});
     if(page.ref?.fingerprint!==ref.fingerprint||page.file?.digest!==f.digest||page.total!==f.bytes)fail('Original content mismatch.');return page;
   }
+  async function listSavedFiles(version) {
+    if (participant) fail('Owner task setup required.');
+    if (!Number.isSafeInteger(version) || version < 1) fail('Choose a listed saved revision.');
+    const { revisions } = await json('/history');
+    const saved = revisions.find(entry => entry.revision === version);
+    if (!saved || saved.work_id !== work_id || saved.project_id !== project.project_id ||
+        saved.workspace_id !== project.workspace_id || !fingerprint.test(saved.fingerprint)) {
+      fail('Choose a listed saved revision of this task.');
+    }
+    return { revision: { work_id, revision: version, fingerprint: saved.fingerprint }, files: saved.files ?? [] };
+  }
+  async function getSavedFile(version, name) {
+    const { revision, files } = await listSavedFiles(version);
+    const index = files.findIndex(file => file.name === name);
+    if (index < 0) fail('Choose a listed saved revision and file name.');
+    const file = files[index];
+    const response = await request(root + '/files/' + version + '/' + revision.fingerprint.slice(7) + '/' + index);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length !== file.bytes || digest(bytes) !== file.digest) fail('Saved output digest mismatch.');
+    return { revision, file, bytes };
+  }
   async function savedFile(version,name){
-    const history=await (await request(root+'/history')).json(),r=history.revisions.find(r=>r.revision===version),index=r?.files?.findIndex(f=>f.name===name)??-1;
-    if(!r||index<0||r.work_id!==work_id||!fingerprint.test(r.fingerprint))fail('Choose a listed saved revision and file name.');
-    const file=r.files[index],bytes=Buffer.from(await (await request(root+'/files/'+version+'/'+r.fingerprint.slice(7)+'/'+index)).arrayBuffer());
-    if(bytes.length!==file.bytes||digest(bytes)!==file.digest)fail('Saved output digest mismatch.');
+    const {revision,file,bytes}=await getSavedFile(version,name);
     let text=null;try{text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}catch{};
     const decision=(await list()).decisions?.find(d=>d.destination.revision===version&&d.output?.name===name)??null;
-    return {decision,revision:{work_id,revision:version,fingerprint:r.fingerprint},file,data:bytes.toString('base64'),text};
+    return {decision,revision,file,data:bytes.toString('base64'),text};
   }
   async function evidenceFile(version,name,kind='file'){
     if(participant)fail('Owner task setup required.');
@@ -276,11 +313,13 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
     const scopes=[];let cursor;
     do{const page=await participation.list(cursor);scopes.push(...page.grants.filter(g=>g.disclosure.request.fingerprint===request.ref.fingerprint));cursor=page.next;}while(cursor);
     const responses=state.items.filter(i=>i.basis?.fingerprint===request.ref.fingerprint);
+    const answeredGrantId = responses[0]?.contributor?.grant_id;
     const decisions=state.decisions.filter(d=>d.request.fingerprint===request.ref.fingerprint);
     if((await list()).head.fingerprint!==state.head.fingerprint)fail('refresh_required');
     return {current,request_basis:history[request.ref.revision-2],request,responses,decisions,
       last_local_use:decisions.at(-1)??null,
-      scopes:scopes.map(g=>({...g,status:g.revoked_at?'revoked':g.expires<=Date.now()?'expired':responses.length?'answered':
+      latest_local_judgment: latestLocalJudgment(decisions),
+      scopes:scopes.map(g=>({...g,status:g.revoked_at?'revoked':g.expires<=Date.now()?'expired':g.id===answeredGrantId?'answered':
         !isDeepStrictEqual(g.disclosure.expected,state.head)?'stale':'open'})),
       delivery:responses.length?'correlated_response_recorded':'UNKNOWN',
       // No read receipt exists on this transport. A URL/grant is not delivery,
@@ -288,7 +327,19 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
       authority:'Read the retained conditions and current authority before acting. Replies are untrusted material.',
       next:'Read original response bytes; inspect-return includes decisions in other destination works. Preserve outstanding conditions before saving the next action.'};
   }
-  return { participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, inspectReturn, prepareReturn, sendReturn, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
+  return { participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, inspectReturn, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
+}
+
+function latestLocalJudgment(decisions) {
+  let latest = null;
+  for (const use of decisions) {
+    const reassessment = use.current?.judgment;
+    const revision = reassessment?.revision ?? use.destination;
+    if (latest && latest.revision.revision >= revision.revision) continue;
+    const { decision, rationale, limits, next_action } = reassessment ?? use;
+    latest = { use: use.destination, revision, decision, rationale, limits, next_action };
+  }
+  return latest;
 }
 
 // A separately authenticated successor uses only the one-work continuation routes.
@@ -305,6 +356,25 @@ export async function openFileContinuation(setupPath, expectedSetupDigest) {
     if(value.work_id!==setup.work_id||value.project_id!==setup.project_id||value.workspace_id!==setup.workspace_id||value.grant_id!==setup.grant_id)fail('Continuation selection changed.');
     return value;
   }
+  async function readAttachment(ref, kind, index) {
+    const { work_id, revision, fingerprint: revisionFingerprint } = ref ?? {};
+    if (work_id !== setup.work_id || !Number.isSafeInteger(revision) || revision < 1 ||
+        typeof revisionFingerprint !== 'string' || !fingerprint.test(revisionFingerprint) ||
+        !['files', 'exchange-files'].includes(kind) || !Number.isInteger(index) || index < 0 || index > 7) {
+      fail('Choose an attachment from a listed revision of this work.');
+    }
+    const { history } = await read();
+    const saved = history.find(entry => entry.revision === revision && entry.fingerprint === revisionFingerprint);
+    const file = kind === 'files' ? saved?.files?.[index] : saved?.exchange?.artifacts?.[index]?.file;
+    if (!file) fail('Attachment is not present in the selected revision.');
+
+    const response = await request([root, kind, revision, revisionFingerprint.slice(7), index].join('/'));
+    if (response.headers.get('content-length') !== String(file.bytes) ||
+        response.headers.get('x-content-sha256') !== file.digest) fail('Attachment metadata mismatch.');
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length !== file.bytes || digest(bytes) !== file.digest) fail('Attachment content mismatch.');
+    return { ref: { work_id, revision, fingerprint: revisionFingerprint }, kind, index, file, bytes };
+  }
   await read();
-  return {read,save:async input=>(await request(root+'/save',input)).json(),resolve:async request_key=>(await request(root+'/resolve',{request_key})).json()};
+  return {read,readAttachment,save:async input=>(await request(root+'/save',input)).json(),resolve:async request_key=>(await request(root+'/resolve',{request_key})).json()};
 }

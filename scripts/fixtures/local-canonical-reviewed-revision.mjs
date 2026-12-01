@@ -1,3 +1,4 @@
+import { AUXILIARY_EXECUTION_BUDGETS } from "../local-canonical-closeout-budgets.mjs";
 import { runSerialAggregateControls } from "./local-canonical-serial-aggregate.mjs";
 // Synthetic fixture only: production proof, authority, edge and fresh reader.
 import { fixtureNow, withAdjacentAuthorityClock } from "./local-canonical-authority-clock.mjs";
@@ -21,8 +22,9 @@ import {checkSpentCommission,completeGitRevisionControls,checkFinalDependency,ch
 import {GIT_ACQUISITION_REPAIR,gitAcquisitionIncident,gitRevisionInventory,gitReviewTarget} from "../local-canonical-git-observation.mjs";
 import {CANONICAL_NODE_VERSION} from "../local-canonical-environment.mjs";
 import {inspectGitRevisionPreparation} from "../local-canonical-attempts.mjs";
+import {fixtureRunId} from "./local-canonical-improvement.mjs";
 import {baseReceipt} from "./local-canonical-receipt-v3.mjs";
-import {runMaterialSourceControls,seedMaterialSourceFiles,prepareMaterialSourcePredecessor,inspectMaterialIntegrationCold} from "./local-canonical-material-source.mjs";
+import {runMaterialSourceControls,seedMaterialSourceFiles,prepareMaterialSourcePredecessor,inspectMaterialIntegrationCold,runProspectiveReviewedIntegrationFixture} from "./local-canonical-material-source.mjs";
 import {runMaintenanceAllowanceControls} from "./local-canonical-maintenance-allowance.mjs";
 
 const self=fileURLToPath(import.meta.url), quiet={write(){}}, clone=v=>structuredClone(v);
@@ -49,7 +51,7 @@ const transport=(c,mutate=v=>v)=>createGitHubObserverAuthorizationTransport(999,
 }});
 async function freshReader(c, packet, run = runCanonicalChild) {
   const result=await run({command:process.execPath,args:[self,"--cold",packet],cwd:c.checkout,env:c.env,
-    suite:"reviewed-revision",label:"fresh receipt reader",timeoutMs:15000,stdout:quiet,stderr:process.stderr});
+    suite:"reviewed-revision",label:"fresh receipt reader",timeoutMs:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs,stdout:quiet,stderr:process.stderr});
   assert(result.exit_observed && result.streams_closed && result.cleanup_completed && result.remaining_owned_processes===0);
   assert.equal(result.exit_code,0);
 }
@@ -59,7 +61,24 @@ const auth=(c,p,mutate)=>authorizeReviewedRevision(p,{transport:transport(c,muta
     assert(req.args[1].endsWith("/pulls/"+c.authority.contractPr+"/reviews/"+p.authorization.contract_review.id));
     return (mutate??(v=>v))(clone(c.authority.contractReview),req.args[1]);
   }})} : {})});
-const begin=(c,p,a,extra={})=>beginAttempt({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:p.branch,head:p.head,tree:p.tree,acceptedMain:p.base,runId:"revision-"+p.commission.ordinal,contractFingerprint:digest("contract"),sourceCorrection:p,revisionAuthorization:a,revisionInputs:c.inputs,revisionLive:c.live,...extra});
+const begin=(c,p,a,extra={})=>beginAttempt({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:p.branch,head:p.head,tree:p.tree,acceptedMain:p.base,runId:fixtureRunId("revision-"+p.commission.ordinal),contractFingerprint:digest("contract"),sourceCorrection:p,revisionAuthorization:a,revisionInputs:c.inputs,revisionLive:c.live,...extra});
+function assertRaceRefusal(error, anchor, proof) {
+  // The predecessor mutex can refuse a writer before the winning edge exists.
+  // The parent checks the physical reservation after both contenders exit.
+  if (error.code === "attempt_family_mutation_busy") return;
+  if (error.code !== "attempt_candidate_superseded") {
+    assert(["EEXIST","ENOENT","attempt_latest_tip_required","revision_validated_lineage_changed","revision_material_changed_during_validation"].includes(error.code), error.message);
+    return;
+  }
+  // The winner publishes the immutable predecessor edge before opening its
+  // candidate attempt. The attempt's directory entry may precede its contents.
+  const families = path.join(anchor, ".augnes-local-verification", "families");
+  const familyId = family(proof.branch, proof);
+  const edge = read(path.join(families, proof.prior_family_id, "correction-successor.json"));
+  assert.deepEqual(edge, {contract:"augnes.local-canonical-successor.v2", kind:"reviewed_revision",
+    family_id:familyId, head:proof.head, tree:proof.tree, proof_fingerprint:digest(proof)});
+  assert(lstatSync(path.join(families, familyId, "attempt-1.json")).isFile());
+}
 const stock=(c,r,a)=>inspectAttemptRecords({anchorRoot:c.anchor,repositoryRoot:c.checkout,receipt:r,revisionAuthorization:a,revisionInputs:c.inputs,revisionLive:c.live});
 const natural={exit_code:0,signal:null,timed_out:false,cancelled:false,spawn_error_code:null,exit_observed:true,streams_closed:true,cleanup_completed:true,remaining_owned_processes:0,termination_reason:"natural_exit",duration_ms:1};
 function artifact(c,name,value){const f=path.join(c.artifacts,name);write(f,value);return{artifact:name,sha256:digest(readFileSync(f))};}
@@ -75,14 +94,33 @@ function receipt(c,a,disposition="product_failure"){
   phases:[{id:"integration",status:disposition==="completed_success"?"pass":"failure"}],outcome:{disposition,safety:fault?"blocked":"preserved_within_observed_scope",first_fault:fault},checkout_ownership:{released:true},capacity_ownership:{released:true},
   cleanup:{completed:true,remaining_owned_processes:0,companion_service:{restored:true},isolated_resources:{completed:true}}});}
 const storeReceipt=(c,r)=>write(path.join(c.checkout,".augnes-local-verification/receipts",r.run.id+".json"),r);
-const gitFor = c => args => execFileSync("git", args, {cwd:c.checkout, env:c.env, timeout:5000, maxBuffer:1024*1024, stdio:["ignore","pipe","pipe"]});
+const gitFor = c => args => {
+  // Whole binary-diff consumers hash raw complete bytes. Match the production
+  // material/integration readers' finite cap without widening other Git reads.
+  const prefixes = [
+    ["diff","--binary","--full-index","--no-ext-diff","--no-textconv"],
+    ["diff","--binary","--no-ext-diff","--no-textconv","--no-renames"],
+    ["diff","--binary","--no-ext-diff","--no-textconv"],
+  ];
+  const binaryDiff = Array.isArray(args) && args.every(value => typeof value === "string") && prefixes.some(prefix =>
+    prefix.every((value,index) => args[index] === value) &&
+    /^[a-f0-9]{40}$/u.test(args[prefix.length] ?? "") &&
+    /^[a-f0-9]{40}$/u.test(args[prefix.length+1] ?? "") &&
+    args[prefix.length+2] === "--" && args.slice(prefix.length+3).every(file =>
+      typeof file === "string" && /^[A-Za-z0-9_./\[\]-]+$/u.test(file) &&
+      !file.startsWith("/") && !file.startsWith("-") &&
+      file.split("/").every(part => part && part !== "." && part !== "..")));
+  return execFileSync("git", args, {cwd:c.checkout, env:c.env, timeout:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs,
+    maxBuffer:(binaryDiff?16:1)*1024*1024, stdio:["ignore","pipe","pipe"]});
+};
 function attachGit(c,gitIncident) {
   c.git = gitFor(c);
   c.commit=value=>{write(path.join(c.checkout,"scripts/fixture.mjs"),"export const value="+value+";\n"+(gitIncident?'import assert from "node:assert/strict";\nassert.equal(value,4);\nconsole.log("corrected behavior");\n':""));c.git(["add","scripts"]);c.git(["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--quiet","-m","value "+value]);return c.git(["rev-parse","HEAD"]).toString().trim();};
 }
 function setup(root,browser=false){
-  const directGitInput=browser==="git-input-direct", inputSourceSuccessor=browser==="git-input-successor", inputRevision=browser==="git-input" || directGitInput || inputSourceSuccessor, gitIncident=browser==="git" || inputRevision, product="apps/web_planning/src/client.js.txt";
-  const c={checkout:path.join(root,"checkout"),anchor:path.join(root,"anchor"),branch:"codex/reviewed-revision",root,directGitInput};
+  const wholeFileGit = browser === "git-input-whole-file";
+  const directGitInput=browser==="git-input-direct" || wholeFileGit, inputSourceSuccessor=browser==="git-input-successor", inputRevision=browser==="git-input" || directGitInput || inputSourceSuccessor, gitIncident=browser==="git" || inputRevision, product="apps/web_planning/src/client.js.txt";
+  const c={checkout:path.join(root,"checkout"),anchor:path.join(root,"anchor"),branch:"codex/reviewed-revision",root,directGitInput,wholeFileGit};
   mkdirSync(c.checkout);mkdirSync(c.anchor);c.owner=acquireCheckoutVerificationOwnership({repositoryRoot:c.checkout});c.env=buildCanonicalChildEnvironment({temporaryRoot:root});
   attachGit(c,gitIncident && (!inputRevision || inputSourceSuccessor));
   if (gitIncident && !inputRevision) {
@@ -96,6 +134,7 @@ function setup(root,browser=false){
     write(path.join(c.checkout,"scripts/audit-subject.mjs"),"export const permitted = true;\n");
     write(path.join(c.checkout,"scripts/audit-driver.mjs"),'import assert from "node:assert/strict";\nimport {permitted} from "./audit-subject.mjs";\nconsole.log(JSON.stringify({permitted,expected:false}));\nassert.equal(permitted,false);\n');
   }
+  if (wholeFileGit) write(path.join(c.checkout,"scripts/local-canonical-whole-file-git.mjs"), readFileSync(new URL("../local-canonical-whole-file-git.mjs", import.meta.url)));
   c.git(["init","--quiet","-b",c.branch]);c.base=c.commit(1);c.baseTree=c.git(["rev-parse","HEAD^{tree}"]).toString().trim();
   c.inputs={contract:"augnes.local-canonical-runtime-inputs.v1",node:{location_fingerprint:digest("current-node"),observation:{present:true,sha256:digest("node"),metadata:{mode:"33261",uid:"1",gid:"1",device:"1",inode:"1",links:"1",bytes:"4",mtime_ns:"1",ctime_ns:"1"},permission_identity:digest("node permissions"),executable_identity_policy:"shared-posix-v1"}},
     headers:{location_fingerprint:digest("headers"),observation:{contract:"augnes.local-canonical-node-headers.v1",present:true,location_fingerprint:digest("headers"),inventory_sha256:digest("inventory"),content_sha256:digest("content"),permission_sha256:digest("permissions"),entries:2,bytes:10}}};
@@ -105,11 +144,21 @@ function setup(root,browser=false){
   if(inputRevision){
     c.git(["remote","add","origin","https://github.com/hynk-studio/augnes.git"]);
     c.git(["config",`branch.${c.branch}.remote`,"origin"]);
-    c.git(["config",`branch.${c.branch}.merge`,"refs/heads/main"]);
-    const observe=()=>freezeInputContract({resources:[createGitTrackingResource(path.join(c.checkout,".git/config"),[c.checkout])],pathKind:"isolated-model-free-v1",binding:{}}).snapshot().resources[0];
+    c.git(["config",`branch.${c.branch}.merge`,wholeFileGit ? `refs/heads/${c.branch}` : "refs/heads/main"]);
+    const file = path.join(c.checkout,".git/config");
+    const historicalRole = wholeFileGit ? { id:"git-config", file, classification:"execution" } : createGitTrackingResource(file,[c.checkout]);
+    const observe=()=>freezeInputContract({resources:[historicalRole],pathKind:"isolated-model-free-v1",binding:{}}).snapshot().resources[0];
     c.gitDeclaration.resources[0]=observe();
-    c.git(["config",`branch.${c.branch}.merge`,`refs/heads/${c.branch}`]);
+    if (wholeFileGit) {
+      c.emailOffset = readFileSync(file).length;
+      c.git(["config","--local","user.email","private-fixture@example.invalid"]);
+      c.emailPostimage = readFileSync(file);
+    } else c.git(["config",`branch.${c.branch}.merge`,`refs/heads/${c.branch}`]);
     c.gitChangedObservation=observe().before;
+    if (wholeFileGit) {
+      c.git(["config","branch.unrelated.remote","origin"]);
+      c.git(["config","branch.unrelated.merge","refs/heads/unrelated"]);
+    }
     c.git(["update-ref","refs/remotes/origin/"+c.branch,c.acceptedHead]);
   }
   const a=beginAttempt({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:c.branch,head:c.acceptedHead??c.base,tree:c.acceptedTree??c.baseTree,runId:"root-failure",contractFingerprint:gitIncident?digest(c.gitDeclaration):digest("root")});
@@ -197,7 +246,7 @@ async function prepareSettlement(c) {
 
 // Acquisition edge controls are synthetic, use the existing fixture/ledger/transport,
 // and never touch the actual commission or retained receipt.
-async function acquisitionProposalControls(parentRoot, lifecycle, retainMaterialPredecessor = false) {
+async function acquisitionProposalControls(parentRoot, lifecycle, retainMaterialPredecessor = false, seedSources = null) {
   return withAdjacentAuthorityClock(async () => {
   const runOwned = createTrackedReviewChildRunner(lifecycle, runCanonicalChild);
   const root=path.join(parentRoot,"acquisition-proposal");mkdirSync(root);
@@ -208,12 +257,13 @@ async function acquisitionProposalControls(parentRoot, lifecycle, retainMaterial
   const complete=(a,r)=>{storeReceipt(c,r);finishAttempt(a,{receiptFingerprint:r.integrity.content_fingerprint,disposition:r.outcome.disposition,cleanupComplete:true});
     const file=path.join(c.anchor,".augnes-local-verification/families",a.family_id,"completion-1.json");write(file,{...read(file),finished_at:time(-60000)});return file;};
   const acquisitionBehavior=async()=>{
-    const result=await runOwned({command:process.execPath,args:[driver],cwd:c.checkout,env:c.env,suite:"git-acquisition-proposal",label:"owned behavioral control",timeoutMs:5000,stdout:quiet,stderr:quiet,log(){}});
+    const result=await runOwned({command:process.execPath,args:[driver],cwd:c.checkout,env:c.env,suite:"git-acquisition-proposal",label:"owned behavioral control",timeoutMs:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs,stdout:quiet,stderr:quiet,log(){}});
     assert(result.cleanup_completed&&result.remaining_owned_processes===0&&result.exit_observed&&result.streams_closed);
     return {command:"node "+driver,tested_source_head:c.git(["rev-parse","HEAD"]).toString().trim(),finished_at:time(0),result,environment:digest("synthetic controlled runtime")};
   };
   try {
     if(retainMaterialPredecessor) seedMaterialSourceFiles(c,write);
+    if(seedSources) seedSources(c,write);
     write(path.join(c.checkout,input),"export const coherent = false;\n");
     write(path.join(c.checkout,driver),'import assert from "node:assert/strict"; import {coherent} from "./local-canonical-inputs.mjs"; console.log({coherent}); assert.equal(coherent,true);\n');commit();
     write(path.join(c.checkout,".git/info/exclude"),".augnes-local-verification/\n");c.git(["update-ref","refs/remotes/origin/main",c.base]);
@@ -316,7 +366,7 @@ async function acquisitionProposalControls(parentRoot, lifecycle, retainMaterial
     const coldPacket=path.join(c.artifacts,"interrupted-stock-packet.json");
     write(coldPacket,{anchor:c.anchor,checkout:c.checkout,branch:c.branch,file:c.file,inputs:c.inputs,live:c.live,authority:c.authority,receipt:receipt(c,attempt)});
     const cold=await runOwned({command:process.execPath,args:[self,"--cold-acquisition",coldPacket],cwd:c.checkout,env:c.env,
-      suite:"reviewed-revision",label:"fresh interrupted acquisition stock",timeoutMs:15000,stdout:quiet,stderr:process.stderr,log(){}});
+      suite:"reviewed-revision",label:"fresh interrupted acquisition stock",timeoutMs:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs,stdout:quiet,stderr:process.stderr,log(){}});
     assert(cold.exit_code===0&&cold.exit_observed&&cold.streams_closed&&cold.cleanup_completed&&cold.remaining_owned_processes===0);
     const exportable=finalizeReceipt({...clone(baseReceipt),...receipt(c,attempt),final:{result:"failure",exit_status:1,reason_codes:["interrupted"]}});
     const exported=createPrivateReviewExport(exportable);
@@ -423,6 +473,8 @@ async function ordinaryInitialControls(parentRoot,lifecycle) {
       c.authority.review=review;write(c.file,original);
     }
     for(const mutate of [v=>v.extra=true,v=>v.commission.ordinal=2,v=>v.commission.maximum_invocations=2,v=>v.commission.source_revision="material-source-correction-v1",
+      v=>v.commission.source_revision="prospective-requalification-v1",v=>v.commission.registered_owner="model-host-succession-benchmark",
+      v=>v.commission.registered_owner=false,v=>v.commission.registered_owner=null,
       v=>v.commission.preparation_revision="unknown",v=>v.commission.reviewed_workload=false,v=>v.kind="companion_readiness_timeout",v=>delete v.authorization,v=>delete v.accepted.review]){
       const bad=clone(c.proof);mutate(bad);write(c.file,bad);assert.throws(()=>proof(c));assert.throws(()=>begin(c,{...bad,local_relative_path:p.local_relative_path},a));assert(!existsSync(edge));write(c.file,original);
     }
@@ -470,7 +522,7 @@ if(process.argv[2]==="--cold"){
       assert.equal(stock({...c,live:stale},r,a),false,"stale current observation must refuse stock");
     }
     c.live=observeFixtureLive(c);
-    const git=args=>execFileSync("git",args,{cwd:c.checkout,encoding:"utf8",timeout:5000}).trim();
+    const git=args=>execFileSync("git",args,{cwd:c.checkout,encoding:"utf8",timeout:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs}).trim();
     const currentIdentity={...c.stockContext.currentIdentity,head_sha:git(["rev-parse","HEAD"]),branch:git(["symbolic-ref","--short","HEAD"])};
     const result=inspectReceiptForDecision(r,{...c.stockContext,currentIdentity,currentAttemptRecordsValid:stock(c,r,a),
       currentInputStateValid:digest(c.inputs)===p.inputs.identity_sha256 && !r.inputs.prepared_dependencies?.some(v=>v.after===null)});
@@ -485,9 +537,9 @@ if(process.argv[2]==="--cold"){
 }else if(process.argv[2]==="--race"){
   const c=read(process.argv[3]);c.owner=acquireCheckoutVerificationOwnership({repositoryRoot:c.checkout});
   try{const p=proof(c),a=await auth(c,p);write(c.ready,"ready");while(!existsSync(c.go))await new Promise(r=>setTimeout(r,5));
-    try{begin(c,p,a);console.log("admitted");}catch(e){assert(["EEXIST","ENOENT","attempt_latest_tip_required","revision_validated_lineage_changed","revision_material_changed_during_validation"].includes(e.code),e.message);console.log("refused");}
+    try{begin(c,p,a);console.log("admitted");}catch(e){assertRaceRefusal(e,c.anchor,p);console.log("refused");}
   }finally{releaseCheckoutVerificationOwnership(c.owner,c.checkout);}
-}else if (["--run-maintenance-reader-fixtures","--run-maintenance-budget-fixtures"].includes(process.argv[2]) || ["git","git-input","git-input-direct","git-input-lifecycle","git-input-successor","git-successor","commission","successor","final-input","final-successor","post-pass","post-pass-controls","post-pass-successor","material-source","material-controls","material-successor","material-final","material-stock","material-integration-preparation","material-integration-reservation","material-reservation"].some(g => process.argv[2] === "--run-"+g+"-fixtures")) {
+}else if (["--run-maintenance-reader-fixtures","--run-maintenance-budget-fixtures"].includes(process.argv[2]) || ["git","git-input","git-input-direct","git-input-whole-file","git-input-lifecycle","git-input-successor","git-successor","commission","successor","final-input","final-successor","post-pass","post-pass-controls","post-pass-successor","material-source","material-controls","material-successor","material-final","material-stock","material-integration-preparation","material-integration-reservation","material-reservation"].some(g => process.argv[2] === "--run-"+g+"-fixtures")) {
   const readerMode=process.argv[2]==="--run-maintenance-reader-fixtures";
   const budgetMode=process.argv[2]==="--run-maintenance-budget-fixtures",maintenanceMode=readerMode||budgetMode;
   const group = readerMode?"maintenance-reader":budgetMode?"maintenance-budget":process.argv[2].slice(6,-9), handoff = JSON.parse(process.argv[3]);
@@ -501,7 +553,7 @@ if(process.argv[2]==="--cold"){
   const runOwned=createTrackedReviewChildRunner(lifecycle,runCanonicalChild);
   let c;
   try {
-    if (["git","git-input","git-input-direct","git-input-lifecycle","git-input-successor"].includes(group)) {mkdirSync(dir,{mode:0o700}); c=setup(dir,group === "git-input-lifecycle" ? "git-input" : group);}
+    if (["git","git-input","git-input-direct","git-input-whole-file","git-input-lifecycle","git-input-successor"].includes(group)) {mkdirSync(dir,{mode:0o700}); c=setup(dir,group === "git-input-lifecycle" ? "git-input" : group);}
     else {
       assert.equal(realpathSync(dir),dir);
       c = read(path.join(dir,"context.json")); c.root=dir;
@@ -511,7 +563,7 @@ if(process.argv[2]==="--cold"){
       c.owner=acquireCheckoutVerificationOwnership({repositoryRoot:c.checkout});
       c.live=observeFixtureLive(c);
     }
-    const helpers={prepare,artifact,read,write,proof,auth,begin,stock,receipt,storeReceipt,finish:finishAttempt,
+    const helpers={prepare,artifact,read,write,proof,auth,begin,assertRaceRefusal,stock,receipt,storeReceipt,finish:finishAttempt,
       releaseOwner:()=>releaseCheckoutVerificationOwnership(c.owner,c.checkout), acquireOwner:()=>c.owner=acquireCheckoutVerificationOwnership({repositoryRoot:c.checkout}),
       run:runOwned,behavior:(subject,syntaxOnly=false)=>behavior(subject,syntaxOnly,runOwned),fresh:packet=>freshReader(c,packet,runOwned),sharedRoot:handoff.root,
       snapshot:path.join(handoff.root,"prospective-fixture"),fork:path.join(handoff.root,"final-case"),positive:path.join(handoff.root,"post-pass-case")};
@@ -540,6 +592,38 @@ if(process.argv[2]==="--cold"){
       cleanup_completed:lifecycle.pendingChildren===0,remaining_owned_processes:lifecycle.pendingChildren});
     assert(cleanupCanonicalTestResources([owner])[0].completed);
   }
+}else if(process.argv[2]==="--run-prospective-requalification-fixtures"){
+  // A separate development-only entry. Its generated authority, clock and
+  // receipts never alter a retained incident or authorize host qualification.
+  const {seedProspectiveRequalificationFiles,runProspectiveRequalificationControls}=await import("./local-canonical-prospective-requalification.mjs");
+  const selections=process.argv.slice(3),allowed=["--registered-owner=model-host-succession-benchmark","--accounted-reviewed-integration"];
+  assert(selections.length<=allowed.length&&new Set(selections).size===selections.length&&selections.every(value=>allowed.includes(value)));
+  const registeredOwner=selections.includes(allowed[0])?"model-host-succession-benchmark":undefined;
+  const accountedIntegration=selections.includes("--accounted-reviewed-integration");
+  const owner=createCanonicalTestResourceRoot("ag-resource-test-");beginCanonicalTestResourceUse(owner);
+  const lifecycle={pendingChildren:0},run=createTrackedReviewChildRunner(lifecycle,runCanonicalChild);
+  let c;
+  try {
+    await acquisitionProposalControls(owner.root,lifecycle,true,seedProspectiveRequalificationFiles);
+    const root=path.join(owner.root,"acquisition-proposal");c=read(path.join(root,"context.json"));c.root=root;
+    c.checkout=path.join(root,"checkout");c.anchor=path.join(root,"anchor");c.file=path.join(c.checkout,c.proofPath);c.artifacts=path.dirname(c.file);
+    c.env=buildCanonicalChildEnvironment({temporaryRoot:owner.root});attachGit(c,true);
+    c.owner=acquireCheckoutVerificationOwnership({repositoryRoot:c.checkout});c.live=observeFixtureLive(c);
+    const helpers={prepare,artifact,read,write,proof,auth,begin,stock,receipt,storeReceipt,run,
+      behavior:subject=>behavior(subject,false,run),fresh:packet=>freshReader(c,packet,run),
+      releaseOwner:()=>releaseCheckoutVerificationOwnership(c.owner,c.checkout),
+      acquireOwner:()=>c.owner=acquireCheckoutVerificationOwnership({repositoryRoot:c.checkout})};
+    await runMaterialSourceControls(c,helpers,"material-source");
+    await runProspectiveRequalificationControls(c,helpers,registeredOwner,{
+      onComplete:accountedIntegration?complete=>runProspectiveReviewedIntegrationFixture(c,helpers,complete):undefined,
+      positivePredecessorOnly:accountedIntegration,
+    });
+  } finally {
+    if(lifecycle.pendingChildren===0&&c?.owner)releaseCheckoutVerificationOwnership(c.owner,c.checkout);
+    settleCanonicalTestResourceUse(owner,{exit_observed:lifecycle.pendingChildren===0,streams_closed:lifecycle.pendingChildren===0,
+      cleanup_completed:lifecycle.pendingChildren===0,remaining_owned_processes:lifecycle.pendingChildren});
+    assert(cleanupCanonicalTestResources([owner])[0].completed);
+  }
 }else if(process.argv[2]==="--run-maintenance-allowance-fixtures"){
   const owner=createCanonicalTestResourceRoot("ag-resource-test-");beginCanonicalTestResourceUse(owner);
   const lifecycle={pendingChildren:0},run=createTrackedReviewChildRunner(lifecycle,runCanonicalChild),c=setup(owner.root);
@@ -560,7 +644,7 @@ if(process.argv[2]==="--cold"){
     write(file,value);
   };
   try { await runSerialAggregateControls(c,{prepare,artifact,read,write:writePredecessor,proof,auth,begin,stock,receipt,storeReceipt,run,
-    fresh:packet=>freshReader(c,packet,run),behavior:(subject)=>behavior(subject,false,run)},material); }
+    observeLive:observeFixtureLive,fresh:packet=>freshReader(c,packet,run),behavior:(subject)=>behavior(subject,false,run)},material); }
   finally {releaseCheckoutVerificationOwnership(c.owner,c.checkout);settleCanonicalTestResourceUse(owner,{exit_observed:lifecycle.pendingChildren===0,streams_closed:lifecycle.pendingChildren===0,cleanup_completed:lifecycle.pendingChildren===0,remaining_owned_processes:lifecycle.pendingChildren});assert(cleanupCanonicalTestResources([owner])[0].completed);}
 }else if(process.argv[2]==="--run-browser-fixtures"){
   browserProgress("setup_start");
@@ -618,10 +702,10 @@ if(process.argv[2]==="--cold"){
       write(file,{anchor:raceAnchor,checkout,file:path.join(checkout,path.relative(c.checkout,c.file)),inputs:c.inputs,authority:c.authority,live:c.live,ready:readyFile,go});ready.push(readyFile);packets.push(file);
     }
     let raceOutput="";const racing=packets.map(async file=>{
-      children++;const result=await runCanonicalChild({command:process.execPath,args:[self,"--race",file],cwd:c.checkout,env:c.env,suite:"reviewed-revision",label:"settlement competing reservation",timeoutMs:10000,stdout:{write(chunk){raceOutput+=chunk;}},stderr:process.stderr});
+      children++;const result=await runCanonicalChild({command:process.execPath,args:[self,"--race",file],cwd:c.checkout,env:c.env,suite:"reviewed-revision",label:"settlement competing reservation",timeoutMs:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs,stdout:{write(chunk){raceOutput+=chunk;}},stderr:process.stderr});
       assert(result.exit_observed&&result.streams_closed&&result.cleanup_completed&&result.remaining_owned_processes===0);children--;assert.equal(result.exit_code,0);
     });
-    const deadline=Date.now()+8000;while(!ready.every(existsSync)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));assert(ready.every(existsSync));write(go,"go");await Promise.all(racing);
+    const deadline=Date.now()+AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs;while(!ready.every(existsSync)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));assert(ready.every(existsSync));write(go,"go");await Promise.all(racing);
     assert.equal(raceOutput.split("\n").filter(line=>line==="admitted").length,1);assert.equal(raceOutput.split("\n").filter(line=>line==="refused").length,1);unchanged();
     p=proof(c);a=await auth(c,p);const attempt=begin(c,p,a),r=receipt(c,attempt,"completed_success");storeReceipt(c,r);
     finishAttempt(attempt,{receiptFingerprint:r.integrity.content_fingerprint,disposition:"completed_success",cleanupComplete:true});assert(stock(c,r,a));
@@ -632,7 +716,7 @@ if(process.argv[2]==="--cold"){
     assert(inspectPrivateReviewExport(exported).structurally_valid);assert(validReviewedRevisionAttempt(exported.attempt));
     assert.equal(exported.attempt.source_correction.settlement.artifact,undefined);assert.equal(exported.attempt.source_correction.authorization.settlement_review.id,13);
     const packet=path.join(owner.root,"cold-settlement.json");write(packet,{anchor:c.anchor,checkout:c.checkout,file:c.file,inputs:c.inputs,authority:c.authority,receipt:r,live:c.live});
-    children++;const cold=await runCanonicalChild({command:process.execPath,args:[self,"--cold",packet],cwd:c.checkout,env:c.env,suite:"reviewed-revision",label:"settlement fresh reader",timeoutMs:10000,stdout:quiet,stderr:process.stderr});
+    children++;const cold=await runCanonicalChild({command:process.execPath,args:[self,"--cold",packet],cwd:c.checkout,env:c.env,suite:"reviewed-revision",label:"settlement fresh reader",timeoutMs:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs,stdout:quiet,stderr:process.stderr});
     assert(cold.exit_observed&&cold.streams_closed&&cold.cleanup_completed&&cold.remaining_owned_processes===0);children--;assert.equal(cold.exit_code,0);
     const savedSettlement=readFileSync(path.join(c.artifacts,"settlement.json"));write(path.join(c.artifacts,"settlement.json"),"{}");assert.equal(stock(c,r,a),false);write(path.join(c.artifacts,"settlement.json"),savedSettlement);
     assert.deepEqual(c.spent.map(f=>digest(readFileSync(f))),c.spentHashes);assert.equal(c.prior.cleanup.completed,false);assert.equal(c.prior.outcome.safety,"blocked");
@@ -660,13 +744,30 @@ if(process.argv[2]==="--cold"){
     if(lifecycle.pendingChildren===0)settleCanonicalTestResourceUse(owner,{exit_observed:true,streams_closed:true,cleanup_completed:true,remaining_owned_processes:0});
     assert(cleanupCanonicalTestResources([owner])[0].completed);
   }
+}else if(process.argv[2]==="--run-ordinary-watchdog-integration-fixtures"){
+  const {runOrdinaryWatchdogIntegrationControls}=await import("./local-canonical-ordinary-watchdog-integration.mjs");
+  const {runCompanionMatrixIntegrationControls}=await import("./local-canonical-companion-matrix-integration.mjs");
+  await runCompanionMatrixIntegrationControls();
+  for (const adoptedMerge of [false,true]) {
+    const owner=createCanonicalTestResourceRoot("ag-resource-test-"),lifecycle={pendingChildren:0};beginCanonicalTestResourceUse(owner);
+    const run=createTrackedReviewChildRunner(lifecycle,runCanonicalChild);let c;
+    try{
+      c=setup(owner.root);
+      await runOrdinaryWatchdogIntegrationControls(c,{prepare,artifact,read,write,proof,auth,begin,stock,receipt,storeReceipt,run},{adoptedMerge});
+    }finally{
+      if(lifecycle.pendingChildren===0&&c?.owner)releaseCheckoutVerificationOwnership(c.owner,c.checkout);
+      settleCanonicalTestResourceUse(owner,{exit_observed:lifecycle.pendingChildren===0,streams_closed:lifecycle.pendingChildren===0,
+        cleanup_completed:lifecycle.pendingChildren===0,remaining_owned_processes:lifecycle.pendingChildren});
+      assert(cleanupCanonicalTestResources([owner])[0].completed);
+    }
+  }
 }else if(process.argv[2]==="--run-ordinary-initial-fixtures"){
   const owner=createCanonicalTestResourceRoot("ag-resource-test-"),lifecycle={pendingChildren:0};beginCanonicalTestResourceUse(owner);
   try{console.log(JSON.stringify({ordinary_initial_controls:await ordinaryInitialControls(owner.root,lifecycle),synthetic_only:true,deciding:false}));}
   finally{settleCanonicalTestResourceUse(owner,{exit_observed:lifecycle.pendingChildren===0,streams_closed:lifecycle.pendingChildren===0,cleanup_completed:lifecycle.pendingChildren===0,remaining_owned_processes:lifecycle.pendingChildren});assert(cleanupCanonicalTestResources([owner])[0].completed);}
 }else if(process.argv[2]==="--run-revision-fixtures"){
   const owner=createCanonicalTestResourceRoot("ag-resource-test-");beginCanonicalTestResourceUse(owner);const c=setup(owner.root), findings=[], lifecycle={pendingChildren:0};let liveChildren=0;
-  const child=async(args,options={})=>{liveChildren++;const r=await runCanonicalChild({command:process.execPath,args:[self,...args],cwd:c.checkout,env:c.env,suite:"reviewed-revision",label:"fresh synthetic consumer",timeoutMs:10000,stdout:quiet,stderr:process.stderr,...options});assert(r.exit_observed&&r.streams_closed&&r.cleanup_completed&&r.remaining_owned_processes===0);liveChildren--;assert.equal(r.exit_code,0);return r;};
+  const child=async(args,options={})=>{liveChildren++;const r=await runCanonicalChild({command:process.execPath,args:[self,...args],cwd:c.checkout,env:c.env,suite:"reviewed-revision",label:"fresh synthetic consumer",timeoutMs:AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs,stdout:quiet,stderr:process.stderr,...options});assert(r.exit_observed&&r.streams_closed&&r.cleanup_completed&&r.remaining_owned_processes===0);liveChildren--;assert.equal(r.exit_code,0);return r;};
   try{
     findings.push(...await ordinaryInitialControls(owner.root,lifecycle));
     findings.push(...await acquisitionProposalControls(owner.root,lifecycle));
@@ -832,7 +933,7 @@ if(process.argv[2]==="--cold"){
     const raceRoot=path.join(owner.root,"race");mkdirSync(raceRoot);const race=setup(raceRoot);prepare(race);releaseCheckoutVerificationOwnership(race.owner,race.checkout);race.owner=null;
     const go=path.join(raceRoot,"go"),packets=[],ready=[];
     for(let i=0;i<2;i++){const checkout=path.join(raceRoot,"consumer-"+i);cpSync(race.checkout,checkout,{recursive:true});const file=path.join(raceRoot,"packet-"+i+".json"),readyFile=path.join(raceRoot,"ready-"+i);ready.push(readyFile);write(file,{anchor:race.anchor,checkout,file:path.join(checkout,path.relative(race.checkout,race.file)),inputs:race.inputs,authority:race.authority,ready:readyFile,go});packets.push(file);}
-    let output="";const jobs=packets.map(file=>child(["--race",file],{stdout:{write(chunk){output+=chunk;}}}));const until=Date.now()+8000;while(!ready.every(existsSync)&&Date.now()<until)await new Promise(r=>setTimeout(r,5));assert(ready.every(existsSync));write(go,"go");await Promise.all(jobs);
+    let output="";const jobs=packets.map(file=>child(["--race",file],{stdout:{write(chunk){output+=chunk;}}}));const until=Date.now()+AUXILIARY_EXECUTION_BUDGETS.verificationOperationMs;while(!ready.every(existsSync)&&Date.now()<until)await new Promise(r=>setTimeout(r,5));assert(ready.every(existsSync));write(go,"go");await Promise.all(jobs);
     assert.equal(output.split("\n").filter(l=>l==="admitted").length,1);assert.equal(output.split("\n").filter(l=>l==="refused").length,1);
     const tip=reconstructAttemptTip({anchorRoot:race.anchor,branch:race.branch});rmSync(path.join(race.anchor,".augnes-local-verification/families",tip.family_id,"attempt-1.json"));
     assert.throws(()=>reconstructAttemptTip({anchorRoot:race.anchor,branch:race.branch}),{code:"ENOENT"});assert(existsSync(path.join(race.legacyRoot,"correction-successor.json")));

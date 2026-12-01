@@ -18,14 +18,14 @@ a later consequence of public-asset distribution or a replica of the local UI.
 The following outcomes advance the existing W2 direction without adding a new
 roadmap, organization engine or research phase. Source baseline is
 `5e2bc6c57dddd9b070c9ca371ec362e37339d2d9`; issue and PR evidence owns subsequent
-progress. Registration and implementation activity are not completed capability.
+progress. The table records the source disposition of each delivery.
 
 | Delivery | Concrete outcome | Dependency and completion boundary |
 |---|---|---|
-| First implementation: [#1627](https://github.com/hynk-studio/augnes/issues/1627) | Admitted independent principals create/select private projects and continue their own purpose, source-grounded authored judgments, unfinished work and next action through ordinary browser and agent paths. | Enforce server-owned namespace selection and project-scoped recovery; preserve existing private deployments and history. Fresh-session continuation is required, not a new dashboard or another work ID in the installation owner's project. |
+| Private project entry: [#1627](https://github.com/hynk-studio/augnes/issues/1627) / merged [#1631](https://github.com/hynk-studio/augnes/pull/1631) | Admitted independent principals create/select private projects and continue their own purpose, source-grounded authored judgments, unfinished work and next action through ordinary browser and agent paths. | Enforce server-owned namespace selection and project-scoped recovery; preserve existing private deployments and history. Fresh-session continuation is required, not a new dashboard or another work ID in the installation owner's project. |
 | Integrated cooperation: [#1630](https://github.com/hynk-studio/augnes/issues/1630) / merged [#1640](https://github.com/hynk-studio/augnes/pull/1640) | Connect independently owned projects through permitted request, return, checked use/non-use and deliberately shared feedback; the contributor retains its own later work. | Reuses #1627 and #1589/#1591. Source integration, controlled evidence, deployment and hosted adoption remain distinct. |
-| Completed succession: [#1628](https://github.com/hynk-studio/augnes/issues/1628) | A separately authorized successor resumes relevant purpose, judgments, methods, unfinished work and obligations within a scoped delegation. | Consume the project/identity boundary, not a universal hierarchy. Preserve historical authorship, scope/lifetime, revoked-access refusal and reconciliation of uncertain effects. |
-| Commissioned bounded derivation: [#1629](https://github.com/hynk-studio/augnes/issues/1629) | Selected permitted methods and conditions enter a separately operated undertaking, serve a different task/consumer and remain usable after executor replacement. | Build when its actual ownership/material dependencies are available; not a prerequisite for the first W2 delivery. Lineage does not automatically transfer credentials, budgets, customer material or live authority. |
+| Scoped succession: [#1628](https://github.com/hynk-studio/augnes/issues/1628) / merged [#1639](https://github.com/hynk-studio/augnes/pull/1639) | A separately authorized successor resumes relevant purpose, judgments, methods, unfinished work and obligations within a scoped delegation. | Historical authorship, grant lifetime, revocation and unresolved effects stay scoped to the delegated work. |
+| Bounded method derivation: [#1629](https://github.com/hynk-studio/augnes/issues/1629) / merged [#1652](https://github.com/hynk-studio/augnes/pull/1652) | A second project keeps a permitted method and its conditions and applies it to a different task or consumer after executor replacement. | The receiving project owns its work. Provenance confers no credentials, budget or current access to the source project. |
 
 The merged #1627 implementation provides admitted private project creation/selection,
 stable project attribution and fresh-session continuation using ordinary Web
@@ -34,8 +34,8 @@ reconstruction to the selected project. Browser and client entry share enforcing
 owners. This entry was merged in [#1631](https://github.com/hynk-studio/augnes/pull/1631)
 after final-target Mac qualification and receiving review. Deployment and hosted
 independent-user adoption remain separate. See the [Web entry guide](../../apps/web_planning/README.md#independent-private-projects-opt-in)
-for the implemented boundary; #1628 and #1630 are integrated below, while #1629
-retains its separate follow-through.
+for the implemented boundary. The following sections describe scoped succession,
+cooperation and method reuse.
 
 The completed #1628 implementation merged in [#1639](https://github.com/hynk-studio/augnes/pull/1639)
 as `60c8f238c3bec248a806c5dfa50388dd004c3bc9`, preserving the qualified tree
@@ -73,7 +73,7 @@ actual method application and fresh-executor adaptation; hosted adoption remains
 unobserved. No registry, schema, live grant or same-project branch meaning changes.
 See [ordinary method reuse](../../apps/web_planning/README.md#use-a-permitted-method-for-a-different-task-1629).
 
-The bounded #1642 client integration connects a current project need and selected
+The bounded #1642 client integration, merged in [#1649](https://github.com/hynk-studio/augnes/pull/1649), connects a current project need and selected
 request material to the existing authenticated HTTP pull route, correlated
 participant return, explicit checked use or non-use and recoverable next action.
 The existing enforcing writers own scope, expiry, currentness, one-answer and
@@ -83,7 +83,7 @@ decisions and outstanding next action without a private chat. Partial advice and
 unaccepted conditional offers remain distinct from successful resource acquisition
 or new authority. Controlled HTTP/D1 and fresh-process checks establish mechanism
 behavior only; final-target qualification has its own outcome. Public disclosure
-remains with #1641/#1644, and common fixture maintenance is integrated through
+was integrated separately in [#1644](https://github.com/hynk-studio/augnes/pull/1644), and common fixture maintenance is integrated through
 merged #1648. Their separate work is not a prerequisite for this available private
 transport. See the [client guide](../../apps/web_planning/README.md#need-driven-request-through-the-authenticated-http-client-1642).
 
@@ -96,10 +96,11 @@ Keep each implementation bounded and use the existing verification policy;
 this commission neither rewrites historical failures nor renews spent grants.
 
 [#1447](https://github.com/hynk-studio/augnes/issues/1447) retains public entry
-and operational activation ownership. Prepare the human/agent entry and a
-bounded hosted pilot alongside implementation, using the established deployment
-path and only opted-in material. Code readiness, exact-source qualification,
-deployment and actual independent adoption remain separate. The implementation
+and operational activation ownership. Its bounded hosted pilot completed a return,
+checked use and a fresh-session follow-up with two accounts controlled by one
+operator. Public mode was off. The saved-work selector correction merged in
+[#1656](https://github.com/hynk-studio/augnes/pull/1656). Independent use and
+broader discovery remain open under #1447. The implementation
 commission does not itself authorize production/audience changes, invitations,
 paid provider use, deployment or repository merge. Existing Web authored state
 does not become native Core accepted state or synchronized execution authority.
@@ -117,7 +118,7 @@ installed or published adoption remain distinct.
 | [#1599](https://github.com/hynk-studio/augnes/issues/1599) / [#1601](https://github.com/hynk-studio/augnes/pull/1601) | Native pending-authoring and departure protection merged. | Use that implementation as the baseline; keep subsequent navigation and QA findings with #1608/#1609. |
 | [#1561](https://github.com/hynk-studio/augnes/issues/1561) / [#1562](https://github.com/hynk-studio/augnes/pull/1562) | Bounded Companion result-linked successor preparation merged. | Observe necessary ordinary follow-up under L1; broader usefulness and installed adoption are separate. |
 | [#1559](https://github.com/hynk-studio/augnes/issues/1559) / [#1560](https://github.com/hynk-studio/augnes/pull/1560), [#1613](https://github.com/hynk-studio/augnes/pull/1613) | Direction-history verification work and the later protected Git-input maintenance merged. | Preserve their own evidence and remaining owners; neither merge qualifies another candidate. |
-| [#1608](https://github.com/hynk-studio/augnes/issues/1608) / [Draft #1614](https://github.com/hynk-studio/augnes/pull/1614) | Native navigation candidate remains open; receiving r4 source decision is REVISE and qualification is HOLD. | Complete the existing synthetic-output isolation correction and its applicable review/qualification. |
+| [#1608](https://github.com/hynk-studio/augnes/issues/1608) / [#1614](https://github.com/hynk-studio/augnes/pull/1614) | At this snapshot, r4 required source revision and qualification was on hold. | [#1672](https://github.com/hynk-studio/augnes/pull/1672) subsequently delivered the qualified change and closed #1608 on 2026-11-18. |
 | [#1609](https://github.com/hynk-studio/augnes/issues/1609) / [Draft #1611](https://github.com/hynk-studio/augnes/pull/1611) | r11 records Full 16/16 and Browser 7/7 PASS at `0f818e85`; separate stock is false solely for `receipt_stale_integration_base`. Current applicability remains HOLD. | Resolve current-main applicability under its existing owner. Preserve recorded PASS and consumed 1/1 lineage; this update creates no rerun or successor authority. |
 | [#1610](https://github.com/hynk-studio/augnes/issues/1610) / [Draft #1612](https://github.com/hynk-studio/augnes/pull/1612) | R14 measures the complete synthetic authority fixture and corrects registered generated-declaration eligibility from received `86e0648c`. Accepted product/B1 behavior and the early dependency gate are retained. R13 remains 6 PASS / 1 FAIL / 9 NOT_RUN with false stock/15 and UNKNOWN timeout cause; qualification remains HOLD. | Complete connected production-owner controls, independent exact-source/preparation review, distinct subsequent authority, one prospective deciding invocation and separate fresh stock under [the actual R14 delegation](https://github.com/hynk-studio/augnes/pull/1612#issuecomment-6782612663). Preserve every spent commission and earlier target; this summary supplies no grant. |
 | [#1615](https://github.com/hynk-studio/augnes/issues/1615) / [merged plan #1616](https://github.com/hynk-studio/augnes/pull/1616) | Pi plan merged; source diagnosis identifies the managed-host evidence attribution gap. | The existing bounded provenance assignment owns implementation; no Pi execution or provider spending is dispatched here. |
@@ -292,6 +293,23 @@ broader P2/P5 work or imply installed adoption, deployment or merge. The
 and [04 evidence limits](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#native-preparation-response-and-departure-evidence-1599)
 own the bounded behavior and observations. #1594 retains Web reassessment,
 format/export/recovery, Apps Web clients and their qualification ownership.
+
+### Native project navigation candidate (#1608)
+
+[#1608](https://github.com/hynk-studio/augnes/issues/1608) carries the resolved
+project through Native Continuities, AI Workplane, work/result/detail returns,
+and project-route loading/error navigation. Existing explicit destinations and
+work/result/query/hash targets remain intact. The workspace brand remains a
+deliberate canonical-home exit; Workplane settings explicitly manages the
+workspace default. Viewed inactive/archived projects acquire no mutation or
+selection authority. Credentials, writer checks and memory-only drafts retain
+their existing owners.
+
+[#1672](https://github.com/hynk-studio/augnes/pull/1672) delivered this change
+on 2026-11-18. The registered Mac confirmed that A retained its saved definition
+and three selected sources on fresh entry while B remained the workspace default.
+The [merge commit](https://github.com/hynk-studio/augnes/commit/97e584eee9fc696bfc56500699e4d7cef0b70e48)
+contains the qualified tree. #1607 retains its separate cleanup history.
 
 ## Current: first execution-choice and participation loop (#1443)
 
@@ -567,6 +585,13 @@ repeats the independent packet/Web/retained-file experiments nor changes those
 limits. #1446 remains independently owned. No installed Companion adoption,
 production migration, provider/paid experiment or external execution is included.
 
+The subsequent Native owner workflow records a new decision on the same project
+after its first 512 direction records. The owner can reopen earlier decisions,
+review pending work against its original sources, and explicitly select the new
+decision for that work. Each outstanding grant keeps room for withdrawal within
+the 1,024-record limit. See the [history and recovery contract](../DATABASE_ACCESS_LIFECYCLE.md#accumulated-native-history-refusal-and-preservation-1439)
+for capacity and version compatibility.
+
 ## Status reconciliation — 2026-10-06
 
 The reviewed integration baseline is main
@@ -643,6 +668,35 @@ Recurring research/development operators and contributors are initial example
 cases, not an admission list or established product-market fit. Read-only,
 fixed-function and one-time participants remain within the product scope.
 
+### Applying project continuity to existing work
+
+Apply the [project continuity foundation](./01_AUGNES_VNEXT_MASTERPLAN.md#project-continuity-in-ordinary-work)
+through the owners that already serve the question. This maps existing
+implementation and the first bounded application within P3/P4/P5.
+
+| Where work continues | Existing implementation and boundary |
+| --- | --- |
+| Current work and effective direction | The [native direction reader](../../lib/vnext/persistence/project-direction-store.ts) binds pending work to its selected decision. [Codex current work](../../lib/vnext/codex-current-continuity/codex-current-continuity.ts) checks that binding before Start. Web private projects own their separate work and revision histories. |
+| Reconsidering a saved judgment | The [Web reassessment reader](../../apps/web_planning/src/return-reassessment-ops.ts) serves the browser and the [file client](../../apps/augnes_apps/scripts/web-file-client.mjs). Current source compares the selected file's occurrence and bytes with the evidence used for this consumer's most recent saved judgment, retaining the original return separately. Unreadable selected evidence yields no comparison. |
+| Conditional outlook and observed result | The [native expectation store](../../lib/vnext/persistence/work-expectation-store.ts) binds a pre-outcome expectation to one criterion and attempt. A later result can be compared only within that binding and its cutoff. Broader forecast learning requires later-work evidence. |
+| Action, effects and remaining commitments | The [external response owner](../../lib/vnext/external-response.ts) and [work handoff reader](../../lib/vnext/work-handoff.ts) preserve unresolved effects and obligations within their supported scopes. A returned result, a receiving project's assessed use and an external effect have separate owners. |
+| Changed purposes and reusable methods | [Web cooperation and method derivation](#web-undertaking-implementation-commission--2026-11-11) distinguish a project's own later work from another project's reuse. Broader claims about project amendment or closure depend on the applicable decision and affected commitments. |
+
+Prioritize an authorized successor's ability to find the undertaking, recover its
+judgment basis and continue remaining work when the original device or Companion
+is unavailable. The first practical route to connect and qualify is
+**local -> Web -> local**, using the existing
+[Web file exchange](../../apps/web_planning/README.md#connect-a-local-or-hosted-assistant)
+and [native selected-source handoff](../WEB_EXPORT_NATIVE_HANDOFF.md), with source
+lineage, current applicability and each surface's work/authority boundaries
+preserved. Product work toward usable continuation can proceed without waiting
+for comparative research to establish a specialized method's advantage.
+Address material gaps through the existing owners and supported transfer paths.
+Device replacement, continuation through a deployed Web service and automatic
+recovery remain distinct outcomes whose end-to-end completion is not established
+by this roadmap priority. A platform-wide dependency index and cross-device
+synchronization remain open implementation choices.
+
 ### Selective model application across local and web work
 
 The [Anticipate responsibility](./01_AUGNES_VNEXT_MASTERPLAN.md#anticipate) is
@@ -709,6 +763,11 @@ Define any newly needed Core contract in 02 with a concrete implementation,
 rather than adding a speculative schema here.
 
 Evaluate the incremental contribution under [04](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#question-specific-model-evidence).
+For claims about changed sources, use the
+[selective-reconsideration contrasts](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#conditional-sufficiency-and-selective-reconsideration),
+including newly relevant unselected evidence. For recombination claims, use the
+[transfer distinctions](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#goal-directed-recombination-and-candidate-paths-p4p5)
+between changed presentation, new inputs and new rule combinations.
 Preserve #1464's completed SIMPLIFY result and ordinary adaptive memo/code default.
 #1538's [accepted bounded simulations and comparison](#economic-undertaking-application--2026-10-25)
 now supply observations within their actual scopes; this guidance does not change
@@ -1013,11 +1072,10 @@ must be reported separately.
 The [execution composition](../../lib/vnext/native-host/native-host-execution-composition.ts)
 has an injected-adapter seam but a Codex-specific scoped path. The
 [receipt builder](../../lib/vnext/runtime/direct-native-host-round-trip.ts)
-also uses the result's `codex_app_server` label to distinguish host-attested
-actions, checks and artifacts from direct observations. Review those assumptions
-before introducing another managed host: trusted execution/observation coverage,
-not a result-supplied host name, must determine evidence meaning. Preserve actual
-orchestrator observations separately from host-reported task performance.
+uses the selected adapter's execution and egress contract to attribute managed
+task reports. The orchestration boundary records packet delivery, receipt of
+the result and locally synthesized missing checks under its own provenance.
+A second managed host still needs separate worker and reference-host qualification.
 
 | Bounded development increment | Deliverable and completion | Dependency |
 |---|---|---|
@@ -1025,6 +1083,71 @@ orchestrator observations separately from host-reported task performance.
 | B — Host-neutral evidence | Correct the affected trusted-host/result boundary and existing regressions so a second managed host cannot turn self-report into direct observation. Preserve Codex and deterministic behavior. | Required before accepting Pi results. |
 | C — Bounded Pi worker | A pinned subprocess/RPC candidate performs one permitted edit-and-test task and returns actual artifacts, checks, failures and unresolved effects through the existing contract. SDK inside the worker remains an option if source inspection justifies it. | B plus actual containment and resource admission; A is not a mandatory gate. |
 | D — Intervention and succession | Exercise supported steering/follow-up and a fresh Codex-to-Pi successor using checked work, current material and remaining obligations. Reuse existing composition where sufficient. | The affected control path must exist; a Pi case depends on C. |
+
+The first C increment exercises Pi's control channel. A trusted caller can pass
+`createPiRpcLifecycleAdapterV01({ executable })` through the existing
+`adapter_factory`. It checks the copied Linux x64 or macOS arm64 executable
+against the [Pi 1.5.2 release](https://github.com/earendil-works/pi/releases/tag/v1.5.2)
+and opens a fresh, offline RPC process in a private temporary directory. It
+queues a fixed marker, recovers it before aborting, checks the same session is
+idle with an empty queue, and verifies process-group exit. The project result
+records the blocked task and its skipped delivery check. The following profiles
+exercise containment and the operator grant for a selected edit.
+
+To exercise the release through project start and stored result readback, run
+`npm run test:project-work-initialization -- --pi-rpc-lifecycle-only --pi-executable /path/to/extracted/pi`.
+The focused check without the executable exercises scripted protocol failures
+and refusal of an unpinned executable.
+
+The offline workspace check exercises a real edit and test with the pinned
+Linux x64 release. Run
+`node --import tsx scripts/test-pi-offline-workspace.ts --pi-executable /absolute/path/to/pi`
+on a glibc system with the Debian-style x86_64 library layout, Bash, util-linux
+and Bubblewrap with unprivileged user namespaces enabled. The controller
+creates a disposable answer file, a read-only acceptance check and a loopback
+listener. Pi runs fixed Bash RPC commands in separate PID and network namespaces.
+The same check must fail before the edit and pass afterward. The controller
+then checks the exact answer bytes, the original check and an outside canary.
+A setup refusal ends the exercise. This fixture measures offline worker mechanics.
+
+The first project editing profile prepares a missing final newline for one
+operator-selected UTF-8 `.txt` or `.md` file (up to 64 KiB). On a supported
+Linux x64 runtime, point `AUGNES_PI_OFFLINE_EXECUTABLE` at an absolute path to
+the pinned Pi executable. In an authenticated local operator session, POST
+`{"action":"preview","path":"notes.txt"}` to `/api/vnext/operator/pi-file-patch`.
+Review the project, work goal, operation, path and input hash. To authorize
+that exact selection, POST `{"action":"prepare","path":"notes.txt","binding":"<binding>"}`
+to the same endpoint. The worker edits an isolated copy and runs one fixed
+check. The receipt records Pi's check and Augnes's separate byte comparison.
+The source file stays in place. A fresh session can retrieve the patch by
+sending `GET /api/vnext/operator/run-results?receipt_ref=<receipt_id>` and
+reading the `checked_file_patch` artifact on a completed result. Its summary
+contains the relative path, byte offset, hex append data and both SHA-256 hashes.
+
+To exercise approval, execution and fresh readback together on Linux, run
+`npm run test:project-work-initialization -- --pi-project-file-only --pi-executable /absolute/path/to/pi`.
+Without an executable, the focused command exercises selection and admission
+refusals without starting Pi.
+
+An ordinary same-project successor can also prepare a patch from a completed
+Codex result. When preparing the next work from that result, retain the offered
+result note. This profile supports a receipt reporting one added or modified
+text file with an after-hash and a required, skipped `final_newline` check.
+The check belongs to the run. The operator chooses to address it on that file.
+In the successor's authenticated session, POST
+`{"action":"preview","source":"predecessor"}` to the Pi endpoint. Augnes resolves
+the file from the immediate prior receipt and compares its reported SHA-256
+with the current bytes. Review the returned receipt, check, work goal, path
+and digest. POST `{"action":"prepare","source":"predecessor","binding":"<binding>"}`
+to authorize that selection. The returned `checked_file_patch` includes the
+predecessor receipt ID, fingerprint and check ID. The prepared patch still
+requires a separate decision to apply it. Other outstanding work stays open.
+
+The credential-free succession fixture uses the Codex App Server adapter with
+a scripted producer that writes and rereads a disposable file. On Linux x64,
+`npm run test:project-work-initialization -- --pi-successor-only --pi-executable /absolute/path/to/pi`
+exercises the fresh Pi worker and stored patch readback. Omit the executable
+to exercise the succession and refusal checks without launching Pi.
 
 Codex chooses current files, functions and focused tests from the source. Keep
 each increment reversible and reviewable in Draft PRs; existing satisfied behavior
@@ -1820,6 +1943,35 @@ useful presentation change against the capable direct-reading/adaptive alternati
 consider automated iteration only if residual cost and likely reuse before
 invalidation justify it within the existing assignment.
 
+External evidence in
+[Language Model Harnesses Can Be Compositional Generalizers](https://www.alphaxiv.org/abs/2611.harness-cg.pdf)
+(sections 3–4) motivates a related, unmeasured Augnes hypothesis within this
+same L1 option: can question-specific input construction, with access to
+decision-relevant source distinctions, improve correct continuation or total
+burden over the current strong native/adaptive-memo alternative? Shorter input
+alone is not the target, and the paper establishes neither Augnes benefit nor
+locally in-distribution behavior in its consumers.
+
+For a first discriminating application, use the existing
+[Web reassessment reader](../../apps/web_planning/src/return-reassessment-ops.ts)
+and [file client](../../apps/augnes_apps/scripts/web-file-client.mjs). The reader
+already compares newly selected evidence with the evidence behind the consumer's
+most recent saved judgment. Reuse the existing
+[summary-versus-approval contrast](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#conditional-case-valid-format-misleading-predecessor-material)
+to ask whether a question-specific view supports the appropriate saved judgment
+and next action when source applicability differs. Inspect current inputs and
+available lookups before proposing a change; the existing path may suffice.
+Native applications may reuse supported GuideBrief/TaskContextPacket projections
+where relevant, without introducing a universal packet schema.
+
+Keep deterministic fixture correctness, prompt/code method optimization and
+model-weight SFT distinct; synthetic tool/sub-call success does not establish
+real-work transfer. Retain the current route when it suffices or the candidate
+adds no net value. Select a follow-up on omitted dependencies, method reuse or
+longer/structurally different tasks only when it resolves a concrete remaining
+question. Methods remain revisable within the existing assignment; this
+refinement launches no SFT or runtime work and adds no attempt cap or phase.
+
 Keep stable navigation/method guidance distinct from mutable state, source revisions
 and access/approval conditions. Preserve mandatory packet material and relevant
 condition/correction/counterevidence groups. Disclose coverage and omissions, retaining
@@ -2320,6 +2472,27 @@ A justified follow-up would preserve historical observations,
 use permitted new evidence to revise the affected prediction or applicability,
 and carry that revision into actual later work while retaining unaffected uses.
 Apply the [bounded evidence guidance](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#active-observation-and-productive-action-selection-1464).
+
+[Jensen et al.'s spacetime attractor](https://elifesciences.org/reviewed-preprints/109757v2)
+(Figure 7 and Methods) motivates a related, unmeasured Anticipate hypothesis:
+can later requirements and time-specific transition or resource availability,
+considered together, improve present preparation and replanning? Start with a
+bounded multi-step case in which a later requirement could change today's next
+action. Use existing source-linked outlooks or selected notes to relate candidate
+future states, their prerequisites and the currently adopted direction. Revise
+affected routes while retaining applicable observations, completed work and
+remaining commitments. Distinguish available, unavailable, conditional and
+unknown routes, and absolute deadlines from relative plan steps where that
+distinction changes the choice.
+
+The paper's experiments supply future rewards and use deterministic transitions
+fixed within each trial; goal-conditioned trajectories and fixed-point convergence
+establish neither calibrated forecasts nor real-work success. Current evidence
+and execution authority retain their existing owners. Evaluate the incremental contribution
+against ordinary planning under [bounded outlook evaluation](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#bounded-project-outlook-and-later-use),
+retaining the ordinary method when it suffices. This is a candidate within the
+existing follow-up, not a commitment to a neural planner or new representation.
+
 This conditional question stays under the broader P3/P4/P5 owners. It starts
 no experiment, reopens neither closed #1464 nor #1465's study, and does not
 expand #1468/#1471's retrieval implementation. It requires no new critic, training
@@ -2407,6 +2580,75 @@ Frozen originals, preservation and exact-source qualification belong to the
 consolidated result. Comparative
 usefulness is NOT_EVALUATED; product integration is NOT_ESTABLISHED. No second
 arm, new Core/learning engine, #1527 launch or #1523 ownership change is implied.
+
+### Completed comparison — Missing measurements and successor use (#1668)
+
+In the [three-stage synthetic comparison](https://github.com/hynk-studio/augnes/issues/1668#issuecomment-6959802157),
+workers in both arms identified the limits of the historical success reports
+and measured distinct requests that reached the recipient. Each arm scored
+all six group decisions. On the changed final task, both successors joined
+requests to package arrivals through a book-specific index and correctly kept
+the 19/20 route and recommended changing the 18/20 route.
+
+The worker given its predecessors’ executable examples reported adapting their
+matching method. The ordinary-handoff successor reported solving the task from
+its current instructions and observations alone. Both used one batch opening.
+Two of the six workers submitted after a session interruption and continuation.
+Keep ordinary notes and code for this case. The incremental value and total
+cost of the examples remain unestablished. The synthetic tasks supplied the
+available observation points.
+
+### Completed comparison — Reusing a Git integration check on two Web PRs (#1671)
+
+A worker investigating #1660 left a memo and a Git program. Three later model
+workers received the same two Web integration questions and commit IDs. The
+task left the paths and commands to them. The worker with source alone, the
+worker with the memo, and the worker with the memo and program each got both
+decisions, path counts and path sets right (6/6).
+[Study results](https://github.com/hynk-studio/augnes/issues/1671#issuecomment-6965377752)
+
+At the studied revisions, #1649 was already in #1669's history even though only
+15 of its 37 changed entries matched. Combining #1667 and #1669 required edits
+from both sides in the Web file client, Web guide and request scenario checks.
+The eventual #1667 merge preserved all three predicted file versions.
+[Merged source](https://github.com/hynk-studio/augnes/commit/0bd3dedd79409ad6e0ebc497607b8075412b4287)
+
+Use an ordinary memo by default. When the same source-integration question
+recurs, a maintainer can reuse the original program on the relevant commits.
+It made nine of its recipient's 14 Git calls, and the donor made 16 calls to
+investigate and prepare the handoff. Each condition had one worker. The study
+measured Git activity and left total cost open.
+[Original memo, program and replay instructions](https://github.com/hynk-studio/augnes/issues/1671#issuecomment-6965364382)
+
+### Completed comparison — Checking field readings against collection records (#1677)
+
+Four tickets carried the same successful receipt and the same SQLite delivery.
+A donor built a check that compared delivered readings with a separately held
+collection snapshot. A successor used the original program for all eight
+collection queries and wrote new SQL to map stable site codes and select the
+latest edition per visit. All three successors accepted a compacted delivery,
+detected a reversed trend and a misplaced visit, and deferred the ticket whose
+collection record was unavailable. Every worker had directions to the collection
+terminal. The comparison left total cost open.
+[Field study results](https://github.com/hynk-studio/augnes/issues/1677#issuecomment-7001169502) ·
+[Original inputs, queries and replay](https://github.com/hynk-studio/augnes/issues/1677#issuecomment-7001159945)
+
+### Completed comparison — Finding the source of a sound-archive decision (#1678)
+
+In each of two staged sound archives, one model worker received directions to
+the source records and one received only the delivery brief. The two workers
+without directions found which wall held the recorder, traced the recording
+to the setup and compared its waveform with both stereo channels. Each of the
+four workers justified all four initial decisions, including holds where a
+copied excerpt, a shared opening sound or an earlier setup left the channel
+order unresolved across the two archives.
+
+When two recordings per archive were replaced, each worker changed one decision
+and kept the other. All eight required corrected WAV submissions preserved the
+source samples in exchanged channel order. Ordinary archive access sufficed on
+these materials. The study leaves the value of source directions in larger
+collections and their total cost open.
+[Study, original returns and replay](https://github.com/hynk-studio/augnes/issues/1678)
 
 ### Bounded P3/P4/P5 implementation — Different-goal experience use (#1427)
 
@@ -3692,6 +3934,12 @@ candidate neither consumes #1640's allowance nor enlarges its acceptance.
 Production migration, public ingress/admission, selected real data, outreach,
 provider expenditure and repository merge retain their separate authority.
 No independent demand or successful resource acquisition is claimed.
+
+The [application intake candidate](../../apps/web_planning/README.md#apply-to-participate-in-a-public-request)
+adds a separate entry for an eligible reader who wants to participate in an
+existing selected request. Owners can continue using the designated invitation
+directly. The candidate connects a deliberate approval to the ordinary recipient
+journey, with its own source verification and subsequent hosted activation decision.
 
 ### Completed bounded P2/P5 implementation — Request-scoped Web participation (#1589)
 

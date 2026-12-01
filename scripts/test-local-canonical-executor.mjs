@@ -2,11 +2,13 @@
 import { ORDINARY_INITIAL_PREPARATION, isOrdinaryInitialPreparationRevision } from "./local-canonical-initial-preparation.mjs";
 import { isMaintenance } from "./local-canonical-maintenance.mjs";
 import { isImprovement } from "./local-canonical-improvement.mjs";
-import { hasRetiredQualificationMarker, isReviewedIntegration, isReviewedRevision, REVIEWED_REVISION_PHASES, readSourceCorrectionProof as readCorrectionProof } from "./local-canonical-attempts.mjs";
+import { isInterruptedSuccessor } from "./local-canonical-interruption-authority.mjs";
+import { hasRetiredQualificationMarker, supportsSourceCorrection, isReviewedIntegration, isReviewedRevision, REVIEWED_REVISION_PHASES, readSourceCorrectionProof as readCorrectionProof } from "./local-canonical-attempts.mjs";
 
 import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, MATERIAL_SOURCE_CORRECTION,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionInventory, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
 import { isSerialAggregateRevision } from "./local-canonical-serial-aggregate.mjs";
+import { isProspectiveRequalification, PROSPECTIVE_REQUALIFICATION } from "./local-canonical-prospective-requalification.mjs";
 import { isBrowserRevision, verifyBrowserRevisionPreservation } from "./local-canonical-browser-revision.mjs";
 import assert from "node:assert/strict";
 import { digest, INPUT_CONTRACT } from "./local-canonical-inputs.mjs";
@@ -58,6 +60,7 @@ import {
   evaluateWorktreePolicy,
   generatedNextEntryPresent,
   isPostExecutionIdentityValid,
+  lifecycleStateRestored,
   managesGeneratedNextState,
   removeBoundedGeneratedNextState,
   resolveVerificationPlan,
@@ -538,6 +541,11 @@ assert.equal(ownerTargetedPhases[3].timeoutMs, 600_000);
 assert.equal(ownerTargetedPhases[3].exclusive, true);
 assert.equal(ownerTargetedPhases[4].display, "npm test");
 assert.equal(ownerTargetedPhases[4].exclusive, true);
+const recipientCheckPhases = buildPhasePlan({
+  mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
+  targetedPhaseIds: [...ownerTargetedUnitPhaseIds.slice(0, 4), "web-recipient-typecheck", "web-recipient-build",
+    "web-continuation-client", "web-succession-browser"],
+});
 const reusePhaseIds = [...ownerTargetedUnitPhaseIds.slice(0, 4), ...CODEX_REUSE_PHASE_IDS];
 const reusePhases = buildPhasePlan({
   mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
@@ -793,16 +801,10 @@ try {
   assert.equal(readFileSync(path.join(redirected, CHECKOUT_OWNER_FILE), "utf8"), "preserve");
 } finally { rmSync(exclusionRoot, { recursive: true, force: true }); }
 
-const failClosedPlan = resolveVerificationPlan({
-  mode: "changed",
-  baseSha,
-  headSha,
-  planner: () => {
-    throw new Error("unsupported diff shape");
-  },
-});
-assert.equal(failClosedPlan.planner_status, "failed_closed_to_full");
-assert.equal(failClosedPlan.selected_plan, "full-canonical");
+assert.throws(() => resolveVerificationPlan({
+  mode: "changed", baseSha, headSha,
+  planner: () => { throw new Error("unsupported diff shape"); },
+}), /unsupported diff shape/u);
 assert.throws(() =>
   resolveVerificationPlan({
     mode: "full",
@@ -869,7 +871,7 @@ assert(
 );
 for (const phaseId of RESOURCE_EXCLUSIVE_PHASE_IDS) {
   assert.equal(
-    [...fullPlan, ...reusePhases].find((phase) => phase.id === phaseId)?.exclusive,
+    [...fullPlan, ...reusePhases, ...recipientCheckPhases].find((phase) => phase.id === phaseId)?.exclusive,
     true,
     phaseId,
   );
@@ -1019,8 +1021,10 @@ assert.ok(maintenanceReleaseIndex > generatedNextFinalRemovalIndex);
 // generated state and mocked service/process owners. No live executor, service
 // maintenance or phase command is started by this regression.
 const ownedBlockStart = executorSource.indexOf("  const generatedNextManaged =");
-const ownedBlockEnd = executorSource.indexOf("\n  const serviceLifecycleRestored =", ownedBlockStart);
-assert.ok(ownedBlockStart > 0 && ownedBlockEnd > ownedBlockStart);
+const capacityReleaseIndex = executorSource.indexOf("releaseVerificationCapacity(capacityLease,", ownedBlockStart);
+const ownedBlockEnd = executorSource.indexOf("\n  if (!serviceLifecycleRestored)", capacityReleaseIndex);
+assert.ok(ownedBlockStart > 0 && capacityReleaseIndex > ownedBlockStart && ownedBlockEnd > capacityReleaseIndex,
+  "the fixture must include slot release before checking the service restoration result");
 const ownedBlock = executorSource.slice(ownedBlockStart, ownedBlockEnd);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"].flatMap(graph => ["missing", "invalid", "ready"].map(state => `${prefix}historical_${graph}_${state}`))), "wrong_npm","checkout_busy","capacity_busy","acquisition_failure","owned_failure","unsettled_failure","success","absent_success","stopped_success","quick_success","isolated_success","isolated_unsettled","isolated_observation_invalid","pre_lock_state_race","maintenance_state_race","revision_authority_refused","revision_changed_after_authority","revision_partial_workload_refused","revision_runtime_success","revision_settlement_success","revision_settlement_unsafe","revision_browser_preservation_refused","revision_dependencies_observation_failure","isolated_observer_settled","isolated_observer_cleanup_failed","isolated_observer_unknown",]) {
@@ -1087,7 +1091,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
     };
     const context = {
       checkoutContext: isolated ? "isolated-worktree" : "canonical", verificationContext: {}, signal: { aborted: false },
-      controller: new AbortController(), recoveryProofPath: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
+      controller: new AbortController(), taskAdmission: null, recoveryProofPath: null, interruptionProof: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
       isMaintenance, isImprovement, isReviewedIntegration, isReviewedRevision, isBrowserRevision, isGitObservationRevision, isInventoryBoundRevision, isSerialAggregateRevision, isOrdinaryInitialPreparationRevision, digest, REVIEWED_REVISION_PHASES,
       sourceCorrection: revisionLane ? { schema: browserRefusal ? "augnes.local-canonical-source-correction.v8" : "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision", ...(revisionSettlement ? { settlement: { sha256: "c".repeat(64) } } : {}) } : null,
       authorizeReviewedRevision: async () => { authorityObserved = true; if (scenario === "revision_authority_refused") throw Object.assign(new Error("synthetic_authority_refusal"), { code: "synthetic_authority_refusal" }); return {}; },
@@ -1117,7 +1121,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
         else assert.equal(current?.live ?? null, revisionSettlement ? settlementLive : null);
         attemptClaims++;
         return {};
-      }, pinVerificationEvidence() {}, assertFrozenSource() {},
+      }, recordInterruptionConsumerSettlement() { return null; }, assertFrozenSource() {},
       createIsolatedInvocationResources: id => (privateResource = createIsolatedInvocationResources(id)),
       readPreparedR8ADependencies: repository => historicalRead("r8a", repository),
       readPreparedDurableDependencies: repository => historicalRead("durable", repository),
@@ -1139,7 +1143,8 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
         assert.equal(calls.checkoutAcquire, 0, "capacity refusal cannot publish a checkout owner that disrupts other lanes");
         throw Object.assign(new Error(), { code: "verification_capacity_busy" });
       },
-      dependencyMaintenance: null, dependencyMaintenanceRelease: null, serviceLifecycleBefore: null, serviceLifecycleAfter: null, serviceObservations: {before:null,after:null},
+      maintenanceAttempted: false, dependencyMaintenance: null, dependencyMaintenanceRelease: null,
+      serviceLifecycleBefore: null, serviceLifecycleAfter: null, serviceObservations: {before:null,after:null}, lifecycleStateRestored,
       console: { log() {}, error() {} }, RECEIPT_RETENTION: 20, LOG_RUN_RETENTION: 5,
       managesGeneratedNextState,
       generatedNextEntryPresent: () => { assertObservationOwned(); return existsSync(next); },
@@ -1222,7 +1227,10 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
           cleanup: { completed: !unsettled, exit_observed: true, streams_closed: !unsettled, remaining_owned_processes: unsettled ? null : 0 } };
       },
     };
-    const result = await new AsyncFunction(...Object.keys(context), ownedBlock + "\nreturn { nextState, windowsHelperState, sharedGeneratedStateOwned, cleanupComplete, cleanupReason, cleanupErrors, executionReason, executionFailure, checkoutOwnership, serviceLifecycleBefore, serviceLifecycleAfter, generatedWindowsHelperPresentAfter }; ")(...Object.values(context));
+    const result = await new AsyncFunction(...Object.keys(context), ownedBlock + "\nreturn { nextState, windowsHelperState, sharedGeneratedStateOwned, cleanupComplete, cleanupReason, cleanupErrors, executionReason, executionFailure, checkoutOwnership, serviceLifecycleBefore, serviceLifecycleAfter, serviceLifecycleRestored, generatedWindowsHelperPresentAfter }; ")(...Object.values(context));
+    if (scenario === "success" || scenario === "isolated_success") {
+      assert.equal(result.serviceLifecycleRestored, true, scenario);
+    }
     if (historical) assert.deepEqual(historicalReads, [historicalGraph]);
     if (historicalRefusal) {
       assert.equal(attemptClaims, 0, "missing/invalid preparation cannot consume the attempt");
@@ -1231,6 +1239,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
       assert.equal(privateResource, null, "refusal precedes isolated resource creation");
     }
     if (historicalRefusal || ["wrong_npm", "checkout_busy", "capacity_busy", "acquisition_failure", "isolated_observation_invalid"].includes(scenario)) {
+      assert.equal(result.serviceLifecycleRestored, false, scenario);
       assert.equal(calls.phases, 0); assert.equal(calls.remove, 0); assert.equal(calls.release, 0);
       assert.equal(result.sharedGeneratedStateOwned, false);
       assert.equal(result.nextState.removed_after_execution, false);
@@ -1331,6 +1340,23 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
   }
 }
 
+// Route identification cannot combine two independently supported evidence
+// bases, even when every marker is individually known or explicitly false.
+const ordinaryRoute = {schema:"augnes.local-canonical-source-correction.v7",kind:"reviewed_revision",
+  inputs:{inventory_sha256:digest("controlled inventory")},commission:{preparation_revision:ORDINARY_INITIAL_PREPARATION}};
+const prospectiveRoute = {...ordinaryRoute,commission:{source_revision:PROSPECTIVE_REQUALIFICATION}};
+assert(supportsSourceCorrection(ordinaryRoute));
+assert(supportsSourceCorrection(prospectiveRoute));
+for (const value of [ORDINARY_INITIAL_PREPARATION,false,null,{}]) {
+  assert.equal(supportsSourceCorrection({...prospectiveRoute,commission:{...prospectiveRoute.commission,preparation_revision:value}}),false);
+}
+for (const value of [PROSPECTIVE_REQUALIFICATION,MATERIAL_SOURCE_CORRECTION,"unknown",false,null]) {
+  assert.equal(supportsSourceCorrection({...ordinaryRoute,commission:{...ordinaryRoute.commission,source_revision:value}}),false);
+}
+for (const value of ["model-host-succession-benchmark",false,null,{}]) {
+  assert.equal(supportsSourceCorrection({...ordinaryRoute,commission:{...ordinaryRoute.commission,registered_owner:value}}),false);
+}
+
 // Exercise the production admission and stock dispatch expressions across the
 // live and retired profiles. A retired or mixed profile cannot select the
 // live authorizer; these controls never reach a real ledger or network.
@@ -1344,7 +1370,7 @@ const successionProfiles = [
   { schema: "augnes.local-canonical-source-correction.v9", kind: "reviewed_revision" },
 ];
 const dispatchStart = executorSource.indexOf("            const reviewed = isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection);");
-const dispatchEnd = executorSource.indexOf("            pinVerificationEvidence(", dispatchStart);
+const dispatchEnd = executorSource.indexOf("\n          }\n          checkoutConsumersSettled = false;", dispatchStart);
 assert(dispatchStart > 0 && dispatchEnd > dispatchStart);
 const admissionDispatch = executorSource.slice(dispatchStart, dispatchEnd);
 const stockDispatchStart = executorSource.indexOf("  let runtimeInputs = null;", executorSource.indexOf("export async function validateReceiptAgainstCurrentRepository"));
@@ -1362,9 +1388,9 @@ function dispatchContext(candidate, authority, settlement = async () => null) {
   };
   const frozenInputs = { binding: {tree:"b".repeat(40)}, fingerprint:"c".repeat(64) };
   return { get observed() { return observed; }, get inspectedOptions() { return inspectedOptions; }, context: {
-    sourceCorrection:candidate, receipt:{receipt_version:4,inputs:frozenInputs,attempt:{source_correction:candidate}},
+    taskAdmission:null, sourceCorrection:candidate, interruptionProof:null, isInterruptedSuccessor, receipt:{receipt_version:4,inputs:frozenInputs,attempt:{source_correction:candidate}},
     inputs:{snapshot:()=>frozenInputs,check(){}}, repositoryRoot:coexistenceRoot,
-    isMaintenance,isImprovement,isReviewedIntegration,isReviewedRevision,isBrowserRevision,isGitObservationRevision,isInventoryBoundRevision,isSerialAggregateRevision,isMaterialSourceRevision,isOrdinaryInitialPreparationRevision,
+    isMaintenance,isImprovement,isReviewedIntegration,isReviewedRevision,isBrowserRevision,isGitObservationRevision,isInventoryBoundRevision,isSerialAggregateRevision,isMaterialSourceRevision,isProspectiveRequalification,isOrdinaryInitialPreparationRevision,
     GIT_CURRENT_STOCK_COMPARISON,gitRevisionInventory,gitRevisionStockComparison,
     mode:"full",checkoutContext:"isolated-worktree",plan:{selected_plan:"full-canonical"},
     digest,REVIEWED_REVISION_PHASES,phaseDefinitions:REVIEWED_REVISION_PHASES.map(id=>({id})),
@@ -1510,19 +1536,20 @@ try {
     assert.equal(harness.result.valid,false,"stock refuses source changes after immutable validation");
     assert.deepEqual(harness.result.identity,current,"the final verdict receives the final source observation");
   }
-  for (const material of [false,true]) for (const change of ["metadata","content","claimed-hash"]) {
+  for (const basis of [null,MATERIAL_SOURCE_CORRECTION,PROSPECTIVE_REQUALIFICATION]) for (const change of ["metadata","content","claimed-hash"]) {
+    const currentOnlyComparison = basis !== null;
     const current=changedStockMetadata(["inode","mtime_ns","ctime_ns"]);
     if(change==="content")stockGit(current).before.sha256=digest("different complete config");
     const candidate={schema:"augnes.local-canonical-source-correction.v7",kind:"reviewed_revision",inputs:{inventory_sha256:gitRevisionInventory(stockInputs)},
-      commission:material?{source_revision:MATERIAL_SOURCE_CORRECTION}:{}};
+      commission:basis?{source_revision:basis}:{}};
     const harness=dispatchContext(candidate,async()=>({role:"revision"}));
     Object.assign(harness.context,{receipt:{receipt_version:4,inputs:stockInputs,attempt:{source_correction:candidate}},
       inputs:{snapshot:()=>stockInputs,check(){}},observeGitRevisionTarget:async()=>({inventory:change==="claimed-hash"?digest("forged hash"):gitRevisionInventory(current),inputInventory:current})});
     const observed=await runDispatch(stockDispatch,harness);
-    assert.equal(harness.inspectedOptions.gitCurrentStockContract,material?GIT_CURRENT_STOCK_COMPARISON:null);
-    assert.equal(observed.live!==null,material&&change==="metadata");
-    assert.equal(harness.result.comparison?.contract??null,material?GIT_CURRENT_STOCK_COMPARISON:null);
-    if(material)assert.equal(harness.result.comparison.expected_inventory_sha256,gitRevisionInventory(stockInputs));
+    assert.equal(harness.inspectedOptions.gitCurrentStockContract,currentOnlyComparison?GIT_CURRENT_STOCK_COMPARISON:null);
+    assert.equal(observed.live!==null,currentOnlyComparison&&change==="metadata");
+    assert.equal(harness.result.comparison?.contract??null,currentOnlyComparison?GIT_CURRENT_STOCK_COMPARISON:null);
+    if(currentOnlyComparison)assert.equal(harness.result.comparison.expected_inventory_sha256,gitRevisionInventory(stockInputs));
     await assert.rejects(runDispatch(admissionDispatch,harness),hasCode("revision_git_inputs_changed"));
     assert.equal(harness.inspectedOptions.gitCurrentStockContract,undefined,"admission never selects the current-stock comparison");
   }
@@ -1570,7 +1597,7 @@ console.log(
       executor_observation_failure_and_cleanup_remain_distinct: true,
       git_current_stock: {contract:GIT_CURRENT_STOCK_COMPARISON,exact_and_metadata_cases:7,
         git_field_refusals:stockMutations.length,other_resource_and_version_refusals:5,unknown_equal_shape_refusals:3,
-        production_dispatch_cases:6,admission_stays_raw_strict:true},
+        production_dispatch_cases:9,admission_stays_raw_strict:true},
       hosted_ci_absent: true,
     },
     null,

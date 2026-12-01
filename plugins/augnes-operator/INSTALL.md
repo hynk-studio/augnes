@@ -2,6 +2,10 @@
 
 ## One ordinary local setup path
 
+These steps set up the Operator and Companion on macOS. For Linux or Windows
+source development, use the
+[foreground source setup](../../README.md#local-source-setup).
+
 1. From this repository root, register the repo-local marketplace and install
    the reviewed plugin once:
 
@@ -28,8 +32,6 @@
    return this address. If no verified address is returned, run
    `npm run augnes:service:status` and use the
    [ordinary recovery guidance](#ordinary-use-and-recovery).
-   For Linux/Windows source development, use
-   the [foreground Quickstart](../../README.md#quickstart).
 
    Connect the intended local project in the Browser. If you want to use its
    protected Browser editors, run `npm run augnes -- access` from another
@@ -87,10 +89,9 @@ therefore provides only its skills, MCP server, and default prompt. The trusted
 Augnes checkout owns its operator hooks in `.codex/hooks.json`; their commands
 resolve scripts from `git rev-parse --show-toplevel` and contain no user-local
 absolute path. `PreToolUse` observes only shell commands and denies a small set
-of direct high-confidence authority violations. `PostToolUse` reviews only
-explicit structured status for known verification commands, not arbitrary
-words in command output. No `Stop` hook is registered, so an automatic
-continuation cannot replace or condense the assistant's final answer.
+of direct high-confidence authority violations. No `Stop` hook is registered,
+so an automatic continuation cannot replace or condense the assistant's
+final answer.
 
 Plugin version 0.5.0 replaces stale pre-0.5 workflow-skill inventories while
 preserving the same Companion lifecycle and repository-continuity owners.

@@ -30,25 +30,35 @@ engine, require a model call or change the existing approval boundaries.
 [Authority](#repository-authority) ·
 [Verification](#canonical-verification)
 
+**Public research.** Read the results and try the examples without installing
+Augnes. [Research portfolio and participation guide](https://github.com/hynk-studio/augnes/issues/1632)
+
+- **Palmer penguin bill depth and body mass.** The pooled slope was negative,
+  and all six species-by-sex slopes were positive on the same 333 birds.
+  [Published result](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724) ·
+  [Data and independent reproduction](https://github.com/hynk-studio/augnes/issues/1633)
+- **CSV, OpenRefine, and EPUB.** Two CSV readers agreed on 5,848 field values.
+  You can report observations on [quoted CSV fields and line breaks](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7003942362),
+  [OpenRefine recipes with a missing column](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7044820529),
+  and [EPUB return links after an extended image description](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7053596616).
+- **Stories260K neuron predictions.** The designated description tied the
+  last-word baseline at 58/72 on 24 held-out prompts.
+  [Published result](https://github.com/hynk-studio/augnes/issues/1634#issuecomment-7006509035) ·
+  [Public predictor and replay instructions](https://github.com/hynk-studio/augnes/issues/1687#issuecomment-7006498660)
+
 ## Try a method without setup
 
-**Software Change Check:** Check an installation, package delivery or version
-change with your coding agent and the project's existing checks.
-[Free Agensi listing](https://www.agensi.io/skills/augnes-software-change-check) ·
-[Source and examples](skills/verify-software-change/SKILL.md) ·
-[Distribution status and result/correction path](docs/SOFTWARE_CHANGE_SKILL_DISTRIBUTION.md).
-This is separate from the workflow-cost calculator below. It requires a
-code-capable agent with authorized access to the subject and its checks;
-the optional input snapshot helper needs Python 3.9+. No Augnes runtime or
-account is required. Delivery through Agensi requires an Agensi connection.
+You can read either worked result without an account, a coding agent, or Python.
 
-**Without installing Augnes does not mean zero prerequisites.** This small,
-optional workflow-cost calculator estimates **expected total work** for repeated
-attempts from supplied success probabilities and attempt, mandatory verification,
-repair and optional inspection costs. You still need to download and verify the
-files and have Python 3.9+ with permission to run them, or separately install
-the Codex Skill on a supported host. The calculator does **not** learn rates,
-guarantee deadlines or replace Augnes's local work-continuity runtime.
+| Your question | Result you can inspect now | Use it on your own work |
+|---|---|---|
+| Did the update reach the intended installation? | In this [reproducible example](skills/verify-software-change/examples/request-and-result.md#installation-says-complete-but-updates-the-wrong-profile), the installer reported success. The requested profile stayed at 0.1 while the default profile changed to 0.2. | Follow [Software Change Check](skills/verify-software-change/SKILL.md) with a coding agent that can access your destination and its existing checks. The optional input snapshot helper needs Python 3.9+. |
+| Would inspecting each attempt reduce the total work? | In the [worked calculation](publications/workflow-cost-v1/README.md#interpret-the-result-and-choose-the-next-action), optional inspection reduces expected work from 36 to 17.25 units. Raising the inspection cost from 1 to 20 changes the estimate to 41. These figures follow from the example inputs. | Use the [standalone Python 3.9+ method](publications/workflow-cost-v1/README.md#download-and-check-before-execution) with your own costs and fixed success probabilities. Mandatory verification counts on both paths. |
+
+Keep the result privately or, if you have a shareable Software Change Check
+correction, [return it to the existing maintainer thread](docs/SOFTWARE_CHANGE_SKILL_DISTRIBUTION.md#return-a-result-or-correction).
+The [free Agensi listing](https://www.agensi.io/skills/augnes-software-change-check)
+offers a separate delivery option through an Agensi connection.
 
 **Public component preview:** [Augnes workflow-cost Skill/plugin 0.1.0](https://github.com/hynk-studio/augnes/releases/tag/augnes-workflow-cost-v0.1.0) is now available as a **Pre-release**. [Download the complete ZIP](https://github.com/hynk-studio/augnes/releases/download/augnes-workflow-cost-v0.1.0/augnes-workflow-cost-0.1.0.zip) · [Verify and load the Skill](docs/PUBLIC_ASSET_SKILL_USAGE.md). This is not a general Augnes application release, a universal plugin-directory listing or a stable cross-host compatibility claim.
 
@@ -186,6 +196,15 @@ Supported operation and detailed managed-run/platform qualifications are in
 
 ## Quickstart
 
+To run Augnes from a checkout, see [local source setup](#local-source-setup).
+
+**Experimental llama.cpp host connection:** prepare a private MCP configuration
+for an existing local Companion or a permitted hosted Web file task using the
+[llama.cpp connection guide](docs/LLAMA_CPP_CONNECTIONS.md). Setup does not
+install a model, log in, start work or establish real-model compatibility. The
+hosted route runs on the participant's own executor; it does not require control
+of the project owner's Mac.
+
 For explicit local verification of a selected workflow-cost 1.0.0 JSON report
 against an independently selected numeric basis, use the documented
 [fixed workflow-cost operator handler](docs/WORKFLOW_COST_FIXED_VERIFICATION_V1.md).
@@ -233,17 +252,42 @@ the actual outcome, reopening protected project review if the session is stale.
 This does not free space for decisions, grants or renewals. See the
 [history and recovery contract](docs/DATABASE_ACCESS_LIFECYCLE.md#accumulated-native-history-refusal-and-preservation-1439).
 
+Once ordinary direction history fills, open **Project direction → Review or
+change direction**. For a human-owned direction, the editor shows how many
+records are available after reserving room for outstanding role withdrawals.
+Use **Save next direction** to record a decision on the same project and keep
+its earlier decisions available. Pending work that cites the earlier direction
+can use **Prepare a source inspection** to select the new decision and its
+supporting files. That step uses one more record. Use a version that supports
+continued decisions to reopen or restore this history.
+
+### Local source setup
+
 The source checkout supports patched Node.js `^22.23.4 || ^24.22.1`
 with npm 10 or 11. Node 22 is a source compatibility line; Companion requires
-Node 24.22.1 or later within Node 24. Exact Local Canonical verification uses Node.js 24.22.1 and
-npm 11.16.0.
+Node 24.22.1 or later within Node 24. Exact Local Canonical verification uses
+Node.js 24.22.1 and npm 11.16.0.
 
-On a supported macOS development host, install the exact checkout-bound local
-Companion service once:
+From the source checkout, install both dependency sets:
 
 ```bash
 npm install
 npm --prefix apps/augnes_apps install
+```
+
+**Foreground development (including Linux and Windows).** From the same
+checkout, run:
+
+```bash
+npm run dev
+```
+
+Keep that terminal open while using Augnes.
+
+**macOS Companion service.** On a supported macOS development host, install
+the exact checkout-bound local service once:
+
+```bash
 npm run augnes:service:install
 ```
 
@@ -254,12 +298,8 @@ survives the installing terminal, starts at login, and recovers unexpected
 runtime failure. It grants no repository execution, managed-run Resume,
 provider, semantic, external-effect, publication, or merge authority. Stop or
 remove it reversibly with `npm run augnes:service:stop` or
-`npm run augnes:service:uninstall`. Linux and Windows service installation are
-unsupported; their source development flow remains foreground-only.
-
-For foreground source development, including Linux and Windows, install the
-same two dependency sets above and run `npm run dev` from this checkout instead
-of the service-install command. Keep that terminal open while using Augnes.
+`npm run augnes:service:uninstall`. The supported Linux and Windows source
+development path is foreground-only.
 
 Normal startup prepares the application-owned local database and does not
 reset or seed operator data. Ordinary reads and writes then connect only to that
@@ -591,9 +631,9 @@ configurable-root mode exists.
 
 ## Canonical verification
 
-GitHub is used for source control, pull requests, review, and history. This
-repository has no active GitHub Actions workflow; deciding verification is
-repository-owned Local Canonical execution.
+GitHub provides source control, pull requests, review and history.
+Product changes use repository-owned Local Canonical verification. Changes
+confined to verifier tooling can use focused evidence under PR review.
 
 Use:
 
@@ -615,7 +655,11 @@ and documentation dispositions use the bounded static checks and consumer review
 in the Local Canonical policy. Static checks do not qualify runtime behavior.
 
 `quick` is non-deciding developer feedback. `changed` runs the exact-SHA
-planner-selected lane. `full` deliberately runs the complete surface. Deciding
+planner-selected lane. On `verification-review` or `consumer-review`, it stops
+before execution and reports what needs review. Inspect `review_obligations`
+and carry forward the checks in `required_product_plan` when present.
+For a verifier change, use the accepted base to judge the exact candidate in
+the environment its behavior requires. `full` runs the complete surface. Canonical
 verification requires the exact clean head, repository-required Node/npm
 versions, planner-selected scope, successful cleanup, and a validated local
 receipt.

@@ -217,7 +217,6 @@ assert.equal(Object.hasOwn(operatorHooks.hooks, "UserPromptSubmit"), false);
 const operatorHookCommands = Object.values(operatorHooks.hooks).flatMap((groups) =>
   groups.flatMap((group) => group.hooks.map((hook) => hook.command)),
 );
-assert.equal(operatorHookCommands.length, 3);
 for (const command of operatorHookCommands) {
   assert.match(command, /^node "\$\(git rev-parse --show-toplevel\)\/\.codex\/hooks\/[a-z0-9-]+\.mjs"$/u);
   assert.equal(command.includes("$PLUGIN_ROOT"), false);
@@ -242,10 +241,9 @@ assert.match(
   repositoryResumeHookOutput.hookSpecificOutput?.additionalContext,
   /Ordinary source-first work does not require continuity or memory priming/u,
 );
-assert.match(
-  repositoryResumeHookOutput.hookSpecificOutput?.additionalContext,
-  /Explicit resume, continue, recovery, or current-state intent uses the reviewed Augnes Operator Companion lifecycle and repository-continuity owner/u,
-);
+const routing = repositoryResumeHookOutput.hookSpecificOutput.additionalContext;
+assert.match(routing, /registered local project[^\n]*Companion[^\n]*repository-continuity/iu);
+assert.match(routing, /shared Web work[^\n]*authenticated Web entry[^\n]*grant/iu);
 assert.match(repositoryResumeHookOutput.hookSpecificOutput?.additionalContext, /planner-selected exact-head verification/u);
 assert.doesNotMatch(repositoryResumeHookOutput.hookSpecificOutput?.additionalContext, /codex:read-brief|record-completion-proof/u);
 

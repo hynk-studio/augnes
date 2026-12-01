@@ -1,8 +1,10 @@
+import { historicalReviewedFixtureSource } from "./local-canonical-reviewed-budget-history.mjs";
 // Disposable protocol data and authority only. These controls exercise the
 // real preparation/admission/history/receipt owners, never host qualification.
 import assert from "node:assert/strict";
 import { cpSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { digest, observeCanonicalRuntimeInputs, observePreparedDependencyInputs } from "../local-canonical-inputs.mjs";
 import { observePureContractSource, observePureContractLoader } from "../local-canonical-pure-contract-witness.mjs";
@@ -37,7 +39,7 @@ export async function runMaintenanceAllowanceControls(c,h,sourceRoot) {
   const write=(file,value)=>h.write(path.join(c.checkout,file),value);
   for(const dir of ["app","components","lib","types","apps/augnes_apps/src","apps/augnes_apps/public"])write(dir+"/placeholder.ts","export {};\n");
   for(const file of [test,FIXTURE_BUDGET_COLLECTOR,FIXTURE_BUDGET_PATHS.wrapper,FIXTURE_BUDGET_PATHS.budgets,"scripts/fixtures/local-canonical-improvement.mjs","package.json","package-lock.json","tsconfig.json",
-    "scripts/browser-verification-owners.v1.json","scripts/local-canonical-change-owners.v1.json","scripts/canonical-research-tests.v1.json"])write(file,readFileSync(path.join(sourceRoot,file)));
+    "scripts/browser-verification-owners.v1.json","scripts/local-canonical-change-owners.v1.json","scripts/canonical-research-tests.v1.json"])write(file,historicalReviewedFixtureSource(readFileSync(path.join(sourceRoot,file),"utf8")));
   // This owner continues to exercise the original 60-to-90-second allowance.
   // Reconstruct its known synthetic 90-second source from today's registration.
   const finalSuite=readFileSync(path.join(sourceRoot,suite),"utf8").replace(/(id: "local-canonical-maintenance"[\s\S]*?timeoutMs:) 120_000/u,"$1 90_000"),oldSuite=finalSuite.replace(/(id: "local-canonical-maintenance"[\s\S]*?timeoutMs:) 90_000/u,"$1 60_000");
@@ -46,7 +48,7 @@ export async function runMaintenanceAllowanceControls(c,h,sourceRoot) {
   for(const name of ["tsx","esbuild","@esbuild"])cpSync(path.join(sourceRoot,"node_modules",name),path.join(c.checkout,"node_modules",name),{recursive:true});
   c.inputs=observeCanonicalRuntimeInputs();c.gitDeclaration=gitFixtureDeclaration(c);
   const packages=dependencyRecords(c,c.checkout);
-  for(const file of ["package.json","package-lock.json"])write(file,readFileSync(path.join(sourceRoot,file)));
+  for(const file of ["package.json","package-lock.json"])write(file,historicalReviewedFixtureSource(readFileSync(path.join(sourceRoot,file),"utf8")));
   const rootDependencies=observePreparedDependencyInputs({repositoryRoot:c.checkout,phaseId:"dependencies-root"});
   packages[0]={phase_id:"dependencies-root",before:rootDependencies,after:rootDependencies,unchanged:true,error:null};
   c.git(["add","."]);c.git(["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--quiet","-m","seed direct maintenance protocol data"]);
@@ -197,5 +199,44 @@ export async function runMaintenanceAllowanceControls(c,h,sourceRoot) {
   for(const [file,sha]of retained)assert.equal(digest(readFileSync(file)),sha);
   const legacyBefore=registeredFixtureBudget(c.git,oldHead,"serial-aggregate"),legacyAfter=registeredFixtureBudget(c.git,c.head,"serial-aggregate");
   assert.deepEqual(legacyAfter.groups,legacyBefore.groups);assert.deepEqual(legacyAfter.limits,legacyBefore.limits);
+  await assertIdentityEntryControls(sourceRoot,ordinary,p);
   console.log(JSON.stringify({maintenance_allowance_controls:{synthetic_only:true,deciding:false,prepared_without_reservation:true,ordinary_predecessor_roles_absent:true,admitted:1,remaining:0,refusals,concurrent_successors:1,fresh_stock:true,predecessor_preserved:true,legacy_serial_registration_unchanged:true}}));
+}
+
+async function assertIdentityEntryControls(sourceRoot,ordinary,maintenance) {
+  // Exercise the actual private decision functions without adding a production
+  // test API or reserving any Identity attempt. Shared physical reservation,
+  // race, history and stock controls above continue to exercise their owners.
+  const file=path.join(sourceRoot,"scripts/local-canonical-attempts.mjs"),source=readFileSync(file,"utf8");
+  const imports=source.replace(/from "(\.\/[^"\n]+)"/gu,(_all,relative)=>
+    "from "+JSON.stringify(pathToFileURL(path.resolve(path.dirname(file),relative)).href));
+  const controls=await import("data:text/javascript;base64,"+Buffer.from(imports+
+    "\nexport {validGitRevisionEdge,revisionFollows,ordinaryBudgetSuccessor,identityBudgetEvidence};\n").toString("base64"));
+  const identity=clone(maintenance);delete identity.commission.allowance_case;
+  identity.commission.evidence_kind="registered-identity-contract-budget-v1";
+  assert.equal(controls.ordinaryBudgetSuccessor(identity),true);
+  assert.equal(controls.ordinaryBudgetSuccessor(maintenance),true);
+  assert.equal(controls.identityBudgetEvidence(identity),true);
+  assert.equal(controls.identityBudgetEvidence(maintenance),false);
+  assert.equal(controls.identityBudgetEvidence({commission:{evidence_kind:"unregistered-budget"}}),false);
+  assert.equal(controls.validGitRevisionEdge(ordinary,identity),true);
+  assert.equal(controls.revisionFollows(identity,0,null,[],0),true);
+  let refusals=0;
+  for(const mutate of [v=>v.schema="augnes.local-canonical-source-correction.v1",v=>v.kind="verifier_correction",
+    v=>v.commission=undefined,v=>v.commission={ordinal:1,maximum_invocations:1}]) {
+    const previous=clone(ordinary);mutate(previous);assert.equal(controls.validGitRevisionEdge(previous,identity),false);refusals++;
+  }
+  for(const mutate of [v=>v.commission.ordinal=2,v=>v.commission.maximum_invocations=2,
+    v=>v.commission.inherited_serial={},v=>v.commission.input_acquisition="unrelated",
+    v=>v.commission.evidence_kind="unregistered-budget"]) {
+    const next=clone(identity);mutate(next);assert.equal(controls.validGitRevisionEdge(ordinary,next),false);refusals++;
+  }
+  for(const [count,commission,grants]of [[1,null,[]],[0,"borrowed",[]],[0,null,[identity.authorization.grant_comment_id]]]) {
+    assert.equal(controls.revisionFollows(identity,count,commission,grants,1),false);refusals++;
+  }
+  assert.equal(controls.revisionFollows(maintenance,0,null,[],0),true);
+  assert.equal(readFileSync(file,"utf8"),source);
+  console.log(JSON.stringify({identity_budget_entry_controls:{synthetic_only:true,deciding:false,
+    ordinary_v2_first_commission_shape:true,refusals,legacy_maintenance_entry_preserved:true,
+    physical_identity_reservations_created:0}}));
 }

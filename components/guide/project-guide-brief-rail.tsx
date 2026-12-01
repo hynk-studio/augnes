@@ -11,6 +11,7 @@ const PENDING_GUIDE: GuideBriefAIWorkplaneProjectionV02 = {
   project_name: null,
   current_coordinate: "Loading current project guidance",
   current_goal: null,
+  constraint_kind: "forbidden_actions",
   important_constraints: [],
   work_or_result_status: "Current project state is being read.",
   material_blocker_or_judgment: null,
@@ -47,7 +48,7 @@ export function ProjectGuideBriefRail({
   return (
     <aside
       className={styles.rail}
-      aria-label="Current project guidance"
+      aria-label="Project guidance"
       data-ai-workplane-guide="guide_brief.v0.2"
       data-ai-workplane-guide-status={visibleGuide.status}
       data-ai-workplane-guide-loading={loading ? "true" : "false"}
@@ -61,7 +62,7 @@ export function ProjectGuideBriefRail({
       </div>
       <div className={styles.context}>
         <p>
-          <span>Current project</span>
+          <span>Project</span>
           <strong data-guide-brief-project-name="true">
             {visibleGuide.project_name ?? "No current project"}
           </strong>
@@ -73,10 +74,10 @@ export function ProjectGuideBriefRail({
           </p>
         ) : null}
         {visibleGuide.important_constraints[0] ? (
-          <p data-guide-brief-core-constraint="true">
-            <span>Important constraint</span>
-            {visibleGuide.important_constraints[0]}
-          </p>
+          <dl>
+            <dt>Forbidden action</dt>
+            <dd data-guide-brief-core-constraint="true">{visibleGuide.important_constraints[0]}</dd>
+          </dl>
         ) : null}
         {visibleGuide.unresolved_user_judgments[0] ||
         visibleGuide.material_blocker_or_judgment ? (

@@ -1,6 +1,16 @@
+import { assertExistingLegacyGrant } from "./local-canonical-legacy-admission.mjs";
+import {
+  assertInterruptionAuthorization, assertTaskCapacity, isInterruptedSuccessor, validInterruptionProof, verificationTask,
+} from "./local-canonical-interruption-authority.mjs";
+import { prepareInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
+import { pinVerificationEvidence } from "./local-canonical-evidence-retention.mjs";
+import {
+  eligibleInterruptionPredecessor, hasInterruptionMarker, interruptionReservation, isInterruptionEdge, readInterruptionEdge,
+  restoreInterruptionMirror, underFamilyMutation, validInterruptionAttempt,
+} from "./local-canonical-interruption-ledger.mjs";
 import { ORDINARY_INITIAL_PREPARATION, isOrdinaryInitialPreparationRevision, ordinaryInitialProofShape, readOrdinaryInitialPreparationEvidence, verifyOrdinaryInitialCurrent } from "./local-canonical-initial-preparation.mjs";
 import { isMaintenance, hasMaintenanceMarker, validateMaintenanceProof, readMaintenanceEvidence, inspectMaintenanceInputs, assertMaintenanceAuthorization, validateMaintenanceAuthorityRecords, validMaintenanceAttempt, maintenanceTarget, externalUtc, strictlyAfter } from "./local-canonical-maintenance.mjs";
-import { isFailedIntegrationFixture } from "./local-canonical-failed-integration-fixture.mjs";
+import { isFailedIntegrationFixture, isIntegrationMaintenance, isReproducedRootLayout, followsReproducedRootLayout, assertReproducedRootMask } from "./local-canonical-failed-integration-fixture.mjs";
 import {isFailedMaintenanceReader,isMaintenanceAggregateAllowance,isSelectedMaintenanceIncident} from "./local-canonical-maintenance-reader-incident.mjs";
 import { VERIFIER_LIFECYCLE_REPAIR, VERIFIER_LIFECYCLE_CLAIM, VERIFIER_LIFECYCLE_GRANT, verifyVerifierLifecyclePredecessor } from "./local-canonical-verifier-lifecycle-witness.mjs";
 import { readVerifierLifecycleDelegation, verifierLifecycleAuthorityScope } from "./local-canonical-git-observation.mjs";
@@ -18,15 +28,18 @@ import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
 
 
 import { BROWSER_RUNTIME_INPUTS, validCanonicalRuntimeInputs } from "./local-canonical-inputs.mjs";
-import { isBrowserRevision, isBrowserSuccessor, browserPredecessorEvidence, browserReviewTarget, verifyBrowserRemedy, verifyBrowserRevisionPreservation, verifyReviewedBrowserFailure, verifySettledPhaseFailure } from "./local-canonical-browser-revision.mjs";
+import { isBrowserRevision, isBrowserSuccessor, browserPredecessorEvidence, browserReviewTarget, verifyBrowserRemedy, verifyBrowserRevisionPreservation, verifyRecordedBrowserPreservation, verifyReviewedBrowserFailure, verifySettledPhaseFailure } from "./local-canonical-browser-revision.mjs";
 import { GIT_ACQUISITION_REPAIR, isGitAcquisitionRevision, gitAcquisitionIncident, isGitObservationRevision, isGitObservationSuccessor, isInventoryBoundRevision, usesGitInventory, gitObservationIncident, gitReviewTarget, permitsFinalDependencySuccessor, delegatesGitRevisionGrant, delegatesProspectiveCommission, verifyGitRevisionFailure, verifyGitRevisionSuccess, readPostPassDecision, permitsPostPassReview, verifyGitSourceRepair } from "./local-canonical-git-observation.mjs";
 import { createGitHubObserverAuthorizationTransport } from "./github-main-branch-transport.mjs";
 import {MATERIAL_SOURCE_CORRECTION, MATERIAL_HISTORY_BOUNDARY, isMaterialSourceRevision, delegatesMaterialSourceCommission,
   readIntegrationBudgetDelegation, integrationBudgetAuthorityScope, INTEGRATION_BUDGET_GRANT,
   readGeneratedStockDelegation, generatedStockAuthorityScope,
-  selectiveFixtureWorkloadAuthorityScope, maintenanceFixtureAuthorityScope } from "./local-canonical-git-observation.mjs";
+  selectiveFixtureWorkloadAuthorityScope, maintenanceFixtureAuthorityScope,
+  identityBudgetAuthorityScope, IDENTITY_BUDGET_GRANT,
+  fixtureValidityWindowAuthorityScope, FIXTURE_VALIDITY_WINDOW_GRANT } from "./local-canonical-git-observation.mjs";
 import { REPOSITORY_TYPECHECK, observeTypecheckCompiler, observeGeneratedTypeInputs } from "./local-canonical-typecheck-witness.mjs";
 import { REGISTERED_FIXTURE_BUDGET, REGISTERED_INTEGRATION_BUDGET, fixtureBudgetEvidenceClaim, fixtureBudgetFailurePhase,
+  REGISTERED_IDENTITY_BUDGET, inspectCurrentIdentityBudgetInputs,
   inspectCurrentFixtureBudgetInputs, inspectCurrentIntegrationBudgetInputs, isMaintenanceFixtureBudget, MAINTENANCE_FIXTURE_GRANT,
   SELECTIVE_FIXTURE_WORKLOAD, SELECTIVE_FIXTURE_WORKLOAD_CLAIM, selectiveFixtureWorkloadIncident,
   inspectCurrentSelectiveFixtureWorkloadInputs } from "./local-canonical-fixture-budget-witness.mjs";
@@ -42,8 +55,15 @@ import { MATERIAL_COMMON_DRIVER, inspectCurrentCommonDriverInputs } from "./loca
 import { GIT_CONFIG_STOCK_VERIFIER_REPAIR, MATERIAL_COMMON_STOCK_VERIFIER } from "./local-canonical-stock-verifier-witness.mjs";
 import { isStockVerifierRevision, verifyStockVerifierPredecessor } from "./local-canonical-material-stock-predecessor.mjs";
 import { STOCK_VERIFIER_CLAIM, STOCK_VERIFIER_GRANT, stockVerifierAuthorityScope } from "./local-canonical-git-observation.mjs";
-import {isDirectGitInputRevision, gitInputHistoryBoundary, isGitInputRevision, verifyGitInputRemedy, verifyGitInputPublication,
+import { REGISTERED_FIXTURE_VALIDITY_WINDOW, FIXTURE_VALIDITY_WINDOW_CLAIM } from "./local-canonical-fixture-validity-witness.mjs";
+import { isProspectiveRequalification, hasProspectiveRequalificationMarker, PROSPECTIVE_REQUALIFICATION, PROSPECTIVE_REQUALIFICATION_GRANT,
+  delegatesProspectiveRequalification, prospectiveRequalificationAuthorityScope, validProspectiveRequalificationOwner,
+  verifyProspectiveRequalification, prospectiveHistoricalRuntime } from "./local-canonical-prospective-requalification.mjs";
+import { WHOLE_FILE_GIT_GRANT, isWholeFileGitRevision } from "./local-canonical-whole-file-git.mjs";
+import {isDirectGitInputRevision, isSingleUseGitInputRevision, gitInputHistoryBoundary, isGitInputRevision, verifyGitInputRemedy, verifyGitInputPublication, visibleDelegationParagraphs,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionInventory, gitRevisionStockComparison} from "./local-canonical-git-observation.mjs";
+import { ADOPTED_FIXTURE_MERGE, ORDINARY_WATCHDOG_INTEGRATION, readOrdinaryWatchdogIntegrationPredecessor } from "./local-canonical-ordinary-watchdog-integration.mjs";
+import { COMPANION_MATRIX_INTEGRATION, readCompanionMatrixPredecessor } from "./local-canonical-companion-matrix-integration.mjs";
 
 export const ATTEMPT_CONTRACT = "augnes.local-canonical-attempt-family.v1";
 const fail = code => Object.assign(new Error(code), { code });
@@ -83,6 +103,9 @@ function ordinaryInitialAuthorityScope(p,review,grant) {
 }
 const revisionCapabilities = new WeakMap();
 const usesRevisionInventory = p => usesGitInventory(p) || isSerialAggregateRevision(p);
+// These are separate evidence bases. Sharing one-use accounting must never
+// turn a prospective timing decision into a demonstrated material repair.
+const isSingleInvocationRevision = p => isMaterialSourceRevision(p) || isProspectiveRequalification(p);
 
 // One call owns its validation and continuation. Nothing validated is exported
 // as a reusable token or cached across calls. The transitive material/lineage
@@ -199,13 +222,15 @@ export function hasRetiredQualificationMarker(value) {
 // through to ordinary or legacy receipt handling.
 export function supportsSourceCorrection(proof) {
   return proof !== null && typeof proof === "object" && !Array.isArray(proof) && !hasRetiredQualificationMarker(proof) &&
-    (!Object.hasOwn(proof.commission ?? {},"preparation_revision") || isOrdinaryInitialPreparationRevision(proof)) &&
-    (!Object.hasOwn(proof,"integration_case") || isReviewedIntegration(proof)) &&
+    (!hasProspectiveRequalificationMarker(proof) || isProspectiveRequalification(proof)) &&
+    (!Object.hasOwn(proof.commission ?? {},"preparation_revision") || isOrdinaryInitialPreparationRevision(proof) && !hasProspectiveRequalificationMarker(proof) &&
+      !Object.hasOwn(proof.commission ?? {}, "source_revision")) &&
+    (!hasReviewedIntegrationMarker(proof) || isReviewedIntegration(proof)) &&
     (!hasMaintenanceMarker(proof) || isMaintenance(proof) && !Object.hasOwn(proof,"maintenance_authority") && !Object.hasOwn(proof,"evidence_kind")) &&
     (!hasImprovementMarker(proof) || isImprovement(proof) && !Object.hasOwn(proof,"improvement_authority") && !Object.hasOwn(proof,"evidence_kind")) && (
     proof.schema === "augnes.local-canonical-source-correction.v1" ||
     (proof.schema === "augnes.local-canonical-source-correction.v2" && ["source_revision", "verifier_correction", "accepted_main_integration", "behavior_preserving_improvement", "prospective_maintenance"].includes(proof.kind)) ||
-    isReviewedRevision(proof));
+    isReviewedRevision(proof) || validInterruptionProof(proof));
 }
 
 
@@ -223,38 +248,136 @@ function read(file, maximum = 64 * 1024) {
   rememberRevisionFile(file, bytes);
   return JSON.parse(bytes.toString("utf8"));
 }
-function append(root, name, value) { writeFileSync(path.join(root, name), `${JSON.stringify(value)}\n`, { flag: "wx", mode: 0o600 }); }
+function append(root, name, value) {
+  const publish = () => writeFileSync(path.join(root, name), JSON.stringify(value) + "\n", { flag: "wx", mode: 0o600 });
+  return name === "correction-successor.json" ? underFamilyMutation(root, publish) : publish();
+}
 
 // Family lives at the physical anchor, keyed by repository and branch (not
 // commit, wrapper process or checkout). There is no CLI family-id reset knob.
 export function beginAttempt(options) {
+  if (options.interruption) return beginInterruptedSuccessor(options);
+  if ([options.sourceCorrection, options.recoveryProof].some(proof => hasInterruptionMarker({source_correction:proof})))
+    throw fail("interruption_requires_separate_admission");
   return afterRevisionValidation(options.observeRevision, () => prepareAttempt(options), (finish, current, check) => finish(current, check));
+}
+
+// A separately delegated correction admits one exact successor on the same
+// ledger. Its ordinal includes every earlier reservation, including failures.
+export function assertCorrectionTask(prior, spent, task, proof) {
+  if (!prior || !task || task.pull_request !== prior.pull_request || task.scope !== "exact" ||
+      task.maximum_total_attempts !== spent + 1 || proof?.schema !== "augnes.local-canonical-source-correction.v2" ||
+      !["source_revision", "verifier_correction"].includes(proof.kind) || !eligibleInterruptionPredecessor({source_correction:proof}))
+    throw fail("verification_correction_task_invalid");
+}
+
+function beginInterruptedSuccessor({anchorRoot, repositoryRoot, checkoutOwner, branch, head, tree, runId, contractFingerprint,
+  inputContract, acceptedMain, interruption, assertCurrent, recoveryProof, sourceCorrection, observeRevision}) {
+  const { proof, observation } = interruption;
+  if (sourceCorrection || recoveryProof || observeRevision || branch !== null || typeof assertCurrent !== "function" ||
+      !validInterruptionProof(proof) || !/^[A-Za-z0-9_-]{1,160}$/u.test(runId) ||
+      proof.head !== head || proof.tree !== tree || proof.base !== acceptedMain) throw fail("interruption_target_mismatch");
+  const grant = assertInterruptionAuthorization(proof, observation);
+  assertInputContractBinding(inputContract, contractFingerprint);
+  const bound = inputContract.snapshot().binding;
+  if (bound.head !== head || bound.tree !== tree || (bound.selection_sha256 ?? null) !== proof.selection_sha256 ||
+      digest(bound.phase_environment_fingerprints?.map(row => row.id) ?? null) !== digest(proof.phase_ids))
+    throw fail("interruption_plan_mismatch");
+  const boundary = () => {
+    assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
+    if (assertCurrent()?.then) throw fail("revision_boundary_must_be_synchronous");
+    assertInputContractBinding(inputContract, contractFingerprint);
+  };
+  boundary();
+  const lineage = {anchorRoot, repositoryRoot, branch:proof.branch};
+  let history = inspectAttemptHistory(lineage);
+  if (history.reservation_copy_missing) {
+    const previousRoot = path.join(anchorRoot, ".augnes-local-verification", "families", history.previous.source_correction.prior_family_id);
+    const candidateRoot = path.join(anchorRoot, ".augnes-local-verification", "families", history.family_id);
+    restoreInterruptionMirror(previousRoot, candidateRoot, history.previous);
+    history = inspectAttemptHistory(lineage);
+  }
+  if (history.family_id !== proof.prior_family_id || history.number !== proof.prior_number || history.attempt_id !== proof.prior_attempt_id ||
+      history.consumed_attempts !== proof.consumed_attempts || history.prior_reservation_sha256 !== proof.prior_reservation_sha256 ||
+      history.restricted_history || (grant && history.used_grants.includes(grant.grant_id)) || history.completion_present)
+    throw fail("interruption_latest_unsettled_required");
+  const artifact = directory(anchorRoot, ".augnes-local-verification"), families = directory(artifact, "families");
+  const familyId = candidateFamilyId(proof.branch, proof), root = directory(families, familyId);
+  if (readdirSync(root).length) throw fail("attempt_candidate_superseded");
+  const consumerCommitment = prepareInterruptionConsumerSettlement({repositoryRoot, checkoutOwner, runId});
+  const record = {contract:ATTEMPT_CONTRACT, family_id:familyId, attempt_id:runId, number:1, branch:proof.branch,
+    head, tree, contract_fingerprint:contractFingerprint, started_at:new Date().toISOString(),
+    ...(bound.selection_sha256 ? {selection_sha256:bound.selection_sha256} : {}),
+    ...(consumerCommitment ? {consumer_settlement_sha256:consumerCommitment} : {}),
+    prior_attempt_id:history.attempt_id, prior_receipt_fingerprint:null, recovery:null,
+    source_correction:structuredClone(proof), ...(grant ? {interruption_grant:structuredClone(grant)} : {}), budget:{initial:1,recovery:0}};
+  interruptionReservation({anchorRoot, repositoryRoot, root:path.join(families,history.family_id), candidateRoot:root,
+    proof, observation, previous:history.previous, spent:history.consumed_attempts, task:history.verification_task, record, assertCurrent:boundary,
+    pinEvidence: () => pinVerificationEvidence({root:repositoryRoot, checkoutOwner, runId, reason:"attempt_family"})});
+  const capability = Object.freeze({...record});
+  capabilities.set(capability, {root, repositoryRoot, checkoutOwner, record, dependencyPrerequisites:null, inputContract, correctionFingerprint:digest(proof)});
+  return capability;
 }
 
 const isAcceptedMainIntegration = proof => proof?.schema === "augnes.local-canonical-source-correction.v2" && proof.kind === "accepted_main_integration";
 export const isReviewedIntegration = proof => isAcceptedMainIntegration(proof) && proof.integration_case === "reviewed";
+export const REVIEWED_INTEGRATION_DELIVERY = "accounted-verifier-chain-v1";
+export const isAdoptedFixtureMerge = proof => isReviewedIntegration(proof) &&
+  proof.integration?.delivery_revision === ADOPTED_FIXTURE_MERGE &&
+  [ORDINARY_WATCHDOG_INTEGRATION, COMPANION_MATRIX_INTEGRATION].includes(proof.integration.predecessor_basis);
+const isAccountedReviewedIntegration = proof => isReviewedIntegration(proof) &&
+  proof.integration?.delivery_revision === REVIEWED_INTEGRATION_DELIVERY;
+export const isOrdinaryWatchdogIntegration = proof => (isAccountedReviewedIntegration(proof) || isAdoptedFixtureMerge(proof)) &&
+  proof.integration?.predecessor_basis === ORDINARY_WATCHDOG_INTEGRATION;
+const isCompanionMatrixIntegration = proof => (isAccountedReviewedIntegration(proof) || isAdoptedFixtureMerge(proof)) &&
+  proof.integration.predecessor_basis === COMPANION_MATRIX_INTEGRATION;
+const isWatchdogIntegration = proof => isOrdinaryWatchdogIntegration(proof) || isCompanionMatrixIntegration(proof);
 export const hasReviewedIntegrationMarker = value => [value,value?.source_correction,value?.attempt,value?.attempt?.source_correction]
-  .some(v => v && (Object.hasOwn(v,"integration_case") || Object.hasOwn(v,"integration_authority")));
+  .some(v => v && (Object.hasOwn(v,"integration_case") || Object.hasOwn(v,"integration_authority") ||
+    ["delivery_revision","adjustments","adjustment_delta_sha256","correction_chain","predecessor_basis"].some(key=>Object.hasOwn(v.integration??{},key))));
 const followsSuccessfulMaintenance = (prior, completion, proof) =>
   isAcceptedMainIntegration(proof) && validMaintenanceAttempt(prior) &&
   completion.disposition === "completed_success" && completion.cleanup_complete === true;
 
 // This is only a shape/ledger screen. The integration reader below also replays
 // the original proof, authenticated records, complete Full and retained stock.
-const followsSuccessfulMaterialIntegration = (prior, completion, proof) =>
-  isReviewedIntegration(proof) && isMaterialSourceRevision(prior?.source_correction) &&
+const integrationRevisionBasis = (priorProof, proof) => isMaterialSourceRevision(priorProof) ||
+  isAccountedReviewedIntegration(proof) && isProspectiveRequalification(priorProof) && validProspectiveRequalificationOwner(priorProof);
+const followsSuccessfulReviewedIntegration = (prior, completion, proof) =>
+  isReviewedIntegration(proof) && integrationRevisionBasis(prior?.source_correction,proof) &&
   validReviewedRevisionAttempt(prior) && prior.source_correction.commission.ordinal === 1 &&
   prior.source_correction.commission.maximum_invocations === 1 &&
   completion?.contract === ATTEMPT_CONTRACT && completion.attempt_id === prior.attempt_id &&
   completion.disposition === "completed_success" && completion.cleanup_complete === true &&
   completion.infrastructure_code === null;
 
+// A selected ordinary watchdog failure is negative evidence, not recovery or
+// functional RED. The integration reader replays its full evidence below.
+const followsOrdinaryWatchdogIntegration = (prior, completion, proof) =>
+  isOrdinaryWatchdogIntegration(proof) && prior?.contract === ATTEMPT_CONTRACT && prior.number === 1 &&
+  prior.source_correction === null && prior.recovery === null &&
+  prior.prior_attempt_id === null && prior.prior_receipt_fingerprint === null &&
+  completion?.contract === ATTEMPT_CONTRACT && completion.attempt_id === prior.attempt_id &&
+  completion.disposition === "product_failure" && completion.cleanup_complete === true && completion.infrastructure_code === null;
+
+function followsWatchdogIntegration(prior, completion, proof) {
+  if (!isCompanionMatrixIntegration(proof)) return followsOrdinaryWatchdogIntegration(prior, completion, proof);
+  const correction = prior?.source_correction;
+  return prior?.contract === ATTEMPT_CONTRACT && prior.number === 1 && prior.recovery === null &&
+    prior.prior_attempt_id === null && prior.prior_receipt_fingerprint === null &&
+    correction?.schema === "augnes.local-canonical-source-correction.v2" && correction.kind === "source_revision" &&
+    correction.head === prior.head && correction.tree === prior.tree && correction.branch === prior.branch &&
+    completion?.contract === ATTEMPT_CONTRACT && completion.attempt_id === prior.attempt_id &&
+    completion.disposition === "product_failure" && completion.cleanup_complete === true && completion.infrastructure_code === null;
+}
+
 // Shape screen only: the maintenance reader below replays the exact incident,
 // original integration proof, authenticated records and physical predecessor.
 const followsFailedIntegrationMaintenance = (prior, completion, proof) =>
-  isFailedIntegrationFixture(proof) && validReviewedIntegrationAttempt(prior) &&
+  (isFailedIntegrationFixture(proof) && completion?.disposition === "product_failure" ||
+    followsReproducedRootLayout(proof,prior,completion)) && validReviewedIntegrationAttempt(prior) &&
   completion?.contract === ATTEMPT_CONTRACT && completion.attempt_id === prior.attempt_id &&
-  completion.disposition === "product_failure" && completion.cleanup_complete === true && completion.infrastructure_code === null;
+  completion.cleanup_complete === true && completion.infrastructure_code === null;
 
 const followsFailedReaderMaintenance = (prior,completion,proof) =>
   (isFailedMaintenanceReader(proof) && isFailedIntegrationFixture(prior?.source_correction) ||
@@ -279,7 +402,7 @@ export function prepareAcceptedMainIntegrationCandidate({anchorRoot,repositoryRo
   return afterRevisionValidation(typeof live === "function" ? live : null, () => {
     const tip = reconstructAttemptTip({anchorRoot,repositoryRoot,branch:proof.branch});
     const root=path.join(anchorRoot,".augnes-local-verification/families",tip.family_id);
-    const material=followsSuccessfulMaterialIntegration(read(path.join(root,`attempt-${tip.number}.json`)),read(path.join(root,`completion-${tip.number}.json`)),proof);
+    const material=followsSuccessfulReviewedIntegration(read(path.join(root,`attempt-${tip.number}.json`)),read(path.join(root,`completion-${tip.number}.json`)),proof);
     if (tip.family_id !== proof.prior_family_id || tip.number !== proof.prior_number || tip.attempt_id !== proof.prior_attempt_id || tip.reviewed_revision_consumed && !material || tip.improvement_consumed)
       throw fail("attempt_latest_tip_required");
     if(material && proof.authorization && tip.revision_grants.includes(proof.authorization.grant_comment_id))throw fail("integration_grant_reused");
@@ -288,7 +411,7 @@ export function prepareAcceptedMainIntegrationCandidate({anchorRoot,repositoryRo
   }, (finish, current, check) => {
     finish({assertCurrent:check,revisionInputs:runtimeInputs,revisionLive:typeof live === "function" ? current : live});
     const review=readCandidateReview(path.join(repositoryRoot,proof.local_relative_path),proof);
-    const prepared=isReviewedIntegration(proof)&&review.material_predecessor?{preparation_sha256:review.preparation.sha256,runtime_inputs_sha256:digest(runtimeInputs),
+    const prepared=isReviewedIntegration(proof)&&(review.material_predecessor||review.revision_predecessor||review.ordinary_watchdog_predecessor||review.companion_matrix_predecessor)?{preparation_sha256:review.preparation.sha256,runtime_inputs_sha256:digest(runtimeInputs),
       inventory_sha256:(typeof live === "function" ? current : live).inventory,
       commitment:digest({target:integrationTarget(proof),preparation_sha256:review.preparation.sha256})}:{};
     return {eligible_evidence:true,authorized:false,reserved:false,head:proof.head,tree:proof.tree,
@@ -298,7 +421,7 @@ export function prepareAcceptedMainIntegrationCandidate({anchorRoot,repositoryRo
   });
 }
 
-function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, head, tree, runId, contractFingerprint, inputContract = null, recoveryProof = null, sourceCorrection = null, acceptedMain = null, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, ...retiredOptions }) {
+function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, head, tree, runId, contractFingerprint, inputContract = null, recoveryProof = null, sourceCorrection = null, acceptedMain = null, task = null, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, ...retiredOptions }) {
   if (["browserReplacement", "browserAuthorization", "browserLive", "observerAuthorization", "timeoutAuthorization", "conditionAuthorization", "guideAuthorization"].some(key => Object.hasOwn(retiredOptions, key))) throw fail("qualification_route_retired");
   assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
   if (hasRetiredQualificationMarker(sourceCorrection) || hasRetiredQualificationMarker(recoveryProof)) throw fail("qualification_route_retired");
@@ -311,7 +434,14 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   const artifact = directory(anchorRoot, ".augnes-local-verification");
   const initialRoot = path.join(artifact,"families",candidateFamilyId(branch));
   if (pathPresent(initialRoot)) {
-    const currentTip = reconstructAttemptTip({anchorRoot,repositoryRoot,branch});
+    const currentTip = inspectAttemptHistory({anchorRoot,repositoryRoot,branch});
+    if (task && sourceCorrection) {
+      if (!currentTip.completion_present || currentTip.restricted_history) throw fail("verification_correction_predecessor_invalid");
+      assertCorrectionTask(currentTip.verification_task, currentTip.consumed_attempts, task, sourceCorrection);
+    } else {
+      assertTaskCapacity(currentTip.verification_task, currentTip.consumed_attempts);
+      if (task) throw fail("verification_task_already_started");
+    }
     if (currentTip.improvement_consumed && !isMaintenance(sourceCorrection)) throw fail("improvement_terminal");
     // Eligibility is checked against the immutable successful predecessor below;
     // selecting this kind alone cannot reopen a spent maintenance commission.
@@ -325,7 +455,7 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     if (tip.family_id !== proof.prior_family_id || tip.number !== proof.prior_number || tip.attempt_id !== proof.prior_attempt_id ||
           (revision ? !revisionFollows(proof, tip.reviewed_revision_consumed ?? 0, tip.revision_commission, tip.revision_grants ?? [],
             read(path.join(anchorRoot,".augnes-local-verification/families",tip.family_id,`attempt-${tip.number}.json`)).source_correction?.commission?.maximum_invocations) :
-          tip.reviewed_revision_consumed && !followsSuccessfulMaterialIntegration(
+          tip.reviewed_revision_consumed && !followsSuccessfulReviewedIntegration(
             read(path.join(anchorRoot,".augnes-local-verification/families",tip.family_id,`attempt-${tip.number}.json`)),
             read(path.join(anchorRoot,".augnes-local-verification/families",tip.family_id,`completion-${tip.number}.json`)),proof) && !followsSelectedMaintenance(
             read(path.join(anchorRoot,".augnes-local-verification/families",tip.family_id,`attempt-${tip.number}.json`)),
@@ -335,8 +465,14 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   }
   if (isReviewedIntegration(sourceCorrection) && (typeof observeRevision !== "function" || typeof assertCurrent !== "function" || recoveryProof)) throw fail("integration_authenticated_authority_required");
   if (observeRevision && (!(isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) || typeof observeRevision !== "function" || typeof assertCurrent !== "function")) throw fail("revision_observer_invalid");
-  if (requiresPreparedEligibility(sourceCorrection) && inputContract === null) throw fail("input_contract_owner_invalid");
+  if ((requiresPreparedEligibility(sourceCorrection) || isReproducedRootLayout(sourceCorrection)) && inputContract === null) throw fail("input_contract_owner_invalid");
   if (inputContract !== null) assertInputContractBinding(inputContract, contractFingerprint);
+  const selectionHash = inputContract?.snapshot().binding?.selection_sha256 ?? null;
+  if (task && (recoveryProof || !inputContract)) throw fail("verification_task_initial_required");
+  const taskRecord = task && verificationTask({ ...task, branch, base:acceptedMain, head, tree, selection_sha256:selectionHash,
+    phase_ids:inputContract.snapshot().binding.phase_environment_fingerprints.map(phase => phase.id) }, task.scope);
+  if (task && digest(taskRecord) !== digest(task)) throw fail("verification_task_target_mismatch");
+  if (selectionHash !== null && !sha(selectionHash)) throw fail("attempt_selection_invalid");
   const binding = digest({ sourceCorrection, branch, head, tree, acceptedMain, revisionInputs });
   let dependencyPrerequisites = null;
   const correction = sourceCorrection ? prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tree, proof: sourceCorrection, acceptedMain, reserve: true,
@@ -355,10 +491,19 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     revisionAuthorization = current.authorization;
     revisionLive = current.live;
   }
+  const historicalCommission = isReviewedRevision(sourceCorrection) || isReviewedIntegration(sourceCorrection) ||
+    (isMaintenance(sourceCorrection) && Object.hasOwn(sourceCorrection, "incident_case"));
   const boundary = () => {
     assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
     if (assertCurrent?.()?.then) throw fail("revision_boundary_must_be_synchronous");
     assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
+    if (historicalCommission) {
+      const records = revisionAuthorization?.observations;
+      const currentMain = revisionCapabilities.get(revisionAuthorization)?.currentMain ??
+        revisionAuthorization?.records?.pull_request?.base?.sha;
+      assertExistingLegacyGrant(repositoryRoot, currentMain,
+        (records?.execution_commission ?? records?.prospective_grant)?.timestamp);
+    }
     assertUnchanged();
   };
   if ((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && Buffer.byteLength(JSON.stringify({contract:ATTEMPT_CONTRACT,family_id:familyId,attempt_id:runId,number:1,branch,head,tree,
@@ -373,18 +518,26 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   const previous = entries.includes("attempt-1.json") ? read(path.join(root, "attempt-1.json")) : null;
   let number = 1, prior = null;
   if (previous) {
+    if (task) throw fail("verification_task_already_started");
     const tip = reconstructAttemptTip({ anchorRoot, repositoryRoot, branch });
     if (tip.family_id !== familyId || tip.reviewed_revision_consumed) throw fail("attempt_candidate_superseded");
     if (entries.includes("correction-successor.json")) throw fail("attempt_candidate_superseded");
-    if (entries.includes("attempt-2.json") || !entries.includes("completion-1.json")) throw fail("attempt_budget_or_unsettled");
+    if (entries.includes("attempt-2.json") || !entries.includes("completion-1.json") || isInterruptedSuccessor(previous.source_correction))
+      throw fail("attempt_budget_or_unsettled");
+    if ((previous.selection_sha256 ?? null) !== selectionHash) throw fail("attempt_recovery_selection_changed");
     prior = read(path.join(root, "completion-1.json"));
     if (prior.attempt_id !== previous.attempt_id || prior.disposition !== "infrastructure_interruption" || prior.cleanup_complete !== true ||
         previous.head !== head || previous.tree !== tree || !sha(prior.receipt_fingerprint) ||
         !validRecoveryProof(recoveryProof, prior)) throw fail("attempt_recovery_not_supported");
     number = 2;
   } else if (recoveryProof || entries.length) throw fail("attempt_missing_predecessor");
+  const consumerCommitment = eligibleInterruptionPredecessor({source_correction:sourceCorrection})
+    ? prepareInterruptionConsumerSettlement({repositoryRoot,checkoutOwner,runId}) : null;
   const record = { contract: ATTEMPT_CONTRACT, family_id: familyId, attempt_id: runId, number, branch,
+    ...(taskRecord ? { verification_task:taskRecord } : {}),
+    ...(consumerCommitment ? {consumer_settlement_sha256:consumerCommitment} : {}),
     head, tree, contract_fingerprint: contractFingerprint, started_at: new Date().toISOString(),
+    ...(selectionHash ? { selection_sha256: selectionHash } : {}),
     prior_attempt_id: prior?.attempt_id ?? null, prior_receipt_fingerprint: prior?.receipt_fingerprint ?? null,
     recovery: number === 2 ? recoveryProof : null, source_correction: sourceCorrection,
     ...(isReviewedRevision(sourceCorrection) ? { revision_authority: revisionAuthorization.observations } : {}),
@@ -392,6 +545,7 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     ...(isImprovement(sourceCorrection) ? { improvement_authority: {observations:revisionAuthorization.observations,records:revisionAuthorization.records} } : {}),
     ...(isReviewedIntegration(sourceCorrection) ? {integration_authority:{observations:revisionAuthorization.observations,records:revisionAuthorization.records}} : {}),
     budget: { initial: 1, recovery: isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection) ? 0 : 1 } };
+  pinVerificationEvidence({root:repositoryRoot, checkoutOwner, runId, reason:"attempt_family"});
   append(root, `attempt-${number}.json`, record);
   const capability = Object.freeze({ ...record });
   capabilities.set(capability, { root, repositoryRoot, checkoutOwner, record,
@@ -416,7 +570,7 @@ export function prepareAttemptDependencies(attempt, { repositoryRoot, inputs, ph
 }
 
 export function validRecoveryProof(proof, prior) {
-  return proof?.schema === "augnes.local-canonical-infrastructure-repair.v1" &&
+  return !hasProspectiveRequalificationMarker(proof) && proof?.schema === "augnes.local-canonical-infrastructure-repair.v1" &&
     proof.prior_attempt_id === prior.attempt_id && proof.prior_receipt_fingerprint === prior.receipt_fingerprint &&
     proof.cause === "child_spawn_failure" && proof.observed_code === prior.infrastructure_code &&
     ["ENOENT", "EAGAIN", "EMFILE", "ENFILE", "ENOSPC"].includes(proof.observed_code) &&
@@ -435,14 +589,31 @@ export function finishAttempt(capability, { receiptFingerprint, disposition, cle
   if (realpathSync(state.root) !== state.root || !lstatSync(state.root).isDirectory()) throw fail("attempt_unsafe_directory");
   const original = read(path.join(state.root, `attempt-${state.record.number}.json`));
   if (JSON.stringify(original) !== JSON.stringify(state.record)) throw fail("attempt_record_changed");
-  append(state.root, `completion-${state.record.number}.json`, { contract: ATTEMPT_CONTRACT,
+  const terminal = { contract: ATTEMPT_CONTRACT,
     attempt_id: state.record.attempt_id, receipt_fingerprint: receiptFingerprint, disposition,
-    cleanup_complete: cleanupComplete, infrastructure_code: infrastructureCode, finished_at: new Date().toISOString() });
+    cleanup_complete: cleanupComplete, infrastructure_code: infrastructureCode, finished_at: new Date().toISOString() };
+  const publish = () => append(state.root, `completion-${state.record.number}.json`, terminal);
+  if (eligibleInterruptionPredecessor(state.record)) {
+    try { underFamilyMutation(state.root, publish, 5000); }
+    catch (error) {
+      // Production writes the genuine run receipt before calling finishAttempt.
+      // Its presence already excludes interruption admission. Preserve a real
+      // completion even when a very slow observer still holds the family lock.
+      if (error.code !== "attempt_family_mutation_busy") throw error;
+      const originalFile = path.join(state.repositoryRoot, ".augnes-local-verification", "receipts", state.record.attempt_id + ".json");
+      const receipt = read(originalFile, 16 * 1024 * 1024);
+      if (!verifyReceiptIntegrity(receipt) || receipt.integrity.content_fingerprint !== receiptFingerprint ||
+          receipt.run?.id !== state.record.attempt_id || digest(receipt.attempt) !== digest(state.record)) throw error;
+      publish();
+    }
+  } else publish();
   capabilities.delete(capability);
 }
 
 export function readRecoveryProof(file) {
   const proof = read(file);
+  if (hasInterruptionMarker({source_correction:proof})) throw fail("interruption_requires_separate_admission");
+  if (hasProspectiveRequalificationMarker(proof)) throw fail("prospective_requalification_mixed_route");
   if (hasMaintenanceMarker(proof)) throw fail("maintenance_mixed_route");
   if (hasImprovementMarker(proof)) throw fail("improvement_mixed_route");
   if (hasRetiredQualificationMarker(proof)) throw fail("qualification_route_retired");
@@ -463,31 +634,47 @@ export function readRecoveryProof(file) {
 }
 
 export function inspectAttemptRecords(options) {
+  const refused = error => {
+    if (error?.code === "receipt_interruption_conflicting_product_failure") options.onInterruptionConflict?.(error.code);
+    return false;
+  };
   if (usesGeneratedStockWitness(options.receipt?.attempt?.source_correction) && !verifyReceiptIntegrity(options.receipt)) return false;
   try {
     let historicalPrefix = false;
     const observer = typeof options.observeRevision === "function" ? () => historicalPrefix ? null : options.observeRevision() : null;
     const result = afterRevisionValidation(observer, () => prepareAttemptInspection({...options,markHistoricalPrefix:()=>{historicalPrefix=true;}}),
       (finish, current, check) => typeof finish === "function" ? finish(current, check) : finish);
-    return result?.then ? result.catch(() => false) : result;
-  } catch { return false; }
+    return result?.then ? result.catch(refused) : result;
+  } catch (error) { return refused(error); }
 }
 
-function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, receipt, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, gitCurrentStockContract = null, markHistoricalPrefix = () => {}, onHistoricalPrefix = () => {} }) {
+function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, receipt, interruptionAuthorization = null, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, gitCurrentStockContract = null, markHistoricalPrefix = () => {}, onHistoricalPrefix = () => {} }) {
     const binding = digest(receipt);
     const attempt = receipt.attempt;
     if (hasRetiredQualificationMarker(receipt)) return false;
     if (hasMaintenanceMarker(receipt) && !validMaintenanceAttempt(attempt)) return false;
     if (hasImprovementMarker(receipt) && !validImprovementAttempt(attempt)) return false;
     if (hasReviewedIntegrationMarker(receipt) && !validReviewedIntegrationAttempt(attempt)) return false;
-    const familyId = candidateFamilyId(receipt.repository.branch, attempt.source_correction);
+    if (hasInterruptionMarker(attempt) && !validInterruptionAttempt(attempt)) return false;
+    const interrupted = isInterruptedSuccessor(attempt.source_correction);
+    const branch = interrupted ? attempt.source_correction.branch : receipt.repository.branch ?? (attempt.verification_task && attempt.branch);
+    if (attempt.verification_task && (attempt.number !== 1 || interrupted ||
+        (!receipt.repository.branch && receipt.repository.detached !== true) ||
+        digest(verificationTask({ ...attempt.verification_task, branch, base:receipt.repository.base_sha,
+          head:receipt.repository.head_sha, tree:receipt.repository.tree_sha, selection_sha256:attempt.selection_sha256 ?? null,
+          phase_ids:receipt.phases.map(phase => phase.id) }, attempt.verification_task.scope)) !== digest(attempt.verification_task))) return false;
+    if (interrupted && (!validInterruptionAttempt(attempt) || receipt.repository.branch !== null ||
+        receipt.repository.detached !== true || receipt.repository.base_sha !== attempt.source_correction.base ||
+        digest(receipt.phases?.map(row=>row.id) ?? null) !== digest(attempt.source_correction.phase_ids) ||
+        digest(assertInterruptionAuthorization(attempt.source_correction,interruptionAuthorization)) !== digest(attempt.interruption_grant ?? null))) return false;
+    const familyId = candidateFamilyId(branch, attempt.source_correction);
     if (attempt.family_id !== familyId || ![1, 2].includes(attempt.number)) return false;
     let correction = null, historicalPrefix = false, historicalPrefixKind = null;
     if (attempt.source_correction) {
-      const lineage = { anchorRoot, repositoryRoot, branch: receipt.repository.branch };
+      const lineage = { anchorRoot, repositoryRoot, branch };
       // Check the immutable history up to this receipt before reading source artifacts.
       // A later successor does not invalidate an ordinary historical receipt.
-      const prefix = readAttemptLineage(lineage, attempt);
+      const prefix = readAttemptLineage(lineage, attempt, false, receipt);
       if (prefix.family_id !== familyId || prefix.attempt_id !== attempt.attempt_id || prefix.number !== attempt.number) return false;
       if (isReviewedRevision(attempt.source_correction)) {
         if (receipt.receipt_version !== 4 || !validReviewedRevisionAttempt(attempt)) return false;
@@ -499,10 +686,12 @@ function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, rec
           const root=path.join(anchorRoot,".augnes-local-verification/families",familyId),edge=read(path.join(root,"correction-successor.json"));
           const next=read(path.join(anchorRoot,".augnes-local-verification/families",edge.family_id,"attempt-1.json"));
           const completion=read(path.join(root,`completion-${attempt.number}.json`));
-          if (!followsSuccessfulMaterialIntegration(attempt,completion,next.source_correction) || !validReviewedIntegrationAttempt(next)) return false;
+          if (!followsSuccessfulReviewedIntegration(attempt,completion,next.source_correction) || !validReviewedIntegrationAttempt(next)) return false;
           const material=readReviewedIntegration(repositoryRoot,next.source_correction,attempt,completion);
-          if (digest(material.materialPredecessor.receipt)!==digest(receipt)) return false;
-          historicalPrefix=true;markHistoricalPrefix();
+          if (digest(material.reviewedPredecessor.receipt)!==digest(receipt)) return false;
+          historicalPrefix=true;
+          if(isProspectiveRequalification(attempt.source_correction))historicalPrefixKind="successful_prospective_integration";
+          markHistoricalPrefix();
         } else if (tip.reviewed_revision_consumed !== attempt.source_correction.commission.ordinal) return false;
       }
       if(isReviewedIntegration(attempt.source_correction)) {
@@ -529,20 +718,24 @@ function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, rec
           }
         }
       }
-      if (!historicalPrefix) correction = prepareSourceCorrection({ anchorRoot, repositoryRoot, branch: receipt.repository.branch,
+      if (!historicalPrefix && !interrupted) correction = prepareSourceCorrection({ anchorRoot, repositoryRoot, branch,
         head: attempt.head, tree: attempt.tree, proof: attempt.source_correction, acceptedMain: receipt.repository.base_sha, reserve: false,
         stockReceipt: receipt, gitCurrentStockContract });
     }
     const root = path.join(anchorRoot, ".augnes-local-verification", "families", familyId);
     if (realpathSync(root) !== root || !lstatSync(root).isDirectory()) return false;
+    const successorFile = path.join(root, "correction-successor.json");
+    if (pathPresent(successorFile) && isInterruptionEdge(read(successorFile))) return false;
     const original = read(path.join(root, `attempt-${attempt.number}.json`));
     const completion = read(path.join(root, `completion-${attempt.number}.json`));
     if (original.contract !== ATTEMPT_CONTRACT || completion.contract !== ATTEMPT_CONTRACT || !Number.isFinite(Date.parse(completion.finished_at)) ||
         digest(original) !== digest(attempt) || completion.attempt_id !== receipt.run.id ||
         completion.receipt_fingerprint !== receipt.integrity.content_fingerprint ||
         completion.disposition !== receipt.outcome.disposition || completion.cleanup_complete !== receipt.cleanup.completed) return false;
+    if ((attempt.selection_sha256 ?? null) !== (receipt.inputs?.binding?.selection_sha256 ?? null)) return false;
     if (attempt.number === 2) {
-      if (hasRetiredQualificationMarker(read(path.join(root, "attempt-1.json")))) return false;
+      const first = read(path.join(root, "attempt-1.json"));
+      if (hasRetiredQualificationMarker(first) || (first.selection_sha256 ?? null) !== (attempt.selection_sha256 ?? null)) return false;
       const prior = read(path.join(root, "completion-1.json"));
       if (prior.disposition !== "infrastructure_interruption" || !validRecoveryProof(attempt.recovery, prior)) return false;
     }
@@ -568,7 +761,7 @@ function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, rec
 
 function candidateFamilyId(branch, correction) {
   return digest([ATTEMPT_CONTRACT, "hynk-studio/augnes", branch,
-    ...(correction ? ["verified_source_correction", correction.prior_attempt_id, correction.head, correction.tree] : [])]);
+    ...(correction ? [isInterruptedSuccessor(correction) ? "interruption_successor" : "verified_source_correction", correction.prior_attempt_id, correction.head, correction.tree] : [])]);
 }
 
 export function improvementMaterial(repositoryRoot, proof, { authorizationRequired = true } = {}) {
@@ -659,11 +852,12 @@ function verifyMaintenanceOriginals(anchorRoot,repositoryRoot,proof,evidence) {
   if(isSelectedMaintenanceIncident(proof)) {
     if(!followsSelectedMaintenance(evidence.prior,evidence.completion,proof))throw fail("maintenance_predecessor_invalid");
     const prior=evidence.prior,p=prior.source_correction;
-    if(digest(readSourceCorrectionProof(path.join(repositoryRoot,p.local_relative_path),repositoryRoot))!==digest(p))throw fail(isFailedIntegrationFixture(proof)?"maintenance_original_integration_changed":"maintenance_original_maintenance_changed");
+    if(digest(readSourceCorrectionProof(path.join(repositoryRoot,p.local_relative_path),repositoryRoot))!==digest(p))throw fail(isIntegrationMaintenance(proof)?"maintenance_original_integration_changed":"maintenance_original_maintenance_changed");
     // Replay the stored historical authority and source without asking a spent
     // grant to authorize today's PR or inventing an old current-PR response.
     prepareSourceCorrection({anchorRoot,repositoryRoot,branch:prior.branch,head:prior.head,tree:prior.tree,proof:p,
-      acceptedMain:evidence.receipt.repository.base_sha,reserve:false,stockReceipt:evidence.receipt})({assertCurrent:null});
+      acceptedMain:evidence.receipt.repository.base_sha,reserve:false,stockReceipt:evidence.receipt,
+      replayRootPredecessor:isReproducedRootLayout(proof)})({assertCurrent:null});
   }
   return root;
 }
@@ -680,8 +874,10 @@ export function prepareMaintenanceCandidate({anchorRoot,repositoryRoot,proof,run
   if(pathPresent(path.join(anchorRoot,".augnes-local-verification/families",candidateFamilyId(proof.branch,proof))))throw fail("maintenance_target_exists");
   let liveInputIssue=null;try{inspectMaintenanceInputs(repositoryRoot,evidence);}catch(error){liveInputIssue=error.code??error.message;}
   return (current,check)=>{
-    if(evidence.fixture)assertIntegrationPreparedInputs(repositoryRoot,proof,evidence.fixture.preparation,runtimeInputs,typeof live==="function"?current:live);
+    const observed = typeof live === "function" ? current : live;
+    if(evidence.fixture)assertIntegrationPreparedInputs(repositoryRoot,proof,evidence.fixture.preparation,runtimeInputs,observed);
     check();
+    if(isReproducedRootLayout(proof))assertRootLaunch(evidence,observed);
     return {eligible_evidence:true,live_inputs_ready:liveInputIssue===null,live_input_issue:liveInputIssue,admission:false,reserved:false,
       missing:proof.authorization===null?["authenticated_candidate_acceptance","prospective_maintenance_commission"]:[],evidence_sha256:digest(evidence.evidence),review_sha256:digest(evidence.review),
       ...(evidence.fixture?{preparation_sha256:evidence.fixture.preparation_sha256,inventory_sha256:evidence.fixture.preparation.inventory_sha256,
@@ -694,12 +890,21 @@ export function reconstructAttemptTip(context) {
   return readAttemptLineage(context);
 }
 
-function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throughAttempt = null) {
+export function inspectAttemptHistory(options) {
+  if (options.allowMissing && !pathPresent(path.join(options.anchorRoot, ".augnes-local-verification", "families", candidateFamilyId(options.branch)))) return null;
+  return readAttemptLineage(options, null, true);
+}
+
+function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throughAttempt = null, includeHistory = false, stockReceipt = null) {
+  let consumed = 0, prescribed = null, restricted = false, task = null;
+  const interruptionGrants = [];
   let familyId = candidateFamilyId(branch), revisionCount = 0, revisionCommission = null, revisionMaximum = 0;
   let materialIntegrationEdge = false, selectedMaintenanceEdge = false, integrationHistory = false;
+  let ordinaryWatchdogHistory = null;
   const seen = new Set(), revisionGrants = [], historicalGrants = [];
   const accounting=()=>({...((revisionCount)?{reviewed_revision_consumed:revisionCount,revision_commission:revisionCommission,revision_grants:[...revisionGrants]}:{}),
-    ...(integrationHistory?{historical_grants:structuredClone(historicalGrants)}:{})});
+    ...(integrationHistory?{historical_grants:structuredClone(historicalGrants)}:{}),
+    ...(ordinaryWatchdogHistory?{ordinary_watchdog_history:structuredClone(ordinaryWatchdogHistory)}:{})});
   // Bound reads by the physical inventory, with cycle detection. This is not a
   // hidden total allowance across separately authorized exact-target grants.
   const familyCount = readdirSync(path.join(anchorRoot,".augnes-local-verification/families")).filter(name=>/^[a-f0-9]{64}$/u.test(name)).length;
@@ -713,7 +918,25 @@ function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throu
     const reachedReceipt = throughAttempt?.family_id === familyId;
     const number = reachedReceipt ? throughAttempt.number : entries.includes("attempt-2.json") ? 2 : 1;
     if (number === 2 && hasRetiredQualificationMarker(read(path.join(root, "attempt-1.json")))) throw fail("qualification_route_retired");
-    const attempt = read(path.join(root, `attempt-${number}.json`));
+    const attemptFile = path.join(root, `attempt-${number}.json`);
+    const missingCopy = prescribed !== null && number === 1 && !entries.includes("attempt-1.json");
+    const attempt = missingCopy ? prescribed : read(attemptFile);
+    if (depth === 0) {
+      const first = number === 1 ? attempt : read(path.join(root, "attempt-1.json"));
+      task = first.verification_task ?? null;
+    }
+    if (prescribed && (number !== 1 || digest(attempt) !== digest(prescribed))) throw fail("interruption_reservation_changed");
+    prescribed = null;
+    consumed += number;
+    if (!eligibleInterruptionPredecessor(attempt)) restricted = true;
+    if (hasInterruptionMarker(attempt)) {
+      if (!validInterruptionAttempt(attempt)) throw fail("interruption_reservation_invalid");
+      if (attempt.interruption_grant) interruptionGrants.push(attempt.interruption_grant.grant_id);
+    }
+    const history = () => includeHistory ? {consumed_attempts:consumed, verification_task:task, previous:attempt, used_grants:[...interruptionGrants],
+      restricted_history:restricted, reservation_copy_missing:missingCopy,
+      prior_reservation_sha256:digest(missingCopy ? JSON.stringify(attempt) + "\n" : readFileSync(attemptFile)),
+      completion_present:entries.includes(`completion-${number}.json`)} : {};
     if (hasMaintenanceMarker(attempt) && !validMaintenanceAttempt(attempt)) throw fail("maintenance_attempt_invalid");
     if (hasImprovementMarker(attempt) && !validImprovementAttempt(attempt)) throw fail("improvement_attempt_invalid");
     if (hasReviewedIntegrationMarker(attempt) && !validReviewedIntegrationAttempt(attempt)) throw fail("integration_attempt_invalid");
@@ -743,12 +966,19 @@ function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throu
       if (!entries.includes("completion-1.json")) throw fail(prefix+"_reserved_unsettled");
       const completion=read(path.join(root,"completion-1.json"));
       if(completion.contract!==ATTEMPT_CONTRACT || completion.attempt_id!==attempt.attempt_id || !sha(completion.receipt_fingerprint)) throw fail(prefix+"_completion_invalid");
-      if(reachedReceipt || !entries.includes("correction-successor.json"))return {family_id:familyId,number:1,attempt_id:attempt.attempt_id,[prefix+"_consumed"]:true,...accounting()};
+      if(reachedReceipt || !entries.includes("correction-successor.json"))return {family_id:familyId,number:1,attempt_id:attempt.attempt_id,[prefix+"_consumed"]:true,...accounting(),...history()};
       if(read(edgeFile).kind!=="prospective_maintenance" && !isMaintenance(attempt.source_correction))throw fail(prefix+"_terminal");
     }
-    if (reachedReceipt || !entries.includes("correction-successor.json")) return { family_id: familyId, number, attempt_id: attempt.attempt_id,...accounting() };
+    if (reachedReceipt || !entries.includes("correction-successor.json")) return { family_id: familyId, number, attempt_id: attempt.attempt_id,...accounting(),...history() };
     const edge = read(edgeFile), revisionEdge = edge.kind === "reviewed_revision", improvementEdge = edge.kind === "behavior_preserving_improvement", maintenanceEdge = edge.kind === "prospective_maintenance";
     if (hasRetiredQualificationMarker(edge)) throw fail("qualification_route_retired");
+    if (isInterruptionEdge(edge)) {
+      if (restricted || !repositoryRoot || interruptionGrants.includes(edge.reservation?.interruption_grant?.grant_id))
+        throw fail("interruption_predecessor_mismatch");
+      prescribed = readInterruptionEdge({anchorRoot, repositoryRoot, previous:attempt, spent:consumed, task, edge, candidateId:candidateFamilyId, stockReceipt});
+      familyId = prescribed.family_id;
+      continue;
+    }
     const completion = read(path.join(root, `completion-${number}.json`));
     const edgeKeys = edge.contract === undefined ? ["family_id", "head", "tree", "proof_fingerprint"] : ["contract", "kind", "family_id", "head", "tree", "proof_fingerprint", ...((improvementEdge||maintenanceEdge)?["grant_comment_id","grant_sha256","reserved_at"]:[])];
     if (completion.contract !== ATTEMPT_CONTRACT || completion.attempt_id !== attempt.attempt_id || !sha(completion.receipt_fingerprint) || !sha(edge.family_id) || !sha(edge.proof_fingerprint) ||
@@ -758,7 +988,13 @@ function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throu
     const next = read(path.join(anchorRoot, ".augnes-local-verification", "families", edge.family_id, "attempt-1.json"));
     if (hasRetiredQualificationMarker(next)) throw fail("qualification_route_retired");
     const proof = next.source_correction;
-    materialIntegrationEdge=followsSuccessfulMaterialIntegration(attempt,completion,proof);
+    if (next.verification_task) {
+      if (restricted) throw fail("verification_correction_predecessor_invalid");
+      assertCorrectionTask(task, consumed, next.verification_task, proof);
+    } else {
+      assertTaskCapacity(task, consumed);
+    }
+    materialIntegrationEdge=followsSuccessfulReviewedIntegration(attempt,completion,proof);
     selectedMaintenanceEdge=followsSelectedMaintenance(attempt,completion,proof);
     if(materialIntegrationEdge && revisionGrants.includes(proof.authorization?.grant_comment_id))throw fail("integration_grant_reused");
     if (revisionCount && !revisionEdge && !materialIntegrationEdge && !selectedMaintenanceEdge) throw fail("attempt_revision_commission_terminal");
@@ -766,8 +1002,22 @@ function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throu
       if (edge.contract !== undefined || !repositoryRoot || terminal && !followsSuccessfulMaintenance(attempt, completion, proof)) throw fail("maintenance_terminal");
       // Cold traversal and receipt inspection must enforce the same exact
       // review, original receipt and pure-merge bindings as admission.
+      let ordinaryHistory=null;
       prepareSourceCorrection({anchorRoot,repositoryRoot,branch,head:next.head,tree:next.tree,proof,
-        acceptedMain:proof.accepted_main,reserve:false,stockReceipt:{attempt:next}})({assertCurrent:null});
+        acceptedMain:proof.accepted_main,reserve:false,stockReceipt:{attempt:next},
+        onOrdinaryWatchdogHistory:value=>{ordinaryHistory=value;}})({assertCurrent:null});
+      if(ordinaryHistory){
+        // The old ordinary grant was external to its attempt record. Preserve
+        // the validated accounting without inventing revision authority or a
+        // physical connection to its separately retained legacy family.
+        historicalGrants.push({kind:"ordinary_initial",family_id:attempt.family_id,attempt_id:attempt.attempt_id,head:attempt.head,
+          grant:structuredClone(ordinaryHistory.commission),acceptance:null,commission:{maximum_invocations:1,recovery:0},
+          budget:structuredClone(attempt.budget),consumed:1});
+        ordinaryWatchdogHistory={family_id:attempt.family_id,attempt_id:attempt.attempt_id,
+          mapping_sha256:ordinaryHistory.manifest.mapping.sha256,settlement_sha256:ordinaryHistory.manifest.settlement.sha256,
+          grants:structuredClone(ordinaryHistory.rows),amendment_ids:ordinaryHistory.amendments.map(x=>x.id),
+          original_consumed:1,original_remaining:0,original_disposition:completion.disposition,cause:"UNKNOWN"};
+      }
     }
     if (maintenanceEdge !== isMaintenance(proof) || hasMaintenanceMarker(next) && !validMaintenanceAttempt(next)) throw fail("maintenance_mixed_edge");
     if (maintenanceEdge) {
@@ -850,6 +1100,8 @@ function readSourceCorrectionMaterial(file, repositoryRoot) {
   if (!/^\.augnes-local-verification\/[a-zA-Z0-9_./-]+\.json$/u.test(relative) || relative.split("/").includes("..") || realpathSync(file) !== file)
     throw fail("source_correction_unsafe_path");
   const proof = read(file);
+  if (hasInterruptionMarker({source_correction:proof})) throw fail("interruption_requires_separate_admission");
+  if (hasProspectiveRequalificationMarker(proof) && !isProspectiveRequalification(proof)) throw fail("prospective_requalification_mixed_route");
   if (hasReviewedIntegrationMarker(proof) && !isReviewedIntegration(proof)) throw fail("integration_mixed_route");
   if (hasRetiredQualificationMarker(proof)) throw fail("qualification_route_retired");
   if (hasMaintenanceMarker(proof) && !isMaintenance(proof)) throw fail("maintenance_mixed_route");
@@ -902,19 +1154,25 @@ function readSourceCorrectionMaterial(file, repositoryRoot) {
   return { proof: { ...proof, local_relative_path: relative.split(path.sep).join("/") } };
 }
 
-function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tree, proof, acceptedMain, reserve, stockReceipt = null, retainDependencyPrerequisites = null, preparing = false, gitCurrentStockContract = null }) {
+function assertRootLaunch(evidence,live) {
+  assertReproducedRootMask();
+  verifyBrowserRevisionPreservation(evidence.receipt.cleanup.companion_service.after,live?.service,{requireSameBinding:true});
+}
+
+function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tree, proof, acceptedMain, reserve, stockReceipt = null, retainDependencyPrerequisites = null, preparing = false, gitCurrentStockContract = null, onOrdinaryWatchdogHistory = null, replayRootPredecessor = false }) {
   const { proof: reread, evidence } = readSourceCorrectionMaterial(path.join(repositoryRoot, proof.local_relative_path ?? ""), repositoryRoot);
   if (digest(reread) !== digest(proof) || proof.branch !== branch || proof.head !== head || proof.tree !== tree ||
       !/^[0-9a-f]{40}$/u.test(head) || !/^[0-9a-f]{40}$/u.test(tree)) throw fail("source_correction_identity_invalid");
   if (isMaintenance(proof)) {
     const priorRoot=verifyMaintenanceOriginals(anchorRoot,repositoryRoot,proof,evidence);
     if(acceptedMain!==proof.base || digest(evidence.planner.phases)!==digest(REVIEWED_REVISION_PHASES))throw fail("maintenance_current_target_invalid");
-    if(reserve)inspectMaintenanceInputs(repositoryRoot,evidence);
-    retainDependencyPrerequisites?.({observations:evidence.dependencies});
+    const rootLayout = isReproducedRootLayout(proof);
+    if(reserve && !rootLayout)inspectMaintenanceInputs(repositoryRoot,evidence);
+    retainDependencyPrerequisites?.({observations:evidence.dependencies,...(rootLayout?{process_umask:0o022}:{})});
     return ({revisionAuthorization,revisionInputs,revisionLive,assertCurrent})=>{
       if(reserve){
         assertMaintenanceAuthorization(proof,evidence,revisionAuthorization);if(digest(revisionInputs)!==digest(evidence.runtime))throw fail("maintenance_current_runtime_invalid");
-        if(evidence.fixture)assertIntegrationPreparedInputs(repositoryRoot,proof,evidence.fixture.preparation,revisionInputs,revisionLive);
+        if(evidence.fixture && !rootLayout)assertIntegrationPreparedInputs(repositoryRoot,proof,evidence.fixture.preparation,revisionInputs,revisionLive);
       }
       else {
         if(!validMaintenanceAttempt(stockReceipt.attempt))throw fail("maintenance_attempt_invalid");
@@ -929,13 +1187,17 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
         if(evidence.fixture&&stockReceipt.inputs&&(stockReceipt.checkout_ownership?.checkout_fingerprint!==evidence.fixture.preparation.checkout_fingerprint||
             digest(stockReceipt.inputs.binding?.runtime_inputs)!==digest(evidence.fixture.preparation.runtime_inputs)||
             gitRevisionInventory(stockReceipt.inputs)!==evidence.fixture.preparation.inventory_sha256))throw fail("maintenance_recorded_preparation_changed");
+        if(rootLayout && stockReceipt.inputs)verifyRecordedBrowserPreservation(evidence.receipt.cleanup.companion_service.after,stockReceipt);
       }
       const fresh=maintenanceMaterial(repositoryRoot,proof);verifyMaintenanceOriginals(anchorRoot,repositoryRoot,proof,fresh);
       if(reserve){
-        assertMaintenanceAuthorization(proof,fresh,revisionAuthorization);inspectMaintenanceInputs(repositoryRoot,fresh);
+        assertMaintenanceAuthorization(proof,fresh,revisionAuthorization);
+        // The combined preparation reader below observes all three dependencies.
+        if(!rootLayout)inspectMaintenanceInputs(repositoryRoot,fresh);
         if(fresh.fixture)assertIntegrationPreparedInputs(repositoryRoot,proof,fresh.fixture.preparation,revisionInputs,revisionLive);
       }
       if(assertCurrent?.()?.then)throw fail("revision_boundary_must_be_synchronous");
+      if(reserve && rootLayout)assertRootLaunch(fresh,revisionLive);
       if(reserve)append(priorRoot,"correction-successor.json",{contract:"augnes.local-canonical-successor.v2",kind:proof.kind,family_id:candidateFamilyId(branch,proof),head,tree,proof_fingerprint:digest(proof),grant_comment_id:proof.authorization.grant_comment_id,grant_sha256:proof.authorization.grant_comment_sha256,reserved_at:new Date().toISOString()});
       if(!validImprovementEdge(read(path.join(priorRoot,"correction-successor.json")),proof,candidateFamilyId(branch,proof)))throw fail("maintenance_edge_invalid");
     };
@@ -972,6 +1234,7 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
       ...(evidence.preparedEligibility ? { process_umask: evidence.integrationBudget.process_umask } : {}),
     });
     if (evidence.selectiveWorkload) retainDependencyPrerequisites?.({ observations: [evidence.selectiveWorkload.after.dependencies] });
+    if (evidence.identityBudget) retainDependencyPrerequisites?.({ observations: [evidence.identityBudget.dependencies_after] });
     const priorRoot = verifyRevisionOriginals(anchorRoot, repositoryRoot, proof);
     const successor = { contract: "augnes.local-canonical-successor.v2", kind: "reviewed_revision",
       family_id: candidateFamilyId(branch, proof), head, tree, proof_fingerprint: digest(proof) };
@@ -992,10 +1255,13 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
       throw fail("revision_authenticated_authority_required");
     const liveBinding = digest(revisionLive);
     if (usesRevisionInventory(proof)) {
+      if (isWholeFileGitRevision(proof) && (gitRevisionInventory(revisionLive?.inputInventory) !== proof.inputs.inventory_sha256 ||
+          stockReceipt && gitRevisionInventory(stockReceipt.inputs) !== proof.inputs.inventory_sha256))
+        throw fail("revision_git_target_unverified");
       const sourceDecision = isInventoryBoundRevision(proof) && proof.commission.ordinal === 2
         ? revisionAuthorization.observations.contract_review : revisionAuthorization.observations.accepted_revision;
       let inventoryMatches = revisionLive?.inventory === proof.inputs.inventory_sha256;
-      if (!reserve && stockReceipt?.receipt_version === 4 && isMaterialSourceRevision(proof) &&
+      if (!reserve && stockReceipt?.receipt_version === 4 && isSingleInvocationRevision(proof) &&
           gitCurrentStockContract === GIT_CURRENT_STOCK_COMPARISON) {
         // First seal both raw identities. Compatibility concerns current
         // applicability only; the receipt/proof pin remains byte-for-byte exact.
@@ -1022,6 +1288,7 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
     }
     if (evidence.integrationBudget) inspectCurrentIntegrationBudgetInputs(repositoryRoot, evidence.integrationBudget, stockReceipt);
     if (evidence.selectiveWorkload) inspectCurrentSelectiveFixtureWorkloadInputs(repositoryRoot, evidence.selectiveWorkload, stockReceipt);
+    if (evidence.identityBudget) inspectCurrentIdentityBudgetInputs(repositoryRoot, evidence.identityBudget, stockReceipt);
     if (evidence.generatedStockBrowser) inspectGeneratedStockBrowserInputs(repositoryRoot, evidence.generatedStockBrowser);
     if (evidence.stockVerifier) {
       inspectCurrentCommonDriverInputs(repositoryRoot,evidence.stockVerifier);
@@ -1046,7 +1313,8 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
     if (evidence.externalSettlement) assertReviewedRevisionLiveSettlement(evidence.externalSettlement, revisionLive);
     if (evidence.ordinaryInitial) verifyOrdinaryInitialCurrent(evidence.ordinaryInitial,revisionLive);
     if (usesRevisionInventory(proof) || isBrowserRevision(proof))
-      verifyBrowserRevisionPreservation(evidence.original.cleanup.companion_service.after, usesRevisionInventory(proof) ? revisionLive?.service : revisionLive, {requireSameBinding:isInventoryBoundRevision(proof) || isSerialAggregateRevision(proof)});
+      verifyBrowserRevisionPreservation(isProspectiveRequalification(proof) ? evidence.prospective.current.companion : evidence.original.cleanup.companion_service.after,
+        usesRevisionInventory(proof) ? revisionLive?.service : revisionLive, {requireSameBinding:isInventoryBoundRevision(proof) || isSerialAggregateRevision(proof)});
     if (reserve) append(priorRoot, "correction-successor.json", successor);
     if (!revisionEqual(read(path.join(priorRoot, "correction-successor.json")), successor)) throw fail("revision_successor_already_bound");
     return;
@@ -1058,9 +1326,14 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
   if(isReviewedIntegration(proof)){
     const root=path.join(anchorRoot,".augnes-local-verification/families",proof.prior_family_id);
     const prior=read(path.join(root,`attempt-${proof.prior_number}.json`)),completion=read(path.join(root,`completion-${proof.prior_number}.json`));
-    if(isMaterialSourceRevision(prior.source_correction)){
-      preparedMaterialIntegration=readReviewedIntegration(repositoryRoot,proof,prior,completion);
-      verifyRevisionOriginals(anchorRoot,repositoryRoot,prior.source_correction);
+    if(integrationRevisionBasis(prior.source_correction,proof)||followsWatchdogIntegration(prior,completion,proof)){
+      preparedMaterialIntegration=readReviewedIntegration(repositoryRoot,proof,prior,completion,anchorRoot,reserve||preparing);
+      if (isCompanionMatrixIntegration(proof)) {
+        const originalProof = readSourceCorrectionProof(path.join(repositoryRoot,prior.source_correction.local_relative_path),repositoryRoot);
+        integrationRequire(digest(originalProof) === digest(prior.source_correction),"predecessor_proof_changed");
+        prepareSourceCorrection({anchorRoot,repositoryRoot,branch,head:prior.head,tree:prior.tree,proof:originalProof,
+          acceptedMain:preparedMaterialIntegration.reviewedPredecessor.receipt.repository.base_sha,reserve:false})({});
+      } else if (prior.source_correction) verifyRevisionOriginals(anchorRoot,repositoryRoot,prior.source_correction);
     }
   }
   return ({ assertCurrent = null, revisionAuthorization = null, revisionInputs = null, revisionLive = null }) => {
@@ -1068,7 +1341,8 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
   if (realpathSync(priorRoot) !== priorRoot) throw fail("source_correction_unsafe_predecessor");
   const prior = read(path.join(priorRoot, `attempt-${proof.prior_number}.json`));
   const completion = read(path.join(priorRoot, `completion-${proof.prior_number}.json`));
-  const materialIntegration=followsSuccessfulMaterialIntegration(prior,completion,proof);
+  const materialIntegration=followsSuccessfulReviewedIntegration(prior,completion,proof);
+  const watchdogIntegration=followsWatchdogIntegration(prior,completion,proof);
   if (isReviewedRevision(prior.source_correction) && !materialIntegration) throw fail("attempt_revision_commission_terminal");
   if (hasMaintenanceMarker(prior) && !followsSuccessfulMaintenance(prior, completion, proof)) throw fail("maintenance_terminal");
   if (hasImprovementMarker(prior)) throw fail("improvement_terminal");
@@ -1078,7 +1352,7 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
       completion.cleanup_complete !== true ||
       readdirSync(priorRoot).includes(`attempt-${proof.prior_number + 1}.json`) ||
       !(proof.schema === "augnes.local-canonical-source-correction.v2" ?
-        (proof.kind === "verifier_correction" ? ["safety_violation", "input_invalidation"] : proof.kind === "accepted_main_integration" ? ["completed_success"] : ["completed_success", "product_failure", "user_cancellation"]) :
+        (proof.kind === "verifier_correction" ? ["safety_violation", "input_invalidation"] : proof.kind === "accepted_main_integration" ? (watchdogIntegration?["product_failure"]:["completed_success"]) : ["completed_success", "product_failure", "user_cancellation"]) :
         ["product_failure", "user_cancellation"]).includes(completion.disposition)) throw fail("source_correction_predecessor_invalid");
   const git = args => execFileSync("git", args, { cwd: repositoryRoot, timeout: 10000, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
   git(["merge-base", "--is-ancestor", prior.head, head]);
@@ -1110,8 +1384,9 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
         throw fail("candidate_integration_unproven");
       git(["merge-base", "--is-ancestor", acceptedMain, head]);
       if (isReviewedIntegration(proof)) {
-        const material=preparedMaterialIntegration??readReviewedIntegration(repositoryRoot,proof,prior,completion);
-        if (materialIntegration) {
+        const material=preparedMaterialIntegration??readReviewedIntegration(repositoryRoot,proof,prior,completion,anchorRoot);
+        if(isOrdinaryWatchdogIntegration(proof))onOrdinaryWatchdogHistory?.(material.ordinaryPredecessor.accounting);
+        if (materialIntegration||watchdogIntegration) {
           retainDependencyPrerequisites?.({observations:material.preparation.dependencies});
           if (reserve || preparing) assertIntegrationPreparedInputs(repositoryRoot,proof,material.preparation,revisionInputs,revisionLive);
           else if (stockReceipt?.inputs) {
@@ -1122,11 +1397,18 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
               if(observed)integrationRequire(observed.prerequisite&&comparePreparedDependencyInputs(expected,observed.prerequisite)==="unchanged","recorded_prerequisite_changed");
             }
           }
+          if(watchdogIntegration){
+            const preserved=material.reviewedPredecessor.receipt.cleanup.companion_service.after;
+            if(reserve||preparing)verifyBrowserRevisionPreservation(preserved,revisionLive?.service,{requireSameBinding:true});
+            else if(replayRootPredecessor || isCompanionMatrixIntegration(proof) && stockReceipt?.inputs)verifyRecordedBrowserPreservation(preserved,stockReceipt);
+            else if(stockReceipt?.inputs)verifyBrowserRevisionPreservation(preserved,{state:stockReceipt.cleanup?.companion_service?.after,
+              diagnostics:stockReceipt.cleanup?.companion_service?.observations?.after},{requireSameBinding:true});
+          }
         }
         if (!preparing) {
           if (reserve) assertIntegrationAuthorization(proof,material,revisionAuthorization);
           else if (!validReviewedIntegrationAttempt(stockReceipt?.attempt) ||
-            digest(validateIntegrationAuthorityRecords(proof,material,stockReceipt.attempt.integration_authority.records,{current:false})) !== digest(stockReceipt.attempt.integration_authority.observations))
+            digest(validateIntegrationAuthorityRecords(proof,material,stockReceipt.attempt.integration_authority.records,{current:false,executionAt:stockReceipt.attempt.started_at})) !== digest(stockReceipt.attempt.integration_authority.observations))
             throw fail("integration_historical_authority_invalid");
         }
       }
@@ -1146,6 +1428,9 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
       throw fail("attempt_candidate_superseded");
     return;
   }
+  // Source/ownership/input observers above may block. Recheck this selected
+  // finite commission after the last mutable boundary, immediately before wx.
+  if(reserve&&watchdogIntegration)assertIntegrationAuthorization(proof,preparedMaterialIntegration,revisionAuthorization);
   if (reserve) {
     append(priorRoot, "correction-successor.json", successor);
   }
@@ -1174,6 +1459,18 @@ function verifyRevisionOriginals(anchorRoot, repositoryRoot, proof, materialFile
   const receiptFile = path.join(repositoryRoot, ".augnes-local-verification", "receipts", `${proof.prior_attempt_id}.json`);
   read(receiptFile, 512 * 1024);
   if (digest(readFileSync(receiptFile)) !== proof.originals.receipt.sha256) throw fail("revision_original_receipt_changed");
+  if (isWholeFileGitRevision(proof)) {
+    const folder = path.dirname(materialFile ?? path.join(repositoryRoot, proof.local_relative_path));
+    const { whole_file_change: change } = JSON.parse(revisionArtifact(folder, proof.focused));
+    const name = "verify-local-receipt.log";
+    const locations = [`.augnes-local-verification/logs/${proof.prior_attempt_id}/${name}`, "../evidence/" + name];
+    if (!locations.includes(change?.stock_capture)) throw fail("revision_original_stock_path_invalid");
+    for (const relative of locations) {
+      const capture = path.resolve(repositoryRoot, relative);
+      if (relative === change.stock_capture || pathPresent(capture))
+        revisionArtifact(path.dirname(capture), {artifact: name, sha256: proof.originals.stock.sha256});
+    }
+  }
   if (isOrdinaryInitialPreparationRevision(proof)) {
     const folder=path.dirname(materialFile ?? path.join(repositoryRoot,proof.local_relative_path));
     const focused=JSON.parse(revisionArtifact(folder,proof.focused)),original=JSON.parse(revisionArtifact(folder,proof.originals.receipt));
@@ -1217,11 +1514,11 @@ function verifyRevisionOriginals(anchorRoot, repositoryRoot, proof, materialFile
       rememberRevisionFile(original,captureBytes);
     }
   }
-  const budgetPhase = verifierLifecycleEvidence(proof) ? "authority" : preparedEligibilityEvidence(proof) ? PREPARED_ELIGIBILITY_PHASE : generatedStockEvidence(proof) ? GENERATED_STOCK_PHASE : fixtureBudgetFailurePhase(proof.commission?.evidence_kind);
+  const budgetPhase = fixtureValidityWindowEvidence(proof) || isProspectiveRequalification(proof) ? "unit" : verifierLifecycleEvidence(proof) ? "authority" : preparedEligibilityEvidence(proof) ? PREPARED_ELIGIBILITY_PHASE : generatedStockEvidence(proof) ? GENERATED_STOCK_PHASE : fixtureBudgetFailurePhase(proof.commission?.evidence_kind);
   if (budgetPhase) {
     const folder=path.dirname(materialFile??path.join(repositoryRoot,proof.local_relative_path));
     const focused=JSON.parse(revisionArtifact(folder,proof.focused));
-    const incident=focused.regression?.incident,relative=incident?.log_identity?.relative_path;
+    const incident=(isProspectiveRequalification(proof) ? focused.prospective : focused.regression)?.incident,relative=incident?.log_identity?.relative_path;
     if(relative!==`.augnes-local-verification/logs/${proof.prior_attempt_id}/${budgetPhase}.log`)throw fail("revision_fixture_budget_original_log_invalid");
     const file=path.join(repositoryRoot,relative),stat=lstatSync(file);
     if(realpathSync(file)!==file||!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||(stat.mode&0o022)||stat.size>2*1024*1024||
@@ -1274,7 +1571,7 @@ function readCandidateReview(file, proof) {
 }
 
 // The explicitly selected integration case reads existing immutable objects.
-// It never asks Git to recreate a merge, apply a patch, or write an object.
+// Content comparisons and the optional policy text merge do not write objects.
 export const INTEGRATION_ACCEPT = "Accept this reviewed integration candidate and its complete source delivery.";
 export const INTEGRATION_GRANT = "Commission one qualification of this reviewed integration with an explicit budget.";
 const integrationCapabilities = new WeakMap();
@@ -1292,10 +1589,69 @@ const treeEntries = (git,ref) => new Map(git(["ls-tree","-rz","--full-tree",ref]
   const split=row.indexOf("\t");return [row.slice(split+1),row.slice(0,split)];
 }));
 
+// New deliveries explicitly select complete verifier-integration accounting.
+// Existing absent-selector proofs retain their strict union/single correction.
+const verifierIntegrationPath = name => name === ".github/LOCAL_CANONICAL_VERIFICATION.md" ||
+  /^scripts\/(?:(?:local-canonical|canonical|test-local-canonical|test-canonical|prepare-local-canonical|run-local-canonical)-[A-Za-z0-9_-]+|run-canonical-test-suite|fixtures\/local-canonical-[A-Za-z0-9_-]+)\.mjs$/u.test(name);
+const verifierIntegrationEntries = entries => entries.length<=200 && entries.every(row=>verifierIntegrationPath(row.path) &&
+  Object.entries(row).every(([key,value])=>key==="path" || value===null || /^100(?:644|755) blob [a-f0-9]{40}$/u.test(value)));
+
+// Read-only capture and validation share the existing Git owner. Every supplied
+// entry/delta is still compared with these immutable objects at each boundary.
+export function observeReviewedIntegrationSource(root,{predecessor,acceptedMain,commit,head,deliveryRevision=REVIEWED_INTEGRATION_DELIVERY}) {
+  const git=integrationGit(root),identity=ref=>git(["rev-parse",ref+"^{tree}"]).toString().trim();
+  const adoptedMerge = deliveryRevision === ADOPTED_FIXTURE_MERGE;
+  integrationRequire(adoptedMerge ? head === commit : deliveryRevision === REVIEWED_INTEGRATION_DELIVERY, "delivery_invalid");
+  integrationRequire([predecessor,acceptedMain,commit,head].every(x=>/^[a-f0-9]{40}$/u.test(x??"")),"topology_invalid");
+  integrationRequire(git(["show","-s","--format=%P",commit]).toString().trim()===`${predecessor} ${acceptedMain}`,"topology_invalid");
+  const mergeBases = git(["merge-base", ...(adoptedMerge ? ["--all"] : []), predecessor, acceptedMain]).toString().trim().split("\n");
+  if (adoptedMerge) integrationRequire(mergeBases.length === 1, "fixture_merge_base_ambiguous");
+  const [mergeBase] = mergeBases;
+  const base=treeEntries(git,mergeBase),previous=treeEntries(git,predecessor),main=treeEntries(git,acceptedMain),actual=treeEntries(git,commit);
+  const overlaps=[],adjustments=[];
+  for(const name of [...new Set([...base.keys(),...previous.keys(),...main.keys(),...actual.keys()])].sort()){
+    const b=base.get(name),a=previous.get(name),m=main.get(name),value=actual.get(name);
+    if(a!==b&&m!==b&&a!==m)overlaps.push({path:name,base:b??null,predecessor:a??null,main:m??null,result:value??null});
+    else {const expected=a===b?m:a;if(expected!==value)adjustments.push({path:name,expected:expected??null,result:value??null});}
+  }
+  integrationRequire(verifierIntegrationEntries(overlaps)&&verifierIntegrationEntries(adjustments),"verifier_scope_invalid");
+  if (adoptedMerge) {
+    integrationRequire(mergeBase !== predecessor && mergeBase !== acceptedMain && adjustments.length === 0, "fixture_merge_not_adopted");
+    // The original Native integration had a clean, two-sided edit to the
+    // verification policy. Reconstruct its text without writing Git objects.
+    for (const row of overlaps) {
+      const entries = [row.predecessor, row.base, row.main, row.result];
+      integrationRequire(row.path === ".github/LOCAL_CANONICAL_VERIFICATION.md" &&
+        entries.every(entry => typeof entry === "string" && /^100644 blob [a-f0-9]{40}$/u.test(entry)), "fixture_merge_overlap_invalid");
+      const [previousBlob, baseBlob, mainBlob, resultBlob] = entries.map(entry => entry.split(" ")[2]);
+      const merged = git(["merge-file", "--stdout", "--object-id", previousBlob, baseBlob, mainBlob]);
+      integrationRequire(merged.equals(git(["cat-file", "blob", resultBlob])), "fixture_merge_overlap_invalid");
+    }
+  }
+  const chain=[];
+  for(let cursor=head;cursor!==commit;){
+    integrationRequire(chain.length<16,"correction_chain_unbounded");
+    const parents=git(["show","-s","--format=%P",cursor]).toString().trim().split(" ");
+    integrationRequire(parents.length===1&&/^[a-f0-9]{40}$/u.test(parents[0]),"correction_chain_invalid");
+    const parent=parents[0],paths=integrationPaths(git,parent,cursor),before=treeEntries(git,parent),after=treeEntries(git,cursor);
+    const entries=paths.map(name=>({path:name,before:before.get(name)??null,result:after.get(name)??null}));
+    integrationRequire(entries.length>0&&verifierIntegrationEntries(entries),"verifier_scope_invalid");
+    chain.push({commit:cursor,parent,parent_tree:identity(parent),tree:identity(cursor),delta_sha256:integrationDelta(git,parent,cursor),paths,entries});
+    cursor=parent;
+  }
+  integrationRequire(adoptedMerge || chain.length>0,"correction_chain_invalid");
+  const overlapNames=overlaps.map(x=>x.path),adjustmentNames=adjustments.map(x=>x.path);
+  return {delivery_revision:deliveryRevision,commit,tree:identity(commit),merge_base:mergeBase,overlaps,adjustments,
+    delta_sha256:integrationDelta(git,predecessor,commit),
+    resolution_delta_sha256:overlapNames.length?integrationDelta(git,predecessor,commit,overlapNames):digest(Buffer.alloc(0)),
+    adjustment_delta_sha256:adjustmentNames.length?integrationDelta(git,predecessor,commit,adjustmentNames):digest(Buffer.alloc(0)),
+    correction_chain:chain.reverse(),correction_delta_sha256:integrationDelta(git,commit,head),correction_paths:integrationPaths(git,commit,head)};
+}
+
 function materialIntegrationAuthority(prior,value) {
   integrationKeys(value,"records observations");
   const r=value.records,p=prior.source_correction;
-  integrationRequire(isMaterialSourceRevision(p)&&validReviewedRevisionAttempt(prior),"material_predecessor_invalid");
+  integrationRequire((isMaterialSourceRevision(p)||isProspectiveRequalification(p)&&validProspectiveRequalificationOwner(p))&&validReviewedRevisionAttempt(prior),"material_predecessor_invalid");
   integrationKeys(r,"review grant permissions settlement_review contract_review delegation forward");
   integrationKeys(r.permissions,Object.keys(prior.revision_authority).join(" "));
   const observations=validateReviewedRevisionAuthorityEvidence(p,r.review,r.grant,r.permissions,
@@ -1308,6 +1664,12 @@ function materialIntegrationAuthority(prior,value) {
 // historical PR assembled from today's source or substituted publication state.
 export async function observeMaterialIntegrationPredecessorAuthority(prior,{transport}={}) {
   integrationRequire(isMaterialSourceRevision(prior?.source_correction)&&validReviewedRevisionAttempt(prior),"material_predecessor_invalid");
+  return observeReviewedIntegrationPredecessorAuthority(prior,{transport});
+}
+export async function observeReviewedIntegrationPredecessorAuthority(prior,{transport}={}) {
+  const basis=prior?.source_correction;
+  integrationRequire((isMaterialSourceRevision(basis)||isProspectiveRequalification(basis)&&validProspectiveRequalificationOwner(basis))&&
+    validReviewedRevisionAttempt(prior),"material_predecessor_invalid");
   const p=prior.source_correction,api=transport??createGitHubObserverAuthorizationTransport(p.pull_request);
   const records={review:await api.review(p.accepted.review.id),grant:await api.grant(p.authorization.grant_comment_id),permissions:{},
     settlement_review:null,contract_review:null,delegation:await api.grant(p.commission.delegation.id),forward:null};
@@ -1324,8 +1686,9 @@ export async function observeMaterialIntegrationPredecessorAuthority(prior,{tran
 }
 
 function readMaterialIntegrationPredecessor(root,p,prior,completion,reader,review) {
-  integrationRequire(followsSuccessfulMaterialIntegration(prior,completion,p),"material_predecessor_invalid");
-  integrationKeys(review.material_predecessor,"stock authority");
+  integrationRequire(followsSuccessfulReviewedIntegration(prior,completion,p),"material_predecessor_invalid");
+  const references=isAccountedReviewedIntegration(p)?review.revision_predecessor:review.material_predecessor;
+  integrationKeys(references,"stock authority");
   const original=read(path.join(root,p.prior_receipt_path),512*1024);
   integrationRequire(verifyReceiptIntegrity(original)&&digest(original.attempt)===digest(prior)&&
     original.integrity.content_fingerprint===p.prior_receipt_fingerprint&&completion.receipt_fingerprint===p.prior_receipt_fingerprint,
@@ -1333,9 +1696,9 @@ function readMaterialIntegrationPredecessor(root,p,prior,completion,reader,revie
   const proof=prior.source_correction;
   verifyStoredRevisionProof(root,proof);
   const evidence=readReviewedRevisionEvidence(path.join(root,proof.local_relative_path),proof,root);
-  const stock=reader(review.material_predecessor.stock,{canonical:false,maximum:512*1024});
-  verifyGitRevisionSuccess(original,stock,evidence.inputs,REVIEWED_REVISION_PHASES);
-  const authority=reader(review.material_predecessor.authority,{maximum:256*1024});
+  const stock=reader(references.stock,{canonical:false,maximum:512*1024});
+  verifyGitRevisionSuccess(original,stock,evidence.inputs,REVIEWED_REVISION_PHASES,isAccountedReviewedIntegration(p)?p:null);
+  const authority=reader(references.authority,{maximum:256*1024});
   materialIntegrationAuthority(prior,authority);
   integrationRequire(Date.parse(prior.started_at)>Date.parse(authority.observations.execution_commission.timestamp)&&
     Date.parse(completion.finished_at)>=Date.parse(original.run.finished_at),"material_chronology_invalid");
@@ -1368,19 +1731,29 @@ function assertIntegrationPreparedInputs(root,p,v,runtime,live) {
     integrationRequire(comparePreparedDependencyInputs(expected,observePreparedDependencyInputs({repositoryRoot:root,phaseId:expected.phase_id}))==="unchanged","prepared_dependencies_changed");
 }
 
-export function readReviewedIntegration(root,p,prior,completion) {
+export function readReviewedIntegration(root,p,prior,completion,anchorRoot=root,verifyUpstreamOriginals=false) {
   const {local_relative_path:relative,...raw}=p;
   integrationKeys(raw,"schema kind integration_case branch base accepted_main head tree pull_request prior_family_id prior_number prior_attempt_id prior_receipt_fingerprint prior_receipt_path integration planner review budget authorization");
+  const ordinaryWatchdog=isOrdinaryWatchdogIntegration(p), companionMatrix=isCompanionMatrixIntegration(p);
+  const watchdog=ordinaryWatchdog || companionMatrix;
   integrationRequire(isReviewedIntegration(p) && p.base===p.accepted_main && Number.isSafeInteger(p.pull_request) && p.pull_request>0 &&
-    digest(p.budget)===digest({initial:1,recovery:0}) && completion.disposition==="completed_success" && completion.cleanup_complete===true,"target_invalid");
+    digest(p.budget)===digest({initial:1,recovery:0}) &&
+    (watchdog?followsWatchdogIntegration(prior,completion,p):completion.disposition==="completed_success") && completion.cleanup_complete===true,"target_invalid");
   if(p.authorization!==null){
     integrationKeys(p.authorization,"acceptance_review_id acceptance_review_sha256 grant_comment_id grant_comment_sha256");
     integrationRequire([p.authorization.acceptance_review_id,p.authorization.grant_comment_id].every(x=>Number.isSafeInteger(x)&&x>0) &&
       p.authorization.acceptance_review_id!==p.authorization.grant_comment_id && [p.authorization.acceptance_review_sha256,p.authorization.grant_comment_sha256].every(sha),"authorization_invalid");
   }
   const i=p.integration;
-  integrationKeys(i,"commit tree merge_base overlaps delta_sha256 resolution_delta_sha256 correction_delta_sha256 correction_paths");
+  const accounted=Object.hasOwn(i??{},"delivery_revision");
+  integrationKeys(i,"commit tree merge_base overlaps delta_sha256 resolution_delta_sha256 correction_delta_sha256 correction_paths"+
+    (accounted?" delivery_revision adjustments adjustment_delta_sha256 correction_chain":"")+(watchdog?" predecessor_basis":""));
   const git=integrationGit(root), identity=ref=>git(["rev-parse",ref+"^{tree}"]).toString().trim();
+  if(accounted){
+    integrationRequire((isAccountedReviewedIntegration(p)||isAdoptedFixtureMerge(p))&&identity(p.head)===p.tree,"topology_invalid");
+    const observed=observeReviewedIntegrationSource(root,{predecessor:prior.head,acceptedMain:p.base,commit:i.commit,head:p.head,deliveryRevision:i.delivery_revision});
+    integrationRequire(digest(i)===digest(watchdog?{...observed,predecessor_basis:i.predecessor_basis}:observed),"complete_accounting_invalid");
+  }else{
   integrationRequire([i.commit,i.tree,i.merge_base,p.base,p.head,p.tree].every(x=>/^[a-f0-9]{40}$/u.test(x??"")) &&
     git(["show","-s","--format=%P",i.commit]).toString().trim()===`${prior.head} ${p.base}` && identity(i.commit)===i.tree && identity(p.head)===p.tree &&
     git(["show","-s","--format=%P",p.head]).toString().trim()===i.commit && git(["merge-base",prior.head,p.base]).toString().trim()===i.merge_base,"topology_invalid");
@@ -1397,12 +1770,15 @@ export function readReviewedIntegration(root,p,prior,completion) {
     i.resolution_delta_sha256===(names.length?integrationDelta(git,prior.head,i.commit,names):digest(Buffer.alloc(0))) &&
     i.correction_delta_sha256===integrationDelta(git,i.commit,p.head) &&
     Array.isArray(i.correction_paths) && i.correction_paths.length>0 && digest(i.correction_paths)===digest(integrationPaths(git,i.commit,p.head)),"complete_delta_invalid");
+  }
   const reader=artifactReader(path.dirname(path.join(root,relative)),rememberRevisionFile);
   const review=reader(p.review),planner=reader(p.planner);
   const material=isMaterialSourceRevision(prior.source_correction);
   integrationKeys(review,"schema kind head tree predecessor_head predecessor_tree source_review delta_sha256 changed_paths authority_reference reviewed_at integration_sha256 planner_sha256 reviewer implementation_actor no_write disposition judgments report"+
-    (material?" material_predecessor preparation":""));
-  integrationKeys(review.judgments,"complete_integration complete_overlaps complete_corrections verifier_policy_adjustments_only affected_consumers authority_and_lineage no_weakened_contract");
+    (companionMatrix?" companion_matrix_predecessor preparation":ordinaryWatchdog?" ordinary_watchdog_predecessor preparation":accounted?" revision_predecessor preparation":material?" material_predecessor preparation":""));
+  integrationKeys(review.judgments,"complete_integration complete_overlaps complete_corrections verifier_policy_adjustments_only affected_consumers authority_and_lineage no_weakened_contract"+
+    (accounted?" complete_nonoverlap_adjustments complete_correction_chain":"")+
+    (watchdog?" settled_watchdog_evidence adopted_watchdog_conditions":accounted?" successful_predecessor_evidence":""));
   integrationRequire(review.integration_sha256===digest(i) && review.planner_sha256===p.planner.sha256 &&
     typeof review.reviewed_at==="string" && Number.isFinite(Date.parse(review.reviewed_at)) && new Date(review.reviewed_at).toISOString()===review.reviewed_at && Date.parse(review.reviewed_at)<=Date.now() &&
     typeof review.reviewer==="string" && review.reviewer.length>0 && review.reviewer!==review.implementation_actor && typeof review.implementation_actor==="string" && review.implementation_actor.length>0 &&
@@ -1412,27 +1788,48 @@ export function readReviewedIntegration(root,p,prior,completion) {
   const report=reader(review.report,{json:false,maximum:128*1024});
   integrationRequire([p.head,p.tree,digest(i),review.delta_sha256].every(x=>report.includes(x)) && planner.base===p.base && planner.head===p.head &&
     planner.selected_plan==="full-canonical" && digest(planner.phases)===digest(REVIEWED_REVISION_PHASES) && Array.isArray(planner.owners) && planner.owners.length>0,"review_or_planner_unbound");
-  const materialPredecessor=material?readMaterialIntegrationPredecessor(root,p,prior,completion,reader,review):null;
-  const preparation=material?readIntegrationPreparation(root,p,reader,review):null;
-  return {review,planner,completion,materialPredecessor,preparation};
+  const preparation=material||accounted?readIntegrationPreparation(root,p,reader,review):null;
+  const reviewedPredecessor=companionMatrix?readCompanionMatrixPredecessor({root,anchorRoot,p,prior,completion,
+    reader,review,git,phases:REVIEWED_REVISION_PHASES,preparation,remember:rememberRevisionFile,verifyUpstreamOriginals}):
+    ordinaryWatchdog?readOrdinaryWatchdogIntegrationPredecessor(root,p,prior,completion,reader,review,git,REVIEWED_REVISION_PHASES,{remember:rememberRevisionFile,anchorRoot}):
+    material||accounted?readMaterialIntegrationPredecessor(root,p,prior,completion,reader,review):null;
+  return {review,planner,completion,materialPredecessor:material?reviewedPredecessor:null,reviewedPredecessor,preparation,
+    ...(ordinaryWatchdog?{ordinaryPredecessor:reviewedPredecessor}:{})};
 }
 
 export function integrationMaterial(repositoryRoot,p,anchorRoot=repositoryRoot) {
   const file=path.join(repositoryRoot,p.local_relative_path);
   const reader=artifactReader(path.dirname(file),rememberRevisionFile),review=readCandidateReview(file,p);
+  const completion=read(path.join(anchorRoot,".augnes-local-verification/families",p.prior_family_id,`completion-${p.prior_number}.json`));
   return {review,planner:reader(p.planner),
-    completion:read(path.join(anchorRoot,".augnes-local-verification/families",p.prior_family_id,`completion-${p.prior_number}.json`)),
+    completion,
+    ...(isOrdinaryWatchdogIntegration(p)?{ordinaryPredecessor:readOrdinaryWatchdogIntegrationPredecessor(repositoryRoot,p,
+      read(path.join(anchorRoot,".augnes-local-verification/families",p.prior_family_id,`attempt-${p.prior_number}.json`)),
+      completion,reader,review,integrationGit(repositoryRoot),REVIEWED_REVISION_PHASES,{remember:rememberRevisionFile,anchorRoot})}:{}),
     ...(review.preparation?{preparation:readIntegrationPreparation(repositoryRoot,p,reader,review)}:{})};
 }
 
 const integrationObservation=(r,role)=>({id:r.id,author:r.user?.login,author_id:r.user?.id,body_sha256:digest(r.body),timestamp:role==="prospective_grant"?r.created_at:r.submitted_at,role,commit_id:role==="prospective_grant"?null:r.commit_id});
-export function validateIntegrationAuthorityRecords(p,e,records,{current=true}={}) {
+// A prospective window may end in the future. Authenticated observation times
+// still use externalUtc, whose past-only check is correct for those records.
+const integrationWindowUtc=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u.test(value)&&
+  Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===(value.length===20?value.slice(0,-1)+".000Z":value);
+export function validateIntegrationAuthorityRecords(p,e,records,{current=true,executionAt=null}={}) {
   integrationKeys(records,"acceptance grant acceptance_permission grant_permission pull_request");
   integrationRequire(p.authorization!==null,"authenticated_authority_required");
   const {acceptance:a,grant:g}=records;
   const body=(r,prefix,fields)=>{integrationRequire(typeof r.body==="string"&&r.body.startsWith(prefix+"\n"),"operative_authority_required");const v=parseImprovementJSON(r.body.slice(prefix.length+1));integrationKeys(v,fields);return v;};
   const av=body(a,INTEGRATION_ACCEPT,"target review_sha256 independent_report_sha256 scope");
-  const gv=body(g,INTEGRATION_GRANT,"target review_sha256 acceptance_sha256 planner_sha256 maximum_invocations recovery unchanged_retry stop_on_failure_or_interruption fresh_validation independent_result_audit owned_cleanup cumulative_cost_and_timing_risk");
+  const ordinaryWatchdog=isOrdinaryWatchdogIntegration(p);
+  const gv=body(g,INTEGRATION_GRANT,"target review_sha256 acceptance_sha256 planner_sha256 maximum_invocations recovery unchanged_retry stop_on_failure_or_interruption fresh_validation independent_result_audit owned_cleanup cumulative_cost_and_timing_risk"+
+    (isWatchdogIntegration(p)?" starts_at expires_at":""));
+  if(ordinaryWatchdog)integrationRequire(Array.isArray(e.ordinaryPredecessor?.accounting.grants)&&!e.ordinaryPredecessor.accounting.grants.includes(g.id),"grant_reused");
+  if(isWatchdogIntegration(p)){
+    integrationRequire(integrationWindowUtc(gv.starts_at)&&integrationWindowUtc(gv.expires_at)&&Date.parse(g.created_at)<=Date.parse(gv.starts_at)&&
+      strictlyAfter(gv.expires_at,gv.starts_at),"grant_window_invalid");
+    const observed=executionAt??(current?new Date().toISOString():null);
+    integrationRequire(externalUtc(observed)&&Date.parse(observed)>=Date.parse(gv.starts_at)&&Date.parse(observed)<Date.parse(gv.expires_at),"grant_window_invalid");
+  }
   const observations={accepted_integration:integrationObservation(a,"accepted_integration"),prospective_grant:integrationObservation(g,"prospective_grant")};
   integrationRequire([av,gv].every(v=>digest(v.target)===digest(integrationTarget(p))&&v.review_sha256===p.review.sha256) && av.scope==="reviewed_integration" && av.independent_report_sha256===e.review.report.sha256 &&
     gv.acceptance_sha256===digest(observations.accepted_integration) && gv.planner_sha256===p.planner.sha256 && gv.maximum_invocations===1 && gv.recovery===p.budget.recovery && gv.unchanged_retry===0 &&
@@ -1448,11 +1845,11 @@ export function validateIntegrationAuthorityRecords(p,e,records,{current=true}={
   integrationRequire(pr.number===p.pull_request&&pr.base?.repo?.full_name==="hynk-studio/augnes"&&pr.head?.repo?.full_name==="hynk-studio/augnes"&&pr.head.sha===p.head&&pr.head.ref===p.branch&&pr.base.sha===p.base&&pr.base.ref==="main"&&pr.state==="open"&&pr.draft===true&&pr.auto_merge===null,current?"current_applicability_refused":"historical_target_invalid");
   return observations;
 }
-export async function observeIntegrationAuthority(p,e,transport=createGitHubObserverAuthorizationTransport(p.pull_request)) {
+export async function observeIntegrationAuthority(p,e,transport=createGitHubObserverAuthorizationTransport(p.pull_request),{executionAt=null}={}) {
   integrationRequire(p.authorization!==null,"authenticated_authority_required");
   const a=await transport.review(p.authorization.acceptance_review_id),g=await transport.grant(p.authorization.grant_comment_id);
   const records={acceptance:a,grant:g,acceptance_permission:await transport.permission(a.user?.login),grant_permission:await transport.permission(g.user?.login),pull_request:await transport.pullRequest()};
-  const observations=validateIntegrationAuthorityRecords(p,e,records),user=u=>({login:u.login,id:u.id,type:u.type});
+  const observations=validateIntegrationAuthorityRecords(p,e,records,{executionAt}),user=u=>({login:u.login,id:u.id,type:u.type});
   const project=(v,grant)=>({id:v.id,user:user(v.user),body:v.body,author_association:v.author_association,...(grant?{issue_url:v.issue_url,created_at:v.created_at,updated_at:v.updated_at}:{state:v.state,commit_id:v.commit_id,pull_request_url:v.pull_request_url,submitted_at:v.submitted_at})});
   records.acceptance=project(a,false);records.grant=project(g,true);
   for(const k of ["acceptance_permission","grant_permission"])records[k]={permission:records[k].permission,user:user(records[k].user)};
@@ -1529,15 +1926,16 @@ const usesFreshRevisionGrant = p => isBrowserSuccessor(p) || isGitObservationSuc
 
 // Once this boundary is crossed the optional v7 inventory cannot be dropped.
 function validGitRevisionEdge(previous, next) {
+  if (isWholeFileGitRevision(next)) return previous === null;
   if (isOrdinaryInitialPreparationRevision(previous)) return false;
   if (isOrdinaryInitialPreparationRevision(next)) return previous === null && ordinaryInitialProofShape(next);
-  if (isMaterialSourceRevision(previous) && isReviewedIntegration(next))
+  if (isReviewedIntegration(next) && integrationRevisionBasis(previous,next))
     return previous.commission.ordinal === 1 && previous.commission.maximum_invocations === 1;
-  if (isMaintenanceFixtureBudget(next)) return previous?.schema === "augnes.local-canonical-source-correction.v2" &&
+  if (ordinaryBudgetSuccessor(next)) return previous?.schema === "augnes.local-canonical-source-correction.v2" &&
     previous.kind === "source_revision" && !Object.hasOwn(previous,"commission") &&
     isMaterialSourceRevision(next) && next.commission.ordinal === 1 && next.commission.maximum_invocations === 1 &&
     !Object.hasOwn(next.commission,"inherited_serial") && !Object.hasOwn(next.commission,"input_acquisition");
-  if (isMaterialSourceRevision(next)) return (usesGitInventory(previous) || isSerialAggregateRevision(previous)) &&
+  if (isSingleInvocationRevision(next)) return (usesGitInventory(previous) || isSerialAggregateRevision(previous)) &&
     previous.commission.ordinal === previous.commission.maximum_invocations &&
     next.commission.ordinal === 1 && next.commission.maximum_invocations === 1 &&
     previous.commission.input_acquisition === next.commission.input_acquisition &&
@@ -1547,7 +1945,7 @@ function validGitRevisionEdge(previous, next) {
     previous.kind === "source_revision" && next.commission.ordinal === 1 && next.commission.maximum_invocations === 1;
   if (isGitObservationSuccessor(next) &&
       (previous?.commission?.input_revision ?? null) !== (next.commission.input_revision ?? null)) return false;
-  if (isMaterialSourceRevision(previous)) return false;
+  if (isSingleInvocationRevision(previous)) return false;
   if (isGitAcquisitionRevision(next)) {
     if (next.commission.ordinal === 1) return previous?.schema === REVIEWED_REVISION_SCHEMA &&
       previous.kind === "reviewed_revision" && previous.commission?.ordinal === 2 && !usesGitInventory(previous) && !previous.settlement;
@@ -1577,7 +1975,8 @@ function revisionCommissionIdentity(proof) {
     ...(isSerialAggregateRevision(proof) ? { route:proof.commission.route, envelope_sha256:proof.commission.envelope_sha256, incident:proof.incident, inputs:proof.inputs, source:proof.source, focused:proof.focused } : {}),
     ...(isGitInputRevision(proof) ? {input_revision: proof.commission.input_revision} : {}),
     ...(isGitAcquisitionRevision(proof) ? {input_acquisition: proof.commission.input_acquisition} : {}),
-    ...(isMaterialSourceRevision(proof) ? {source_revision: proof.commission.source_revision,
+    ...(isSingleInvocationRevision(proof) ? {source_revision: proof.commission.source_revision,
+      ...(isProspectiveRequalification(proof) && Object.hasOwn(proof.commission,"registered_owner") ? {registered_owner:proof.commission.registered_owner} : {}),
       ...(proof.commission.evidence_kind ? {evidence_kind:proof.commission.evidence_kind} : {}),
       ...(proof.commission.allowance_case ? {allowance_case:proof.commission.allowance_case} : {}),
       ...(proof.commission.inherited_serial ? {inherited_serial:proof.commission.inherited_serial} : {})} : {}) });
@@ -1590,9 +1989,9 @@ function revisionFollows(proof, count, commission, grants, previousMaximum) {
   if (!revisionShape(proof)) return false;
   if (isOrdinaryInitialPreparationRevision(proof)) return count === 0 && !commission && proof.commission.ordinal === 1 && !grants.includes(proof.authorization.grant_comment_id);
   if (isSerialAggregateRevision(proof)) return count === 0 && proof.commission.ordinal === 1 && !grants.includes(proof.authorization.grant_comment_id);
-  if (isMaintenanceFixtureBudget(proof)) return count === 0 && !commission &&
+  if (ordinaryBudgetSuccessor(proof)) return count === 0 && !commission &&
     proof.commission.ordinal === 1 && !grants.includes(proof.authorization.grant_comment_id);
-  if (isMaterialSourceRevision(proof)) return count > 0 && count === previousMaximum &&
+  if (isSingleInvocationRevision(proof)) return count > 0 && count === previousMaximum &&
     proof.commission.ordinal === 1 && revisionCommissionIdentity(proof) !== commission &&
     !grants.includes(proof.authorization.grant_comment_id);
   if (usesFreshRevisionGrant(proof)) return count === 1 && revisionCommissionIdentity(proof) === commission &&
@@ -1616,15 +2015,17 @@ function revisionMaterialShape(p, preparing = false) {
     revisionId(p.pull_request) && sha(p.prior_family_id) && [1, 2].includes(p.prior_number) && typeof p.prior_attempt_id === "string" &&
     sha(p.prior_receipt_fingerprint) && revisionKeys(c, ["root_family_id", "root_number", "root_attempt_id", "root_receipt_fingerprint", "ordinal", "maximum_invocations", ...(isSerialAggregateRevision(p) ? ["route", "envelope_sha256"] : []),
       ...(successor || gitSuccessor ? ["initial_authorization"] : []), ...(gitSuccessor ? ["initial_accepted", "delegation"] : isInventoryBoundRevision(p) ? ["delegation", ...(c.forward_decision ? ["forward_decision"] : []), ...(c.input_acquisition !== undefined ? ["input_acquisition"] : []), ...(c.source_revision !== undefined ? ["source_revision"] : [])] : []),
-      ...(Object.hasOwn(c, "preparation_revision") ? ["preparation_revision"] : []), ...(Object.hasOwn(c, "input_revision") ? ["input_revision"] : []), ...(Object.hasOwn(c,"inherited_serial") ? ["inherited_serial"] : []), ...(Object.hasOwn(c,"evidence_kind") ? ["evidence_kind"] : []), ...(Object.hasOwn(c,"allowance_case") ? ["allowance_case"] : [])]) &&
+      ...(Object.hasOwn(c, "preparation_revision") ? ["preparation_revision"] : []), ...(Object.hasOwn(c, "input_revision") ? ["input_revision"] : []), ...(Object.hasOwn(c,"registered_owner") ? ["registered_owner"] : []), ...(Object.hasOwn(c,"inherited_serial") ? ["inherited_serial"] : []), ...(Object.hasOwn(c,"evidence_kind") ? ["evidence_kind"] : []), ...(Object.hasOwn(c,"allowance_case") ? ["allowance_case"] : [])]) &&
     (!Object.hasOwn(c,"preparation_revision") || isOrdinaryInitialPreparationRevision(p) && ordinaryInitialProofShape(p)) &&
+    (!Object.hasOwn(c,"registered_owner") || isProspectiveRequalification(p) && validProspectiveRequalificationOwner(p)) &&
     (!Object.hasOwn(c,"allowance_case") || isMaterialSourceRevision(p) && isMaintenanceFixtureBudget(p)) &&
     (!Object.hasOwn(c,"evidence_kind") || isMaterialSourceRevision(p) && materialEvidenceClaim(c.evidence_kind) !== null) &&
-    (!Object.hasOwn(c,"inherited_serial") || isMaterialSourceRevision(p) && validSerialInheritance(c.inherited_serial)) &&
+    (!Object.hasOwn(c,"inherited_serial") || isSingleInvocationRevision(p) && validSerialInheritance(c.inherited_serial)) &&
     (!Object.hasOwn(c, "input_revision") || isGitInputRevision(p)) &&
     (!isSerialAggregateRevision(p) || c.route === SERIAL_AGGREGATE_ROUTE && c.envelope_sha256 === PROJECT_EXPERIENCE_COMMITMENT && revisionRef(p.incident) && !p.settlement && p.accepted.head === p.head && p.accepted.tree === p.tree && p.accepted.base === p.base && sha(p.inputs?.inventory_sha256)) &&
     (c.input_acquisition === undefined || isGitAcquisitionRevision(p) && c.input_acquisition === GIT_ACQUISITION_REPAIR && !c.forward_decision) &&
-    (c.source_revision === undefined || isMaterialSourceRevision(p) && c.source_revision === MATERIAL_SOURCE_CORRECTION &&
+    (c.source_revision === undefined || (isMaterialSourceRevision(p) && c.source_revision === MATERIAL_SOURCE_CORRECTION ||
+      isProspectiveRequalification(p) && c.source_revision === PROSPECTIVE_REQUALIFICATION) &&
       !c.forward_decision) &&
     (!isBrowserRevision(p) || c.ordinal === (successor ? 2 : 1) && p.settlement === undefined) &&
     (!isGitObservationRevision(p) || !p.settlement && p.accepted.head === p.head && p.accepted.tree === p.tree && p.accepted.base === p.base && sha(p.inputs?.inventory_sha256)) &&
@@ -1638,7 +2039,7 @@ function revisionMaterialShape(p, preparing = false) {
       c.delegation.id !== c.initial_authorization.grant_comment_id && c.initial_accepted.head !== p.head) &&
     (!successor || browserAuthorizationShape(c.initial_authorization) && c.initial_authorization.contract_review.head !== p.head) &&
     sha(c.root_family_id) && [1, 2].includes(c.root_number) && typeof c.root_attempt_id === "string" && sha(c.root_receipt_fingerprint) &&
-    (isOrdinaryInitialPreparationRevision(p) || isMaterialSourceRevision(p) || isSerialAggregateRevision(p) || isDirectGitInputRevision(p) ? c.ordinal === 1 && c.maximum_invocations === 1 : [1, 2].includes(c.ordinal) && c.maximum_invocations === 2) &&
+    (isOrdinaryInitialPreparationRevision(p) || isSingleInvocationRevision(p) || isSerialAggregateRevision(p) || isSingleUseGitInputRevision(p) ? c.ordinal === 1 && c.maximum_invocations === 1 : [1, 2].includes(c.ordinal) && c.maximum_invocations === 2) &&
     (c.ordinal === 1 ? c.root_family_id === p.prior_family_id && c.root_number === p.prior_number && c.root_attempt_id === p.prior_attempt_id && c.root_receipt_fingerprint === p.prior_receipt_fingerprint :
       c.root_family_id !== p.prior_family_id && c.root_attempt_id !== p.prior_attempt_id) && (preparing && (isSerialAggregateRevision(p) || isGitObservationRevision(p) || isInventoryBoundRevision(p) && c.ordinal === 1) ? !Object.hasOwn(p.accepted, "review") : revisionId(p.accepted.review?.id) && revisionRef(p.accepted.review)) &&
     ["receipt", "attempt", "completion", "stock"].every(k => revisionRef(p.originals?.[k])) &&
@@ -1767,6 +2168,8 @@ function validateReviewedRevisionAuthorityEvidence(p, review, grant, permissions
     /reviewed source\/execution-input revision/iu.test(grantText) && /two admitted deciding invocations for this entire commission/iu.test(grantText) &&
     /materially corrected/iu.test(grantText) && /focused checks/iu.test(grantText) && /no additional recovery allowance/iu.test(grantText) && /Interrupted reservations consume/iu.test(grantText);
   const measuredIntegration = p.commission.evidence_kind === REGISTERED_INTEGRATION_BUDGET;
+  const identityBudget = identityBudgetEvidence(p);
+  const fixtureValidityWindow = fixtureValidityWindowEvidence(p);
   const generatedStock = generatedStockEvidence(p);
   const preparedEligibility = preparedEligibilityEvidence(p);
   const verifierLifecycle = verifierLifecycleEvidence(p);
@@ -1774,8 +2177,9 @@ function validateReviewedRevisionAuthorityEvidence(p, review, grant, permissions
   const maintenanceFixture = isMaintenanceFixtureBudget(p);
   const stockVerifier = stockVerifierEvidence(p);
   const ordinaryInitial = isOrdinaryInitialPreparationRevision(p);
-  const typedMaterial = ordinaryInitial || selectiveWorkload || stockVerifier || maintenanceFixture || measuredIntegration || generatedStock || preparedEligibility || verifierLifecycle;
-  const prospectiveScope = ordinaryInitial ? ordinaryInitialAuthorityScope(p,review,grant) : selectiveWorkload ? selectiveFixtureWorkloadAuthorityScope(p,review,grant) : stockVerifier ? stockVerifierAuthorityScope(p,review,grant) : maintenanceFixture ? maintenanceFixtureAuthorityScope(p,review,grant) : verifierLifecycle ? verifierLifecycleAuthorityScope(p,review,grant) : preparedEligibility ? preparedEligibilityAuthorityScope(p,review,grant) : measuredIntegration ? integrationBudgetAuthorityScope(p,review,grant) :
+  const requalification = isProspectiveRequalification(p);
+  const typedMaterial = ordinaryInitial || fixtureValidityWindow || selectiveWorkload || stockVerifier || maintenanceFixture || identityBudget || measuredIntegration || generatedStock || preparedEligibility || verifierLifecycle;
+  const prospectiveScope = ordinaryInitial ? ordinaryInitialAuthorityScope(p,review,grant) : requalification ? prospectiveRequalificationAuthorityScope(p,review,grant,gitReviewTarget(p)) : fixtureValidityWindow ? fixtureValidityWindowAuthorityScope(p,review,grant) : identityBudget ? identityBudgetAuthorityScope(p,review,grant) : selectiveWorkload ? selectiveFixtureWorkloadAuthorityScope(p,review,grant) : stockVerifier ? stockVerifierAuthorityScope(p,review,grant) : maintenanceFixture ? maintenanceFixtureAuthorityScope(p,review,grant) : verifierLifecycle ? verifierLifecycleAuthorityScope(p,review,grant) : preparedEligibility ? preparedEligibilityAuthorityScope(p,review,grant) : measuredIntegration ? integrationBudgetAuthorityScope(p,review,grant) :
     generatedStock ? generatedStockAuthorityScope(p,review,grant) :
     [p.branch, String(p.accepted.review.id), p.commission.root_receipt_fingerprint].every(s => grant.body.includes(s)) &&
     /NEW.*commission/iu.test(grantText) && /v7 reviewed_revision/iu.test(grantText) && /old commission remains spent/iu.test(grantText) &&
@@ -1823,12 +2227,13 @@ function validateReviewedRevisionAuthorityEvidence(p, review, grant, permissions
     Date.parse(delegation.created_at) < Date.parse(review.submitted_at));
   const gitScope = isGitObservationRevision(p) && linkedGitGrant && firstLine(review.body) === "Source review decision: ACCEPT / RETAIN for prospective qualification." &&
     [gitReviewTarget(p), p.prior_receipt_fingerprint].every(s => review.body.includes(s)) &&
-    firstLine(grant.body) === (gitSuccessor ? "Authorize ordinal two of the original reviewed Git-observation commission." : isDirectGitInputRevision(p) ?
+    firstLine(grant.body) === (gitSuccessor ? "Authorize ordinal two of the original reviewed Git-observation commission." : isWholeFileGitRevision(p) ? WHOLE_FILE_GIT_GRANT : isDirectGitInputRevision(p) ?
       "Authorize one prospective Mac qualification of this direct Git-input target." : isGitInputRevision(p) ?
       "Authorize prospective Mac qualification of this stable Git-input target." :
       "Authorize prospective Mac qualification of this reviewed Git-observation successor.") &&
     (!isGitInputRevision(p) || [review.body, grant.body].every(body => body.includes(p.commission.input_revision) && body.includes(gitInputHistoryBoundary(p)))) &&
-    (!isDirectGitInputRevision(p) || /exactly one admitted deciding invocation total/iu.test(grantText) &&
+    (!isWholeFileGitRevision(p) || [review.body, grant.body].every(body => visibleDelegationParagraphs(body).length > 0)) &&
+    (!isSingleUseGitInputRevision(p) || /exactly one admitted deciding invocation total/iu.test(grantText) &&
       /Reservation\/interruption consumes/iu.test(grantText) && /zero unchanged-target retry/iu.test(grantText) && /zero extra recovery/iu.test(grantText)) &&
     [p.schema, p.head, p.tree, p.base, p.branch, p.prior_receipt_fingerprint, gitReviewTarget(p),
       `https://github.com/hynk-studio/augnes/pull/${p.pull_request}#pullrequestreview-${p.accepted.review.id}`].every(s => grant.body.includes(s)) &&
@@ -1845,19 +2250,21 @@ function validateReviewedRevisionAuthorityEvidence(p, review, grant, permissions
       (permitsFinalDependencySuccessor(forward.body,p,revisionCommissionIdentity(p)) ||
         readPostPassDecision(forward.body,p,revisionCommissionIdentity(p)) && permitsPostPassReview(currentReview.body,p,revisionCommissionIdentity(p)))) && prospectiveScope && firstLine(review.body) === decision && firstLine(currentReview.body) === decision &&
       [p.base, p.head, p.tree, target, p.prior_receipt_fingerprint].every(s => currentReview.body.includes(s)) &&
-      firstLine(grant.body) === (ordinaryInitial ? ORDINARY_INITIAL_PREPARATION_GRANT : stockVerifier ? STOCK_VERIFIER_GRANT : maintenanceFixture ? MAINTENANCE_FIXTURE_GRANT : verifierLifecycle ? VERIFIER_LIFECYCLE_GRANT : preparedEligibility ? PREPARED_ELIGIBILITY_GRANT : measuredIntegration ? INTEGRATION_BUDGET_GRANT : generatedStock ? GENERATED_STOCK_GRANT : isMaterialSourceRevision(p) ?
+      firstLine(grant.body) === (ordinaryInitial ? ORDINARY_INITIAL_PREPARATION_GRANT : requalification ? PROSPECTIVE_REQUALIFICATION_GRANT : fixtureValidityWindow ? FIXTURE_VALIDITY_WINDOW_GRANT : identityBudget ? IDENTITY_BUDGET_GRANT : stockVerifier ? STOCK_VERIFIER_GRANT : maintenanceFixture ? MAINTENANCE_FIXTURE_GRANT : verifierLifecycle ? VERIFIER_LIFECYCLE_GRANT : preparedEligibility ? PREPARED_ELIGIBILITY_GRANT : measuredIntegration ? INTEGRATION_BUDGET_GRANT : generatedStock ? GENERATED_STOCK_GRANT : isMaterialSourceRevision(p) ?
         "Authorize one NEW prospective v7 reviewed_revision commission for a material source correction." : isGitAcquisitionRevision(p) ?
         "Authorize a NEW prospective v7 reviewed_revision commission for a Git acquisition correction." :
         "Authorize a NEW prospective v7 reviewed_revision commission.") &&
-      (!isGitAcquisitionRevision(p) || isMaterialSourceRevision(p) || [grant.body,review.body].every(body => body.includes(
+      (!isGitAcquisitionRevision(p) || isSingleInvocationRevision(p) || [grant.body,review.body].every(body => body.includes(
         "Historical window remains UNKNOWN; old false stock and both spent ordinals remain unchanged."))) &&
       (!isMaterialSourceRevision(p) || [grant.body,review.body].every(body=>body.includes(MATERIAL_HISTORY_BOUNDARY) && inheritedSerialAuthorityScope(p,body) &&
         (!p.commission.evidence_kind || body.includes(p.commission.evidence_kind) && body.includes(materialEvidenceClaim(p.commission.evidence_kind)))) &&
         /No ordinal two, recovery or unchanged-target retry under this commission\./u.test(grantText)) &&
       [p.accepted.head, p.accepted.tree, p.accepted.base, p.schema].every(s => grant.body.includes(s)) &&
-      (!first || grant.body.includes(target)) && (typedMaterial || /zero unchanged-target retry/iu.test(grantText)) &&
+      (!first || grant.body.includes(target)) && (typedMaterial || requalification || /zero unchanged-target retry/iu.test(grantText)) &&
       grant.created_at === grant.updated_at && delegation.created_at === delegation.updated_at &&
-      (ordinaryInitial ? delegatesOrdinaryInitialPreparation(delegation.body,p) : isMaterialSourceRevision(p) ? delegatesMaterialSourceCommission(delegation.body,p) : delegatesProspectiveCommission(delegation.body, p.branch, p.pull_request)) &&
+      (ordinaryInitial ? delegatesOrdinaryInitialPreparation(delegation.body,p) : requalification ? delegatesProspectiveRequalification(delegation.body,p) &&
+        [grant.body,review.body].every(body=>inheritedSerialAuthorityScope(p,body)) :
+        isMaterialSourceRevision(p) ? delegatesMaterialSourceCommission(delegation.body,p) : delegatesProspectiveCommission(delegation.body, p.branch, p.pull_request)) &&
       [recordUrl("issuecomment", p.commission.delegation.id), recordUrl("pullrequestreview", p.accepted.review.id)].every(url => recordUrls.includes(url)) &&
       Date.parse(delegation.created_at) < Date.parse(review.submitted_at) &&
       (first || Date.parse(currentReview.submitted_at) > Date.parse(grant.created_at));
@@ -1893,10 +2300,14 @@ export async function authorizeReviewedRevision(p, { transport = createGitHubObs
   }
   const forward = p.commission.forward_decision ? await transport.grant(p.commission.forward_decision.id) : null;
   if (forward) permissions.forward_decision = await transport.permission(forward.user?.login);
-  const ordinaryEvidence=isOrdinaryInitialPreparationRevision(p) ? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot) : null;
-  const observations = validateReviewedRevisionAuthorityRecords(p, review, grant, permissions, await transport.pullRequest(), settlementReview, contractReview, delegation, forward, ordinaryEvidence?.original);
-  if (isMaterialSourceRevision(p) || isOrdinaryInitialPreparationRevision(p)) {
-    const evidence = ordinaryEvidence ?? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot);
+  // The selected fixture route reuses the material reader's validated receipt;
+  // an evidence-kind string alone cannot relax current-main comparison.
+  const publicationEvidence = fixtureValidityWindowEvidence(p) || isProspectiveRequalification(p) || isOrdinaryInitialPreparationRevision(p)
+    ? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot) : null;
+  const currentPr = await transport.pullRequest();
+  const observations = validateReviewedRevisionAuthorityRecords(p, review, grant, permissions, currentPr, settlementReview, contractReview, delegation, forward, publicationEvidence?.original);
+  if (isSingleInvocationRevision(p) || isOrdinaryInitialPreparationRevision(p)) {
+    const evidence = publicationEvidence ?? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot);
     if (Date.parse(delegation.created_at) <= Date.parse(evidence.completion.finished_at) ||
         delegation.id === evidence.prior.source_correction?.commission?.delegation?.id ||
         delegation.id === evidence.prior.source_correction?.authorization?.grant_comment_id)
@@ -1915,17 +2326,18 @@ export async function authorizeReviewedRevision(p, { transport = createGitHubObs
   }
   const capability = Object.freeze({ observations });
   const grantText = grant.body.replaceAll("*", "").replaceAll("`", "").replace(/\s+/gu, " ");
-  revisionCapabilities.set(capability, { proof: digest(p), observations: digest(observations),
+  revisionCapabilities.set(capability, { proof: digest(p), observations: digest(observations), currentMain: currentPr.base.sha,
     prospectiveSettlement: !!observations.settlement_review, prospectivePostPass: !!postPass,
     prospectiveDependencySafety: grant.body.includes(p.commission.root_receipt_fingerprint) &&
       /Preserve the original safety_violation \/ blocked receipt/iu.test(grantText) && /clean prospective dependency preparation and current safety checks/iu.test(grantText) });
   return capability;
 }
 
-export function revisionArtifact(folder, reference, maximum = 512 * 1024) {
+export function revisionArtifact(folder, reference, maximum = 512 * 1024, ownerOnly = false) {
   if (!revisionKeys(reference, ["artifact", "sha256"]) || !/^[a-z0-9_-]+\.(?:json|log)$/u.test(reference.artifact ?? "") || !sha(reference.sha256)) throw fail("revision_artifact_invalid");
   const file = path.join(folder, reference.artifact), s = lstatSync(file);
-  if (realpathSync(file) !== file || !s.isFile() || s.isSymbolicLink() || s.nlink !== 1 || s.size > maximum || (s.mode & 0o022)) throw fail("revision_artifact_unsafe");
+  if (realpathSync(file) !== file || !s.isFile() || s.isSymbolicLink() || s.nlink !== 1 || s.size > maximum || (s.mode & 0o022) ||
+      (ownerOnly && (s.uid !== process.getuid() || (s.mode & 0o077)))) throw fail("revision_artifact_unsafe");
   const bytes = readFileSync(file);
   if (digest(bytes) !== reference.sha256) throw fail("revision_artifact_changed");
   rememberRevisionFile(file, bytes);
@@ -2070,6 +2482,15 @@ function verifyRetainedWebInput(repositoryRoot, expected) {
 // material, never mint the authenticated capability required by beginAttempt.
 export const inspectBrowserRevisionPreparation = args => inspectRevisionPreparation(args, isBrowserRevision);
 export const inspectGitRevisionPreparation = args => inspectRevisionPreparation(args, usesGitInventory);
+export async function prepareWholeFileGitRevision(args, { transport } = {}) {
+  const p = read(args.file);
+  if (!isWholeFileGitRevision(p)) throw fail("revision_preparation_invalid");
+  const publication = transport ?? createGitHubObserverAuthorizationTransport(p.pull_request);
+  assertRevisionPublication(p, await publication.pullRequest());
+  const prepared = await inspectGitRevisionPreparation(args);
+  if (prepared.target !== gitReviewTarget(p)) throw fail("revision_preparation_target_changed");
+  return { ...prepared, published_head_checked: true };
+}
 export const inspectSerialAggregatePreparation = args => inspectRevisionPreparation(args, isSerialAggregateRevision);
 // Current publication is checked only here and at authenticated admission.
 // Retrospective physical replay uses the recorded source and authority instead.
@@ -2084,23 +2505,37 @@ function usesOrdinaryDeclaredBase(p,original) {
     original.integrity.content_fingerprint === p.prior_receipt_fingerprint && p.base === original.repository.base_sha && usesDeclaredIntegrationBase(original);
 }
 function assertRevisionPublication(p,pr,original=null) {
-  const declaredOrdinary=usesOrdinaryDeclaredBase(p,original);
-  if (pr?.number!==p.pull_request || pr.state!=="open" || pr.draft!==true || pr.merged!==false || pr.auto_merge!==null ||
+  // Full material validation already establishes source ancestry and physical
+  // lineage. Bind its intact admitted-v2 receipt here, without a caller flag or
+  // another material read. The observed live-main SHA remains informational.
+  const declaredBaseCase = fixtureValidityWindowEvidence(p) || isProspectiveRequalification(p);
+  const verifiedDeclaredBase = declaredBaseCase &&
+    original?.integrity?.content_fingerprint === p.prior_receipt_fingerprint &&
+    verifyReceiptIntegrity(original) && usesDeclaredIntegrationBase(original);
+  const declaredOrdinary = usesOrdinaryDeclaredBase(p,original);
+  if (declaredBaseCase && !verifiedDeclaredBase ||
+      pr?.number!==p.pull_request || pr.state!=="open" || pr.draft!==true || pr.merged!==false || pr.auto_merge!==null ||
       pr.head?.repo?.full_name!=="hynk-studio/augnes" || pr.base?.repo?.full_name!=="hynk-studio/augnes" ||
-      pr.head.sha!==p.head || pr.head.ref!==p.branch || !(isMaintenanceFixtureBudget(p)||stockVerifierEvidence(p)||declaredOrdinary) && pr.base.sha!==p.base ||
-      (stockVerifierEvidence(p)||declaredOrdinary) && !revisionCommit(pr.base.sha) || pr.base.ref!=="main")
+      pr.head.sha!==p.head || pr.head.ref!==p.branch || !(isMaintenanceFixtureBudget(p)||stockVerifierEvidence(p)||verifiedDeclaredBase||declaredOrdinary) && pr.base.sha!==p.base ||
+      (stockVerifierEvidence(p)||verifiedDeclaredBase||declaredOrdinary) && !revisionCommit(pr.base.sha) || pr.base.ref!=="main")
     throw fail("revision_published_source_invalid");
 }
 
 const selectiveFixtureWorkloadEvidence = p => p?.commission?.evidence_kind === SELECTIVE_FIXTURE_WORKLOAD;
 const measuredIntegrationEvidence = p => p?.commission?.evidence_kind === REGISTERED_INTEGRATION_BUDGET;
+const identityBudgetEvidence = p => p?.commission?.evidence_kind === REGISTERED_IDENTITY_BUDGET;
+const fixtureValidityWindowEvidence = p => isMaterialSourceRevision(p) && p.commission.evidence_kind === REGISTERED_FIXTURE_VALIDITY_WINDOW;
+// Only these closed budget owners may follow an ordinary-v2 source revision
+// without inheriting a pre-existing material commission. They still require a
+// fresh exact-target delegation, review and one-use authenticated commission.
+const ordinaryBudgetSuccessor = p => isMaintenanceFixtureBudget(p) || identityBudgetEvidence(p);
 const generatedStockEvidence = p => p?.commission?.evidence_kind === GENERATED_STOCK_REPAIR;
 const preparedEligibilityEvidence = p => p?.commission?.evidence_kind === PREPARED_ELIGIBILITY_REPAIR;
 const verifierLifecycleEvidence = p => p?.commission?.evidence_kind === VERIFIER_LIFECYCLE_REPAIR;
 const stockVerifierEvidence = isStockVerifierRevision;
 const requiresPreparedEligibility = p => preparedEligibilityEvidence(p) || verifierLifecycleEvidence(p);
 const usesGeneratedStockWitness = p => measuredIntegrationEvidence(p) || generatedStockEvidence(p) || requiresPreparedEligibility(p);
-const materialEvidenceClaim = kind => kind === SELECTIVE_FIXTURE_WORKLOAD ? SELECTIVE_FIXTURE_WORKLOAD_CLAIM : kind === GIT_CONFIG_STOCK_VERIFIER_REPAIR ? STOCK_VERIFIER_CLAIM : kind === VERIFIER_LIFECYCLE_REPAIR ? VERIFIER_LIFECYCLE_CLAIM : kind === PREPARED_ELIGIBILITY_REPAIR ? PREPARED_ELIGIBILITY_CLAIM : kind === GENERATED_STOCK_REPAIR ? GENERATED_STOCK_CLAIM : fixtureBudgetEvidenceClaim(kind);
+const materialEvidenceClaim = kind => kind === REGISTERED_FIXTURE_VALIDITY_WINDOW ? FIXTURE_VALIDITY_WINDOW_CLAIM : kind === SELECTIVE_FIXTURE_WORKLOAD ? SELECTIVE_FIXTURE_WORKLOAD_CLAIM : kind === GIT_CONFIG_STOCK_VERIFIER_REPAIR ? STOCK_VERIFIER_CLAIM : kind === VERIFIER_LIFECYCLE_REPAIR ? VERIFIER_LIFECYCLE_CLAIM : kind === PREPARED_ELIGIBILITY_REPAIR ? PREPARED_ELIGIBILITY_CLAIM : kind === GENERATED_STOCK_REPAIR ? GENERATED_STOCK_CLAIM : fixtureBudgetEvidenceClaim(kind);
 async function verifyIntegrationBudgetDelegation(p,delegation,evidence,repositoryRoot,transport) {
   const scope = readIntegrationBudgetDelegation(delegation.body,p), prior = evidence.prior.source_correction;
   const baseline = evidence.focused.regression.accepted_baseline;
@@ -2229,13 +2664,19 @@ async function verifyVerifierLifecycleDelegation(p, delegation, evidence, reposi
 }
 // Development delegation is conditional. Preparation reads it, but obtains no
 // execution capability and never supplies an accepted review or a grant.
-export async function prepareMaterialSourceRevision(args,{transport}={}) {
+export const prepareMaterialSourceRevision = (args, options) =>
+  prepareSingleInvocationRevision(args, options, p => isMaterialSourceRevision(p) || isOrdinaryInitialPreparationRevision(p));
+export const prepareProspectiveRequalification = (args, options) =>
+  prepareSingleInvocationRevision(args, options, isProspectiveRequalification);
+async function prepareSingleInvocationRevision(args,{transport}={}, accepts) {
   const p=read(args.file);
-  if (!(isMaterialSourceRevision(p) || isOrdinaryInitialPreparationRevision(p)) || Object.hasOwn(p,"authorization") || !revisionMaterialShape(p,true))
+  if (!accepts(p) || Object.hasOwn(p,"authorization") || !revisionMaterialShape(p,true))
     throw fail("revision_preparation_invalid");
   const api=transport??createGitHubObserverAuthorizationTransport(p.pull_request);
-  const evidence=readRevisionMaterials(args.file,p,args.repositoryRoot,false);
-  assertRevisionPublication(p,await api.pullRequest(),evidence.original);
+  const published=await api.pullRequest();
+  const publicationEvidence=fixtureValidityWindowEvidence(p)||isProspectiveRequalification(p)||isOrdinaryInitialPreparationRevision(p)?readRevisionMaterials(args.file,p,args.repositoryRoot,false):null;
+  assertRevisionPublication(p,published,publicationEvidence?.original);
+  const evidence=publicationEvidence??readRevisionMaterials(args.file,p,args.repositoryRoot,false);
   const delegation=await api.grant(p.commission.delegation.id), permission=await api.permission(delegation?.user?.login);
   if (!delegation || typeof delegation.body!=="string") throw fail("revision_material_fresh_authority_required");
   const observation=reviewedRevisionAuthorityObservation(delegation,"task_delegation");
@@ -2244,7 +2685,7 @@ export async function prepareMaterialSourceRevision(args,{transport}={}) {
       !["OWNER","MEMBER","COLLABORATOR"].includes(delegation.author_association) ||
       delegation.issue_url!==`https://api.github.com/repos/hynk-studio/augnes/issues/${p.pull_request}` ||
       permission?.user?.login!==delegation.user.login || !["admin","maintain"].includes(permission.permission) ||
-      typeof delegation.body!=="string" || !(isOrdinaryInitialPreparationRevision(p) ? delegatesOrdinaryInitialPreparation(delegation.body,p) : delegatesMaterialSourceCommission(delegation.body,p)) ||
+      typeof delegation.body!=="string" || !(isOrdinaryInitialPreparationRevision(p) ? delegatesOrdinaryInitialPreparation(delegation.body,p) : isProspectiveRequalification(p) ? delegatesProspectiveRequalification(delegation.body,p) : delegatesMaterialSourceCommission(delegation.body,p)) ||
       digest(observation)!==p.commission.delegation.sha256 || delegation.created_at!==delegation.updated_at ||
       !(Date.parse(delegation.created_at)>Date.parse(evidence.completion.finished_at)) ||
       delegation.id===evidence.prior.source_correction?.commission?.delegation?.id ||
@@ -2257,6 +2698,7 @@ export async function prepareMaterialSourceRevision(args,{transport}={}) {
   if (selectiveFixtureWorkloadEvidence(p)) await authenticateSelectiveFixtureHistory(p,evidence,delegation,api);
   const checkCurrentInputs=()=>{
   if (evidence.selectiveWorkload) inspectCurrentSelectiveFixtureWorkloadInputs(args.repositoryRoot,evidence.selectiveWorkload);
+  if (evidence.identityBudget) inspectCurrentIdentityBudgetInputs(args.repositoryRoot,evidence.identityBudget);
   if (evidence.focused.regression?.kind===REPOSITORY_TYPECHECK) {
     const witness=JSON.parse(revisionArtifact(path.dirname(args.file),evidence.focused.regression.after));
     if (!revisionEqual(observeTypecheckCompiler(args.repositoryRoot),{compiler_version:witness.compiler_version,compiler:witness.compiler,entrypoints:witness.entrypoints,overrides:witness.overrides}))
@@ -2292,16 +2734,19 @@ function prepareRevisionInspection({ file, repositoryRoot, predecessorRoot, anch
   const evidence = readRevisionMaterials(file, p, repositoryRoot, false);
   const tip = reconstructAttemptTip({ anchorRoot, repositoryRoot: predecessorRoot, branch: p.branch });
   if (tip.family_id !== p.prior_family_id || tip.number !== p.prior_number || tip.attempt_id !== p.prior_attempt_id ||
-      (tip.reviewed_revision_consumed ?? 0) !== (isOrdinaryInitialPreparationRevision(p) || isMaintenanceFixtureBudget(p) ? 0 : isMaterialSourceRevision(p) ? evidence.prior.source_correction.commission.maximum_invocations : isInventoryBoundRevision(p) && p.commission.ordinal === 1 ? 2 : p.commission.ordinal - 1) ||
+      (tip.reviewed_revision_consumed ?? 0) !== (isOrdinaryInitialPreparationRevision(p) || ordinaryBudgetSuccessor(p) ? 0 : isSingleInvocationRevision(p) ? evidence.prior.source_correction.commission.maximum_invocations : isInventoryBoundRevision(p) && p.commission.ordinal === 1 ? 2 : p.commission.ordinal - 1) ||
       (usesFreshRevisionGrant(p) && tip.revision_commission !== revisionCommissionIdentity(p)) ||
       !revisionEqual(runtimeInputs, evidence.inputs)) throw fail("revision_preparation_target_changed");
   verifyRevisionOriginals(anchorRoot, predecessorRoot, p, file);
   return (current, assertUnchanged) => {
   if (typeof live === "function") live = current;
   if (!revisionEqual(runtimeInputs, evidence.inputs)) throw fail("revision_preparation_target_changed");
+  if (isWholeFileGitRevision(p) && gitRevisionInventory(live?.inputInventory) !== p.inputs.inventory_sha256)
+    throw fail("revision_preparation_target_changed");
   if (evidence.retainedObservation) verifyRetainedWebInput(repositoryRoot,evidence.retainedObservation);
   if (evidence.integrationBudget) inspectCurrentIntegrationBudgetInputs(repositoryRoot,evidence.integrationBudget);
   if (evidence.selectiveWorkload) inspectCurrentSelectiveFixtureWorkloadInputs(repositoryRoot,evidence.selectiveWorkload);
+  if (evidence.identityBudget) inspectCurrentIdentityBudgetInputs(repositoryRoot,evidence.identityBudget);
   if (evidence.generatedStockBrowser) inspectGeneratedStockBrowserInputs(repositoryRoot, evidence.generatedStockBrowser);
   if (evidence.preparedEligibility && process.umask() !== evidence.integrationBudget.process_umask) throw fail("revision_dependency_process_settings_changed");
   if (isBrowserSuccessor(p) || usesRevisionInventory(p)) {
@@ -2309,13 +2754,14 @@ function prepareRevisionInspection({ file, repositoryRoot, predecessorRoot, anch
     verifyGitInputPublication(p,evidence.original,git);
     if (git(["rev-parse", "HEAD"]) !== p.head || git(["symbolic-ref", "--short", "HEAD"]) !== p.branch ||
         (usesRevisionInventory(p) && (!isMaintenanceFixtureBudget(p) &&
-          !(isMaterialSourceRevision(p) && usesDeclaredIntegrationBase(evidence.original) || usesOrdinaryDeclaredBase(p,evidence.original)) && git(["rev-parse", "refs/remotes/origin/main"]) !== p.base ||
+          !(isSingleInvocationRevision(p) && usesDeclaredIntegrationBase(evidence.original) || usesOrdinaryDeclaredBase(p,evidence.original)) && git(["rev-parse", "refs/remotes/origin/main"]) !== p.base ||
           git(["status", "--porcelain=v1"]) || live?.inventory !== p.inputs.inventory_sha256)))
       throw fail("revision_preparation_target_changed");
   }
   assertUnchanged();
   if (evidence.ordinaryInitial) verifyOrdinaryInitialCurrent(evidence.ordinaryInitial,live);
-  verifyBrowserRevisionPreservation(evidence.original.cleanup.companion_service.after, usesRevisionInventory(p) ? live?.service : live, {requireSameBinding:isInventoryBoundRevision(p) || isSerialAggregateRevision(p)});
+  verifyBrowserRevisionPreservation(isProspectiveRequalification(p) ? evidence.prospective.current.companion : evidence.original.cleanup.companion_service.after,
+    usesRevisionInventory(p) ? live?.service : live, {requireSameBinding:isInventoryBoundRevision(p) || isSerialAggregateRevision(p)});
   return { target: isSerialAggregateRevision(p) ? serialReviewTarget(p) : usesGitInventory(p) ? gitReviewTarget(p) : browserReviewTarget(p), predecessor: p.prior_receipt_fingerprint, runtime_inputs: p.inputs.identity_sha256,
     head: p.head, tree: p.tree, authorized: false, reserved: false,
     ...(isSerialAggregateRevision(p) ? {route:SERIAL_AGGREGATE_ROUTE,logical_root_family_id:candidateFamilyId(p.branch),consumed:tip.reviewed_revision_consumed ?? 0,issued_limit:1,envelope_sha256:PROJECT_EXPERIENCE_COMMITMENT,incident:evidence.serialIncident} : {}),
@@ -2387,9 +2833,9 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
   if (isBrowserRevision(prior.source_correction) !== successor) throw fail("revision_browser_lineage_invalid");
   if (!validGitRevisionEdge(prior.source_correction, p)) throw fail("revision_git_lineage_invalid");
   const gitIncident = isGitObservationRevision(p) && !gitSuccessor ? gitObservationIncident(original, prior, completion, stock, REVIEWED_REVISION_PHASES, p.commission.input_revision ?? null) : null;
-  const acquisitionIncident = isGitAcquisitionRevision(p) && !isMaterialSourceRevision(p) && p.commission.ordinal === 1 ?
+  const acquisitionIncident = isGitAcquisitionRevision(p) && !isSingleInvocationRevision(p) && p.commission.ordinal === 1 ?
     gitAcquisitionIncident(original, prior, completion, stock, REVIEWED_REVISION_PHASES) : null;
-  if (isMaterialSourceRevision(p) && (completion.disposition !== "product_failure" || original.final?.reason_codes?.includes("interrupted")))
+  if (isSingleInvocationRevision(p) && (completion.disposition !== "product_failure" || original.final?.reason_codes?.includes("interrupted")))
     throw fail("revision_material_predecessor_invalid");
   const browserIncident = browser && !successor ? browserPredecessorEvidence(original, prior, completion, stock) : null;
   let retainedBefore = null;
@@ -2399,16 +2845,20 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
     if (postPass) {
       verifyGitRevisionSuccess(original,stock,inputs,REVIEWED_REVISION_PHASES);
       if (p.accepted.head!==prior.head || p.accepted.tree!==prior.tree || p.accepted.base!==original.repository.base_sha) throw fail("revision_positive_predecessor_invalid");
-    } else if (isMaintenanceFixtureBudget(p)) {
+    } else if (ordinaryBudgetSuccessor(p)) {
       const {contract,path_kind,binding,resources}=original.inputs;
       if (digest({contract,path_kind,binding,resources}) !== original.inputs.fingerprint) throw fail("revision_git_predecessor_invalid");
-      verifySettledPhaseFailure(original,stock,inputs,REVIEWED_REVISION_PHASES,resources.find(r=>r.id==="browser-executable"),false,1,false,true);
+      // Identity can stop before the integration Browser consumers. Retain its
+      // valid observed prefix and exact false stock; final coverage is unchanged.
+      verifySettledPhaseFailure(original,stock,inputs,REVIEWED_REVISION_PHASES,resources.find(r=>r.id==="browser-executable"),identityBudgetEvidence(p),1,false,true,identityBudgetEvidence(p));
     } else if (!acquisitionIncident) {
       const stockPredecessor=stockVerifierEvidence(p)?verifyStockVerifierPredecessor(p,prior,parse(p.focused),{original,stock,parse,bytes,git:originalGit,
         inventory:gitRevisionInventory,stockComparison:gitRevisionStockComparison,stockContract:GIT_CURRENT_STOCK_COMPARISON}):null;
-      const validateFailure = observedStock => verifyGitRevisionFailure(original, observedStock, inputs, REVIEWED_REVISION_PHASES,
-        isMaterialSourceRevision(p) ? prior.source_correction.commission.ordinal : boundedV7 && p.commission.ordinal === 1 ? 2 : 1,
-        !!p.commission.forward_decision, isMaterialSourceRevision(p) && isSerialAggregateRevision(prior.source_correction), generatedStockEvidence(p), isMaterialSourceRevision(p),stockPredecessor);
+      // A prospective assignment authenticates the historical failure with its
+      // own sealed runtime; current inputs remain fully bound and re-observed.
+      const validateFailure = observedStock => verifyGitRevisionFailure(original, observedStock, prospectiveHistoricalRuntime(p, original, inputs), REVIEWED_REVISION_PHASES,
+        isSingleInvocationRevision(p) ? prior.source_correction.commission.ordinal : boundedV7 && p.commission.ordinal === 1 ? 2 : 1,
+        !!p.commission.forward_decision, isSingleInvocationRevision(p) && isSerialAggregateRevision(prior.source_correction), generatedStockEvidence(p), isSingleInvocationRevision(p),stockPredecessor);
       if (selectiveFixtureWorkloadEvidence(p)) {
         selectiveFixtureWorkloadIncident(p, prior, parse(p.focused).regression, { git: originalGit, bytes, original, completion, stock });
         verifyGitRevisionFailure(original, stock, inputs, REVIEWED_REVISION_PHASES, 1, false, false, false, false, null, SELECTIVE_FIXTURE_WORKLOAD);
@@ -2434,7 +2884,7 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
     throw fail("revision_browser_accepted_source_invalid");
   const content = { ...original }; delete content.integrity;
   const inputInvalidation = knownInputInvalidation(original), previousRevision = isReviewedRevision(prior.source_correction);
-  const newCommission = !isMaterialSourceRevision(p) && previousRevision && prior.source_correction.commission.ordinal === 2 && p.commission.ordinal === 1 &&
+  const newCommission = !isSingleInvocationRevision(p) && previousRevision && prior.source_correction.commission.ordinal === 2 && p.commission.ordinal === 1 &&
     p.authorization?.grant_comment_id !== prior.source_correction.authorization.grant_comment_id;
   const dependencySafety = newCommission && knownInputInvalidation(original, true);
   const externalSettlement = newCommission && p.settlement && settledServiceIncident(original) &&
@@ -2447,7 +2897,7 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
       original.repository?.head_sha !== prior.head || original.repository.tree_sha !== prior.tree ||
       completion.contract !== ATTEMPT_CONTRACT || completion.attempt_id !== prior.attempt_id || completion.receipt_fingerprint !== p.prior_receipt_fingerprint ||
       !revisionTime(completion.finished_at) || completion.cleanup_complete !== (externalSettlement ? false : true) || completion.disposition !== original.outcome?.disposition ||
-      (completion.disposition === "input_invalidation" ? !(inputInvalidation || isDirectGitInputRevision(p) && gitIncident) : completion.disposition === "safety_violation" ? !(dependencySafety || externalSettlement || browserIncident || retainedBefore) :
+      (completion.disposition === "input_invalidation" ? !(inputInvalidation || isSingleUseGitInputRevision(p) && gitIncident) : completion.disposition === "safety_violation" ? !(dependencySafety || externalSettlement || browserIncident || retainedBefore) :
         completion.disposition === "unclassified_timeout" ? !serialIncident :
         completion.disposition === "unknown_relevance" ? !(gitIncident || acquisitionIncident) :
         completion.disposition === "completed_success" ? !postPass :
@@ -2471,6 +2921,11 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
       inputs.node?.observation?.present !== true || !sha(inputs.node.observation.sha256) || !sha(inputs.headers?.location_fingerprint) ||
       !validNodeHeaders(inputs.headers?.observation)) throw fail("revision_inputs_invalid");
   const source = parse(p.source), focused = parse(p.focused);
+  if (Object.hasOwn(focused, "whole_file_change") !== isWholeFileGitRevision(p)) throw fail("revision_whole_file_git_remedy_invalid");
+  // Evidence bases are closed: omitting or mixing the prospective marker must
+  // refuse, not route the same disclosure through a generic repair reader.
+  if (Object.hasOwn(focused, "prospective") !== isProspectiveRequalification(p) ||
+      isProspectiveRequalification(p) && Object.hasOwn(focused, "regression")) throw fail("revision_prospective_basis_invalid");
   const git = sourceGit;
   verifyInheritedSerialConnection(p,git);
   const delta = (a, b) => { const d = git(["diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", a, b, "--"]); return { bytes: d.length, sha256: digest(d), paths: git(["diff", "--name-only", a, b, "--"]).toString().trim().split("\n").filter(Boolean).sort() }; };
@@ -2501,10 +2956,11 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
     verifyBrowserRemedy(browserIncident, inputs.browser, probe.phase, probe.logs.map(ref => revisionArtifact(path.dirname(file), ref, 2 * 1024 * 1024)), witness);
   }
   const gitInputRemedy = gitIncident && isGitInputRevision(p)
-    ? verifyGitInputRemedy(p, original, gitIncident, source, focused, {parse, git}) : null;
+    ? verifyGitInputRemedy(p, original, gitIncident, source, focused, {parse, git,
+      privateBytes: (ref, maximum) => revisionArtifact(path.dirname(file), ref, maximum, true)}) : null;
   const changedInputs = browserIncident || gitInputRemedy ? true : previousRevision ? !revisionEqual(materialInputs(inputs), materialInputs(original.inputs.binding.runtime_inputs)) :
     inputs.node.location_fingerprint !== legacyNode.location_fingerprint || inputs.node.observation.sha256 !== legacyNode.before.sha256;
-  if (!changedCode.length && !changedInputs) throw fail("revision_material_remedy_required");
+  if (!isProspectiveRequalification(p) && !changedCode.length && !changedInputs) throw fail("revision_material_remedy_required");
   if (gitSuccessor) verifyGitSourceRepair(p, prior, focused, { git, parse, bytes, completedAt: completion.finished_at, repositoryRoot });
   if (gitIncident && !gitInputRemedy) {
     if (!revisionEqual(focused.input_remedy_resources, []) || prior.head === p.head || prior.tree === p.tree ||
@@ -2552,13 +3008,13 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
   // continuation; normal npm preparation produces dependencies separately.
   const pinnedPaths = ["package.json", "package-lock.json", "apps/augnes_apps/package.json", "apps/augnes_apps/package-lock.json",
     "apps/web_planning/package.json", "apps/web_planning/package-lock.json", ".node-version", ".nvmrc"];
-  if (git(["diff", "--name-only", boundedV7 || serial || isDirectGitInputRevision(p) ? prior.head : initial.head, p.head, "--", ...pinnedPaths]).length) throw fail("revision_pinned_inputs_changed");
+  if (git(["diff", "--name-only", boundedV7 || serial || isSingleUseGitInputRevision(p) ? prior.head : initial.head, p.head, "--", ...pinnedPaths]).length) throw fail("revision_pinned_inputs_changed");
   if (focused.schema !== "augnes.local-canonical-reviewed-revision-focused.v1" || focused.basis !== "implementation_owner_not_independent_review" ||
       focused.predecessor_receipt_fingerprint !== p.prior_receipt_fingerprint || focused.runtime_inputs_sha256 !== p.inputs.identity_sha256 ||
       !revisionTime(focused.finished_at) || Date.parse(focused.finished_at) <= Date.parse(completion.finished_at) ||
       typeof focused.remedy !== "string" || focused.remedy.length < 20 || focused.remedy.length > 4000 ||
       !Array.isArray(focused.implicated_paths) || !focused.implicated_paths.every(revisionPath) ||
-      !focused.implicated_paths.every(name => changedCode.includes(name)) || (!focused.implicated_paths.length && !changedInputs) ||
+      !focused.implicated_paths.every(name => changedCode.includes(name)) || (!isProspectiveRequalification(p) && !focused.implicated_paths.length && !changedInputs) ||
       !Array.isArray(focused.source_files) || !focused.source_files.length || focused.source_files.length > 128 ||
       new Set(focused.source_files.map(f => f.path)).size !== focused.source_files.length ||
       focused.source_files.some(f => {
@@ -2572,6 +3028,8 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
         c.result.cancelled !== false || c.result.cleanup_completed !== true || c.result.remaining_owned_processes !== 0 ||
         c.result.exit_observed !== true || c.result.streams_closed !== true || c.result.termination_reason !== "natural_exit")) throw fail("revision_focused_remedy_invalid");
   const materialSource = isMaterialSourceRevision(p) ? verifyGitSourceRepair(p,prior,focused,{git,parse,bytes,completedAt:completion.finished_at,original,stock,completion,repositoryRoot}) : null;
+  const prospective = isProspectiveRequalification(p) ? verifyProspectiveRequalification(p,prior,focused,
+    {git,parse,bytes,completedAt:completion.finished_at,original,stock,completion,repositoryRoot}) : null;
   let testedFinalSource = false;
   for (const command of focused.commands) {
     const record = parse(command.record);
@@ -2587,10 +3045,10 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
   }
   if ((gitIncident || gitSuccessor || boundedV7 || serial) && !testedFinalSource) throw fail("revision_focused_remedy_invalid");
   if (boundedV7 && (changedInputs || !revisionEqual(focused.input_remedy_resources, []) ||
-      !focused.implicated_paths.some(name => /^@@ /mu.test(git(["diff", "--no-ext-diff", "--no-textconv", "--ignore-all-space",
+      !prospective && !focused.implicated_paths.some(name => /^@@ /mu.test(git(["diff", "--no-ext-diff", "--no-textconv", "--ignore-all-space",
         "--ignore-blank-lines", prior.head, p.head, "--", name]).toString()))))
     throw fail("revision_material_remedy_required");
-  if (boundedV7 && !materialSource) verifyGitSourceRepair(p, prior, focused, { git, parse, bytes, completedAt: completion.finished_at, retainedBefore, postPass, acquisition: !!acquisitionIncident });
+  if (boundedV7 && !materialSource && !prospective) verifyGitSourceRepair(p, prior, focused, { git, parse, bytes, completedAt: completion.finished_at, retainedBefore, postPass, acquisition: !!acquisitionIncident });
   if (successor && (!testedFinalSource || !revisionEqual(focused.input_remedy_resources, []) ||
       !git(["diff", "--ignore-all-space", "--ignore-blank-lines", "--no-ext-diff", "--no-textconv", prior.head, p.head, "--", ...focused.implicated_paths]).length))
     throw fail("revision_focused_remedy_invalid");
@@ -2602,9 +3060,10 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
       focused.serial_envelope_sha256 !== PROJECT_EXPERIENCE_COMMITMENT || focused.failed_phase !== "e2e-project-experience"))
     throw fail("serial_focused_contract_invalid");
   const integrationBudget = usesGeneratedStockWitness(p) ? parse(focused.regression.after) : null;
-  return { serialIncident, original, prior, completion, stock, inputs, source, focused, dependencySafety, externalSettlement, browserIncident, postPass, acquisitionIncident,
+  return { serialIncident, original, prior, completion, stock, inputs, source, focused, dependencySafety, externalSettlement, browserIncident, postPass, acquisitionIncident, prospective,
     stockVerifier:stockVerifierEvidence(p)?parse(focused.regression.after):null,
-    integrationBudget, selectiveWorkload: selectiveFixtureWorkloadEvidence(p) ? parse(focused.regression.after) : null, preparedEligibility: requiresPreparedEligibility(p),
+    integrationBudget, identityBudget: identityBudgetEvidence(p) ? parse(focused.regression.after) : null,
+    selectiveWorkload: selectiveFixtureWorkloadEvidence(p) ? parse(focused.regression.after) : null, preparedEligibility: requiresPreparedEligibility(p),
     generatedStockBrowser: generatedStockEvidence(p) || requiresPreparedEligibility(p) ? integrationBudget.after.web_dependencies : null,
     retainedObservation: retainedBefore && JSON.parse(bytes(parse(focused.regression.after).stdout)) };
 }

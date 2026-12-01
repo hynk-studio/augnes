@@ -1,0 +1,98 @@
+import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
+import { createHash } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+
+export const GUIDE_BRIEF_COMPONENT_TEST = "scripts/test-vnext-guide-brief-interaction-component.ts";
+export const RECIPIENT_BROWSER = "web-succession-browser";
+export const RECIPIENT_CHECKS = Object.freeze({
+  "web-recipient-typecheck": { args: ["run", "web:typecheck"], npm: true, timeoutMs: 300_000 },
+  "web-recipient-build": { args: ["scripts/build-web-planning.mjs", "verify-recipient"], timeoutMs: 120_000 },
+  "web-continuation-client": { args: ["scripts/verify-recipient-continuation-client.mjs"], timeoutMs: 60_000 },
+  [RECIPIENT_BROWSER]: { args: ["scripts/run-web-planning.mjs", "succession-browser"], timeoutMs: 240_000 },
+});
+export const RECIPIENT_CHECK_IDS = Object.freeze(Object.keys(RECIPIENT_CHECKS));
+export const TARGETED_DEPENDENCIES = Object.freeze(["dependencies-root", "dependencies-nested", "dependencies-web-planning"]);
+
+export function targetedDependencies(checks) {
+  // The common runner loads tsx from root. Companion discovery also loads the
+  // Apps SDK. The isolated Web checks use the root tools and Web packages.
+  const needs = new Set();
+  for (const id of checks) {
+    if (id === "web-continuation-client") continue; // Node built-ins and a tracked source file.
+    if (CODEX_REUSE_PHASE_IDS.includes(id)) {
+      needs.add("dependencies-root");
+      needs.add("dependencies-nested");
+    } else if (RECIPIENT_CHECK_IDS.includes(id) && id !== RECIPIENT_BROWSER) {
+      needs.add("dependencies-root");
+      needs.add("dependencies-web-planning");
+    } else {
+      return TARGETED_DEPENDENCIES;
+    }
+  }
+  return TARGETED_DEPENDENCIES.filter(id => needs.has(id));
+}
+
+const recipientClient = "apps/web_planning/src/continuation-client.js.txt";
+const recipientPage = "apps/web_planning/src/continuation-page.ts";
+const recipientTests = new Set([
+  "scripts/test-web-planning-continuation-client.mjs", "scripts/browser-web-planning-succession.mjs",
+]);
+const maxSelectionBytes = 4096;
+const sha = /^[0-9a-f]{40}$/u;
+const schema = "augnes.verification-selection.v1";
+
+export function readVerificationSelection(file) {
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > maxSelectionBytes) throw new Error("invalid verification selection file");
+    const bytes = Buffer.alloc(maxSelectionBytes + 1);
+    let size = 0;
+    while (size < bytes.length) {
+      const count = readSync(fd, bytes, size, bytes.length - size, null);
+      if (!count) break;
+      size += count;
+    }
+    if (size > maxSelectionBytes) throw new Error("verification selection exceeds the size limit");
+    const value = JSON.parse(bytes.toString("utf8", 0, size));
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid verification selection file");
+    return value;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function validateVerificationSelection(value, { baseSha, headSha, treeSha, allowedChecks }) {
+  if (!value || Object.keys(value).sort().join(",") !== "base,checks,head,reason,schema,tree" ||
+      value.schema !== schema || ![baseSha, headSha, treeSha].every(v => sha.test(v)) ||
+      value.base !== baseSha || value.head !== headSha || value.tree !== treeSha ||
+      typeof value.reason !== "string" || !value.reason.trim() || value.reason.length > 640 ||
+      /[\u0000-\u001f\u007f]/u.test(value.reason) || !Array.isArray(value.checks) ||
+      !value.checks.length || value.checks.length > allowedChecks.length ||
+      new Set(value.checks).size !== value.checks.length || value.checks.some(id => !allowedChecks.includes(id))) {
+    throw Object.assign(new Error("invalid or stale exact-target verification selection"), { code: "invalid_verification_selection" });
+  }
+  return { schema, base: baseSha, head: headSha, tree: treeSha,
+    checks: allowedChecks.filter(id => value.checks.includes(id)), reason: value.reason };
+}
+
+export function selectionDigest(selection) {
+  return createHash("sha256").update(JSON.stringify(selection)).digest("hex");
+}
+
+// A proposal selects registered checks. The mixed client and page also need a
+// reviewer to inspect changes to transport, grants, storage and reconciliation.
+export function reviewedPathOwner(file, selection = null) {
+  if (file === GUIDE_BRIEF_COMPONENT_TEST) {
+    return { kind: "targeted", ownerId: "reviewed-guide-brief-unit", phaseIds: ["unit"] };
+  }
+  if (recipientTests.has(file)) {
+    return { kind: selection ? "targeted" : "review", ownerId: "reviewed-recipient-presentation",
+      reason: "select_registered_recipient_checks:" + file, phaseIds: RECIPIENT_CHECK_IDS };
+  }
+  if (file === recipientClient || file === recipientPage) {
+    return { kind: "review", ownerId: "recipient-client-and-access",
+      reason: "inspect_recipient_view_transport_and_grants:" + file, phaseIds: RECIPIENT_CHECK_IDS };
+  }
+  return null;
+}

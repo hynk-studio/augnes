@@ -10,6 +10,78 @@ An explicitly downloaded complete export can be admitted by the separate native
 requires selected current-revision text and an exact authorized native target;
 Web/native stores and Web reconstruction remain independent.
 
+To take one original file into later work, use [Download a saved file](#download-a-saved-file).
+
+## Start with your own email and resume shared work
+
+On a deployment with the verified-email home enabled, open the ordinary Web
+address and sign in using your own email. Your home initially shows **Shared
+with you** and an empty list. A project owner opens a saved work, chooses
+**Share this saved work**, enters your email, purpose and expiry, and chooses
+**Read only** or **Read and add updates** before confirming the disclosure. You
+can sign in for the first time after the owner shares. Refreshing home discovers
+the work by its current goal, obligation and stable work ID. Open it to read the
+saved history and attachments. With an update allowance you can append an
+attributed update and reopen it from home to read the saved revision. The owner
+can revoke the grant on the same screen. Reading continues after the last
+allowed update until expiry or revocation.
+
+`GET /api/shared-work` returns this verified recipient's active grants across
+the deployment workspace, with up to 20 items and an optional `next` cursor.
+Each item has `grant_id`, `work_id`, `goal` and `obligation`. Multiple grants
+on one work retain their respective limits. An erased work disappears.
+On the private entry, project authors also see their project chooser. The
+public recipient entry shows only work shared with the verified email.
+
+For local Codex, the same home works in the browser on either device. The
+command-line reader uses the recipient's own Access session and
+`AUGNES_WEB_ORIGIN`. Run `node apps/augnes_apps/scripts/file-exchange.mjs shared-work`,
+choose a returned grant, then run `node apps/augnes_apps/scripts/file-exchange.mjs shared-setup GRANT_ID received.json`.
+The new local file contains identifiers for the existing scoped continuation
+reader. Every open and update checks the current grant on the server.
+
+### Enable a public email entry on Cloudflare
+
+The two Workers use separate HTTPS origins and the same D1 workspace. The
+private Worker keeps its existing Cloudflare Access audience and admission
+policy. On the public Worker, even an admitted author's email has recipient
+permissions only. A new visitor chooses **Sign in with email** at the ordinary
+address, completes hosted AuthKit sign-in and returns to their shared-work home.
+An existing grant link returns to that work after sign-in.
+
+For an authorized, isolated hosted trial:
+
+1. Build the public Worker with `npm run web:build:recipient`. The generated
+   `dist-recipient/wrangler.json` names a distinct Worker, has a placeholder D1
+   ID and contains no live routes or secrets. Use the existing migration owner
+   through `0012_read_only_sharing.sql` for read-only grants. Point both trial
+   Workers at the same trial D1, owner and workspace/project/author mappings
+   and existing signing secret.
+   Each Worker has its own exact HTTPS `APP_ORIGIN`. Enable
+   `PROJECT_ENTRY_MODE=admitted-private-v1` and
+   `PUBLIC_SUCCESSION_MODE=verified-email-home-v1` on both. Set
+   `PUBLIC_RECIPIENT_ORIGIN` on the private Worker to the public origin to
+   generate share links there. Existing grants remain discoverable by email.
+2. In the trial WorkOS environment, allow public registration and **Magic Auth**
+   email codes with the default mail sender. Use the public-client PKCE flow,
+   enable only the intended sign-in method, and register the exact public URLs
+   `/auth/callback` for redirect and `/` for logout. Bind `WORKOS_CLIENT_ID`,
+   `WORKOS_ISSUER` (the exact HTTPS issuer for the environment's AuthKit user
+   access tokens), and a dedicated random `WORKOS_COOKIE_PASSWORD` of at least
+   32 characters on the public Worker. Leave `WORKOS_API_KEY` unset. Signing
+   keys come from the client's JWKS endpoint on the default WorkOS API.
+   The provider holds the email codes. The browser receives host-only, secure
+   HTTP-only cookies. Configure session expiry in AuthKit.
+   [WorkOS Magic Auth](https://workos.com/docs/authkit/magic-auth) ·
+   [AuthKit session integration](https://github.com/workos/authkit-session).
+3. Check the ordinary address with a recipient outside the operator allowlist,
+   their own mailbox and a fresh browser. Confirm code delivery, an empty first
+   home and re-entry after the provider session expires. Then share a synthetic
+   work, reopen it after a saved update, revoke the grant at the private entry,
+   and check home and the old link again. Local provider fixtures exercise the
+   application paths. Mail delivery, live enrollment and session settings need
+   a separately scoped hosted trial. The CLI currently uses its Access entry.
+
 ## Independent private projects (opt-in)
 
 With `PROJECT_ENTRY_MODE=admitted-private-v1` and `PROJECT_ADMITTED_EMAILS` set to
@@ -288,8 +360,17 @@ they are not native review replies, automatic commitments or new authority.
 
 `request-context VERSION` recovers the full current authored work, original
 request basis, request/response manifests and locators, recipient scopes and
-their observed status, all decisions saved in this original work and its last
-local use decision. Original response bytes remain available through `get`/`read`.
+all use decisions saved for that request in this work. A recorded response
+updates the request's delivery status. Only the grant identified on a return
+can show `answered`. Other grants based on an earlier head show `stale`;
+revocation and expiry take precedence.
+
+For a fresh session, `latest_local_judgment` gives the most recently saved use
+or reassessment for this request, with its rationale, limits and next action.
+Its `use` points to the original decision and `revision` to the judgment being
+shown. It is `null` before a local judgment exists. `last_local_use` still
+selects the last original use decision. Original response bytes remain
+available through `get`/`read`.
 Use `inspect-return` and its continuation cursor for decisions in other
 destination works; the local decision list is not a global use inventory.
 Inspect actual bytes and conditions before `prepare-use`/`commit-use` or an
@@ -310,18 +391,23 @@ owner is introduced.
 
 ### Scoped work succession (#1628)
 
-In admitted private project mode, open a saved work and choose **Delegate updates
-to this saved work**. The owner deliberately shares that work's complete history,
-attached files and reference metadata with one already admitted sign-in. The
-`continue-work-v1` role permits reading that work and appending attributed reports
-and next actions. It permits no changes to the owner's purpose or selected
-material, other-work access, erasure, imports, subdelegation or external execution.
-Choose the unresolved obligation, an expiry within 90 days and 1–20 saved updates.
+In admitted private project mode, open a saved work and choose **Share this saved
+work**. The owner deliberately shares that work's complete history,
+attached files and reference metadata with a named recipient. Private mode checks
+that the recipient is already admitted. The verified-email home also accepts a
+recipient who can verify their email at the public entrance. Choose a purpose or
+unresolved obligation and an expiry within 90 days. **Read only**
+(`read-work-v1`) permits reading the selected history and files from the first
+request. **Read and add updates** (`continue-work-v1`) also permits 1–20 saved
+reports and next actions. Both permissions cover only the selected work.
+The owner retains control of its purpose, material, erasure and delegation.
+Recipients cannot import work or initiate external execution through a grant.
 The server enforces both expiry and the cumulative update limit; a fresh session
 or model does not renew either. The owner can revoke the delegation in this page.
 Creating a new grant is an explicit new owner decision, not automatic succession.
 
-The recipient opens the returned `/continue/<grant-id>` link under their own
+The recipient opens the work from the verified-email home or the returned
+`/continue/<grant-id>` link under their own
 admitted sign-in. Read the current purpose, sources, earlier updates and unresolved
 obligations before saving an update. Neither a link nor a downloaded setup is a
 credential. A lost save acknowledgement leaves an operation locator; use **Check
@@ -345,6 +431,10 @@ Owner `POST .../create` takes `grant_id`, exact `expected`, `recipient`, `obliga
 `expires` (Unix milliseconds), `max_updates`, and
 `confirm: "share-this-work-history"`; `POST .../revoke` and the read-only
 `POST .../resolve` take `grant_id`.
+Set `max_updates` to 0 to issue read-only access. A positive allowance keeps its
+original role even after the recipient uses the last update. The read-only
+role returns HTTP 403 (`continuation_read_only`) on a save. Migration 0012
+preserves existing grants, consumed allowances and historical attribution.
 All writes include the selected `workspace_id`/`project_id` and normal CSRF.
 The recipient uses `GET /api/continuation/<grant-id>` for the complete one-work
 context and `GET .../setup` for its setup. `POST .../save` takes `request_key`,
@@ -361,6 +451,13 @@ approved `AUGNES_WEB_ORIGIN`; do not copy the owner's session. `read()` must pre
 new work. Original expected bindings and request keys are needed to reconcile
 uncertain delivery; reading the fresh history does not create a new attempt grant.
 
+To open an attachment, choose its revision from `(await client.read()).history`.
+Call `client.readAttachment(revision, 'files', index)` for a saved file, or use
+`'exchange-files'` for an entry in that revision's `exchange.artifacts`. The index
+is zero-based within that list. The result contains the exact work/revision
+reference, kind, index, file metadata and verified `bytes` as a Node Buffer.
+Use that reference when reporting which source supported a judgment.
+
 Migration `0008_work_continuation.sql` advances schema 5 to 6 with writers
 quiesced and a full backup. It adds operational grants without modifying existing
 mapping, revision or file bytes. Old owner-only/schema-4 and admitted/schema-5
@@ -372,6 +469,10 @@ identify its actual sign-in and authorization source. This records an attributed
 report, not a model identity, verified result, acceptance or live execution grant.
 
 Complete JSON and readable exports retain these reports and obligations.
+For a returning local task, the owner can read the attributed update from Web
+history and cite its exact revision in the local decision. An ordinary file
+selected for Native import contains only its own bytes. See
+[Continue local work from a successor report](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md#continue-local-work-from-a-successor-report).
 Reconstruction preserves their exact bytes and revokes all current grants only
 in the restored project; portable attribution never recreates live authority.
 After a v0.10 record is written, retain a v0.10-compatible reader/writer for
@@ -551,6 +652,17 @@ leaves your draft and its base unchanged. If matching text comes from another
 occurrence, **Use this source occurrence** records the version you chose. A
 compatible note used only as a prerequisite keeps its own recorded source.
 
+When inspecting an earlier revision, each note shows whether the latest saved
+revision of that work still selects the exact note. Open **Recorded context
+changed** to see which requirements entered or left that note's context,
+including requirements several links below it, and which recorded origins changed.
+For example, a press timing estimate can keep its wording while a condition
+it relies on starts requiring a calibration check. To check a note copied into
+another work, choose **Inspect recorded source note** in its saved context.
+The comparison uses the two saved selections observed when history was opened.
+It checks recorded links within that work. Verifying an external source or
+deciding whether to use an earlier observation remains a separate step.
+
 Choose **Use unchanged note**, or **Write an adaptation** and enter your
 interpretation. The editor adds the chosen note and any required notes that
 are missing. It keeps the current goal, files and other draft edits. An exact
@@ -573,11 +685,54 @@ No branch, file exchange, or native import is created by selecting notes. No new
 format or migration is needed. Capacity remains 12,000 bytes for normalized
 Web selected notes; relation, file and cumulative history limits are separate.
 
+### Recheck decisions after a source changes
+
+In a work with several decisions, keep a short note for each one you expect
+to revisit. Record the decision, when you checked it, the source work and exact
+note or file you used, and the condition that would make you reconsider.
+Include the cutoff and time zone for a dated approval. Keep a reference to the source work so
+a successor can find a later notice even if the original note is still there.
+
+For example, a team preparing a collection notice might keep these entries.
+
+| Decision in the draft | What to check | How to continue |
+| --- | --- | --- |
+| Offer counter pickup | Dispatch permits collection and either the North or South desk confirms. | If North withdraws, keep pickup on the strength of South's current confirmation and update the cited basis. A new dispatch hold reopens pickup even when both old confirmations are still readable. |
+| Include the route map | The map owner approved it until 10:00 UTC on April 12, with that instant excluded. | At 10:00, hold the map for renewal. The source can still be on the same revision. |
+| Use the approved caption | The caption editor's current wording and approval. | A desk change has no bearing on the caption. Reopen it when its own wording or approval changes. |
+
+Open the named source work with your current access. In the file client,
+`TASK.json context` reads its current save and `TASK.json history VERSION`
+opens the saved notes for a recorded revision. To verify and download an
+ordinary attachment, use `TASK.json get-saved VERSION NAME NEW_PATH`.
+For repeated checks, `tasks [CURSOR]` lists work IDs and revision fingerprints
+for the selected project. Follow any remaining
+pages or open the known work directly. A copy of one confirmation counts as
+that same observation. If a needed source cannot be read, retain its last
+confirmed reference and observation time in the receiving note. Mark the
+affected decision uncertain if the other available sources cannot settle it.
+
+In the receiving work, update the note whose decision or supporting basis
+changed, include the next action, and save. Reopen that work to read the new
+judgment. For a decision about an existing returned file, use
+[Reconsider current use](#reconsider-an-existing-returned-file-use-1593).
+
 ### Read and prepare the same draft from a local client
 
 Use the existing [authenticated task setup](#connect-a-local-or-hosted-assistant).
 The task CLI's `context`, `history` and `history VERSION` commands read the
-current revision, revision list and exact saved contents. For a draft, use
+current revision, revision list and exact saved contents. From a private project
+task, `check-note-source REVISION NOTE_NUMBER` checks a one-based note in a
+saved revision. For example, `check-note-source 2 1` checks the first note
+saved in revision 2. The equivalent client method is
+`planning.checkNoteSource(2, 1)`. If the note has a recorded origin link, the
+command follows that one link within the same project. Otherwise it uses the
+chosen revision of this work. The result identifies the selected
+note, exact source basis and observed head. It reports matching context,
+changed requirement or origin links, or the absence of that exact note from
+the latest selection. An unavailable source returns a read error.
+
+For a draft, use
 the task client's ordinary capacity, signed ticket, save and resolve methods:
 
 ```js
@@ -690,7 +845,11 @@ Open the consuming work and choose **Reconsider current use** beside its saved
 use. The original use, exact request basis/return, historical output and current
 consumer context remain visible together. **List evidence work**, select a saved
 revision/file (or a returned file), then **Read selected basis together**. Read or
-download its exact bytes. A newer timestamp, filename or similarity does not
+download its exact bytes. On a subsequent reassessment, the browser and file
+client distinguish the original return from the evidence used in the latest
+saved reassessment of that use. The comparison identifies the decision and
+source occurrence. Equal bytes may come from a different revision or file.
+A newer timestamp, filename or similarity does not
 establish correction, supersession or applicability. Missing origins are labelled
 unavailable; the consumer's own history and output remain readable. Unavailable
 selected evidence cannot supply a new save observation.
@@ -827,7 +986,7 @@ designated recipient. Reading the public request or possessing its URL grants
 no submission, other-work access, external contact, spending, execution or
 commitment authority. The existing request-bound return, origin checks,
 use/adapt/defer/decline and deliberately shared participant feedback are unchanged.
-An unknown visitor cannot request admission through this slice. The public
+The owner can separately open [participation applications](#apply-to-participate-in-a-public-request) for this publication. The public
 project label and evidence are authored claims; issuer attribution is not
 independent verification of a human, agent, need or finding.
 
@@ -891,6 +1050,75 @@ Record actual results and
 blocked checks on the candidate; source, controlled fixtures, hosted publication,
 invited response, independent participation and economic demand are different
 observations. This does not implement #1642's need-driven external transport.
+
+## Apply to participate in a public request
+
+A project owner can invite offers for one already-published request. In **Manage
+public requests**, review that publication's participation applications and open
+intake. Eligible readers then see a sign-in link on the public page. The matching
+JSON includes an optional `intake` descriptor with schema
+`augnes.public-request-intake.v1` and the same URL. The frozen summary,
+fingerprint and original recipient link keep their original meanings.
+
+A reader opens `/apply/<publication-id>`, signs in with their own supported
+identity, and submits a short offer. Bookmark that URL to check the decision
+from another session with the same identity. An applicant can read their own
+status. Private files and return access require a separate grant. The project
+owner and original designated recipient already have their respective routes.
+
+The owner can decline an offer or select individual source files, write a
+private brief and return conditions, and set a finite grant expiry. Approval
+issues a new ordinary grant for that applicant. It neither reserves the work
+nor promises payment. The request accepts one answer across its recipients.
+The recipient can use the existing file return or separately authorized
+saved-project return, check previously submitted work, and read the feedback
+the owner deliberately shares. A fresh session or status check cannot extend
+a grant. After expiry, revocation or erasure, the historical decision can
+remain visible while the grant link and private material are unavailable.
+
+For a small owner-reviewed cohort, each publication accepts 25 applications
+over its lifetime, with one offer per verified principal. The owner reads ten
+per page. An offer is limited to 500 Unicode code points and expires after
+seven days or at publication expiry, whichever comes first. One principal can
+have five undecided, unexpired offers on live requests in the workspace.
+Pausing intake keeps its undecided offers in that limit so reopening cannot
+overfill it. Closing intake stops new applications and approvals. The owner can
+still decline, and previously issued grants retain their own terms. A decision
+on a changed or answered request cannot silently move to a new revision.
+
+**Authenticated API**
+
+- `GET /api/applications/<publication-id>` returns availability and the caller's
+  application, including a usable grant URL after approval. `POST .../apply`
+  takes `operation_id`, the observed `publication_fingerprint` and `offer`.
+  The entry page issues an application CSRF token bound to the principal,
+  workspace, publication and apply operation.
+- `GET /api/work/<work-id>/public-requests/<publication-id>/applications`
+  lists the owner queue, current intake version and next cursor. Owner writes
+  use the ordinary project scope and owner CSRF. `POST .../intake` takes
+  `enabled`, `expected_version` and `operation_id`.
+- `POST .../decide` takes `application_id`, `operation_id` and `decision`.
+  Approval (`approve`) also takes `indices`, `brief`, `next_action` and
+  `expires` (Unix milliseconds, within the ordinary 90-day grant limit).
+  Decline (`decline`) needs no disclosure. `POST .../resolve` takes the two
+  IDs and reads the outcome of that exact decision.
+
+After a lost acknowledgement, read the applicant status or use the owner
+decision resolver. An absent operation is still unknown at that observation.
+An explicit retry uses the original ID and exact input. Duplicate requests
+cannot create a second grant. The database commits an approval and its grant
+together.
+
+Operational activation requires the optional `0010_request_applications.sql`
+migration, the two existing publication and recipient modes, and
+`REQUEST_APPLICATION_MODE=verified-applicant-v1`. Configure ingress so
+eligible applicants can authenticate to the private application routes without
+joining the project. Only the two existing public projection GET routes should
+be anonymous. Turning off the application mode removes application entry and
+review. Ordinary recipient grants still have their own controls. Applications
+and permissions stay out of work exports. Keep public and participation access
+disabled during a whole-database restoration until retained grants, approvals
+and intake settings have been reconciled.
 
 ## Request-scoped participants and shared feedback (#1589)
 
@@ -1538,6 +1766,32 @@ now support the direct branch and selective incorporation path below. The C
 scene-direction flow continues to own reserved notebook inheritance and fictional
 adoption; generic file choices cannot bypass it. File-free behavior is unchanged.
 
+### Download a saved file
+
+For the current revision, reopen the work in its private project, choose **Saved
+context**, then **Download** beside the file. For an earlier revision, the
+[authenticated task client](#connect-a-local-or-hosted-assistant) can list its
+ordinary file selection and write one original to a new path. For example, if
+revision 2 lists `report.pdf`, use:
+
+```sh
+node "$FILE_CLIENT" "$TASK" history
+node "$FILE_CLIENT" "$TASK" list-saved 2
+node "$FILE_CLIENT" "$TASK" get-saved 2 report.pdf ./report-rev2.pdf
+```
+
+The list includes names, roles, byte counts and SHA-256 digests. The download
+checks the bytes against that revision and returns its work ID, revision
+fingerprint and file metadata. The output path must be new. Use
+`history 2` to read the selected notes and conditions for that revision. When
+carrying the file into another project, open that project explicitly and select
+the downloaded file and any source, attribution or use conditions you may carry.
+If the file came from an earlier contribution and your requirements have
+changed, [reopen its use decision](#reconsider-an-existing-returned-file-use-1593)
+to compare the earlier basis with the evidence for your next action.
+For a file shared through a participant request, use the existing scoped
+[`list` and `get` commands](#participant-cli-and-agent-connection).
+
 ### Ordinary file branches and deliberate replacement (#1517)
 
 1. Save an ordinary work with its selected notes and files. No note is required
@@ -1872,9 +2126,9 @@ server/index.js
 server/wrangler.json
 server/.vite/manifest.json
 .openai/hosting.json
-.openai/drizzle/*.sql                 # shipped 0000 through 0009
+.openai/drizzle/*.sql                 # shipped 0000 through 0010
 .openai/drizzle/meta/_journal.json
-.openai/drizzle/meta/*_snapshot.json   # matching snapshots 0000 through 0009
+.openai/drizzle/meta/*_snapshot.json   # matching snapshots 0000 through 0010
 ```
 
 The deployment entry is `src/worker.ts`, an ESM Worker `fetch(request, env)`.
@@ -1933,7 +2187,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0009). The artifact's complete migration inventory is not
+(currently 0000 through 0010). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -1970,7 +2224,8 @@ from those retained records; do not create resources or repeat initial setup.
    Current ordinary readers accept schema 4, 5 or 6 and require file-part storage
    and the positive revision constraint. Admitted project entry requires schema
    5 or 6; scoped succession requires 6. Public requests additionally require
-   0009's table and explicit activation. Readers must also support every retained
+   0009's table and explicit activation. Application intake requires 0010 and
+   its own activation settings. Readers must also support every retained
    envelope/file/story format and complete history within current budgets:
    contribution records require v0.11 support even though the schema remains 6.
    Accepting a marker alone does not prove compatibility. Retain the preceding
@@ -1996,7 +2251,7 @@ from those retained records; do not create resources or repeat initial setup.
    ledger/table definitions with the exact artifact's SQL. Schema 3 needs 0004
    before the current reader can serve it; project entry and succession need the
    later path through 0007 and 0008. Review only genuinely pending files in order,
-   including optional 0009 when present in the approved migration directory. Do not
+   including 0009 and 0010 when present in the approved migration directory. Do not
    replay initialization, rewrite ledger rows, reset markers or mix direct
    Wrangler and Sites Drizzle histories. A retained observation is historical;
    unavailable live access leaves the current pending set unconfirmed.
@@ -2019,14 +2274,14 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set is 0004 through 0009: 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0010. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
-   and advances to schema 6; 0009 adds optional publication metadata without
-   changing that marker. Later coherent ledgers need only their missing suffix.
+   and advances to schema 6. Migrations 0009 and 0010 add publication and
+   private application records at the same marker. Later coherent ledgers need only their missing suffix.
    The CLI applies all pending files in its resolved directory, including 0009
-   even if public mode is off; the approved inventory must say whether it is
-   included. Each migration settles through that owner; the multi-file upgrade
+   and 0010 even when public exposure and applications are disabled. Use the
+   approved migration inventory. Each migration settles through that owner; the multi-file upgrade
    and deployment are not one atomic operation. While writers remain quiesced,
    read back the ledger, sole marker, table/index/foreign-key definitions and
    preserved data, then activate the exact approved artifact. Retain private
@@ -2052,19 +2307,22 @@ from those retained records; do not create resources or repeat initial setup.
    must understand those records too. If database recovery is required, preserve
    the failed state and all later work before any separately approved replacement,
    use the existing provider recovery owner/checkpoint, and pair the recovered
-   database with compatible code. Keep restored operational grants/publications
-   disabled until their authority is reconciled. Verify the complete baseline
+   database with compatible code. Keep intake, participation and publication
+   disabled until the restored application decisions, grant bindings, revocations
+   and current source state have been reconciled. Verify the complete baseline
    before traffic resumes. Old-code deployment does not restore data; never
    truncate history, drop newer mappings or reset the marker for compatibility.
 
 Complete work exports preserve authored history and file bodies; they are not a
-whole-database backup of every project mapping, operational grant/publication,
-migration ledger and erased-ID guard. The existing `handler.ts` / `store.ts`
+whole-database backup of every project mapping, operational grant, publication,
+application, intake setting, migration ledger and erased-ID guard. The existing `handler.ts` / `store.ts`
 reconstruction owner requires `RECONSTRUCTION_MODE=quiesced-empty-store`, matching
 scope, the independently retained mapping/author identity and an empty selected
 workspace/project (including no erased IDs/files). Other projects may remain
 populated. It imports one work or the supported story pair atomically and revokes
-that project's retained grants/publications. It cannot append successive independent
+that project's retained grants and publications. Migration 0010 marks pending
+applications for those publications inactive in the same transaction. Approved
+and declined decisions retain their history. It cannot append successive independent
 exports into that now-populated project or recover its deletion/operational ledger.
 Use it only for a separately approved replacement recovery within that scope;
 do not clear the existing target, provision a replacement or enable reconstruction
@@ -2082,10 +2340,10 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Review pending `0004_complete_exchange_files.sql`, `0005_return_destination.sql`, `0006_request_participation.sql`, `0007_independent_projects.sql`, `0008_work_continuation.sql`, then `0009_public_requests.sql` when included. The stages are schema 4, 5, then 6; 0005/0006/0009 add indexes/tables without changing their stage's marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary current owner-only code is compatible. Select only missing files from 0005 onward; admitted projects additionally need 0007, succession needs 0008, and public requests need 0009 plus the explicit modes/ingress. |
-| Schema 5 with a coherent ledger through 0007 | Ordinary/admitted-project entry is compatible. Review pending 0008 for schema-6 succession, and 0009 if included. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008 or 0009 | Preserve existing history. Only missing 0009 is pending for the full current directory; an existing 0009 needs no replay. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Review pending `0004_complete_exchange_files.sql`, `0005_return_destination.sql`, `0006_request_participation.sql`, `0007_independent_projects.sql`, `0008_work_continuation.sql`, then `0009_public_requests.sql`, `0010_request_applications.sql`, `0011_received_work.sql` and `0012_read_only_sharing.sql` when included. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0012 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary current owner-only code is compatible. Select only missing files from 0005 onward; admitted projects additionally need 0007, succession needs 0008, public requests need 0009, private applications need 0010, the verified-email home needs 0011 plus the applicable modes and authenticated ingress, and issuing read-only grants needs 0012. |
+| Schema 5 with a coherent ledger through 0007 | Ordinary/admitted-project entry is compatible. Review pending 0008 for schema-6 succession and the included suffix through 0012. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0012 | Preserve existing history. The full directory adds the missing suffix through 0012. An already applied migration needs no replay. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -2095,7 +2353,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `sqlite_master` for table/index/trigger definitions and ledger presence, then read
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
-publication tables and indexes with 0004–0009 as applicable, not only the marker.
+publication/application tables, indexes and invalidation triggers with 0004–0010 as applicable.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.
@@ -2228,6 +2486,7 @@ remain unchanged. The later direct-host #1351 journey was accepted in #1356; thi
 | `RECONSTRUCTION_MODE` | Normally unset. `quiesced-empty-store` admits an explicitly requested reconstruction into the selected empty project scope, only after the old writer is quiesced. Other projects remain independent. |
 | `PROJECT_ENTRY_MODE` | Normally unset (legacy owner-only). `admitted-private-v1` enables private project entry on schema 5 or 6. It does not alter the hosted audience. |
 | `PROJECT_ADMITTED_EMAILS` | JSON array of up to 100 verified-ingress emails allowed to create/select their own projects when entry is enabled. It grants no access to another owner's project. |
+| `PUBLIC_SUCCESSION_MODE` | `verified-email-home-v1` enables the shared-work home for verified emails with project entry and migration 0011. Unset deployments retain the private admitted-recipient route. |
 
 Before real data, independently verify owner-private audience, authenticated
 identity forwarding, missing/duplicate/wrong identity refusal, overwrite of
@@ -2270,7 +2529,8 @@ also exercised directly in D1. The original two migrations remain unchanged.
 #1351 used schema 1 with only a JSON-envelope extension; #1372's file implementation
 added 0002/schema 2, and #1397 added 0003/schema 3. The complete-originals
 Worker requires at least 0004/schema 4; project entry requires 0007/schema 5,
-and scoped work succession requires 0008/schema 6.
+and scoped work succession requires 0008/schema 6. Optional publication (0009)
+and participation application (0010) each add operational state at schema 6.
 The 0004 migration copies the old file headers and
 BLOBs, retains every revision, and adds scoped parts with cascading erasure.
 Apply it only through the established migration owner in a separately approved
