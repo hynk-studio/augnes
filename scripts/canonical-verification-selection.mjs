@@ -1,5 +1,4 @@
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 
@@ -12,6 +11,27 @@ export const RECIPIENT_CHECKS = Object.freeze({
   [RECIPIENT_BROWSER]: { args: ["scripts/run-web-planning.mjs", "succession-browser"], timeoutMs: 240_000 },
 });
 export const RECIPIENT_CHECK_IDS = Object.freeze(Object.keys(RECIPIENT_CHECKS));
+export const TARGETED_DEPENDENCIES = Object.freeze(["dependencies-root", "dependencies-nested", "dependencies-web-planning"]);
+
+export function targetedDependencies(checks) {
+  // The common runner loads tsx from root. Companion discovery also loads the
+  // Apps SDK. The isolated Web checks use the root tools and Web packages.
+  const needs = new Set();
+  for (const id of checks) {
+    if (id === "web-continuation-client") continue; // Node built-ins and a tracked source file.
+    if (CODEX_REUSE_PHASE_IDS.includes(id)) {
+      needs.add("dependencies-root");
+      needs.add("dependencies-nested");
+    } else if (RECIPIENT_CHECK_IDS.includes(id) && id !== RECIPIENT_BROWSER) {
+      needs.add("dependencies-root");
+      needs.add("dependencies-web-planning");
+    } else {
+      return TARGETED_DEPENDENCIES;
+    }
+  }
+  return TARGETED_DEPENDENCIES.filter(id => needs.has(id));
+}
+
 const recipientClient = "apps/web_planning/src/continuation-client.js.txt";
 const recipientPage = "apps/web_planning/src/continuation-page.ts";
 const recipientTests = new Set([
@@ -60,75 +80,19 @@ export function selectionDigest(selection) {
   return createHash("sha256").update(JSON.stringify(selection)).digest("hex");
 }
 
-// Retain the exact pre-existing transport, access decisions, grant and write
-// handlers on both sides. Only the recipient view and its UI event hooks are
-// reviewable. Missing or ambiguous anchors leave this mixed source on Full.
-function splitOnce(source, anchor) {
-  const index = source.indexOf(anchor);
-  if (index < 0 || source.indexOf(anchor, index + 1) >= 0) return null;
-  return [source.slice(0, index), source.slice(index + anchor.length)];
-}
-
-function clientContract(source) {
-  const view = splitOnce(source, "\nfunction showFileDecision(");
-  const helpers = view && splitOnce(view[0], "\nfunction sameFile(a,b){\n  return a && b && a.name===b.name && a.digest===b.digest && a.bytes===b.bytes && a.role===b.role;\n}");
-  const render = view && splitOnce(view[1], "\nfunction show(value){");
-  const brief = render && splitOnce(render[0], "\nfunction showRecipientBrief(");
-  const events = render && splitOnce(render[1], "\n}else if(!readOnly){\n");
-  const submit = events && splitOnce(events[1], "  $('update-form').onsubmit=");
-  if (!helpers || !brief || !submit) return null;
-  const cleanup = splitOnce(helpers[0], "    lost=true;current=null;$('work-context').replaceChildren();\n");
-  if (!cleanup) return null;
-  const protectedAfterLoss = cleanup[1].replace(/^    if\(!manage && !readOnly\)show[A-Z][A-Za-z0-9]*\(\[\]\);\n/u, "");
-  const wiring = submit[0].trim().split("\n").filter(Boolean);
-  if (!wiring.every(line => /^ *\$\('[a-z][a-z0-9-]*'\)\.on(?:click|change)=(?:\$\('[a-z][a-z0-9-]*'\)\.onchange=)*[A-Za-z][A-Za-z0-9]*;$/u.test(line))) return null;
-  const editable = helpers[1] + "\nfunction showRecipientBrief(" + brief[1];
-  const fixed = [cleanup[0], protectedAfterLoss, brief[0], events[0], submit[1]];
-  const hooks = wiring.flatMap(line => [...line.matchAll(/\$\('([^']+)'\)/gu)].map(match => match[1]));
-  const cleanupHook = cleanup[1].match(/^    if\(!manage && !readOnly\)(show[A-Z][A-Za-z0-9]*)\(\[\]\);\n/u);
-  const handlers = [...wiring.map(line => line.split("=").at(-1).slice(0, -1)), ...(cleanupHook ? [cleanupHook[1]] : [])];
-  return { fixed, editable, hooks, handlers };
-}
-
-function pageContract(source) {
-  const start = splitOnce(source, '<textarea id="report" maxlength="500" required></textarea>\n');
-  const end = start && splitOnce(start[1], '  <label for="next-action">');
-  if (!end || /[\x60$\\]/u.test(end[0])) return null;
-  const controls = [];
-  const tags = /<\/?(?:details|summary|label|select|option|button|small|p|span)\b([^<>]*)>/giu;
-  const plain = end[0].replace(tags, (tag, attributes) => {
-    if (!/^(?:\s+(?:(?:id|for|class|role|type|value|aria-label|aria-live)="[A-Za-z0-9 _-]*"|disabled|hidden|open|selected))*\s*$/u.test(attributes) ||
-        /^<button\b/iu.test(tag) && !/\btype="button"/u.test(attributes)) return "<";
-    for (const match of attributes.matchAll(/\sid="([a-z][a-z0-9-]*)"/gu)) controls.push(match[1]);
-    return "";
-  });
-  const outside = start[0] + end[1];
-  if (plain.includes("<") || new Set(controls).size !== controls.length ||
-      controls.some(id => id === "report" || outside.includes('id="' + id + '"'))) return null;
-  return { fixed: [start[0], end[1]], controls };
-}
-
-export function reviewedUnknownOwner(change, { reader, baseSha, headSha }) {
-  const file = change.newPath;
-  if (change.status !== "M" || change.oldMode !== "100644" || change.newMode !== "100644") return null;
-  const owner = (ownerId, phaseIds) => ({ kind: "targeted", ownerId, phaseIds });
-  if (file === GUIDE_BRIEF_COMPONENT_TEST) return owner("reviewed-guide-brief-unit", ["unit"]);
-  if (recipientTests.has(file)) return owner("reviewed-recipient-presentation", RECIPIENT_CHECK_IDS);
-  const project = file === recipientClient ? clientContract : file === recipientPage ? pageContract : null;
-  if (!project) return null;
-  const before = project(reader.read(baseSha, file, 256 * 1024));
-  const after = project(reader.read(headSha, file, 256 * 1024));
-  if (!before || !after || JSON.stringify(before.fixed) !== JSON.stringify(after.fixed)) return null;
-  if (file === recipientClient) {
-    const page = pageContract(reader.read(headSha, recipientPage, 256 * 1024));
-    if (!page || !after.hooks.every(id => page.controls.includes(id))) return null;
-    const script = fileURLToPath(new URL("./canonical-recipient-view.cjs", import.meta.url));
-    const checked = spawnSync(process.execPath, ["--expose-internals", script], {
-      input: JSON.stringify({ before: before.editable, after: after.editable, controls: page.controls,
-        protectedSource: after.fixed.join("\n"), handlers: after.handlers }),
-      env: {}, timeout: 5_000, maxBuffer: 64 * 1024, stdio: ["pipe", "pipe", "pipe"],
-    });
-    if (checked.status !== 0) return null;
+// A proposal selects registered checks. The mixed client and page also need a
+// reviewer to inspect changes to transport, grants, storage and reconciliation.
+export function reviewedPathOwner(file, selection = null) {
+  if (file === GUIDE_BRIEF_COMPONENT_TEST) {
+    return { kind: "targeted", ownerId: "reviewed-guide-brief-unit", phaseIds: ["unit"] };
   }
-  return owner("reviewed-recipient-presentation", RECIPIENT_CHECK_IDS);
+  if (recipientTests.has(file)) {
+    return { kind: selection ? "targeted" : "review", ownerId: "reviewed-recipient-presentation",
+      reason: "select_registered_recipient_checks:" + file, phaseIds: RECIPIENT_CHECK_IDS };
+  }
+  if (file === recipientClient || file === recipientPage) {
+    return { kind: "review", ownerId: "recipient-client-and-access",
+      reason: "inspect_recipient_view_transport_and_grants:" + file, phaseIds: RECIPIENT_CHECK_IDS };
+  }
+  return null;
 }

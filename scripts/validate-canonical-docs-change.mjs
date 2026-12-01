@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { collectMarkdownAnchors, extractMarkdownDestinations, planCanonicalChange } from "./canonical-change-planner.mjs";
+import { collectMarkdownAnchors, CONSUMER_REVIEW_PLAN, extractMarkdownDestinations, planCanonicalChange } from "./canonical-change-planner.mjs";
 import { readVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 
@@ -92,10 +92,8 @@ function validateCanonicalMarkdownChange({
     (!Array.isArray(plan.owner_ids) ||
       plan.owner_ids.length === 0 ||
       !Array.isArray(plan.targeted_phase_ids) ||
-      plan.targeted_phase_ids.length < 4 ||
-      plan.targeted_phase_ids[0] !== "targeted-change-validator" ||
-      plan.targeted_phase_ids[1] !== "dependencies-root" ||
-      plan.targeted_phase_ids[2] !== "dependencies-nested")
+      plan.targeted_phase_ids.length < 2 ||
+      plan.targeted_phase_ids[0] !== "targeted-change-validator")
   ) {
     throw new Error(
       "owner-targeted validator requires explicit owners and deciding phases",
@@ -191,6 +189,8 @@ function validateCanonicalMarkdownChange({
     preexisting_broken_references: preexisting,
     historical_references: historical,
     documentation_responsibilities: plan.documentation_responsibilities,
+    ...(plan.required_product_plan ? { required_product_plan: plan.required_product_plan } : {}),
+    ...(plan.review_obligations ? { review_obligations: plan.review_obligations } : {}),
     required_contract_checks: plan.documentation_checks.filter((check) => check !== "references"),
     review_required: "meaning, dynamic/external consumers, retention and authority; link checks do not prove these",
     runtime_verified: false,
@@ -365,8 +365,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         baseSha: args.get("base"),
         headSha: args.get("head"),
       });
-    } else if (expectedPlan === "full-canonical") {
-      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, selection, test: "canonical-full-change-documentation" });
+    } else if (["full-canonical", "verification-review", CONSUMER_REVIEW_PLAN].includes(expectedPlan)) {
+      const test = { "full-canonical": "canonical-full-change-documentation", "verification-review": "verifier-change-documentation",
+        [CONSUMER_REVIEW_PLAN]: "consumer-review-documentation" }[expectedPlan];
+      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, selection, test });
     } else {
       throw new Error(`unsupported Markdown validator plan: ${expectedPlan}`);
     }

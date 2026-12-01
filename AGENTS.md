@@ -8,17 +8,11 @@ verification principles. Product doctrine, Core/protocol meaning,
 implementation status, and evaluation belong to their active owners;
 temporary program history belongs to supporting historical records.
 
-- Task owners define the goal, acceptance criteria, scope, non-goals, invariants,
-  authority, required evidence, total budget, and stopping conditions at a scale
-  appropriate to the task. Reviewers independently audit source and evidence.
-- Contributors own current-source inspection, implementation search, file,
-  function, and test choice, implementation, verification, and Draft
-  pull-request creation within their authorized scope.
-- Issues and pull requests constrain outcomes and invariants. Proposed methods,
-  files, and tests are revisable on evidence unless an explicit scope limit,
-  current compatibility contract, or authority boundary fixes them.
-- Implementation and verification do not grant user-decision, repository
-  approval, or merge authority.
+- The task owner sets the outcome and grants the scope and resources it needs.
+  Contributors choose methods and checks within that scope and may revise them
+  as evidence changes. Honor explicit limits and existing contracts.
+- Implementation, review and a passing check each carry only their assigned
+  authority. A user decision or a merge requires its own authorization.
 
 These responsibilities apply to human and automated contributors. Versioned
 repository contracts remain the reference for development and review.
@@ -41,9 +35,8 @@ repository contracts remain the reference for development and review.
   `hynk-studio/augnes-perspective-lab`, remain provenance and rollback material
   only. They grant no current development, project, execution, verification,
   provider, or GitHub-write authority.
-- Before repository work and again before deciding verification, resolve the
-  exact repository root, origin, branch, `HEAD`, base, and clean/dirty
-  worktree state. Stop on a mismatch.
+- Work against the intended repository and revision. Resolve a mismatch before
+  editing that checkout or relying on its evidence.
 - Preserve unrelated user work. Do not reset, stash, discard, overwrite, or
   relocate it to make a task or verification pass.
 - New development, issues, pull requests, and verification target only the
@@ -100,111 +93,40 @@ compatibility, or runtime behavior.
 
 ### Joint method improvement
 
-For a method change or a claim of improved quality, capability, cost, latency,
-reliability, or user burden, connect: observed loss or improvement opportunity
-→ hypothesis → allowed change surface and resource boundary → development
-iteration → observed behavioral/result change → next decision. An approved new
-capability or simpler path can justify improvement without inventing a defect;
-vague possibility alone cannot expand scope. Scale this to the task, without a
-research form for ordinary fixes or documentation or universal search counts.
-
-- Task owners and reviewers distinguish observation from interpretation,
-  implementation or method failure, insufficient observation, and negative
-  evidence. Contributors diagnose the actual path and may challenge a proposed
-  cause, choose a simpler method, or find that no implementation is needed.
-  Explain the expected behavioral effect and the evidence for continuing or
-  stopping. Method exploration does not expand scope, authority, or resources.
-- Keep development iteration, exact-source correctness verification, and fixed
-  usefulness evaluation distinct. Read the
-  [method-improvement evidence guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence)
-  for comparisons, exposure, burden, and next-decision reporting; existing
-  verification, provenance, and deciding-run refusal rules still apply.
+Contributors may change the method within the task's scope and budget. When
+claiming an improvement, compare the relevant behavior, cost or user outcome
+and explain what the observation supports. For a formal usefulness evaluation,
+use the [method-improvement evidence guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence).
 
 ### Task delegation and execution accounting
 
-For newly assigned work, prefer a task-scoped delegation with a finite cumulative
-budget over repeated command-by-command approval. Bind authority to the approved
-goal, scope, environment, and allowed effects. Exact-target or single-use grants
-remain required where an applicable contract or concrete risk requires them;
-do not invent universal attempt caps for ordinary development.
-
-- Distinguish task authority from execution evidence and final acceptance.
-  Attempt records bind the actual source, inputs, plan, environment, and outcome;
-  final acceptance still requires applicable evidence for the submitted target.
-  An in-scope method or candidate change does not itself expand or renew authority.
-- Carry total consumption across rounds, candidates, replacement grants, and
-  delegates. Remaining capacity is derived from approved limits, consumption, and
-  outstanding reservations not already counted as consumed; it is not a spending
-  target. Keep unlike units separate and distinguish measured, estimated, and
-  unknown cost. Adjust budgets only within existing delegated authority and
-  record the reason without erasing consumption or changing issued grant limits.
-- Use existing supported admission and accounting mechanisms. Reconcile duplicate
-  requests and uncertain executions before a new attempt; do not automatically
-  refund consumed or unsettled allocations. A reservation already counted as
-  consumed must not be deducted twice. These rules do not implement a new
-  automatic grant path or replace current runtime enforcement.
-
-Apply this default to new assignments without changing ongoing assignments,
-issued grants, explicit limits, STOP instructions, or historical results.
-A new round, candidate, or grant for the same problem is not a fresh budget.
-The Local Canonical policy and its final-target gates remain binding.
+Delegate the goal, allowed effects and cumulative budget. Contributors choose
+methods, repair task-owned setup, test and open a Draft PR within that scope.
+A different method, candidate, delegate or round carries the same consumption.
+Count outstanding reservations once. Preserve exact grants, explicit limits and
+stop instructions. A timeout leaves the outcome unknown. For an interrupted
+run, preserve the reservation and fence the old writer before spending any
+remaining authority. Contributors decide whether another run can change the
+acceptance decision within that delegation. Seek a new decision when the work
+would exceed its scope or an explicit limit.
 
 ### Bounded completion and problem response
 
-- Within the approved goal, contracts, authority, and budget, contributors choose
-  methods, correct defects and affected callers, restore task-owned setup with
-  fixed inputs, verify, self-review, and finish the PR handoff. Do not stop for
-  repeated approval of already delegated work. Hold only the action that exceeds
-  the grant unless an applicable stop instruction requires a wider stop. Changes
-  to product meaning, public contracts, support, shared state, or external effects
-  still need the applicable authority; do not weaken assertions or gates to pass.
-- Before an additional check, rerun, or measurement, identify the concrete risk,
-  what existing evidence cannot answer, and the decision the result could change.
-  Keep this in the existing task or PR notes; no additional form is required.
-  Count cumulative preparation, diagnosis, repair, verification, review, and user
-  effort for the same problem across renamed tasks, candidates, and delegations.
-- Distinguish a caller's wait timeout from actual termination, an observed test
-  failure, a required deadline violation, and unknown completion. Inspect the
-  existing execution and retained results before considering another invocation.
-  A timeout alone establishes neither a product defect, a shared-tooling need,
-  nor retry authority. Preserve observed failures and incomplete coverage.
-- Shared verification changes need a demonstrated recurring cause, cumulative
-  cost, material authority/data/evidence defect, or unreliable required check.
-  Explain which existing procedure, duplicate check, or manual effort they reduce.
-  An adjacent improvement does not automatically become a completion condition
-  or a follow-up task. Existing gates, grants, and attempt limits remain binding;
-  general guidance neither renews spent authority nor creates a new retry.
+Hold the affected action when evidence, authority or budget is missing. Continue
+independent work within scope. Add a check when its answer could change the
+decision. A shared verification change needs a recurring cost, a material
+integrity defect or an unreliable required check. Count the work of diagnosis,
+repair, verification and review in that judgment.
 
 ### Practical review and closure
 
-Development audits determine whether the approved objective, material change
-impacts, and applicable contracts support acceptance and, where authorized,
-merging. Audit comments alone do not establish new mandatory acceptance criteria.
-Investigation or modification of verification infrastructure is limited to what
-the current acceptance decision needs, unless infrastructure improvement is
-itself an approved objective; existing shared-verification conditions still apply.
-
-- Block on material outcome, regression, or contract defects; missing or
-  conflicting required evidence; or an applicable authority violation. State the
-  evidence, consequence, and condition that resolves each blocker. A concrete
-  source path can suffice; full incident reproduction is not universally needed.
-  Mark optional improvements separately from required corrections.
-- Collect material findings in the first review where possible. Accept sound
-  rebuttals and smaller alternatives, withdrawing or downgrading unsupported
-  findings. Follow-up review covers resolved blockers, the changed delta and its
-  effects, including which prior evidence the change invalidates. Reopen settled
-  conditions only for a concrete new reason.
-- Independent review evaluates source and evidence independently; it need not
-  duplicate every execution unless required or justified by a specific evidence
-  concern. Reuse evidence only within its valid scope and still satisfy mandatory
-  final-target verification. A missing report link can be repaired from existing
-  results without rerunning the workload.
-- When the goal and required conditions are met and no material blocker remains,
-  accept and close the review. If budget or authority is exhausted, or another
-  attempt cannot inform a decision, close the attempt with remaining blockers
-  and resumption conditions. Optional suggestions do not prevent acceptance.
-  Technical acceptance does not grant a state transition; already valid
-  conditional authority need not be requested again once its conditions are met.
+Review the exact change, the observed result and its material effects. Use the
+existing PR to share evidence across contributors. The task determines who
+reviews it. An additional reviewer, sign-off or repeat run needs a question the
+existing evidence leaves open. For a blocker, give its evidence, consequence
+and resolution condition. Revisit accepted evidence when a change affects it.
+Close review when the objective and applicable contracts are satisfied.
+Acceptance and authority to merge remain separate.
 
 ## Durable technical principles
 
@@ -245,7 +167,7 @@ itself an approved objective; existing shared-verification conditions still appl
 ## Verification
 
 - Run focused checks owned by the changed behavior or documentation contract.
-  Report exact commands and results, plus concrete reasons for skipped checks.
+  Report the result and any coverage gap that could change acceptance.
 - Ordinary explanatory documentation needs exact diff review and appropriate
   content checks, not Local Canonical execution or a receipt. Authority/contracts and
   dispositions follow the documentation responsibilities in the policy below.
@@ -256,6 +178,11 @@ itself an approved objective; existing shared-verification conditions still appl
 - For changes requiring deciding pull-request verification, ask the Local
   Canonical planner for the final exact head and follow the
   [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
+- For a `verification-review` plan, including changes to the selector, choose
+  evidence for the affected verifier behavior using the accepted base and the exact candidate. Use the reference
+  host when the conclusion depends on its process, filesystem or installed
+  state. Record the result in the PR. An explicit task or grant can prescribe
+  a broader workload.
 - A plan of `operating-policy-only` calls for the standalone document validator.
   For runtime changes, you may [propose registered checks for the risk in the diff](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-checks-for-a-reviewed-change).
 - Deciding evidence binds the exact clean repository, origin, base, head,
@@ -267,26 +194,17 @@ itself an approved objective; existing shared-verification conditions still appl
 - Do not retry a failed exact-head deciding run merely to obtain a pass. A
   source change creates a new verification target; when deciding execution is
   applicable, it requires a new deciding run. The Local Canonical policy permits
-  at most one linked recovery invocation for a frozen candidate only after a
-  substantiated infrastructure cause has been corrected and verified. Product
-  failures, unknown timeouts, safety violations and cosmetic commits do not
-  reset or acquire that allowance. The policy's separately authenticated
-  [prospective-requalification path](.github/LOCAL_CANONICAL_VERIFICATION.md#explicit-prospective-requalification-after-a-settled-watchdog-failure)
-  can authorize a new bounded verification decision after a supported settled
-  watchdog failure without claiming a repair. It neither replenishes recovery
-  nor changes the historical result, required evidence or issued grant limits.
+  a linked recovery for a settled infrastructure failure with a demonstrated
+  remedy. Preserve product failures and explicit grant limits.
 - Repeated focused checks can diagnose intermittent behavior within the task
   budget. Retain the outcome of every run and report the series together.
   An admitted run interrupted before its terminal receipt remains spent with
   an unknown outcome. The [interrupted-attempt procedure](.github/LOCAL_CANONICAL_VERIFICATION.md#interrupted-attempts-without-a-terminal-receipt)
-  can admit a separately authorized successor after the old execution is fenced.
+  can admit another run under the original task delegation after the old execution is fenced.
 
 ## Pull requests
 
-Use the user-authorized branch, stage only intended files, and keep the pull
-request Draft unless the user explicitly authorizes otherwise. Report the
-changed files, user/workflow and authority impact, data/Core/execution/
-compatibility impact, focused checks, planner-selected exact-head verification
-when applicable (otherwise state why it is not applicable),
-skipped checks, and unresolved risks. Ready, merge, and auto-merge remain subject
-to the explicit authority requirements above.
+Use the authorized branch and stage the intended changes. Open a Draft PR with
+the outcome and the evidence for accepting it. Include material effects or
+unresolved questions relevant to that decision. Ready, merge and auto-merge
+require explicit authorization.

@@ -631,9 +631,9 @@ configurable-root mode exists.
 
 ## Canonical verification
 
-GitHub is used for source control, pull requests, review, and history. This
-repository has no active GitHub Actions workflow; deciding verification is
-repository-owned Local Canonical execution.
+GitHub provides source control, pull requests, review and history.
+Product changes use repository-owned Local Canonical verification. Changes
+confined to verifier tooling can use focused evidence under PR review.
 
 Use:
 
@@ -655,7 +655,11 @@ and documentation dispositions use the bounded static checks and consumer review
 in the Local Canonical policy. Static checks do not qualify runtime behavior.
 
 `quick` is non-deciding developer feedback. `changed` runs the exact-SHA
-planner-selected lane. `full` deliberately runs the complete surface. Deciding
+planner-selected lane. On `verification-review` or `consumer-review`, it stops
+before execution and reports what needs review. Inspect `review_obligations`
+and carry forward the checks in `required_product_plan` when present.
+For a verifier change, use the accepted base to judge the exact candidate in
+the environment its behavior requires. `full` runs the complete surface. Canonical
 verification requires the exact clean head, repository-required Node/npm
 versions, planner-selected scope, successful cleanup, and a validated local
 receipt.

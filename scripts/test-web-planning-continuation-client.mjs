@@ -9,7 +9,15 @@ export async function checkContinuationClient(){
   const head={revision:1,fingerprint:'sha256:'+'a'.repeat(64),definition:{goal:'Retain the venue conditions',success_criteria:['Confirm arrival']},sources:[],files:[]};
   async function client(manage,storage=new Map()){
     const elements=new Map(),posts=[],responses=[],events=new Map();let denied=false,reloads=0,readValue,readFailure;
-    const element=id=>{if(!elements.has(id))elements.set(id,{value:'',disabled:false,hidden:false,textContent:'',children:[],replaceChildren(){this.children=[];},append(...items){this.children.push(...items);}});return elements.get(id);};
+    const element=id=>{
+      if(!elements.has(id))elements.set(id,{
+        value:'',disabled:false,hidden:false,textContent:'',children:[],
+        get selectedOptions(){return this.children.filter(child=>child.value===this.value);},
+        replaceChildren(){this.children=[];},
+        append(...items){this.children.push(...items);},
+      });
+      return elements.get(id);
+    };
     const meta={workspace:'workspace',project:'project','continuation-id':'work-or-grant','continuation-mode':manage?'manage':'continue','csrf-token':'csrf'};
     const context=vm.createContext({console,crypto,AbortSignal,Error,JSON,
       window:{addEventListener:(event,fn)=>events.set(event,fn)},location:{reload(){reloads++;}},
@@ -130,6 +138,35 @@ export async function checkContinuationClient(){
       brief=await render();
       assert(!brief.some(e=>e.href?.includes('/files/')));
       assert(brief.some(e=>e.textContent.includes('outside this shared history')) && brief.some(e=>e.href==='#revision-5'));
+
+      const later=revision(7,{continuation:{...recipient.continuation,next_action:'Ask about the new room.'}});
+      c.read({saved:later,history:[...history,later]});await c.element('refresh').onclick();
+      const proposal=c.element('cite-proposal'),decision=c.element('cite-decision'),insert=c.element('insert-citation');
+      assert.equal(c.element('review-citation').hidden,false);
+      assert.deepEqual(proposal.children.map(o=>o.value),['','7','6']);
+      assert.deepEqual(decision.children.map(o=>o.textContent),[
+        'Choose a decision','r5 (schedule.txt · updated)','r3 (budget.txt · unchanged)','r2 (schedule.txt · adapted)',
+      ]);
+      assert.equal(insert.disabled,true);
+      proposal.value='6';proposal.onchange();
+      assert.equal(insert.disabled,true,'both revisions must be chosen explicitly');
+      decision.value='3';decision.onchange();
+      assert.equal(insert.disabled,false);
+      const report=c.element('report'),next=c.element('next-action');
+      report.maxLength=500;report.value='Already checked the dates.\n';next.value='Ask the venue.';
+      insert.onclick();
+      const cited='Already checked the dates.\nRecipient proposal r6 ↔ Owner decision r3 (budget.txt · unchanged)';
+      assert.equal(report.value,cited,'use the chosen earlier proposal and separate file decision');
+      insert.onclick();
+      assert.equal(report.value,cited,'repeating insertion keeps one copy');
+      decision.value='2';decision.onchange();insert.onclick();
+      assert(report.value.endsWith('\nRecipient proposal r6 ↔ Owner decision r2 (schedule.txt · adapted)'));
+      report.value='x'.repeat(499);insert.onclick();
+      assert.equal(report.value,'x'.repeat(499));assert.match(c.element('citation-status').textContent,/does not fit/);
+      assert.equal(next.value,'Ask the venue.');assert.equal(c.posts.length,0);
+      c.deny();await c.element('refresh').onclick();
+      assert.equal(c.element('review-citation').hidden,true);
+      assert.deepEqual(proposal.children.map(o=>o.value),['']);assert.deepEqual(decision.children.map(o=>o.value),['']);
     })(),
   ]);
   const failures=regressions.filter(r=>r.status==='rejected');if(failures.length)throw new AggregateError(failures.map(r=>r.reason),'continuation recovery/history regressions');

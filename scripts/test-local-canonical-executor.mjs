@@ -801,16 +801,10 @@ try {
   assert.equal(readFileSync(path.join(redirected, CHECKOUT_OWNER_FILE), "utf8"), "preserve");
 } finally { rmSync(exclusionRoot, { recursive: true, force: true }); }
 
-const failClosedPlan = resolveVerificationPlan({
-  mode: "changed",
-  baseSha,
-  headSha,
-  planner: () => {
-    throw new Error("unsupported diff shape");
-  },
-});
-assert.equal(failClosedPlan.planner_status, "failed_closed_to_full");
-assert.equal(failClosedPlan.selected_plan, "full-canonical");
+assert.throws(() => resolveVerificationPlan({
+  mode: "changed", baseSha, headSha,
+  planner: () => { throw new Error("unsupported diff shape"); },
+}), /unsupported diff shape/u);
 assert.throws(() =>
   resolveVerificationPlan({
     mode: "full",
@@ -1097,7 +1091,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
     };
     const context = {
       checkoutContext: isolated ? "isolated-worktree" : "canonical", verificationContext: {}, signal: { aborted: false },
-      controller: new AbortController(), recoveryProofPath: null, interruptionProof: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
+      controller: new AbortController(), taskAdmission: null, recoveryProofPath: null, interruptionProof: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
       isMaintenance, isImprovement, isReviewedIntegration, isReviewedRevision, isBrowserRevision, isGitObservationRevision, isInventoryBoundRevision, isSerialAggregateRevision, isOrdinaryInitialPreparationRevision, digest, REVIEWED_REVISION_PHASES,
       sourceCorrection: revisionLane ? { schema: browserRefusal ? "augnes.local-canonical-source-correction.v8" : "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision", ...(revisionSettlement ? { settlement: { sha256: "c".repeat(64) } } : {}) } : null,
       authorizeReviewedRevision: async () => { authorityObserved = true; if (scenario === "revision_authority_refused") throw Object.assign(new Error("synthetic_authority_refusal"), { code: "synthetic_authority_refusal" }); return {}; },
@@ -1394,7 +1388,7 @@ function dispatchContext(candidate, authority, settlement = async () => null) {
   };
   const frozenInputs = { binding: {tree:"b".repeat(40)}, fingerprint:"c".repeat(64) };
   return { get observed() { return observed; }, get inspectedOptions() { return inspectedOptions; }, context: {
-    sourceCorrection:candidate, interruptionProof:null, isInterruptedSuccessor, receipt:{receipt_version:4,inputs:frozenInputs,attempt:{source_correction:candidate}},
+    taskAdmission:null, sourceCorrection:candidate, interruptionProof:null, isInterruptedSuccessor, receipt:{receipt_version:4,inputs:frozenInputs,attempt:{source_correction:candidate}},
     inputs:{snapshot:()=>frozenInputs,check(){}}, repositoryRoot:coexistenceRoot,
     isMaintenance,isImprovement,isReviewedIntegration,isReviewedRevision,isBrowserRevision,isGitObservationRevision,isInventoryBoundRevision,isSerialAggregateRevision,isMaterialSourceRevision,isProspectiveRequalification,isOrdinaryInitialPreparationRevision,
     GIT_CURRENT_STOCK_COMPARISON,gitRevisionInventory,gitRevisionStockComparison,

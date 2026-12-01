@@ -242,6 +242,20 @@ const reuseContext = {
   expectedPhaseIds: reuseReceipt.evidence.planner_targeted_phase_ids,
 };
 assert.equal(inspectReceiptForDecision(finalizeReceipt(reuseReceipt), reuseContext).valid_deciding_evidence, true);
+// Old receipts keep all three installs. A current pure reuse owner needs root
+// and Apps. Removing Apps is invalid even with a self-consistent phase list.
+const scopedReuse = structuredClone(reuseReceipt);
+scopedReuse.dependencies.policy = "owner_targeted_clean_npm_ci_for_selected_checks";
+scopedReuse.phases = scopedReuse.phases.filter(phase => phase.id !== "dependencies-web-planning");
+for (const missing of [null, "dependencies-nested"]) {
+  const sample = structuredClone(scopedReuse);
+  sample.phases = sample.phases.filter(phase => phase.id !== missing);
+  const ids = sample.phases.map(phase => phase.id);
+  sample.evidence.planner_targeted_phase_ids = ids;
+  const result = inspectReceiptForDecision(finalizeReceipt(sample), { ...reuseContext, expectedTargetedPhaseIds: ids, expectedPhaseIds: ids });
+  assert.equal(result.valid_deciding_evidence, missing === null);
+  if (missing) assert(result.issues.includes("receipt_targeted_dependency_provenance_invalid"));
+}
 for (const mutate of [
   (r) => r.phases.pop(),
   (r) => r.phases.push(structuredClone(r.phases.at(-1))),

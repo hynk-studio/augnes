@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from './canonical-test-environment.mjs';
 import {
-  INTERRUPTION_SCHEMA, assertInterruptionAuthorization, interruptionGrantText, observeInterruptionAuthorization,
+  INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA, assertInterruptionAuthorization, interruptionGrantText, observeInterruptionAuthorization,
   readInterruptionProof, validInterruptionGrant, validInterruptionProof,
 } from './local-canonical-interruption-authority.mjs';
 
@@ -25,6 +25,19 @@ const transport = (changes = {}) => ({ grant: () => grant, pullRequest: () => pr
 const reason = code => error => error.code === code;
 const observation = await observeInterruptionAuthorization(proof, transport());
 assert(validInterruptionGrant(proof, observation));
+const { prior_checkout_fingerprint, ...common } = proof;
+const bootProof = { ...common, schema: INTERRUPTION_BOOT_SCHEMA, anchor_fingerprint: '5'.repeat(64),
+  prior_boot_seconds: Date.parse(issued) / 1000 - 10 };
+const bootGrant = { ...grant, body: interruptionGrantText(bootProof) };
+const bootObservation = await observeInterruptionAuthorization(bootProof, transport({ grant: () => bootGrant }));
+assert.equal(assertInterruptionAuthorization(bootProof, bootObservation), bootObservation);
+assert(!validInterruptionProof({ ...bootProof, prior_checkout_fingerprint }));
+assert(!validInterruptionProof({ ...bootProof, prior_boot_seconds: 0 }));
+assert(!validInterruptionGrant(bootProof, { ...bootObservation, created_at: '2020-01-01T00:00:00Z' }));
+await assert.rejects(observeInterruptionAuthorization(bootProof, transport()), reason('interruption_grant_invalid'));
+for (const change of [{ anchor_fingerprint: '8'.repeat(64) }, { prior_boot_seconds: bootProof.prior_boot_seconds - 1 }])
+  await assert.rejects(observeInterruptionAuthorization({ ...bootProof, ...change }, transport({ grant: () => bootGrant })),
+    reason('interruption_grant_invalid'));
 assert.equal(assertInterruptionAuthorization(proof, observation), observation);
 assert.throws(() => assertInterruptionAuthorization(proof, { ...observation }), reason('interruption_authenticated_grant_required'));
 assert(!validInterruptionProof(draft));

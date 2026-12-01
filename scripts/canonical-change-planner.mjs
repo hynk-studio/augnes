@@ -2,20 +2,25 @@
 
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, validateVerificationSelection } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedPathOwner, targetedDependencies, TARGETED_DEPENDENCIES, validateVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
-import {
-  RESEARCH_REGISTRATION_PATH, RESEARCH_SOURCE_PATHS, RESEARCH_OWNER_ID,
-  validateResearchRegistration, assertAdditiveResearchRegistration,
-} from "./canonical-research-registration.mjs";
-
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
+
+// These are the files the accepted planner loads when classifying a Git diff.
+const plannerInputs = [
+  "canonical-change-planner.mjs", "canonical-verification-selection.mjs",
+  "canonical-revision-reader.mjs", "codex-reuse-verification-ownership.mjs",
+  "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json",
+].map(name => "scripts/" + name);
+const plannerReviewFiles = new Set([...plannerInputs, "scripts/test-canonical-change-planner.mjs",
+  "scripts/test-canonical-verification-selection.mjs", "scripts/validate-canonical-docs-change.mjs"]);
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const MAX_DIFF_BYTES = 8 * 1024 * 1024;
@@ -32,12 +37,10 @@ const changeOwnerManifest = JSON.parse(
 export const PERMANENT_BROWSER_PHASE_IDS = Object.freeze([
   ...browserOwnerManifest.canonical_phase_order,
 ]);
+export const VERIFIER_REVIEW_PLAN = "verification-review";
+export const CONSUMER_REVIEW_PLAN = "consumer-review";
 export const OWNER_TARGETED_PLAN = "owner-targeted";
-export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = Object.freeze([
-  "dependencies-root",
-  "dependencies-nested",
-  "dependencies-web-planning",
-]);
+export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = TARGETED_DEPENDENCIES;
 export const TARGETED_PHASE_ORDER = Object.freeze([
   ...changeOwnerManifest.targeted_phase_order,
 ]);
@@ -74,93 +77,63 @@ export function planCanonicalChange({
   }
 
   const reader = createCanonicalRevisionReader(cwd);
-  const review = selection === null ? null : validateVerificationSelection(selection, {
-    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
-    allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
-  });
   const changes = readGitChanges({ cwd, baseSha, headSha, reader });
   if (changes.length === 0) {
     throw new Error("canonical planner found no pull-request changes");
   }
+  if (changes.some(change => plannerInputs.includes(change.oldPath) || plannerInputs.includes(change.newPath))) {
+    const accepted = planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, selection });
+    if (accepted) return { ...accepted, changes };
+  }
+
+  const review = selection === null ? null : validateVerificationSelection(selection, {
+    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
+    allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
+  });
   if (changes.length > MAX_CHANGED_PATHS) {
-    return boundedSummary({
-      schema_version: 2,
-      event: eventName,
-      plan: "full-canonical",
-      reason: "change_count_exceeds_documentation_bound",
-      base_sha: baseSha,
-      head_sha: headSha,
-      change_count: changes.length,
-      changed_paths: [],
-      full_reasons: ["change_count_exceeds_documentation_bound"],
-      owner_ids: ["unknown-change-set"],
-      targeted_phase_ids: [],
-      browser_phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-      changes,
-    });
+    throw new Error("changed path count exceeds the planner limit; review the exact range");
   }
 
   const documentContext = createDocumentationContext({ cwd, baseSha, headSha, changes, reader });
   const classifications = changes.map(change => {
-    const original = classifyChangeResponsibility(change, documentContext);
-    if (!review || original.ownerId !== "unknown-owner") return original;
-    let candidate;
-    try { candidate = reviewedUnknownOwner(change, { reader, baseSha, headSha }); }
-    catch { return original; } // Missing or oversized source cannot discharge the original Full obligation.
-    if (!candidate) return original;
-    const parents = candidate.ownerId === "reviewed-recipient-presentation"
-      ? ["unit", "integration", "e2e-project-experience"] : [];
-    return review.checks.some(id => candidate.phaseIds.includes(id) || parents.includes(id)) ? candidate : original;
+    const item = classifyChangeResponsibility(change, documentContext, review);
+    return item.kind === "review" ? retainChangedPathOwners(change, item) : item;
   });
-  const fullReasons = classifications
-    .filter((classification) => classification.kind === "full")
-    .map((classification) => classification.reason);
-  let uniqueReasons = [...new Set(fullReasons)].sort();
-  let uniqueOwnerIds = [...new Set(classifications.map((item) => item.ownerId))].sort(compareCodeUnits);
-  const documentationOnly = uniqueReasons.length === 0 &&
-    classifications.every((item) => item.kind === "documentation");
-  const operatingPolicyOnly = uniqueReasons.length === 0 &&
-    !documentationOnly && classifications.every((item) =>
-      ["documentation", "policy-documentation"].includes(item.kind));
-  const targeted = !operatingPolicyOnly && !documentationOnly && uniqueReasons.length === 0 &&
-    classifications.every((item) => ["documentation", "policy-documentation", "targeted"].includes(item.kind));
-  let targetedPhaseIds = targeted
-    ? orderedTargetedPhases(
-        [...classifications.flatMap(item => item.phaseIds ?? []), ...(review?.checks ?? [])],
-      )
-    : [];
-  let targetedBrowserPhaseIds = targetedPhaseIds.filter((phaseId) =>
-    PERMANENT_BROWSER_PHASE_IDS.includes(phaseId) || phaseId === RECIPIENT_BROWSER,
-  );
-  const multiBrowser = targetedBrowserPhaseIds.length > 1;
-  if (multiBrowser) {
-    uniqueReasons = [
-      "multi_browser_owner_product_composition",
-    ];
-    uniqueOwnerIds = [
-      ...new Set([...uniqueOwnerIds, "multi-owner-product-composition"]),
-    ].sort(compareCodeUnits);
-    targetedPhaseIds = [];
-    targetedBrowserPhaseIds = [];
+  classifyVerificationTooling(changes, classifications, reader, cwd, baseSha, headSha);
+  const owners = [...new Set(classifications.map(item => item.ownerId))].sort(compareCodeUnits);
+  const reviews = classifications.filter(item => item.kind === "review" || item.kind === "verifier");
+  const unavailable = new Set(classifications.flatMap(item => item.acceptedInputsToReview ?? []));
+  if (unavailable.size) reviews.push({ kind: "review",
+    obligations: [...unavailable].map(file => "inspect_accepted_planner_input:" + file) });
+  const products = classifications.filter(item => item.kind === "targeted" || item.kind === "full" || item.fullReasons?.length || item.phaseIds?.length);
+  const fullReasons = products.flatMap(item => item.kind === "full" ? [item.reason] : item.fullReasons ?? []);
+  const productPlan = fullReasons.length ? "full-canonical" : products.length ? OWNER_TARGETED_PLAN : null;
+  const documentationOnly = classifications.every(item => item.kind === "documentation");
+  const operatingPolicyOnly = !documentationOnly && classifications.every(item =>
+    ["documentation", "policy-documentation"].includes(item.kind));
+  const targetedPhaseIds = productPlan === OWNER_TARGETED_PLAN
+    ? orderedTargetedPhases([...products.flatMap(item => item.phaseIds), ...(review?.checks ?? [])]) : [];
+  let browserPhaseIds = targetedPhaseIds.filter(id => PERMANENT_BROWSER_PHASE_IDS.includes(id) || id === RECIPIENT_BROWSER);
+  if (productPlan === "full-canonical") {
+    const fullChanges = changes.filter((_, i) => classifications[i].kind === "full" || classifications[i].fullReasons?.length);
+    const browser = classifyCanonicalBrowserOwnership(fullChanges);
+    const floor = new Set(browser.phase_ids);
+    for (const product of products) {
+      for (const id of product.phaseIds ?? []) floor.add(id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
+    }
+    browserPhaseIds = PERMANENT_BROWSER_PHASE_IDS.filter(id => floor.has(id));
+    if (browser.unassigned_paths?.length && browserPhaseIds.length < PERMANENT_BROWSER_PHASE_IDS.length) {
+      reviews.push({ kind: "review", obligations: browser.unassigned_paths.map(file => "inspect_browser_consumers:" + file) });
+    }
   }
-  const selectedPlan = operatingPolicyOnly
-    ? "operating-policy-only"
-    : documentationOnly
-      ? "documentation-only"
-      : targeted && uniqueReasons.length === 0
-        ? OWNER_TARGETED_PLAN
-        : "full-canonical";
-  // Only completed responsibility classification can exclude documentation;
-  // raw path-only Browser selection must remain conservative.
-  const browserChanges = changes.filter((_, index) =>
-    !["documentation", "policy-documentation"].includes(classifications[index].kind));
-  let browserPhaseIds =
-    operatingPolicyOnly || documentationOnly
-      ? []
-      : selectedPlan === OWNER_TARGETED_PLAN
-        ? targetedBrowserPhaseIds
-        : review && multiBrowser ? [...PERMANENT_BROWSER_PHASE_IDS] : selectCanonicalBrowserPhasesForChanges(browserChanges);
+  const pending = reviews.some(item => item.kind === "review") ? CONSUMER_REVIEW_PLAN
+    : reviews.length ? VERIFIER_REVIEW_PLAN : null;
+  const selectedPlan = pending ?? productPlan ?? (operatingPolicyOnly ? "operating-policy-only" : "documentation-only");
+  const obligations = [...new Set(reviews.flatMap(item => item.obligations ?? [item.reason]))].sort();
 
+  if (review && pending) {
+    throw Object.assign(new Error("resolve review obligations before selecting runtime checks"), { code: "invalid_verification_selection" });
+  }
   if (review && (documentationOnly || operatingPolicyOnly)) {
     throw Object.assign(new Error("static documentation plan has no runtime selection; use the ordinary planner"), { code: "invalid_verification_selection" });
   }
@@ -175,7 +148,8 @@ export function planCanonicalChange({
     event: eventName,
     plan: selectedPlan,
     ...(review ? { verification_selection: review } : {}),
-    reason: operatingPolicyOnly
+    reason: pending === CONSUMER_REVIEW_PLAN ? "resolve_consumers_before_selecting_checks"
+      : pending ? "review_affected_verifier_behavior" : operatingPolicyOnly
       ? "documentation_responsibilities"
       : documentationOnly
         ? "ordinary_documentation_with_review_obligations"
@@ -189,10 +163,13 @@ export function planCanonicalChange({
       .map((change) => change.newPath ?? change.oldPath)
       .filter(Boolean)
       .slice(0, MAX_SUMMARY_PATHS),
-    full_reasons: uniqueReasons,
-    owner_ids: uniqueOwnerIds,
-    targeted_phase_ids: targetedPhaseIds,
-    browser_phase_ids: browserPhaseIds,
+    full_reasons: [...new Set(fullReasons)].sort(),
+    ...(obligations.length ? { review_obligations: obligations } : {}),
+    ...(pending && productPlan ? { required_product_plan: { plan: productPlan,
+      targeted_phase_ids: targetedPhaseIds, browser_phase_ids: browserPhaseIds } } : {}),
+    owner_ids: owners,
+    targeted_phase_ids: pending ? [] : targetedPhaseIds,
+    browser_phase_ids: pending ? [] : browserPhaseIds,
     documentation_responsibilities: classifications.flatMap((item) => item.documentation ?? []),
     documentation_checks: [...new Set(classifications.flatMap((item) => item.checks ?? []))].sort(),
     documentation_review_required: classifications.some((item) => item.documentation),
@@ -200,87 +177,284 @@ export function planCanonicalChange({
   });
 }
 
-export function selectCanonicalBrowserPhasesForChanges(changes) {
-  const classification = classifyCanonicalBrowserOwnership(changes);
-  return ["unknown", "shared"].includes(classification.status)
-    ? [...PERMANENT_BROWSER_PHASE_IDS]
-    : classification.phase_ids;
+function planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, selection }) {
+  const tree = reader.tree(baseSha);
+  // Older or synthetic trees without a complete planner keep their conservative
+  // classification. They cannot confer the verifier-review rule on themselves.
+  if (!plannerInputs.every(file => tree.get(file)?.mode === "100644")) return null;
+  const inputs = plannerInputs.map(file => [file, reader.read(baseSha, file)]);
+  if (inputs.every(([file, source]) => readFileSync(path.join(repositoryRoot, file), "utf8") === source)) return null;
+  const root = mkdtempSync(path.join(tmpdir(), "augnes-base-planner-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    for (const [file, source] of inputs) writeFileSync(path.join(root, file), source);
+    // Previous accepted planners can still import helpers retired by the candidate.
+    for (const file of ["scripts/canonical-research-registration.mjs", "scripts/canonical-recipient-view.cjs"]) {
+      if (tree.get(file)?.mode === "100644") writeFileSync(path.join(root, file), reader.read(baseSha, file));
+    }
+    // The dependency-free base program reads both original revisions in cwd.
+    // No candidate module, temporary Git ref, install or verification slot is needed.
+    const program = `
+      import { pathToFileURL } from "node:url";
+      const { planCanonicalChange } = await import(pathToFileURL(process.argv[2]).href);
+      try {
+        const { changes, ...result } = planCanonicalChange(JSON.parse(process.argv[3]));
+        process.stdout.write(JSON.stringify(result));
+      } catch (error) {
+        if (error.code !== "invalid_verification_selection") throw error;
+        process.exitCode = 2;
+      }`;
+    const worker = spawnSync(process.execPath, ["--input-type=module", "-e", program, "accepted-planner", path.join(root, plannerInputs[0]),
+      JSON.stringify({ cwd: path.resolve(cwd), eventName, baseSha, headSha, selection })],
+    { cwd, encoding: "utf8", timeout: 120_000, maxBuffer: MAX_SUMMARY_BYTES + 1024 });
+    if (worker.status === 2) throw Object.assign(new Error("accepted base refused verification selection"), { code: "invalid_verification_selection" });
+    if (worker.error) throw new Error("accepted-base planner could not start or finish: " + worker.error.code);
+    if (worker.status !== 0) {
+      const cause = worker.stderr?.match(/^Error: ([^\r\n]{1,300})/mu)?.[1];
+      throw new Error("accepted-base planner failed: " + (cause ?? worker.signal ?? worker.status));
+    }
+    const result = JSON.parse(worker.stdout);
+    if (result.base_sha !== baseSha || result.head_sha !== headSha) throw new Error("accepted-base planner target mismatch");
+    return result;
+  } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
-export function classifyCanonicalBrowserOwnership(changes) {
+// Inspect the root package's literal script calls without executing shell code.
+// Opaque dispatch in a reachable command is a review question.
+function packageToolingUse(reader, revision, files, confirmed) {
+  const manifests = new Map();
+  function manifestAt(directory) {
+    if (!manifests.has(directory)) {
+      const file = path.posix.join(directory, "package.json");
+      const entry = reader.tree(revision).get(file);
+      manifests.set(directory, entry?.mode === "100644" ? JSON.parse(reader.read(revision, file)) : null);
+    }
+    return manifests.get(directory);
+  }
+  const { scripts = {}, ...metadata } = manifestAt(".");
+  const names = files.map(file => path.posix.basename(file, path.posix.extname(file)));
+  const unresolved = new Set();
+  if (names.some(name => JSON.stringify(metadata).includes(name))) unresolved.add("inspect_package_metadata:package.json");
+  const verification = /^(?:pre|post)?(?:test|verify|audit)(?::|$)/u;
+  const pending = Object.keys(scripts).filter(key => !verification.test(key)).map(key => [".", key]);
+  const visited = new Set();
+  while (pending.length) {
+    const [directory, key] = pending.pop();
+    const owner = path.posix.join(directory, "package.json") + ":" + key;
+    if (visited.has(owner)) continue;
+    visited.add(owner);
+    const commands = manifestAt(directory)?.scripts;
+    if (!commands || !Object.hasOwn(commands, key)) continue;
+    const command = commands[key];
+    pending.push([directory, "pre" + key], [directory, "post" + key]);
+    if (/[^a-zA-Z0-9_./:@=+ &;|\n-]/u.test(command)) {
+      unresolved.add("inspect_package_command:" + owner);
+      continue;
+    }
+    for (const part of command.split(/&&|\|\||[;&|\n]/u)) {
+      const [program, ...args] = part.trim().split(/\s+/u);
+      if (!program) continue;
+      if (["node", "tsx", "tsc", "next"].includes(program)) {
+        if (program === "node" || program === "tsx") {
+          let i = 0;
+          while (["--import", "--require", "-r", "--tsconfig"].includes(args[i]) && args[i + 1]) {
+            if (args[i] !== "--tsconfig" && confirmed.has(path.posix.join(directory, args[i + 1]))) return { product: true };
+            i += 2;
+          }
+          if (args[i] && confirmed.has(path.posix.join(directory, args[i]))) return { product: true };
+          if (args[i]?.startsWith("-")) unresolved.add("inspect_package_command:" + owner);
+        }
+        if (names.some(name => part.includes(name))) unresolved.add("inspect_package_command:" + owner);
+        continue;
+      }
+      if (program !== "npm") { unresolved.add("inspect_package_command:" + owner); continue; }
+      const words = args.filter(word => !["--silent", "-s"].includes(word));
+      let targetDirectory = directory;
+      if (words[0] === "--prefix" && words[1]) {
+        const prefix = words[1];
+        words.splice(0, 2);
+        targetDirectory = path.posix.join(directory, prefix);
+        if (path.posix.isAbsolute(prefix) || targetDirectory.startsWith("../") || targetDirectory === ".." || !manifestAt(targetDirectory)) {
+          unresolved.add("inspect_package_command:" + owner);
+          continue;
+        }
+      }
+      const [verb, target] = words;
+      if (["run", "run-script"].includes(verb) && target && !target.startsWith("-")) pending.push([targetDirectory, target]);
+      else if (["test", "t", "tst", "start", "restart", "stop"].includes(verb)) {
+        pending.push([targetDirectory, ["t", "tst"].includes(verb) ? "test" : verb]);
+      } else unresolved.add("inspect_package_command:" + owner);
+    }
+  }
+  return { obligations: [...unresolved] };
+}
+
+// A script can be shared through another script or through the product package.
+// Follow literal consumers in both trees, including files outside the diff.
+function toolingConsumers(cwd, revision, files, reader) {
+  const visited = new Set(files);
+  const productHits = new Set();
+  const obligations = new Set();
+  let pending = [...visited];
+  while (pending.length) {
+    const names = pending.map(file => path.posix.basename(file, path.posix.extname(file)));
+    const match = spawnSync("git", ["grep", "-I", "-l", "-z", "-F", ...names.flatMap(name => ["-e", name]), revision,
+      "--", "app", "apps", "components", "data", "lib", "native", "plugins", "types", "scripts", ".codex/hooks",
+      "proxy.ts", ":(top,glob)*.config.*", ":(exclude,glob)**/*.md"],
+    { cwd, encoding: "utf8", timeout: 30_000, maxBuffer: MAX_DIFF_BYTES });
+    if (match.error || ![0, 1].includes(match.status)) {
+      obligations.add("inspect_unobserved_tooling_consumers:" + revision);
+      break;
+    }
+    pending = [];
+    for (const entry of match.stdout.split("\0").filter(Boolean)) {
+      const file = entry.slice(revision.length + 1);
+      if (visited.has(file)) continue;
+      if (file.startsWith("scripts/")) {
+        visited.add(file);
+        pending.push(file);
+      } else {
+        // A source hit locates a potential reader; review determines whether
+        // it imports, ships, reads, or only records a name.
+        productHits.add(file);
+      }
+    }
+  }
+  // Trace literal module edges back to the changed files. All other hits
+  // remain open for review, including references inside audit records.
+  const callers = new Map();
+  for (const file of [...visited, ...productHits]) {
+    if (!/\.[cm]?[jt]sx?$/u.test(file) || files.includes(file)) continue;
+    const source = reader.read(revision, file);
+    for (const match of source.matchAll(/^\s*(?:import|export)\s+(?:[^"';\n]+?\s+from\s*)?["']([^"'\n]+)["']/gmu)) {
+      const specifier = match[1];
+      if (!specifier.startsWith(".") && !specifier.startsWith("@/")) continue;
+      const module = specifier.startsWith("@/") ? specifier.slice(2) : path.posix.join(path.posix.dirname(file), specifier);
+      if (!callers.has(module)) callers.set(module, []);
+      callers.get(module).push(file);
+    }
+  }
+  const confirmed = new Set(files);
+  for (const file of confirmed) {
+    for (const key of [file, file.slice(0, file.length - path.posix.extname(file).length)]) {
+      for (const caller of callers.get(key) ?? []) confirmed.add(caller);
+    }
+  }
+  for (const file of productHits) {
+    if (confirmed.has(file)) return { product: true };
+    obligations.add("inspect_tooling_consumer:" + file);
+  }
+  if (reader.tree(revision).has("package.json")) {
+    const use = packageToolingUse(reader, revision, [...visited], confirmed);
+    if (use.product) return use;
+    for (const reason of use.obligations) obligations.add(reason);
+  }
+  return { obligations: [...obligations] };
+}
+
+function classifyVerificationTooling(changes, classifications, reader, cwd, base, head) {
+  const toolingPath = /^scripts\/(?:fixtures\/)?(?:test-|prepare-|run-)?local-canonical-[a-z0-9-]+\.mjs$/u;
+  const indices = changes.flatMap((change, index) => {
+    const file = change.newPath ?? change.oldPath;
+    return (toolingPath.test(file) || plannerReviewFiles.has(file)) &&
+      ["A", "M", "D"].includes(change.status) &&
+      (!change.oldPath || change.oldMode === "100644") && (!change.newPath || change.newMode === "100644") ? [index] : [];
+  });
+  if (!indices.length) return;
+  const unavailable = plannerInputs.filter(file => reader.tree(base).get(file)?.mode !== "100644" ||
+    reader.read(base, file) !== readFileSync(path.join(repositoryRoot, file), "utf8"));
+  if (unavailable.length) {
+    for (const i of indices) classifications[i].acceptedInputsToReview = unavailable;
+    return;
+  }
+  const files = indices.map(i => changes[i].newPath ?? changes[i].oldPath);
+  const observe = paths => [base, head].map(revision => toolingConsumers(cwd, revision, paths, reader));
+  const combined = observe(files);
+  const distinguishProductFiles = files.length > 1 && combined.some(use => use.product);
+  for (const index of indices) {
+    const file = changes[index].newPath ?? changes[index].oldPath;
+    const uses = distinguishProductFiles ? observe([file]) : combined;
+    if (uses.some(use => use.product)) {
+      classifications[index] = fullClassification("local-canonical-integrity", "product_uses_verification_tool:" + file);
+      continue;
+    }
+    const obligations = uses.flatMap(use => use.obligations);
+    classifications[index] = obligations.length
+      ? { kind: "review", ownerId: "local-canonical-integrity", obligations }
+      : { kind: "verifier", ownerId: "local-canonical-integrity", reason: "review_verifier_behavior:" + file };
+  }
+}
+
+export function selectCanonicalBrowserPhasesForChanges(changes) {
+  return classifyCanonicalBrowserOwnership(changes).phase_ids;
+}
+
+export function classifyCanonicalBrowserOwnership(changes, { exactPathsOnly = false } = {}) {
   if (!Array.isArray(changes) || changes.length === 0) {
     throw new Error("canonical browser ownership requires changed paths");
   }
   const rules = browserOwnerManifest.changed_file_selection;
   const selected = new Set();
-  let matchedAny = false;
+  const unassigned = new Set();
   let shared = false;
   let composition = false;
   const add = (phaseId) => selected.add(phaseId);
   for (const change of changes) {
     const changedPaths = [change.oldPath, change.newPath].filter(Boolean);
-    let matchedPath = false;
-    for (const changedPath of changedPaths) {
+    if (!changedPaths.length) throw new Error("canonical browser ownership requires a source path");
+    for (const changedPath of new Set(changedPaths)) {
+      const registered = changeOwnerManifest.targeted_owners.find(owner => matchesPathRules(changedPath, owner.path_rules));
+      if (registered) {
+        for (const id of registered.phase_ids) if (PERMANENT_BROWSER_PHASE_IDS.includes(id)) add(id);
+        continue;
+      }
+      let matchedPath = false;
       const normalized = normalizeRepositoryPath(changedPath).toLowerCase();
-      if (matchesOwnershipRule(normalized, rules.project_experience)) {
+      const matches = rule => rule.exact_paths?.some(candidate => candidate.toLowerCase() === normalized) ||
+        (!exactPathsOnly && rule.path_fragments?.some(fragment => normalized.includes(fragment.toLowerCase())));
+      if (matches(rules.project_experience)) {
         add("e2e-project-experience");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_review_control)) {
+      if (matches(rules.operator_review_control)) {
         add("e2e-operator-review-control");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_native_host_execution)) {
+      if (matches(rules.operator_native_host_execution)) {
         add("e2e-operator-native-host-execution");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_work_expectation)) {
+      if (matches(rules.operator_work_expectation)) {
         add("e2e-operator-work-expectation");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.operator_multi_candidate)) {
+      if (matches(rules.operator_multi_candidate)) {
         add("e2e-operator-multi-candidate");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.continuity)) {
+      if (matches(rules.continuity)) {
         add("e2e-continuity");
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.project_composition)) {
+      if (matches(rules.project_composition)) {
         add("e2e-project-experience");
         add("e2e-operator-native-host-execution");
         add("e2e-operator-work-expectation");
         composition = true;
         matchedPath = true;
       }
-      if (matchesOwnershipRule(normalized, rules.shared_cross_boundary)) {
+      if (matches(rules.shared_cross_boundary)) {
         shared = true;
         matchedPath = true;
       }
-    }
-    matchedAny ||= matchedPath;
-    if (!matchedPath) {
-      return {
-        status: "unknown",
-        phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-      };
+      if (!matchedPath) unassigned.add(changedPath);
     }
   }
-  if (!matchedAny) {
-    return {
-      status: "unknown",
-      phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-    };
-  }
-  if (shared) {
-    return {
-      status: "shared",
-      phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-    };
-  }
-  if (composition || selected.size > 1) add("e2e-golden");
+  if (shared) for (const id of PERMANENT_BROWSER_PHASE_IDS) selected.add(id);
+  if (composition) add("e2e-golden");
   return {
-    status: composition
+    ...(unassigned.size ? { unassigned_paths: [...unassigned].sort() } : {}),
+    status: unassigned.size ? "unknown" : shared ? "shared" : composition
       ? "composition"
       : selected.size > 1
         ? "multi-owner"
@@ -383,17 +557,48 @@ function readGitChanges({ cwd, baseSha, headSha, reader }) {
   }));
 }
 
-function classifyChangeResponsibility(change, documentContext) {
+function exactRiskMatch(file, owner) {
+  const { literal_exact_paths, exact_paths } = owner.path_rules;
+  return matchesPathRules(file, { literal_exact_paths, exact_paths });
+}
+
+function retainChangedPathOwners(change, item) {
+  const phases = new Set(item.phaseIds);
+  const structural = !["A", "M"].includes(change.status) ||
+    (change.status === "M" && change.oldMode !== change.newMode);
+  const obligations = new Set(item.obligations ?? [item.reason]);
+  const fullReasons = [];
+  for (const file of new Set(changedPaths(change))) {
+    if (isDocumentationCandidate(file) || /(^|\/)AGENTS\.md$/u.test(file)) continue;
+    const risk = changeOwnerManifest.high_risk_owners.find(owner => exactRiskMatch(file, owner));
+    if (risk) fullReasons.push(risk.reason + ":" + file);
+    const owner = changeOwnerManifest.targeted_owners.find(owner => matchesPathRules(file, owner.path_rules));
+    const checks = owner?.phase_ids ?? reviewedPathOwner(file)?.phaseIds;
+    if (checks) {
+      for (const id of checks) phases.add(id);
+    } else if (matchesAnyPrefix(file, changeOwnerManifest.browser_targeted.eligible_path_prefixes)) {
+      // A name that raised a review question cannot also establish its product checks.
+      const browser = classifyCanonicalBrowserOwnership([{ newPath: file }], { exactPathsOnly: !structural });
+      if (structural && browser.status === "unknown") obligations.add("inspect_browser_consumers:" + file);
+      if (browser.phase_ids.length) {
+        for (const id of [...changeOwnerManifest.browser_targeted.base_phase_ids, ...browser.phase_ids]) phases.add(id);
+      }
+    }
+  }
+  return { ...item, phaseIds: [...phases], fullReasons, obligations: [...obligations] };
+}
+
+function classifyChangeResponsibility(change, documentContext, selection) {
   if (change.status === "T" || change.status === "U") {
-    return fullClassification(
+    return reviewClassification(
       "unknown-change-status",
       `unsafe_status_${change.status}:${change.newPath ?? change.oldPath}`,
     );
   }
   if (change.status === "C") {
-    return fullClassification(
+    return reviewClassification(
       "unknown-copy-consumers",
-      `copy_requires_full:${change.newPath}`,
+      `inspect_copy_consumers:${change.newPath}`,
     );
   }
   if (
@@ -401,7 +606,7 @@ function classifyChangeResponsibility(change, documentContext) {
       ? !isSafeRegularMode(change.oldMode)
       : !isSafeRegularMode(change.newMode)
   ) {
-    return fullClassification(
+    return reviewClassification(
       "unsafe-file-mode",
       `unsafe_${change.status === "D" ? "old" : "new"}_mode_${
         change.status === "D" ? change.oldMode ?? "missing" : change.newMode ?? "missing"
@@ -413,7 +618,7 @@ function classifyChangeResponsibility(change, documentContext) {
     change.status !== "D" &&
     (change.oldMode !== change.newMode || !isSafeRegularMode(change.oldMode))
   ) {
-    return fullClassification(
+    return reviewClassification(
       "unsafe-file-mode",
       `mode_change:${change.newPath ?? change.oldPath}`,
     );
@@ -422,40 +627,20 @@ function classifyChangeResponsibility(change, documentContext) {
   const documentClassification = classifyDocumentationChange(change, documentContext);
   if (documentClassification) return documentClassification;
   if (change.status === "R") {
-    return fullClassification("unknown-rename-consumers",
-      `rename_requires_full:${change.oldPath}->${change.newPath}`);
+    return reviewClassification("unknown-rename-consumers",
+      `inspect_rename_consumers:${change.oldPath}->${change.newPath}`);
   }
   if (/(^|\/)AGENTS\.md$/u.test(relativePath)) {
-    return fullClassification("repository-operating-policy", `agents_change_requires_full:${relativePath}`);
+    return reviewClassification("repository-operating-policy", `agents_change_requires_full:${relativePath}`);
   }
 
-  const highRiskOwner = changeOwnerManifest.high_risk_owners.find((owner) =>
-    changedPaths(change).some((changedPath) =>
-      matchesPathRules(changedPath, owner.path_rules)
-    )
-  );
-  if (highRiskOwner) {
-    return fullClassification(
-      highRiskOwner.id,
-      `${highRiskOwner.reason}:${relativePath}`,
-    );
-  }
-
-  if ([RESEARCH_REGISTRATION_PATH, ...RESEARCH_SOURCE_PATHS].includes(relativePath)) {
-    try {
-      if (!["A", "M"].includes(change.status)) throw new Error("research_registration_destructive_change");
-      if (!documentContext.researchRegistrationChecked) {
-        const ids = [documentContext.baseSha, documentContext.headSha].map(revision =>
-          validateResearchRegistration(
-            documentContext.reader.read(revision, RESEARCH_REGISTRATION_PATH, 4096),
-            file => documentContext.treeModes.get(revision).get(file),
-          ));
-        assertAdditiveResearchRegistration(...ids);
-        documentContext.researchRegistrationChecked = true;
-      }
-    } catch {
-      return fullClassification(RESEARCH_OWNER_ID, `unproven_research_registration:${relativePath}`);
-    }
+  const highRiskOwners = changeOwnerManifest.high_risk_owners.filter(owner =>
+    matchesPathRules(relativePath, owner.path_rules));
+  if (highRiskOwners.length) {
+    const explicit = highRiskOwners.find(owner => exactRiskMatch(relativePath, owner));
+    const owner = explicit ?? highRiskOwners[0];
+    const classify = explicit ? fullClassification : reviewClassification;
+    return classify(owner.id, owner.reason + ":" + relativePath);
   }
 
   const targetedOwner = changeOwnerManifest.targeted_owners.find((owner) =>
@@ -464,13 +649,10 @@ function classifyChangeResponsibility(change, documentContext) {
     )
   );
   if (targetedOwner) {
-    if (
-      change.status === "D" &&
-      targetedOwner.deletion_policy !== "targeted"
-    ) {
-      return fullClassification(
+    if (change.status === "D") {
+      return reviewClassification(
         targetedOwner.id,
-        `owner_deletion_requires_full:${relativePath}`,
+        `inspect_deleted_owner:${relativePath}`,
       );
     }
     return {
@@ -489,34 +671,27 @@ function classifyChangeResponsibility(change, documentContext) {
     )
   ) {
     const browserOwnership = classifyCanonicalBrowserOwnership([change]);
-    if (
-      browserOwnership.status === "owned" &&
-      browserOwnership.phase_ids.length === 1
-    ) {
-      const browserPhaseId = browserOwnership.phase_ids[0];
-      const ownerId =
-        changeOwnerManifest.browser_targeted.phase_owner_ids[browserPhaseId];
-      if (ownerId) {
-        return {
-          kind: "targeted",
-          ownerId,
-          phaseIds: [
-            ...changeOwnerManifest.browser_targeted.base_phase_ids,
-            browserPhaseId,
-          ],
-          reason: `known_browser_owner:${ownerId}:${relativePath}`,
-        };
-      }
+    if (["owned", "multi-owner", "composition"].includes(browserOwnership.status)) {
+      const journeys = browserOwnership.phase_ids;
+      const ownerId = journeys.length === 1 ? changeOwnerManifest.browser_targeted.phase_owner_ids[journeys[0]]
+        : "multi-owner-product-composition";
+      if (ownerId) return { kind: "targeted", ownerId,
+        phaseIds: [...changeOwnerManifest.browser_targeted.base_phase_ids, ...journeys],
+        reason: "known_browser_owner:" + ownerId + ":" + relativePath };
     }
-    return fullClassification(
+    return reviewClassification(
       browserOwnership.status === "unknown"
         ? "unknown-browser-owner"
         : "multi-owner-product-composition",
-      `${browserOwnership.status}_browser_ownership_requires_full:${relativePath}`,
+      `${browserOwnership.status}_browser_ownership:${relativePath}`,
     );
   }
 
-  return fullClassification(
+  if (change.status === "M") {
+    const owner = reviewedPathOwner(relativePath, selection);
+    if (owner) return owner;
+  }
+  return reviewClassification(
     "unknown-owner",
     `unknown_or_unmatched_owner:${relativePath}`,
   );
@@ -531,16 +706,11 @@ const DOCUMENTATION_INFRASTRUCTURE = new Set([
 ]);
 
 function createDocumentationContext({ cwd, baseSha, headSha, changes, reader }) {
-  if (!changes.some((change) => changedPaths(change).some((p) => isDocumentationCandidate(p) || p === "AGENTS.md" ||
-      p === RESEARCH_REGISTRATION_PATH || RESEARCH_SOURCE_PATHS.includes(p)))) {
+  if (!changes.some((change) => changedPaths(change).some((p) => isDocumentationCandidate(p) || p === "AGENTS.md"))) {
     return null;
   }
-  const delegated = new Set();
   const treeModes = new Map();
-  const authorityPaths = changeOwnerManifest.documentation_owners
-    .filter(item => item.disposition === "full").flatMap(owner => owner.paths);
   reader.prefetch([baseSha, headSha].flatMap(revision => [
-    ...authorityPaths,
     ...changes.filter(change => change.status === "M" && change.oldMode === "100644" &&
       change.newMode === "100644" && change.newPath.endsWith(".md") &&
       (isDocumentationCandidate(change.newPath) || change.newPath === "AGENTS.md"))
@@ -550,20 +720,8 @@ function createDocumentationContext({ cwd, baseSha, headSha, changes, reader }) 
     const files = new Map([...reader.tree(revision)]
       .filter(([, entry]) => entry.type !== "tree").map(([file, entry]) => [file, entry.mode]));
     treeModes.set(revision, files);
-    for (const owner of changeOwnerManifest.documentation_owners.filter((item) => item.disposition === "full")) {
-      for (const file of owner.paths) {
-        if (!files.has(file)) continue;
-        const source = reader.read(revision, file);
-        for (const destination of extractMarkdownDestinations(source)) {
-          const target = destination.split("#", 1)[0];
-          if (!target || /^(?:[a-z]+:|\/)/iu.test(target)) continue;
-          const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
-          if (resolved.endsWith(".md")) delegated.add(resolved);
-        }
-      }
-    }
   }
-  return { cwd, baseSha, headSha, delegated, treeModes, reader, consumers: new Map() };
+  return { cwd, baseSha, headSha, treeModes, reader, consumers: new Map() };
 }
 
 function documentationConsumers(relativePath, context) {
@@ -667,11 +825,11 @@ function classifyDocumentationChange(change, context) {
   const paths = changedPaths(change);
   if (!context || !paths.every((p) => isDocumentationCandidate(p) || p === "AGENTS.md")) return null;
   if (paths.includes("AGENTS.md") && change.status !== "M") {
-    return fullClassification("repository-operating-policy", "agents_change_requires_safe_modification:AGENTS.md");
+    return reviewClassification("repository-operating-policy", "agents_change_requires_safe_modification:AGENTS.md");
   }
   const owners = paths.map((p) => changeOwnerManifest.documentation_owners.find((owner) => owner.paths.includes(p)));
   if (change.status !== "M" && owners.some(owner => owner?.modification_only)) {
-    return fullClassification("unproven-documentation-disposition", `documentation_contract_requires_in_place_change:${paths[0]}`);
+    return reviewClassification("unproven-documentation-disposition", `documentation_contract_requires_in_place_change:${paths[0]}`);
   }
   const pathDisposition = ["D", "R"].includes(change.status);
   let removedAnchor = false;
@@ -681,26 +839,31 @@ function classifyDocumentationChange(change, context) {
     removedAnchor = [...previous].some((anchor) => !proposed.has(anchor));
   }
   const isDisposition = pathDisposition || removedAnchor;
-  const authority = owners.some((owner) => owner?.disposition === "full") ||
-    paths.some((file) => context.delegated.has(file));
+  const authority = owners.some(owner => owner?.disposition === "full");
   if (pathDisposition && (authority || !owners[0] || owners[0].disposition !== "references")) {
-    return fullClassification("unproven-documentation-disposition", `unproven_documentation_consumers:${paths[0]}`);
+    return reviewClassification("unproven-documentation-disposition", `unproven_documentation_consumers:${paths[0]}`);
   }
   for (const [index, file] of paths.entries()) {
     const owner = owners[index];
     if (/(^|\/)AGENTS\.md$/u.test(file) && file !== "AGENTS.md") {
-      return fullClassification("unregistered-documentation-contract", `unregistered_documentation_contract:${file}`);
+      return reviewClassification("unregistered-documentation-contract", `unregistered_documentation_contract:${file}`);
     }
-    const unknown = unprovenDocumentationConsumer(file, owner, context);
-    if (unknown) {
-      return fullClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unknown}`);
+    const unprovenConsumers = unprovenDocumentationConsumers(file, owner, context);
+    if (unprovenConsumers.length) {
+      return {
+        ...reviewClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unprovenConsumers[0]}`),
+        obligations: unprovenConsumers.map(source => "inspect_document_consumer:" + file + ":" + source),
+        documentation: [{ paths: [...new Set(paths)], responsibility: "unresolved-consumers", disposition: isDisposition,
+          consumer_review: "resolve source, packaging and external use before accepting this change" }],
+        checks: ["references"],
+      };
     }
   }
   const responsibility = authority ? "authority-contract" : isDisposition ? "disposition" : "ordinary";
   return {
     kind: authority ? "policy-documentation" : "documentation",
     ownerId: authority
-      ? owners.find((owner) => owner?.disposition === "full")?.id ?? "delegated-authority-documentation"
+      ? owners.find((owner) => owner?.disposition === "full").id
       : "documentation",
     phaseIds: [],
     reason: `documentation_${responsibility}`,
@@ -710,8 +873,16 @@ function classifyDocumentationChange(change, context) {
   };
 }
 
-function unprovenDocumentationConsumer(file, owner, context) {
+function unprovenDocumentationConsumers(file, owner, context) {
   const admitted = new Set(owner?.consumer_paths);
+  const unknown = new Set();
+  // Registration covers the reviewed interface of a reader. If that reader
+  // changes alongside the document, ask whether the interface changed too.
+  for (const source of admitted) {
+    const before = context.reader.tree(context.baseSha).get(source);
+    const after = context.reader.tree(context.headSha).get(source);
+    if (before?.oid !== after?.oid || before?.mode !== after?.mode) unknown.add(source);
+  }
   for (const reference of owner?.reference_consumers ?? []) {
     if (!reference.targets.includes(file)) continue;
     const bindings = reference.path ? [[reference.path, null]] : Object.entries(reference.blobs);
@@ -721,12 +892,14 @@ function unprovenDocumentationConsumer(file, owner, context) {
       // A different reader can use a computed path, and git grep can omit
       // symlinks. Check both trees independently of the text search.
       if (entries.some(entry =>
-        entry.mode !== "100644" || (blob !== null && entry.oid !== blob))) return source;
+        entry.mode !== "100644" || (blob !== null && entry.oid !== blob))) unknown.add(source);
       admitted.add(source);
     }
   }
-  return [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)]
-    .find(consumer => !admitted.has(consumer));
+  for (const consumer of [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)]) {
+    if (!admitted.has(consumer)) unknown.add(consumer);
+  }
+  return [...unknown];
 }
 
 export function extractMarkdownDestinations(markdown) {
@@ -786,6 +959,10 @@ export function collectMarkdownAnchors(markdown) {
   return anchors;
 }
 
+function reviewClassification(ownerId, reason) {
+  return { kind: "review", ownerId, reason };
+}
+
 function fullClassification(ownerId, reason) {
   return {
     kind: "full",
@@ -800,11 +977,7 @@ function changedPaths(change) {
 }
 
 function orderedTargetedPhases(phaseIds) {
-  const selected = new Set([
-    "targeted-change-validator",
-    ...OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
-    ...phaseIds,
-  ]);
+  const selected = new Set(phaseIds);
   // The complete unit suite already runs these exact children. Mixed owners
   // retain that broader obligation without running the same checks twice.
   if (selected.has("unit")) {
@@ -818,6 +991,8 @@ function orderedTargetedPhases(phaseIds) {
     selected.delete("web-recipient-build");
   }
   if (selected.has("e2e-project-experience")) selected.delete(RECIPIENT_BROWSER);
+  for (const id of targetedDependencies(selected)) selected.add(id);
+  selected.add("targeted-change-validator");
   const ordered = TARGETED_PHASE_ORDER.filter((phaseId) =>
     selected.has(phaseId)
   );
@@ -929,8 +1104,7 @@ export function validateChangeOwnerManifest(manifest) {
       !Array.isArray(owner.phase_ids) ||
       owner.phase_ids.length === 0 ||
       new Set(owner.phase_ids).size !== owner.phase_ids.length ||
-      owner.phase_ids.some((phaseId) => !allowedPhases.has(phaseId)) ||
-      !["full", "targeted"].includes(owner.deletion_policy)
+      owner.phase_ids.some((phaseId) => !allowedPhases.has(phaseId))
     ) {
       throw new Error(`canonical targeted owner is invalid: ${owner.id}`);
     }
@@ -952,8 +1126,7 @@ export function validateChangeOwnerManifest(manifest) {
     !Array.isArray(browserTargeted.eligible_path_prefixes) ||
     browserTargeted.eligible_path_prefixes.length === 0 ||
     !Array.isArray(browserTargeted.base_phase_ids) ||
-    browserTargeted.base_phase_ids.some((phaseId) => !allowedPhases.has(phaseId)) ||
-    browserTargeted.deletion_policy !== "full"
+    browserTargeted.base_phase_ids.some((phaseId) => !allowedPhases.has(phaseId))
   ) {
     throw new Error("canonical browser targeted owner contract is invalid");
   }
@@ -1086,14 +1259,6 @@ function normalizeRepositoryPath(relativePath) {
 
 function isSafeRegularMode(mode) {
   return mode === "100644";
-}
-
-function matchesOwnershipRule(relativePath, rule) {
-  return (
-    rule.exact_paths?.some((candidate) => candidate.toLowerCase() === relativePath) ||
-    rule.path_fragments?.some((fragment) => relativePath.includes(fragment.toLowerCase())) ||
-    false
-  );
 }
 
 function compareCodeUnits(left, right) {
