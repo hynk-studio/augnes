@@ -379,6 +379,26 @@
   ],
   "documentation_owners": [
     {
+      "id": "evidence-pack-documentation",
+      "paths": [
+        "docs/VERIFICATION_EVIDENCE_PACK.md"
+      ],
+      "checks": [],
+      "consumer_paths": [],
+      "reference_consumers": [
+        {
+          "targets": [
+            "docs/VERIFICATION_EVIDENCE_PACK.md"
+          ],
+          "blobs": {
+            "lib/evidence-pack.ts": "002fd8f10123b098e050e554214414e1eac41808"
+          },
+          "scope": "The evidence trace emits this exact document path as a source reference in source_refs. It does not read or interpret the Markdown bytes. Only in-place edits are admitted."
+        }
+      ],
+      "disposition": "full"
+    },
+    {
       "id": "repository-verification-documentation",
       "paths": [
         "AGENTS.md",
@@ -473,7 +493,7 @@
             ".github/LOCAL_CANONICAL_VERIFICATION.md"
           ],
           "blobs": {
-            "scripts/local-canonical-attempts.mjs": "9ea6281e10cccd630efb438b6cbb48ef36c2c499",
+            "scripts/local-canonical-attempts.mjs": "17584cc2acdf52295795f5d4118a2503a6ab3d17",
             "scripts/local-canonical-companion-matrix-integration.mjs": "8abcf153244db4f3d17463a0b32302cf333fe3b1",
             "scripts/local-canonical-failed-integration-fixture.mjs": "6a08d4b09cd0ad292d423d0f124be6c60c87ea90",
             "scripts/local-canonical-fixture-validity-witness.mjs": "8543faa1b592bb266ae4b9a63cf07466c93547da",
@@ -490,7 +510,7 @@
           "blobs": {
             "scripts/fixtures/local-canonical-companion-matrix-integration.mjs": "00fa015e980591471e355576153ec34b6d70ff9d",
             "scripts/fixtures/local-canonical-failed-integration-maintenance.mjs": "4e9fee31f61d9655241bfa242e746f35fabd18fe",
-            "scripts/fixtures/local-canonical-maintenance-reader.mjs": "92ea4bc242b95d1a0cc2e0249a3aa93c83755684",
+            "scripts/fixtures/local-canonical-maintenance-reader.mjs": "03ffc75cc6a56dfa91b0db731502daeef039cfe4",
             "scripts/fixtures/local-canonical-ordinary-watchdog-integration.mjs": "46e2dfcaf0e72877707e3ac2d0b31248cf675b89",
             "scripts/test-local-canonical-initial-preparation.mjs": "3af99c9ce3234310474da5eb1a1e2e9ecfd07b3e"
           },
