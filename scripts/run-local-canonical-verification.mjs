@@ -41,14 +41,14 @@ import { BROWSER_IDENTITY_PREFIX, validPhaseBrowserUse, browserConsumersForPhase
 import { fileURLToPath } from "node:url";
 
 import {
-  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN,
+  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN,
   OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
   PERMANENT_BROWSER_PHASE_IDS,
   TARGETED_PHASE_ORDER,
   planCanonicalChange,
 } from "./canonical-change-planner.mjs";
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { admitIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { admitVerificationContext, assertVerificationContext, verificationAnchorRoot, inspectVerificationCompanionPreservation, observeReviewedRevisionSettlementState } from "./local-canonical-verification-context.mjs";
@@ -147,12 +147,10 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/browser-verification-owners.v1.json",
   "scripts/canonical-change-planner.mjs",
   "scripts/canonical-verification-selection.mjs",
-  "scripts/canonical-recipient-view.cjs",
   "scripts/verify-recipient-continuation-client.mjs",
   "scripts/run-web-planning.mjs",
   "scripts/build-web-planning.mjs",
   "scripts/codex-reuse-verification-ownership.mjs",
-  "scripts/canonical-research-registration.mjs",
   "scripts/canonical-research-tests.v1.json",
   "scripts/run-canonical-test-suite.mjs",
   "scripts/canonical-child-runner.mjs",
@@ -325,8 +323,7 @@ export async function admitAndResolveVerificationPlan({
   const integrationBase = mode === "quick" ? null : await admitIntegrationBase({
     repositoryRoot: root, baseSha, headSha, transport,
   });
-  // A refused base must never reach responsibility selection, including its
-  // fail-closed-to-full fallback. Preserve a failed receipt with no phases.
+  // A refused base must never reach responsibility selection or any phases.
   const plan = integrationBase?.status === "refused" ? {
     planner_event: "pull_request",
     planner_status: "not_run",
@@ -401,50 +398,34 @@ export function resolveVerificationPlan({
     error.code = "identical_base_and_head";
     throw error;
   }
-  try {
-    const result = planner({
-      eventName: "pull_request",
-      baseSha,
-      headSha,
-      cwd, selection,
-    });
-    return {
-      ...(result.verification_selection ? { verification_selection: result.verification_selection } : {}),
-      planner_event: result.event,
-      planner_status: "pass",
-      planner_plan: result.plan,
-      selected_plan: mode === "full" ? "full-canonical" : result.plan,
-      planner_reason:
-        mode === "full" && result.plan !== "full-canonical"
-          ? "full_mode_explicitly_expands_narrow_plan"
-          : result.reason,
-      planner_change_count: result.change_count,
-      planner_changed_paths: result.changed_paths,
-      planner_full_reasons: result.full_reasons,
-      planner_owner_ids: result.owner_ids,
-      planner_targeted_phase_ids: result.targeted_phase_ids,
-      planner_browser_phase_ids:
-        mode === "full"
-          ? [...PERMANENT_BROWSER_PHASE_IDS]
-          : result.browser_phase_ids,
-    };
-  } catch (error) {
-    if (error.code === "invalid_verification_selection") throw error;
-    if (mode === "changed") {
-      return {
-        planner_event: "pull_request",
-        planner_status: "failed_closed_to_full",
-        planner_plan: null,
-        selected_plan: "full-canonical",
-        planner_reason: "planner_failure_requires_full_canonical",
-        planner_error_code: safeErrorCode(error),
-        planner_owner_ids: ["planner-failure"],
-        planner_targeted_phase_ids: [],
-        planner_browser_phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-      };
-    }
-    throw error;
-  }
+  const result = planner({
+    eventName: "pull_request",
+    baseSha,
+    headSha,
+    cwd, selection,
+  });
+  return {
+    ...(result.verification_selection ? { verification_selection: result.verification_selection } : {}),
+    planner_event: result.event,
+    planner_status: "pass",
+    planner_plan: result.plan,
+    selected_plan: mode === "full" ? "full-canonical" : result.plan,
+    planner_reason:
+      mode === "full" && result.plan !== "full-canonical"
+        ? "full_mode_explicitly_expands_narrow_plan"
+        : result.reason,
+    ...(result.required_product_plan ? { required_product_plan: result.required_product_plan } : {}),
+    ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
+    planner_change_count: result.change_count,
+    planner_changed_paths: result.changed_paths,
+    planner_full_reasons: result.full_reasons,
+    planner_owner_ids: result.owner_ids,
+    planner_targeted_phase_ids: result.targeted_phase_ids,
+    planner_browser_phase_ids:
+      mode === "full"
+        ? [...PERMANENT_BROWSER_PHASE_IDS]
+        : result.browser_phase_ids,
+  };
 }
 
 export function buildPhasePlan({
@@ -555,8 +536,10 @@ export async function executeLocalCanonicalVerification({
   const declared = mode === "quick" ? null : await admitAndResolveVerificationPlan({
     mode, baseSha: requestedBaseSha, headSha: requestedHeadSha, selection,
   });
-  if (declared?.plan.selected_plan === VERIFIER_REVIEW_PLAN) {
-    const result = { selected_plan: VERIFIER_REVIEW_PLAN, base: requestedBaseSha, head: requestedHeadSha,
+  if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(declared?.plan.selected_plan)) {
+    const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
+      ...(declared.plan.required_product_plan ? { required_product_plan: declared.plan.required_product_plan } : {}),
+      ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
       status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
     console.log(JSON.stringify(result));
     return { exitCode: 2, ...result };
@@ -1281,7 +1264,8 @@ export async function executeLocalCanonicalVerification({
           : plan.selected_plan === "operating-policy-only"
             ? "operating_policy_only_no_dependency_install"
             : plan.selected_plan === OWNER_TARGETED_PLAN
-              ? "owner_targeted_clean_npm_ci_root_and_nested"
+              ? (plan.planner_targeted_phase_ids.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id)).length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length
+                ? "owner_targeted_clean_npm_ci_root_and_nested" : "owner_targeted_clean_npm_ci_for_selected_checks")
               : mode === "quick"
                 ? "existing_installed_trees_feedback_only"
                 : "documentation_only_no_dependency_install",
@@ -1291,11 +1275,12 @@ export async function executeLocalCanonicalVerification({
           plan.selected_plan === OWNER_TARGETED_PLAN) &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
-          .length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length &&
+          .length === phaseDefinitions.filter(phase => phase.id.startsWith("dependencies-")).length &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
           .every((phase) => phase.status === "pass")
-          ? "replaced_from_lockfiles_by_npm_ci"
+          ? (phaseDefinitions.some(phase => phase.id.startsWith("dependencies-"))
+              ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required")
           : plan.selected_plan === "full-canonical" ||
               plan.selected_plan === OWNER_TARGETED_PLAN
             ? "not_prepared_or_incomplete"
@@ -1838,13 +1823,15 @@ function operatingPolicyPhases({ baseSha, headSha }) {
 function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds, selection }) {
   const reuseIds = Array.isArray(targetedPhaseIds)
     ? targetedPhaseIds.filter((id) => CODEX_REUSE_PHASE_IDS.includes(id)) : [];
+  const phases = Array.isArray(targetedPhaseIds) ? targetedPhaseIds.slice(1) : [];
+  const dependencies = phases.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const checks = phases.filter(id => !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const scopes = JSON.stringify(dependencies);
+  // An accepted older planner can still prescribe all three lockfile installs.
   if (
-    !Array.isArray(targetedPhaseIds) ||
-    targetedPhaseIds.length < 5 ||
-    targetedPhaseIds[0] !== "targeted-change-validator" ||
-    targetedPhaseIds[1] !== "dependencies-root" ||
-    targetedPhaseIds[2] !== "dependencies-nested" ||
-    targetedPhaseIds[3] !== "dependencies-web-planning" ||
+    !checks.length || targetedPhaseIds[0] !== "targeted-change-validator" ||
+    (scopes !== JSON.stringify(targetedDependencies(checks)) &&
+      scopes !== JSON.stringify(OWNER_TARGETED_DEPENDENCY_PHASE_IDS)) ||
     new Set(targetedPhaseIds).size !== targetedPhaseIds.length ||
     (reuseIds.length > 0 && (targetedPhaseIds.includes("unit") ||
       JSON.stringify(reuseIds) !== JSON.stringify(CODEX_REUSE_PHASE_IDS))) ||

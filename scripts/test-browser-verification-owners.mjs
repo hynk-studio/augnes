@@ -228,8 +228,6 @@ assert.equal(
 );
 assert.equal(manifest.invariant_contract.shared_mutable_resources, "forbidden");
 assert.equal(manifest.invariant_contract.provider_or_external_network, "forbidden");
-assert.equal(manifest.changed_file_selection.full_canonical, "all_permanent_browser_phases");
-assert.equal(manifest.changed_file_selection.unknown_or_ambiguous, "all_permanent_browser_phases");
 
 process.stdout.write(`${JSON.stringify({
   test: "browser-verification-owners",

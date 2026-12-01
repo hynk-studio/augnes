@@ -801,16 +801,10 @@ try {
   assert.equal(readFileSync(path.join(redirected, CHECKOUT_OWNER_FILE), "utf8"), "preserve");
 } finally { rmSync(exclusionRoot, { recursive: true, force: true }); }
 
-const failClosedPlan = resolveVerificationPlan({
-  mode: "changed",
-  baseSha,
-  headSha,
-  planner: () => {
-    throw new Error("unsupported diff shape");
-  },
-});
-assert.equal(failClosedPlan.planner_status, "failed_closed_to_full");
-assert.equal(failClosedPlan.selected_plan, "full-canonical");
+assert.throws(() => resolveVerificationPlan({
+  mode: "changed", baseSha, headSha,
+  planner: () => { throw new Error("unsupported diff shape"); },
+}), /unsupported diff shape/u);
 assert.throws(() =>
   resolveVerificationPlan({
     mode: "full",

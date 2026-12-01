@@ -24,53 +24,33 @@ function commit(changes) {
 const client = "apps/web_planning/src/continuation-client.js.txt";
 const page = "apps/web_planning/src/continuation-page.ts";
 const component = "components/blank-state/blank-state-client.tsx";
-const clientSource = `function controls(){return;}
-async function api(path,body){
-  if(!valid){
-    lost=true;current=null;$('work-context').replaceChildren();
-    throw Error('ended');
-  }
-}
-function sameFile(a,b){
-  return a && b && a.name===b.name && a.digest===b.digest && a.bytes===b.bytes && a.role===b.role;
-}
-function showFileDecision(parent){return parent;}
-function showRecipientBrief(box,value,history){
-  const head=value.saved;
-  paragraph(box,head.goal);
-}
-function show(value){
-  current=value;
-}
-if(manage){
-  grant();
-}else if(!readOnly){
-  $('update-form').onsubmit=()=>api('/save',{next_action:$('next-action').value});
-}
-`;
-const pageSource = '<textarea id="report" maxlength="500" required></textarea>\n  <label for="next-action">next</label>\n';
-const panel = '<button id="pick-history" type="button">Insert</button>\n';
-const enhancedClient = clientSource
-  .replace("function showFileDecision", "function chooseHistory(){\n  const report=$('report');\n  report.value='chosen';\n}\nfunction showFileDecision")
-  .replace("  $('update-form').onsubmit", "  $('pick-history').onclick=chooseHistory;\n  $('update-form').onsubmit");
+const clientSource = "function show(value) { return value; }\n";
+const pageSource = "export const page = '<p>Report</p>';\n";
+const recipientTest = "scripts/test-web-planning-continuation-client.mjs";
 const prefix = ["targeted-change-validator", "dependencies-root", "dependencies-nested", "dependencies-web-planning"];
 const eventName = "pull_request";
 try {
   git("init", "-q");
-  const baseSha = commit({ [client]: clientSource, [page]: pageSource, [component]: "export const view=1;\n",
+  const baseSha = commit({ [client]: clientSource, [page]: pageSource, [recipientTest]: "check(1);\n", [component]: "export const view=1;\n",
     [GUIDE_BRIEF_COMPONENT_TEST]: "check(1);\n", "docs/simple.md": "# Guide\n" });
   const change = (files) => { git("checkout", "--quiet", "--detach", baseSha); return commit(files); };
-  const headSha = change({ [client]: enhancedClient, [page]: pageSource.replace("  <label", panel + "  <label") });
+  const headSha = change({ [recipientTest]: "check(2);\n" });
   const review = (head, checks) => ({ schema: "augnes.verification-selection.v1", base: baseSha, head, tree: git("rev-parse", head + "^{tree}"),
     checks, reason: "Check the recipient draft and the stored report through the real work page." });
   const plan = (head, selection = null) => planCanonicalChange({ cwd, eventName, baseSha, headSha: head, selection });
   const proposed = review(headSha, ["web-succession-browser"]);
-  assert.equal(plan(headSha).plan, "full-canonical");
+  assert.equal(plan(headSha).plan, "consumer-review");
   const selected = plan(headSha, proposed);
   assert.deepEqual(selected.targeted_phase_ids, [...prefix, ...RECIPIENT_CHECK_IDS]);
   assert.deepEqual(selected.browser_phase_ids, ["web-succession-browser"]);
   const definitions = buildPhasePlan({ mode: "changed", selectedPlan: selected.plan, baseSha, headSha,
     targetedPhaseIds: selected.targeted_phase_ids, selection: selected.verification_selection });
+  const builtinOnly = buildPhasePlan({ mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
+    targetedPhaseIds: ["targeted-change-validator", "web-continuation-client"], selection: proposed });
+  assert.deepEqual(builtinOnly.map(phase => phase.id), ["targeted-change-validator", "web-continuation-client"]);
+  assert.throws(() => buildPhasePlan({ mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
+    targetedPhaseIds: ["targeted-change-validator", "dependencies-root", "web-recipient-build"], selection: proposed }),
+    { code: "invalid_owner_targeted_phase_inventory" });
   const args = definitions[0].args;
   const decoded = JSON.parse(Buffer.from(args[args.indexOf("--selection-data") + 1], "base64url"));
   assert.doesNotThrow(() => validateCanonicalOwnerTargetedChange({ cwd, baseSha, headSha, selection: decoded }));
@@ -82,36 +62,33 @@ try {
       { code: "invalid_verification_selection" });
   }
   assert.throws(() => resolveVerificationPlan({ cwd, mode: "full", baseSha, headSha, selection: proposed }));
-  for (const source of [
-    enhancedClient.replace("next_action:", "next_step:"),
-    enhancedClient.replace("  paragraph(box,head.goal);", "  paragraph(box,head.goal);\n  head.revision += 1;"),
-    enhancedClient.replace("report.value='chosen';", "const record=current.saved; record.value='chosen';"),
-    enhancedClient.replace("report.value='chosen';", "api('/save',{});"),
-    enhancedClient.replace("report.value='chosen';", "window.fetch('/save');"),
-    enhancedClient.replace("if(!valid)", "if(false)"),
-    enhancedClient.replace("function chooseHistory", "function controls () {return;}\nfunction chooseHistory"),
-    enhancedClient.replace("pick-history').onclick", "update-submit').onclick"),
+  for (const [file, source] of [
+    [client, "function show(value) { return value.label; }"],
+    [client, "async function save(value) { await fetch('/save', value); }"],
+    [page, "export const page = '<section>Report</section>';"],
   ]) {
-    const head = change({ [client]: source, [page]: pageSource.replace("  <label", panel + "  <label") });
-    assert.equal(plan(head, review(head, ["web-continuation-client"])).plan, "full-canonical");
+    const head = change({ [file]: source });
+    const unresolved = plan(head);
+    assert.equal(unresolved.plan, "consumer-review");
+    assert.deepEqual(unresolved.review_obligations, ["inspect_recipient_view_transport_and_grants:" + file]);
+    assert.deepEqual(unresolved.required_product_plan.targeted_phase_ids, [...prefix, ...RECIPIENT_CHECK_IDS]);
+    assert.throws(() => plan(head, review(head, ["web-continuation-client"])), { code: "invalid_verification_selection" });
   }
   const project = change({ [component]: "export const view=2;\n", [GUIDE_BRIEF_COMPONENT_TEST]: "check(2);\n" });
   const mixed = plan(project, review(project, ["unit", "web-recipient-typecheck"]));
   assert.deepEqual(mixed.targeted_phase_ids, [...prefix, "typecheck", "unit", "e2e-project-experience"]);
-  assert.equal(plan(project).plan, "full-canonical");
+  assert.equal(plan(project).plan, "owner-targeted");
   const parents = plan(headSha, review(headSha, ["unit", "integration", "e2e-project-experience"]));
   assert.deepEqual(parents.targeted_phase_ids, [...prefix, "unit", "integration", "e2e-project-experience"]);
-  for (const file of ["apps/web_planning/drizzle/0012.sql", "lib/core/recovery.ts", "scripts/canonical-verification-selection.mjs"]) {
+  for (const file of ["apps/web_planning/drizzle/0012.sql", "lib/core/recovery.ts"]) {
     const head = change({ [file]: "changed\n" });
-    assert.equal(plan(head, review(head, ["web-continuation-client"])).plan, "full-canonical");
+    assert.equal(plan(head).plan, "consumer-review");
+    assert.throws(() => plan(head, review(head, ["web-continuation-client"])), { code: "invalid_verification_selection" });
   }
-  const recovery = change({ "scripts/recovery-canonical-record-validator.ts": "changed\n",
-    "scripts/test-vnext-project-work-initialization.ts": "changed\n" });
-  const extraBrowser = "e2e-operator-review-control";
-  assert(!plan(recovery).browser_phase_ids.includes(extraBrowser));
-  const expandedFull = plan(recovery, review(recovery, [extraBrowser]));
+  const recovery = change({ "package.json": "{}\n" });
+  const expandedFull = plan(recovery, review(recovery, ["e2e-operator-review-control"]));
   assert.equal(expandedFull.plan, "full-canonical");
-  assert(expandedFull.browser_phase_ids.includes(extraBrowser));
+  assert(expandedFull.browser_phase_ids.includes("e2e-operator-review-control"));
   const docs = change({ "docs/simple.md": "# Updated\n" });
   assert.equal(plan(docs).plan, "documentation-only");
   assert.throws(() => plan(docs, review(docs, ["unit"])), { code: "invalid_verification_selection" });

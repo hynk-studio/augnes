@@ -130,9 +130,12 @@ validation. There is no caller-supplied canonical anchor or arbitrary path
 qualification. Admission resolves the physical checkout, exact origin, common
 Git directory, registered worktree entry and backlink to the authorized Mac
 checkout. Nested roots, path aliases, unregistered clones and non-Mac isolated
-contexts fail closed. Exact clean head, authenticated current base, ancestry,
-Canonical Node, host policy and the unchanged planner remain mandatory for
-qualification. The context is rechecked before each phase and after execution.
+contexts fail closed. Exact clean head, declared base ancestry, Canonical Node,
+host policy, and the applicable planner remain mandatory. Current `main` is
+reported separately from exact-range validity for ordinary integration-base v2.
+Retained v1 receipts and routes with their own accepted-base authority keep
+their original requirements. The context is rechecked before each phase and
+after execution.
 
 Each lane owns its checkout and its three installed dependency trees, generated
 build state, logs and receipts. Before mutation, the executor refuses aliased
@@ -258,9 +261,9 @@ node scripts/validate-canonical-docs-change.mjs \
   --head <exact-head-sha>
 ```
 
-It does not install dependencies or run unrelated runtime suites. A planner
-classification failure or ambiguous/unsupported change is not documentation-only
-and fails closed to the applicable behavior-affecting verification surface.
+It does not install dependencies or run unrelated runtime suites. If planning
+fails or the exact range exceeds its input bounds, Changed stops before taking
+a slot. Resolve the reported error or review the range before choosing checks.
 
 Document responsibilities are distinct from runtime qualification:
 
@@ -269,7 +272,7 @@ Document responsibilities are distinct from runtime qualification:
 | Ordinary explanatory documentation | `documentation-only`; exact diff and content review, optional standalone validator, no deciding run or receipt. Source search is a refusal screen, not proof of absent consumers. |
 | Authority/contract documentation | `operating-policy-only`; exact-tree references and actual machine-consumed interfaces. Review material authority changes explicitly. No runtime Full Canonical merely for wording, file count, or delegation from another document. |
 | Proven documentation disposition (path or anchor) | Incoming-reference validation against the proposed tree, plus owner/consumer/retention review. An anchor removal is reported even in an otherwise ordinary edit. No runtime PASS is claimed. |
-| Unknown or unsupported consumers/disposition | No cheap exemption. Preserve the conservative plan and resolve the material obligation in review; Full Canonical alone cannot prove safe deletion. |
+| Unresolved consumer or disposition | `consumer-review` identifies the source to inspect and retains independently established product checks. Resolve each use before accepting the change. |
 
 The existing change-owner manifest records audited documentation consumers and
 one reference-safe supporting-analysis disposition family. Root `AGENTS.md`,
@@ -280,11 +283,9 @@ historical identifiers, and template length are not machine contracts. Tests
 must exercise implemented security and authority behavior rather than assert
 that explanatory prose contains prescribed phrases. vNext owners, including
 the architecture owner, retain meaning review and reference checks.
-An in-place edit to a document delegated by an authority owner receives static
-authority-documentation review even without a separate manifest entry. This
-does not exempt executable readers, package inputs, or unknown consumers.
-Nested agent instructions, executable/package Markdown, unknown test consumers,
-unsafe modes/statuses and unregistered path dispositions remain conservative.
+The manifest identifies authority documents. A link from one of them receives
+the ordinary exact-tree reference check. Unregistered dispositions, changes of
+file type or mode, and unresolved readers are reported for review.
 
 For some readers the manifest records the exact document and the reviewed Git
 blob of the source that mentions it. A reader may fingerprint the document or
@@ -323,18 +324,25 @@ The change planner considers every path in the exact base-to-head diff. An
 `owner-targeted` plan requires a bounded responsibility for every runtime
 change. The [owner manifest](../scripts/local-canonical-change-owners.v1.json)
 defines the ordinary floors. Its first phase independently rechecks the plan,
-runs `git diff --check`, and validates changed Markdown. Three sequential
-`npm ci` phases then prepare root, Apps and web-planning dependencies.
+runs `git diff --check`, and validates changed Markdown. The selected checks then prepare the dependency trees they use with sequential `npm ci` phases.
 
 For edits confined to verification tooling and its planning rules,
-`verification-review` selects no product phases. Changed returns
-`review_required` (exit 2) without spending an attempt. Reviewers choose the
-evidence needed for the decision. If a proposal changes the selector or its
-inputs, planning runs the accepted-base implementation against both immutable
-Git revisions. An independent reviewer can run the planner from a clean
-checkout of that base. A base that predates this rule keeps its own result.
-Mixed product changes retain their product obligations. The document validator
-accepts `--plan verification-review` for collateral Markdown.
+`verification-review` asks for evidence of the affected verifier behavior.
+An unresolved consumer yields `consumer-review` with the relevant source or
+package command. Both results return `review_required` (exit 2) from Changed
+before reserving an attempt. Mixed changes report their known product checks in `required_product_plan`. Inspect the sources in both revisions. A path in
+an evidence record calls for checking that reference. A reader, product
+command or packaged input calls for checks of the behavior that consumes it.
+Record the resolved obligation and evidence in the PR. The standalone Markdown
+validator accepts either plan for the static part of this review.
+
+When the proposal changes the selector, its inputs or the verification entry
+point, run the planner command above from a clean checkout of the accepted
+base with both Git commits available. Confirm that checkout's HEAD equals the
+accepted base before invoking Node. This starts the decision in trusted code.
+A candidate-side preview may forward to the base after it loads its own
+modules. Use that preview for development only. A base that predates a new
+rule keeps its own result. Mixed product changes retain their product obligations.
 
 #### Choosing checks for a reviewed change
 
@@ -369,16 +377,12 @@ TypeScript, Integration contains the build and client check, and Project
 Experience contains the same Browser operation. The GuideBrief regression
 retains Unit alongside its product owner's checks.
 
-For the mixed recipient client the planner compares the two Git blobs. The
-existing transport, grants, write and reconciliation handlers must agree.
-Earlier presentation statements can move as complete units and newly
-introduced operations must fit a restricted set of DOM and read operations.
-The pinned Node executable's bundled JavaScript parser reads source as data
-before dependency installation. An unavailable parser, unrecognised change,
-or new storage/authority responsibility retains Full. The same default covers
-unassigned files, shared infrastructure and changes to selection itself.
-Full retains the applicable Browser floor and adds requested Browser owners.
-Explicit Full continues to select all seven permanent Browser phases.
+Changes to the mixed recipient page or client need a reviewer to inspect the
+exact diff for changes to transport, grants, storage and reconciliation. The
+planner reports these paths together with the four registered product checks.
+A check proposal cannot resolve the semantic question. Changes confined to
+the registered recipient tests may use a proposal for their four checks.
+An explicit Full still includes all seven permanent Browser phases.
 
 The original receipt binds the normalized proposal, executable phase
 definitions and observed rows to the frozen inputs. A fresh validator derives
@@ -393,33 +397,25 @@ setup owners select three named checks: `codex-companion-discovery`,
 complete existing unit children, including Apps SDK discovery/parsing and the
 plugin test's hook consumers, through the same isolated runner and cleanup.
 Each check has its own phase and receipt row; this is not an aggregate unit
-PASS. All three clean dependency installations remain required. Full unit
+PASS. These children use the root runner and Apps SDK, so prepare root and Apps. Full unit
 retains all of these checks; a mixed owner requiring unit subsumes the named
 checks. Shared hooks/configuration, MCP implementation, package changes,
-renames, deletions, unmatched paths and verification machinery retain their
-broader classification. Changes to this selection itself require Full.
+renames, deletions, and unmatched paths retain their applicable classification.
+For changes to verification machinery or selection, apply the accepted-base
+review rule above; mixed product changes retain their product obligations.
 
-The manifest is intentionally a narrow admission list, not an inference engine.
-A top-level `scripts/`, `lib/`, `app/`, `components/`, `tests/`, or `fixtures/`
-path does not by itself select either targeted or full verification. Known
-single-owner product changes include the corresponding detailed Browser owner;
-multiple Browser owners, shared composition, or unknown Browser ownership fail
-closed to `full-canonical`. Documentation may accompany a targeted owner
-without dropping its behavioral phases; the exact-change validator retains the
-affected Markdown/reference and machine-interface checks. A runtime
-receipt does not replace those focused checks. Full plans retain the same focused
-documentation obligations in addition to runtime qualification.
+Changed combines the checks of known product owners. Independent Browser
+journeys contribute their own phases. An explicit composition mapping adds
+Golden. Unknown paths, name-only risk matches, unsupported file changes and
+unresolved document readers report their paths for review. For a mixed edit,
+the review result also reports any established product floor, including Full
+when an explicit shared product boundary requires it. Changed returns before
+reserving a slot. The reviewer resolves the open obligation and arranges the
+reported product checks under the task's grant.
 
-For changed-mode Full plans, Browser selection uses the remaining changes after
-the exact-tree responsibility classifier has admitted documentation. An admitted
-document does not add unrelated Browser owners; its static checks and semantic
-review obligations remain. A path or Markdown extension alone grants no
-exclusion: unknown or unsafe documents and documents whose executable consumers
-are not covered by an admitted responsibility retain conservative selection.
-All nine non-Browser Full phases remain required. Both pull-request and push
-planner entry points classify their exact base-to-head delta; push does not
-implicitly expand a documentation change. Explicit `verify:local:full` still
-selects every permanent Browser phase.
+An ordinary document adds no Browser phases. Full retains all nine non-Browser
+phases and its applicable Browser inventory. Pull-request and push events
+classify the same two exact trees.
 
 The exact project-experience verification family has a separate targeted owner:
 its Browser executable, private fixture builder, keyed result contract,
@@ -432,39 +428,15 @@ Browser scripts, shared fixture/lifecycle helpers, or owner manifests. The
 [verification architecture audit](../docs/verification/VERIFICATION_OWNERSHIP_AUDIT.md)
 records consumers, exclusions, comparative plans, and retained responsibilities.
 
-The audited `hypothesis-cache-study` research family has a separate exact-path
-owner. It retains the exact-change validator, all three clean installations,
-typecheck, complete unit and authority suites. Its unit child uses the unchanged
-10-second natural-exit bound and existing resource/cleanup owner. The data file
-`scripts/canonical-research-tests.v1.json` may only enable reviewed test IDs;
-it cannot choose commands, arguments, phases, resource requirements or deadlines.
-The shared loader and owner mapping are verification integrity implementation:
-changing either still requires Full Canonical.
+The exact research sources for `hypothesis-cache-study` select Unit. Unit
+registers the study test directly with a 10-second deadline and requires a
+natural exit. Historical fixture witnesses still bind
+`scripts/canonical-research-tests.v1.json` as an input to those witnesses.
 
-Narrow registration requires valid, canonical data in both exact trees, no
-removed or replaced IDs, no duplicate/unknown IDs, and the complete regular-file
-source/test inventory. Any source in this family requires its registration and
-test even in Full. Deletion, rename, mode changes, unregistered helpers, missing
-or conflicting registration and unknown consumers remain conservative. Existing
-suite children cannot be replaced. This is one source-reviewed family, not a
-research-directory or generic test-addition exemption. Its initial registration
-is empty until that separate implementation enables it. The original #1429
-runner/guard diff still requires Full; this policy does not qualify that PR.
-
-Before this policy is on main, execution of a representative future registration
-is development evaluation only. It must record the actual source/base/head,
-selected and completed checks, failures, elapsed time and cleanup separately
-from the introducing policy PR's required exact-head Full qualification. Never
-substitute a hypothetical integration base or a development report for a receipt.
-
-Deletion is classified by the responsibility being removed. The audited pure-doc
-disposition path above is separate from executable deletion. Only an explicitly
-registered owner whose manifest deletion policy is `targeted` may use the
-bounded path; this version admits that behavior only for the dedicated Local
-Canonical owner-contract fixture namespace. Renames, copies, deletions with
-public/runtime/data/compatibility/security responsibility or unproven
-consumers, and all unmatched ownership select `full-canonical`. Filename, age,
-static import reachability, and absence of navigation are not consumer proof.
+For an executable deletion, copy, rename or mode change, inspect the old and
+new consumers, packaging and compatibility. An unknown Browser owner records
+the unassigned path and retains known journeys and the non-Browser product
+floor. A path alone cannot expand an unresolved change to all seven journeys.
 
 Invalid or unavailable SHAs and identical base/head are identity failures, not
 permission to run another plan.
@@ -498,12 +470,12 @@ dependency phase runs before consumers under the same checkout/maintenance
 owner, has a finite bound, and is included in exact lock/receipt validation.
 Existing test deadlines and historical fixture inputs remain unchanged.
 
-Core/protocol, schema/migration/current-data, security/credentials/authority/
-process-isolation, shared native-host/runtime, package/build/distribution,
-compatibility, broad product composition, and unknown responsibilities remain
-full. Changes to the planner, owner manifests, executor, receipt, evidence
-projection, or their integrity contracts also remain full: a new narrow policy
-cannot approve its own implementation.
+Explicitly registered shared product boundaries retain their Full obligation.
+Path fragments identify a review question about the affected responsibility.
+For changes to the planner, owner
+manifests, executor, receipt, evidence projection or their integrity contracts,
+apply the accepted-base Changed rules above. An explicit Full request selects
+the complete workload.
 
 Focused integration and operability commands remain available:
 
@@ -623,9 +595,11 @@ random-suffixed receipt/log names, including failed acquisitions.
 Quick treats installed dependencies as feedback inputs only. Documentation-only
 changes require no Local Canonical execution. Operating-policy-only changed
 execution does not consult or replace installed dependencies.
-Owner-targeted and Full Canonical execution replace all three installed
-`node_modules` trees through sequential `npm ci` operations bound to the exact
-committed root, Apps and web-planning lockfiles. The clean preparation phases precede every
+Full Canonical replaces the root, Apps and web-planning installed trees through
+sequential `npm ci` operations against their committed lockfiles. Targeted
+checks take the union of their required trees. The reuse family needs root and
+Apps. Standalone Web typecheck and build need root and Web. The deterministic
+client check uses Node built-ins and tracked source and needs no install. The shared suites and Browser retain all three. The clean preparation phases precede every
 dependency-consuming targeted owner, are recorded in the fixed planner phase
 inventory, and must pass for the receipt to be deciding. A stale, foreign,
 locally polluted, reused, incomplete, reordered, or unattested installed tree

@@ -7,7 +7,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { GUIDE_BRIEF_COMPONENT_TEST } from "./canonical-verification-selection.mjs";
-import { loadResearchTestSteps } from "./canonical-research-registration.mjs";
 
 import {
   assertCanonicalConcurrentChildLabelsV01,
@@ -151,6 +150,17 @@ const reviewedRevisionSteps = ["revision", "settlement", "browser", "git", "git-
 
 const suites = {
   unit: [
+    {
+      id: "hypothesis-cache-study",
+      group: "serial",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      label: "hypothesis and adaptive memo cache study outputs, provenance and costs (zero model)",
+      command: process.execPath,
+      args: ["scripts/test-hypothesis-cache-study.mjs"],
+      cwd: repoRoot,
+      timeoutMs: 10_000,
+      requireNaturalExit: true,
+    },
     {
       id: "prospective-requalification-evidence", label: "explicit prospective requalification evidence and authority refusals",
       requirements: ["filesystem", "immutable-fixture-input"],
@@ -1934,21 +1944,6 @@ const suites = {
   "e2e-continuity": [{ ...continuityStep }],
   "e2e-golden": [{ ...goldenStep }],
 };
-
-// Additions cannot override or filter existing children. The reviewed loader
-// owns commands, phase, deadlines and the mandatory source/test inventory.
-const existingIds = Object.values(suites).flat().map(step => step.id).filter(Boolean);
-const researchSteps = loadResearchTestSteps(repoRoot, existingIds);
-suites.unit.push(...researchSteps);
-suites.authority.push({
-  id: "canonical-research-registration",
-  label: "audited research registration and conservative selection contract",
-  command: process.execPath,
-  args: ["scripts/test-canonical-research-registration.mjs"],
-  cwd: repoRoot,
-  timeoutMs: 30_000,
-  requireNaturalExit: true,
-});
 
 const integrationInventory = suites.integration;
 // Reuse the complete registered children, including their timeout and resource
