@@ -48,7 +48,7 @@ import {
   planCanonicalChange,
 } from "./canonical-change-planner.mjs";
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { admitIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { admitVerificationContext, assertVerificationContext, verificationAnchorRoot, inspectVerificationCompanionPreservation, observeReviewedRevisionSettlementState } from "./local-canonical-verification-context.mjs";
@@ -1264,7 +1264,8 @@ export async function executeLocalCanonicalVerification({
           : plan.selected_plan === "operating-policy-only"
             ? "operating_policy_only_no_dependency_install"
             : plan.selected_plan === OWNER_TARGETED_PLAN
-              ? "owner_targeted_clean_npm_ci_root_and_nested"
+              ? (plan.planner_targeted_phase_ids.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id)).length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length
+                ? "owner_targeted_clean_npm_ci_root_and_nested" : "owner_targeted_clean_npm_ci_for_selected_checks")
               : mode === "quick"
                 ? "existing_installed_trees_feedback_only"
                 : "documentation_only_no_dependency_install",
@@ -1274,7 +1275,7 @@ export async function executeLocalCanonicalVerification({
           plan.selected_plan === OWNER_TARGETED_PLAN) &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
-          .length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length &&
+          .length === phaseDefinitions.filter(phase => phase.id.startsWith("dependencies-")).length &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
           .every((phase) => phase.status === "pass")
@@ -1821,13 +1822,15 @@ function operatingPolicyPhases({ baseSha, headSha }) {
 function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds, selection }) {
   const reuseIds = Array.isArray(targetedPhaseIds)
     ? targetedPhaseIds.filter((id) => CODEX_REUSE_PHASE_IDS.includes(id)) : [];
+  const phases = Array.isArray(targetedPhaseIds) ? targetedPhaseIds.slice(1) : [];
+  const dependencies = phases.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const checks = phases.filter(id => !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const scopes = JSON.stringify(dependencies);
+  // An accepted older planner can still prescribe all three lockfile installs.
   if (
-    !Array.isArray(targetedPhaseIds) ||
-    targetedPhaseIds.length < 5 ||
-    targetedPhaseIds[0] !== "targeted-change-validator" ||
-    targetedPhaseIds[1] !== "dependencies-root" ||
-    targetedPhaseIds[2] !== "dependencies-nested" ||
-    targetedPhaseIds[3] !== "dependencies-web-planning" ||
+    !checks.length || targetedPhaseIds[0] !== "targeted-change-validator" ||
+    (scopes !== JSON.stringify(targetedDependencies(checks)) &&
+      scopes !== JSON.stringify(OWNER_TARGETED_DEPENDENCY_PHASE_IDS)) ||
     new Set(targetedPhaseIds).size !== targetedPhaseIds.length ||
     (reuseIds.length > 0 && (targetedPhaseIds.includes("unit") ||
       JSON.stringify(reuseIds) !== JSON.stringify(CODEX_REUSE_PHASE_IDS))) ||

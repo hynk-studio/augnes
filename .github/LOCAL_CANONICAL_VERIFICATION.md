@@ -325,8 +325,7 @@ The change planner considers every path in the exact base-to-head diff. An
 `owner-targeted` plan requires a bounded responsibility for every runtime
 change. The [owner manifest](../scripts/local-canonical-change-owners.v1.json)
 defines the ordinary floors. Its first phase independently rechecks the plan,
-runs `git diff --check`, and validates changed Markdown. Three sequential
-`npm ci` phases then prepare root, Apps and web-planning dependencies.
+runs `git diff --check`, and validates changed Markdown. The selected checks then prepare the dependency trees they use with sequential `npm ci` phases.
 
 For edits confined to verification tooling and its planning rules,
 `verification-review` asks for evidence of the affected verifier behavior.
@@ -399,7 +398,7 @@ setup owners select three named checks: `codex-companion-discovery`,
 complete existing unit children, including Apps SDK discovery/parsing and the
 plugin test's hook consumers, through the same isolated runner and cleanup.
 Each check has its own phase and receipt row; this is not an aggregate unit
-PASS. All three clean dependency installations remain required. Full unit
+PASS. These children use the root runner and Apps SDK, so prepare root and Apps. Full unit
 retains all of these checks; a mixed owner requiring unit subsumes the named
 checks. Shared hooks/configuration, MCP implementation, package changes,
 renames, deletions, and unmatched paths retain their applicable classification.
@@ -602,9 +601,11 @@ random-suffixed receipt/log names, including failed acquisitions.
 Quick treats installed dependencies as feedback inputs only. Documentation-only
 changes require no Local Canonical execution. Operating-policy-only changed
 execution does not consult or replace installed dependencies.
-Owner-targeted and Full Canonical execution replace all three installed
-`node_modules` trees through sequential `npm ci` operations bound to the exact
-committed root, Apps and web-planning lockfiles. The clean preparation phases precede every
+Full Canonical replaces the root, Apps and web-planning installed trees through
+sequential `npm ci` operations against their committed lockfiles. Targeted
+checks take the union of their required trees. The reuse family needs root and
+Apps. Standalone Web typecheck and build need root and Web. The deterministic
+client check runs from root. The shared suites and Browser retain all three. The clean preparation phases precede every
 dependency-consuming targeted owner, are recorded in the fixed planner phase
 inventory, and must pass for the receipt to be deciding. A stale, foreign,
 locally polluted, reused, incomplete, reordered, or unattested installed tree

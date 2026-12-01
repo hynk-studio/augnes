@@ -55,7 +55,8 @@ const projectExperienceVerificationPaths = [
 let comparison = null;
 const targetedPhaseIds = (...ownerPhaseIds) => [
   "targeted-change-validator",
-  ...OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
+  ...(ownerPhaseIds.every(id => CODEX_REUSE_PHASE_IDS.includes(id))
+    ? ["dependencies-root", "dependencies-nested"] : OWNER_TARGETED_DEPENDENCY_PHASE_IDS),
   ...ownerPhaseIds,
 ];
 

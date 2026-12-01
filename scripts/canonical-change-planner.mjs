@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, validateVerificationSelection } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, targetedDependencies, TARGETED_DEPENDENCIES, validateVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -40,11 +40,7 @@ export const PERMANENT_BROWSER_PHASE_IDS = Object.freeze([
 export const VERIFIER_REVIEW_PLAN = "verification-review";
 export const CONSUMER_REVIEW_PLAN = "consumer-review";
 export const OWNER_TARGETED_PLAN = "owner-targeted";
-export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = Object.freeze([
-  "dependencies-root",
-  "dependencies-nested",
-  "dependencies-web-planning",
-]);
+export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = TARGETED_DEPENDENCIES;
 export const TARGETED_PHASE_ORDER = Object.freeze([
   ...changeOwnerManifest.targeted_phase_order,
 ]);
@@ -929,11 +925,7 @@ function changedPaths(change) {
 }
 
 function orderedTargetedPhases(phaseIds) {
-  const selected = new Set([
-    "targeted-change-validator",
-    ...OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
-    ...phaseIds,
-  ]);
+  const selected = new Set(phaseIds);
   // The complete unit suite already runs these exact children. Mixed owners
   // retain that broader obligation without running the same checks twice.
   if (selected.has("unit")) {
@@ -947,6 +939,8 @@ function orderedTargetedPhases(phaseIds) {
     selected.delete("web-recipient-build");
   }
   if (selected.has("e2e-project-experience")) selected.delete(RECIPIENT_BROWSER);
+  for (const id of targetedDependencies(selected)) selected.add(id);
+  selected.add("targeted-change-validator");
   const ordered = TARGETED_PHASE_ORDER.filter((phaseId) =>
     selected.has(phaseId)
   );

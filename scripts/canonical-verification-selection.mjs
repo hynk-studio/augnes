@@ -1,3 +1,4 @@
+import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 
@@ -10,6 +11,26 @@ export const RECIPIENT_CHECKS = Object.freeze({
   [RECIPIENT_BROWSER]: { args: ["scripts/run-web-planning.mjs", "succession-browser"], timeoutMs: 240_000 },
 });
 export const RECIPIENT_CHECK_IDS = Object.freeze(Object.keys(RECIPIENT_CHECKS));
+export const TARGETED_DEPENDENCIES = Object.freeze(["dependencies-root", "dependencies-nested", "dependencies-web-planning"]);
+
+export function targetedDependencies(checks) {
+  // The common runner loads tsx from root. Companion discovery also loads the
+  // Apps SDK. The isolated Web checks use the root tools and Web packages.
+  const needs = new Set();
+  for (const id of checks) {
+    if (CODEX_REUSE_PHASE_IDS.includes(id)) {
+      needs.add("dependencies-root");
+      needs.add("dependencies-nested");
+    } else if (RECIPIENT_CHECK_IDS.includes(id) && id !== RECIPIENT_BROWSER) {
+      needs.add("dependencies-root");
+      if (id !== "web-continuation-client") needs.add("dependencies-web-planning");
+    } else {
+      return TARGETED_DEPENDENCIES;
+    }
+  }
+  return TARGETED_DEPENDENCIES.filter(id => needs.has(id));
+}
+
 const recipientClient = "apps/web_planning/src/continuation-client.js.txt";
 const recipientPage = "apps/web_planning/src/continuation-page.ts";
 const recipientTests = new Set([
