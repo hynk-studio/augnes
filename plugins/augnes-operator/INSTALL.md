@@ -2,6 +2,10 @@
 
 ## One ordinary local setup path
 
+These steps set up the Operator and Companion on macOS. For Linux or Windows
+source development, use the
+[foreground source setup](../../README.md#local-source-setup).
+
 1. From this repository root, register the repo-local marketplace and install
    the reviewed plugin once:
 
@@ -28,8 +32,6 @@
    return this address. If no verified address is returned, run
    `npm run augnes:service:status` and use the
    [ordinary recovery guidance](#ordinary-use-and-recovery).
-   For Linux/Windows source development, use
-   the [foreground Quickstart](../../README.md#quickstart).
 
    Connect the intended local project in the Browser. If you want to use its
    protected Browser editors, run `npm run augnes -- access` from another
@@ -87,10 +89,9 @@ therefore provides only its skills, MCP server, and default prompt. The trusted
 Augnes checkout owns its operator hooks in `.codex/hooks.json`; their commands
 resolve scripts from `git rev-parse --show-toplevel` and contain no user-local
 absolute path. `PreToolUse` observes only shell commands and denies a small set
-of direct high-confidence authority violations. `PostToolUse` reviews only
-explicit structured status for known verification commands, not arbitrary
-words in command output. No `Stop` hook is registered, so an automatic
-continuation cannot replace or condense the assistant's final answer.
+of direct high-confidence authority violations. No `Stop` hook is registered,
+so an automatic continuation cannot replace or condense the assistant's
+final answer.
 
 Plugin version 0.5.0 replaces stale pre-0.5 workflow-skill inventories while
 preserving the same Companion lifecycle and repository-continuity owners.
@@ -185,6 +186,15 @@ Companion channel to read the current packet's selected notes. Supply
 Browser login/token is required for this read; Browser authentication and
 mutation controls are unchanged. See the
 [source-read contract](../../docs/CODEX_CURRENT_CONTINUITY_V0_1.md#explicit-current-work-source-read).
+To choose which current notes to open, use the same tool with
+`sourceSelection: { mode: "inventory" }`. It returns source metadata and text
+sizes without note bodies. Then pass
+`sourceSelection: { mode: "selected", sourceBindings: ["<returned source_binding>"] }`
+with the same Resume binding to open exact whole notes. Both views support
+`includeWorkDefinition: true`. Omit `sourceSelection` for the existing complete
+read when every note is useful. The response identifies its coverage; inventory
+metadata is not a substitute for reading the relevant source. Each call still
+validates all notes locally, so compare both calls when assessing delivery cost.
 If the loaded client lacks this tool, compare it with the reviewed installed
 package before an explicit update. The Companion UI must support the requested
 contract through its normal lifecycle. Candidate qualification in a disposable runtime does not

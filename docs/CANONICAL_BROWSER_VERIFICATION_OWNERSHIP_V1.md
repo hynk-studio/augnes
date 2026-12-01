@@ -326,37 +326,12 @@ completion, selection, lifecycle or qualification evidence.
 
 ## Changed-file selection
 
-The Browser manifest remains the semantic owner map; the Local Canonical change
-owner manifest decides whether that Browser ownership is narrow enough for an
-`owner-targeted` plan. The planner applies both manifests conservatively:
-
-- project entry, lifecycle, ProductShell, responsive, and presentation changes
-  select project experience;
-- operator session, review, native-host, automation, semantic decision, and
-  candidate changes select the relevant operator children;
-- portability, recovery, reconciliation, persistent lineage, and Perspective
-  continuity changes select continuity;
-- a known single detailed Browser owner may join typecheck and unit in an
-  `owner-targeted` deciding plan after the fixed clean root and nested
-  dependency preparation;
-- the exact project-experience verification family also retains the authority
-  suite, whose static policy contract consumes the Browser executable; its
-  seven admitted paths are enumerated in the Local Canonical change owner
-  manifest, with no prefix-based extension to new helpers;
-- first-work-to-result composition changes select golden plus affected detailed
-  owners and therefore require `full-canonical` in the current planner;
-- shared runtime, fixture, lifecycle, planner, executor, receipt, or ambiguous
-  cross-owner changes select all seven phases through `full-canonical`;
-- multiple detailed Browser owners require `full-canonical`; a targeted plan
-  cannot omit their cross-boundary proof;
-- unknown or ambiguous verification ownership selects all seven phases through
-  `full-canonical`;
-- full-canonical selects all seven phases.
-
-Documentation-only changes remain eligible for the existing bounded
-documentation selection when their paths and links validate. Browser/product
-deletion is not targeted in this version. Renames, executable-mode changes,
-unknown paths, or invalid planner inputs fail closed.
+The Browser manifest maps product changes to journeys. Independent journeys
+contribute their own checks. An explicit composition mapping adds Golden to
+the affected detailed journeys. The
+[Local Canonical policy](../.github/LOCAL_CANONICAL_VERIFICATION.md#changed)
+defines how Changed combines those checks with other owners, reports known
+checks during consumer review, and selects the Browser phases for Full.
 
 ## Deciding Local Canonical receipt
 

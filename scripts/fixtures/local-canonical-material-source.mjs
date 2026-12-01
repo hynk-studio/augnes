@@ -5,6 +5,7 @@ import {readFileSync,existsSync,rmSync,readdirSync,writeFileSync,chmodSync} from
 import {syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {fixtureRunId} from './local-canonical-improvement.mjs';
 import {fixtureNow} from './local-canonical-authority-clock.mjs';
 import {digest} from '../local-canonical-inputs.mjs';
 import {CANONICAL_NODE_VERSION} from '../local-canonical-environment.mjs';
@@ -206,7 +207,7 @@ async function materialIntegrationControls(c,h,mode,callback,seedSources,prepare
   }
   const rebuild=()=>{review.report=ref('review.md',`Synthetic separate review ${p.head} ${p.tree} ${digest(p.integration)} ${review.delta_sha256}\n`);p.review=ref('review.json',review);h.write(file,canonicalSerialize(p));proof=readSourceCorrectionProof(file,c.checkout);};
   const prepare=()=>prepareAcceptedMainIntegrationCandidate({anchorRoot:c.anchor,repositoryRoot:c.checkout,proof,acceptedMain:main,runtimeInputs:c.inputs,live});
-  const request=extra=>({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:c.branch,head,tree,acceptedMain:main,runId:'material-reviewed-integration',
+  const request=extra=>({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:c.branch,head,tree,acceptedMain:main,runId:fixtureRunId('material-reviewed-integration'),
    contractFingerprint:digest(declaration),sourceCorrection:proof,revisionInputs:c.inputs,revisionLive:live,assertCurrent(){},...extra});
   rebuild();
   if(accounted){
