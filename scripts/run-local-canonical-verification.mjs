@@ -30,7 +30,7 @@ import { isImprovement, hasImprovementMarker, authorizeImprovement, observeImpro
 import { readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
 import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
 import { createGitHubObserverAuthorizationTransport } from "./github-main-branch-transport.mjs";
-import { prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
+import { observeAssociatedPullRequests, prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
 import { recordInterruptionConsumerSettlement, discardInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, gitRevisionInventory,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
@@ -579,9 +579,10 @@ export async function executeLocalCanonicalVerification({
     targetedPhaseIds: plan.planner_targeted_phase_ids,
     selection: plan.verification_selection,
   });
-  const taskAdmission = pullRequest === null || !decidingTask ? null : prepareVerificationTask({
+  const taskTransport = pullRequest === null || !decidingTask ? null : createGitHubObserverAuthorizationTransport(Number(pullRequest));
+  const taskAdmission = !taskTransport ? null : await prepareVerificationTask({
     anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, identity: identityBefore, taskScope, sourceCorrection,
-    pr: await createGitHubObserverAuthorizationTransport(Number(pullRequest)).pullRequest(),
+    pr: await taskTransport.pullRequest(), associatedPullRequests: observeAssociatedPullRequests,
     target: { pull_request:Number(pullRequest), base:baseSha, head:headSha, phase_ids:phaseDefinitions.map(phase => phase.id),
       selection_sha256:plan.verification_selection ? selectionDigest(plan.verification_selection) : null,
       maximum_total_attempts:maximumTotalAttempts === null ? null : Number(maximumTotalAttempts) }, previousCheckout:predecessorRoot,
@@ -840,7 +841,7 @@ export async function executeLocalCanonicalVerification({
             if (reviewed && (((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || plan.selected_plan !== "full-canonical" ||
                 digest(phaseDefinitions.map(p => p.id)) !== digest(REVIEWED_REVISION_PHASES))) throw Object.assign(new Error("reviewed_revision_workload_invalid"), { code: "reviewed_revision_workload_invalid" });
             attempt = await beginAttempt({ anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, checkoutOwner,
-              branch: taskAdmission?.branch ?? identityBefore.branch, task: taskAdmission?.task, head: headSha, tree: inputs.snapshot().binding.tree, runId,
+              branch: taskAdmission?.branch ?? identityBefore.branch, task: taskAdmission?.task, predecessorPr: taskAdmission?.predecessorPr, head: headSha, tree: inputs.snapshot().binding.tree, runId,
               contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs, acceptedMain: baseSha,
               recoveryProof: recoveryProofPath ? readRecoveryProof(resolveArtifactPath(recoveryProofPath)) : null,
               ...(interruptionProof ? { interruption: {

@@ -1,8 +1,10 @@
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readVerificationSelection, selectionDigest } from './canonical-verification-selection.mjs';
-import { createGitHubObserverAuthorizationTransport } from './github-main-branch-transport.mjs';
+import { AUTHORIZED_GITHUB_REPOSITORY, createGitHubObserverAuthorizationTransport,
+  GITHUB_TRANSPORT_TIMEOUT_MS, GITHUB_TRANSPORT_MAX_BYTES } from './github-main-branch-transport.mjs';
 import { assertCorrectionTask, inspectAttemptHistory } from './local-canonical-attempts.mjs';
 import { collectRepositoryIdentity, runGit } from './local-canonical-environment.mjs';
 import { assertTaskCapacity, checkPullRequestTarget, INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA,
@@ -11,9 +13,24 @@ import { inspectInterruptionWitness, inspectPriorBootInterruptionWitness } from 
 import { admitVerificationContext, verificationAnchorRoot } from './local-canonical-verification-context.mjs';
 import { admitAndResolveVerificationPlan, buildPhasePlan } from './run-local-canonical-verification.mjs';
 
+// Use a verifier-only GET. The shared transport and its existing callers do
+// not acquire any new API surface or runtime dependency.
+export function observeAssociatedPullRequests(commit) {
+  if (!/^[a-f0-9]{40}$/u.test(commit ?? "")) throw new Error("Invalid predecessor commit");
+  try {
+    return JSON.parse(execFileSync("gh", ["api", `repos/${AUTHORIZED_GITHUB_REPOSITORY}/commits/${commit}/pulls`,
+      "--hostname", "github.com", "--method", "GET", "--header", "Cache-Control: no-cache"], {
+      encoding:"utf8", timeout:GITHUB_TRANSPORT_TIMEOUT_MS, maxBuffer:GITHUB_TRANSPORT_MAX_BYTES,
+      stdio:["ignore", "pipe", "pipe"],
+    }));
+  } catch {
+    throw Object.assign(new Error("GitHub predecessor PR association could not be observed"), {code:"github_predecessor_pr_unavailable"});
+  }
+}
+
 // Preparation observes the same target and predecessor for both admission formats.
 // Only the family reservation consumes an invocation.
-export function prepareVerificationTask({ anchorRoot, repositoryRoot, identity, pr, target, previousCheckout, taskScope = null, legacy = false, sourceCorrection = null }) {
+export function prepareVerificationTask({ anchorRoot, repositoryRoot, identity, pr, target, previousCheckout, taskScope = null, legacy = false, sourceCorrection = null, associatedPullRequests = null }) {
   // The ordinary integration-base contract verifies the declared range. An
   // older comment-bound grant also requires the PR's current base SHA.
   checkPullRequestTarget(pr, target.pull_request, legacy ? target.base : null, target.head, identity.branch ?? null);
@@ -27,8 +44,21 @@ export function prepareVerificationTask({ anchorRoot, repositoryRoot, identity, 
         history.attempt_id !== sourceCorrection.prior_attempt_id || sourceCorrection.branch !== scope.branch ||
         sourceCorrection.head !== scope.head || sourceCorrection.tree !== scope.tree)
       throw new Error('The correction needs its settled predecessor and current PR target');
-    assertCorrectionTask(history.verification_task, history.consumed_attempts, task, sourceCorrection);
-    return { branch:scope.branch, task };
+    const previous = history.previous;
+    const finish = (predecessorPr = null) => {
+      assertCorrectionTask(history.verification_task, history.consumed_attempts, task, sourceCorrection, previous, predecessorPr);
+      return { branch:scope.branch, task, predecessorPr };
+    };
+    if (history.verification_task || !associatedPullRequests) return finish();
+    // GitHub establishes the old head's PR association, not permission. The
+    // explicit current task supplies that; no old reservation is rewritten.
+    return Promise.resolve(associatedPullRequests(previous.head)).then(rows => {
+      const associated = Array.isArray(rows) && rows.some(row => row?.number === pr.number &&
+        row.base?.ref === "main" && row.base?.repo?.full_name === AUTHORIZED_GITHUB_REPOSITORY &&
+        row.head?.ref === scope.branch && row.head?.repo?.full_name === AUTHORIZED_GITHUB_REPOSITORY);
+      return finish(associated ? {source:"github-associated-pull-request", repository:AUTHORIZED_GITHUB_REPOSITORY,
+        pull_request:scope.pull_request, branch:scope.branch, head:previous.head} : null);
+    });
   }
   if (!history && !legacy && previousCheckout == null) return { branch:scope.branch, task };
   if (!history || !identity.detached || history.restricted_history || history.completion_present)
