@@ -102,21 +102,34 @@ export function planCanonicalChange({
   classifyVerificationTooling(changes, classifications, reader, cwd, baseSha, headSha);
   const owners = [...new Set(classifications.map(item => item.ownerId))].sort(compareCodeUnits);
   const reviews = classifications.filter(item => item.kind === "review" || item.kind === "verifier");
+  const unavailable = new Set(classifications.flatMap(item => item.acceptedInputsToReview ?? []));
+  if (unavailable.size) reviews.push({ kind: "review",
+    obligations: [...unavailable].map(file => "inspect_accepted_planner_input:" + file) });
   const products = classifications.filter(item => item.kind === "targeted" || item.kind === "full" || item.phaseIds?.length);
   const fullReasons = products.filter(item => item.kind === "full").map(item => item.reason);
   const productPlan = fullReasons.length ? "full-canonical" : products.length ? OWNER_TARGETED_PLAN : null;
   const documentationOnly = classifications.every(item => item.kind === "documentation");
   const operatingPolicyOnly = !documentationOnly && classifications.every(item =>
     ["documentation", "policy-documentation"].includes(item.kind));
+  const targetedPhaseIds = productPlan === OWNER_TARGETED_PLAN
+    ? orderedTargetedPhases([...products.flatMap(item => item.phaseIds), ...(review?.checks ?? [])]) : [];
+  let browserPhaseIds = targetedPhaseIds.filter(id => PERMANENT_BROWSER_PHASE_IDS.includes(id) || id === RECIPIENT_BROWSER);
+  if (productPlan === "full-canonical") {
+    const fullChanges = changes.filter((_, i) => classifications[i].kind === "full");
+    const browser = classifyCanonicalBrowserOwnership(fullChanges);
+    const floor = new Set(browser.phase_ids);
+    for (const product of products) {
+      for (const id of product.phaseIds ?? []) floor.add(id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
+    }
+    browserPhaseIds = PERMANENT_BROWSER_PHASE_IDS.filter(id => floor.has(id));
+    if (browser.unassigned_paths?.length && browserPhaseIds.length < PERMANENT_BROWSER_PHASE_IDS.length) {
+      reviews.push({ kind: "review", obligations: browser.unassigned_paths.map(file => "inspect_browser_consumers:" + file) });
+    }
+  }
   const pending = reviews.some(item => item.kind === "review") ? CONSUMER_REVIEW_PLAN
     : reviews.length ? VERIFIER_REVIEW_PLAN : null;
   const selectedPlan = pending ?? productPlan ?? (operatingPolicyOnly ? "operating-policy-only" : "documentation-only");
   const obligations = [...new Set(reviews.flatMap(item => item.obligations ?? [item.reason]))].sort();
-  const targetedPhaseIds = productPlan === OWNER_TARGETED_PLAN
-    ? orderedTargetedPhases([...products.flatMap(item => item.phaseIds), ...(review?.checks ?? [])]) : [];
-  let browserPhaseIds = productPlan === "full-canonical"
-    ? selectCanonicalBrowserPhasesForChanges(changes.filter((_, i) => ["targeted", "full"].includes(classifications[i].kind) || classifications[i].phaseIds?.length))
-    : targetedPhaseIds.filter(id => PERMANENT_BROWSER_PHASE_IDS.includes(id) || id === RECIPIENT_BROWSER);
 
   if (review && pending) {
     throw Object.assign(new Error("resolve review obligations before selecting runtime checks"), { code: "invalid_verification_selection" });
@@ -347,11 +360,20 @@ function classifyVerificationTooling(changes, classifications, reader, cwd, base
       ["A", "M", "D"].includes(change.status) &&
       (!change.oldPath || change.oldMode === "100644") && (!change.newPath || change.newMode === "100644") ? [index] : [];
   });
-  if (!indices.length || !plannerInputs.every(file => reader.tree(base).get(file)?.mode === "100644" &&
-      reader.read(base, file) === readFileSync(path.join(repositoryRoot, file), "utf8"))) return;
+  if (!indices.length) return;
+  const unavailable = plannerInputs.filter(file => reader.tree(base).get(file)?.mode !== "100644" ||
+    reader.read(base, file) !== readFileSync(path.join(repositoryRoot, file), "utf8"));
+  if (unavailable.length) {
+    for (const i of indices) classifications[i].acceptedInputsToReview = unavailable;
+    return;
+  }
+  const files = indices.map(i => changes[i].newPath ?? changes[i].oldPath);
+  const observe = paths => [base, head].map(revision => toolingConsumers(cwd, revision, paths, reader));
+  const combined = observe(files);
+  const distinguishProductFiles = files.length > 1 && combined.some(use => use.product);
   for (const index of indices) {
     const file = changes[index].newPath ?? changes[index].oldPath;
-    const uses = [base, head].map(revision => toolingConsumers(cwd, revision, [file], reader));
+    const uses = distinguishProductFiles ? observe([file]) : combined;
     if (uses.some(use => use.product)) {
       classifications[index] = fullClassification("local-canonical-integrity", "product_uses_verification_tool:" + file);
       continue;
@@ -364,10 +386,7 @@ function classifyVerificationTooling(changes, classifications, reader, cwd, base
 }
 
 export function selectCanonicalBrowserPhasesForChanges(changes) {
-  const classification = classifyCanonicalBrowserOwnership(changes);
-  return ["unknown", "shared"].includes(classification.status)
-    ? [...PERMANENT_BROWSER_PHASE_IDS]
-    : classification.phase_ids;
+  return classifyCanonicalBrowserOwnership(changes).phase_ids;
 }
 
 export function classifyCanonicalBrowserOwnership(changes) {
@@ -376,13 +395,13 @@ export function classifyCanonicalBrowserOwnership(changes) {
   }
   const rules = browserOwnerManifest.changed_file_selection;
   const selected = new Set();
-  const unknown = { status: "unknown", phase_ids: [...PERMANENT_BROWSER_PHASE_IDS] };
+  const unassigned = new Set();
   let shared = false;
   let composition = false;
   const add = (phaseId) => selected.add(phaseId);
   for (const change of changes) {
     const changedPaths = [change.oldPath, change.newPath].filter(Boolean);
-    if (!changedPaths.length) return unknown;
+    if (!changedPaths.length) throw new Error("canonical browser ownership requires a source path");
     for (const changedPath of new Set(changedPaths)) {
       let matchedPath = false;
       const normalized = normalizeRepositoryPath(changedPath).toLowerCase();
@@ -421,18 +440,14 @@ export function classifyCanonicalBrowserOwnership(changes) {
         shared = true;
         matchedPath = true;
       }
-      if (!matchedPath) return unknown;
+      if (!matchedPath) unassigned.add(changedPath);
     }
   }
-  if (shared) {
-    return {
-      status: "shared",
-      phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-    };
-  }
+  if (shared) for (const id of PERMANENT_BROWSER_PHASE_IDS) selected.add(id);
   if (composition) add("e2e-golden");
   return {
-    status: composition
+    ...(unassigned.size ? { unassigned_paths: [...unassigned].sort() } : {}),
+    status: unassigned.size ? "unknown" : shared ? "shared" : composition
       ? "composition"
       : selected.size > 1
         ? "multi-owner"
@@ -581,18 +596,15 @@ function classifyChangeResponsibility(change, documentContext) {
     return reviewClassification("repository-operating-policy", `agents_change_requires_full:${relativePath}`);
   }
 
-  const highRiskOwner = changeOwnerManifest.high_risk_owners.find((owner) =>
-    changedPaths(change).some((changedPath) =>
-      matchesPathRules(changedPath, owner.path_rules)
-    )
-  );
-  if (highRiskOwner) {
-    const paths = highRiskOwner.path_rules;
-    // A name fragment identifies a reviewer question. An explicitly registered
-    // path or package boundary supplies the existing product obligation.
-    const explicit = changedPaths(change).some(file => matchesPathRules(file, { ...paths, path_fragments: [] }));
+  const highRiskOwners = changeOwnerManifest.high_risk_owners.filter(owner =>
+    matchesPathRules(relativePath, owner.path_rules));
+  if (highRiskOwners.length) {
+    const explicit = highRiskOwners.find(({ path_rules: rules }) => matchesPathRules(relativePath, {
+      literal_exact_paths: rules.literal_exact_paths, exact_paths: rules.exact_paths,
+    }));
+    const owner = explicit ?? highRiskOwners[0];
     const classify = explicit ? fullClassification : reviewClassification;
-    return classify(highRiskOwner.id, highRiskOwner.reason + ":" + relativePath);
+    return classify(owner.id, owner.reason + ":" + relativePath);
   }
 
   const targetedOwner = changeOwnerManifest.targeted_owners.find((owner) =>

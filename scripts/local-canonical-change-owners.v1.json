@@ -254,6 +254,14 @@
           "package-runtime",
           "package-build",
           "distribution"
+        ],
+        "literal_exact_paths": [
+          "package.json",
+          "package-lock.json",
+          "apps/augnes_apps/package.json",
+          "apps/augnes_apps/package-lock.json",
+          "apps/web_planning/package.json",
+          "apps/web_planning/package-lock.json"
         ]
       }
     },

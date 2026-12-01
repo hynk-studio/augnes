@@ -273,7 +273,6 @@ Document responsibilities are distinct from runtime qualification:
 | Authority/contract documentation | `operating-policy-only`; exact-tree references and actual machine-consumed interfaces. Review material authority changes explicitly. No runtime Full Canonical merely for wording, file count, or delegation from another document. |
 | Proven documentation disposition (path or anchor) | Incoming-reference validation against the proposed tree, plus owner/consumer/retention review. An anchor removal is reported even in an otherwise ordinary edit. No runtime PASS is claimed. |
 | Unresolved consumer or disposition | `consumer-review` identifies the source to inspect and retains independently established product checks. Resolve each use before accepting the change. |
-| Unknown or unsupported disposition | Review retained consumers and external obligations. Preserve the applicable product checks for mixed changes. |
 
 The existing change-owner manifest records audited documentation consumers and
 one reference-safe supporting-analysis disposition family. Root `AGENTS.md`,
@@ -434,14 +433,10 @@ registers the study test directly with a 10-second deadline and requires a
 natural exit. Historical fixture witnesses still bind
 `scripts/canonical-research-tests.v1.json` as an input to those witnesses.
 
-Deletion is classified by the responsibility being removed. The audited pure-doc
-disposition path above is separate from executable deletion. Only an explicitly
-registered owner whose manifest deletion policy is `targeted` may use the
-bounded path; this version admits that behavior only for the dedicated Local
-Canonical owner-contract fixture namespace. Renames, copies, deletions with
-public/runtime/data/compatibility/security responsibility or unproven
-consumers, and all unmatched ownership select `full-canonical`. Filename, age,
-static import reachability, and absence of navigation are not consumer proof.
+For an executable deletion, copy, rename or mode change, inspect the old and
+new consumers, packaging and compatibility. An unknown Browser owner records
+the unassigned path and retains known journeys and the non-Browser product
+floor. A path alone cannot expand an unresolved change to all seven journeys.
 
 Invalid or unavailable SHAs and identical base/head are identity failures, not
 permission to run another plan.
@@ -475,10 +470,9 @@ dependency phase runs before consumers under the same checkout/maintenance
 owner, has a finite bound, and is included in exact lock/receipt validation.
 Existing test deadlines and historical fixture inputs remain unchanged.
 
-Core/protocol, schema/migration/current-data, security/credentials/authority/
-process-isolation, shared native-host/runtime, package/build/distribution,
-compatibility, broad product composition, and unknown product responsibilities
-retain their applicable Full coverage. For changes to the planner, owner
+Explicitly registered shared product boundaries retain their Full obligation.
+Path fragments identify a review question about the affected responsibility.
+For changes to the planner, owner
 manifests, executor, receipt, evidence projection or their integrity contracts,
 apply the accepted-base Changed rules above. An explicit Full request selects
 the complete workload.

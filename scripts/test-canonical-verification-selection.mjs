@@ -79,7 +79,7 @@ try {
     assert.equal(plan(head).plan, "consumer-review");
     assert.throws(() => plan(head, review(head, ["web-continuation-client"])), { code: "invalid_verification_selection" });
   }
-  const recovery = change({ "lib/db.ts": "changed\n" });
+  const recovery = change({ "package.json": "{}\n" });
   const expandedFull = plan(recovery, review(recovery, ["e2e-operator-review-control"]));
   assert.equal(expandedFull.plan, "full-canonical");
   assert(expandedFull.browser_phase_ids.includes("e2e-operator-review-control"));
