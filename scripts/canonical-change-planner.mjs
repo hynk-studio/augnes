@@ -247,6 +247,19 @@ function planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, sele
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
+// A bare subcommand named "test" is not a call to the root npm test script.
+function invokesVerificationScript(command, names) {
+  if (names.size === 0) return false;
+  for (const match of command.matchAll(/(?:^|[\s;&|()])(?:npm|pnpm|yarn)(?=\s)([^;&|()\n]*)/gu)) {
+    const words = match[1].match(/"[^"]*"|'[^']*'|[^\s]+/gu) ?? [];
+    const args = words.map(word => word.replace(/^(["'])(.*)\1$/u, "$2"));
+    const run = args.findIndex(word => word === "run" || word === "run-script");
+    if (run !== -1 && names.has(args[run + 1])) return true;
+    if (run === -1 && args.some(word => names.has(word))) return true;
+  }
+  return false;
+}
+
 // A script can be shared through another script or through the product package.
 // Follow literal consumers in both trees, including files outside the diff.
 function productConsumesTooling(cwd, revision, files, reader) {
@@ -265,14 +278,15 @@ function productConsumesTooling(cwd, revision, files, reader) {
       if (visited.has(file)) continue;
       if (file === "package.json") {
         const { scripts = {}, ...manifest } = JSON.parse(reader.read(revision, file));
-        // Verification/test entry points are tooling. A shipped entry point,
+        // Verification, test, and audit commands are tooling. A shipped entry point,
         // lifecycle hook or ordinary command referencing one is a consumer.
-        const commands = new Set(names);
-        for (const [key, value] of Object.entries(scripts)) {
-          if (/^(test|verify)(:|$)/u.test(key) && names.some(name => value.includes(name))) commands.add(key);
-        }
-        const product = JSON.stringify([manifest, Object.entries(scripts).filter(([key]) => !/^(test|verify)(:|$)/u.test(key))]);
-        if ([...commands].some(name => product.includes(name))) return true;
+        const isVerification = key => /^(?:test|verify|audit)(?::|$)/u.test(key);
+        const verification = new Set(Object.entries(scripts)
+          .filter(([key, value]) => isVerification(key) && names.some(name => value.includes(name)))
+          .map(([key]) => key));
+        const ordinary = Object.entries(scripts).filter(([key]) => !isVerification(key));
+        if (names.some(name => JSON.stringify([manifest, ordinary]).includes(name))) return true;
+        if (ordinary.some(([, command]) => invokesVerificationScript(command, verification))) return true;
       } else if (file.startsWith("scripts/")) {
         visited.add(file);
         pending.push(file);

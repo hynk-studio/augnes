@@ -595,6 +595,11 @@ try {
     }
     const verifier = "scripts/local-canonical-interruption-witness.mjs";
     repo.write(verifier, "export const version = 1;\n");
+    repo.write("package.json", JSON.stringify({ scripts: {
+      test: `node ${verifier}`,
+      "audit:boundary-coverage": `node ${verifier}`,
+      "web:test": "node scripts/run-web-planning.mjs test",
+    } }));
     // An older policy-reader pin may lag behind a verifier-only revision.
     repo.write("scripts/local-canonical-attempts.mjs", 'export const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";\n');
     commitAll(repo.cwd, "accepted verification policy");
@@ -609,6 +614,21 @@ try {
     assert.deepEqual(scope.browser_phase_ids, []);
     assert.deepEqual(scope.targeted_phase_ids, []);
     assert.equal(resolveVerificationPlan({ ...query(), mode: "full" }).selected_plan, "full-canonical");
+    repo.write("package.json", JSON.stringify({ scripts: {
+      test: `node ${verifier}`,
+      start: "node app.cjs && npm run test",
+    } }));
+    commitAll(repo.cwd, "wire verification into a product lifecycle command");
+    const lifecycleBase = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    repo.write(verifier, "export const version = 3;\n");
+    commitAll(repo.cwd, "modify the verifier used by that command");
+    assert.equal(planCanonicalChange({ ...query(), baseSha: lifecycleBase }).plan, "full-canonical");
+    repo.write("package.json", JSON.stringify({ scripts: {
+      test: `node ${verifier}`,
+      "audit:boundary-coverage": `node ${verifier}`,
+      "web:test": "node scripts/run-web-planning.mjs test",
+    } }));
+    commitAll(repo.cwd, "restore independent package scripts");
     const plannerPath = "scripts/canonical-change-planner.mjs";
     const acceptedPlanner = readFileSync(path.join(repo.cwd, plannerPath), "utf8");
     repo.write(plannerPath, acceptedPlanner.replace("review_affected_verifier_behavior", "review_from_frozen_base"));
