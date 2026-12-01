@@ -599,7 +599,7 @@ Full Canonical replaces the root, Apps and web-planning installed trees through
 sequential `npm ci` operations against their committed lockfiles. Targeted
 checks take the union of their required trees. The reuse family needs root and
 Apps. Standalone Web typecheck and build need root and Web. The deterministic
-client check runs from root. The shared suites and Browser retain all three. The clean preparation phases precede every
+client check uses Node built-ins and tracked source and needs no install. The shared suites and Browser retain all three. The clean preparation phases precede every
 dependency-consuming targeted owner, are recorded in the fixed planner phase
 inventory, and must pass for the receipt to be deciding. A stale, foreign,
 locally polluted, reused, incomplete, reordered, or unattested installed tree

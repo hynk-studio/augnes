@@ -481,15 +481,16 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     const legacy = receipt?.dependencies?.policy === "owner_targeted_clean_npm_ci_root_and_nested";
     const behavior = phases.slice(1).map(phase => phase?.id)
       .filter(id => !OWNER_TARGETED_DEPENDENCY_PHASES.some(row => row.id === id));
+    const scopes = targetedDependencies(behavior);
     const needed = legacy ? OWNER_TARGETED_DEPENDENCY_PHASES :
-      OWNER_TARGETED_DEPENDENCY_PHASES.filter(row => targetedDependencies(behavior).includes(row.id));
+      OWNER_TARGETED_DEPENDENCY_PHASES.filter(row => scopes.includes(row.id));
     const dependencyPhases = phases.filter(phase => typeof phase?.id === "string" && phase.id.startsWith("dependencies-"));
     const dependencyPreparationValid = behavior.length > 0 &&
       (legacy || receipt?.dependencies?.policy === "owner_targeted_clean_npm_ci_for_selected_checks") &&
       receipt?.dependencies?.download_cache ===
         (isolated ? "invocation_private_cache_not_authoritative" : "npm_cache_reuse_permitted_not_authoritative") &&
       receipt?.dependencies?.installed_trees ===
-        "replaced_from_lockfiles_by_npm_ci" &&
+        (needed.length ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required") &&
       dependencyPhases.length === needed.length &&
       dependencyPhases.every((phase, index) => {
         const expected = needed[index];

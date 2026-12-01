@@ -45,6 +45,12 @@ try {
   assert.deepEqual(selected.browser_phase_ids, ["web-succession-browser"]);
   const definitions = buildPhasePlan({ mode: "changed", selectedPlan: selected.plan, baseSha, headSha,
     targetedPhaseIds: selected.targeted_phase_ids, selection: selected.verification_selection });
+  const builtinOnly = buildPhasePlan({ mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
+    targetedPhaseIds: ["targeted-change-validator", "web-continuation-client"], selection: proposed });
+  assert.deepEqual(builtinOnly.map(phase => phase.id), ["targeted-change-validator", "web-continuation-client"]);
+  assert.throws(() => buildPhasePlan({ mode: "changed", selectedPlan: "owner-targeted", baseSha, headSha,
+    targetedPhaseIds: ["targeted-change-validator", "dependencies-root", "web-recipient-build"], selection: proposed }),
+    { code: "invalid_owner_targeted_phase_inventory" });
   const args = definitions[0].args;
   const decoded = JSON.parse(Buffer.from(args[args.indexOf("--selection-data") + 1], "base64url"));
   assert.doesNotThrow(() => validateCanonicalOwnerTargetedChange({ cwd, baseSha, headSha, selection: decoded }));

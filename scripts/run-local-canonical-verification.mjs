@@ -1279,7 +1279,8 @@ export async function executeLocalCanonicalVerification({
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
           .every((phase) => phase.status === "pass")
-          ? "replaced_from_lockfiles_by_npm_ci"
+          ? (phaseDefinitions.some(phase => phase.id.startsWith("dependencies-"))
+              ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required")
           : plan.selected_plan === "full-canonical" ||
               plan.selected_plan === OWNER_TARGETED_PLAN
             ? "not_prepared_or_incomplete"

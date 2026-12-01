@@ -18,12 +18,13 @@ export function targetedDependencies(checks) {
   // Apps SDK. The isolated Web checks use the root tools and Web packages.
   const needs = new Set();
   for (const id of checks) {
+    if (id === "web-continuation-client") continue; // Node built-ins and a tracked source file.
     if (CODEX_REUSE_PHASE_IDS.includes(id)) {
       needs.add("dependencies-root");
       needs.add("dependencies-nested");
     } else if (RECIPIENT_CHECK_IDS.includes(id) && id !== RECIPIENT_BROWSER) {
       needs.add("dependencies-root");
-      if (id !== "web-continuation-client") needs.add("dependencies-web-planning");
+      needs.add("dependencies-web-planning");
     } else {
       return TARGETED_DEPENDENCIES;
     }
