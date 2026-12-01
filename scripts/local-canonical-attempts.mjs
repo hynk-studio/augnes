@@ -1355,8 +1355,8 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
   const completion = read(path.join(priorRoot, `completion-${proof.prior_number}.json`));
   const materialIntegration=followsSuccessfulReviewedIntegration(prior,completion,proof);
   const watchdogIntegration=followsWatchdogIntegration(prior,completion,proof);
-  // A separately delegated pure integration can change the verification
-  // context without claiming to fix the predecessor or erasing its failure.
+  // A separately delegated integration is reviewed by its exact diff and
+  // ancestry. Its merge shape does not prove or disprove a prior repair.
   const settledIntegration = delegatedCorrection && proof.kind === "accepted_main_integration" &&
     eligibleInterruptionPredecessor(prior) && eligibleInterruptionPredecessor({source_correction:proof});
   if (isReviewedRevision(prior.source_correction) && !materialIntegration) throw fail("attempt_revision_commission_terminal");
@@ -1399,8 +1399,11 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
     if (proof.kind === "accepted_main_integration") {
       if (!/^[0-9a-f]{40}$/u.test(acceptedMain ?? "") || proof.accepted_main !== acceptedMain || original.repository.base_sha === acceptedMain ||
           (!isReviewedIntegration(proof) && (Object.hasOwn(proof,"integration_case") ||
-          git(["show", "-s", "--format=%P", head]).toString().trim() !== `${prior.head} ${acceptedMain}` ||
-          !matchesReadOnlyMergeTree(git, prior.head, acceptedMain, head))))
+          // Keep the old interpretation for historical proofs without a PR
+          // delegation. For an exact delegated target, the full reviewed
+          // diff above and ancestry on both sides are the binding.
+          !settledIntegration && (git(["show", "-s", "--format=%P", head]).toString().trim() !== `${prior.head} ${acceptedMain}` ||
+          !matchesReadOnlyMergeTree(git, prior.head, acceptedMain, head)))))
         throw fail("candidate_integration_unproven");
       git(["merge-base", "--is-ancestor", acceptedMain, head]);
       if (isReviewedIntegration(proof)) {
