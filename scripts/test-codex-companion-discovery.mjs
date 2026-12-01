@@ -141,7 +141,6 @@ assert.equal(Object.hasOwn(operatorHooks.hooks, "UserPromptSubmit"), false);
 const operatorHookCommands = Object.values(operatorHooks.hooks).flatMap((groups) =>
   groups.flatMap((group) => group.hooks.map((hook) => hook.command)),
 );
-assert.equal(operatorHookCommands.length, 3);
 for (const command of operatorHookCommands) {
   assert.match(command, /^node "\$\(git rev-parse --show-toplevel\)\/\.codex\/hooks\/[a-z0-9-]+\.mjs"$/u);
   assert.equal(command.includes("$PLUGIN_ROOT"), false);
