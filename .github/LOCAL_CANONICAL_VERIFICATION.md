@@ -1070,11 +1070,15 @@ Set TOTAL to the number already consumed plus one. This records the decision on
 the exact successor with its own workload and preserves the original task and
 its ceiling. The existing source review, predecessor receipt and regression
 witnesses still qualify a defect correction. For an exact accepted-main
-integration, use a v2 `accepted_main_integration` proof: the actual two-parent
-merge and its complete diff must match the reviewed predecessor and declared
-base. Under the same separate delegation this can follow a cleanly settled
-product failure or timeout, without claiming that integration fixed a defect.
-The original receipt and settlement remain unchanged and must agree.
+integration, use the existing v2 `accepted_main_integration` proof. The
+candidate must descend from the settled predecessor and declared base and
+match the complete reviewed diff. Preserve published PR history with ordinary
+fast-forward publication. Neither first-parent position nor edits to the same
+file decide eligibility. Review any substantive merge resolution in the actual
+diff. This can follow a cleanly settled failure or timeout without claiming
+that integration repaired it. The original receipt and settlement must agree
+and remain unchanged. Older proofs without a PR-task delegation retain their
+original merge-shape check.
 
 Older reservations may lack the current PR-task field. When the current PR
 and its branch authenticate normally, the executor can corroborate the old
