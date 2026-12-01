@@ -63,6 +63,7 @@ import {
 } from "@/lib/vnext/native-host/native-host-contract";
 import {
   NativeHostResultNormalizationErrorV01,
+  normalizeNativeHostCapabilityCoverageV01,
   normalizeNativeHostResultResidueV01,
 } from "@/lib/vnext/native-host/native-host-result-normalization";
 import {
@@ -3010,9 +3011,11 @@ function withSettledCancellationObservations(request: NativeHostRequestV01, adap
   if (!observations.length) return boundary;
   try {
     assertNativeHostResultV01(request, stopped);
-    const result = { ...boundary, capability_coverage: [...boundary.capability_coverage, ...observations] };
-    const normalized = normalizeNativeHostResultResidueV01({ result, required_check_ids: [] });
-    return assertNativeHostResultV01(request, normalized.result);
+    const coverage = normalizeNativeHostCapabilityCoverageV01([
+      ...boundary.capability_coverage,
+      ...observations,
+    ]);
+    return assertNativeHostResultV01(request, { ...boundary, capability_coverage: coverage });
   } catch {
     // A malformed report or conflicting witness cannot replace a confirmed cancellation.
     return boundary;

@@ -4813,8 +4813,8 @@ async function assertPiProjectFileRouteV01(executable?: string): Promise<void> {
 
 async function assertPiInterventionV01(executable?: string): Promise<void> {
   const { checkPiIntervention } = await import("./pi-intervention-checks");
-  const scenarios = executable ? ["baseline", "finish", "cancel", "witness_control", "wrong_envelope"] as const :
-    ["witness_control", "wrong_envelope"] as const;
+  const portable = ["witness_control", "wrong_envelope", "conflicting_witness"] as const;
+  const scenarios = executable ? ["baseline", "finish", "cancel", ...portable] as const : portable;
   for (const scenario of scenarios) {
     const fixture = createFixtureV01("pi-intervention-" + scenario, false, true, true);
     try {

@@ -10,7 +10,7 @@ import type { ProjectRunResultDetailV01 } from "../types/vnext/project-run-resul
 import { NATIVE_HOST_RESULT_VERSION_V01, type NativeHostAdapterV01, type NativeHostResultV01 } from "../types/vnext/native-host-adapter";
 import { exercisePiIntervention, type InterventionCase } from "./pi-intervention-worker";
 
-type Case = InterventionCase | "witness_control" | "wrong_envelope";
+type Case = InterventionCase | "witness_control" | "wrong_envelope" | "conflicting_witness";
 const now = () => "2026-08-01T00:00:05.000Z";
 const version = "pi_intervention_fixture.v1";
 const dispositions = {
@@ -55,7 +55,7 @@ export async function checkPiIntervention(input: {
   scenario: Case;
 }) {
   const { config, scenario } = input;
-  const portable = scenario === "witness_control" || scenario === "wrong_envelope";
+  const portable = scenario === "witness_control" || scenario === "wrong_envelope" || scenario === "conflicting_witness";
   const cancel = portable || scenario === "cancel";
   let cancelRequested = false, cancelSent = false;
   let workerError: unknown;
@@ -69,8 +69,8 @@ export async function checkPiIntervention(input: {
     invoke(request, control) {
       async function run(): Promise<NativeHostResultV01> {
         let session: string;
-        if (scenario === "witness_control" || scenario === "wrong_envelope") {
-          // Portable owner test. No Pi events are claimed by these two cases.
+        if (portable) {
+          // Portable controls do not launch Pi.
           session = "portable-cancel-control";
           ready();
           if (!control.cancellation_signal.aborted) await new Promise<void>(resolve => {
@@ -91,7 +91,11 @@ export async function checkPiIntervention(input: {
             source_ref: host, notes: [dispositions[key]] }, "retain_on_settled_cancellation"));
         if (portable) {
           const sample = { capability: "portable_witness", source_ref: { ...host }, notes: ["Synthetic transport control."] };
+          const secondObservation = scenario === "conflicting_witness"
+            ? { ...sample, notes: ["Different notes for the same capability."] }
+            : sample;
           coverage.push(observedNativeHostTransportCoverageV01(request.request_id, sample, "retain_on_settled_cancellation"),
+            observedNativeHostTransportCoverageV01(request.request_id, secondObservation, "retain_on_settled_cancellation"),
             { ...observedNativeHostTransportCoverageV01(request.request_id, { ...sample, capability: "serialized_claim" }, "retain_on_settled_cancellation") },
             observedNativeHostTransportCoverageV01("different-request", { ...sample, capability: "other_request" }, "retain_on_settled_cancellation"),
             observedNativeHostTransportCoverageV01(request.request_id, { ...sample, capability: "ordinary_witness" }));
@@ -143,6 +147,10 @@ export async function checkPiIntervention(input: {
   assert.equal(detail.summary.outcome, cancel ? "cancelled" : "blocked");
   assert.equal(detail.privacy_egress.egress_status, "did_not_occur");
   assert.equal(detail.skipped_checks.some(c => c.check_id === "validated_packet_delivery"), true);
+  if (portable) {
+    assert(detail.capability_coverage.some(row =>
+      row.capability === "project_scoped_structured_task_round_trip.v0.1" && row.coverage_level === "observed"));
+  }
   const recorded = detail.capability_coverage.filter(row =>
     row.capability.startsWith("pi_intervention_") || ["portable_witness", "serialized_claim", "other_request", "ordinary_witness"].includes(row.capability));
   assert(recorded.every(row => row.coverage_level === "observed" && row.source_ref?.external_id === observedSession));
@@ -150,7 +158,7 @@ export async function checkPiIntervention(input: {
     baseline: ["pi_intervention_inspect_file"],
     finish: ["pi_intervention_inspect_file", "pi_intervention_reread_file", "pi_intervention_summarized"],
     cancel: ["pi_intervention_inspect_file", "pi_intervention_reread_file", "pi_intervention_follow_up_recovered"],
-    witness_control: ["portable_witness"], wrong_envelope: [],
+    witness_control: ["portable_witness"], wrong_envelope: [], conflicting_witness: [],
   }[scenario];
   assert.deepEqual(recorded.map(row => row.capability).sort(), expected.slice().sort(),
     "fresh receipt must distinguish applied, recovered and unobserved instructions: " + scenario);
