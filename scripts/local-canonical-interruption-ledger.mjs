@@ -6,7 +6,8 @@ import path from "node:path";
 import { digest } from "./local-canonical-inputs.mjs";
 import { verifyReceiptIntegrity } from "./local-canonical-receipt.mjs";
 import {
-  assertInterruptionAuthorization, INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA, isInterruptedSuccessor, validInterruptionGrant, validInterruptionProof,
+  assertInterruptionAuthorization, assertTaskCapacity, INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA, isInterruptedSuccessor,
+  usesTaskDelegation, validInterruptionGrant, validInterruptionProof, verificationTask,
 } from "./local-canonical-interruption-authority.mjs";
 import {
   inspectInterruptionOriginals, inspectInterruptionWitness, resolveInterruptionPredecessorRoot,
@@ -74,8 +75,10 @@ export function hasInterruptionMarker(attempt) {
 
 export function validInterruptionAttempt(attempt) {
   const proof = attempt?.source_correction, grant = attempt?.interruption_grant;
-  return validInterruptionProof(proof) && validInterruptionGrant(proof, grant) &&
-    Object.keys(grant).sort().join(",") === "author_id,created_at,grant_fingerprint,grant_id" &&
+  const authority = usesTaskDelegation(proof) ? grant === undefined :
+    validInterruptionGrant(proof, grant) && Object.keys(grant).sort().join(",") === "author_id,created_at,grant_fingerprint,grant_id" &&
+    time(grant.created_at) <= time(attempt.started_at);
+  return validInterruptionProof(proof) && authority &&
     sha(attempt.family_id) && sha(attempt.contract_fingerprint) &&
     (attempt.consumer_settlement_sha256 === undefined || sha(attempt.consumer_settlement_sha256)) &&
     /^[A-Za-z0-9_-]{1,160}$/u.test(attempt.attempt_id ?? "") &&
@@ -83,14 +86,19 @@ export function validInterruptionAttempt(attempt) {
     (attempt.selection_sha256 ?? null) === proof.selection_sha256 && attempt.recovery === null &&
     attempt.prior_attempt_id === proof.prior_attempt_id && attempt.prior_receipt_fingerprint === null &&
     same(attempt.budget ?? null, { initial: 1, recovery: 0 }) &&
-    Number.isFinite(time(attempt.started_at)) && time(grant.created_at) <= time(attempt.started_at);
+    Number.isFinite(time(attempt.started_at));
 }
 
-function verifyPredecessor(proof, previous, spent) {
+function verifyPredecessor(proof, previous, spent, task) {
   if (!validInterruptionProof(proof) || !eligibleInterruptionPredecessor(previous) ||
       previous.family_id !== proof.prior_family_id || previous.number !== proof.prior_number ||
       previous.attempt_id !== proof.prior_attempt_id || previous.branch !== proof.branch ||
       proof.consumed_attempts !== spent) fail("interruption_predecessor_mismatch");
+  assertTaskCapacity(task, spent);
+  if (usesTaskDelegation(proof) && (!task || !same(verificationTask(proof, task.scope), task) ||
+      (task.scope === "exact" && (previous.head !== proof.head || previous.tree !== proof.tree)) ||
+      (previous.source_correction !== null && !usesTaskDelegation(previous.source_correction))))
+    fail("interruption_outside_verification_task");
 }
 
 function observed(anchorRoot, repositoryRoot, proof, previous, historical = false) {
@@ -142,11 +150,12 @@ function verifyLateOriginals(context, edge, stockReceipt) {
 }
 
 export function interruptionReservation({ anchorRoot, repositoryRoot, root, candidateRoot, proof, observation,
-  previous, spent, record, assertCurrent, pinEvidence }) {
-  verifyPredecessor(proof, previous, spent);
+  previous, spent, task, record, assertCurrent, pinEvidence }) {
+  verifyPredecessor(proof, previous, spent, task);
   const grant = assertInterruptionAuthorization(proof, observation);
   if (!validInterruptionAttempt(record) || record.attempt_id === previous.attempt_id ||
-      !same(grant, record.interruption_grant) || !(time(previous.started_at) <= time(grant.created_at)))
+      !same(grant, record.interruption_grant ?? null) || time(record.started_at) < time(previous.started_at) ||
+      (grant && !(time(previous.started_at) <= time(grant.created_at))))
     fail("interruption_reservation_invalid");
   return underFamilyMutation(root, () => {
     // A boot-bound grant uses the live kernel boundary at the final admission
@@ -170,14 +179,15 @@ export function interruptionReservation({ anchorRoot, repositoryRoot, root, cand
   });
 }
 
-export function readInterruptionEdge({anchorRoot, repositoryRoot, previous, spent, edge, candidateId, stockReceipt}) {
+export function readInterruptionEdge({anchorRoot, repositoryRoot, previous, spent, task, edge, candidateId, stockReceipt}) {
   const next = edge.reservation, proof = next?.source_correction;
-  verifyPredecessor(proof, previous, spent);
+  verifyPredecessor(proof, previous, spent, task);
   if (!isInterruptionEdge(edge) || Object.keys(edge).sort().join(",") !== "contract,family_id,kind,predecessor_outcome,reservation,witness" ||
       edge.predecessor_outcome !== "unknown" ||
       !validInterruptionAttempt(next) || !sha(next.family_id) || edge.family_id !== next.family_id ||
       candidateId(proof.branch, proof) !== edge.family_id || next.attempt_id === previous.attempt_id ||
-      !Number.isFinite(time(previous.started_at)) || time(next.interruption_grant.created_at) < time(previous.started_at))
+      !Number.isFinite(time(previous.started_at)) || time(next.started_at) < time(previous.started_at) ||
+      (next.interruption_grant && time(next.interruption_grant.created_at) < time(previous.started_at)))
     fail("interruption_edge_invalid");
   const { context, witness } = observed(anchorRoot, repositoryRoot, proof, previous, true);
   if (!same(witness, edge.witness)) fail("interruption_predecessor_changed");

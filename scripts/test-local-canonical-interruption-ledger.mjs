@@ -14,6 +14,7 @@ import { INTERRUPTION_BOOT_SCHEMA, INTERRUPTION_SCHEMA, interruptionGrantText, o
 import { recordInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { finalizeReceipt } from "./local-canonical-receipt.mjs";
 import { physicalFingerprint } from "./local-canonical-verification-context.mjs";
+import { prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const artifact = ".augnes-local-verification";
@@ -76,11 +77,23 @@ function installOriginalPair(root, state, {finishedAt = state.previous.started_a
   return { original, terminal, saved };
 }
 
-function initial(root, legacy) {
+function taskPlan(root, label, previous, maximum = null, changes = {}, taskScope = null) {
+  const anchorRoot = path.join(root, "anchor"), repositoryRoot = path.join(root, label);
+  const base = git(anchorRoot, "rev-parse", "HEAD^"), head = git(repositoryRoot, "rev-parse", "HEAD");
+  const ref = (ref, sha) => ({repo:{full_name:repo}, ref, sha});
+  const pr = {number:3, state:"open", base:ref("main",base), head:ref(branch,head)};
+  return prepareVerificationTask({anchorRoot, repositoryRoot, pr, taskScope,
+    identity:{head_sha:head, branch:label === "old" ? branch : null, detached:label !== "old", worktree_dirty:false},
+    previousCheckout:previous ? path.join(root,previous) : null,
+    target:{pull_request:3, base, head, selection_sha256:selected, phase_ids:phaseIds, maximum_total_attempts:maximum, ...changes}});
+}
+
+function initial(root, legacy, taskLimit) {
   const anchorRoot = path.join(root, "anchor"), repositoryRoot = path.join(root, "old");
   const head = git(repositoryRoot, "rev-parse", "HEAD"), tree = git(repositoryRoot, "rev-parse", "HEAD^{tree}");
   const owner = acquireCheckoutVerificationOwnership({ repositoryRoot }), inputs = input(repositoryRoot, head, tree);
   const attempt = beginAttempt({ anchorRoot, repositoryRoot, checkoutOwner: owner, branch, head, tree, runId: "original",
+    ...(taskLimit !== undefined ? { task:taskPlan(root,"old",null,taskLimit,{},taskLimit === null ? "pull-request" : "exact").task, acceptedMain:git(anchorRoot,"rev-parse","HEAD^") } : {}),
     contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs });
   if (legacy) {
     // Model the earlier format and a writer that exited before releasing its marker or publishing a receipt.
@@ -129,7 +142,7 @@ async function candidate(root, label, action) {
   } finally { releaseCheckoutVerificationOwnership(owner, repositoryRoot); }
 }
 
-function fixture(root, name, {legacy = false} = {}) {
+function fixture(root, name, {legacy = false, taskLimit} = {}) {
   const dir = path.join(root, name), anchor = path.join(dir, "anchor");
   fs.mkdirSync(anchor, {recursive:true});
   git(anchor, "init", "--initial-branch=main");
@@ -137,9 +150,15 @@ function fixture(root, name, {legacy = false} = {}) {
   git(anchor, "remote", "add", "origin", "https://github.com/" + repo + ".git");
   fs.writeFileSync(path.join(anchor, "file"), "old"); git(anchor, "add", "file"); git(anchor, "commit", "-m", "initial");
   git(anchor, "worktree", "add", "-b", branch, path.join(dir, "old"));
+  if (taskLimit === null) {
+    const old = path.join(dir, "old");
+    fs.writeFileSync(path.join(old, "file"), "first PR revision");
+    git(old, "commit", "-am", "first PR revision");
+  }
   fs.writeFileSync(path.join(anchor, "file"), "updated"); git(anchor, "commit", "-am", "updated");
+  if (typeof taskLimit === "number") git(path.join(dir,"old"), "merge", "--ff-only", "main");
   for (const label of ["one","two","three"]) git(anchor, "worktree", "add", "--detach", path.join(dir, label), "HEAD");
-  execFileSync(process.execPath, [script, "initial", ...(legacy ? ["legacy"] : [])], {cwd:dir});
+  execFileSync(process.execPath, [script, "initial", ...(legacy ? ["legacy"] : taskLimit !== undefined ? ["task", JSON.stringify(taskLimit)] : [])], {cwd:dir});
   return dir;
 }
 
@@ -342,8 +361,44 @@ async function bootSuccessor(root) {
   assert.equal(fs.existsSync(oldRoot), false);
 }
 
+async function taskContinuations(root, limit) {
+  const file = path.join(root, "request.json");
+  if (limit !== null) {
+    assert.throws(() => taskPlan(root,"one","old",null,{phase_ids:["different"]}), /outside the recorded/);
+    assert.throws(() => taskPlan(root,"one","old",null,{},"pull-request"), /outside the recorded/);
+  } else assert.notEqual(git(path.join(root,"old"),"rev-parse","HEAD"),git(path.join(root,"one"),"rev-parse","HEAD"));
+  for (const [label, prior] of [["one","old"],["two","one"]]) {
+    const {proof} = taskPlan(root,label,prior);
+    assert.equal(proof.maximum_total_attempts,limit);
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+    write(file,{proof});
+    const result=invoke(root,label,limit === null && label === "two" ? "complete" : "abandon");
+    assert.equal(result.admitted,true);
+    assert.equal(result.attempt.interruption_grant,undefined);
+    if (limit === null && label === "two") {
+      const repositoryRoot=path.join(root,label);
+      assert.ok(inspectAttemptRecords({anchorRoot:path.join(root,"anchor"),repositoryRoot,
+        receipt:read(receiptPath(repositoryRoot,result.attempt)),interruptionAuthorization:await observer(proof)}));
+    }
+  }
+  const history = inspectAttemptHistory({anchorRoot:path.join(root,"anchor"),repositoryRoot:path.join(root,"three"),branch});
+  assert.equal(history.consumed_attempts,3);
+  assert.deepEqual(history.used_grants,[]);
+  if (limit !== null) {
+    assert.throws(() => taskPlan(root,"three","two"), /verification_task_budget_exhausted/);
+    assert.throws(() => taskPlan(root,"three","two",limit+1), /outside the recorded/);
+    const fourth = request(root,"two",99);
+    delete fourth.proof.grant_comment_id;
+    fourth.proof.authority = "task";
+    fs.unlinkSync(file);
+    write(file,fourth);
+    assert.deepEqual(invoke(root,"three","abandon"),{admitted:false,code:"verification_task_budget_exhausted"});
+    assert.equal(inspectAttemptHistory({anchorRoot:path.join(root,"anchor"),repositoryRoot:path.join(root,"three"),branch}).consumed_attempts,limit);
+  }
+}
+
 const root=fs.realpathSync(".");
-if (process.argv[2] === "initial") initial(root, process.argv[3] === "legacy");
+if (process.argv[2] === "initial") initial(root, process.argv[3] === "legacy", process.argv[3] === "task" ? JSON.parse(process.argv[4]) : undefined);
 else if (process.argv[2] === "boot-successor") await bootSuccessor(root);
 else if (process.argv[2]) {
   const bootFile = path.join(root, "fixture-boot.json");
@@ -358,6 +413,7 @@ else {
     assert.deepEqual(invoke(recovery,"one","restore"),{admitted:false,code:"interruption_original_present"});
     assert.deepEqual(fs.readdirSync(familyPath(recovery,state.previous.family_id)).sort(),["attempt-1.json","completion-1.json"]);
     await cumulative(fixture(resource.root,"cumulative"));
+    for (const limit of [3,null]) await taskContinuations(fixture(resource.root,"task-"+limit,{taskLimit:limit}),limit);
     await lateFailure(fixture(resource.root,"failure"),true);
     await lateFailure(fixture(resource.root,"corrected"),false);
     execFileSync(process.execPath, [script, "boot-successor"], {cwd: fixture(resource.root, "boot", {legacy: true}), stdio: "inherit"});

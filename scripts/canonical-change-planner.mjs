@@ -2,7 +2,8 @@
 
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedUnknownOwner, validateVerificationSelection } from "./canonical-verification-selection.mjs";
@@ -16,6 +17,15 @@ const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
+
+// These are the files the accepted planner loads when classifying a Git diff.
+const plannerInputs = [
+  "canonical-change-planner.mjs", "canonical-verification-selection.mjs", "canonical-recipient-view.cjs",
+  "canonical-revision-reader.mjs", "canonical-research-registration.mjs", "codex-reuse-verification-ownership.mjs",
+  "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json",
+].map(name => "scripts/" + name);
+const plannerReviewFiles = new Set([...plannerInputs, "scripts/test-canonical-change-planner.mjs",
+  "scripts/test-canonical-verification-selection.mjs", "scripts/validate-canonical-docs-change.mjs"]);
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const MAX_DIFF_BYTES = 8 * 1024 * 1024;
@@ -32,6 +42,7 @@ const changeOwnerManifest = JSON.parse(
 export const PERMANENT_BROWSER_PHASE_IDS = Object.freeze([
   ...browserOwnerManifest.canonical_phase_order,
 ]);
+export const VERIFIER_REVIEW_PLAN = "verification-review";
 export const OWNER_TARGETED_PLAN = "owner-targeted";
 export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = Object.freeze([
   "dependencies-root",
@@ -74,14 +85,19 @@ export function planCanonicalChange({
   }
 
   const reader = createCanonicalRevisionReader(cwd);
-  const review = selection === null ? null : validateVerificationSelection(selection, {
-    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
-    allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
-  });
   const changes = readGitChanges({ cwd, baseSha, headSha, reader });
   if (changes.length === 0) {
     throw new Error("canonical planner found no pull-request changes");
   }
+  if (changes.length <= MAX_CHANGED_PATHS && changes.some(change => plannerInputs.includes(change.oldPath) || plannerInputs.includes(change.newPath))) {
+    const accepted = planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, selection });
+    if (accepted) return { ...accepted, changes };
+  }
+
+  const review = selection === null ? null : validateVerificationSelection(selection, {
+    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
+    allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
+  });
   if (changes.length > MAX_CHANGED_PATHS) {
     return boundedSummary({
       schema_version: 2,
@@ -112,6 +128,9 @@ export function planCanonicalChange({
       ? ["unit", "integration", "e2e-project-experience"] : [];
     return review.checks.some(id => candidate.phaseIds.includes(id) || parents.includes(id)) ? candidate : original;
   });
+  // Human review chooses the relevant evidence for verifier-only work. Keep the
+  // product classifier and its owner registry outside the candidate's discretion.
+  const toolingOnly = !review && isVerifierOnlyChange(changes, classifications, reader, cwd, baseSha, headSha, documentContext);
   const fullReasons = classifications
     .filter((classification) => classification.kind === "full")
     .map((classification) => classification.reason);
@@ -143,7 +162,7 @@ export function planCanonicalChange({
     targetedPhaseIds = [];
     targetedBrowserPhaseIds = [];
   }
-  const selectedPlan = operatingPolicyOnly
+  const selectedPlan = toolingOnly ? VERIFIER_REVIEW_PLAN : operatingPolicyOnly
     ? "operating-policy-only"
     : documentationOnly
       ? "documentation-only"
@@ -155,7 +174,7 @@ export function planCanonicalChange({
   const browserChanges = changes.filter((_, index) =>
     !["documentation", "policy-documentation"].includes(classifications[index].kind));
   let browserPhaseIds =
-    operatingPolicyOnly || documentationOnly
+    toolingOnly || operatingPolicyOnly || documentationOnly
       ? []
       : selectedPlan === OWNER_TARGETED_PLAN
         ? targetedBrowserPhaseIds
@@ -175,7 +194,7 @@ export function planCanonicalChange({
     event: eventName,
     plan: selectedPlan,
     ...(review ? { verification_selection: review } : {}),
-    reason: operatingPolicyOnly
+    reason: toolingOnly ? "review_affected_verifier_behavior" : operatingPolicyOnly
       ? "documentation_responsibilities"
       : documentationOnly
         ? "ordinary_documentation_with_review_obligations"
@@ -189,8 +208,9 @@ export function planCanonicalChange({
       .map((change) => change.newPath ?? change.oldPath)
       .filter(Boolean)
       .slice(0, MAX_SUMMARY_PATHS),
-    full_reasons: uniqueReasons,
-    owner_ids: uniqueOwnerIds,
+    full_reasons: toolingOnly ? [] : uniqueReasons,
+    owner_ids: toolingOnly ? [...new Set(["local-canonical-integrity", ...classifications
+      .filter(item => item.documentation).map(item => item.ownerId)])].sort() : uniqueOwnerIds,
     targeted_phase_ids: targetedPhaseIds,
     browser_phase_ids: browserPhaseIds,
     documentation_responsibilities: classifications.flatMap((item) => item.documentation ?? []),
@@ -198,6 +218,105 @@ export function planCanonicalChange({
     documentation_review_required: classifications.some((item) => item.documentation),
     changes,
   });
+}
+
+function planFromAcceptedInputs({ reader, cwd, eventName, baseSha, headSha, selection }) {
+  const tree = reader.tree(baseSha);
+  // Older or synthetic trees without a complete planner keep their conservative
+  // classification. They cannot confer the verifier-review rule on themselves.
+  if (!plannerInputs.every(file => tree.get(file)?.mode === "100644")) return null;
+  const inputs = plannerInputs.map(file => [file, reader.read(baseSha, file)]);
+  if (inputs.every(([file, source]) => readFileSync(path.join(repositoryRoot, file), "utf8") === source)) return null;
+  const root = mkdtempSync(path.join(tmpdir(), "augnes-base-planner-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    for (const [file, source] of inputs) writeFileSync(path.join(root, file), source);
+    // The dependency-free base program reads both original revisions in cwd.
+    // No candidate module, temporary Git ref, install or verification slot is needed.
+    const program = 'import { pathToFileURL } from "node:url";' +
+      'const { planCanonicalChange } = await import(pathToFileURL(process.argv[2]).href);' +
+      'const { changes, ...result } = planCanonicalChange(JSON.parse(process.argv[3]));' +
+      'process.stdout.write(JSON.stringify(result));';
+    const worker = spawnSync(process.execPath, ["--input-type=module", "-e", program, "accepted-planner", path.join(root, plannerInputs[0]),
+      JSON.stringify({ cwd: path.resolve(cwd), eventName, baseSha, headSha, selection })],
+    { cwd, encoding: "utf8", timeout: 120_000, maxBuffer: MAX_SUMMARY_BYTES + 1024 });
+    if (worker.error || worker.status !== 0) throw new Error("accepted-base planner could not verify this change");
+    const result = JSON.parse(worker.stdout);
+    if (result.base_sha !== baseSha || result.head_sha !== headSha) throw new Error("accepted-base planner target mismatch");
+    return result;
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+// A script can be shared through another script or through the product package.
+// Follow literal consumers in both trees, including files outside the diff.
+function productConsumesTooling(cwd, revision, files, reader) {
+  const visited = new Set(files);
+  let pending = [...visited];
+  while (pending.length) {
+    const names = pending.map(file => path.posix.basename(file, path.posix.extname(file)));
+    const match = spawnSync("git", ["grep", "-I", "-l", "-z", "-F", ...names.flatMap(name => ["-e", name]), revision,
+      "--", "app", "apps", "components", "data", "lib", "native", "plugins", "types", "scripts", "package.json",
+      "proxy.ts", ":(top,glob)*.config.*", ":(exclude,glob)**/*.md"],
+    { cwd, encoding:"utf8", timeout:30_000, maxBuffer:MAX_DIFF_BYTES });
+    if (match.error || ![0, 1].includes(match.status)) return true;
+    pending = [];
+    for (const entry of match.stdout.split("\0").filter(Boolean)) {
+      const file = entry.slice(revision.length + 1);
+      if (visited.has(file)) continue;
+      if (file === "package.json") {
+        const { scripts = {}, ...manifest } = JSON.parse(reader.read(revision, file));
+        // Verification/test entry points are tooling. A shipped entry point,
+        // lifecycle hook or ordinary command referencing one is a consumer.
+        const commands = new Set(names);
+        for (const [key, value] of Object.entries(scripts)) {
+          if (/^(test|verify)(:|$)/u.test(key) && names.some(name => value.includes(name))) commands.add(key);
+        }
+        const product = JSON.stringify([manifest, Object.entries(scripts).filter(([key]) => !/^(test|verify)(:|$)/u.test(key))]);
+        if ([...commands].some(name => product.includes(name))) return true;
+      } else if (file.startsWith("scripts/")) {
+        visited.add(file);
+        pending.push(file);
+      } else {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isVerifierOnlyChange(changes, classifications, reader, cwd, base, head, documentContext) {
+  const toolingPath = /^scripts\/(?:fixtures\/)?(?:test-|prepare-|run-)?local-canonical-[a-z0-9-]+\.mjs$/u;
+  const verifierPath = file => toolingPath.test(file) || plannerReviewFiles.has(file);
+  const toolingChange = change => {
+    const file = change.newPath ?? change.oldPath;
+    return verifierPath(file) && ["A", "M", "D"].includes(change.status) &&
+      (!change.oldPath || change.oldMode === "100644") && (!change.newPath || change.newMode === "100644");
+  };
+  if (!changes.some(toolingChange)) return false;
+  const policy = ".github/LOCAL_CANONICAL_VERIFICATION.md";
+  const owned = changes.every((change, index) => {
+    const item = classifications[index];
+    if (toolingChange(change) || ["documentation", "policy-documentation"].includes(item.kind)) return true;
+    if (item.ownerId !== "unproven-documentation-consumers" || change.newPath !== policy || change.status !== "M") return false;
+    // A stale verifier-reader pin calls for reviewing that reader with the
+    // verifier. A product consumer or unsafe path still requires the broader plan.
+    const owner = changeOwnerManifest.documentation_owners.find(entry => entry.paths.includes(policy));
+    const covered = source => verifierPath(source) && [base, head].every(rev => {
+      const entry = reader.tree(rev).get(source);
+      return !entry || entry.mode === "100644";
+    });
+    return !unprovenDocumentationConsumer(policy, owner, documentContext, covered);
+  });
+  if (!owned) return false;
+  const files = changes.filter(toolingChange).map(change => change.newPath ?? change.oldPath);
+  if ([base, head].some(revision => productConsumesTooling(cwd, revision, files, reader))) return false;
+  if (changes.some(change => plannerInputs.includes(change.newPath) || plannerInputs.includes(change.oldPath)) &&
+      !plannerInputs.every(file => reader.tree(base).get(file)?.mode === "100644")) return false;
+  // Approval comes from the running accepted classifier and its accepted
+  // registry. A candidate may propose changing either one.
+  return ["scripts/canonical-change-planner.mjs", "scripts/local-canonical-change-owners.v1.json"].every(file =>
+    reader.tree(base).get(file)?.mode === "100644" &&
+    reader.read(base, file) === readFileSync(path.join(repositoryRoot, file), "utf8"));
 }
 
 export function selectCanonicalBrowserPhasesForChanges(changes) {
@@ -710,7 +829,7 @@ function classifyDocumentationChange(change, context) {
   };
 }
 
-function unprovenDocumentationConsumer(file, owner, context) {
+function unprovenDocumentationConsumer(file, owner, context, covered = () => false) {
   const admitted = new Set(owner?.consumer_paths);
   for (const reference of owner?.reference_consumers ?? []) {
     if (!reference.targets.includes(file)) continue;
@@ -721,12 +840,12 @@ function unprovenDocumentationConsumer(file, owner, context) {
       // A different reader can use a computed path, and git grep can omit
       // symlinks. Check both trees independently of the text search.
       if (entries.some(entry =>
-        entry.mode !== "100644" || (blob !== null && entry.oid !== blob))) return source;
+        entry.mode !== "100644" || (blob !== null && entry.oid !== blob && !covered(source)))) return source;
       admitted.add(source);
     }
   }
   return [...documentationConsumers(file, context), ...dynamicDocumentationConsumers(file, context)]
-    .find(consumer => !admitted.has(consumer));
+    .find(consumer => !admitted.has(consumer) && !covered(consumer));
 }
 
 export function extractMarkdownDestinations(markdown) {
