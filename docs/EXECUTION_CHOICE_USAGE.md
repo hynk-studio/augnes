@@ -26,6 +26,14 @@ this implementation does not install it or activate a reviewer.
    for preparation, waiting, execution, coordination, integration and switching.
    Say `unknown` where unobserved. Labels describe arrangements; there is no
    mandatory four-mode enum or implication that roles equal executors.
+
+   Check the source directly when doing so takes little effort. If a contributor
+   already has a finding that changes someone else's next step, share it with
+   that person before they start the affected work. Include the source and what
+   the finding applies to. While waiting for a finding, start with work that
+   will be useful under any outcome. Work that depends on the finding can start
+   early when the cost of waiting outweighs the expected cost of rework.
+
 3. Review the returned ordinary revision preview and explicitly save it with the
    existing work-revision tools. Preparation itself writes nothing. Read fresh
    work after saving. A direct or existing-asset choice can now complete under
