@@ -18,6 +18,21 @@ export async function handleLlamaMessageV01(message, handleMessage = handleMessa
   const text = JSON.stringify(projection);
   if (typeof text !== "string") return response;
   const content = [...response.result.content];
+  if (message.params?.name === "augnes_resume_repository" && !response.result.isError) {
+    const { snapshot, current_work } = projection?.continuity ?? {};
+    const repositoryRoot = message.params.arguments?.repositoryRoot;
+    if (typeof repositoryRoot === "string" && current_work?.status === "current_work" &&
+        snapshot?.status === "exact" && typeof snapshot.binding === "string" && /^sha256:[0-9a-f]{64}$/u.test(snapshot.binding)) {
+      const readArguments = { repositoryRoot, expectedSnapshotBinding: snapshot.binding,
+        includeWorkDefinition: true, sourceSelection: { mode: "inventory" } };
+      content.push({
+        type: "text",
+        text: "For a requested edit to the work definition, use these exact arguments for the work-source read. " +
+          "Wait for its result and use the original values in work_definition before you Preview an edit.\n" +
+          JSON.stringify(readArguments),
+      });
+    }
+  }
   if (message.params?.name === "augnes_preview_repository_work_revision" && message.params.arguments?.changes &&
       !response.result.isError && projection?.status === "previewed") {
     // Only field names come from the request. Source text and locators stay in

@@ -145,16 +145,15 @@ add the following option when you launch a dedicated local llama.cpp Web UI.
 --ui-config-file examples/llama-cpp/local-work-ui.json
 ```
 
-The example requests one tool call per model turn so the next call can use the
-binding returned by the previous one. llama.cpp v1.0.0 applies these defaults
-on a browser's first visit to that host. In a previously used browser, add the
-example's `systemMessage` text to **Settings → General → System Message**. In
-**Settings → Developer → Custom JSON**, set `"parallel_tool_calls": false`
-in the JSON object. Preserve any other instructions and settings you need.
+llama.cpp v1.0.0 applies this default on a browser's first visit to that host.
+In a previously used browser, inspect **Settings → General → System Message** and
+add the example's `systemMessage` text to any instructions you want to keep.
 Start a fresh chat, select the tools for the task, and name the project folder
 and the change you want. For an edit to an existing list, the profile asks the
-model to read `work_definition` with `includeWorkDefinition: true`. That read
-preserves entries that can look identical in the compact Resume display.
+model to read `work_definition` with `includeWorkDefinition: true`. For current
+work, an exact Resume supplies a copyable set of read arguments containing
+the project folder and the returned snapshot binding. This read preserves
+entries that can look identical in the compact Resume display.
 To review each Save, turn off **Always allow** for Save in **Settings → Tools**.
 Compare the Preview with your request and the Save arguments with the Preview
 before choosing **Allow once**.

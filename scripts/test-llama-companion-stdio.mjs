@@ -30,9 +30,18 @@ let fixtureCount = 0;
 // These are projection fixtures, not an installed Companion, real model work,
 // or authority to save anything. A text-only v1 consumer must retain all bytes
 // of the owner's JSON data, not just the human-readable summary.
-for (const [name, projection, isError] of [
+const currentWork = { status: "current_work", goal: definition.goal };
+for (const [name, projection, isError, expectReadArguments] of [
   ["augnes_resume_repository", { continuity: { snapshot: { status: "exact", binding: snapshotBinding },
-    current_work: { status: "current_work", goal: definition.goal } } }, false],
+    current_work: currentWork } }, false, true],
+  ["augnes_resume_repository", { continuity: { snapshot: { status: "exact", binding: snapshotBinding },
+    current_work: { status: "no_current_work" } } }, false],
+  ["augnes_resume_repository", { continuity: { snapshot: { status: "unavailable", binding: null },
+    current_work: currentWork } }, false],
+  ["augnes_resume_repository", { continuity: { snapshot: { status: "exact", binding: "bad" },
+    current_work: currentWork } }, false],
+  ["augnes_resume_repository", { continuity: { snapshot: { status: "exact", binding: snapshotBinding },
+    current_work: currentWork } }, true],
   ["augnes_read_repository_work_sources", { status: "available", definition, sources: [note], packet_fingerprint: packetFingerprint }, false],
   ["augnes_preview_repository_initial_work", { status: "previewed", preview_binding: previewBinding,
     expected_snapshot_binding: snapshotBinding, definition }, false],
@@ -42,7 +51,8 @@ for (const [name, projection, isError] of [
   ["augnes_save_repository_work_revision", { status: "refused", reason: "refresh_required", authority: { execution: false } }, true],
   ["augnes_save_repository_work_revision", { status: "unknown", reason: "response_lost" }, true],
 ]) {
-  const message = { jsonrpc: "2.0", id: `fixture-${fixtureCount}`, method: "tools/call", params: { name, arguments: { repositoryRoot: "/fixture/project" } } };
+  const repositoryRoot = '/fixture/a "local" project';
+  const message = { jsonrpc: "2.0", id: `fixture-${fixtureCount}`, method: "tools/call", params: { name, arguments: { repositoryRoot } } };
   const original = { jsonrpc: "2.0", id: message.id, result: { isError,
     structuredContent: projection, content: [{ type: "text", text: "Existing summary." }], _meta: { unchanged: true } } };
   const before = structuredClone(original);
@@ -54,8 +64,18 @@ for (const [name, projection, isError] of [
   });
   assert.equal(calls, 1);
   assert.deepEqual(original, before, "the existing owner's response remains unchanged");
-  assert.deepEqual(response, { ...before, result: { ...before.result,
-    content: [...before.result.content, { type: "text", text: JSON.stringify(projection) }] } });
+  assert.deepEqual(response.result.content[0], before.result.content[0]);
+  if (expectReadArguments) {
+    assert.equal(response.result.content.length, 3);
+    const guidance = response.result.content[1];
+    assert.equal(guidance.type, "text");
+    assert.deepEqual(JSON.parse(guidance.text.split("\n").at(-1)), { repositoryRoot,
+      expectedSnapshotBinding: snapshotBinding, includeWorkDefinition: true, sourceSelection: { mode: "inventory" } });
+  } else {
+    assert.equal(response.result.content.length, 2);
+  }
+  assert.deepEqual(response.result.content.at(-1), { type: "text", text: JSON.stringify(projection) });
+  assert.deepEqual({ ...response, result: { ...response.result, content: before.result.content } }, before);
   const textOnly = response.result.content.filter(item => item.type === "text").map(item => item.text);
   assert.deepEqual(JSON.parse(textOnly.at(-1)), projection);
   assert.equal(response.result.isError, isError);
@@ -147,9 +167,7 @@ for (const name of names) assert(`augnes_${name}`.length <= 64,
   `llama's prefixed tool name exceeds the hosted-model limit: augnes_${name}`);
 
 const profile = JSON.parse(readFileSync(new URL("../examples/llama-cpp/local-work-ui.json", import.meta.url), "utf8"));
-assert.deepEqual(Object.keys(profile).sort(), ["customJson", "systemMessage"]);
-assert.deepEqual(JSON.parse(profile.customJson), { parallel_tool_calls: false },
-  "the local work example requests one tool call per model turn");
+assert.deepEqual(Object.keys(profile), ["systemMessage"], "the optional Web UI example only sets the system message");
 assert.equal(typeof profile.systemMessage, "string");
 const mentionedTools = profile.systemMessage.match(/\baugnes_\w+\b/gu) ?? [];
 assert(mentionedTools.length > 0, "the example must name a discoverable tool");
