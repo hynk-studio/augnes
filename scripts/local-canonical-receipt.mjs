@@ -1,3 +1,5 @@
+import { hasInterruptionMarker, validInterruptionAttempt } from "./local-canonical-interruption-ledger.mjs";
+import { isInterruptedSuccessor } from "./local-canonical-interruption-authority.mjs";
 import { isMaintenance, hasMaintenanceMarker, validMaintenanceAttempt } from "./local-canonical-maintenance.mjs";
 import { isProspectiveRequalification, hasProspectiveRequalificationMarker } from "./local-canonical-prospective-requalification.mjs";
 import { hasSerialAccounting } from "./local-canonical-serial-aggregate.mjs";
@@ -7,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { CANONICAL_REPOSITORY_ID } from "./canonical-repository-identity.mjs";
 import { INTEGRATION_BASE_CONTRACT, LEGACY_INTEGRATION_BASE_CONTRACT, validAdmittedIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { requiresCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_OWNER_IDS, CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { VERIFICATION_CONTEXT_CONTRACT } from "./local-canonical-verification-context.mjs";
 import { VERIFICATION_CAPACITY_CONTRACT, verificationCapacityLimit } from "./local-canonical-capacity.mjs";
@@ -145,12 +148,15 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     integrationCurrentIssues = ["receipt_integration_current_authorization_unverified"],
     maintenanceCurrentIssues = ["receipt_maintenance_current_authorization_unverified"],
     improvementCurrentIssue = "receipt_improvement_current_authorization_unverified",
+    interruptionConflict = null,
     currentIdentity = null,
     currentLocks = null,
     currentExecutorFingerprint = null,
     expectedSelectedPlan = null,
     currentEnvironment = null,
     expectedPhaseIds = null,
+    expectedSelection = null,
+    expectedDefinitions = null,
     expectedOwnerIds = null,
     expectedTargetedPhaseIds = null,
     currentIntegrationBase = null,
@@ -159,11 +165,21 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     expectedRunId = null,
   } = options ?? {};
   const issues = [];
+  if (hasInterruptionMarker(receipt?.attempt)) {
+    const attempt = receipt.attempt;
+    if (!validInterruptionAttempt(attempt) || receipt.receipt_version !== 4 ||
+        !["changed", "full"].includes(receipt.evidence?.mode) || receipt.verification_context?.kind !== "isolated-worktree" ||
+        receipt.repository?.detached !== true || receipt.repository.branch !== null ||
+        receipt.repository.base_sha !== attempt.source_correction.base ||
+        !Array.isArray(receipt.phases) || digest(receipt.phases.map(phase => phase?.id)) !== digest(attempt.source_correction.phase_ids))
+      issues.push("receipt_interruption_successor_invalid");
+  }
   if(isReviewedIntegration(receipt?.attempt?.source_correction))issues.push(...integrationCurrentIssues);
   if(hasReviewedIntegrationMarker(receipt)&&!validReviewedIntegrationAttempt(receipt?.attempt))issues.push("receipt_integration_invalid");
   if(isMaintenance(receipt?.attempt?.source_correction))issues.push(...maintenanceCurrentIssues);
   if(hasMaintenanceMarker(receipt)&&!validMaintenanceAttempt(receipt?.attempt))issues.push("receipt_maintenance_invalid");
   if (isImprovement(receipt?.attempt?.source_correction) && improvementCurrentIssue) issues.push(improvementCurrentIssue);
+  if (interruptionConflict === "receipt_interruption_conflicting_product_failure") issues.push(interruptionConflict);
   if (hasImprovementMarker(receipt) && !validImprovementAttempt(receipt?.attempt)) issues.push("receipt_improvement_invalid");
   if (hasRetiredQualificationMarker(receipt)) issues.push("receipt_qualification_route_retired");
   if (hasProspectiveRequalificationMarker(receipt) && (!isProspectiveRequalification(receipt?.attempt?.source_correction) ||
@@ -422,6 +438,27 @@ export function inspectReceiptForDecision(receipt, options = {}) {
   ) {
     issues.push("receipt_targeted_phase_inventory_mismatch");
   }
+  const selection = receipt?.evidence?.verification_selection;
+  const frozenSelection = receipt?.inputs?.binding?.selection_sha256;
+  const recipientRows = phases.filter(phase => RECIPIENT_CHECK_IDS.includes(phase?.id));
+  if (selection || frozenSelection || expectedSelection || recipientRows.length) {
+    if (mode !== "changed" || receipt?.receipt_version !== 4 || !selection || !expectedSelection ||
+        digest(selection) !== digest(expectedSelection) || frozenSelection !== selectionDigest(expectedSelection) ||
+        !Array.isArray(expectedDefinitions) || receipt.inputs?.binding?.phase_inventory !== digest(expectedDefinitions) ||
+        digest(receipt.evidence.planner_browser_phase_ids ?? null) !==
+          digest(expectedDefinitions?.filter(row => row.browser).map(row => row.id) ?? null) ||
+        phases.length !== expectedDefinitions?.length ||
+        phases.some((row, index) => row?.command !== expectedDefinitions?.[index]?.display)) {
+      issues.push("receipt_verification_selection_mismatch");
+    }
+    for (const phase of recipientRows) {
+      const check = RECIPIENT_CHECKS[phase.id];
+      if (phase.command !== [check.npm ? "npm" : "node", ...check.args].join(" ") ||
+          phase.cwd_scope !== "root" || phase.exclusive !== true || phase.browser !== (phase.id === RECIPIENT_BROWSER) ||
+          phase.cleanup?.termination_reason !== "natural_exit" || phase.cleanup?.exit_observed !== true ||
+          phase.cleanup?.streams_closed !== true) issues.push("receipt_recipient_check_execution_invalid");
+    }
+  }
   if (selectedPlan === "owner-targeted") {
     const reusePhases = phases.filter((phase) => CODEX_REUSE_PHASE_IDS.includes(phase?.id));
     const requiresReuseChecks = Array.isArray(plannerOwnerIds) &&
@@ -441,22 +478,24 @@ export function inspectReceiptForDecision(receipt, options = {}) {
         }
       }
     }
-    const dependencyPhases = phases.slice(
-      1,
-      1 + OWNER_TARGETED_DEPENDENCY_PHASES.length,
-    );
-    const dependencyPreparationValid =
-      receipt?.dependencies?.policy ===
-        "owner_targeted_clean_npm_ci_root_and_nested" &&
+    const legacy = receipt?.dependencies?.policy === "owner_targeted_clean_npm_ci_root_and_nested";
+    const behavior = phases.slice(1).map(phase => phase?.id)
+      .filter(id => !OWNER_TARGETED_DEPENDENCY_PHASES.some(row => row.id === id));
+    const scopes = targetedDependencies(behavior);
+    const needed = legacy ? OWNER_TARGETED_DEPENDENCY_PHASES :
+      OWNER_TARGETED_DEPENDENCY_PHASES.filter(row => scopes.includes(row.id));
+    const dependencyPhases = phases.filter(phase => typeof phase?.id === "string" && phase.id.startsWith("dependencies-"));
+    const dependencyPreparationValid = behavior.length > 0 &&
+      (legacy || receipt?.dependencies?.policy === "owner_targeted_clean_npm_ci_for_selected_checks") &&
       receipt?.dependencies?.download_cache ===
         (isolated ? "invocation_private_cache_not_authoritative" : "npm_cache_reuse_permitted_not_authoritative") &&
       receipt?.dependencies?.installed_trees ===
-        "replaced_from_lockfiles_by_npm_ci" &&
-      dependencyPhases.length === OWNER_TARGETED_DEPENDENCY_PHASES.length &&
+        (needed.length ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required") &&
+      dependencyPhases.length === needed.length &&
       dependencyPhases.every((phase, index) => {
-        const expected = OWNER_TARGETED_DEPENDENCY_PHASES[index];
+        const expected = needed[index];
         return (
-          phase?.id === expected.id &&
+          phases[index + 1] === phase && phase?.id === expected.id &&
           phase?.command === expected.command &&
           phase?.cwd_scope === expected.cwd_scope &&
           phase?.exclusive === true &&
@@ -763,8 +802,8 @@ export function inspectClassifiedEvidence(receipt, issues, incomplete = null) {
   }
   if (receipt.evidence.mode !== "quick" && (attempt?.contract !== ATTEMPT_CONTRACT || ![1, 2].includes(attempt.number) ||
       attempt.attempt_id !== receipt.run.id || attempt.head !== receipt.repository.head_sha || attempt.tree !== receipt.repository.tree_sha ||
-      attempt.contract_fingerprint !== input.fingerprint || attempt.budget?.initial !== 1 || attempt.budget?.recovery !== (isReviewedIntegration(attempt.source_correction) || isReviewedRevision(attempt.source_correction) || isImprovement(attempt.source_correction) || isMaintenance(attempt.source_correction) ? 0 : 1) ||
-      (attempt.number === 1 && (attempt.prior_attempt_id !== null || attempt.recovery !== null)) ||
+      attempt.contract_fingerprint !== input.fingerprint || attempt.budget?.initial !== 1 || attempt.budget?.recovery !== (isInterruptedSuccessor(attempt.source_correction) || isReviewedIntegration(attempt.source_correction) || isReviewedRevision(attempt.source_correction) || isImprovement(attempt.source_correction) || isMaintenance(attempt.source_correction) ? 0 : 1) ||
+      (attempt.number === 1 && ((!isInterruptedSuccessor(attempt.source_correction) && attempt.prior_attempt_id !== null) || attempt.recovery !== null)) ||
       (attempt.number === 2 && (!SHA256_PATTERN.test(attempt.prior_receipt_fingerprint ?? "") || !attempt.recovery)))) issues.push("receipt_attempt_lineage_invalid");
   if (hasSerialAccounting(attempt?.source_correction) && receipt.phases.some(p => p.id === "e2e-project-experience" && p.status === "pass" && !validProjectExperienceAccounting(p.serial_budget)))
     issues.push("receipt_serial_budget_invalid");

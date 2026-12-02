@@ -469,6 +469,10 @@ identify its actual sign-in and authorization source. This records an attributed
 report, not a model identity, verified result, acceptance or live execution grant.
 
 Complete JSON and readable exports retain these reports and obligations.
+For a returning local task, the owner can read the attributed update from Web
+history and cite its exact revision in the local decision. An ordinary file
+selected for Native import contains only its own bytes. See
+[Continue local work from a successor report](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md#continue-local-work-from-a-successor-report).
 Reconstruction preserves their exact bytes and revokes all current grants only
 in the restored project; portable attribution never recreates live authority.
 After a v0.10 record is written, retain a v0.10-compatible reader/writer for
@@ -648,6 +652,17 @@ leaves your draft and its base unchanged. If matching text comes from another
 occurrence, **Use this source occurrence** records the version you chose. A
 compatible note used only as a prerequisite keeps its own recorded source.
 
+When inspecting an earlier revision, each note shows whether the latest saved
+revision of that work still selects the exact note. Open **Recorded context
+changed** to see which requirements entered or left that note's context,
+including requirements several links below it, and which recorded origins changed.
+For example, a press timing estimate can keep its wording while a condition
+it relies on starts requiring a calibration check. To check a note copied into
+another work, choose **Inspect recorded source note** in its saved context.
+The comparison uses the two saved selections observed when history was opened.
+It checks recorded links within that work. Verifying an external source or
+deciding whether to use an earlier observation remains a separate step.
+
 Choose **Use unchanged note**, or **Write an adaptation** and enter your
 interpretation. The editor adds the chosen note and any required notes that
 are missing. It keeps the current goal, files and other draft edits. An exact
@@ -670,11 +685,54 @@ No branch, file exchange, or native import is created by selecting notes. No new
 format or migration is needed. Capacity remains 12,000 bytes for normalized
 Web selected notes; relation, file and cumulative history limits are separate.
 
+### Recheck decisions after a source changes
+
+In a work with several decisions, keep a short note for each one you expect
+to revisit. Record the decision, when you checked it, the source work and exact
+note or file you used, and the condition that would make you reconsider.
+Include the cutoff and time zone for a dated approval. Keep a reference to the source work so
+a successor can find a later notice even if the original note is still there.
+
+For example, a team preparing a collection notice might keep these entries.
+
+| Decision in the draft | What to check | How to continue |
+| --- | --- | --- |
+| Offer counter pickup | Dispatch permits collection and either the North or South desk confirms. | If North withdraws, keep pickup on the strength of South's current confirmation and update the cited basis. A new dispatch hold reopens pickup even when both old confirmations are still readable. |
+| Include the route map | The map owner approved it until 10:00 UTC on April 12, with that instant excluded. | At 10:00, hold the map for renewal. The source can still be on the same revision. |
+| Use the approved caption | The caption editor's current wording and approval. | A desk change has no bearing on the caption. Reopen it when its own wording or approval changes. |
+
+Open the named source work with your current access. In the file client,
+`TASK.json context` reads its current save and `TASK.json history VERSION`
+opens the saved notes for a recorded revision. To verify and download an
+ordinary attachment, use `TASK.json get-saved VERSION NAME NEW_PATH`.
+For repeated checks, `tasks [CURSOR]` lists work IDs and revision fingerprints
+for the selected project. Follow any remaining
+pages or open the known work directly. A copy of one confirmation counts as
+that same observation. If a needed source cannot be read, retain its last
+confirmed reference and observation time in the receiving note. Mark the
+affected decision uncertain if the other available sources cannot settle it.
+
+In the receiving work, update the note whose decision or supporting basis
+changed, include the next action, and save. Reopen that work to read the new
+judgment. For a decision about an existing returned file, use
+[Reconsider current use](#reconsider-an-existing-returned-file-use-1593).
+
 ### Read and prepare the same draft from a local client
 
 Use the existing [authenticated task setup](#connect-a-local-or-hosted-assistant).
 The task CLI's `context`, `history` and `history VERSION` commands read the
-current revision, revision list and exact saved contents. For a draft, use
+current revision, revision list and exact saved contents. From a private project
+task, `check-note-source REVISION NOTE_NUMBER` checks a one-based note in a
+saved revision. For example, `check-note-source 2 1` checks the first note
+saved in revision 2. The equivalent client method is
+`planning.checkNoteSource(2, 1)`. If the note has a recorded origin link, the
+command follows that one link within the same project. Otherwise it uses the
+chosen revision of this work. The result identifies the selected
+note, exact source basis and observed head. It reports matching context,
+changed requirement or origin links, or the absence of that exact note from
+the latest selection. An unavailable source returns a read error.
+
+For a draft, use
 the task client's ordinary capacity, signed ticket, save and resolve methods:
 
 ```js

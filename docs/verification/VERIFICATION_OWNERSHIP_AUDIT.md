@@ -504,10 +504,11 @@ Reproducible, exact synthetic Git fixture comparisons:
 node scripts/test-canonical-change-planner.mjs --compare-base 22c0433d245da7e9357e7f6a50c7e6e0f31902cb
 ```
 
-The optional comparison snapshots the old planner and its two manifests from
-the exact base; both planners receive the same fixture base/head commits.
-Output includes their SHAs, owners, reasons and expanded phase arrays.
-Temporary fixture repositories and planner snapshots are cleaned in `finally`.
+The optional comparison checks out the specified historical commit into a
+temporary directory with its own Git index. Both planners receive the same
+fixture commits, and each revision expands its own selected phases. The report
+includes the comparison revision, fixture SHAs, owners, reasons and phase
+arrays. The temporary files are cleaned in `finally`.
 The normal registered test needs no historical source and keeps its 60s bound.
 
 Phase abbreviations: `D` = documentation validator; `P` = operating-policy
@@ -516,7 +517,9 @@ validator + planner/executor/receipt/verification contract tests;
 `V` = exact targeted validator; `B` = build; `I` = integration; `O` = operability;
 `E-project`, `E-native`, `E-multi` = those detailed Browser phases;
 `E-all` = project, review/control, native, multi-candidate, continuity, golden.
-`F` = `N,T,B,U,A,I,O` in that order. All rows are old → new on macOS.
+`F` = `N,T,B,U,A,I,O` in that order. The table records the original macOS
+audit. Running the command above compares the historical base with the current
+checkout.
 
 | Exact fixture class/path | Old plan/phases | New plan/phases | Sufficiency and escalation |
 |---|---|---|---|
@@ -583,6 +586,6 @@ receipt. The PR records actual results, exact identity, commands and cleanup.
 Remaining risks: future reverse consumers can outgrow this exact mapping;
 unit/authority remain coarse; runtime-owner shadowing and unknown research
 paths still overselect; platform/browser/environment timing varies. The optional
-comparison reuses the unchanged phase executor to expand phase names and is
-diagnostic, not independent attestation. No live provider/candidate/research,
+comparison reports the phases selected by each revision. Execution evidence
+comes from the corresponding run and receipt. No live provider/candidate/research,
 hosted CI, release/platform certification, deployment or publication is implied.

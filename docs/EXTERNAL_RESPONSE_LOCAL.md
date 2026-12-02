@@ -304,6 +304,11 @@ queries its receipt, then stops for deliberate applicability review. Multiple
 unresolved entries require an explicit work choice rather than another effect.
 A fresh process is a reconstruction test, not an independent agent.
 
+When a successor's report changes population, follow the
+[report handoff guidance](CODEX_MCP_AUGNES_BRIDGE_USAGE_V0_1.md#handing-off-a-report).
+The separate [capacity audit example](../scripts/companion-experience-use.md#inputs-and-output-contracts)
+exposes the selected attempts in `rows[].event_id` for this comparison.
+
 Run the registered integration under the repository's admitted development
 resource owners and supported toolchain:
 

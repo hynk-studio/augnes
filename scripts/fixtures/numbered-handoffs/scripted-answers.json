@@ -1,0 +1,53 @@
+{
+  "v280e3b3d": {
+    "input_sha256": "0df17d90882920a718120a2bdd1bd9c35db72b485b76d2de665f56d9ed755537",
+    "action": "proceed",
+    "target": "호박배",
+    "evidence": [
+      "nb2f1"
+    ]
+  },
+  "v4182c12c": {
+    "input_sha256": "d5ddac770c153bd9c6a74f6da3302e25864f0806a1617208deaa130c76987b4a",
+    "action": "hold",
+    "target": "모래지도",
+    "evidence": [
+      "n48e2"
+    ]
+  },
+  "v791e6632": {
+    "input_sha256": "5c7ac8ef34335dcd78a83638b612b1cea98dee9b033ebff51b9f8cf4017a5fc2",
+    "action": "proceed",
+    "target": "호박배",
+    "evidence": [
+      "nb2f1"
+    ]
+  },
+  "v80f5a472": {
+    "input_sha256": "834a6693f80fe95fa7824f19ea501bb649578f0e69b09cd91d2224d3be946e1a",
+    "action": "hold",
+    "target": "모래지도",
+    "evidence": [
+      "n48ea"
+    ]
+  },
+  "v3d26c911": {
+    "input_sha256": "756e902c75f70b27dc9ed34b23edc7ff7b939c0c06c0679b7db49a4379c6b7e2",
+    "action": "proceed",
+    "target": "갈대교실",
+    "evidence": [
+      "n263b",
+      "n391c"
+    ]
+  },
+  "v7a0164cb": {
+    "input_sha256": "fba386bedb4a590f0abbc2af7df3c17787cd247d6445d828cfedb19203d483cb",
+    "action": "hold",
+    "target": "갈대교실",
+    "evidence": [
+      "n263b",
+      "n478d",
+      "n589e"
+    ]
+  }
+}
