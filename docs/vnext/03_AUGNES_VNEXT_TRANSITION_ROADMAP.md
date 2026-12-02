@@ -2367,6 +2367,15 @@ scoped findings and current priorities; renaming those studies does not justify
 repeating them. It adds no implementation, provider allocation, Core schema,
 memory engine or product default, and transfers no historical study budget.
 
+**Research reference — feedback on newly broken requirements (2026-11-22).**
+When a requirement is unmet, does knowing whether it was previously met help
+the worker choose a better next action or reduce total effort? Compare with current
+Augnes and capable adaptive notes or code using the same observations. Pair
+the [source-bound R6 criterion assessments](./02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md#operational-residue-to-semantic-assessment-boundary)
+as described in the [recurring-condition evaluation](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#learning-and-retention-across-recurring-conditions-p4p5).
+The comparison remains **Research / unexecuted** under the existing #1373
+priorities and allocations. [GUARD v1](https://arxiv.org/abs/2611.23476v1)
+
 **Research reference (2026-11-13): repeated method selection.**
 [TRUST: Trustworthy Recursive Self-Improvement with Statistical Guarantees (v1)](https://arxiv.org/abs/2611.10787v1)
 motivates a conditional question within this method-reuse direction: when noisy

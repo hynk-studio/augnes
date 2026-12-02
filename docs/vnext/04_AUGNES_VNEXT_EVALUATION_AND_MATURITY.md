@@ -3502,6 +3502,38 @@ actions/outputs, including wrong initial reuse, unnecessary refusal/rechecking
 and common-checker rescue separately. Shared-endpoint gain/loss correlations
 alone do not establish a causal or unavoidable trade-off.
 
+For the GUARD-informed comparison, keep each criterion assessment linked to
+its own task packet and run receipt. The criterion ID identifies its wording.
+Compare the verification obligations, applicability and evidence behind each
+judgment before pairing them. For conclusive judgments under comparable
+conditions, the direction of change can inform the next action.
+
+| Earlier judgment | Later `satisfied` | Later `unsatisfied` |
+| --- | --- | --- |
+| `satisfied` | Requirement still met | Candidate regression |
+| `unsatisfied` | Observed improvement | Persistent gap |
+
+Keep `unknown` and `not_applicable` distinct and retain skipped or ungraded
+checks as such. In the [R6 conformance fixture](../../scripts/vnext-protocol-conformance/criterion-assessment.ts),
+one failed obligation and one missing obligation leave the criterion `unknown`,
+with references to both. Even after an earlier pass this leaves regression
+unresolved. Changed evidence, model or runtime conditions and sampling variation
+can also explain an observed difference. The task's priorities still govern the
+response.
+
+To isolate the value of this feedback, give both methods the same source-linked
+observations. Keep the number of candidate edits, evaluator and admission rule
+fixed. Allow ordinary notes or code to infer the same distinctions. Compare the
+actual next action and total burden in the existing A → B → A′ sequence. If
+other components change too, report the effect of the combined change.
+
+GUARD's gate protects the recorded mean self-review score on the tasks it gates
+in that round. An admitted edit can still lower an individual task's score.
+Table C.7 replaces the ranking signal and removes both rule pinning and
+trajectory contrasts. Its measured effect covers all three changes. The proposed
+feedback is advisory. Acceptance remains with the existing review process.
+[GUARD v1, §4.2–4.5 and Table C.7](https://arxiv.org/html/2611.23476v1)
+
 Use the [strong-comparison rules](#strong-comparisons-and-independence): capable
 ordinary memo/code may invent the same representations and methods with equal
 evidence, tools and relevant total budget. Compare a proposed change with current
