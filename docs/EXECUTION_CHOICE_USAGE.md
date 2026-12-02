@@ -26,6 +26,14 @@ this implementation does not install it or activate a reviewer.
    for preparation, waiting, execution, coordination, integration and switching.
    Say `unknown` where unobserved. Labels describe arrangements; there is no
    mandatory four-mode enum or implication that roles equal executors.
+
+   Check the source directly when doing so takes little effort. If a contributor
+   already has a finding that changes someone else's next step, share it with
+   that person before they start the affected work. Include the source and what
+   the finding applies to. While waiting for a finding, start with work that
+   will be useful under any outcome. Work that depends on the finding can start
+   early when the cost of waiting outweighs the expected cost of rework.
+
 3. Review the returned ordinary revision preview and explicitly save it with the
    existing work-revision tools. Preparation itself writes nothing. Read fresh
    work after saving. A direct or existing-asset choice can now complete under
@@ -34,10 +42,24 @@ this implementation does not install it or activate a reviewer.
 4. For configured review, the chosen option needs a currently configured
    `review_connection` for `action: participate`. Supply the actual consumer's `purpose`, `question`,
    `success`, `checks`, `dependency_order`, `material_refs` and `recheck` conditions.
-   Select whole excerpts whose bytes suffice for that bounded review. Inspect the
-   returned material and request arguments, then explicitly use the existing
-   `augnes_review_repository_work` request action. The reviewer uses
-   `augnes_read_review_request` before `augnes_reply_to_review`. No Events activation
+   Use `material_refs` to name the whole excerpts needed to answer the question.
+   Before sending, check what this recipient can read. Even if the request names
+   one excerpt, `augnes_read_review_request` returns the question, the work
+   definition and every selected note in the current packet, including the saved
+   choice. For a numbered reference inside that material, use the
+   [explicit source follow](#following-a-reference-in-a-review) to keep the
+   lookup separate from the sources the reviewer cites.
+
+   If that scope exceeds what the recipient needs or is permitted to see,
+   narrow the source selection through ordinary revision and prepare a fresh
+   choice and request on the revised work. To keep the work definition or other
+   selected notes private, choose the
+   [manual contribution route](#manual-contribution-without-a-configured-reviewer-1511),
+   select only the permitted excerpts, and inspect `delivery` before relaying it.
+
+   Inspect the prepared material and request arguments before using the `request`
+   action of `augnes_review_repository_work` to send a configured request. The
+   reviewer reads that request before using `augnes_reply_to_review`. No Events activation
    is needed for this supported explicit-call path. Configured access alone is
    neither delivery nor observed competence.
 5. Read back the exact returned response. Deliberately use, partly use, retain,
@@ -62,6 +84,39 @@ one linked assessment form a loop. Ordinary source revision, retained lookup and
 explicit reselection can compose another loop while preserving earlier packets.
 The optional preparation below connects one next arrangement to its assessed
 predecessor without a separate manually authored continuity note.
+
+### Following a reference in a review
+
+After `augnes_read_review_request` returns the original notes, the reviewer can
+open a specific destination through a number found in an origin note. Call the
+same tool with `request_ref`, its `read_binding` and a `follow_source` step
+like the one below.
+
+```json
+{
+  "from_source_binding": "<dispatch register binding>",
+  "reference": "RT46",
+  "to_source_binding": "<corrected instruction binding>"
+}
+```
+
+The read returns the chosen whole note and a `lookup_witness` for the observed
+step. To continue from that destination, supply the returned witness as
+`previous_witness` on the next follow. In `augnes_reply_to_review`, `source_refs`
+names the sources the reviewer cites. The reviewer session automatically
+attaches the observed paths ending at those citations. A reviewer can choose
+specific paths, or carry an issued path to a fresh session, by passing
+`lookup_witnesses`. An explicit empty list selects citations alone. The client
+can hold eight paths per read for eight pending reviews. At capacity a follow
+returns `lookup_retention: "explicit_witness_required"` with its witness.
+Only the reply stores the paths. Direct citations and the observed steps are separate fields
+in the saved response. The lookup establishes which note was opened. Assessing
+whether the instruction applies remains part of the review.
+
+When the origin retains the reply through ordinary preview and save, the
+successor can expand its lookup paths in **Current work definition → Current
+selected source notes**. Each step gives the original source identities and
+the number followed.
 
 ## Manual contribution without a configured reviewer (#1511)
 

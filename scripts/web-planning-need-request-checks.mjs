@@ -13,7 +13,7 @@ import { digest, openFileTask } from '../apps/augnes_apps/scripts/web-file-clien
 // This is a controlled HTTP exchange between simulated principals, over real
 // production writers/D1 and separate CLI processes. It never contacts a person.
 export async function checkNeedDrivenRequest({start,root,passed}){
-  let runtime,dropAfter=null,dropBefore=null,failRead=null;
+  let runtime,dropAfter=null,dropBefore=null,failRead=null,corruptDownload=null;
   const mutations=[];
   const gateway=trackServerConnections(http.createServer(async(req,res)=>{
     try{
@@ -24,6 +24,10 @@ export async function checkNeedDrivenRequest({start,root,passed}){
       const response=await runtime.mf.dispatchFetch(runtime.env.APP_ORIGIN+req.url,{
         method:req.method,headers:req.headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})});
       const bytes=Buffer.from(await response.arrayBuffer());
+      if (req.method === 'GET' && req.url === corruptDownload) {
+        corruptDownload = null;
+        bytes[0] ^= 1;
+      }
       if(req.method==='POST'&&req.url===dropAfter){assert.equal(response.status,200);dropAfter=null;res.destroy();return;}
       const headers=Object.fromEntries(response.headers);
       if(response.headers.getSetCookie)headers['set-cookie']=response.headers.getSetCookie();
@@ -84,6 +88,10 @@ export async function checkNeedDrivenRequest({start,root,passed}){
     assert.equal(beforeReturn.delivery,'UNKNOWN');assert.equal(beforeReturn.scopes[0].status,'open');
     assert.deepEqual(beforeReturn.request_basis,base);assert.equal(beforeReturn.current.sources.length,3);
     passed('need/request: real project purpose and source material, exact request and recipient scope, lost acknowledgements reconciled by fresh CLI processes without repeated writes; delivery remains UNKNOWN');
+    const otherGrant = await ok(owner, prefix + '/participation/create', {
+      ...scope, recipient: 'second-recipient@example.test', grant_id: randomUUID(),
+      request, expected: grant.disclosure.expected
+    });
 
     // Explicit controlled operator relay of the locator. No invitation or
     // message to a real recipient and no borrowed owner authentication.
@@ -122,13 +130,22 @@ export async function checkNeedDrivenRequest({start,root,passed}){
       participant_feedback:{explanation:'The additional hosted run is not authorized or accepted.',next_action:'No new commitment or work is requested.'}}));
     await cli('A',setup,['prepare-use',declineObservation,decline,'current',pendingDecline]);await cli('A',setup,['commit-use',pendingDecline]);
     const fresh=await cli('A',setup,['request-context',String(request.revision)]);
-    assert.equal(fresh.delivery,'correlated_response_recorded');assert.equal(fresh.scopes[0].status,'answered');
+    assert.equal(fresh.delivery,'correlated_response_recorded');
+    assert.equal(fresh.scopes.find(item => item.id === grant.id).status, 'answered');
     assert.deepEqual(fresh.decisions.map(d=>d.decision),['adapted','declined']);
     assert.match(fresh.last_local_use.next_action,/Continue local checks/);
     assert.equal(fresh.responses[0].next_action,returned.item.next_action);
     assert.deepEqual(fresh.current.sources,base.sources);
     const saved=await cli('A',setup,['read-saved',String(fresh.decisions[0].destination.revision),'request-integration-checklist.md']);
     assert.equal(saved.text,output);assert.equal(saved.file.digest,digest(Buffer.from(output)));
+    const version = String(saved.revision.revision);
+    const destination = path.join(dir, 'earlier-checklist.md');
+    const selection = await cli('A', setup, ['list-saved', version]);
+    assert.deepEqual(selection.revision, saved.revision);
+    assert.deepEqual(selection.files.find(file => file.name === saved.file.name), saved.file);
+    assert.deepEqual((await cli('A', setup, ['list-saved', String(base.revision)])).files, []);
+    assert.match(await cli('B', participantSetup, ['get-saved', version, saved.file.name, destination], false), /Owner task setup required/);
+    assert.match(await cli('A', setup, ['get-saved', version, 'absent.txt', destination], false), /listed saved revision and file/);
     const feedback=await cli('B',participantSetup,['feedback']);assert.equal(feedback.feedback.length,2);
     assert(!JSON.stringify(feedback).includes('reported_check'));
     assert.equal(count(prefix+'/exchanges/save'),1);assert.equal(count(prefix+'/participation/create'),1);assert.equal(count(part+'/save'),1);
@@ -136,13 +153,29 @@ export async function checkNeedDrivenRequest({start,root,passed}){
 
     await ok(owner,prefix+'/participation/revoke',{grant_id:grant.id});
     assert.match(await cli('B',participantSetup,['list'],false),/participation_unavailable/);
-    assert.equal((await cli('A',setup,['request-context',String(request.revision)])).scopes[0].status,'revoked');
+    const revoked = await cli('A',setup,['request-context',String(request.revision)]);
+    assert.equal(revoked.scopes.find(item => item.id === grant.id).status, 'revoked');
     // Absent creation is not carte blanche: source movement blocks replay and
     // preserves the exact private scope for deliberate recovery.
     const second=await cli('A',setup,['request','Check only the remaining local obligation.',source]);
     dropBefore=prefix+'/participation/create';await cli('A',setup,['scope',String(second.item.ref.revision),scopeFile],false);
     const latest=(await ok(owner,prefix)).saved,draft=planningDraft(latest);draft.definition.success_criteria=['Reassess local work before a new disclosure.'];
-    const ticket=await ok(owner,prefix+'/ticket',{...draft,expected:headBinding(latest)});await ok(owner,prefix+'/save',{...draft,ticket:ticket.ticket});
+    const replacement = Buffer.from([0, 255, 13, 10]);
+    draft.files = draft.files.filter(file => file.name !== saved.file.name);
+    draft.files.push({ name: saved.file.name, role: saved.file.role, data: replacement.toString('base64') });
+    const ticket=await ok(owner,prefix+'/ticket',{...draft,expected:headBinding(latest)});
+    const updated=(await ok(owner,prefix+'/save',{...draft,ticket:ticket.ticket})).saved;
+    const laterDestination = path.join(dir, 'revised-checklist');
+    await cli('A', setup, ['get-saved', String(updated.revision), saved.file.name, laterDestination]);
+    assert.deepEqual(await readFile(laterDestination), replacement);
+    const oldIndex = selection.files.findIndex(file => file.name === saved.file.name);
+    corruptDownload = prefix + '/files/' + version + '/' + saved.revision.fingerprint.slice(7) + '/' + oldIndex;
+    assert.match(await cli('A', setup, ['get-saved', version, saved.file.name, destination], false), /digest mismatch/);
+    const download = await cli('A', setup, ['get-saved', version, saved.file.name, destination]);
+    assert.deepEqual(download, { revision: saved.revision, file: saved.file });
+    assert.match(await cli('A', setup, ['get-saved', String(updated.revision), saved.file.name, destination], false), /EEXIST/);
+    assert.deepEqual(await readFile(destination), Buffer.from(output));
+    passed('ordinary saved-file export: revision-bound original bytes survive same-name replacement; fresh CLI processes preserve binary content and refuse scope changes and overwrites');
     const posts=count(prefix+'/participation/create');
     const stale=await cli('A',setup,['retry']);assert.equal(stale.outcome,'unknown');assert.equal(stale.retry_allowed,false);
     assert.equal(count(prefix+'/participation/create'),posts);
@@ -150,5 +183,41 @@ export async function checkNeedDrivenRequest({start,root,passed}){
     assert.equal(JSON.parse(await readFile(path.join(recovered,'scope.json'))).body.request.fingerprint,second.item.ref.fingerprint);
     assert.deepEqual(await readdir(setup+'.pending'),[]);
     passed('authority/currentness: recipient cannot create scopes; revocation ends disclosure while preserving owner history; uncertain absent creation with a moved source cannot retry and its exact scope remains recoverable');
+
+    // Reconsider the earlier adaptation after the later decline was recorded.
+    const use = fresh.decisions[0].destination;
+    const observed = await ok(owner, prefix + '/inspect-use', {
+      use, evidence: { ref: returned.item.ref, kind: 'return', index: 1 }
+    });
+    const intent = {
+      selection: observed.selection, decision: 'deferred', rationale: 'The hosted prerequisite is still open.',
+      limits: 'No hosted execution is authorized.', reported_check: 'Read the saved conditional offer.',
+      context: 'The recipient scope has since ended.', next_action: 'Recheck the local prerequisite before using the checklist.',
+      name: null, text: null
+    };
+    const review = await ok(owner, prefix + '/reassessment-preview', { intent });
+    const { saved: reassessed } = await ok(owner, prefix + '/reassessment-save', { ticket: review.ticket, intent });
+    const resumed = await cli('A', setup, ['request-context', String(request.revision)]);
+    assert.equal(fresh.scopes.find(item => item.id === otherGrant.id).status, 'stale');
+    assert.equal(beforeReturn.latest_local_judgment, null);
+    assert.deepEqual(fresh.latest_local_judgment.revision, fresh.last_local_use.destination);
+    assert.deepEqual(resumed.last_local_use, fresh.last_local_use);
+    assert.deepEqual(resumed.latest_local_judgment, {
+      use, revision: { work_id: reassessed.work_id, revision: reassessed.revision, fingerprint: reassessed.fingerprint },
+      decision: intent.decision, rationale: intent.rationale, limits: intent.limits, next_action: intent.next_action
+    });
+
+    // An owner can record a return without using a recipient grant.
+    const secondVersion = String(second.item.ref.revision);
+    const unusedGrant = await ok(owner, prefix + '/participation/create', {
+      ...scope, grant_id: randomUUID(), request: second.item.ref, expected: headBinding(reassessed)
+    });
+    await cli('A', setup, ['return', secondVersion, 'Owner recorded the local check.', 'Review locally.', advice]);
+    const unrelated = await cli('A', setup, ['request-context', secondVersion]);
+    assert.equal(unrelated.delivery, 'correlated_response_recorded');
+    assert.equal(unrelated.responses[0].contributor, undefined);
+    assert.equal(unrelated.scopes.find(item => item.id === unusedGrant.id).status, 'stale');
+    assert.equal(unrelated.latest_local_judgment, null);
+    passed('request re-entry: one response is attributed only to its grant; the latest local reassessment guides a fresh process while the original decisions and other requests stay distinct');
   }finally{await closeTrackedServer(gateway);}
 }

@@ -47,6 +47,26 @@ material in a way that changes provenance, or repeat the identical invalid input
 If a revised request is useful, inspect its new preview and save with that new
 binding; the refused preview does not authorize a save.
 
+### Handing off a report
+
+If verified reporting code already exists, link to the checked version in the
+usual handoff note. State which records counted and what one reported item
+represented, for example one row per successful build attempt.
+
+When the recipient changes which records count or what one item represents,
+identify the expected source row IDs on a representative input using the
+recipient's current criteria. Compare them with the IDs the report actually
+selects. Reuse an existing check if it covers that comparison. Prefer a case
+where the rules can select different rows. An earlier successful attempt and a
+final failed retry can both take 0 ms. Selecting either can give the same
+count, total time and failed time.
+
+If the recipient's current sources leave several rules plausible, check whether
+the choice affects this report. If all rules select the same rows across its
+full input and give the same result, finish this report and leave the rule open
+for future inputs. If the choice changes the report, ask the recipient about
+the specific difference, such as a row that one rule includes and another excludes.
+
 ### Host permissions and setup boundaries
 
 Inspect the actual external Codex client/version and effective settings. The
@@ -434,6 +454,22 @@ a lost save response through this readback before further authorship; do not
 automatically retry. This path has no exact-replay contract. Stale bindings refuse;
 concurrent saves can have uncertain delivery and require the same readback.
 Existing unexecuted-new-work remains separate.
+
+To review a practical effect observed after delivery, keep the original result and
+its first-attempt forecast. Carry forward the dated source note that stated the
+expected effect, baseline, conditions and observation window. Add the later
+observation with its source, subject, version, environment, measurement window
+and the time it became available. Record your interpretation in a separate
+attributed note and choose what to carry into the next task.
+
+For example, if a latency target was below 100 ms from a 120 ms baseline, a
+later 92 ms sample under matching conditions supports a limited improvement
+claim. A 145 ms sample under a different workload calls for a matched
+comparison. A missing export leaves the effect unknown. A single comparison
+leaves causation open. After saving, open **Current selected source notes** in
+the authenticated Native work review to read the notes, see why particular
+sources were left out, and follow the original result link to its checks and
+forecast.
 
 For **experience use across goals**, first classify the permitted material against
 the new task: unchanged support/callables, conditions to recheck, and goal-specific

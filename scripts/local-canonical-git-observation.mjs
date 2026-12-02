@@ -5,10 +5,13 @@ import { validProjectExperienceAccounting } from "./project-experience-serial-bu
 import { digest, classifyInputChange, effectiveInputObservation, inputEventIdentity, nonFaultInputChange, INPUT_CONTRACT, PREPARED_DEPENDENCY_CONTRACT, comparePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
 import { settledIsolatedResources, cancelledPhase, verifySettledPhaseFailure } from "./local-canonical-browser-revision.mjs";
 import { validPhaseBrowserUse } from "./local-canonical-browser-identity.mjs";
+import { WHOLE_FILE_GIT_REVISION, WHOLE_FILE_GIT_HISTORY, isWholeFileGitRevision,
+  wholeFileGitObservation, verifyWholeFileGitRemedy } from "./local-canonical-whole-file-git.mjs";
 import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
 import { REGISTERED_FIXTURE_BUDGET, verifyRegisteredFixtureBudget, FIXTURE_BUDGET_CLAIM,
   isMaintenanceFixtureBudget, MAINTENANCE_FIXTURE_CASE, MAINTENANCE_FIXTURE_GRANT,
   REGISTERED_INTEGRATION_BUDGET, INTEGRATION_BUDGET_CLAIM, verifyRegisteredIntegrationBudget,
+  REGISTERED_IDENTITY_BUDGET, IDENTITY_BUDGET_CLAIM, verifyRegisteredIdentityBudget,
   SELECTIVE_FIXTURE_WORKLOAD, SELECTIVE_FIXTURE_WORKLOAD_CLAIM, verifySelectiveFixtureWorkload } from "./local-canonical-fixture-budget-witness.mjs";
 import { GENERATED_STOCK_REPAIR, GENERATED_STOCK_CLAIM, GENERATED_STOCK_GRANT,
   verifyGeneratedStockRepair } from "./local-canonical-stock-lifecycle-witness.mjs";
@@ -19,6 +22,9 @@ import { INTEGRATION_BASE_CONTRACT, validAdmittedIntegrationBase, usesDeclaredIn
 import { MATERIAL_COMMON_DRIVER, verifyMaterialCommonDriver } from "./local-canonical-common-driver.mjs";
 import { GIT_CONFIG_STOCK_VERIFIER_REPAIR, MATERIAL_COMMON_STOCK_VERIFIER, verifyMaterialStockVerifier } from "./local-canonical-stock-verifier-witness.mjs";
 import { verifiedStockPredecessor } from "./local-canonical-material-stock-predecessor.mjs";
+import { REGISTERED_FIXTURE_VALIDITY_WINDOW, FIXTURE_VALIDITY_WINDOW_CLAIM,
+  verifyRegisteredFixtureValidityWindow } from "./local-canonical-fixture-validity-witness.mjs";
+import { isProspectiveRequalification, validProspectiveRequalificationOwner } from "./local-canonical-prospective-requalification.mjs";
 export { MATERIAL_COMMON_DRIVER } from "./local-canonical-common-driver.mjs";
 
 export const isGitObservationRevision = p =>
@@ -30,11 +36,13 @@ export const GIT_INPUT_REVISION = "stable-protected-git-input-v1";
 export const DIRECT_GIT_INPUT_REVISION = "direct-protected-git-input-v1";
 export const isDirectGitInputRevision = p => isGitObservationRevision(p) &&
   p.commission?.input_revision === DIRECT_GIT_INPUT_REVISION;
+export const isSingleUseGitInputRevision = p => isDirectGitInputRevision(p) || isWholeFileGitRevision(p);
 export const isGitInputRevision = p => isGitObservationRevision(p) &&
-  [GIT_INPUT_REVISION, DIRECT_GIT_INPUT_REVISION].includes(p.commission?.input_revision);
+  (p.commission?.input_revision === GIT_INPUT_REVISION || isSingleUseGitInputRevision(p));
 export const GIT_INPUT_HISTORY_BOUNDARY = "Historical window remains UNKNOWN; original false stock and consumed invocation remain unchanged.";
 export const DIRECT_GIT_INPUT_HISTORY_BOUNDARY = "Original direct Git input invalidation, false stock and consumed invocation remain unchanged.";
-export const gitInputHistoryBoundary = p => isDirectGitInputRevision(p) ? DIRECT_GIT_INPUT_HISTORY_BOUNDARY : GIT_INPUT_HISTORY_BOUNDARY;
+export const gitInputHistoryBoundary = p => isWholeFileGitRevision(p) ? WHOLE_FILE_GIT_HISTORY :
+  isDirectGitInputRevision(p) ? DIRECT_GIT_INPUT_HISTORY_BOUNDARY : GIT_INPUT_HISTORY_BOUNDARY;
 // A v7 commission descending from the spent Git-observation chain keeps the
 // complete input inventory throughout its physical lineage.
 export const isInventoryBoundRevision = p => p?.schema === "augnes.local-canonical-source-correction.v7" &&
@@ -68,8 +76,8 @@ function gitObservation(value) {
 // Retain the unknown first observation. The later measurement establishes a
 // change in the protected input, but supplies no preimage or list of changed keys.
 export function gitObservationIncident(r, prior, completion, stock, phases, inputRevision = null) {
-  if (inputRevision !== null && ![GIT_INPUT_REVISION, DIRECT_GIT_INPUT_REVISION].includes(inputRevision)) fail("revision_git_predecessor_invalid");
-  return readGitIncident(r, prior, completion, stock, phases, false, inputRevision === DIRECT_GIT_INPUT_REVISION);
+  if (inputRevision !== null && ![GIT_INPUT_REVISION, DIRECT_GIT_INPUT_REVISION, WHOLE_FILE_GIT_REVISION].includes(inputRevision)) fail("revision_git_predecessor_invalid");
+  return readGitIncident(r, prior, completion, stock, phases, false, inputRevision);
 }
 
 // Prospective eligibility only. A later complete ambient observation does not
@@ -78,7 +86,9 @@ export function gitAcquisitionIncident(r, prior, completion, stock, phases) {
   return readGitIncident(r, prior, completion, stock, phases, true);
 }
 
-function readGitIncident(r, prior, completion, stock, phases, acquisition, direct = false) {
+function readGitIncident(r, prior, completion, stock, phases, acquisition, inputRevision = null) {
+  const wholeFile = inputRevision === WHOLE_FILE_GIT_REVISION;
+  const direct = wholeFile || inputRevision === DIRECT_GIT_INPUT_REVISION;
   const i = r.inputs, a = r.attempt;
   if (r.receipt_version !== 4 || !a || a.number !== 1 || a.recovery !== null || (acquisition ?
       a.source_correction?.schema !== "augnes.local-canonical-source-correction.v7" ||
@@ -102,9 +112,11 @@ function readGitIncident(r, prior, completion, stock, phases, acquisition, direc
       new Set(resources.map(v=>v.id)).size !== resources.length || !Array.isArray(i.events) || i.events.length >= 64)
     fail("revision_git_observations_invalid");
   const git = resources.find(v=>v.id === "git-config"), faults=[];
-  if (git?.classification !== "execution" || git.gitTracking?.policy !== "isolated-current-branches-v1" ||
-      !git.gitTracking.protected_branches?.includes(digest(a.branch)) ||
-      !sha(git.location_fingerprint) || !gitObservation(git.before)) fail("revision_git_observations_invalid");
+  const observation = wholeFile ? wholeFileGitObservation : gitObservation;
+  if (git?.classification !== "execution" || !sha(git.location_fingerprint) || !observation(git.before) ||
+      (wholeFile ? Object.keys(git).sort().join(",") !== "before,classification,id,location_fingerprint" :
+        git.gitTracking?.policy !== "isolated-current-branches-v1" || !git.gitTracking.protected_branches?.includes(digest(a.branch))))
+    fail("revision_git_observations_invalid");
   let last = -1n;
   for (const event of i.events) {
     const role = resources.find(v=>v.id===event.resource);
@@ -126,13 +138,13 @@ function readGitIncident(r, prior, completion, stock, phases, acquisition, direc
   const change = direct ? faults[0] : acquisition ? later[0] : faults[1];
   if (faults.length !== (direct || acquisition ? 1 : 2) || (!direct && (race?.resource !== git.id || race.disposition !== "observer_failure")) || change?.resource !== git.id ||
       change.disposition !== (acquisition ? "ambient_observation" : "input_invalidation") ||
-      !gitObservation(change.after) || git.before.sha256 === change.after.sha256 ||
+      !observation(change.after) || git.before.sha256 === change.after.sha256 ||
       (acquisition ? later.length !== 1 || !equal(effectiveInputObservation(git.before,git,i),effectiveInputObservation(change.after,git,i)) ||
         binding.head !== a.head || binding.tree !== a.tree :
-        git.before.git_projection.effective_sha256 === change.after.git_projection.effective_sha256 ||
-        git.before.git_projection.scope_fingerprint !== change.after.git_projection.scope_fingerprint) ||
+        !wholeFile && (git.before.git_projection.effective_sha256 === change.after.git_projection.effective_sha256 ||
+        git.before.git_projection.scope_fingerprint !== change.after.git_projection.scope_fingerprint)) ||
       direct && (binding.head !== a.head || binding.tree !== a.tree ||
-        git.before.permission_identity !== change.after.permission_identity ||
+        !wholeFile && git.before.permission_identity !== change.after.permission_identity ||
         ["device", "uid", "gid", "mode", "links"].some(k => git.before.metadata[k] !== change.after.metadata[k])) ||
       !equal(i.first_fault,faultOf(direct ? change : race)) || !equal(r.outcome.first_fault,i.first_fault) ||
       !equal(i.secondary_faults,direct || acquisition ? [] : [faultOf(change)])) fail("revision_git_observations_invalid");
@@ -140,7 +152,9 @@ function readGitIncident(r, prior, completion, stock, phases, acquisition, direc
   if (!phase || r.phases.some(p => p.status === "not_run" && (p.started_at != null || p.finished_at != null || p.browser_use?.length)))
     fail("revision_git_predecessor_invalid");
   const browserIssues = [];
-  if (acquisition) {
+  if (wholeFile && (phase !== "integration" || !equal(r.phases.find(p => p.id === phase).browser_use, [])))
+    fail("revision_git_predecessor_invalid");
+  if (acquisition || wholeFile) {
     const browser = resources.find(v => v.id === "browser-executable"); let version = null;
     for (const phase of r.phases) {
       if (phase.status === "not_run") continue;
@@ -155,17 +169,18 @@ function readGitIncident(r, prior, completion, stock, phases, acquisition, direc
     }
     // An interrupted consuming phase can be incomplete; completed phases must
     // retain their original valid Browser identities.
-    if (browserIssues.some(code => code !== "receipt_browser_identity_invalid:"+phase)) fail("revision_git_stock_invalid");
+    if (browserIssues.some(code => code !== "receipt_browser_identity_invalid:"+phase) ||
+        wholeFile && !equal(browserIssues, ["receipt_browser_identity_invalid:integration"])) fail("revision_git_stock_invalid");
   }
   // The original separate reader may have lacked the physical anchor. Keep its
   // refusal verbatim; production preparation/reservation/stock must still
   // verifyRevisionOriginals and reconstruct the exact physical latest tip.
   const expected = [...(direct && stock.issues?.includes("receipt_attempt_records_unverified") ? ["receipt_attempt_records_unverified"] : []),
-    "receipt_classified_outcome_not_passing",...(acquisition ? browserIssues : ["receipt_current_inputs_unverified"]),"receipt_final_result_not_pass",
+    "receipt_classified_outcome_not_passing",...browserIssues,...(acquisition ? [] : ["receipt_current_inputs_unverified"]),"receipt_final_result_not_pass",
     "receipt_input_observation_blocked","receipt_non_deciding", ...(r.phases.some(p=>p.status==="not_run") ? ["receipt_phase_environment_binding_invalid"] : []),
     ...r.phases.filter(p=>p.status!=="pass").map(p=>"phase_not_passing:"+p.id)].sort();
   if (stock.status !== "non_deciding_or_stale" || stock.valid_deciding_evidence !== false ||
-      stock.content_fingerprint !== r.integrity.content_fingerprint || !equal([...stock.issues].sort(),expected) ||
+      stock.content_fingerprint !== r.integrity.content_fingerprint || !equal(wholeFile ? stock.issues : [...stock.issues].sort(),expected) ||
       !equal(stock.dimensions,{historical_integrity:"intact",execution:"incomplete_or_failed",evidence_validity:"invalid_or_incomplete",safety:"blocked",current_merge_applicability:acquisition ? "matches_observed_context" : "blocked"}))
     fail("revision_git_stock_invalid");
   return { config:git, ...(!direct ? {race} : {}), change, phase };
@@ -232,7 +247,8 @@ const gitInputVerificationPaths = new Set([
   "docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md",
 ]);
 
-export function verifyGitInputRemedy(p, original, incident, source, focused, { parse }) {
+export function verifyGitInputRemedy(p, original, incident, source, focused, readers) {
+  const { parse } = readers;
   const snapshot = parse(focused.input_inventory);
   const { contract, path_kind, binding, resources } = snapshot;
   if (gitRevisionInventory(snapshot) !== p.inputs.inventory_sha256 ||
@@ -244,11 +260,15 @@ export function verifyGitInputRemedy(p, original, incident, source, focused, { p
   // explicit direct case instead binds its complete source delta and requires
   // independent exact-source acceptance; a product correction is never its
   // input remedy and supplies no historical product-failure classification.
-  if (!isDirectGitInputRevision(p) && source.predecessor_to_final.paths.some(name => !gitInputVerificationPaths.has(name)))
+  if (!isSingleUseGitInputRevision(p) && source.predecessor_to_final.paths.some(name => !gitInputVerificationPaths.has(name)))
     fail("revision_product_source_changed");
   const current = resources.find(r => r.id === "git-config"), before = incident.config;
   const after = incident.change.after;
-  if (current.location_fingerprint !== before.location_fingerprint || !equal(current.gitTracking, before.gitTracking) ||
+  if (current.location_fingerprint !== before.location_fingerprint)
+    fail("revision_git_input_remedy_invalid");
+  if (isWholeFileGitRevision(p)) {
+    verifyWholeFileGitRemedy(p, incident, current, source, focused.whole_file_change, readers);
+  } else if (!equal(current.gitTracking, before.gitTracking) ||
       !equal(current.before.git_projection, after.git_projection) ||
       current.before.permission_identity !== after.permission_identity ||
       ["device", "uid", "gid", "mode", "links"].some(k => current.before.metadata[k] !== after.metadata[k]) ||
@@ -351,8 +371,21 @@ export function verifyGitRevisionFailure(receipt, stock, inputs, phases, expecte
 
 // A later audit does not turn this complete successful invocation into a failed
 // phase. Only the inventory-bound second ordinal can retain it as a positive tip.
-export function verifyGitRevisionSuccess(r, stock, inputs, phases) {
+export function verifyGitRevisionSuccess(r, stock, inputs, phases, reviewedIntegration = null) {
   const i = r.inputs, previous = r.attempt?.source_correction;
+  // Only the explicitly selected integration reader may retain a successful
+  // declared-range predecessor whose observed main differs. This is original
+  // stock applicability, not applicability of the new integration target.
+  if (reviewedIntegration !== null) {
+    const p = reviewedIntegration;
+    if (p?.schema !== "augnes.local-canonical-source-correction.v2" || p.kind !== "accepted_main_integration" ||
+        p.integration_case !== "reviewed" || p.integration?.delivery_revision !== "accounted-verifier-chain-v1" ||
+        !(isMaterialSourceRevision(previous) || isProspectiveRequalification(previous) && validProspectiveRequalificationOwner(previous)) ||
+        p.prior_family_id !== r.attempt.family_id || p.prior_number !== r.attempt.number ||
+        p.prior_attempt_id !== r.run.id || p.prior_receipt_fingerprint !== r.integrity.content_fingerprint ||
+        p.branch !== r.repository.branch || p.base !== p.accepted_main || p.pull_request !== previous.pull_request)
+      fail("revision_positive_integration_context_invalid");
+  }
   const { contract, path_kind, binding, resources } = i;
   const environments = binding.phase_environment_fingerprints;
   const browser = resources.find(v => v.id === "browser-executable");
@@ -388,9 +421,13 @@ export function verifyGitRevisionSuccess(r, stock, inputs, phases) {
       i.prepared_dependencies.some(v=>v.before?.contract !== PREPARED_DEPENDENCY_CONTRACT || v.before.phase_id !== v.phase_id ||
         !preparedDependencyIdentity(v.before) || v.unchanged !== true || v.error !== null || comparePreparedDependencyInputs(v.before,v.after) !== "unchanged"))
     fail("revision_positive_predecessor_invalid");
+  const differentMain = reviewedIntegration !== null && usesDeclaredIntegrationBase(r) &&
+    r.integration_base.observation !== null && r.integration_base.base_matches_current_main === false &&
+    stock.dimensions?.current_merge_applicability === "different_current_main";
   if (stock.status !== "valid" || stock.valid_deciding_evidence !== true || stock.content_fingerprint !== r.integrity.content_fingerprint ||
       !equal(stock.issues,[]) || !equal(stock.dimensions,{historical_integrity:"intact",execution:"complete_pass",
-        evidence_validity:"valid_in_recorded_context",safety:"preserved_within_observed_scope",current_merge_applicability:"matches_observed_context"}))
+        evidence_validity:"valid_in_recorded_context",safety:"preserved_within_observed_scope",
+        current_merge_applicability:differentMain ? "different_current_main" : "matches_observed_context"}))
     fail("revision_positive_stock_invalid");
 }
 
@@ -521,6 +558,14 @@ export function verifyCanonicalTsRepair(p, prior, focused, {git, parse, bytes, c
 // a stable test driver and explicit script arguments for the implicated code.
 export function verifyGitSourceRepair(p, prior, focused, { git, parse, bytes, completedAt, retainedBefore, postPass = false, acquisition = false, original, stock, completion, repositoryRoot }) {
   const regression = focused.regression;
+  // This selected evidence is a controlled fixture correction, not a natural
+  // product RED. It cannot borrow an older attribution or untyped reader.
+  if (p.commission.evidence_kind === REGISTERED_FIXTURE_VALIDITY_WINDOW || regression?.kind === REGISTERED_FIXTURE_VALIDITY_WINDOW) {
+    if (!isMaterialSourceRevision(p) || p.commission.evidence_kind !== REGISTERED_FIXTURE_VALIDITY_WINDOW ||
+        regression?.kind !== REGISTERED_FIXTURE_VALIDITY_WINDOW || regression.attribution !== undefined ||
+        postPass || acquisition || retainedBefore) fail("revision_git_regression_invalid");
+    return verifyRegisteredFixtureValidityWindow(p, prior, focused, { git, parse, bytes, completedAt, original, completion, repositoryRoot });
+  }
   if (regression?.attribution === "candidate-driver-prior-implicated-source") {
     if (!(isGitObservationSuccessor(p) || isMaterialSourceRevision(p))) fail("revision_git_regression_invalid");
     return verifyCanonicalTsRepair(p,prior,focused,{git,parse,bytes,completedAt,repositoryRoot});
@@ -544,6 +589,7 @@ export function verifyGitSourceRepair(p, prior, focused, { git, parse, bytes, co
     if (regression.kind===REGISTERED_FIXTURE_BUDGET) return verifyRegisteredFixtureBudget(p,prior,focused,{git,parse,bytes,completedAt,original,completion,repositoryRoot});
     if (regression.kind===SELECTIVE_FIXTURE_WORKLOAD) return verifySelectiveFixtureWorkload(p,prior,focused,{git,parse,bytes,completedAt,original,completion,repositoryRoot});
     if (regression.kind===REGISTERED_INTEGRATION_BUDGET) return verifyRegisteredIntegrationBudget(p,prior,focused,{git,parse,bytes,completedAt,original,completion,repositoryRoot});
+    if (regression.kind===REGISTERED_IDENTITY_BUDGET) return verifyRegisteredIdentityBudget(p,prior,focused,{git,parse,bytes,completedAt,original,completion,repositoryRoot});
     if (regression.kind===PREPARED_ELIGIBILITY_REPAIR)
       return verifyPreparedEligibilityRepair(p, prior, focused, { git, parse, bytes, completedAt, original, stock, completion });
     if (regression.kind===GENERATED_STOCK_REPAIR)
@@ -637,7 +683,7 @@ function materialWitnessSource(p,witness,equivalence,git) {
 // Read the two operative paragraphs of the maintainer's bounded delegation.
 // An investigation, quoted template or negative decision with matching IDs
 // does not delegate publication of a reviewed candidate's execution grant.
-function visibleDelegationParagraphs(body) {
+export function visibleDelegationParagraphs(body) {
   // This authority format uses visible prose, headings and links. Reject markup
   // which can hide normative paragraphs in a comment, collapsed block or example.
   if (/[<>\u202a-\u202e\u2066-\u2069]/u.test(body) || /^(?: {4}|\t| {0,3}(?:`{3,}|~{3,}|\$\$))/mu.test(body)) return [];
@@ -645,10 +691,14 @@ function visibleDelegationParagraphs(body) {
 }
 
 export function delegatesMaterialSourceCommission(body,p) {
+  if (p.commission.evidence_kind === REGISTERED_FIXTURE_VALIDITY_WINDOW)
+    return equal(visibleDelegationParagraphs(body), fixtureValidityWindowDelegation(p).split("\n\n"));
   if (p.commission.evidence_kind === SELECTIVE_FIXTURE_WORKLOAD) return !!readSelectiveFixtureWorkloadDelegation(body,p);
   if(p.commission.evidence_kind===GIT_CONFIG_STOCK_VERIFIER_REPAIR)
     return equal(visibleDelegationParagraphs(body),stockVerifierDelegation(p).split("\n\n"));
   if (isMaintenanceFixtureBudget(p)) return equal(visibleDelegationParagraphs(body), maintenanceFixtureDelegation(p).split("\n\n"));
+  if (p.commission.evidence_kind === REGISTERED_IDENTITY_BUDGET)
+    return equal(visibleDelegationParagraphs(body), identityBudgetDelegation(p).split("\n\n"));
   if (p.commission.evidence_kind === VERIFIER_LIFECYCLE_REPAIR) return !!readVerifierLifecycleDelegation(body,p);
   if (p.commission.evidence_kind === PREPARED_ELIGIBILITY_REPAIR) return !!readPreparedEligibilityDelegation(body,p);
   if (p.commission.evidence_kind === REGISTERED_INTEGRATION_BUDGET)
@@ -781,6 +831,25 @@ function typedMaterialAuthorityBindings(p, kind, claim) {
 }
 
 export const integrationBudgetAuthorityBindings = p => typedMaterialAuthorityBindings(p, REGISTERED_INTEGRATION_BUDGET, INTEGRATION_BUDGET_CLAIM);
+export const IDENTITY_BUDGET_GRANT = "Authorize one NEW prospective v7 reviewed_revision commission for the registered Identity contracts allowance.";
+export const identityBudgetAuthorityBindings = p => typedMaterialAuthorityBindings(p, REGISTERED_IDENTITY_BUDGET, IDENTITY_BUDGET_CLAIM) +
+  "\nRegistered owner: integration / supporting-serial / codex-isolated-auth-projection; command: node --import tsx scripts/test-codex-isolated-auth-projection.ts --contracts." +
+  "\nProspective watchdog: 60000 to 90000 ms; integration phase: 4200000 ms unchanged; complete workload, executable checks, single-use ownership and cleanup unchanged.";
+export const identityBudgetDelegation = p => [
+  "Authorize one registered Identity contracts allowance preparation and conditional qualification assignment on " + p.branch + " in Draft PR #" + p.pull_request + ". Select " + REGISTERED_IDENTITY_BUDGET + " within the existing inventory-bound material-source-correction-v1 owners.",
+  "Predecessor: " + p.prior_family_id + " / " + p.prior_attempt_id + " / " + p.prior_receipt_fingerprint + ".",
+  MATERIAL_HISTORY_BOUNDARY,
+  "Preserve the complete uninstrumented contracts workload and every security, substitution, single-use ownership, refusal, state and cleanup assertion. Permit only its finite prospective 60000 to 90000 ms fixture watchdog adjustment; preserve the integration phase 4200000 ms bound and every other registration. The allowance is an operating-envelope judgment, not a product latency requirement, proven historical cause or guaranteed PASS. After separate independent acceptance of the complete final published source, evidence readers and refusal controls, original evidence, natural registered-owner completion and real non-reserving preparation commitment, authorize faithful exact-target acceptance and a separate authenticated prospective commission through the maintainer identity. Exactly one admitted deciding invocation total; reservation or interruption consumes it. No ordinal two, recovery or unchanged-target retry. Preserve all earlier consumed invocations and false stock. Complete the planner-selected qualification, separate fresh-process stock, independent result audit and owned cleanup."
+].join("\n\n");
+export const FIXTURE_VALIDITY_WINDOW_GRANT = "Authorize one NEW prospective v7 reviewed_revision commission for the registered fixture validity-window correction.";
+export const fixtureValidityWindowAuthorityBindings = p =>
+  typedMaterialAuthorityBindings(p, REGISTERED_FIXTURE_VALIDITY_WINDOW, FIXTURE_VALIDITY_WINDOW_CLAIM);
+export const fixtureValidityWindowDelegation = p => [
+  "Authorize one registered fixture validity-window correction and conditional qualification assignment on " + p.branch + " in Draft PR #" + p.pull_request + ". Select " + REGISTERED_FIXTURE_VALIDITY_WINDOW + " within the existing inventory-bound material-source-correction-v1 owners. Include only the narrow reusable evidence-contract repair needed to admit this fixture correction truthfully, preserving authenticated authority, exact source/preparation/input binding, physical lineage, single-use accounting and refusal controls. Fixture-only positive recovery decisions use a one-second interior margin within the unchanged production validity window. The historical failure cause remains UNKNOWN; no production defect or historical clock repair is claimed.",
+  "Predecessor: " + p.prior_family_id + " / " + p.prior_attempt_id + " / " + p.prior_receipt_fingerprint + ".",
+  MATERIAL_HISTORY_BOUNDARY,
+  "After separate independent acceptance of the implemented evidence contract, actual fixture correction and refusal controls, final published source, real non-reserving exact-target preparation commitment and complete input/runtime inventory, authorize the implementation operator to record that decision faithfully and publish a distinct authenticated exact-target commission through the existing maintainer identity. Identify the actual reviewer separately from the operator recording the decision. This delegation is not a deciding execution grant for the current or an unspecified future head. The new commission permits exactly one complete planner-selected reference-Mac qualification invocation including its selected Full and Browser phases; reservation or interruption consumes it. No ordinal two, recovery or unchanged-target retry under this commission. This delegation does not authorize replacement commissions merely because a run fails. Separate fresh-process stock, owned cleanup and independent read-only result audit remain required.",
+].join("\n\n");
 export const selectiveFixtureWorkloadAuthorityBindings = p => typedMaterialAuthorityBindings(p, SELECTIVE_FIXTURE_WORKLOAD, SELECTIVE_FIXTURE_WORKLOAD_CLAIM);
 export const maintenanceFixtureAuthorityBindings = p => typedMaterialAuthorityBindings(p, REGISTERED_FIXTURE_BUDGET, FIXTURE_BUDGET_CLAIM) +
   "\nAllowance case: " + MAINTENANCE_FIXTURE_CASE + "\nRegistered aggregate: 60000 to 90000 ms; inner setup: 10000 ms unchanged.";
@@ -818,6 +887,12 @@ function typedMaterialAuthorityScope(p, review, grant, bindings, opening) {
 
 export const integrationBudgetAuthorityScope = (p, review, grant) =>
   typedMaterialAuthorityScope(p, review, grant, integrationBudgetAuthorityBindings(p), INTEGRATION_BUDGET_GRANT);
+export const identityBudgetAuthorityScope = (p, review, grant) =>
+  p.commission.evidence_kind === REGISTERED_IDENTITY_BUDGET &&
+  typedMaterialAuthorityScope(p, review, grant, identityBudgetAuthorityBindings(p), IDENTITY_BUDGET_GRANT);
+export const fixtureValidityWindowAuthorityScope = (p, review, grant) =>
+  p.commission.evidence_kind === REGISTERED_FIXTURE_VALIDITY_WINDOW &&
+  typedMaterialAuthorityScope(p, review, grant, fixtureValidityWindowAuthorityBindings(p), FIXTURE_VALIDITY_WINDOW_GRANT);
 export const selectiveFixtureWorkloadAuthorityScope = (p, review, grant) =>
   typedMaterialAuthorityScope(p, review, grant, selectiveFixtureWorkloadAuthorityBindings(p), SELECTIVE_FIXTURE_WORKLOAD_GRANT);
 export const maintenanceFixtureAuthorityScope = (p, review, grant) =>
@@ -966,7 +1041,8 @@ export function delegatesGitRevisionGrant(body, branch, pullRequest) {
 export function gitReviewTarget(p) {
   return digest({schema:p.schema, branch:p.branch, pull_request:p.pull_request, base:p.base, head:p.head, tree:p.tree,
     prior:[p.prior_family_id,p.prior_number,p.prior_attempt_id,p.prior_receipt_fingerprint],
-    originals:p.originals, inputs:p.inputs, source:p.source, focused:p.focused, commission:p.commission});
+    originals:p.originals, inputs:p.inputs, source:p.source, focused:p.focused, commission:p.commission,
+    ...(p.commission?.preparation_revision === "ordinary-initial-runtime-settlement-v1" ? {settlement:p.settlement} : {})});
 }
 
 // Separate visible authorization for a preparation/consumer boundary correction.

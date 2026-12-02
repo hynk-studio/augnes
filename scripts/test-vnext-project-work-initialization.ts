@@ -1,3 +1,4 @@
+import { assertReceiptProvenance } from "./native-host-receipt-provenance-checks";
 import { captureProjectWorkInput, captureProjectWorkFile, projectWorkSeedBytes } from "./project-work-comparison-capture.mjs";
 import { assertOptionalExpectationDeparture } from "./work-expectation-departure-checks";
 import { assertFreshProjectWorkSemanticStateReadsV01 } from "./project-work-semantic-state-read-checks";
@@ -159,6 +160,23 @@ async function main(): Promise<void> {
   const initializationStarted = performance.now();
   const cumulativeNetwork = process.argv.some(a => a.startsWith("--cumulative-")) ? installZeroNetworkGuard({ allowLoopback: true }) : null;
   try {
+    if (process.argv.includes("--pi-project-file-only") || process.argv.includes("--pi-successor-only") || process.argv.includes("--pi-intervention-only")) {
+      const index = process.argv.indexOf("--pi-executable");
+      const executable = index < 0 ? undefined : process.argv[index + 1];
+      if (index >= 0 && (!executable || !path.isAbsolute(executable))) throw new Error("--pi-executable requires an absolute path");
+      if (executable && (process.platform !== "linux" || process.arch !== "x64")) throw new Error("The approved Pi executable requires Linux x64");
+      if (process.argv.includes("--pi-intervention-only")) await assertPiInterventionV01(executable);
+      else if (process.argv.includes("--pi-successor-only")) await assertPiSuccessorRouteV01(true, executable);
+      else await assertPiProjectFileRouteV01(executable);
+      return;
+    }
+    if (process.argv.includes("--pi-rpc-lifecycle-only")) {
+      const index = process.argv.indexOf("--pi-executable");
+      if (index >= 0 && !process.argv[index + 1]) throw new Error("Expected the path to the extracted Pi executable");
+      await assertPiRpcProjectLifecycleV01(index < 0 ? undefined : path.resolve(process.argv[index + 1]!));
+      return;
+    }
+    if (process.argv.includes("--host-receipt-provenance-only")) { await assertNativeHostReceiptProvenanceV01(); return; }
     if (process.argv.includes("--semantic-state-read-only")) { await assertExecutedReviewedFollowUpV01(true); return; }
     if (process.argv.includes("--cumulative-budgets-only")) {
       const { cumulativeReadBudgets } = await import("./test-cumulative-work-history");
@@ -245,6 +263,11 @@ async function main(): Promise<void> {
     await assertWebMcpCurrentReadV01();
     await assertRetainedSourceRecallV01();
     await assertSeparateNativeHostStartV01();
+    await assertNativeHostReceiptProvenanceV01();
+    await assertPiRpcProjectLifecycleV01();
+    await assertPiInterventionV01();
+    await assertPiProjectFileRouteV01();
+    await assertPiSuccessorRouteV01(false);
     await assertRevisedNativeHostStartV01();
     await assertNewWorkAdmissionV01();
     console.log(JSON.stringify({ initialization_ms: performance.now() - initializationStarted, scoped_cases: 0 }));
@@ -311,7 +334,9 @@ async function assertUnexecutedSuccessorRevisionV01(): Promise<void> {
       await cumulativeRevisionHistory({ ROOT, revisionRequestV01, credentialFromCookieV01, insertManagedRunV01 }, { fixture, saved }); return;
     }
     fixture.db.close(); fixture.db = new Database(fixture.config.database_path);
-    const current = readProjectWorkInitializationV01(fixture.db, fixture);
+    const readForReview = () => readProjectWorkInitializationV01(fixture.db, fixture, { include_result_basis: true });
+    const current = readForReview();
+    assert.equal(current.prepared_from_result?.receipt_id, first.receipt.receipt_id);
     const taskOrigin = () => readProjectWorkInitializationSnapshotV01(fixture.db, fixture).task_origin_fingerprint;
     assert.equal(taskOrigin(), saved.packet.integrity.fingerprint);
     assert.notEqual(taskOrigin(), initial.packet.integrity.fingerprint, "Original authored successor is a genuine task boundary");
@@ -429,6 +454,8 @@ async function assertUnexecutedSuccessorRevisionV01(): Promise<void> {
     assert.equal(b2.status, "inserted"); assert.equal(b2.revision_eligibility.revision_count, 2);
     assert.equal(taskOrigin(), saved.packet.integrity.fingerprint, "Source revision retains successor origin");
     assert.deepEqual(b2.packet.task, b1.packet.task);
+    assert.deepEqual(readForReview().prepared_from_result, current.prepared_from_result,
+      "Same-task edits preserve the original result and omissions");
     for (const table of unaffected) assert.deepEqual(fixture.db.prepare(table.query).all(), table.rows, "Revisions create no execution/grant or unrelated state change");
     const sessionsAfter = fixture.db.prepare("SELECT * FROM vnext_local_operator_sessions ORDER BY session_id").all() as Record<string, unknown>[];
     assert.deepEqual(sessionsAfter.map(row => row.session_id), sessionsBefore.map(row => row.session_id));
@@ -541,7 +568,12 @@ async function assertUnexecutedSuccessorRevisionV01(): Promise<void> {
         omitted_sources: laterComparison.unselected_previous.map(e => ({ source_binding: e.source_ref!, reason: "Not needed for the next bounded review" })) } });
     const c = await defineAuthoredSuccessorTaskV01(fixture.db, { config: fixture.config,
       credential: credentialFromCookieV01(executed.session_admission!.cookie_value), request: laterPreview.request, clock: fixedClock("2026-08-01T00:00:40.000Z") });
-    assert.equal(readProjectWorkInitializationV01(fixture.db, fixture).current_packet?.packet_id, c.packet.packet_id);
+    const nextWork = readForReview();
+    assert.equal(nextWork.current_packet?.packet_id, c.packet.packet_id);
+    assert.equal(nextWork.prepared_from_result?.receipt_id, executed.receipt.receipt_id,
+      "A genuinely new successor links to its own predecessor's result");
+    assert.deepEqual(nextWork.prepared_from_result?.omitted_sources.map(note => note.source).sort(),
+      laterComparison.unselected_previous.map(note => selectedWorkSourceInput(note).source).sort());
     assert.equal(taskOrigin(), c.packet.integrity.fingerprint);
     assert.notEqual(taskOrigin(), saved.packet.integrity.fingerprint, "A further authored successor does not inherit its predecessor's task origin");
     assert.equal(validateRecoveryCanonicalDatabaseV01(fixture.db).status, "valid");
@@ -746,7 +778,26 @@ async function assertOutcomeReuseV01(): Promise<void> {
       const fresh = new Database(fixture.config.database_path, { readonly: true });
       try {
         fresh.pragma("query_only = ON");
-        assert.deepEqual(readProjectWorkInitializationV01(fresh, fixture).selected_source_context, comparison.entries);
+        assert.equal(readProjectWorkInitializationV01(fresh, fixture).prepared_from_result, undefined,
+          "The ordinary project projection must not disclose historical source names or omission reasons");
+        if (disposition === "revise") {
+          const { readBlankStateSourceV01 } = await import("../lib/vnext/blank-state/blank-state-source");
+          const projectPage = await readBlankStateSourceV01(fresh, { route_mode: "viewed_project", requested_project_id: fixture.project_id });
+          assert.equal(projectPage.work_initialization?.current_packet?.packet_id, saved.packet.packet_id);
+          assert(!JSON.stringify(projectPage).includes("Outside the next calibration task."));
+        }
+        const reopened = readProjectWorkInitializationV01(fresh, fixture, { include_result_basis: true });
+        assert.deepEqual(reopened.selected_source_context, comparison.entries);
+        assert.deepEqual(reopened.prepared_from_result, {
+          goal: revised.packet.task.goal,
+          receipt_id: first.receipt.receipt_id,
+          recorded_at: first.receipt.recorded_at,
+          execution_status: first.receipt.execution.status,
+          verification_status: first.receipt.verification.status,
+          prepared_at: saved.packet.generated_at,
+          omitted_sources: [{ source_binding: comparison.unselected_previous[0]!.source_ref,
+            source: originals[1]!.source, reason: "Outside the next calibration task." }],
+        }, "Fresh work must identify the checked predecessor and explain the original source omissions");
         const dependencies = { now: () => "2026-08-01T00:00:21.000Z", read_operator_config: () => fixture.config, managed_start_available: () => false };
         const resume = await readCodexCurrentContinuityV01(fresh, { viewed_project_id: fixture.project_id }, dependencies);
         assert.equal(resume.snapshot.status, "exact");
@@ -921,6 +972,8 @@ async function assertResultAdmissionV01(control?: {
         }
       } else if (expectedCompleted) {
         assert.equal(diagnostic, undefined);
+        assert.equal(result.receipt.capability_coverage.find(entry => entry.capability === "codex_thread_turn_lifecycle")?.coverage_level, "observed");
+        assert.equal(result.receipt.checks.find(check => check.check_id === "calibration_b_comparison")?.basis, "attested");
         assert.equal(result.host_result!.checks.find(check => check.check_id === "calibration_b_comparison")?.status, "passed");
         assert(result.receipt.attestations.some(item => item.summary.includes("reference=12")));
         assert(!result.receipt.observations.some(item => /reference=12|comparison attested/u.test(item.summary)), "Model text stays attested");
@@ -4729,6 +4782,82 @@ function assertMutationRefusalsAndRollbackV01(): void {
   }
 }
 
+async function assertPiSuccessorRouteV01(focused: boolean, executable?: string): Promise<void> {
+  const { assertPiSuccessorChecks } = await import("./pi-successor-checks");
+  const cases = focused ? ["other_check", "omitted_report", "available"] as const : ["available"] as const;
+  for (const scenario of cases) {
+    const fixture = createFixtureV01("pi-successor-" + scenario, false, true, true);
+    try {
+      await assertPiSuccessorChecks(fixture, requestV01(fixture, {
+        goal: "Write and check one disposable text note for a later worker.",
+        success_criteria: ["Identify the written content and record its remaining check."],
+        non_goals: [],
+      }), scenario, executable);
+    } finally { fixture.db.close(); }
+  }
+  console.log(JSON.stringify({ test: "pi-checked-work-successor", predecessor: "scripted_codex_app_server",
+    cases, real_pi: Boolean(executable), fresh_pi_receipt_read: Boolean(executable) }));
+}
+
+async function assertPiProjectFileRouteV01(executable?: string): Promise<void> {
+  const { assertPiProjectFileChecks } = await import("./pi-project-file-checks");
+  const fixture = createFixtureV01("pi-project-file", false, true, true);
+  try {
+    await assertPiProjectFileChecks(fixture, requestV01(fixture, {
+      goal: "Prepare a final newline patch for notes.txt",
+      success_criteria: ["Recover the checked patch while the project file keeps its original bytes"],
+      non_goals: ["Do not apply the patch"],
+    }), executable);
+  } finally { fixture.db.close(); }
+}
+
+async function assertPiInterventionV01(executable?: string): Promise<void> {
+  const { checkPiIntervention } = await import("./pi-intervention-checks");
+  const portable = ["witness_control", "wrong_envelope", "conflicting_witness"] as const;
+  const scenarios = executable ? ["baseline", "finish", "cancel", ...portable] as const : portable;
+  for (const scenario of scenarios) {
+    const fixture = createFixtureV01("pi-intervention-" + scenario, false, true, true);
+    try {
+      const work = defineInitialProjectWorkV01(fixture.db, { config: fixture.config,
+        credential: authenticatedSessionV01(fixture, "pi"), request: requestV01(fixture), clock: fixedClock(T2) });
+      await checkPiIntervention({ config: fixture.config, credential: credentialFromCookieV01(work.session_admission.cookie_value),
+        readCredential: credentialFromCookieV01, executable, scenario });
+    } finally { fixture.db.close(); }
+  }
+}
+
+async function assertPiRpcProjectLifecycleV01(pinnedExecutable?: string): Promise<void> {
+  const { assertPiRpcLifecycleV01, assertPiRpcScriptedTransportV01 } = await import("./pi-rpc-lifecycle-checks");
+  const transportDir = mkdtempSync(path.join(ROOT, "pi-transport-"));
+  await assertPiRpcScriptedTransportV01(transportDir);
+  const scenarios = pinnedExecutable ? ["unpinned", "probe", "cancel"] as const : ["unpinned"] as const;
+  for (const scenario of scenarios) {
+    const fixture = createFixtureV01("pi-rpc-" + scenario, false, true, true);
+    try {
+      const work = defineInitialProjectWorkV01(fixture.db, {
+        config: fixture.config, credential: authenticatedSessionV01(fixture, "pi"),
+        request: requestV01(fixture), clock: fixedClock(T2),
+      });
+      await assertPiRpcLifecycleV01({ root: fixture.root, config: fixture.config,
+        credential: credentialFromCookieV01(work.session_admission.cookie_value),
+        readCredential: credentialFromCookieV01, pinnedExecutable, scenario });
+    } finally { fixture.db.close(); }
+  }
+}
+
+async function assertNativeHostReceiptProvenanceV01(): Promise<void> {
+  const fixture = createFixtureV01("receipt-provenance");
+  try {
+    defineInitialProjectWorkV01(fixture.db, {
+      config: fixture.config, credential: authenticatedSessionV01(fixture, "receipt"),
+      request: requestV01(fixture), clock: fixedClock(T2),
+    });
+    await assertReceiptProvenance(fixture.db.serialize(), fixture.config, ROOT);
+  } finally {
+    fixture.db.close();
+  }
+}
+
 async function assertSeparateNativeHostStartV01(): Promise<void> {
   const fixture = createFixtureV01("native-host-start");
   try {
@@ -5343,6 +5472,23 @@ async function assertReviewedOutcomeReuseV01(overBudget = false): Promise<void> 
       assert.equal(readReviewedOutcomeReuseV01(imported, { ...fixture, packet: initial.packet, receipt: first.receipt,
         assessment: readProjectRunResultDetailV01(fixture.db, { ...fixture, receipt_id: first.receipt.receipt_id }).criterion_assessment }).status, "local_chronology_unavailable");
     } finally { imported.close(); }
+    const omissionClock = fixedClock("2026-08-01T00:00:43.000Z");
+    const omitBoth = compareResultWorkSourcesV01(fixture.db, { config: fixture.config, binding: later.binding, notes: [], clock: omissionClock });
+    const parts = omitBoth.unselected_previous.map(entry => ({
+      source_binding: entry.source_ref!,
+      reason: entry.compatibility_source_ref!.ref_type === "reviewed_outcome_expectation"
+        ? "The forecast covered the earlier attempt." : "The outcome described the earlier workload.",
+    })).reverse();
+    const successorOwner = credentialFromCookieV01(executed.session_admission!.cookie_value);
+    const next = previewResultWorkV01(fixture.db, { config: fixture.config, session_id: successorOwner.session_id,
+      binding: later.binding, definition, clock: omissionClock, selected_sources: {
+        selected_source_context: [], expected_source_comparison: omitBoth.fingerprint, omitted_sources: parts } });
+    await defineAuthoredSuccessorTaskV01(fixture.db, { config: fixture.config, credential: successorOwner, request: next.request, clock: omissionClock });
+    const omissions = readProjectWorkInitializationV01(fixture.db, fixture, { include_result_basis: true }).prepared_from_result!.omitted_sources;
+    assert.deepEqual(omissions.map(({ source, reason }) => [source, reason]).sort(), [
+      [`Historical forecast (${r2.record_id})`, "The forecast covered the earlier attempt."],
+      [`Reviewed outcome report (${r2.record_id})`, "The outcome described the earlier workload."],
+    ], "Two parts of the same historical record retain their individual omission reasons");
     console.log(JSON.stringify({ reviewed_outcome_reuse: "pass", producer: "genuine_deterministic_A_and_authenticated_R1_R2", explicit_selection: true,
       fresh_native_sources: 2, actual_consumer: "exact_B2", no_retyping: "two_literal_notes_from_one_selection", stale_race: "refused", historical_R2_after_R3: "preserved", model_calls: 0 }));
   } finally { fixture.db.close(); }
@@ -5809,6 +5955,9 @@ async function assertWorkExpectationMechanics(): Promise<void> {
       assert.equal(revised.response.status, 201, JSON.stringify(revised.body));
       const originalHistory = readWorkExpectationPreparation(fixture.db, fixture.config).history;
       assert.equal(originalHistory.length, 2); assert.deepEqual(originalHistory[0], saved.body.record);
+      if (testCase.name === "match") {
+        await assertRecoveryExpectationScopesV01(fixture, originalHistory);
+      }
       assert.equal(readProjectWorkRevisionEligibilityV01(fixture.db, fixture.config).eligible, true, "Optional notes add no task revision or Start gate");
       const beforeExecution = fixture.db.serialize();
       assert.equal((await post({ ...base, recorded_at: T0 }, "2026-08-01T00:00:06.000Z")).response.status, 409);
@@ -5937,6 +6086,127 @@ async function assertWorkExpectationMechanics(): Promise<void> {
       console.log(JSON.stringify({ expectation_disposition: disposition, criterion: comparison.actual_outcome, comparison: comparison.comparison }));
     } finally { fixture.db.close(); }
   }
+}
+
+async function assertRecoveryExpectationScopesV01(
+  fixture: FixtureV01,
+  history: WorkExpectation[],
+): Promise<void> {
+  const databasePath = path.join(ROOT, "expectation-recovery-scopes.db");
+  await fixture.db.backup(databasePath);
+  let historyReads = 0;
+  let canonicalScanStarted = false;
+  let appendAfterScan: (() => void) | undefined;
+  const db = new Database(databasePath, {
+    verbose(sql) {
+      if (typeof sql !== "string") return;
+      if (sql.includes("record_kind = 'work_expectation_record'") &&
+          sql.includes("ORDER BY created_at, record_id")) historyReads++;
+      if (!appendAfterScan) return;
+      if (canonicalScanStarted) {
+        // The next SQL statement begins after the synchronous canonical .all() has returned.
+        const append = appendAfterScan;
+        appendAfterScan = undefined;
+        append();
+      } else if (sql.includes("payload_json, created_at") && sql.includes("ORDER BY record_kind, record_id")) {
+        canonicalScanStarted = true;
+      }
+    },
+  });
+  const readValid = (populatedProjects: number) => {
+    historyReads = 0;
+    const result = validateRecoveryCanonicalDatabaseV01(db);
+    assert.equal(result.status, "valid", result.code);
+    assert.equal(historyReads, populatedProjects, "One full history read per populated project");
+    return result;
+  };
+  try {
+    assert.equal(db.pragma("journal_mode = WAL", { simple: true }), "wal");
+    // The first project has two authored revisions. The second adds one.
+    // Neither has executed work that would trigger a separate result-detail read.
+    readValid(1);
+    const root = path.join(ROOT, "expectation-second-project");
+    mkdirSync(root);
+    const { project } = getOrCreateCanonicalProjectForLocalRootV01(db, {
+      workspace_id: fixture.workspace_id,
+      local_root: normalizeLocalProjectRootRefV01(root, { base_path: ROOT }),
+    });
+    const other: FixtureV01 = {
+      ...fixture, db, root, project_id: project.project_id,
+      config: { ...fixture.config, project_id: project.project_id, database_path: databasePath },
+    };
+    const active = readActiveProjectSelectionV01(db, fixture.workspace_id)!;
+    const selection = selectActiveProjectV01(db, {
+      workspace_id: fixture.workspace_id,
+      project_id: other.project_id,
+      expected_project_id: active.project_id,
+      expected_revision: active.selection_revision,
+      now: T1,
+    });
+    const initial = defineInitialProjectWorkV01(db, {
+      config: other.config,
+      credential: authenticatedSessionV01(other, "second"),
+      request: requestV01(other),
+      clock: fixedClock(T2),
+    });
+    const forecastRequest = {
+      action: "record_work_expectation",
+      expected_active_project_id: other.project_id,
+      expected_active_selection_revision: selection.selection_revision,
+      expected_previous_id: null,
+      expected_packet_id: initial.packet.packet_id,
+      expected_packet_fingerprint: initial.packet.integrity.fingerprint,
+      criterion_id: deriveCriterionIdentityV01(initial.packet.task.success_criteria[0]!),
+      predicted_outcome: "satisfied",
+      reason: "A reviewer can verify the second project.",
+      conditions: "The packet remains available.",
+    };
+    const saved = recordWorkExpectationMaterial(db, {
+      config: other.config,
+      credential: credentialFromCookieV01(initial.session_admission.cookie_value),
+      clock: fixedClock("2026-08-01T00:00:04.000Z"),
+      request: forecastRequest,
+    });
+    const forecast = saved.record;
+    assert(forecast.kind === "expectation");
+
+    const valid = readValid(2);
+    for (const [last, wrongPrior] of [[history[1]!, history[0]!], [forecast, history[1]!]] as const) {
+      // Both referenced rows exist. One skips a revision, the other belongs to the first project.
+      const { record_id: _id, integrity: _integrity, ...body } = last;
+      const recorded_at = "2026-08-01T00:00:06.000Z";
+      const broken = buildWorkExpectationRecord<WorkExpectation>({
+        ...body, revision: last.revision + 1,
+        recorded_at, information_cutoff: recorded_at, previous_ref: expectationRef(wrongPrior),
+      });
+      db.exec("BEGIN");
+      try {
+        insertWorkExpectationRecord(db, broken);
+        assert.throws(() => readWorkExpectationRecords(db, last), /expectation_record_invalid/);
+        assert.equal(validateRecoveryCanonicalDatabaseV01(db).code, "database_canonical_invariant_failed");
+      } finally { db.exec("ROLLBACK"); }
+      assert.deepEqual(readValid(2), valid);
+    }
+    const writer = new Database(databasePath);
+    try {
+      writer.pragma("foreign_keys = ON");
+      appendAfterScan = () => {
+        recordWorkExpectationMaterial(writer, {
+          config: other.config,
+          credential: credentialFromCookieV01(saved.session_admission.cookie_value),
+          clock: fixedClock("2026-08-01T00:00:07.000Z"),
+          request: { ...forecastRequest, expected_previous_id: forecast.record_id },
+        });
+      };
+      assert.deepEqual(readValid(2), valid, "The in-flight read retains its enumerated record count");
+      assert.equal(appendAfterScan, undefined, "The second connection committed during recovery");
+    } finally { writer.close(); }
+    const afterAppend = { ...valid, record_count: valid.record_count + 1 };
+    assert.deepEqual(readValid(2), afterAppend);
+    const reopened = new Database(databasePath, { readonly: true });
+    try { assert.deepEqual(validateRecoveryCanonicalDatabaseV01(reopened), afterAppend); }
+    finally { reopened.close(); }
+  } finally { db.close(); }
 }
 
 async function assertExpectationSchemaCompatibilityV01(): Promise<void> {

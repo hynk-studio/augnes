@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { isOrdinaryInitialPreparationRevision } from "./local-canonical-initial-preparation.mjs";
 import { isMaintenance, hasMaintenanceMarker, authorizeMaintenance, observeMaintenanceAuthority, inspectMaintenanceInputs } from "./local-canonical-maintenance.mjs";
 import {isSelectedMaintenanceIncident} from "./local-canonical-maintenance-reader-incident.mjs";
+import {isReproducedRootLayout} from "./local-canonical-failed-integration-fixture.mjs";
 import { isSerialAggregateRevision } from "./local-canonical-serial-aggregate.mjs";
 import { PROJECT_EXPERIENCE_ENVELOPE_MS, PROJECT_EXPERIENCE_SERIAL, PROJECT_EXPERIENCE_COMMITMENT, runProjectExperienceParent } from "./project-experience-serial-budget.mjs";
 import { CLOSEOUT_EXECUTION_BUDGETS } from "./local-canonical-closeout-budgets.mjs";
@@ -25,26 +27,33 @@ import os from "node:os";
 import { freezeInputContract, monitorInputContract, digest, deriveOperationalDisposition, createInputReader, classifyInputChange, nonFaultInputChange, inputReadOptions, supportedInputContract, createGitTrackingResource, observeCanonicalRuntimeInputs, canonicalRuntimeInputEnvironment, observePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
 import { beginAttempt, finishAttempt, prepareAttemptDependencies, readRecoveryProof, readSourceCorrectionProof, inspectAttemptRecords, hasRetiredQualificationMarker, isReviewedRevision, isWebPlanningClientRevision, authorizeReviewedRevision, REVIEWED_REVISION_PHASES, improvementMaterial, maintenanceMaterial, isReviewedIntegration, hasReviewedIntegrationMarker, integrationMaterial, authorizeIntegration, observeIntegrationAuthority } from "./local-canonical-attempts.mjs";
 import { isImprovement, hasImprovementMarker, authorizeImprovement, observeImprovementAuthority } from "./local-canonical-improvement.mjs";
-import { pinVerificationEvidence, readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
+import { readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
+import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
+import { createGitHubObserverAuthorizationTransport } from "./github-main-branch-transport.mjs";
+import { observeAssociatedPullRequests, prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
+import { recordInterruptionConsumerSettlement, discardInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
 import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, gitRevisionInventory,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
-import { isBrowserRevision, browserBindingMatches } from "./local-canonical-browser-revision.mjs";
+import { isProspectiveRequalification } from "./local-canonical-prospective-requalification.mjs";
+import { isBrowserRevision, browserBindingMatches, verifyBrowserRevisionPreservation } from "./local-canonical-browser-revision.mjs";
 import { browserInstallationRoot } from "./local-canonical-inputs.mjs";
 import { BROWSER_IDENTITY_PREFIX, validPhaseBrowserUse, browserConsumersForPhase, MAX_BROWSER_USE_RECORDS, parseBrowserUseLine } from "./local-canonical-browser-identity.mjs";
 import { fileURLToPath } from "node:url";
 
 import {
-  OWNER_TARGETED_PLAN,
+  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN,
   OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
   PERMANENT_BROWSER_PHASE_IDS,
   TARGETED_PHASE_ORDER,
   planCanonicalChange,
 } from "./canonical-change-planner.mjs";
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { admitIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { admitVerificationContext, assertVerificationContext, verificationAnchorRoot, inspectVerificationCompanionPreservation, observeReviewedRevisionSettlementState } from "./local-canonical-verification-context.mjs";
 import { acquireVerificationCapacity, assertVerificationCapacity, releaseVerificationCapacity } from "./local-canonical-capacity.mjs";
+import { recoveryObligationsSettled } from "./local-canonical-slot-recovery.mjs";
 import { createIsolatedInvocationResources, isolatedInvocationEnvironment, cleanupIsolatedInvocationResources } from "./local-canonical-isolated-resources.mjs";
 import { R8A_PROVISION_MANIFEST, readPreparedR8ADependencies } from "./merged-r8a-dependency-provision.mjs";
 import { DURABLE_PROVISION_MANIFEST, readPreparedDurableDependencies } from "./durable-work-dependency-provision.mjs";
@@ -83,6 +92,7 @@ import {
   LOCAL_CANONICAL_EXECUTOR_VERSION,
   LOCAL_CANONICAL_RECEIPT_SCHEMA,
   LOCAL_CANONICAL_RECEIPT_VERSION,
+  assertPublicSafeReceipt,
   canonicalSerialize,
   finalizeReceipt,
   inspectReceiptForDecision,
@@ -115,11 +125,15 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-browser-bundle.mjs",
   "scripts/local-canonical-browser-revision.mjs",
   "scripts/local-canonical-git-observation.mjs",
+  "scripts/local-canonical-whole-file-git.mjs",
   "scripts/local-canonical-serial-aggregate.mjs",
   "scripts/project-experience-serial-budget.mjs",
   "scripts/project-experience-connection.mjs",
   "scripts/prepare-local-canonical-serial-aggregate.mjs",
   "scripts/prepare-local-canonical-material-source.mjs",
+  "scripts/prepare-local-canonical-prospective-requalification.mjs",
+  "scripts/local-canonical-prospective-requalification.mjs",
+  "scripts/local-canonical-ordinary-watchdog-integration.mjs",
   "scripts/local-canonical-typecheck-witness.mjs",
   "scripts/local-canonical-pure-contract-witness.mjs",
   "scripts/local-canonical-fixture-budget-witness.mjs",
@@ -132,8 +146,11 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-browser-input.mjs",
   "scripts/browser-verification-owners.v1.json",
   "scripts/canonical-change-planner.mjs",
+  "scripts/canonical-verification-selection.mjs",
+  "scripts/verify-recipient-continuation-client.mjs",
+  "scripts/run-web-planning.mjs",
+  "scripts/build-web-planning.mjs",
   "scripts/codex-reuse-verification-ownership.mjs",
-  "scripts/canonical-research-registration.mjs",
   "scripts/canonical-research-tests.v1.json",
   "scripts/run-canonical-test-suite.mjs",
   "scripts/canonical-child-runner.mjs",
@@ -149,9 +166,16 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-receipt.mjs",
   "scripts/local-canonical-inputs.mjs",
   "scripts/local-canonical-attempts.mjs",
+  "scripts/local-canonical-legacy-admission.mjs",
+  "scripts/local-canonical-interruption-authority.mjs",
+  "scripts/local-canonical-interruption-witness.mjs",
+  "scripts/prepare-local-canonical-interruption.mjs",
+  "scripts/local-canonical-interruption-ledger.mjs",
+  "scripts/local-canonical-initial-preparation.mjs",
   "scripts/local-canonical-improvement.mjs",
   "scripts/local-canonical-maintenance.mjs",
   "scripts/local-canonical-failed-integration-fixture.mjs",
+  "scripts/local-canonical-maintenance-reader-incident.mjs",
   "scripts/local-canonical-closeout-budgets.mjs",
   "scripts/local-canonical-evidence-retention.mjs",
   "scripts/local-canonical-review-export.mjs",
@@ -172,6 +196,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-checkout-ownership.mjs",
   "scripts/local-canonical-verification-context.mjs",
   "scripts/local-canonical-capacity.mjs",
+  "scripts/local-canonical-slot-recovery.mjs",
   "scripts/local-canonical-isolated-resources.mjs",
   "scripts/local-canonical-historical-inputs.mjs",
   "scripts/canonical-historical-evidence.mjs",
@@ -184,6 +209,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-material-stock-predecessor.mjs",
   "scripts/local-canonical-stock-verifier-witness.mjs",
   "scripts/local-canonical-stock-verifier-output.mjs",
+  "scripts/local-canonical-companion-matrix-integration.mjs",
 ]);
 const RECEIPT_RETENTION = 20;
 const LOG_RUN_RETENTION = 5;
@@ -226,6 +252,7 @@ export const RESOURCE_EXCLUSIVE_PHASE_IDS = Object.freeze([
   "build",
   "unit",
   ...CODEX_REUSE_PHASE_IDS,
+  ...RECIPIENT_CHECK_IDS,
   "authority",
   "integration",
   "operability",
@@ -291,20 +318,19 @@ export function removeBoundedGeneratedNextState({
 }
 
 export async function admitAndResolveVerificationPlan({
-  mode, baseSha, headSha, root = repositoryRoot, transport, planner,
+  mode, baseSha, headSha, root = repositoryRoot, transport, planner, selection = null,
 }) {
   const integrationBase = mode === "quick" ? null : await admitIntegrationBase({
     repositoryRoot: root, baseSha, headSha, transport,
   });
-  // A refused base must never reach responsibility selection, including its
-  // fail-closed-to-full fallback. Preserve a failed receipt with no phases.
+  // A refused base must never reach responsibility selection or any phases.
   const plan = integrationBase?.status === "refused" ? {
     planner_event: "pull_request",
     planner_status: "not_run",
     planner_plan: null,
     selected_plan: "not-admitted",
     planner_reason: integrationBase.reason_code,
-  } : resolveVerificationPlan({ mode, baseSha, headSha, planner });
+  } : resolveVerificationPlan({ mode, baseSha, headSha, planner, cwd: root, selection });
   return { integrationBase, plan };
 }
 
@@ -351,7 +377,13 @@ export function resolveVerificationPlan({
   baseSha,
   headSha,
   planner = planCanonicalChange,
+  cwd = repositoryRoot,
+  selection = null,
 }) {
+  if (selection !== null) {
+    if (mode !== "changed") throw new Error("verification selection requires changed mode");
+    assertPublicSafeReceipt(selection);
+  }
   if (mode === "quick") {
     return {
       planner_event: "local_quick",
@@ -366,48 +398,34 @@ export function resolveVerificationPlan({
     error.code = "identical_base_and_head";
     throw error;
   }
-  try {
-    const result = planner({
-      eventName: "pull_request",
-      baseSha,
-      headSha,
-      cwd: repositoryRoot,
-    });
-    return {
-      planner_event: result.event,
-      planner_status: "pass",
-      planner_plan: result.plan,
-      selected_plan: mode === "full" ? "full-canonical" : result.plan,
-      planner_reason:
-        mode === "full" && result.plan !== "full-canonical"
-          ? "full_mode_explicitly_expands_narrow_plan"
-          : result.reason,
-      planner_change_count: result.change_count,
-      planner_changed_paths: result.changed_paths,
-      planner_full_reasons: result.full_reasons,
-      planner_owner_ids: result.owner_ids,
-      planner_targeted_phase_ids: result.targeted_phase_ids,
-      planner_browser_phase_ids:
-        mode === "full"
-          ? [...PERMANENT_BROWSER_PHASE_IDS]
-          : result.browser_phase_ids,
-    };
-  } catch (error) {
-    if (mode === "changed") {
-      return {
-        planner_event: "pull_request",
-        planner_status: "failed_closed_to_full",
-        planner_plan: null,
-        selected_plan: "full-canonical",
-        planner_reason: "planner_failure_requires_full_canonical",
-        planner_error_code: safeErrorCode(error),
-        planner_owner_ids: ["planner-failure"],
-        planner_targeted_phase_ids: [],
-        planner_browser_phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-      };
-    }
-    throw error;
-  }
+  const result = planner({
+    eventName: "pull_request",
+    baseSha,
+    headSha,
+    cwd, selection,
+  });
+  return {
+    ...(result.verification_selection ? { verification_selection: result.verification_selection } : {}),
+    planner_event: result.event,
+    planner_status: "pass",
+    planner_plan: result.plan,
+    selected_plan: mode === "full" ? "full-canonical" : result.plan,
+    planner_reason:
+      mode === "full" && result.plan !== "full-canonical"
+        ? "full_mode_explicitly_expands_narrow_plan"
+        : result.reason,
+    ...(result.required_product_plan ? { required_product_plan: result.required_product_plan } : {}),
+    ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
+    planner_change_count: result.change_count,
+    planner_changed_paths: result.changed_paths,
+    planner_full_reasons: result.full_reasons,
+    planner_owner_ids: result.owner_ids,
+    planner_targeted_phase_ids: result.targeted_phase_ids,
+    planner_browser_phase_ids:
+      mode === "full"
+        ? [...PERMANENT_BROWSER_PHASE_IDS]
+        : result.browser_phase_ids,
+  };
 }
 
 export function buildPhasePlan({
@@ -417,6 +435,7 @@ export function buildPhasePlan({
   headSha,
   browserPhaseIds = [...PERMANENT_BROWSER_PHASE_IDS],
   targetedPhaseIds = [],
+  selection = null,
 }) {
   if (mode === "quick") return quickPhases();
   if (selectedPlan === "documentation-only") {
@@ -444,7 +463,7 @@ export function buildPhasePlan({
     return ownerTargetedPhases({
       baseSha,
       headSha,
-      targetedPhaseIds,
+      targetedPhaseIds, selection,
     });
   }
   if (selectedPlan !== "full-canonical") {
@@ -496,17 +515,37 @@ export async function executeLocalCanonicalVerification({
   checkoutContext = "canonical",
   signal: externalSignal,
   recoveryProofPath = null,
+  interruptionProofPath = null,
+  interruptionGrantId = null,
+  pullRequest = null,
+  taskScope = null,
+  maximumTotalAttempts = null,
+  predecessorRoot = null,
+  selection = null,
   sourceCorrectionProofPath = null,
   ...retiredOptions
 }) {
   if (Object.hasOwn(retiredOptions, "browserReplacementProofPath")) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
   const controller = new AbortController();
   const forwardCancellation = () => controller.abort({ disposition: "user_cancellation" });
-  externalSignal?.addEventListener("abort", forwardCancellation, { once: true });
-  if (externalSignal?.aborted) forwardCancellation();
   const signal = controller.signal;
   const startedMs = Date.now();
   const startedAt = new Date(startedMs).toISOString();
+  // Review-only work has no physical-host reservation or receipt. Planning
+  // from immutable Git objects is also available away from the reference host.
+  const declared = mode === "quick" ? null : await admitAndResolveVerificationPlan({
+    mode, baseSha: requestedBaseSha, headSha: requestedHeadSha, selection,
+  });
+  if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(declared?.plan.selected_plan)) {
+    const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
+      ...(declared.plan.required_product_plan ? { required_product_plan: declared.plan.required_product_plan } : {}),
+      ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
+      status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
+    console.log(JSON.stringify(result));
+    return { exitCode: 2, ...result };
+  }
+  externalSignal?.addEventListener("abort", forwardCancellation, { once: true });
+  if (externalSignal?.aborted) forwardCancellation();
   const verificationContext = admitVerificationContext({ repositoryRoot, kind: checkoutContext });
   const identityBefore = collectRepositoryIdentity(repositoryRoot, { verificationContext });
   const baseSha =
@@ -521,11 +560,42 @@ export async function executeLocalCanonicalVerification({
   assertCommitExists(repositoryRoot, baseSha, "base");
   assertCommitExists(repositoryRoot, headSha, "head");
 
-  const { integrationBase, plan } = await admitAndResolveVerificationPlan({
-    mode, baseSha, headSha,
+  const { integrationBase, plan } = declared ?? await admitAndResolveVerificationPlan({
+    mode, baseSha, headSha, selection,
   });
 
   const sourceCorrection = sourceCorrectionProofPath ? readSourceCorrectionProof(resolveArtifactPath(sourceCorrectionProofPath), repositoryRoot) : null;
+  const decidingTask = integrationBase?.status === "admitted" && ["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan);
+  if ((pullRequest === null && (taskScope !== null || maximumTotalAttempts !== null || predecessorRoot !== null)) ||
+      (pullRequest !== null && (interruptionProofPath || interruptionGrantId !== null || recoveryProofPath ||
+        !["changed","full"].includes(mode) || (!decidingTask && (sourceCorrectionProofPath || predecessorRoot !== null || maximumTotalAttempts !== null)))))
+    throw Object.assign(new Error("verification_task_arguments_invalid"), { code:"verification_task_arguments_invalid" });
+  const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
+    mode,
+    selectedPlan: plan.selected_plan,
+    baseSha,
+    headSha,
+    browserPhaseIds: plan.planner_browser_phase_ids,
+    targetedPhaseIds: plan.planner_targeted_phase_ids,
+    selection: plan.verification_selection,
+  });
+  const taskTransport = pullRequest === null || !decidingTask ? null : createGitHubObserverAuthorizationTransport(Number(pullRequest));
+  const taskAdmission = !taskTransport ? null : await prepareVerificationTask({
+    anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, identity: identityBefore, taskScope, sourceCorrection,
+    pr: await taskTransport.pullRequest(), associatedPullRequests: observeAssociatedPullRequests,
+    target: { pull_request:Number(pullRequest), base:baseSha, head:headSha, phase_ids:phaseDefinitions.map(phase => phase.id),
+      selection_sha256:plan.verification_selection ? selectionDigest(plan.verification_selection) : null,
+      maximum_total_attempts:maximumTotalAttempts === null ? null : Number(maximumTotalAttempts) }, previousCheckout:predecessorRoot,
+  });
+  const interruptionProof = taskAdmission?.proof ??
+    (interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null);
+  if ((interruptionGrantId !== null && !interruptionProof) || isInterruptedSuccessor(sourceCorrection) || (interruptionProof &&
+      (recoveryProofPath || sourceCorrectionProofPath || !["changed", "full"].includes(mode) ||
+       checkoutContext !== "isolated-worktree" || !identityBefore.detached ||
+       !["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan) ||
+       interruptionProof.base !== baseSha || interruptionProof.head !== headSha || identityBefore.head_sha !== headSha))) {
+    throw Object.assign(new Error("interruption_target_invalid"), { code: "interruption_target_invalid" });
+  }
   if ((isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && (((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || recoveryProofPath || plan.selected_plan !== "full-canonical"))
     throw Object.assign(new Error("reviewed_revision_full_route_required"), { code: "reviewed_revision_full_route_required" });
   const hostResult = collectHostEnvironment(repositoryRoot);
@@ -547,20 +617,14 @@ export async function executeLocalCanonicalVerification({
     mode,
     worktreeDirty: identityBefore.worktree_dirty,
   });
-  const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
-    mode,
-    selectedPlan: plan.selected_plan,
-    baseSha,
-    headSha,
-    browserPhaseIds: plan.planner_browser_phase_ids,
-    targetedPhaseIds: plan.planner_targeted_phase_ids,
-  });
+
   const phaseReceipts = phaseDefinitions.map(phase => ({ ...notRunPhaseReceipt(phase), invocation_id: invocationId }));
   let serviceLifecycleBefore = null;
   let serviceLifecycleAfter = null;
   let serviceObservations = { before: null, after: null };
   let dependencyMaintenance = null;
   let dependencyMaintenanceRelease = null;
+  let maintenanceAttempted = false;
   const preflightIssues = integrationBase?.status === "refused"
     ? [integrationBase.reason_code] : [];
   const selectedBrowserPhases = phaseDefinitions.filter(
@@ -620,6 +684,7 @@ export async function executeLocalCanonicalVerification({
 
   const generatedNextManaged = managesGeneratedNextState(plan.selected_plan);
   let inputs = null, inputMonitor = null, attempt = null;
+  let interruptionSettlement = null;
   let checkoutOwner = null;
   const checkoutOwnership = {
     required: requiresCheckoutVerificationOwnership(plan.selected_plan) || checkoutContext === "isolated-worktree" || (mode !== "quick" && phaseDefinitions.length > 0),
@@ -654,6 +719,7 @@ export async function executeLocalCanonicalVerification({
   };
   let executionFailure = preflightIssues.length > 0;
   let cleanupComplete = true;
+  let serviceLifecycleRestored = false;
   let cleanupReason = null;
   let executionReason = null;
   const cleanupErrors = [];
@@ -710,6 +776,7 @@ export async function executeLocalCanonicalVerification({
         plan.selected_plan === "full-canonical" ||
         plan.selected_plan === OWNER_TARGETED_PLAN
       ) {
+        maintenanceAttempted = true;
         dependencyMaintenance = await acquireCompanionServiceMaintenance({
           repositoryRoot,
           operationId: `local-canonical-dependencies:${runId}`,
@@ -750,7 +817,7 @@ export async function executeLocalCanonicalVerification({
       }
       // Refused checkout contenders need a receipt, but have no phase logs.
       ensureBoundedLocalDirectory(repositoryRoot, runLogRoot);
-      inputs = prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath: hostResult.browserExecutablePath, runtimeInputs, headSha, executorFingerprint, phaseDefinitions });
+      inputs = prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath: hostResult.browserExecutablePath, runtimeInputs, headSha, executorFingerprint, phaseDefinitions, selection: plan.verification_selection });
       const assertOwnedInputs = () => {
         if (checkoutOwner) assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
         if (capacityLease) assertVerificationCapacity(capacityLease, verificationContext);
@@ -774,9 +841,12 @@ export async function executeLocalCanonicalVerification({
             if (reviewed && (((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || plan.selected_plan !== "full-canonical" ||
                 digest(phaseDefinitions.map(p => p.id)) !== digest(REVIEWED_REVISION_PHASES))) throw Object.assign(new Error("reviewed_revision_workload_invalid"), { code: "reviewed_revision_workload_invalid" });
             attempt = await beginAttempt({ anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, checkoutOwner,
-              branch: identityBefore.branch, head: headSha, tree: inputs.snapshot().binding.tree, runId,
+              branch: taskAdmission?.branch ?? identityBefore.branch, task: taskAdmission?.task, predecessorPr: taskAdmission?.predecessorPr, head: headSha, tree: inputs.snapshot().binding.tree, runId,
               contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs, acceptedMain: baseSha,
               recoveryProof: recoveryProofPath ? readRecoveryProof(resolveArtifactPath(recoveryProofPath)) : null,
+              ...(interruptionProof ? { interruption: {
+                proof: interruptionProof, observation: await observeInterruptionAuthorization(interruptionProof),
+              } } : {}),
               sourceCorrection, revisionInputs: runtimeInputs,
               observeRevision: reviewed ? async () => {
                 if (isReviewedIntegration(sourceCorrection)) {
@@ -800,10 +870,10 @@ export async function executeLocalCanonicalVerification({
                   return {authorization:await authorizeImprovement(sourceCorrection,material),live:null};
                 }
                 const authorization = await authorizeReviewedRevision(sourceCorrection);
-                let live = sourceCorrection?.settlement ? await observeReviewedRevisionSettlementState(verificationContext) :
+                let live = sourceCorrection?.settlement && !isOrdinaryInitialPreparationRevision(sourceCorrection) ? await observeReviewedRevisionSettlementState(verificationContext) :
                   isBrowserRevision(sourceCorrection) ? await inspectVerificationCompanionPreservation(verificationContext, { freshTransport: true }) : null;
                 if (isGitObservationRevision(sourceCorrection) || isInventoryBoundRevision(sourceCorrection) || isSerialAggregateRevision(sourceCorrection)) {
-                  live = await observeGitRevisionTarget(verificationContext, hostResult.browserExecutablePath, runtimeInputs);
+                  live = await observeGitRevisionTarget(verificationContext, hostResult.browserExecutablePath, runtimeInputs, {settlement:isOrdinaryInitialPreparationRevision(sourceCorrection)});
                   if (gitRevisionInventory(inputs.snapshot()) !== live.inventory) throw Object.assign(new Error("revision_git_inputs_changed"), {code:"revision_git_inputs_changed"});
                 }
                 return { authorization, live };
@@ -814,7 +884,6 @@ export async function executeLocalCanonicalVerification({
                 inputs.check({ force: true });
                 if (inputMonitor.check() || signal.aborted) throw Object.assign(new Error("input_admission_refused"), { code: "input_admission_refused" });
               } });
-            pinVerificationEvidence({ root: repositoryRoot, checkoutOwner, runId, reason: "attempt_family" });
           }
           checkoutConsumersSettled = false;
           const result = await executePhase({
@@ -872,7 +941,10 @@ export async function executeLocalCanonicalVerification({
     if (checkoutOwnership.required && !checkoutOwnership.acquired) {
       checkoutOwnership.failure_code = executionReason;
     }
-    if (capacityOwnership.required && !capacityOwnership.acquired) capacityOwnership.failure_code = executionReason;
+    if (capacityOwnership.required && !capacityOwnership.acquired) {
+      capacityOwnership.failure_code = executionReason;
+      if (error.capacity_status) console.error("[local-canonical] capacity " + JSON.stringify(error.capacity_status));
+    }
     console.error(`[local-canonical] failure phase=executor code=${executionReason}`);
   } finally {
     console.log("[local-canonical] cleanup_start");
@@ -973,7 +1045,21 @@ export async function executeLocalCanonicalVerification({
       }
       inputMonitor?.stop();
       if (inputMonitor?.fault()) executionFailure = true;
+      serviceLifecycleRestored = checkoutContext === "isolated-worktree"
+        ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true &&
+          JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
+        : lifecycleStateRestored(serviceLifecycleBefore, serviceLifecycleAfter);
+      const consumerState = {
+        cleanupComplete: cleanupComplete && cleanupReason === null, serviceLifecycleRestored,
+        checkoutConsumersSettled, phaseReceipts, maintenanceAttempted, dependencyMaintenance, dependencyMaintenanceRelease,
+        isolatedResources, isolatedResourceCleanup, historicalInputs, historicalInputCleanup,
+      };
       if (checkoutOwner) {
+        if (attempt && checkoutContext === "isolated-worktree") {
+          interruptionSettlement = recordInterruptionConsumerSettlement({
+            repositoryRoot, checkoutOwner, attempt, ...consumerState,
+          });
+        }
         try {
           Object.assign(checkoutOwnership, releaseCheckoutVerificationOwnership(checkoutOwner, repositoryRoot, {
             consumersSettled: checkoutConsumersSettled && (!historicalInputs || historicalInputCleanup?.completed === true),
@@ -988,6 +1074,7 @@ export async function executeLocalCanonicalVerification({
           Object.assign(capacityOwnership, releaseVerificationCapacity(capacityLease, {
             consumersSettled: checkoutConsumersSettled && (!isolatedResources || isolatedResourceCleanup?.completed === true) &&
               (!historicalInputs || historicalInputCleanup?.completed === true),
+            recoveryEligible: recoveryObligationsSettled({ ...consumerState, checkoutOwnership }),
           }));
         } catch (error) {
           recordCleanupFailure(safeErrorCode(error));
@@ -1012,12 +1099,6 @@ export async function executeLocalCanonicalVerification({
       (historicalInputs && (historicalInputCleanup?.completed !== true || historicalInputCleanup?.unchanged !== true)))
     recordCleanupFailure("executor_resource_settlement_unobserved");
 
-  const serviceLifecycleRestored = checkoutContext === "isolated-worktree"
-    ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true && JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
-    : lifecycleStateRestored(
-    serviceLifecycleBefore,
-    serviceLifecycleAfter,
-  );
   if (!serviceLifecycleRestored) {
     inputs?.reportSafetyEvent("installed_service_change");
     executionFailure = true;
@@ -1135,6 +1216,7 @@ export async function executeLocalCanonicalVerification({
       mode,
       planner_event: plan.planner_event,
       planner_status: plan.planner_status,
+      ...(plan.verification_selection ? { verification_selection: plan.verification_selection } : {}),
       planner_plan: plan.planner_plan,
       planner_reason: plan.planner_reason,
       planner_change_count: plan.planner_change_count ?? null,
@@ -1183,7 +1265,8 @@ export async function executeLocalCanonicalVerification({
           : plan.selected_plan === "operating-policy-only"
             ? "operating_policy_only_no_dependency_install"
             : plan.selected_plan === OWNER_TARGETED_PLAN
-              ? "owner_targeted_clean_npm_ci_root_and_nested"
+              ? (plan.planner_targeted_phase_ids.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id)).length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length
+                ? "owner_targeted_clean_npm_ci_root_and_nested" : "owner_targeted_clean_npm_ci_for_selected_checks")
               : mode === "quick"
                 ? "existing_installed_trees_feedback_only"
                 : "documentation_only_no_dependency_install",
@@ -1193,11 +1276,12 @@ export async function executeLocalCanonicalVerification({
           plan.selected_plan === OWNER_TARGETED_PLAN) &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
-          .length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length &&
+          .length === phaseDefinitions.filter(phase => phase.id.startsWith("dependencies-")).length &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
           .every((phase) => phase.status === "pass")
-          ? "replaced_from_lockfiles_by_npm_ci"
+          ? (phaseDefinitions.some(phase => phase.id.startsWith("dependencies-"))
+              ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required")
           : plan.selected_plan === "full-canonical" ||
               plan.selected_plan === OWNER_TARGETED_PLAN
             ? "not_prepared_or_incomplete"
@@ -1282,6 +1366,7 @@ export async function executeLocalCanonicalVerification({
   if (attempt) finishAttempt(attempt, { receiptFingerprint: receipt.integrity.content_fingerprint,
     disposition, cleanupComplete: receipt.cleanup.completed,
     infrastructureCode: phaseReceipts.find(p => p.spawn_error_code)?.spawn_error_code ?? null });
+  if (interruptionSettlement) discardInterruptionConsumerSettlement(interruptionSettlement);
   externalSignal?.removeEventListener("abort", forwardCancellation);
   console.log(
     `[local-canonical] receipt=${receiptRelativePath} fingerprint=${receipt.integrity.content_fingerprint}`,
@@ -1303,7 +1388,7 @@ export function observeRevisionInputs(proof, host) {
   return observeCanonicalRuntimeInputs({ browserExecutable: host.browserExecutablePath });
 }
 
-export function prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath, runtimeInputs = null, headSha, executorFingerprint, phaseDefinitions }) {
+export function prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath, runtimeInputs = null, headSha, executorFingerprint, phaseDefinitions, selection = null }) {
   if ((verificationContext.kind === "isolated-worktree") !== Boolean(isolatedResources))
     throw Object.assign(new Error("input_isolation_context_mismatch"), { code: "input_isolation_context_mismatch" });
   const environments = phaseDefinitions.map(phase => ({ id: phase.id, values: phaseEnvironment({ phase, isolatedResources, browserExecutablePath, runtimeInputs }) }));
@@ -1311,6 +1396,7 @@ export function prepareInvocationInputs({ verificationContext, isolatedResources
   const frozen = freezeInputContract({ resources, pathKind: isolatedResources ? "isolated-model-free-v1" : "canonical-conservative-v1",
     binding: { head: headSha, tree: runGit(repositoryRoot, ["rev-parse", `${headSha}^{tree}`]).trim(),
       executor_fingerprint: executorFingerprint, phase_inventory: digest(phaseDefinitions),
+      ...(selection ? { selection_sha256: selectionDigest(selection) } : {}),
       phase_environment_fingerprints: environments.map(e => ({ id: e.id, fingerprint: digest(e.values) })),
       environment_keys: [...new Set(environments.flatMap(e => Object.keys(e.values)))].sort(), authenticated_transport: "github_authenticated_main_branch_get",
       provider_policy: "no_live_model_calls;private_fixture_adapters_only", ...(runtimeInputs ? { runtime_inputs: runtimeInputs } : {}) } });
@@ -1327,7 +1413,7 @@ export function prepareInvocationInputs({ verificationContext, isolatedResources
 }
 
 // The preflight, admission and separate stock process re-read the very same inventory.
-export async function observeGitRevisionTarget(verificationContext, browserExecutablePath, runtimeInputs) {
+export async function observeGitRevisionTarget(verificationContext, browserExecutablePath, runtimeInputs, {settlement=false}={}) {
   assertVerificationContext(verificationContext, repositoryRoot);
   if (verificationContext.kind !== "isolated-worktree" || !browserExecutablePath || !runtimeInputs) throw new Error("revision_git_current_inputs_invalid");
   const snapshot = () => freezeInputContract({
@@ -1336,9 +1422,10 @@ export async function observeGitRevisionTarget(verificationContext, browserExecu
   }).snapshot();
   const inputInventory = snapshot();
   const inventory = gitRevisionInventory(inputInventory);
-  const service = await inspectVerificationCompanionPreservation(verificationContext,{freshTransport:true});
+  const current = settlement ? await observeReviewedRevisionSettlementState(verificationContext) :
+    {service:await inspectVerificationCompanionPreservation(verificationContext,{freshTransport:true})};
   if (gitRevisionInventory(snapshot()) !== inventory) throw new Error("revision_git_inputs_changed");
-  return {inventory,service,inputInventory};
+  return {inventory,inputInventory,...current};
 }
 
 function invocationInputResources({ verificationContext, browserExecutablePath, runtimeInputs = null }) {
@@ -1415,7 +1502,7 @@ function assertFrozenSource(identityBefore, verificationContext) {
   if (head !== identityBefore.head_sha || dirty) throw Object.assign(new Error("source_input_changed"), { code: "source_input_changed" });
 }
 
-function lifecycleStateRestored(before, after) {
+export function lifecycleStateRestored(before, after) {
   if (!before || !after) return false;
   if (before.status === "live" || before.status === "starting") {
     return after.status === "live";
@@ -1437,7 +1524,7 @@ export function readStockMachineIdentity(receipt, machineRoot) {
   if (hasRetiredQualificationMarker(receipt)) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
   // These revisions replay existing machine identity without creating or repairing it.
   const attempt = receipt.attempt;
-  const revision = hasReviewedIntegrationMarker(receipt) || hasMaintenanceMarker(receipt) || hasImprovementMarker(receipt) || isWebPlanningClientRevision(attempt?.source_correction) ||
+  const revision = isInterruptedSuccessor(attempt?.source_correction) || hasReviewedIntegrationMarker(receipt) || hasMaintenanceMarker(receipt) || hasImprovementMarker(receipt) || isWebPlanningClientRevision(attempt?.source_correction) ||
     (attempt?.source_correction?.schema === "augnes.local-canonical-source-correction.v7") ||
     attempt?.source_correction?.kind === "reviewed_revision" || attempt?.revision_authority || attempt?.reviewed_revision_consumed;
   return revision
@@ -1471,7 +1558,7 @@ export async function inspectIntegrationStock({anchorRoot,repositoryRoot,receipt
     assertCurrent:()=>{try{assertCurrent?.();}catch{integrationCurrentIssues.push("receipt_integration_current_inputs_invalid");}},
     observeRevision:async()=>{
       const p=receipt.attempt.source_correction,e=integrationMaterial(repositoryRoot,p,anchorRoot);
-      try{await observeIntegrationAuthority(p,e,transport);integrationCurrentIssues.splice(integrationCurrentIssues.indexOf("receipt_integration_current_authorization_unverified"),1);}
+      try{await observeIntegrationAuthority(p,e,transport,{executionAt:receipt.attempt.started_at});integrationCurrentIssues.splice(integrationCurrentIssues.indexOf("receipt_integration_current_authorization_unverified"),1);}
       catch(error){integrationCurrentIssues.push(error?.code==="integration_current_applicability_refused"?"receipt_integration_current_applicability_refused":"receipt_integration_current_authorization_unverified");}
       return {authorization:null,live:null};
     }});
@@ -1495,6 +1582,7 @@ export async function inspectMaintenanceStock({anchorRoot,repositoryRoot,receipt
         const live=await observeCurrentInputs?.();
         if(!live||live.inventory!==material.fixture.preparation.inventory_sha256||gitRevisionInventory(live.inputInventory)!==live.inventory)
           maintenanceCurrentIssues.push("receipt_maintenance_current_inputs_invalid");
+        if(isReproducedRootLayout(proof))verifyBrowserRevisionPreservation(material.receipt.cleanup.companion_service.after,live?.service,{requireSameBinding:true});
       }catch{maintenanceCurrentIssues.push("receipt_maintenance_current_inputs_invalid");}
       return {authorization:null,live:null};
     }});
@@ -1532,6 +1620,8 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   }
   let expectedSelectedPlan = null;
   let expectedPhaseIds = null;
+  let expectedDefinitions = null;
+  let expectedSelection = null;
   let expectedOwnerIds = [];
   let expectedTargetedPhaseIds = [];
   let expectedBrowserPhaseIds = [...PERMANENT_BROWSER_PHASE_IDS];
@@ -1548,9 +1638,11 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   } else if (receipt?.evidence?.mode === "changed") {
     const changedPlan = resolveVerificationPlan({
       mode: "changed",
+      selection: receipt.evidence.verification_selection ?? null,
       baseSha: receipt?.repository?.base_sha,
       headSha: receipt?.repository?.head_sha,
     });
+    expectedSelection = changedPlan.verification_selection ?? null;
     expectedSelectedPlan = changedPlan.selected_plan;
     expectedOwnerIds = changedPlan.planner_owner_ids ?? [];
     expectedTargetedPhaseIds =
@@ -1560,14 +1652,16 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
     expectedSelectedPlan = "quick-feedback";
   }
   if (expectedSelectedPlan) {
-    expectedPhaseIds = buildPhasePlan({
+    expectedDefinitions = buildPhasePlan({
       mode: receipt.evidence.mode,
       selectedPlan: expectedSelectedPlan,
       baseSha: receipt?.repository?.base_sha,
       headSha: receipt?.repository?.head_sha,
       browserPhaseIds: expectedBrowserPhaseIds,
       targetedPhaseIds: expectedTargetedPhaseIds,
-    }).map((phase) => phase.id);
+      selection: expectedSelection,
+    });
+    expectedPhaseIds = expectedDefinitions.map(phase => phase.id);
   }
   let runtimeInputs = null;
   const reviewed = isReviewedRevision(receipt.attempt?.source_correction);
@@ -1585,7 +1679,9 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   };
   let improvementCurrentIssue = null, maintenanceCurrentIssues = [], integrationCurrentIssues = [], currentAttemptRecordsValid = null;
   let historicalMaterialIntegrationPrefix = false;
-  const gitCurrentStockContract = receipt.receipt_version === 4 && isMaterialSourceRevision(receipt.attempt?.source_correction)
+  let historicalProspectiveIntegrationPrefix = false;
+  let interruptionConflict = null;
+  const gitCurrentStockContract = receipt.receipt_version === 4 && (isMaterialSourceRevision(receipt.attempt?.source_correction) || isProspectiveRequalification(receipt.attempt?.source_correction))
     ? GIT_CURRENT_STOCK_COMPARISON : null;
   let gitCurrentStockComparison = null;
   if (receipt.receipt_version === 4 && isReviewedIntegration(receipt.attempt?.source_correction)) {
@@ -1597,22 +1693,33 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
     ({currentAttemptRecordsValid,improvementCurrentIssue}=await inspectImprovementStock({
       anchorRoot:verificationAnchorRoot(verificationContext),repositoryRoot,receipt,runtimeInputs,assertCurrent:checkCurrentInputs,
     }));
+  } else if (receipt.receipt_version === 4 && isInterruptedSuccessor(receipt.attempt?.source_correction)) {
+    try {
+      const interruptionAuthorization = await observeInterruptionAuthorization(receipt.attempt.source_correction);
+      currentAttemptRecordsValid = await inspectAttemptRecords({
+        anchorRoot:verificationAnchorRoot(verificationContext), repositoryRoot, receipt,
+        interruptionAuthorization, assertCurrent:checkCurrentInputs,
+        onInterruptionConflict: code => { interruptionConflict = code; },
+      });
+    } catch {
+      currentAttemptRecordsValid = false;
+    }
   } else if (receipt.receipt_version === 4) currentAttemptRecordsValid = await inspectAttemptRecords({
     anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, receipt, revisionInputs: runtimeInputs,
-    onHistoricalPrefix:()=>{historicalMaterialIntegrationPrefix=true;},
+    onHistoricalPrefix:kind=>{if(kind==="successful_prospective_integration")historicalProspectiveIntegrationPrefix=true;else historicalMaterialIntegrationPrefix=true;},
     gitCurrentStockContract,
     observeRevision: reviewed ? async () => {
       const proof = receipt.attempt.source_correction;
       const authorization = await authorizeReviewedRevision(proof);
       let live = isBrowserRevision(proof) ? await inspectVerificationCompanionPreservation(verificationContext, { freshTransport: true }) : null;
       if (isGitObservationRevision(proof) || isInventoryBoundRevision(proof) || isSerialAggregateRevision(proof)) {
-        live = await observeGitRevisionTarget(verificationContext, validationHost.browserExecutablePath, runtimeInputs);
+        live = await observeGitRevisionTarget(verificationContext, validationHost.browserExecutablePath, runtimeInputs, {settlement:isOrdinaryInitialPreparationRevision(proof)});
         if (gitCurrentStockContract === GIT_CURRENT_STOCK_COMPARISON) {
           gitCurrentStockComparison = gitRevisionStockComparison(receipt.inputs, live.inputInventory, gitCurrentStockContract);
           if (gitCurrentStockComparison.current_inventory_sha256 !== live.inventory || !gitCurrentStockComparison.equivalent) live = null;
         } else if (gitRevisionInventory(receipt.inputs) !== live.inventory) live = null;
       }
-      if (proof.settlement) live = await observeReviewedRevisionSettlementState(verificationContext);
+      if (proof.settlement && !isOrdinaryInitialPreparationRevision(proof)) live = await observeReviewedRevisionSettlementState(verificationContext);
       return {authorization,live};
     } : null,
     assertCurrent: checkCurrentInputs,
@@ -1624,7 +1731,9 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   const currentStock = inspectReceiptForDecision(receipt, {
     currentInputStateValid,
     currentAttemptRecordsValid,
+    interruptionConflict,
     historicalMaterialIntegrationPrefix,
+    historicalProspectiveIntegrationPrefix,
     improvementCurrentIssue,
     maintenanceCurrentIssues,
     integrationCurrentIssues,
@@ -1636,6 +1745,7 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
     currentLocks: locks,
     currentExecutorFingerprint: executorFingerprint,
     expectedSelectedPlan,
+    expectedSelection, expectedDefinitions,
     expectedPhaseIds,
     expectedOwnerIds,
     expectedTargetedPhaseIds,
@@ -1711,16 +1821,18 @@ function operatingPolicyPhases({ baseSha, headSha }) {
   ];
 }
 
-function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
+function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds, selection }) {
   const reuseIds = Array.isArray(targetedPhaseIds)
     ? targetedPhaseIds.filter((id) => CODEX_REUSE_PHASE_IDS.includes(id)) : [];
+  const phases = Array.isArray(targetedPhaseIds) ? targetedPhaseIds.slice(1) : [];
+  const dependencies = phases.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const checks = phases.filter(id => !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const scopes = JSON.stringify(dependencies);
+  // An accepted older planner can still prescribe all three lockfile installs.
   if (
-    !Array.isArray(targetedPhaseIds) ||
-    targetedPhaseIds.length < 5 ||
-    targetedPhaseIds[0] !== "targeted-change-validator" ||
-    targetedPhaseIds[1] !== "dependencies-root" ||
-    targetedPhaseIds[2] !== "dependencies-nested" ||
-    targetedPhaseIds[3] !== "dependencies-web-planning" ||
+    !checks.length || targetedPhaseIds[0] !== "targeted-change-validator" ||
+    (scopes !== JSON.stringify(targetedDependencies(checks)) &&
+      scopes !== JSON.stringify(OWNER_TARGETED_DEPENDENCY_PHASE_IDS)) ||
     new Set(targetedPhaseIds).size !== targetedPhaseIds.length ||
     (reuseIds.length > 0 && (targetedPhaseIds.includes("unit") ||
       JSON.stringify(reuseIds) !== JSON.stringify(CODEX_REUSE_PHASE_IDS))) ||
@@ -1737,6 +1849,7 @@ function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
   }
   return targetedPhaseIds.map((phaseId) => {
     if (phaseId === "targeted-change-validator") {
+      const reviewArgs = selection ? ["--selection-data", Buffer.from(JSON.stringify(selection)).toString("base64url")] : [];
       return phaseDefinition({
         id: phaseId,
         label: "exact-head owner-targeted change validator",
@@ -1749,9 +1862,10 @@ function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
           headSha,
           "--plan",
           OWNER_TARGETED_PLAN,
+          ...reviewArgs,
         ],
         display:
-          `node scripts/validate-canonical-docs-change.mjs --base ${baseSha} --head ${headSha} --plan ${OWNER_TARGETED_PLAN}`,
+          `node scripts/validate-canonical-docs-change.mjs --base ${baseSha} --head ${headSha} --plan ${[OWNER_TARGETED_PLAN, ...reviewArgs].join(" ")}`,
         timeoutMs: 120_000,
       });
     }
@@ -1760,6 +1874,14 @@ function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
 }
 
 function targetedCanonicalPhaseDefinition(id, { baseSha, headSha }) {
+  if (Object.hasOwn(RECIPIENT_CHECKS, id)) {
+    const { args, npm, timeoutMs } = RECIPIENT_CHECKS[id];
+    if (npm) return npmPhase(id, id, args, timeoutMs);
+    const browser = id === RECIPIENT_BROWSER;
+    return phaseDefinition({ id, label: id, command: process.execPath, args,
+      display: `node ${args.join(" ")}`, timeoutMs, browser,
+      ...(browser ? { baseSha, headSha } : {}) });
+  }
   if (CODEX_REUSE_PHASE_IDS.includes(id)) {
     return phaseDefinition({
       id,
@@ -1803,7 +1925,7 @@ function targetedCanonicalPhaseDefinition(id, { baseSha, headSha }) {
         "authority",
         "Canonical authority suite",
         ["run", "test:authority"],
-        2_400_000,
+        CLOSEOUT_EXECUTION_BUDGETS.authorityPhaseMs,
       ),
     integration: () =>
       npmPhase(
@@ -1832,8 +1954,9 @@ function targetedCanonicalPhaseDefinition(id, { baseSha, headSha }) {
 }
 
 function fullPhases({ baseSha, headSha, browserPhaseIds }) {
-  // Suite-level bounds cover the sum of their existing finite child bounds and
-  // cleanup margin. They do not replace or widen any child-owned timeout.
+  // Suite bounds are independent resource ceilings. In particular, the six-hour
+  // authority ceiling may cancel an incomplete workload; it does not promise
+  // every serial child its worst-case allowance. Child-owned limits still apply.
   return [
     npmPhase(
       "dependencies-root",
@@ -1872,7 +1995,7 @@ function fullPhases({ baseSha, headSha, browserPhaseIds }) {
       "authority",
       "Canonical authority suite",
       ["run", "test:authority"],
-      2_400_000,
+      CLOSEOUT_EXECUTION_BUDGETS.authorityPhaseMs,
     ),
     npmPhase(
       "integration",
@@ -2070,7 +2193,7 @@ export async function executePhase({
   capture.close();
   const finishedMs = Date.now();
   const lifecyclePassed =
-    (Object.keys(browserConsumersForPhase(phase.id)).length === 0 && phase.browser !== true && !CODEX_REUSE_PHASE_IDS.includes(phase.id)) ||
+    (Object.keys(browserConsumersForPhase(phase.id)).length === 0 && phase.browser !== true && !CODEX_REUSE_PHASE_IDS.includes(phase.id) && !RECIPIENT_CHECK_IDS.includes(phase.id)) ||
     (result.termination_reason === "natural_exit" &&
       result.exit_observed === true &&
       result.streams_closed === true);
@@ -2425,6 +2548,15 @@ function parseCli(argv) {
   }
   const allowed =
     mode === "validate" ? new Set(["receipt", "checkout-context"]) : new Set(["base", "head", "checkout-context", "recovery-proof", "source-correction-proof"]);
+  if (mode === "changed") allowed.add("selection");
+  if (["changed", "full"].includes(mode)) {
+    allowed.add("interruption-successor");
+    allowed.add("interruption-grant");
+    allowed.add("maximum-total-attempts");
+    allowed.add("task-scope");
+    allowed.add("pull-request");
+    allowed.add("previous-checkout");
+  }
   for (const key of options.keys()) {
     if (key === "browser-replacement-proof") throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
     if (!allowed.has(key)) {
@@ -2454,7 +2586,14 @@ function parseCli(argv) {
     headSha: options.get("head") ?? null,
     receipt: options.get("receipt") ?? null,
     checkoutContext: options.get("checkout-context") ?? "canonical",
+    selection: options.has("selection") ? readVerificationSelection(options.get("selection")) : null,
     recoveryProofPath: options.get("recovery-proof") ?? null,
+    interruptionProofPath: options.get("interruption-successor") ?? null,
+    interruptionGrantId: options.get("interruption-grant") ?? null,
+    maximumTotalAttempts: options.get("maximum-total-attempts") ?? null,
+    taskScope: options.get("task-scope") ?? null,
+    pullRequest: options.get("pull-request") ?? null,
+    predecessorRoot: options.get("previous-checkout") ?? null,
     sourceCorrectionProofPath: options.get("source-correction-proof") ?? null,
   };
 }

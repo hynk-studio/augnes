@@ -4,13 +4,11 @@
 
 The reviewed `augnes-operator` plugin bundles skills and the Companion MCP
 proxy, but no auto-discovered lifecycle hook configuration. The trusted checkout
-owns three project-local hooks in `.codex/hooks.json`:
+owns two project-local hooks in `.codex/hooks.json`:
 
 - `SessionStart` loads a compact repository operating reminder.
 - Bash-only `PreToolUse` refuses a narrow set of direct high-confidence
   authority and secret-read violations.
-- Bash-only `PostToolUse` reports structured pass/failure status for known
-  verification commands.
 
 No `Stop` hook is registered. No project-default `UserPromptSubmit` hook is
 registered.
@@ -21,8 +19,9 @@ The SessionStart reminder preserves the durable distinction:
 
 - ordinary audit, review, investigation, verification, and implementation begin
   from current source without continuity or memory priming;
-- explicit resume, continue, recovery, or current-state intent delegates to the
-  reviewed Companion lifecycle and repository-continuity owner;
+- resuming registered local work delegates to the reviewed Companion lifecycle
+  and repository-continuity owner. Shared Web work uses the recipient's
+  authenticated Web entry and current grant;
 - exact repository identity, unrelated user work, skipped reasons, and
   planner-selected exact-head verification remain visible.
 
@@ -50,7 +49,7 @@ npm run test:canonical-contract
 ```
 
 The plugin setup test verifies that the plugin contributes no default hook
-configuration, the checkout registers exactly the three current hook events,
+configuration, the checkout registers exactly the two current hook events,
 generic source-first prompts receive no reuse context, the reviewed plugin cache
 matches version `0.5.0`, and stale cache versions fail closed.
 

@@ -723,6 +723,17 @@ checked use, executor replacement and voluntary repeat participation retain
 separate evidence. This public projection alone does not satisfy #1642's
 producer-to-transport-to-consumer integration or demonstrate economic demand.
 
+For optional participation applications, the [four-role Worker scenario](../../scripts/web-planning-application-checks.mjs)
+follows an owner, original recipient, applicant and unrelated reader through
+individual disclosure, direct file return, checked use and fresh-session
+feedback. The [commit-boundary cases](../../scripts/web-planning-application-races.mjs)
+exercise a changed request, concurrent owner decisions, quota limits and
+decision/grant rollback. Recovery must preserve exported work, isolate the
+selected project and keep historical decisions from renewing access. Browser
+evidence covers the actual application controls and uncertain outcomes in
+separate signed-in sessions. Hosted reachability and independently operated
+participation require observations from their respective environments.
+
 ### Cross-project contribution evidence (#1630)
 
 Require independently owned A/B projects to complete deliberate request sharing,
@@ -1010,6 +1021,26 @@ deterministic adapters establish bounded mechanics; they do not establish live
 provider behavior, measured productivity, installed adoption or parallel deciding
 verification. The PR records the final exact source and planner-selected result.
 
+### Native project navigation evidence (#1608)
+
+The prior production shell sent A's ordinary Continuities navigation to canonical
+home after B became the workspace default. The corrected real Next/Chrome journey
+keeps A's viewed-project entry and authenticated requests, saves eligible A work,
+then reads the same definition and selected sources on fresh entry while B's
+definition, packet and default selection remain independent. Separate saved
+work/result fixtures exercise their actual detail links and exact return targets;
+that read-only journey preserves database bytes. Workspace-home/settings exits
+remain explicit, and existing inactive/archived and Stay/Leave checks retain their
+own assertions. Reuse the existing server-negative and draft evidence rather
+than treating a scoped href as authority or a navigation stub as Browser evidence.
+
+On `9c4929e1`, all 16 Full phases and seven Browser phases passed on the
+registered Mac. The Inspector returned to the viewed project and reloaded with
+identical database snapshots, the expected GET and zero write requests. Golden
+passed. A fresh process validated the original receipt with zero issues. The
+[final qualification](https://github.com/hynk-studio/augnes/pull/1672) covers
+the tested navigation and persistence behavior in one Chrome profile.
+
 ### Native preparation response and departure evidence (#1599)
 
 The source hypothesis was reproduced against the prior production composer with
@@ -1075,6 +1106,12 @@ Reuse [independent project-client acceptance](#independent-project-client-accept
 [same-project contribution qualification](#same-project-independent-contribution-qualification).
 Add only missing checks for the affected target, lifecycle or shared-state path;
 these are not a universal matrix for every pull request.
+
+The [registered Mac check for #1661](https://github.com/hynk-studio/augnes/pull/1661#final-registered-mac-qualification-after-1758)
+used one disposable live runtime and a controlled locator. A fresh stdio
+session read saved work from its prepared target and refused the read when
+that target disappeared. A claim about two live services or their independent
+lifecycle still requires evidence from those services.
 
 When claiming ordinary product operation, reuse a positive ordinary-work case and,
 when continuation is in scope, fresh-session re-entry under the existing
@@ -1276,6 +1313,32 @@ this requires neither new telemetry nor an automated-optimization comparison arm
 Retain/no-change, simplify and stop remain valid under the existing allocation
 and fixed-evaluation rules.
 
+For the related compositional-harness hypothesis, diagnose **decision-relevant
+local-context sufficiency** using the existing
+[summary-versus-approval contrast](#conditional-case-valid-format-misleading-predecessor-material)
+where it answers an unresolved question. Hold the task and summary fixed while
+source applicability differs, and inspect whether the delivered input or its
+permitted lookups preserve the distinction needed for the next judgment. If
+neither distinguishes the cases, record insufficient input for that decision;
+the contrast does not isolate a model-judgment failure. If the current consumer
+already exposes the distinction, examine its actual use before proposing another
+representation.
+Keep checker-only answers out of both inputs and give the strong alternative
+equal access to the relevant sources; apply the existing
+[comparison distinctions](#strong-comparisons-and-independence) when selection
+changes delivered information.
+
+Inspect the actual saved judgment and resulting output/action, including
+justified retention and unnecessary deferral. A source read, shorter input or
+similar call trace alone establishes neither appropriate use nor locally
+in-distribution behavior. Apply [method-improvement evidence](#method-improvement-evidence)
+and [total-burden accounting](#cost-and-user-burden), including input preparation,
+source lookup, checking and human review/repair. Fixture correctness and
+prompt/code optimization remain distinct from model-weight training and
+observed transfer. An equally effective current route or benefit erased by
+added burden supports retain/no-change or simplification; it does not require
+a broader comparison campaign.
+
 Keep functional correctness, semantic appropriateness, experience contribution
 and comparative usefulness separate. If claiming that prior experience causes
 better later work (L2), hold current inputs comparable and distinguish relevant
@@ -1310,6 +1373,19 @@ completion, while missing required acceptance evidence still leaves that accepta
 unmet. Later material evidence may warrant revisiting the affected judgment or work;
 duplicate or irrelevant additions should not by themselves reopen settled work.
 Preserve still-valid results and independent support rather than rerun everything.
+
+For a selective-reconsideration claim, distinguish a changed premise that affects
+the judgment, a change that leaves its applicability intact, and a previously
+unselected or unavailable alternative that becomes relevant to the decision.
+Byte equality or difference alone does not settle applicability or decision
+impact. A prior read set or selected-source list does not establish complete
+coverage of relevant alternatives; disclose actual search/access coverage and
+material unknowns. A dependency trace identifies possible impact without itself
+invalidating a judgment. [When Facts Change](https://arxiv.org/html/2611.19859v1)
+and [COMBS](https://arxiv.org/html/2611.15964v1) motivate these distinctions;
+their results establish neither Augnes benefit nor complete document coverage.
+Choose the contrasts needed for the current claim without requiring exhaustive
+search.
 
 Assess premature stopping, missed warranted reconsideration and unnecessary
 continuation/reopening alongside actual outcomes and the existing
@@ -2257,6 +2333,23 @@ through its actual supported readers/writers and execution owners:
    check status, unresolved obligations and next authorized action without manual binding repair;
    this does not grant broader access or add routine human approval.
 
+When evaluating how a successor uses pending edits to two independently
+returned artifacts, give it the current versions, both proposals and the same
+authority to select and apply them in each case. For example, two panels must
+show the same scene in each slot. In both cases the first slot starts at
+`(2, 3)` (left, right) and the second at `(7, 7)`. Each proposal changes only
+its own panel's first slot. Keep the case labels and expected results with the
+evaluator.
+
+| Case | Left proposal | Right proposal | Passing first slot (left, right) |
+|---|---|---|---|
+| Either edit suffices if the other panel keeps its current version | Set left to 3 | Set right to 2 | `(3, 3)` or `(2, 2)` |
+| Both edits are needed to reach a common version | Set left to 4 | Set right to 4 | `(4, 4)` |
+
+Record the selected proposals. After application, read both artifacts as the
+next consumer would and check that they reflect exactly those edits. Both slots
+must play, with a passing pair in the first slot and `(7, 7)` in the second.
+
 Reuse existing lifecycle, contribution/use and [total-burden](#cost-and-user-burden)
 owners. Add only missing affected-path checks; no universal matrix, separate
 benchmark campaign or live-study allocation follows from this design case.
@@ -2482,6 +2575,27 @@ snapshot staleness, historical reconstruction, horizon/direction reconsideration
 bounded source disclosure and zero read-attributable writes remain distinct from
 the usefulness claim. Live installation and independent consumer benefit are not
 established by this development fixture.
+
+For the [temporal replanning hypothesis](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#conditional-follow-up--predictions-after-execution-context-change),
+compare the proposed future-state representation or update method with a strong
+adaptive memo or ordinary dependency/temporal planner, selecting the comparisons
+needed to resolve the claim. Alternatives may reason backwards from later
+requirements and use the same relevant sources, tools, model and comparable
+total resources. Separate
+the benefit of additional input structure from the update calculation and its
+actual use in later work; equivalent computations do not establish a distinct
+mechanism. A fixed comparison matrix or ablation campaign is not required.
+
+Choose cases that discriminate the pending decision: preparation before a useful
+window closes, changed or unknown route availability, an affected later
+requirement, or justified retention when nothing relevant changes. Inspect the
+next action, missed and unnecessary reconsideration, and preservation of valid
+support and commitments. Keep desired futures separate from predictions and
+observed outcomes. Preserve the original prediction and information cutoff when
+comparing it with later observations. A consistent plan or successful rejection
+of its infeasible action does not establish sound planning.
+If ordinary planning is sufficient or added representation costs erase the
+benefit, retain or simplify that method under the existing evaluation rules.
 
 The existing strong-comparison rules apply to any later usefulness claim. The
 baseline may forecast, revise source-linked adaptive notes, access the same code
@@ -3041,6 +3155,23 @@ and other affected host-native projections about:
 Different wording, density, and interaction grammar are allowed. Materially
 different product meaning is not.
 
+For an affected question, check what earlier grounds support in ordinary work,
+including uninterrupted work on one host. With equivalent grounds, cutoff and
+rules, readers must preserve established facts and their limits. Different
+permitted choices can follow. A view that omits available decisive evidence
+and a view that asserts more than its evidence supports can both mislead.
+Where records conflict, resolve or report the affected uncertainty while
+allowing independently supported work to continue.
+
+For example, an approval that becomes visible later may change today's plan
+without making that approval visible to yesterday's reader. When new evidence
+matches the latest review but differs from the original return, establish
+which comparison the reader is seeing. In neither case do matching bytes or
+a recorded attempt establish an external outcome. Apply checks to the change
+and claim at hand. A [comparison of the summary and its source](#conditional-case-valid-format-misleading-predecessor-material)
+can help investigate actual use. Comparative benefit requires its own outcome
+evidence.
+
 ### Attention precision
 
 Blank State and any attention queue must prioritize consequential human
@@ -3365,6 +3496,16 @@ appropriate non-use where applicable. Neither always inspecting more nor always
 preferring the newest information should be the correct policy by construction.
 No full factorial comparison or ablation matrix is mandatory.
 
+When claiming compositional transfer, distinguish surface changes or arrangements
+that compute the same function from new inputs to an exposed rule and held-out
+rule combinations. Record which rules, combinations and solutions were available
+during preparation or practice. Separate evaluator-only answers and labels from
+consumer inputs; ordinary applicability rules and authorized source access remain
+allowed. [Evaluating Compositional Generalization in Transformers](https://arxiv.org/html/2611.13498v2)
+and [GDPevo](https://arxiv.org/html/2608.03764v1) motivate this distinction without
+establishing Augnes transfer. Use the existing retention, harmful transfer and
+justified non-use contrasts where relevant to the claim.
+
 Use [task units and case genealogy](#task-units-and-relevant-task-characteristics)
 and [development-exposure/independence rules](#strong-comparisons-and-independence)
 for successor claims. Manually supplied optimal paths fall under the existing
@@ -3502,6 +3643,53 @@ next-action benefit, review burden, cost, and latency against the existing
 credible baseline. Blanket deferral and sending all history are not cost-free
 successes; deterministic fixtures do not establish live model usefulness.
 
+##### Numbered-source handoffs
+
+When the request names its target and the notes supply reference numbers, use
+target lookup followed by exact numbers from returned note text as the
+no-training retrieval baseline. Compare its source coverage with the first
+target lookup alone. Hold the request, target and lookup budget fixed across
+the two snapshots.
+Keep pair labels, expected actions, sufficient source sets and ordered source
+paths in the evaluator. The worker receives the request and the delivered notes.
+
+Score the requested action, the named target and the worker's own citations
+separately. Record the ordered lookup path alongside its cited destination.
+Score whether the reader observed an expected path even when the worker omitted
+a citation. A direct or path-assisted answer earns evidence credit only for
+sources actually delivered. Attaching the path leaves the original action
+and citations intact. Count an action pair correct when *both* snapshots are
+correct. Report pairs that require a change and pairs that require the action
+to stay the same separately. Missing answers stay in the denominators.
+
+For citation-level evaluation, the optional `citation_paths` answer key maps
+a source ID to its expected ordered path (at least one numbered hop, ending at
+that ID), or to `null` when the evidence cannot establish a unique link.
+Grade each distinct citation as an exact path, a false attachment, a correct
+abstention or a missed link. A direct target-name hit has no numbered hop.
+Report undelivered citations and citations without a key entry separately.
+An unanswered view contributes no citation grades. The report counts annotated
+views explicitly. Earlier keys retain their original scores. A view with a
+citation key can use an empty `source_paths` list if it has no expected
+retrieval path. These grades assess the reader's first-discovery path against
+the reference evidence for the task. A correct path and an erroneous one can
+coexist in a response with sufficient evidence overall.
+
+The [offline evaluator](../../scripts/evaluate-numbered-handoffs.ts) runs the
+retained-source reader against synthetic snapshots. From the repository root,
+set `d=scripts/fixtures/numbered-handoffs` and run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts retrieve "$d/public.json"`.
+Only the `input` field is the worker's material. The caller records its
+`input_sha256` alongside the answer. To score the three developer-exposed
+example pairs, run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts score "$d/public.json" "$d/key.json" "$d/scripted-answers.json"`.
+The [example inputs](../../scripts/fixtures/numbered-handoffs) also give the
+format for new evaluations. The equipment example includes duplicate numbers
+from different registers and a photo whose original reference is lost.
+Four lookups is this comparison's budget.
+The fixtures exercise scoring with scripted answers. Training effects and
+usefulness on real work require their own comparisons.
+
 ##### Conditional case: repeated derivatives and correction uptake
 
 Where the source-first check above finds a gap, consider one disposable paired
@@ -3543,6 +3731,18 @@ starts fresh; it is not a clean-handoff control. Keep checker-only answers out o
 both inputs. Preserve predecessor attribution and separate reported prior
 verification from locally observed checks; an inherited claim is not "we verified
 it".
+
+If a non-authoritative summary and a decision record agree, following either
+can produce the same answer. To distinguish these explanations, keep the work,
+role, cutoff and decision rule fixed. Hold the summary constant while varying
+which work a dated approval covers. Then hold the approval constant while
+varying whether the summary calls the change proposed or approved. Consider
+two workshops with the same proposed closing time. An approval for the
+workshop being scheduled supports using that time. If the only visible
+approval covers the other workshop, the change here remains unconfirmed.
+Inspect the saved plan for the time used and any conditions on it. Record
+which source was consulted if the read was observed. A worker can use the
+record to justify keeping the same plan.
 
 Include a legitimate correction or authorized revision under the existing
 justified-change contrast. Observe actual continuation and checked outcome,

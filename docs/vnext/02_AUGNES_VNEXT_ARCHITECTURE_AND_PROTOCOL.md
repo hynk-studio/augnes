@@ -409,19 +409,19 @@ history, not renewed credentials, grants or active ownership; unresolved current
 ownership cannot be dismissed as historical to permit an effect. History is
 preserved without becoming an indefinite global lock.
 
-Compatible single-service use may retain automatic default selection. Multi-service
-mode instead uses an enrolled service/workspace binding regardless of how many
-services are currently live. Resolve that intended target before scoped uniqueness
-and identity checks. Read, write, delegation and lifecycle routes use the same
-target resolution while retaining their operation-specific authentication,
-liveness and authority requirements. A connection may establish its binding once
-and revalidate it for use; this does not require manual selection or renewed
-approval for every call. Existing credential, generation and workspace/project
-checks still apply; a path hint or healthy endpoint is not authority.
+The current [connected-project reader](../../apps/augnes_apps/README.md#opt-in-connection-to-one-native-project)
+can bind a prepared read-only connection to one target. Legacy two-value
+configurations retain singleton discovery.
 
-Before a second instance is activated, participating services/readers must enforce
-the multi-service binding and refuse legacy unbound requests, or unsupported
-client paths must be excluded. Missing, ambiguous or unsupported selection refuses
+In a future supported multi-service mode, read, write, delegation and lifecycle
+routes must resolve their enrolled service and workspace before checking scoped
+uniqueness and identity, even when only one service is live. Each route still
+enforces its own credential, generation, liveness, project and authority checks.
+A connection can establish the binding once and revalidate it on use.
+
+Before activating a second production service in that mode, participating
+services and readers must enforce the binding and refuse unbound requests, or
+exclude unsupported client paths. Missing, ambiguous or unsupported selection refuses
 the affected operation without silently choosing another service, changing
 canonical scope or transferring credentials. Multi-service use does not downgrade
 to an implicit legacy fallback when only one runtime happens to remain live.
@@ -1707,18 +1707,24 @@ confirmation. Outside-policy content stays a proposal. Returned child receipts
 must exist in that child's scope; returned proposals are explicitly not findings.
 Neither becomes a parent decision or accepted fact automatically.
 
-The issuer can revoke access even at ordinary direction-history saturation
-(#1448). The first 512 immutable records retain their shared accounting. Only a
-first explicit issuer revocation of an existing grant can exceed that budget;
-each grant has one such withdrawal, with a finite 1,024-record complete-store bound.
-Every record is observed and validated before a historical timestamp projection;
-ordinary append, grants, renewal and bindings cannot use the exception. Original
-references, hashes, insertion order and attribution remain unchanged. Earlier
-legitimate duplicate revocations within the ordinary bound remain readable; a
-fresh duplicate request returns the original revocation while nonce replay fails.
-The original record format and schema remain in use. A pre-correction complete
-reader refuses an extended store, including authority and recovery admission,
-rather than silently omitting the withdrawal.
+The ordinary project direction budget covers the first 512 immutable records.
+The complete store admits up to 1,024 records and reserves a row for the
+issuer's first withdrawal of each outstanding grant (#1448). Within the
+unreserved space, a human owner may explicitly record the next working decision
+or select a continued decision as a task's basis. Agent permissions and ordinary
+grant issuance or renewal keep their existing limits.
+
+A continued decision retains its project, principal and predecessor. Its
+`prior_history_ref` is the SHA-256 of the UTF-8 domain
+`augnes.direction-history.v1`, one zero byte, and all preceding fixed-width
+`sha256:…` record references in ascending project insertion order. Its time
+must follow every record in that prefix. An adopted proposal must precede it
+in the same project and match both the prior decision and proposed content.
+Readers check the whole stored history, the reserved withdrawal capacity and
+all continuation fingerprints before projecting any time cutoff. A task's
+earlier basis is available for reconsideration until the task explicitly
+selects a new one. Older readers refuse a continued history. The SQLite schema
+and all preexisting record formats and references are preserved.
 
 Bearer mutations observe trusted current time after acquiring their immediate
 transaction and recheck authority there. Earlier prepared/authenticated requests
@@ -2982,6 +2988,13 @@ GitHub merge event 조회
 - provider report와 직접 관찰을 같은 trust level로 두지 않는다.
 - receipt 기록은 semantic state commit이 아니다.
 
+The offline Pi file-patch profile records delivery of only the approved bytes
+to the isolated local worker. Pi reports the staged-file check. After the
+worker exits, Augnes compares its output with the approved input plus one LF
+and records a `checked_file_patch` observation. The patch can be recovered
+from the originating work's result. The project file itself stays read-only
+and the profile makes zero model calls.
+
 #### Operational residue to semantic assessment boundary
 
 R6는 다음의 semantic meaning boundary를 반드시 보존한다.
@@ -3640,6 +3653,21 @@ superseded_by(claim)
 contradictions_for(claim)
 perspective_basis_at(project, t)
 ```
+
+For a continuity projection, distinguish the time a decision applied from the
+information available on the reading path at its cutoff. Evidence received
+later can establish a past decision without showing that an earlier reader
+could know it. The supported path, a source actually consulted, and the use
+made of it are distinct claims. Existing work, revision, source, review and
+effect records can supply those relationships.
+
+Resolve the question against the evidence and rules that could apply. When
+consistent interpretations disagree, keep the affected claim conditional.
+When none is consistent, the conflict supplies no factual conclusion or
+action authority on that basis. Independent work with its own adequate basis
+can proceed. An action permitted under uncertainty may still have an unknown
+outcome. A newer source revision or a matching digest alone establishes
+neither a change of meaning nor adoption by the receiving project.
 
 ### 7.3 bitemporal/tri-temporal posture
 
@@ -4321,6 +4349,29 @@ project's publications with its existing grants. No Core kind, accepted state,
 new work-revision format or native synchronization is introduced. The
 [Web public-request guide](../../apps/web_planning/README.md#selected-public-project-requests-1641)
 owns bounded APIs, activation, source retention and rollback.
+
+#### Applications to an existing public request
+
+An owner may open intake for a selected publication backed by an existing
+recipient grant. The optional intake descriptor points to a verified applicant
+entry. Application identity binds only an offer, its exact publication material
+and its own status. It confers no project membership or source disclosure.
+Each applicant has one durable record per publication. The owner controls
+intake with versioned operations and reviews offers within that publication.
+
+Approval freezes an individually selected disclosure in a new ordinary
+recipient grant. The decision and grant commit together while the publication,
+original grant, owner mapping, request, expected head, application expiry and
+answer state still permit it. The first committed answer consumes the one
+response opportunity shared by all grants for the request. The owner can
+pause intake while independently issued grants continue under their own
+expiry and revocation. Exact operation reconciliation never renews authority.
+
+Application and decision records belong to operational storage. Revision
+exports carry the authored work and file history. Reconstruction invalidates
+the selected project's actionable applications and revokes its grants while
+retaining decision history. The [participation application guide](../../apps/web_planning/README.md#apply-to-participate-in-a-public-request)
+defines the bounded cohort, reader and owner actions, and activation controls.
 
 #### Independent private Web projects (#1627)
 

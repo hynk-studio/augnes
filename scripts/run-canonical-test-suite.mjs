@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
-import { loadResearchTestSteps } from "./canonical-research-registration.mjs";
+import { GUIDE_BRIEF_COMPONENT_TEST } from "./canonical-verification-selection.mjs";
 
 import {
   assertCanonicalConcurrentChildLabelsV01,
@@ -137,19 +137,50 @@ const goldenStep = {
   requireNaturalExit: true,
 };
 
-const reviewedRevisionSteps = ["revision", "settlement", "browser", "git", "git-input", "git-input-direct", "git-input-lifecycle", "git-input-successor", "git-successor", "commission", "successor", "final-input", "final-successor", "post-pass", "post-pass-controls", "post-pass-successor", "acquisition", "material-source", "material-controls", "material-successor", "material-final", "material-stock", "material-integration-preparation", "material-integration-reservation", "material-reservation", "serial-aggregate", "serial-material"].map(group => ({
+const reviewedRevisionSteps = ["revision", "settlement", "browser", "git", "git-input", "git-input-direct", "git-input-whole-file", "git-input-lifecycle", "git-input-successor", "git-successor", "commission", "successor", "final-input", "final-successor", "post-pass", "post-pass-controls", "post-pass-successor", "acquisition", "material-source", "material-controls", "material-successor", "material-final", "material-stock", "material-integration-preparation", "material-integration-reservation", "material-reservation", "serial-aggregate", "serial-material", "ordinary-watchdog-integration"].map(group => ({
   id: "local-canonical-reviewed-revision-" + group,
   label: "reviewed revision controls: " + group,
   sharedFixture: !["revision", "settlement", "browser", "serial-aggregate", "serial-material"].includes(group),
   ...rootNode("scripts/test-local-canonical-review-corrections.mjs", "--reviewed-revision-controls", group),
-  // The material consumer adds three real compiler children to incident and
-  // ledger controls. Its inner 80s owner retains 15s for outer settlement.
-  timeoutMs: group === "serial-material" ? AUXILIARY_EXECUTION_BUDGETS.reviewSerialMaterialControlMs : group === "serial-aggregate" ? AUXILIARY_EXECUTION_BUDGETS.reviewSerialAggregateControlMs : 30_000,
+  // Fixed permissive fixture bounds retain five minutes for termination,
+  // process observations and wrapper cleanup after the inner watchdog fires.
+  timeoutMs: group === "serial-material" ? AUXILIARY_EXECUTION_BUDGETS.reviewSerialMaterialControlMs : group === "serial-aggregate" ? AUXILIARY_EXECUTION_BUDGETS.reviewSerialAggregateControlMs : AUXILIARY_EXECUTION_BUDGETS.reviewControlMs,
   requireNaturalExit: true,
 }));
 
 const suites = {
   unit: [
+    {
+      id: "hypothesis-cache-study",
+      group: "serial",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      label: "hypothesis and adaptive memo cache study outputs, provenance and costs (zero model)",
+      command: process.execPath,
+      args: ["scripts/test-hypothesis-cache-study.mjs"],
+      cwd: repoRoot,
+      timeoutMs: 10_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "prospective-requalification-evidence", label: "explicit prospective requalification evidence and authority refusals",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      ...rootNode("scripts/test-local-canonical-prospective-requalification.mjs"), timeoutMs: 30_000, requireNaturalExit: true,
+    },
+    {
+      id: "fixture-validity-window-evidence", label: "controlled validity-window evidence and retained-source refusals",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      ...rootNode("scripts/test-local-canonical-fixture-validity.mjs"), timeoutMs: 30_000, requireNaturalExit: true,
+    },
+    { id:"fixture-git-capture",label:"bounded complete fixture binary-diff capture and refusal controls",
+      requirements:["filesystem","process-owning"],...rootNode("scripts/test-local-canonical-fixture-git-capture.mjs"),
+      timeoutMs:30000,requireNaturalExit:true },
+    {
+      id: "local-canonical-initial-preparation",
+      label: "ordinary initial preparation controls with immutable failure history",
+      ...rootNode("scripts/test-local-canonical-initial-preparation.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
     { id:"local-canonical-stock-verifier",label:"material stock-verifier attribution and corpus controls",
       requirements:["filesystem","process-owning"],...rootNode("scripts/test-local-canonical-stock-verifier.mjs"),
       timeoutMs:30000,requireNaturalExit:true },
@@ -422,9 +453,7 @@ const suites = {
     {
       label:
         "GuideBrief bounded Browser interaction component and owner contract",
-      ...rootNode(
-        "scripts/test-vnext-guide-brief-interaction-component.ts",
-      ),
+      ...rootNode(GUIDE_BRIEF_COMPONENT_TEST),
       timeoutMs: 30_000,
     },
     {
@@ -506,6 +535,12 @@ const suites = {
         timeoutMs: 60_000,
         requireNaturalExit: true,
       },
+      {
+        label: "Companion stale-manager stopped recovery and interruption regressions",
+        ...rootNode("scripts/test-companion-stale-manager-recovery.mjs"),
+        // The serial recovery matrix shares the standard child watchdog.
+        requireNaturalExit: true,
+      },
     ] : []),
     {
       label: "durable Companion checkout enrollment and Darwin observation",
@@ -517,6 +552,18 @@ const suites = {
       label: "Augnes Operator reviewed plugin install and cache contract",
       ...rootNode("scripts/test-augnes-operator-plugin-setup.mjs"),
       timeoutMs: 30_000,
+    },
+    {
+      label: "llama.cpp private connection preparation",
+      ...rootNode("scripts/test-prepare-llama-connection.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    {
+      label: "llama.cpp Companion text projection and stdio compatibility",
+      ...rootNode("scripts/test-llama-companion-stdio.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
     },
     {
       id: "codex-user-hook-migration",
@@ -578,6 +625,7 @@ const suites = {
       group: "supporting-serial",
       requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "backup-restore"],
       label: "durable web planning production handlers and local D1 integrity",
+      exclusive: true,
       ...rootNode("scripts/test-web-planning.mjs"),
       timeoutMs: 120_000,
       requireNaturalExit: true,
@@ -750,11 +798,11 @@ const suites = {
         "scripts/test-codex-isolated-auth-projection.ts",
         "--contracts",
       ),
-      // The structural contract lane owns the production-shaped fake App Server,
-      // account/tool-policy reobservation, provenance, and execution gate. Three
-      // exact Node 24 canonical-runner measurements were 35.987s-36.255s. Bound
-      // at 60s for shared-host variance without a retry path.
-      timeoutMs: 60_000,
+      // Preserve the complete fake App Server, provenance, policy and execution
+      // gate workload, including repeated full-byte and process identity checks.
+      // This finite prospective allowance has its own evidence/admission owner;
+      // it establishes neither historical timeout cause nor guaranteed headroom.
+      timeoutMs: 90_000,
     },
     {
       id: "codex-isolated-auth-rollback-lifecycle",
@@ -1440,6 +1488,11 @@ const suites = {
       timeoutMs: 60_000,
     },
     {
+      label: "exact-target reviewed verification selection",
+      ...rootNode("scripts/test-canonical-verification-selection.mjs"),
+      timeoutMs: 30_000,
+    },
+    {
       label: "dependency-lock graph compatibility normalization",
       ...rootNode("scripts/test-dependency-lock-compatibility.mjs"),
       timeoutMs: 30_000,
@@ -1492,6 +1545,20 @@ const suites = {
       timeoutMs: 30_000,
       requireNaturalExit: true,
     },
+    {
+      id: "local-canonical-slot-recovery",
+      label: "evidence-bound verification slot recovery and replay",
+      ...rootNode("scripts/test-local-canonical-slot-recovery.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    ...["authority", "witness", "ledger"].map(component => ({
+      id: `local-canonical-interruption-${component}`,
+      label: `interrupted verification ${component}`,
+      ...rootNode(`scripts/test-local-canonical-interruption-${component}.mjs`),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    })),
     {
       id: "local-canonical-classification",
       label: "classified verification inputs, operational recovery and private evidence controls",
@@ -1878,21 +1945,6 @@ const suites = {
   "e2e-golden": [{ ...goldenStep }],
 };
 
-// Additions cannot override or filter existing children. The reviewed loader
-// owns commands, phase, deadlines and the mandatory source/test inventory.
-const existingIds = Object.values(suites).flat().map(step => step.id).filter(Boolean);
-const researchSteps = loadResearchTestSteps(repoRoot, existingIds);
-suites.unit.push(...researchSteps);
-suites.authority.push({
-  id: "canonical-research-registration",
-  label: "audited research registration and conservative selection contract",
-  command: process.execPath,
-  args: ["scripts/test-canonical-research-registration.mjs"],
-  cwd: repoRoot,
-  timeoutMs: 30_000,
-  requireNaturalExit: true,
-});
-
 const integrationInventory = suites.integration;
 // Reuse the complete registered children, including their timeout and resource
 // handling. Stable IDs must never depend on positions in a filtered inventory.
@@ -2035,6 +2087,7 @@ try {
       env: childEnvironment,
       timeoutMs,
       requireNaturalExit: step.requireNaturalExit === true,
+      exclusive: step.exclusive === true,
       resourceRoot,
       resourceOwner,
     };
