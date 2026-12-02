@@ -181,9 +181,9 @@ await assert.rejects(handleLlamaMessageV01({ method: "tools/call" }, async () =>
   error => error === ownerFailure);
 fixtureCount++;
 
-// No tool invocation below can reach discovery: initialize/list/ping are
-// protocol-only; notifications and malformed/unadvertised requests refuse
-// before dispatch. In particular cancellation must not become another action.
+// Initialize/list/ping are protocol-only. Notifications and malformed or
+// unadvertised requests stop before dispatch. Valid raw revision calls below
+// reach only the isolated child's private, empty runtime.
 for (const protocolVersion of ["2024-11-05", "2025-06-18"]) {
   const message = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion } };
   assert.deepEqual(await handleLlamaMessageV01(message), await handleMessageV01(message));
@@ -205,6 +205,46 @@ assert.deepEqual(await handleLlamaMessageV01(listRequest), rawList);
 assert.equal(rawList.result.nextCursor, undefined, "llama v1 consumes one tools/list page");
 const names = rawList.result.tools.map(tool => tool.name);
 assert(names.length > 0);
+const revisionNames = ["augnes_preview_repository_work_revision", "augnes_save_repository_work_revision"];
+const fieldValues = { ...definition, sources: { deselect: [packetFingerprint] } };
+for (const [field, value] of Object.entries(fieldValues)) {
+  const expectedCatalog = structuredClone(rawList);
+  for (const name of revisionNames) {
+    const changesSchema = expectedCatalog.result.tools.find(tool => tool.name === name).inputSchema.properties.changes;
+    changesSchema.properties = { [field]: changesSchema.properties[field] };
+    changesSchema.required = [field];
+
+    const args = { repositoryRoot: "/fixture/project", expectedSnapshotBinding: snapshotBinding,
+      ...(name === revisionNames[1] ? { previewBinding } : {}) };
+    const request = changes => ({ jsonrpc: "2.0", id: 4, method: "tools/call",
+      params: { name, arguments: { ...args, changes } } });
+    const other = field === "goal" ? "sources" : "goal";
+    for (const bad of [undefined, null, [], {}, { [other]: fieldValues[other] }, { [field]: value, [other]: fieldValues[other] }]) {
+      const rejected = await handleLlamaMessageV01(request(bad), () => assert.fail("out-of-scope revision reached the proxy"), field);
+      assert.equal(rejected.id, 4);
+      assert.equal(rejected.error.code, -32602);
+    }
+    const within = request({ [field]: value });
+    let calls = 0;
+    const refusedByOwner = { jsonrpc: "2.0", id: 4, error: { code: -32602, message: "owner refusal" } };
+    assert.equal(await handleLlamaMessageV01(within, received => {
+      assert.equal(received, within, "accepted scope forwards the identical request");
+      calls++;
+      return refusedByOwner;
+    }, field), refusedByOwner);
+    assert.equal(calls, 1);
+  }
+  assert.deepEqual(await handleLlamaMessageV01(listRequest, handleMessageV01, field), expectedCatalog);
+  const read = { jsonrpc: "2.0", id: 5, method: "tools/call",
+    params: { name: "augnes_read_repository_work_sources", arguments: inventoryArgs } };
+  const readOwner = () => ({ result: { content: [{ type: "text", text: "Source inventory." }], structuredContent: inventory } });
+  const normal = await handleLlamaMessageV01(read, readOwner);
+  const expectedParts = field === "success_criteria" ? normal.result.content : [normal.result.content[0], normal.result.content.at(-1)];
+  const result = await handleLlamaMessageV01(read, readOwner, field);
+  assert.deepEqual(result.result.content, expectedParts, "only show the criteria example when that field can be submitted");
+  assert.deepEqual(result.result.structuredContent, inventory);
+  fixtureCount++;
+}
 const hostNames = new Set(names.map(name => `augnes_${name}`));
 assert.equal(hostNames.size, names.length);
 for (const name of names) assert(`augnes_${name}`.length <= 64,
@@ -227,10 +267,23 @@ assert.deepEqual(stdio[1], rawList, "real stdio advertises unchanged tools and s
 assert.deepEqual(stdio[2], { jsonrpc: "2.0", id: 3, result: {} });
 assert.deepEqual(stdio[3], { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse_error" } });
 assert.deepEqual(stdio[4], { jsonrpc: "2.0", id: 4, error: { code: -32600, message: "invalid_request" } });
-assert.equal(stdio.length, 5, "notifications have no output or lifecycle dispatch");
-console.log(`PASS llama Companion text adapter: ${fixtureCount} projection/envelope fixtures; ${names.length} unchanged tools within the 64-character prefix limit; 2 metadata refusals; protocol-only stdio; owned processes/resources cleaned. No live Companion or model validation.`);
+const scopedStdio = await probeStdio(["--revision-field", "success_criteria"]);
+const scopedList = await handleLlamaMessageV01(listRequest, handleMessageV01, "success_criteria");
+assert.equal(stdio.length, 9, "notifications have no output or lifecycle dispatch");
+assert.equal(scopedStdio.length, stdio.length);
+assert.deepEqual(scopedStdio.slice(0, 5), [stdio[0], scopedList, ...stdio.slice(2, 5)]);
+for (const [index, result] of stdio.slice(5).entries()) {
+  assert.equal(result.result.structuredContent.companion.status, "unavailable", "the real proxy checked the private empty runtime");
+  if (index < 2) assert.deepEqual(scopedStdio[index + 5], result, "in-scope raw calls preserve the real proxy result");
+  else assert.equal(scopedStdio[index + 5].error.code, -32602, "mixed raw calls stop before Companion discovery");
+}
+for (const args of [["--revision-field"], ["--revision-field", "private-bad-value"],
+  ["--revision-field", "sources", "--revision-field", "goal"]]) {
+  await probeStdio(args, 1);
+}
+console.log(`PASS llama Companion text adapter: ${fixtureCount} projection/envelope fixtures; ${names.length} default tools; four revision-field scopes; isolated stdio and metadata refusals; owned processes/resources cleaned. No live Companion or model validation.`);
 
-async function probeStdio() {
+async function probeStdio(args = [], expectedExit = 0) {
   const resource = createCanonicalTestResourceRoot("ag-suite-");
   const owned = new Set();
   const environment = buildCanonicalChildEnvironment({ temporaryRoot: resource.root });
@@ -260,7 +313,7 @@ async function probeStdio() {
       if (previousRuntimeDirectory === undefined) delete process.env.AUGNES_RUNTIME_STATE_DIR;
       else process.env.AUGNES_RUNTIME_STATE_DIR = previousRuntimeDirectory;
     }
-    const child = spawn(process.execPath, [executable], { cwd: resource.root, env: environment,
+    const child = spawn(process.execPath, [executable, ...args], { cwd: resource.root, env: environment,
       detached: process.platform !== "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     record = registerOwnedChild(owned, child, { label: "llama-companion-protocol-only" });
     let stdout = "", stderr = "", overflow = false, inputError;
@@ -276,6 +329,15 @@ async function probeStdio() {
       else stderr += chunk;
     });
     child.stdin.on("error", error => { inputError = error; });
+    // Both tools get an exact patch and a broadened one. The child uses an
+    // empty private runtime directory, so even in-scope calls cannot connect.
+    const revisionCalls = [false, true].flatMap(mixed => revisionNames.map(name => ({
+      jsonrpc: "2.0", method: "tools/call", id: `${name}-${mixed}`, params: { name, arguments: {
+        repositoryRoot: resource.root, expectedSnapshotBinding: snapshotBinding,
+        changes: { success_criteria: storedCriteria, ...(mixed ? { non_goals: definition.non_goals } : {}) },
+        ...(name === revisionNames[1] ? { previewBinding } : {}),
+      } },
+    })));
     const lines = [
       JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "llama-v1-protocol-fixture", version: "1" } } }),
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
@@ -285,17 +347,24 @@ async function probeStdio() {
       JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list", params: false }),
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } }),
       JSON.stringify({ jsonrpc: "2.0", method: "tools/call", params: { name: "augnes_start_companion_service", arguments: {} } }),
+      ...revisionCalls.map(message => JSON.stringify(message)),
       "",
     ];
-    child.stdin.end(lines.join("\n"));
+    child.stdin.end(expectedExit === 0 ? lines.join("\n") : "");
     const result = await waitForOwnedProcessExit(record, 10_000);
     assert.equal(record.spawnErrorCode, null);
-    assert.equal(result.code, 0, stderr);
+    assert.equal(result.code, expectedExit, stderr);
     assert.equal(result.signal, null);
     assert.equal(inputError, undefined);
     assert.equal(overflow, false);
-    assert.equal(stderr, "");
     assert.deepEqual(readdirSync(resource.root), [], "protocol discovery creates no runtime or service state");
+    if (expectedExit !== 0) {
+      assert.equal(stdout, "");
+      assert.match(stderr, /^Usage: /u);
+      assert(!stderr.includes("private-bad-value"));
+      return [];
+    }
+    assert.equal(stderr, "");
     return stdout.trimEnd().split("\n").map(line => JSON.parse(line));
   } finally {
     await terminateOwnedProcessTree(record);

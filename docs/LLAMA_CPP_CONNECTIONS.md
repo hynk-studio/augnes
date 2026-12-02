@@ -50,8 +50,17 @@ retain the same user and any deliberate `AUGNES_RUNTIME_STATE_DIR` or XDG runtim
 settings used by the installed Companion; do not copy its private credential
 files into the configuration.
 
+For a change to a single field, add `--revision-field success_criteria` to
+the local preparation command. The supported choices are `goal`,
+`success_criteria`, `non_goals` and `sources`. The existing work-revision
+Preview and Save then require exactly that field inside `changes`. A call
+including another field is refused before it reaches Companion. The other
+tools retain their usual reach. In the native Web UI select Resume, the
+work-source read, work-revision Preview and work-revision Save for this task,
+and approve the matching Save with **Allow once**.
+
 The opt-in `scripts/llama-companion-stdio.mjs` adapter calls the existing proxy
-once per request and appends its already-returned `structuredContent` as JSON
+once per accepted request and appends its already-returned `structuredContent` as JSON
 text. A successful work-revision preview also names the submitted change fields
 and shows the single binding to add to the original arguments for Save.
 It does not discover new information, bypass validation, alter arguments,
@@ -154,7 +163,8 @@ model to read `work_definition` with `includeWorkDefinition: true`. For current
 work, an exact Resume supplies a copyable set of read arguments containing
 the project folder and the returned snapshot binding. This read preserves
 entries that can look identical in the compact Resume display.
-When this inventory read returns the full definition, it also shows the saved
+On an unscoped connection or one scoped to `success_criteria`, this inventory
+read returns the full definition and also shows the saved
 success criteria in a Preview argument example. For an edit limited to those
 criteria, apply the requested change to the array and submit that Preview.
 To review each Save, turn off **Always allow** for Save in **Settings → Tools**.

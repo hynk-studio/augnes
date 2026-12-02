@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { pathToFileURL } from "node:url";
+import { handleLlamaRevisionField, isLlamaRevisionField } from "./llama-revision-field.mjs";
 import {
   handleMessageV01,
   runStdioV01,
@@ -10,8 +11,9 @@ import {
 // Companion summaries omit the exact bindings and source material needed by
 // the next tool call. Mirror the proxy's structured result as text.
 // This opt-in entry point does not add protocol-version negotiation.
-export async function handleLlamaMessageV01(message, handleMessage = handleMessageV01) {
-  const response = await handleMessage(message);
+export async function handleLlamaMessageV01(message, handleMessage = handleMessageV01, revisionField) {
+  const response = revisionField === undefined ? await handleMessage(message)
+    : await handleLlamaRevisionField(revisionField, message, handleMessage);
   if (message?.method !== "tools/call" || response?.error ||
       !response?.result || !Object.hasOwn(response.result, "structuredContent")) return response;
   const projection = response.result.structuredContent;
@@ -34,7 +36,8 @@ export async function handleLlamaMessageV01(message, handleMessage = handleMessa
       });
     }
   }
-  if (message.params?.name === "augnes_read_repository_work_sources" && !response.result.isError &&
+  if ((revisionField === undefined || revisionField === "success_criteria") &&
+      message.params?.name === "augnes_read_repository_work_sources" && !response.result.isError &&
       projection?.status === "available" && args?.includeWorkDefinition === true && args.sourceSelection?.mode === "inventory" &&
       typeof args.repositoryRoot === "string" && typeof projection.snapshot_binding === "string" &&
       args.expectedSnapshotBinding === projection.snapshot_binding && Array.isArray(projection.work_definition?.success_criteria)) {
@@ -75,5 +78,13 @@ export async function handleLlamaMessageV01(message, handleMessage = handleMessa
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  runStdioV01(handleLlamaMessageV01).catch(() => { process.exitCode = 1; });
+  const args = process.argv.slice(2);
+  if (args.length === 0) {
+    runStdioV01(handleLlamaMessageV01).catch(() => { process.exitCode = 1; });
+  } else if (args.length === 2 && args[0] === "--revision-field" && isLlamaRevisionField(args[1])) {
+    runStdioV01(message => handleLlamaMessageV01(message, handleMessageV01, args[1])).catch(() => { process.exitCode = 1; });
+  } else {
+    process.stderr.write("Usage: llama-companion-stdio.mjs [--revision-field goal|success_criteria|non_goals|sources]\n");
+    process.exitCode = 1;
+  }
 }

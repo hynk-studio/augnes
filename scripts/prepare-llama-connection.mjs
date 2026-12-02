@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isLlamaRevisionField } from "./llama-revision-field.mjs";
 import {
   isSupportedNodeVersion,
   SUPPORTED_NODE_RANGE,
@@ -27,7 +28,7 @@ const repositoryRoot = realpathSync(path.resolve(path.dirname(fileURLToPath(impo
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const fingerprint = /^sha256:[a-f0-9]{64}$/u;
 const help = `Usage:
-  node scripts/prepare-llama-connection.mjs --mode local --project-root <existing-folder> --output <new-private-directory>
+  node scripts/prepare-llama-connection.mjs --mode local --project-root <existing-folder> --output <new-private-directory> [--revision-field goal|success_criteria|non_goals|sources]
   node scripts/prepare-llama-connection.mjs --mode web --setup <existing-task-or-participant.json> --origin <approved-https-origin> --output <new-private-directory>
 
 Creates mcp.json and README.md only. Relative paths are resolved from the current
@@ -50,7 +51,7 @@ export function assertPreparationNode(version = process.versions.node) {
 export function parseConnectionOptions(args) {
   const names = new Map([
     ["--mode", "mode"], ["--output", "output"], ["--project-root", "projectRoot"],
-    ["--setup", "setup"], ["--origin", "origin"],
+    ["--setup", "setup"], ["--origin", "origin"], ["--revision-field", "revisionField"],
   ]);
   const options = {};
   for (let index = 0; index < args.length; index += 2) {
@@ -65,6 +66,9 @@ export function parseConnectionOptions(args) {
       (options.mode === "local" && (!options.projectRoot || options.setup !== undefined || options.origin !== undefined)) ||
       (options.mode === "web" && (!options.setup || !options.origin || options.projectRoot !== undefined))) {
     refuse("invalid_arguments", "Select local with --project-root, or web with --setup and --origin; both need --output.");
+  }
+  if (options.revisionField !== undefined && (options.mode !== "local" || !isLlamaRevisionField(options.revisionField))) {
+    refuse("invalid_arguments", "Use --revision-field only in local mode with goal, success_criteria, non_goals or sources.");
   }
   return options;
 }
@@ -112,7 +116,7 @@ function jsonBlock(value) {
   return "```json\n" + JSON.stringify(value, null, 2) + "\n```";
 }
 
-function firstWorkGuide({ mode, configPath, projectRoot, participant }) {
+function firstWorkGuide({ mode, configPath, projectRoot, participant, revisionField }) {
   const intro = `# Augnes connection prepared, not connected
 
 This directory contains configuration only. Preparation did not log in, install
@@ -146,7 +150,12 @@ is first-work guidance, not an authority grant. Existing Companion installation,
 service, dependencies and project registration remain prerequisites; their
 availability has not been checked. Read-only continuity does not need a managed
 execution grant. Additional grants apply only to actions that require them,
-such as managed execution.
+such as managed execution.${revisionField ? `
+
+For this connection, the existing work-revision Preview and Save accept only
+${revisionField} inside changes. Other tools retain their usual scope. Select
+Resume, the work-source read, Preview and Save in the Web UI for this edit, and
+compare the proposed Save with the Preview before approving it.` : ""}
 
 First inspect lifecycle status for the Augnes application/service checkout:
 
@@ -209,15 +218,18 @@ function prepareLlamaConnection(options) {
   const parent = existingPath(path.dirname(requestedOutput), "directory", "output_parent_unavailable", "The new private output directory's parent must already exist.");
   const output = path.join(parent, path.basename(requestedOutput));
   const configPath = path.join(output, "mcp.json");
+  const adapterArgs = local ? [script] : [script, setupPath];
+  if (options.revisionField) adapterArgs.push("--revision-field", options.revisionField);
   const config = { mcpServers: { augnes: {
     command: node,
-    args: local ? [script] : [script, setupPath],
+    args: adapterArgs,
     cwd: repositoryRoot,
     ...(local ? {} : { env: { AUGNES_WEB_ORIGIN: options.origin } }),
   } } };
   const artifacts = [
     [configPath, JSON.stringify(config, null, 2) + "\n"],
-    [path.join(output, "README.md"), firstWorkGuide({ mode: options.mode, configPath, projectRoot, participant })],
+    [path.join(output, "README.md"), firstWorkGuide({ mode: options.mode, configPath, projectRoot, participant,
+      revisionField: options.revisionField })],
   ];
   let directoryCreated = false;
   const owned = [];
