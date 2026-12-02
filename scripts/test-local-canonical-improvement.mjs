@@ -50,7 +50,13 @@ try {
     assert.deepEqual(prepareImprovementCandidate({anchorRoot:c.anchor,repositoryRoot:c.checkout,proof:p}).missing,["authenticated_candidate_acceptance","prospective_one_shot_grant"]);
     assert.throws(()=>beginAttempt({...c.request(),sourceCorrection:p}));
   });
-  await isolated(async()=>{const a=await reserve();assert.equal(a.number,1);assert.deepEqual(a.budget,{initial:1,recovery:0});assert(validImprovementAttempt(a));const r=linked(a);finishAttempt(a,{receiptFingerprint:r.integrity.content_fingerprint,disposition:r.outcome.disposition,cleanupComplete:true});assert(await inspect(r));});
+  const firstRunId=await isolated(async()=>{
+    const a=await reserve();assert.equal(a.number,1);assert.deepEqual(a.budget,{initial:1,recovery:0});assert(validImprovementAttempt(a));
+    const r=linked(a);finishAttempt(a,{receiptFingerprint:r.integrity.content_fingerprint,disposition:r.outcome.disposition,cleanupComplete:true});
+    assert(await inspect(r));return a.attempt_id;
+  });
+  const pinFile=id=>path.join(c.checkout,".augnes-local-verification","pins",id+".json");
+  const firstPin=fs.readFileSync(pinFile(firstRunId));
   note(1,"actual reader, non-reserving preparation, authenticated synthetic admission and physical replay");
   assert.equal(c.prior.source_correction.kind,"source_revision");assert.equal(c.prior.budget.recovery,1);
   assert(supportsSourceCorrection({schema:"augnes.local-canonical-source-correction.v1"}));
@@ -116,7 +122,11 @@ try {
     await refuses("nonoperative",()=>{c.records.acceptance.body=body;},{rebuild:false,admit:true});
   await refuses("oversized operative record",()=>{c.records.acceptance.body+=" ".repeat(65536);},{rebuild:false,admit:true});
   await isolated(async()=>{c.records.pull_request.body="/Users/private/unrelated/"+"x".repeat(70000);c.records.acceptance.unrelated="private";
-    const a=await reserve();assert(!JSON.stringify(a).includes("/Users/private"));assert(!Object.hasOwn(a.improvement_authority.records.acceptance,"unrelated"));assert(Buffer.byteLength(JSON.stringify(a))<65536);});
+    const a=await reserve();
+    assert.notEqual(a.attempt_id,firstRunId);
+    assert.equal(JSON.parse(fs.readFileSync(pinFile(a.attempt_id))).run_id,a.attempt_id);
+    assert.deepEqual(fs.readFileSync(pinFile(firstRunId)),firstPin);
+    assert(!JSON.stringify(a).includes("/Users/private"));assert(!Object.hasOwn(a.improvement_authority.records.acceptance,"unrelated"));assert(Buffer.byteLength(JSON.stringify(a))<65536);});
   note(16,"quoted, fenced, generic, declined or competing authority refuses before edge");
   await refuses("self review",()=>c.r.reviewer=c.r.implementation_actor);
   for(const [label,mutate]of [["wrong commit",()=>c.records.acceptance.commit_id=c.base],["wrong PR",()=>c.records.pull_request.number=998],["revoked permission",()=>c.records.acceptance_permission.permission="read"],["edited grant",()=>c.records.grant.updated_at=new Date().toISOString()],["grant before review",()=>c.records.grant.created_at=c.records.grant.updated_at=c.records.acceptance.submitted_at]])

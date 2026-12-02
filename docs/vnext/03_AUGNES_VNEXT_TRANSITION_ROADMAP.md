@@ -182,18 +182,72 @@ selection from authenticated preparation, Browser sessions, repository-bound
 Companion writers and supported run observation/control, including project-scoped
 semantic-preview transport. Source integration is separate from installed adoption.
 
-The next infrastructure slice extends the existing Local Canonical executor to
-explicitly admitted, separately owned verification worktrees on the authorized
-Mac. Its Draft PR owns the actual overlap, cancellation, capacity, preservation
-and receipt evidence. The introducing PR still requires its own exact-head
-qualification through the established canonical checkout; proposed-path evidence
-does not waive that gate. The active [verification policy](../../.github/LOCAL_CANONICAL_VERIFICATION.md)
-owns admission and lifecycle requirements.
+The infrastructure slice merged in [#1434](https://github.com/hynk-studio/augnes/pull/1434).
+It extends the existing Local Canonical executor to explicitly admitted, separately
+owned verification worktrees on the authorized host, with bounded overlap,
+cancellation, capacity, preservation and receipt evidence. This establishes the
+reviewed isolated-worktree path, not general multi-Companion operation or two
+simultaneously completed Full Canonical runs. Source integration, installed adoption
+and each candidate's qualification remain distinct. The active
+[verification policy](../../.github/LOCAL_CANONICAL_VERIFICATION.md) owns admission
+and lifecycle requirements.
 
 The Full Canonical queue is not declared solved. Further environment qualification
 and proportionate verification selection remain open under #1430, with current
 planner coverage and fixed timing gates preserved. The separate #1429 research
 implementation and its qualification are not included.
+
+### Later: explicit Companion targets and independent lifecycle scopes
+
+Extend the merged project/client separation in #1432 and isolated verification
+environments in #1434 rather than replacing them. Establish the target and resource
+boundaries required by the chosen multi-instance increment before activation. The
+following is not a fixed four-PR program or a global serial queue: existing valid
+implementation and evidence may satisfy a dependency, and compatible increments
+may be combined where their boundaries remain demonstrable.
+
+1. **Make the execution target explicit.** Distinguish the selected project,
+   Companion service target and verification environment. Preserve a compatible
+   unambiguous singleton default; in multi-instance operation, an unavailable
+   selected target must not silently fall back to a healthy different target.
+   [02](./02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md#parallel-companion-target-boundaries)
+   owns the target, discovery and compatibility boundaries.
+2. **Scope ownership to actual resource conflicts.** Identify the resources
+   affected by lifecycle changes and execution. Coordinate genuinely shared
+   mutation while preserving independently permitted work on non-conflicting
+   resources; an instance label alone proves neither isolation nor a
+   project-wide veto.
+3. **Enable compatible multiple instances.** Use the established target and
+   ownership boundaries for a bounded multi-instance increment, with affected
+   compatibility, lifecycle and recovery behavior demonstrated. Single-instance
+   operation remains valid. Multiple services do not by themselves establish
+   independent same-project managed deliveries or expand current-work semantics.
+4. **Refine verification dependency scope on evidence.** Where demonstrated
+   recurring or cumulative cost, a material integrity defect or an unreliable
+   required check justifies change, map each check to its actual target and shared
+   dependencies. Narrow affected holds or preservation dependencies only with
+   evidence supporting that boundary; retain established requirements elsewhere.
+   This refinement may proceed independently under its existing owner without
+   waiting for general multi-instance support.
+
+[04](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#parallel-companion-qualification)
+owns affected qualification evidence; concrete protocol changes belong to 02 and
+their enforcing implementation owners, and verification changes belong to the
+verification policy. This direction neither grants service mutation, execution or
+retry authority nor adds completion conditions to unrelated current PRs. It leaves
+#1430's remaining scope, R1–R8, L1/L2/G1, P2–P5 and current work assignments unchanged;
+only a selected increment's affected behavior needs the corresponding evidence.
+
+[#1661](https://github.com/hynk-studio/augnes/pull/1661) completed the first
+read-only connection increment tracked by [#1659](https://github.com/hynk-studio/augnes/issues/1659)
+under #1430 and #1212. The connected-project reader's `--prepare` command prints
+a configuration for the approved host to save. It retains the runtime location
+and Companion checkout lookup key alongside the canonical workspace/project
+key. A fresh stdio session can reuse it to read the saved work definition and
+selected notes. An unavailable target refuses the read without fallback. If
+the generation changes during a read, the reader withholds the result.
+The supported product still uses one production service. Targeted writes,
+delegation and lifecycle operations across services remain future work.
 
 ### Proposed qualification after a protected Git-input interruption
 
@@ -843,6 +897,28 @@ model alternate routes with zero real provider calls; their existence is not
 live alternate-host or automatic fallback evidence. These are current-source
 observations, not new test results or claims about the installed Mac.
 
+The same Gateway purpose can serve several callers. Their entry points and
+results determine which behavior can be reused.
+
+| Gateway purpose / consumer | Current source and use |
+|---|---|
+| `observe_delta_compile`, `planner_plan` and `temporal_interpretation` in the [legacy Cockpit](../../lib/workplane/legacy-cockpit-local-control-classification.ts) | Observe produces pending local change proposals. Plan Next displays recommendations based on the project's state. Temporal Preview returns a read-only interpretation. All three controls are retained for compatibility. |
+| `planner_plan` in the [policy-triggered Planner runner](../../lib/vnext/automation/policy-triggered-planner-run.ts) | The runner checks the project's automation controls and a matching capability grant. On success it returns recommendations from one Gateway invocation, the model invocation receipt and a RunReceipt. Its checked-in callers are in the [lifecycle test](../../scripts/test-policy-triggered-model-run.ts). The recommendations are advisory. |
+| `planner_plan` in [stateless source review](../../lib/vnext/runtime/stateless-source-review.ts) | This opt-in local path supplies the task and selected source inventory to the first judgment. The observation step reads the selected ranges if requested or records non-use. A second judgment can use or decline the observation, defer or stop. The run records the results under its grant and produces a RunReceipt on completion. |
+| `guidebrief_interpretation` in [GuideBrief](../../lib/vnext/guide-brief/guide-brief-interpretation-service.ts) | When deterministic interpretation leaves an eligible request unresolved, the model can select a token for an existing question or action candidate. The service rechecks the choice before returning the question intent or action-preparation plan. |
+| `strategic_advantage_transfer` in [local assessment](../../lib/vnext/runtime/operator-pilot-strategic-advantage-transfer.ts) | Optional enrichment can produce a separate proposal for review. The required criterion assessment can proceed independently, as specified in [02](./02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md#102-model-gateway). |
+| `governed_actor_lab` and the operational-reentry purposes | The [lab](../../lib/vnext/governed-actor-lab-live.ts), [matched cohort](../../lib/vnext/operational-reentry-matched-cohort.ts) and [cross-case replication](../../lib/vnext/operational-reentry-stale-reset-cross-case-replication.ts) use these calls for bounded studies and provider compatibility checks. Study results and call budgets belong to their original assignments. |
+
+The generic [Planner prompt and output schema](../../lib/vnext/model-gateway/openai/planner-codec.ts)
+favor demo readiness. When a recommendation names a tool, its choices are a
+README checklist, a security checklist or a demo script. Stateless source
+review uses its own prompt, with different choices for the first and final
+judgments. When a request omits its context,
+[Temporal Preview](../../lib/temporal-interpretation/preview.ts) supplies
+[demo priorities and a Cockpit screenshot step](../../lib/temporal-interpretation/context.ts).
+When reusing a caller, check whether its inputs and permitted results fit the
+actual task. See [selective model application](#selective-model-application-across-local-and-web-work).
+
 #### Platform responsibilities across local, web and external participants
 
 These logical responsibilities connect the customer-facing direction to current
@@ -853,7 +929,7 @@ or project-authority boundary.
 | Logical responsibility | Current foothold | Target connection or limit |
 |---|---|---|
 | Project-owned continuing work | Native current-work/source/decision owners and host-native entries. | Retain purpose, judgments, commitments and authorized continuation; a cooperating provider does not acquire the project's direction. |
-| Private web work | [Web Planning](../../apps/web_planning/README.md) has one configured owner, independent authored work and selected files. | Web is not a mirror of the native database. The [explicit selected-source handoff](../WEB_EXPORT_NATIVE_HANDOFF.md) admits permitted current-revision text to an authorized native target, not full project migration, automatic synchronization or transferred authority. |
+| Private web work | [Web Planning](../../apps/web_planning/README.md#independent-private-projects-opt-in) retains its configured-owner default and supports opt-in independent private projects (#1627/#1631), alongside authored work and selected files. See the [current Web undertaking scope](#web-undertaking-implementation-commission--2026-11-11); source integration is not hosted adoption. | Web is not a mirror of the native database. The [explicit selected-source handoff](../WEB_EXPORT_NATIVE_HANDOFF.md) admits permitted current-revision text to an authorized native target, not full project migration, automatic synchronization or transferred authority. |
 | Discovery and bounded exchange | #1447's distributed public component and #1443's request/contribution owners. | Selective public/shared reading, current offers and request-bound cross-owner submission need their own supported access boundaries. They are not already supplied by private Web Planning or a global directory. |
 | Independent provider work | Existing participant-owned runtimes/resources and manual/configured request-return paths. | Providers keep private methods, credentials and their own policies. Discovery, willingness, per-task commitment and execution remain separate; preparation is not general automatic commissioning. |
 | Checked use and later capability | Recipient check/use writers, #1453's conditional experience, source/material/correction and ordinary later-task use. | Connect permitted results to a reusable method and genuinely new use without copying authority or private inputs. Each recipient owns adoption; cross-project offers, settlement and independent undertaking growth remain bounded future connections. |
@@ -1148,6 +1224,26 @@ a scripted producer that writes and rereads a disposable file. On Linux x64,
 `npm run test:project-work-initialization -- --pi-successor-only --pi-executable /absolute/path/to/pi`
 exercises the fresh Pi worker and stored patch readback. Omit the executable
 to exercise the succession and refusal checks without launching Pi.
+
+The intervention fixture exercises steering and follow-up during a running
+Pi 1.5.2 file inspection. It uses the real RPC process, agent loop and read
+tool with a deterministic local response provider inside the Linux sandbox.
+A follow-up asking for a summary is queued before a steering request to
+reread the file. The controller changes the fixture bytes after the first
+read. Pi reads the changed bytes before finishing the check, then summarizes
+that result once. Without intervention the check uses the first read.
+
+Cancelling through the operator run service after the reread recovers the
+pending follow-up before abort. After service shutdown, a fresh authenticated
+operator session can read which file checks ran and whether the follow-up was
+processed or recovered. The bounded transport observations are recorded in
+the existing receipt. The synthetic task keeps the project packet undispatched,
+so the project outcome is blocked on ordinary completion and cancelled on stop.
+The follow-up runs in a later turn of the same Pi session.
+
+Run `npm run test:project-work-initialization -- --pi-intervention-only --pi-executable /absolute/path/to/pi`
+on the supported Linux x64 sandbox. Without the executable the command tests
+the cancellation receipt and its attribution controls.
 
 Codex chooses current files, functions and focused tests from the source. Keep
 each increment reversible and reviewable in Draft PRs; existing satisfied behavior

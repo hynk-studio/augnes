@@ -22,6 +22,7 @@ import {checkSpentCommission,completeGitRevisionControls,checkFinalDependency,ch
 import {GIT_ACQUISITION_REPAIR,gitAcquisitionIncident,gitRevisionInventory,gitReviewTarget} from "../local-canonical-git-observation.mjs";
 import {CANONICAL_NODE_VERSION} from "../local-canonical-environment.mjs";
 import {inspectGitRevisionPreparation} from "../local-canonical-attempts.mjs";
+import {fixtureRunId} from "./local-canonical-improvement.mjs";
 import {baseReceipt} from "./local-canonical-receipt-v3.mjs";
 import {runMaterialSourceControls,seedMaterialSourceFiles,prepareMaterialSourcePredecessor,inspectMaterialIntegrationCold,runProspectiveReviewedIntegrationFixture} from "./local-canonical-material-source.mjs";
 import {runMaintenanceAllowanceControls} from "./local-canonical-maintenance-allowance.mjs";
@@ -60,8 +61,11 @@ const auth=(c,p,mutate)=>authorizeReviewedRevision(p,{transport:transport(c,muta
     assert(req.args[1].endsWith("/pulls/"+c.authority.contractPr+"/reviews/"+p.authorization.contract_review.id));
     return (mutate??(v=>v))(clone(c.authority.contractReview),req.args[1]);
   }})} : {})});
-const begin=(c,p,a,extra={})=>beginAttempt({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:p.branch,head:p.head,tree:p.tree,acceptedMain:p.base,runId:"revision-"+p.commission.ordinal,contractFingerprint:digest("contract"),sourceCorrection:p,revisionAuthorization:a,revisionInputs:c.inputs,revisionLive:c.live,...extra});
+const begin=(c,p,a,extra={})=>beginAttempt({anchorRoot:c.anchor,repositoryRoot:c.checkout,checkoutOwner:c.owner,branch:p.branch,head:p.head,tree:p.tree,acceptedMain:p.base,runId:fixtureRunId("revision-"+p.commission.ordinal),contractFingerprint:digest("contract"),sourceCorrection:p,revisionAuthorization:a,revisionInputs:c.inputs,revisionLive:c.live,...extra});
 function assertRaceRefusal(error, anchor, proof) {
+  // The predecessor mutex can refuse a writer before the winning edge exists.
+  // The parent checks the physical reservation after both contenders exit.
+  if (error.code === "attempt_family_mutation_busy") return;
   if (error.code !== "attempt_candidate_superseded") {
     assert(["EEXIST","ENOENT","attempt_latest_tip_required","revision_validated_lineage_changed","revision_material_changed_during_validation"].includes(error.code), error.message);
     return;
@@ -744,16 +748,18 @@ if(process.argv[2]==="--cold"){
   const {runOrdinaryWatchdogIntegrationControls}=await import("./local-canonical-ordinary-watchdog-integration.mjs");
   const {runCompanionMatrixIntegrationControls}=await import("./local-canonical-companion-matrix-integration.mjs");
   await runCompanionMatrixIntegrationControls();
-  const owner=createCanonicalTestResourceRoot("ag-resource-test-"),lifecycle={pendingChildren:0};beginCanonicalTestResourceUse(owner);
-  const run=createTrackedReviewChildRunner(lifecycle,runCanonicalChild);let c;
-  try{
-    c=setup(owner.root);
-    await runOrdinaryWatchdogIntegrationControls(c,{prepare,artifact,read,write,proof,auth,begin,stock,receipt,storeReceipt,run});
-  }finally{
-    if(lifecycle.pendingChildren===0&&c?.owner)releaseCheckoutVerificationOwnership(c.owner,c.checkout);
-    settleCanonicalTestResourceUse(owner,{exit_observed:lifecycle.pendingChildren===0,streams_closed:lifecycle.pendingChildren===0,
-      cleanup_completed:lifecycle.pendingChildren===0,remaining_owned_processes:lifecycle.pendingChildren});
-    assert(cleanupCanonicalTestResources([owner])[0].completed);
+  for (const adoptedMerge of [false,true]) {
+    const owner=createCanonicalTestResourceRoot("ag-resource-test-"),lifecycle={pendingChildren:0};beginCanonicalTestResourceUse(owner);
+    const run=createTrackedReviewChildRunner(lifecycle,runCanonicalChild);let c;
+    try{
+      c=setup(owner.root);
+      await runOrdinaryWatchdogIntegrationControls(c,{prepare,artifact,read,write,proof,auth,begin,stock,receipt,storeReceipt,run},{adoptedMerge});
+    }finally{
+      if(lifecycle.pendingChildren===0&&c?.owner)releaseCheckoutVerificationOwnership(c.owner,c.checkout);
+      settleCanonicalTestResourceUse(owner,{exit_observed:lifecycle.pendingChildren===0,streams_closed:lifecycle.pendingChildren===0,
+        cleanup_completed:lifecycle.pendingChildren===0,remaining_owned_processes:lifecycle.pendingChildren});
+      assert(cleanupCanonicalTestResources([owner])[0].completed);
+    }
   }
 }else if(process.argv[2]==="--run-ordinary-initial-fixtures"){
   const owner=createCanonicalTestResourceRoot("ag-resource-test-"),lifecycle={pendingChildren:0};beginCanonicalTestResourceUse(owner);

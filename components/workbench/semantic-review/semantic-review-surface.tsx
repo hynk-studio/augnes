@@ -6,6 +6,8 @@ import type { WorkComposerDraft } from "./work-composer-draft";
 import { useWorkPreparationDeparture, useWorkPreparationLifetime } from "./work-preparation-departure";
 import { readWorkExpectationDraft, workExpectationScopeKey } from "./work-expectation-draft";
 import { ProjectClientScopeProvider, useProjectClientFetch, useProjectClientScope } from "./project-client-scope";
+import { RetainedReviewLookupPanel } from "./retained-review-lookup";
+import { REVIEW_LOOKUP_NOTE_MARKER } from "@/types/vnext/review-lookup";
 
 import { useRouter } from "next/navigation";
 import {
@@ -1070,6 +1072,7 @@ function ScopedSemanticReviewSurface({
                   key={`${authenticatedSession?.session_id}:${firstWorkInitialization.project_id}:${firstWorkInitialization.current_packet?.packet_fingerprint}`}
                   definition={firstWorkInitialization.current_work}
                   selectedSources={firstWorkInitialization.selected_source_context}
+                  packetFingerprint={firstWorkInitialization.current_packet?.packet_fingerprint} onAccessRefused={locked}
                   previousPreparation={firstWorkInitialization.previous_preparation}
                   projectId={firstWorkInitialization.project_id}
                   resultBasis={firstWorkInitialization.prepared_from_result}
@@ -1277,6 +1280,7 @@ function CurrentWorkDefinitionPanel({
   projectId, resultBasis,
   definition,
   selectedSources,
+  packetFingerprint, onAccessRefused,
   snapshotExport,
   isUnstarted,
   revisionAvailable,
@@ -1290,6 +1294,8 @@ function CurrentWorkDefinitionPanel({
   onPrepareNew: () => void;
   definition: ProjectWorkDefinitionV01;
   selectedSources: ProjectWorkInitializationV01["selected_source_context"];
+  packetFingerprint?: string;
+  onAccessRefused: (code?: string) => void;
   snapshotExport: React.ReactNode;
   isUnstarted: boolean;
   revisionAvailable: boolean;
@@ -1380,6 +1386,12 @@ function CurrentWorkDefinitionPanel({
               <p className={styles.muted}>Source time: <time dateTime={entry.external_ref.observed_at}>{entry.external_ref.observed_at}</time></p>
             ) : null}
             <p style={{ whiteSpace: "pre-wrap" }} data-current-work-source-text>{entry.bounded_summary}</p>
+            {packetFingerprint && entry.source_ref && entry.trust_class === "imported_unverified" &&
+              /^note_ref:augnes-review:[a-f0-9]{64}$/u.test(entry.compatibility_source_ref?.external_id ?? "") &&
+              entry.bounded_summary?.endsWith(`\n${REVIEW_LOOKUP_NOTE_MARKER}`) && (
+              <RetainedReviewLookupPanel projectId={projectId} packetFingerprint={packetFingerprint}
+                sourceBinding={entry.source_ref} selectedSources={selectedSources} onAccessRefused={onAccessRefused} />
+            )}
           </article>
         )) : <p className={styles.muted}>No source notes are selected in this current work.</p>}
       </details>

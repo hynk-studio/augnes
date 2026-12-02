@@ -377,6 +377,55 @@ inactive project remains read-only and side-effect-free; its explicit protected
 work link authenticates that project without making it the default selection.
 This does not add an execution mode or qualify parallel source verification.
 
+### Parallel Companion target boundaries
+
+The target design preserves a simple single-service default while permitting
+optional, explicitly targeted parallel Companion services. This is a design
+requirement, not a claim of implemented multi-service support or a change to
+verification policy. Service topology remains an implementation choice.
+
+Installation/source identity, the existing workspace execution/storage boundary,
+live runtime instance/generation, and project/work/run identity have distinct
+lifetimes. A service's application checkout is not the work repository supplied
+by its client. These distinctions do not introduce Core records, required fields
+or endpoints, nor require one service or database per participant.
+
+Participants may read, explore and propose concurrently within a workspace,
+including contributions to the same canonical project. That project's accepted
+state remains governed by the existing proposal, authorized decision and Transition
+owners, with their applicable current-head, idempotency and conflict checks. A
+separate process, branch or copied database does not automatically acquire authority
+to advance the same accepted state. Parallel proposals do not require a global
+serial workflow; conflicting durable effects use the relevant writer.
+
+Lifecycle, maintenance and recovery coordination follow actual shared mutable
+resources and current ownership, including physical overlap through path aliases.
+Shared data/runtime or source/build/dependency resources and aggregate host
+capacity retain their applicable owners; a new process does not itself create
+authority or replenish an aggregate budget. Independent targets should remain usable when
+another target is unavailable, except where an affected shared dependency prevents
+the operation. Retained generations and completed recovery records remain
+history, not renewed credentials, grants or active ownership; unresolved current
+ownership cannot be dismissed as historical to permit an effect. History is
+preserved without becoming an indefinite global lock.
+
+The current [connected-project reader](../../apps/augnes_apps/README.md#opt-in-connection-to-one-native-project)
+can bind a prepared read-only connection to one target. Legacy two-value
+configurations retain singleton discovery.
+
+In a future supported multi-service mode, read, write, delegation and lifecycle
+routes must resolve their enrolled service and workspace before checking scoped
+uniqueness and identity, even when only one service is live. Each route still
+enforces its own credential, generation, liveness, project and authority checks.
+A connection can establish the binding once and revalidate it on use.
+
+Before activating a second production service in that mode, participating
+services and readers must enforce the binding and refuse unbound requests, or
+exclude unsupported client paths. Missing, ambiguous or unsupported selection refuses
+the affected operation without silently choosing another service, changing
+canonical scope or transferring credentials. Multi-service use does not downgrade
+to an implicit legacy fallback when only one runtime happens to remain live.
+
 ### 2.5 canonical project identity and mutable display label
 
 Native registered-project discovery (#1399) reads the existing canonical identity

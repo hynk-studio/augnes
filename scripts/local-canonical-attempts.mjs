@@ -1,3 +1,13 @@
+import { assertExistingLegacyGrant } from "./local-canonical-legacy-admission.mjs";
+import {
+  assertInterruptionAuthorization, assertTaskCapacity, isInterruptedSuccessor, validInterruptionProof, verificationTask,
+} from "./local-canonical-interruption-authority.mjs";
+import { prepareInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
+import { pinVerificationEvidence } from "./local-canonical-evidence-retention.mjs";
+import {
+  eligibleInterruptionPredecessor, hasInterruptionMarker, interruptionReservation, isInterruptionEdge, readInterruptionEdge,
+  restoreInterruptionMirror, underFamilyMutation, validInterruptionAttempt,
+} from "./local-canonical-interruption-ledger.mjs";
 import { ORDINARY_INITIAL_PREPARATION, isOrdinaryInitialPreparationRevision, ordinaryInitialProofShape, readOrdinaryInitialPreparationEvidence, verifyOrdinaryInitialCurrent } from "./local-canonical-initial-preparation.mjs";
 import { isMaintenance, hasMaintenanceMarker, validateMaintenanceProof, readMaintenanceEvidence, inspectMaintenanceInputs, assertMaintenanceAuthorization, validateMaintenanceAuthorityRecords, validMaintenanceAttempt, maintenanceTarget, externalUtc, strictlyAfter } from "./local-canonical-maintenance.mjs";
 import { isFailedIntegrationFixture, isIntegrationMaintenance, isReproducedRootLayout, followsReproducedRootLayout, assertReproducedRootMask } from "./local-canonical-failed-integration-fixture.mjs";
@@ -52,7 +62,7 @@ import { isProspectiveRequalification, hasProspectiveRequalificationMarker, PROS
 import { WHOLE_FILE_GIT_GRANT, isWholeFileGitRevision } from "./local-canonical-whole-file-git.mjs";
 import {isDirectGitInputRevision, isSingleUseGitInputRevision, gitInputHistoryBoundary, isGitInputRevision, verifyGitInputRemedy, verifyGitInputPublication, visibleDelegationParagraphs,
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionInventory, gitRevisionStockComparison} from "./local-canonical-git-observation.mjs";
-import { ORDINARY_WATCHDOG_INTEGRATION, readOrdinaryWatchdogIntegrationPredecessor } from "./local-canonical-ordinary-watchdog-integration.mjs";
+import { ADOPTED_FIXTURE_MERGE, ORDINARY_WATCHDOG_INTEGRATION, readOrdinaryWatchdogIntegrationPredecessor } from "./local-canonical-ordinary-watchdog-integration.mjs";
 import { COMPANION_MATRIX_INTEGRATION, readCompanionMatrixPredecessor } from "./local-canonical-companion-matrix-integration.mjs";
 
 export const ATTEMPT_CONTRACT = "augnes.local-canonical-attempt-family.v1";
@@ -220,7 +230,7 @@ export function supportsSourceCorrection(proof) {
     (!hasImprovementMarker(proof) || isImprovement(proof) && !Object.hasOwn(proof,"improvement_authority") && !Object.hasOwn(proof,"evidence_kind")) && (
     proof.schema === "augnes.local-canonical-source-correction.v1" ||
     (proof.schema === "augnes.local-canonical-source-correction.v2" && ["source_revision", "verifier_correction", "accepted_main_integration", "behavior_preserving_improvement", "prospective_maintenance"].includes(proof.kind)) ||
-    isReviewedRevision(proof));
+    isReviewedRevision(proof) || validInterruptionProof(proof));
 }
 
 
@@ -238,22 +248,93 @@ function read(file, maximum = 64 * 1024) {
   rememberRevisionFile(file, bytes);
   return JSON.parse(bytes.toString("utf8"));
 }
-function append(root, name, value) { writeFileSync(path.join(root, name), `${JSON.stringify(value)}\n`, { flag: "wx", mode: 0o600 }); }
+function append(root, name, value) {
+  const publish = () => writeFileSync(path.join(root, name), JSON.stringify(value) + "\n", { flag: "wx", mode: 0o600 });
+  return name === "correction-successor.json" ? underFamilyMutation(root, publish) : publish();
+}
 
 // Family lives at the physical anchor, keyed by repository and branch (not
 // commit, wrapper process or checkout). There is no CLI family-id reset knob.
 export function beginAttempt(options) {
+  if (options.interruption) return beginInterruptedSuccessor(options);
+  if ([options.sourceCorrection, options.recoveryProof].some(proof => hasInterruptionMarker({source_correction:proof})))
+    throw fail("interruption_requires_separate_admission");
   return afterRevisionValidation(options.observeRevision, () => prepareAttempt(options), (finish, current, check) => finish(current, check));
+}
+
+// A separately delegated correction admits one exact successor on the same
+// ledger. Its ordinal includes every earlier reservation, including failures.
+export function assertCorrectionTask(prior, spent, task, proof, previous, predecessorPr = null) {
+  const samePr = prior ? task?.pull_request === prior.pull_request && !predecessorPr :
+    predecessorPr?.pull_request === task?.pull_request &&
+    predecessorPr?.head === previous?.head && predecessorPr?.branch === previous?.branch &&
+    predecessorPr?.source === "github-associated-pull-request" && predecessorPr?.repository === "hynk-studio/augnes";
+  if (!samePr || !task || task.scope !== "exact" ||
+      task.maximum_total_attempts !== spent + 1 || proof?.schema !== "augnes.local-canonical-source-correction.v2" ||
+      !["source_revision", "verifier_correction", "accepted_main_integration"].includes(proof.kind) ||
+      !eligibleInterruptionPredecessor({source_correction:proof}))
+    throw fail("verification_correction_task_invalid");
+}
+
+function beginInterruptedSuccessor({anchorRoot, repositoryRoot, checkoutOwner, branch, head, tree, runId, contractFingerprint,
+  inputContract, acceptedMain, interruption, assertCurrent, recoveryProof, sourceCorrection, observeRevision}) {
+  const { proof, observation } = interruption;
+  if (sourceCorrection || recoveryProof || observeRevision || branch !== null || typeof assertCurrent !== "function" ||
+      !validInterruptionProof(proof) || !/^[A-Za-z0-9_-]{1,160}$/u.test(runId) ||
+      proof.head !== head || proof.tree !== tree || proof.base !== acceptedMain) throw fail("interruption_target_mismatch");
+  const grant = assertInterruptionAuthorization(proof, observation);
+  assertInputContractBinding(inputContract, contractFingerprint);
+  const bound = inputContract.snapshot().binding;
+  if (bound.head !== head || bound.tree !== tree || (bound.selection_sha256 ?? null) !== proof.selection_sha256 ||
+      digest(bound.phase_environment_fingerprints?.map(row => row.id) ?? null) !== digest(proof.phase_ids))
+    throw fail("interruption_plan_mismatch");
+  const boundary = () => {
+    assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
+    if (assertCurrent()?.then) throw fail("revision_boundary_must_be_synchronous");
+    assertInputContractBinding(inputContract, contractFingerprint);
+  };
+  boundary();
+  const lineage = {anchorRoot, repositoryRoot, branch:proof.branch};
+  let history = inspectAttemptHistory(lineage);
+  if (history.reservation_copy_missing) {
+    const previousRoot = path.join(anchorRoot, ".augnes-local-verification", "families", history.previous.source_correction.prior_family_id);
+    const candidateRoot = path.join(anchorRoot, ".augnes-local-verification", "families", history.family_id);
+    restoreInterruptionMirror(previousRoot, candidateRoot, history.previous);
+    history = inspectAttemptHistory(lineage);
+  }
+  if (history.family_id !== proof.prior_family_id || history.number !== proof.prior_number || history.attempt_id !== proof.prior_attempt_id ||
+      history.consumed_attempts !== proof.consumed_attempts || history.prior_reservation_sha256 !== proof.prior_reservation_sha256 ||
+      history.restricted_history || (grant && history.used_grants.includes(grant.grant_id)) || history.completion_present)
+    throw fail("interruption_latest_unsettled_required");
+  const artifact = directory(anchorRoot, ".augnes-local-verification"), families = directory(artifact, "families");
+  const familyId = candidateFamilyId(proof.branch, proof), root = directory(families, familyId);
+  if (readdirSync(root).length) throw fail("attempt_candidate_superseded");
+  const consumerCommitment = prepareInterruptionConsumerSettlement({repositoryRoot, checkoutOwner, runId});
+  const record = {contract:ATTEMPT_CONTRACT, family_id:familyId, attempt_id:runId, number:1, branch:proof.branch,
+    head, tree, contract_fingerprint:contractFingerprint, started_at:new Date().toISOString(),
+    ...(bound.selection_sha256 ? {selection_sha256:bound.selection_sha256} : {}),
+    ...(consumerCommitment ? {consumer_settlement_sha256:consumerCommitment} : {}),
+    prior_attempt_id:history.attempt_id, prior_receipt_fingerprint:null, recovery:null,
+    source_correction:structuredClone(proof), ...(grant ? {interruption_grant:structuredClone(grant)} : {}), budget:{initial:1,recovery:0}};
+  interruptionReservation({anchorRoot, repositoryRoot, root:path.join(families,history.family_id), candidateRoot:root,
+    proof, observation, previous:history.previous, spent:history.consumed_attempts, task:history.verification_task, record, assertCurrent:boundary,
+    pinEvidence: () => pinVerificationEvidence({root:repositoryRoot, checkoutOwner, runId, reason:"attempt_family"})});
+  const capability = Object.freeze({...record});
+  capabilities.set(capability, {root, repositoryRoot, checkoutOwner, record, dependencyPrerequisites:null, inputContract, correctionFingerprint:digest(proof)});
+  return capability;
 }
 
 const isAcceptedMainIntegration = proof => proof?.schema === "augnes.local-canonical-source-correction.v2" && proof.kind === "accepted_main_integration";
 export const isReviewedIntegration = proof => isAcceptedMainIntegration(proof) && proof.integration_case === "reviewed";
 export const REVIEWED_INTEGRATION_DELIVERY = "accounted-verifier-chain-v1";
+export const isAdoptedFixtureMerge = proof => isReviewedIntegration(proof) &&
+  proof.integration?.delivery_revision === ADOPTED_FIXTURE_MERGE &&
+  [ORDINARY_WATCHDOG_INTEGRATION, COMPANION_MATRIX_INTEGRATION].includes(proof.integration.predecessor_basis);
 const isAccountedReviewedIntegration = proof => isReviewedIntegration(proof) &&
   proof.integration?.delivery_revision === REVIEWED_INTEGRATION_DELIVERY;
-export const isOrdinaryWatchdogIntegration = proof => isAccountedReviewedIntegration(proof) &&
+export const isOrdinaryWatchdogIntegration = proof => (isAccountedReviewedIntegration(proof) || isAdoptedFixtureMerge(proof)) &&
   proof.integration?.predecessor_basis === ORDINARY_WATCHDOG_INTEGRATION;
-const isCompanionMatrixIntegration = proof => isAccountedReviewedIntegration(proof) &&
+const isCompanionMatrixIntegration = proof => (isAccountedReviewedIntegration(proof) || isAdoptedFixtureMerge(proof)) &&
   proof.integration.predecessor_basis === COMPANION_MATRIX_INTEGRATION;
 const isWatchdogIntegration = proof => isOrdinaryWatchdogIntegration(proof) || isCompanionMatrixIntegration(proof);
 export const hasReviewedIntegrationMarker = value => [value,value?.source_correction,value?.attempt,value?.attempt?.source_correction]
@@ -345,7 +426,7 @@ export function prepareAcceptedMainIntegrationCandidate({anchorRoot,repositoryRo
   });
 }
 
-function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, head, tree, runId, contractFingerprint, inputContract = null, recoveryProof = null, sourceCorrection = null, acceptedMain = null, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, ...retiredOptions }) {
+function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, head, tree, runId, contractFingerprint, inputContract = null, recoveryProof = null, sourceCorrection = null, acceptedMain = null, task = null, predecessorPr = null, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, ...retiredOptions }) {
   if (["browserReplacement", "browserAuthorization", "browserLive", "observerAuthorization", "timeoutAuthorization", "conditionAuthorization", "guideAuthorization"].some(key => Object.hasOwn(retiredOptions, key))) throw fail("qualification_route_retired");
   assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
   if (hasRetiredQualificationMarker(sourceCorrection) || hasRetiredQualificationMarker(recoveryProof)) throw fail("qualification_route_retired");
@@ -358,7 +439,16 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   const artifact = directory(anchorRoot, ".augnes-local-verification");
   const initialRoot = path.join(artifact,"families",candidateFamilyId(branch));
   if (pathPresent(initialRoot)) {
-    const currentTip = reconstructAttemptTip({anchorRoot,repositoryRoot,branch});
+    const currentTip = inspectAttemptHistory({anchorRoot,repositoryRoot,branch});
+    if (task && sourceCorrection) {
+      if (!currentTip.completion_present || currentTip.restricted_history) throw fail("verification_correction_predecessor_invalid");
+      assertCorrectionTask(currentTip.verification_task, currentTip.consumed_attempts, task, sourceCorrection, currentTip.previous, predecessorPr);
+    } else if (predecessorPr) {
+      throw fail("verification_correction_task_invalid");
+    } else {
+      assertTaskCapacity(currentTip.verification_task, currentTip.consumed_attempts);
+      if (task) throw fail("verification_task_already_started");
+    }
     if (currentTip.improvement_consumed && !isMaintenance(sourceCorrection)) throw fail("improvement_terminal");
     // Eligibility is checked against the immutable successful predecessor below;
     // selecting this kind alone cannot reopen a spent maintenance commission.
@@ -384,9 +474,17 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   if (observeRevision && (!(isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) || typeof observeRevision !== "function" || typeof assertCurrent !== "function")) throw fail("revision_observer_invalid");
   if ((requiresPreparedEligibility(sourceCorrection) || isReproducedRootLayout(sourceCorrection)) && inputContract === null) throw fail("input_contract_owner_invalid");
   if (inputContract !== null) assertInputContractBinding(inputContract, contractFingerprint);
+  const selectionHash = inputContract?.snapshot().binding?.selection_sha256 ?? null;
+  if (task && (recoveryProof || !inputContract)) throw fail("verification_task_initial_required");
+  const taskRecord = task && verificationTask({ ...task, branch, base:acceptedMain, head, tree, selection_sha256:selectionHash,
+    phase_ids:inputContract.snapshot().binding.phase_environment_fingerprints.map(phase => phase.id) }, task.scope);
+  if (task && digest(taskRecord) !== digest(task)) throw fail("verification_task_target_mismatch");
+  if (selectionHash !== null && !sha(selectionHash)) throw fail("attempt_selection_invalid");
   const binding = digest({ sourceCorrection, branch, head, tree, acceptedMain, revisionInputs });
   let dependencyPrerequisites = null;
+  if (predecessorPr && (!taskRecord || !sourceCorrection || !pathPresent(initialRoot))) throw fail("verification_correction_task_invalid");
   const correction = sourceCorrection ? prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tree, proof: sourceCorrection, acceptedMain, reserve: true,
+    delegatedCorrection: Boolean(taskRecord),
     retainDependencyPrerequisites: value => { dependencyPrerequisites = structuredClone(value); } }) : null;
   if (isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) {
     const candidate = path.join(artifact,"families",familyId);
@@ -402,10 +500,19 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     revisionAuthorization = current.authorization;
     revisionLive = current.live;
   }
+  const historicalCommission = isReviewedRevision(sourceCorrection) || isReviewedIntegration(sourceCorrection) ||
+    (isMaintenance(sourceCorrection) && Object.hasOwn(sourceCorrection, "incident_case"));
   const boundary = () => {
     assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
     if (assertCurrent?.()?.then) throw fail("revision_boundary_must_be_synchronous");
     assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
+    if (historicalCommission) {
+      const records = revisionAuthorization?.observations;
+      const currentMain = revisionCapabilities.get(revisionAuthorization)?.currentMain ??
+        revisionAuthorization?.records?.pull_request?.base?.sha;
+      assertExistingLegacyGrant(repositoryRoot, currentMain,
+        (records?.execution_commission ?? records?.prospective_grant)?.timestamp);
+    }
     assertUnchanged();
   };
   if ((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && Buffer.byteLength(JSON.stringify({contract:ATTEMPT_CONTRACT,family_id:familyId,attempt_id:runId,number:1,branch,head,tree,
@@ -420,18 +527,27 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   const previous = entries.includes("attempt-1.json") ? read(path.join(root, "attempt-1.json")) : null;
   let number = 1, prior = null;
   if (previous) {
+    if (task) throw fail("verification_task_already_started");
     const tip = reconstructAttemptTip({ anchorRoot, repositoryRoot, branch });
     if (tip.family_id !== familyId || tip.reviewed_revision_consumed) throw fail("attempt_candidate_superseded");
     if (entries.includes("correction-successor.json")) throw fail("attempt_candidate_superseded");
-    if (entries.includes("attempt-2.json") || !entries.includes("completion-1.json")) throw fail("attempt_budget_or_unsettled");
+    if (entries.includes("attempt-2.json") || !entries.includes("completion-1.json") || isInterruptedSuccessor(previous.source_correction))
+      throw fail("attempt_budget_or_unsettled");
+    if ((previous.selection_sha256 ?? null) !== selectionHash) throw fail("attempt_recovery_selection_changed");
     prior = read(path.join(root, "completion-1.json"));
     if (prior.attempt_id !== previous.attempt_id || prior.disposition !== "infrastructure_interruption" || prior.cleanup_complete !== true ||
         previous.head !== head || previous.tree !== tree || !sha(prior.receipt_fingerprint) ||
         !validRecoveryProof(recoveryProof, prior)) throw fail("attempt_recovery_not_supported");
     number = 2;
   } else if (recoveryProof || entries.length) throw fail("attempt_missing_predecessor");
+  const consumerCommitment = eligibleInterruptionPredecessor({source_correction:sourceCorrection})
+    ? prepareInterruptionConsumerSettlement({repositoryRoot,checkoutOwner,runId}) : null;
   const record = { contract: ATTEMPT_CONTRACT, family_id: familyId, attempt_id: runId, number, branch,
+    ...(taskRecord ? { verification_task:taskRecord } : {}),
+    ...(predecessorPr ? { predecessor_pr:predecessorPr } : {}),
+    ...(consumerCommitment ? {consumer_settlement_sha256:consumerCommitment} : {}),
     head, tree, contract_fingerprint: contractFingerprint, started_at: new Date().toISOString(),
+    ...(selectionHash ? { selection_sha256: selectionHash } : {}),
     prior_attempt_id: prior?.attempt_id ?? null, prior_receipt_fingerprint: prior?.receipt_fingerprint ?? null,
     recovery: number === 2 ? recoveryProof : null, source_correction: sourceCorrection,
     ...(isReviewedRevision(sourceCorrection) ? { revision_authority: revisionAuthorization.observations } : {}),
@@ -439,6 +555,7 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     ...(isImprovement(sourceCorrection) ? { improvement_authority: {observations:revisionAuthorization.observations,records:revisionAuthorization.records} } : {}),
     ...(isReviewedIntegration(sourceCorrection) ? {integration_authority:{observations:revisionAuthorization.observations,records:revisionAuthorization.records}} : {}),
     budget: { initial: 1, recovery: isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection) ? 0 : 1 } };
+  pinVerificationEvidence({root:repositoryRoot, checkoutOwner, runId, reason:"attempt_family"});
   append(root, `attempt-${number}.json`, record);
   const capability = Object.freeze({ ...record });
   capabilities.set(capability, { root, repositoryRoot, checkoutOwner, record,
@@ -482,14 +599,30 @@ export function finishAttempt(capability, { receiptFingerprint, disposition, cle
   if (realpathSync(state.root) !== state.root || !lstatSync(state.root).isDirectory()) throw fail("attempt_unsafe_directory");
   const original = read(path.join(state.root, `attempt-${state.record.number}.json`));
   if (JSON.stringify(original) !== JSON.stringify(state.record)) throw fail("attempt_record_changed");
-  append(state.root, `completion-${state.record.number}.json`, { contract: ATTEMPT_CONTRACT,
+  const terminal = { contract: ATTEMPT_CONTRACT,
     attempt_id: state.record.attempt_id, receipt_fingerprint: receiptFingerprint, disposition,
-    cleanup_complete: cleanupComplete, infrastructure_code: infrastructureCode, finished_at: new Date().toISOString() });
+    cleanup_complete: cleanupComplete, infrastructure_code: infrastructureCode, finished_at: new Date().toISOString() };
+  const publish = () => append(state.root, `completion-${state.record.number}.json`, terminal);
+  if (eligibleInterruptionPredecessor(state.record)) {
+    try { underFamilyMutation(state.root, publish, 5000); }
+    catch (error) {
+      // Production writes the genuine run receipt before calling finishAttempt.
+      // Its presence already excludes interruption admission. Preserve a real
+      // completion even when a very slow observer still holds the family lock.
+      if (error.code !== "attempt_family_mutation_busy") throw error;
+      const originalFile = path.join(state.repositoryRoot, ".augnes-local-verification", "receipts", state.record.attempt_id + ".json");
+      const receipt = read(originalFile, 16 * 1024 * 1024);
+      if (!verifyReceiptIntegrity(receipt) || receipt.integrity.content_fingerprint !== receiptFingerprint ||
+          receipt.run?.id !== state.record.attempt_id || digest(receipt.attempt) !== digest(state.record)) throw error;
+      publish();
+    }
+  } else publish();
   capabilities.delete(capability);
 }
 
 export function readRecoveryProof(file) {
   const proof = read(file);
+  if (hasInterruptionMarker({source_correction:proof})) throw fail("interruption_requires_separate_admission");
   if (hasProspectiveRequalificationMarker(proof)) throw fail("prospective_requalification_mixed_route");
   if (hasMaintenanceMarker(proof)) throw fail("maintenance_mixed_route");
   if (hasImprovementMarker(proof)) throw fail("improvement_mixed_route");
@@ -511,31 +644,47 @@ export function readRecoveryProof(file) {
 }
 
 export function inspectAttemptRecords(options) {
+  const refused = error => {
+    if (error?.code === "receipt_interruption_conflicting_product_failure") options.onInterruptionConflict?.(error.code);
+    return false;
+  };
   if (usesGeneratedStockWitness(options.receipt?.attempt?.source_correction) && !verifyReceiptIntegrity(options.receipt)) return false;
   try {
     let historicalPrefix = false;
     const observer = typeof options.observeRevision === "function" ? () => historicalPrefix ? null : options.observeRevision() : null;
     const result = afterRevisionValidation(observer, () => prepareAttemptInspection({...options,markHistoricalPrefix:()=>{historicalPrefix=true;}}),
       (finish, current, check) => typeof finish === "function" ? finish(current, check) : finish);
-    return result?.then ? result.catch(() => false) : result;
-  } catch { return false; }
+    return result?.then ? result.catch(refused) : result;
+  } catch (error) { return refused(error); }
 }
 
-function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, receipt, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, gitCurrentStockContract = null, markHistoricalPrefix = () => {}, onHistoricalPrefix = () => {} }) {
+function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, receipt, interruptionAuthorization = null, revisionAuthorization = null, revisionInputs = null, revisionLive = null, observeRevision = null, assertCurrent = null, gitCurrentStockContract = null, markHistoricalPrefix = () => {}, onHistoricalPrefix = () => {} }) {
     const binding = digest(receipt);
     const attempt = receipt.attempt;
     if (hasRetiredQualificationMarker(receipt)) return false;
     if (hasMaintenanceMarker(receipt) && !validMaintenanceAttempt(attempt)) return false;
     if (hasImprovementMarker(receipt) && !validImprovementAttempt(attempt)) return false;
     if (hasReviewedIntegrationMarker(receipt) && !validReviewedIntegrationAttempt(attempt)) return false;
-    const familyId = candidateFamilyId(receipt.repository.branch, attempt.source_correction);
+    if (hasInterruptionMarker(attempt) && !validInterruptionAttempt(attempt)) return false;
+    const interrupted = isInterruptedSuccessor(attempt.source_correction);
+    const branch = interrupted ? attempt.source_correction.branch : receipt.repository.branch ?? (attempt.verification_task && attempt.branch);
+    if (attempt.verification_task && (attempt.number !== 1 || interrupted ||
+        (!receipt.repository.branch && receipt.repository.detached !== true) ||
+        digest(verificationTask({ ...attempt.verification_task, branch, base:receipt.repository.base_sha,
+          head:receipt.repository.head_sha, tree:receipt.repository.tree_sha, selection_sha256:attempt.selection_sha256 ?? null,
+          phase_ids:receipt.phases.map(phase => phase.id) }, attempt.verification_task.scope)) !== digest(attempt.verification_task))) return false;
+    if (interrupted && (!validInterruptionAttempt(attempt) || receipt.repository.branch !== null ||
+        receipt.repository.detached !== true || receipt.repository.base_sha !== attempt.source_correction.base ||
+        digest(receipt.phases?.map(row=>row.id) ?? null) !== digest(attempt.source_correction.phase_ids) ||
+        digest(assertInterruptionAuthorization(attempt.source_correction,interruptionAuthorization)) !== digest(attempt.interruption_grant ?? null))) return false;
+    const familyId = candidateFamilyId(branch, attempt.source_correction);
     if (attempt.family_id !== familyId || ![1, 2].includes(attempt.number)) return false;
     let correction = null, historicalPrefix = false, historicalPrefixKind = null;
     if (attempt.source_correction) {
-      const lineage = { anchorRoot, repositoryRoot, branch: receipt.repository.branch };
+      const lineage = { anchorRoot, repositoryRoot, branch };
       // Check the immutable history up to this receipt before reading source artifacts.
       // A later successor does not invalidate an ordinary historical receipt.
-      const prefix = readAttemptLineage(lineage, attempt);
+      const prefix = readAttemptLineage(lineage, attempt, false, receipt);
       if (prefix.family_id !== familyId || prefix.attempt_id !== attempt.attempt_id || prefix.number !== attempt.number) return false;
       if (isReviewedRevision(attempt.source_correction)) {
         if (receipt.receipt_version !== 4 || !validReviewedRevisionAttempt(attempt)) return false;
@@ -579,20 +728,24 @@ function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, rec
           }
         }
       }
-      if (!historicalPrefix) correction = prepareSourceCorrection({ anchorRoot, repositoryRoot, branch: receipt.repository.branch,
+      if (!historicalPrefix && !interrupted) correction = prepareSourceCorrection({ anchorRoot, repositoryRoot, branch,
         head: attempt.head, tree: attempt.tree, proof: attempt.source_correction, acceptedMain: receipt.repository.base_sha, reserve: false,
         stockReceipt: receipt, gitCurrentStockContract });
     }
     const root = path.join(anchorRoot, ".augnes-local-verification", "families", familyId);
     if (realpathSync(root) !== root || !lstatSync(root).isDirectory()) return false;
+    const successorFile = path.join(root, "correction-successor.json");
+    if (pathPresent(successorFile) && isInterruptionEdge(read(successorFile))) return false;
     const original = read(path.join(root, `attempt-${attempt.number}.json`));
     const completion = read(path.join(root, `completion-${attempt.number}.json`));
     if (original.contract !== ATTEMPT_CONTRACT || completion.contract !== ATTEMPT_CONTRACT || !Number.isFinite(Date.parse(completion.finished_at)) ||
         digest(original) !== digest(attempt) || completion.attempt_id !== receipt.run.id ||
         completion.receipt_fingerprint !== receipt.integrity.content_fingerprint ||
         completion.disposition !== receipt.outcome.disposition || completion.cleanup_complete !== receipt.cleanup.completed) return false;
+    if ((attempt.selection_sha256 ?? null) !== (receipt.inputs?.binding?.selection_sha256 ?? null)) return false;
     if (attempt.number === 2) {
-      if (hasRetiredQualificationMarker(read(path.join(root, "attempt-1.json")))) return false;
+      const first = read(path.join(root, "attempt-1.json"));
+      if (hasRetiredQualificationMarker(first) || (first.selection_sha256 ?? null) !== (attempt.selection_sha256 ?? null)) return false;
       const prior = read(path.join(root, "completion-1.json"));
       if (prior.disposition !== "infrastructure_interruption" || !validRecoveryProof(attempt.recovery, prior)) return false;
     }
@@ -618,7 +771,7 @@ function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, rec
 
 function candidateFamilyId(branch, correction) {
   return digest([ATTEMPT_CONTRACT, "hynk-studio/augnes", branch,
-    ...(correction ? ["verified_source_correction", correction.prior_attempt_id, correction.head, correction.tree] : [])]);
+    ...(correction ? [isInterruptedSuccessor(correction) ? "interruption_successor" : "verified_source_correction", correction.prior_attempt_id, correction.head, correction.tree] : [])]);
 }
 
 export function improvementMaterial(repositoryRoot, proof, { authorizationRequired = true } = {}) {
@@ -747,7 +900,14 @@ export function reconstructAttemptTip(context) {
   return readAttemptLineage(context);
 }
 
-function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throughAttempt = null) {
+export function inspectAttemptHistory(options) {
+  if (options.allowMissing && !pathPresent(path.join(options.anchorRoot, ".augnes-local-verification", "families", candidateFamilyId(options.branch)))) return null;
+  return readAttemptLineage(options, null, true);
+}
+
+function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throughAttempt = null, includeHistory = false, stockReceipt = null) {
+  let consumed = 0, prescribed = null, restricted = false, task = null;
+  const interruptionGrants = [];
   let familyId = candidateFamilyId(branch), revisionCount = 0, revisionCommission = null, revisionMaximum = 0;
   let materialIntegrationEdge = false, selectedMaintenanceEdge = false, integrationHistory = false;
   let ordinaryWatchdogHistory = null;
@@ -768,7 +928,25 @@ function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throu
     const reachedReceipt = throughAttempt?.family_id === familyId;
     const number = reachedReceipt ? throughAttempt.number : entries.includes("attempt-2.json") ? 2 : 1;
     if (number === 2 && hasRetiredQualificationMarker(read(path.join(root, "attempt-1.json")))) throw fail("qualification_route_retired");
-    const attempt = read(path.join(root, `attempt-${number}.json`));
+    const attemptFile = path.join(root, `attempt-${number}.json`);
+    const missingCopy = prescribed !== null && number === 1 && !entries.includes("attempt-1.json");
+    const attempt = missingCopy ? prescribed : read(attemptFile);
+    if (depth === 0) {
+      const first = number === 1 ? attempt : read(path.join(root, "attempt-1.json"));
+      task = first.verification_task ?? null;
+    }
+    if (prescribed && (number !== 1 || digest(attempt) !== digest(prescribed))) throw fail("interruption_reservation_changed");
+    prescribed = null;
+    consumed += number;
+    if (!eligibleInterruptionPredecessor(attempt)) restricted = true;
+    if (hasInterruptionMarker(attempt)) {
+      if (!validInterruptionAttempt(attempt)) throw fail("interruption_reservation_invalid");
+      if (attempt.interruption_grant) interruptionGrants.push(attempt.interruption_grant.grant_id);
+    }
+    const history = () => includeHistory ? {consumed_attempts:consumed, verification_task:task, previous:attempt, used_grants:[...interruptionGrants],
+      restricted_history:restricted, reservation_copy_missing:missingCopy,
+      prior_reservation_sha256:digest(missingCopy ? JSON.stringify(attempt) + "\n" : readFileSync(attemptFile)),
+      completion_present:entries.includes(`completion-${number}.json`)} : {};
     if (hasMaintenanceMarker(attempt) && !validMaintenanceAttempt(attempt)) throw fail("maintenance_attempt_invalid");
     if (hasImprovementMarker(attempt) && !validImprovementAttempt(attempt)) throw fail("improvement_attempt_invalid");
     if (hasReviewedIntegrationMarker(attempt) && !validReviewedIntegrationAttempt(attempt)) throw fail("integration_attempt_invalid");
@@ -798,12 +976,19 @@ function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throu
       if (!entries.includes("completion-1.json")) throw fail(prefix+"_reserved_unsettled");
       const completion=read(path.join(root,"completion-1.json"));
       if(completion.contract!==ATTEMPT_CONTRACT || completion.attempt_id!==attempt.attempt_id || !sha(completion.receipt_fingerprint)) throw fail(prefix+"_completion_invalid");
-      if(reachedReceipt || !entries.includes("correction-successor.json"))return {family_id:familyId,number:1,attempt_id:attempt.attempt_id,[prefix+"_consumed"]:true,...accounting()};
+      if(reachedReceipt || !entries.includes("correction-successor.json"))return {family_id:familyId,number:1,attempt_id:attempt.attempt_id,[prefix+"_consumed"]:true,...accounting(),...history()};
       if(read(edgeFile).kind!=="prospective_maintenance" && !isMaintenance(attempt.source_correction))throw fail(prefix+"_terminal");
     }
-    if (reachedReceipt || !entries.includes("correction-successor.json")) return { family_id: familyId, number, attempt_id: attempt.attempt_id,...accounting() };
+    if (reachedReceipt || !entries.includes("correction-successor.json")) return { family_id: familyId, number, attempt_id: attempt.attempt_id,...accounting(),...history() };
     const edge = read(edgeFile), revisionEdge = edge.kind === "reviewed_revision", improvementEdge = edge.kind === "behavior_preserving_improvement", maintenanceEdge = edge.kind === "prospective_maintenance";
     if (hasRetiredQualificationMarker(edge)) throw fail("qualification_route_retired");
+    if (isInterruptionEdge(edge)) {
+      if (restricted || !repositoryRoot || interruptionGrants.includes(edge.reservation?.interruption_grant?.grant_id))
+        throw fail("interruption_predecessor_mismatch");
+      prescribed = readInterruptionEdge({anchorRoot, repositoryRoot, previous:attempt, spent:consumed, task, edge, candidateId:candidateFamilyId, stockReceipt});
+      familyId = prescribed.family_id;
+      continue;
+    }
     const completion = read(path.join(root, `completion-${number}.json`));
     const edgeKeys = edge.contract === undefined ? ["family_id", "head", "tree", "proof_fingerprint"] : ["contract", "kind", "family_id", "head", "tree", "proof_fingerprint", ...((improvementEdge||maintenanceEdge)?["grant_comment_id","grant_sha256","reserved_at"]:[])];
     if (completion.contract !== ATTEMPT_CONTRACT || completion.attempt_id !== attempt.attempt_id || !sha(completion.receipt_fingerprint) || !sha(edge.family_id) || !sha(edge.proof_fingerprint) ||
@@ -813,17 +998,25 @@ function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throu
     const next = read(path.join(anchorRoot, ".augnes-local-verification", "families", edge.family_id, "attempt-1.json"));
     if (hasRetiredQualificationMarker(next)) throw fail("qualification_route_retired");
     const proof = next.source_correction;
+    if (next.verification_task) {
+      if (restricted) throw fail("verification_correction_predecessor_invalid");
+      assertCorrectionTask(task, consumed, next.verification_task, proof, attempt, next.predecessor_pr ?? null);
+      if (next.predecessor_pr) task = next.verification_task;
+    } else {
+      if (next.predecessor_pr) throw fail("verification_correction_task_invalid");
+      assertTaskCapacity(task, consumed);
+    }
     materialIntegrationEdge=followsSuccessfulReviewedIntegration(attempt,completion,proof);
     selectedMaintenanceEdge=followsSelectedMaintenance(attempt,completion,proof);
     if(materialIntegrationEdge && revisionGrants.includes(proof.authorization?.grant_comment_id))throw fail("integration_grant_reused");
     if (revisionCount && !revisionEdge && !materialIntegrationEdge && !selectedMaintenanceEdge) throw fail("attempt_revision_commission_terminal");
-    if (isReviewedIntegration(proof) || terminal && !maintenanceEdge) {
+    if (isReviewedIntegration(proof) || terminal && !maintenanceEdge || next.verification_task && proof?.kind === "accepted_main_integration") {
       if (edge.contract !== undefined || !repositoryRoot || terminal && !followsSuccessfulMaintenance(attempt, completion, proof)) throw fail("maintenance_terminal");
       // Cold traversal and receipt inspection must enforce the same exact
       // review, original receipt and pure-merge bindings as admission.
       let ordinaryHistory=null;
       prepareSourceCorrection({anchorRoot,repositoryRoot,branch,head:next.head,tree:next.tree,proof,
-        acceptedMain:proof.accepted_main,reserve:false,stockReceipt:{attempt:next},
+        acceptedMain:proof.accepted_main,reserve:false,stockReceipt:{attempt:next}, delegatedCorrection: Boolean(next.verification_task),
         onOrdinaryWatchdogHistory:value=>{ordinaryHistory=value;}})({assertCurrent:null});
       if(ordinaryHistory){
         // The old ordinary grant was external to its attempt record. Preserve
@@ -919,6 +1112,7 @@ function readSourceCorrectionMaterial(file, repositoryRoot) {
   if (!/^\.augnes-local-verification\/[a-zA-Z0-9_./-]+\.json$/u.test(relative) || relative.split("/").includes("..") || realpathSync(file) !== file)
     throw fail("source_correction_unsafe_path");
   const proof = read(file);
+  if (hasInterruptionMarker({source_correction:proof})) throw fail("interruption_requires_separate_admission");
   if (hasProspectiveRequalificationMarker(proof) && !isProspectiveRequalification(proof)) throw fail("prospective_requalification_mixed_route");
   if (hasReviewedIntegrationMarker(proof) && !isReviewedIntegration(proof)) throw fail("integration_mixed_route");
   if (hasRetiredQualificationMarker(proof)) throw fail("qualification_route_retired");
@@ -977,7 +1171,7 @@ function assertRootLaunch(evidence,live) {
   verifyBrowserRevisionPreservation(evidence.receipt.cleanup.companion_service.after,live?.service,{requireSameBinding:true});
 }
 
-function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tree, proof, acceptedMain, reserve, stockReceipt = null, retainDependencyPrerequisites = null, preparing = false, gitCurrentStockContract = null, onOrdinaryWatchdogHistory = null, replayRootPredecessor = false }) {
+function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tree, proof, acceptedMain, reserve, stockReceipt = null, retainDependencyPrerequisites = null, preparing = false, gitCurrentStockContract = null, onOrdinaryWatchdogHistory = null, replayRootPredecessor = false, delegatedCorrection = Boolean(stockReceipt?.attempt?.verification_task) }) {
   const { proof: reread, evidence } = readSourceCorrectionMaterial(path.join(repositoryRoot, proof.local_relative_path ?? ""), repositoryRoot);
   if (digest(reread) !== digest(proof) || proof.branch !== branch || proof.head !== head || proof.tree !== tree ||
       !/^[0-9a-f]{40}$/u.test(head) || !/^[0-9a-f]{40}$/u.test(tree)) throw fail("source_correction_identity_invalid");
@@ -1161,6 +1355,10 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
   const completion = read(path.join(priorRoot, `completion-${proof.prior_number}.json`));
   const materialIntegration=followsSuccessfulReviewedIntegration(prior,completion,proof);
   const watchdogIntegration=followsWatchdogIntegration(prior,completion,proof);
+  // A separately delegated integration is reviewed by its exact diff and
+  // ancestry. Its merge shape does not prove or disprove a prior repair.
+  const settledIntegration = delegatedCorrection && proof.kind === "accepted_main_integration" &&
+    eligibleInterruptionPredecessor(prior) && eligibleInterruptionPredecessor({source_correction:proof});
   if (isReviewedRevision(prior.source_correction) && !materialIntegration) throw fail("attempt_revision_commission_terminal");
   if (hasMaintenanceMarker(prior) && !followsSuccessfulMaintenance(prior, completion, proof)) throw fail("maintenance_terminal");
   if (hasImprovementMarker(prior)) throw fail("improvement_terminal");
@@ -1170,7 +1368,7 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
       completion.cleanup_complete !== true ||
       readdirSync(priorRoot).includes(`attempt-${proof.prior_number + 1}.json`) ||
       !(proof.schema === "augnes.local-canonical-source-correction.v2" ?
-        (proof.kind === "verifier_correction" ? ["safety_violation", "input_invalidation"] : proof.kind === "accepted_main_integration" ? (watchdogIntegration?["product_failure"]:["completed_success"]) : ["completed_success", "product_failure", "user_cancellation"]) :
+        (proof.kind === "verifier_correction" ? ["safety_violation", "input_invalidation"] : proof.kind === "accepted_main_integration" ? (watchdogIntegration?["product_failure"]:settledIntegration?["completed_success", "product_failure", "unclassified_timeout"]:["completed_success"]) : ["completed_success", "product_failure", "user_cancellation"]) :
         ["product_failure", "user_cancellation"]).includes(completion.disposition)) throw fail("source_correction_predecessor_invalid");
   const git = args => execFileSync("git", args, { cwd: repositoryRoot, timeout: 10000, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
   git(["merge-base", "--is-ancestor", prior.head, head]);
@@ -1182,13 +1380,17 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
     if (realpathSync(originalFile) !== originalFile) throw fail("candidate_prior_receipt_unsafe");
     const original = read(originalFile, 512 * 1024), originalValue = { ...original }; delete originalValue.integrity;
     if (hasRetiredQualificationMarker(original)) throw fail("qualification_route_retired");
+    if (settledIntegration && (!verifyReceiptIntegrity(original) || digest(original.attempt ?? null) !== digest(prior) ||
+        original.repository?.repository_id !== "hynk-studio/augnes" ||
+        original.repository?.origin !== "https://github.com/hynk-studio/augnes.git"))
+      throw fail("candidate_review_binding_invalid");
     if (digest(originalValue) !== proof.prior_receipt_fingerprint || original.integrity?.content_fingerprint !== proof.prior_receipt_fingerprint ||
         original.run?.id !== prior.attempt_id || original.repository?.head_sha !== prior.head || original.repository?.tree_sha !== prior.tree ||
         original.outcome?.disposition !== completion.disposition || original.cleanup?.completed !== true ||
         review.predecessor_head !== prior.head || review.predecessor_tree !== prior.tree ||
         Date.parse(review.reviewed_at) <= Date.parse(completion.finished_at) ||
         review.delta_sha256 !== digest(git(["diff", "--binary", "--no-ext-diff", "--no-textconv", prior.head, head, "--"])) ||
-        digest(review.changed_paths) !== digest(git(["diff", "--name-only", prior.head, head, "--"]).toString().trim().split("\n").sort()))
+        digest(review.changed_paths) !== digest(candidateChangedPaths(git, prior.head, head)))
       throw fail("candidate_review_binding_invalid");
     if (proof.kind === "verifier_correction" && (!VERIFIER_MODULES.includes(proof.source_module) ||
         original.inputs?.first_fault?.disposition !== completion.disposition || review.addresses_disposition !== completion.disposition ||
@@ -1197,8 +1399,11 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
     if (proof.kind === "accepted_main_integration") {
       if (!/^[0-9a-f]{40}$/u.test(acceptedMain ?? "") || proof.accepted_main !== acceptedMain || original.repository.base_sha === acceptedMain ||
           (!isReviewedIntegration(proof) && (Object.hasOwn(proof,"integration_case") ||
-          git(["show", "-s", "--format=%P", head]).toString().trim() !== `${prior.head} ${acceptedMain}` ||
-          !matchesReadOnlyMergeTree(git, prior.head, acceptedMain, head))))
+          // Keep the old interpretation for historical proofs without a PR
+          // delegation. For an exact delegated target, the full reviewed
+          // diff above and ancestry on both sides are the binding.
+          !settledIntegration && (git(["show", "-s", "--format=%P", head]).toString().trim() !== `${prior.head} ${acceptedMain}` ||
+          !matchesReadOnlyMergeTree(git, prior.head, acceptedMain, head)))))
         throw fail("candidate_integration_unproven");
       git(["merge-base", "--is-ancestor", acceptedMain, head]);
       if (isReviewedIntegration(proof)) {
@@ -1372,6 +1577,19 @@ function verifyRevisionOriginals(anchorRoot, repositoryRoot, proof, materialFile
   return priorRoot;
 }
 
+// Name-only output with NUL framing is a Git tree inventory, not a
+// shell argument or a local filesystem path. Do not rely on Git's display
+// quoting or exclude normal paths such as Next's [projectId] segments.
+function candidateChangedPaths(git, from, to) {
+  const paths = new TextDecoder("utf-8", { fatal:true, ignoreBOM:true }).decode(git(["diff", "--name-only", "-z", from, to, "--"]));
+  return paths.split("\0").slice(0, -1).sort();
+}
+
+function validCandidateReviewPath(value) {
+  return typeof value === "string" && !/[\u0000-\u001f\u007f\\]/u.test(value) &&
+    value.split("/").every(part => part && part !== "." && part !== "..");
+}
+
 function readCandidateReview(file, proof) {
   if (!["source_revision", "verifier_correction", "accepted_main_integration"].includes(proof.kind) ||
       !sha(proof.prior_family_id) || ![1, 2].includes(proof.prior_number) || !sha(proof.prior_receipt_fingerprint) ||
@@ -1381,15 +1599,15 @@ function readCandidateReview(file, proof) {
   if (digest(readFileSync(location)) !== proof.review.sha256 || review.schema !== "augnes.local-canonical-candidate-review.v1" ||
       review.head !== proof.head || review.tree !== proof.tree || review.kind !== proof.kind ||
       review.source_review !== "complete" || !sha(review.delta_sha256) ||
-      !Array.isArray(review.changed_paths) || review.changed_paths.length === 0 || review.changed_paths.length > 200 ||
-      !review.changed_paths.every(p => typeof p === "string" && /^[A-Za-z0-9_./-]+$/u.test(p) && !p.split("/").includes("..")) ||
+      !Array.isArray(review.changed_paths) || review.changed_paths.length === 0 ||
+      !review.changed_paths.every(validCandidateReviewPath) ||
       typeof review.authority_reference !== "string" || !/^https:\/\/github\.com\/hynk-studio\/augnes\/(?:issues|pull)\/[0-9]+(?:#[A-Za-z0-9_-]+)?$/u.test(review.authority_reference) ||
       !Number.isFinite(Date.parse(review.reviewed_at)) || Date.parse(review.reviewed_at) > Date.now()) throw fail("candidate_review_invalid");
   return review;
 }
 
 // The explicitly selected integration case reads existing immutable objects.
-// It never asks Git to recreate a merge, apply a patch, or write an object.
+// Content comparisons and the optional policy text merge do not write objects.
 export const INTEGRATION_ACCEPT = "Accept this reviewed integration candidate and its complete source delivery.";
 export const INTEGRATION_GRANT = "Commission one qualification of this reviewed integration with an explicit budget.";
 const integrationCapabilities = new WeakMap();
@@ -1416,11 +1634,15 @@ const verifierIntegrationEntries = entries => entries.length<=200 && entries.eve
 
 // Read-only capture and validation share the existing Git owner. Every supplied
 // entry/delta is still compared with these immutable objects at each boundary.
-export function observeReviewedIntegrationSource(root,{predecessor,acceptedMain,commit,head}) {
+export function observeReviewedIntegrationSource(root,{predecessor,acceptedMain,commit,head,deliveryRevision=REVIEWED_INTEGRATION_DELIVERY}) {
   const git=integrationGit(root),identity=ref=>git(["rev-parse",ref+"^{tree}"]).toString().trim();
+  const adoptedMerge = deliveryRevision === ADOPTED_FIXTURE_MERGE;
+  integrationRequire(adoptedMerge ? head === commit : deliveryRevision === REVIEWED_INTEGRATION_DELIVERY, "delivery_invalid");
   integrationRequire([predecessor,acceptedMain,commit,head].every(x=>/^[a-f0-9]{40}$/u.test(x??"")),"topology_invalid");
   integrationRequire(git(["show","-s","--format=%P",commit]).toString().trim()===`${predecessor} ${acceptedMain}`,"topology_invalid");
-  const mergeBase=git(["merge-base",predecessor,acceptedMain]).toString().trim();
+  const mergeBases = git(["merge-base", ...(adoptedMerge ? ["--all"] : []), predecessor, acceptedMain]).toString().trim().split("\n");
+  if (adoptedMerge) integrationRequire(mergeBases.length === 1, "fixture_merge_base_ambiguous");
+  const [mergeBase] = mergeBases;
   const base=treeEntries(git,mergeBase),previous=treeEntries(git,predecessor),main=treeEntries(git,acceptedMain),actual=treeEntries(git,commit);
   const overlaps=[],adjustments=[];
   for(const name of [...new Set([...base.keys(),...previous.keys(),...main.keys(),...actual.keys()])].sort()){
@@ -1429,6 +1651,19 @@ export function observeReviewedIntegrationSource(root,{predecessor,acceptedMain,
     else {const expected=a===b?m:a;if(expected!==value)adjustments.push({path:name,expected:expected??null,result:value??null});}
   }
   integrationRequire(verifierIntegrationEntries(overlaps)&&verifierIntegrationEntries(adjustments),"verifier_scope_invalid");
+  if (adoptedMerge) {
+    integrationRequire(mergeBase !== predecessor && mergeBase !== acceptedMain && adjustments.length === 0, "fixture_merge_not_adopted");
+    // The original Native integration had a clean, two-sided edit to the
+    // verification policy. Reconstruct its text without writing Git objects.
+    for (const row of overlaps) {
+      const entries = [row.predecessor, row.base, row.main, row.result];
+      integrationRequire(row.path === ".github/LOCAL_CANONICAL_VERIFICATION.md" &&
+        entries.every(entry => typeof entry === "string" && /^100644 blob [a-f0-9]{40}$/u.test(entry)), "fixture_merge_overlap_invalid");
+      const [previousBlob, baseBlob, mainBlob, resultBlob] = entries.map(entry => entry.split(" ")[2]);
+      const merged = git(["merge-file", "--stdout", "--object-id", previousBlob, baseBlob, mainBlob]);
+      integrationRequire(merged.equals(git(["cat-file", "blob", resultBlob])), "fixture_merge_overlap_invalid");
+    }
+  }
   const chain=[];
   for(let cursor=head;cursor!==commit;){
     integrationRequire(chain.length<16,"correction_chain_unbounded");
@@ -1440,9 +1675,9 @@ export function observeReviewedIntegrationSource(root,{predecessor,acceptedMain,
     chain.push({commit:cursor,parent,parent_tree:identity(parent),tree:identity(cursor),delta_sha256:integrationDelta(git,parent,cursor),paths,entries});
     cursor=parent;
   }
-  integrationRequire(chain.length>0,"correction_chain_invalid");
+  integrationRequire(adoptedMerge || chain.length>0,"correction_chain_invalid");
   const overlapNames=overlaps.map(x=>x.path),adjustmentNames=adjustments.map(x=>x.path);
-  return {delivery_revision:REVIEWED_INTEGRATION_DELIVERY,commit,tree:identity(commit),merge_base:mergeBase,overlaps,adjustments,
+  return {delivery_revision:deliveryRevision,commit,tree:identity(commit),merge_base:mergeBase,overlaps,adjustments,
     delta_sha256:integrationDelta(git,predecessor,commit),
     resolution_delta_sha256:overlapNames.length?integrationDelta(git,predecessor,commit,overlapNames):digest(Buffer.alloc(0)),
     adjustment_delta_sha256:adjustmentNames.length?integrationDelta(git,predecessor,commit,adjustmentNames):digest(Buffer.alloc(0)),
@@ -1551,8 +1786,8 @@ export function readReviewedIntegration(root,p,prior,completion,anchorRoot=root,
     (accounted?" delivery_revision adjustments adjustment_delta_sha256 correction_chain":"")+(watchdog?" predecessor_basis":""));
   const git=integrationGit(root), identity=ref=>git(["rev-parse",ref+"^{tree}"]).toString().trim();
   if(accounted){
-    integrationRequire(isAccountedReviewedIntegration(p)&&identity(p.head)===p.tree,"topology_invalid");
-    const observed=observeReviewedIntegrationSource(root,{predecessor:prior.head,acceptedMain:p.base,commit:i.commit,head:p.head});
+    integrationRequire((isAccountedReviewedIntegration(p)||isAdoptedFixtureMerge(p))&&identity(p.head)===p.tree,"topology_invalid");
+    const observed=observeReviewedIntegrationSource(root,{predecessor:prior.head,acceptedMain:p.base,commit:i.commit,head:p.head,deliveryRevision:i.delivery_revision});
     integrationRequire(digest(i)===digest(watchdog?{...observed,predecessor_basis:i.predecessor_basis}:observed),"complete_accounting_invalid");
   }else{
   integrationRequire([i.commit,i.tree,i.merge_base,p.base,p.head,p.tree].every(x=>/^[a-f0-9]{40}$/u.test(x??"")) &&
@@ -2105,7 +2340,8 @@ export async function authorizeReviewedRevision(p, { transport = createGitHubObs
   // an evidence-kind string alone cannot relax current-main comparison.
   const publicationEvidence = fixtureValidityWindowEvidence(p) || isProspectiveRequalification(p) || isOrdinaryInitialPreparationRevision(p)
     ? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot) : null;
-  const observations = validateReviewedRevisionAuthorityRecords(p, review, grant, permissions, await transport.pullRequest(), settlementReview, contractReview, delegation, forward, publicationEvidence?.original);
+  const currentPr = await transport.pullRequest();
+  const observations = validateReviewedRevisionAuthorityRecords(p, review, grant, permissions, currentPr, settlementReview, contractReview, delegation, forward, publicationEvidence?.original);
   if (isSingleInvocationRevision(p) || isOrdinaryInitialPreparationRevision(p)) {
     const evidence = publicationEvidence ?? readReviewedRevisionEvidence(path.join(repositoryRoot,p.local_relative_path),p,repositoryRoot);
     if (Date.parse(delegation.created_at) <= Date.parse(evidence.completion.finished_at) ||
@@ -2126,7 +2362,7 @@ export async function authorizeReviewedRevision(p, { transport = createGitHubObs
   }
   const capability = Object.freeze({ observations });
   const grantText = grant.body.replaceAll("*", "").replaceAll("`", "").replace(/\s+/gu, " ");
-  revisionCapabilities.set(capability, { proof: digest(p), observations: digest(observations),
+  revisionCapabilities.set(capability, { proof: digest(p), observations: digest(observations), currentMain: currentPr.base.sha,
     prospectiveSettlement: !!observations.settlement_review, prospectivePostPass: !!postPass,
     prospectiveDependencySafety: grant.body.includes(p.commission.root_receipt_fingerprint) &&
       /Preserve the original safety_violation \/ blocked receipt/iu.test(grantText) && /clean prospective dependency preparation and current safety checks/iu.test(grantText) });

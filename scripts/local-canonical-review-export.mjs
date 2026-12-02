@@ -1,4 +1,5 @@
 import { hasMaintenanceMarker } from "./local-canonical-maintenance.mjs";
+import { isInterruptedSuccessor } from "./local-canonical-interruption-authority.mjs";
 import { REVIEWED_REVISION_SCHEMA, isReviewedRevision, validReviewedRevisionAttempt, hasRetiredQualificationMarker, supportsSourceCorrection, hasReviewedIntegrationMarker } from "./local-canonical-attempts.mjs";
 import { isBrowserRevision, browserBindingMatches } from "./local-canonical-browser-revision.mjs";
 import { browserConsumersForPhase } from "./local-canonical-browser-identity.mjs";
@@ -14,6 +15,10 @@ import { isWholeFileGitRevision } from "./local-canonical-whole-file-git.mjs";
 export const REVIEW_EXPORT_SCHEMA = "augnes.local-canonical-private-review.v1";
 const pick = (value, names) => Object.fromEntries(names.filter(name => value?.[name] !== undefined).map(name => [name, value[name]]));
 export function createPrivateReviewExport(receipt) {
+  // The original carries the old reservation, the interruption witness and the
+  // cumulative grant. The historical export cannot reproduce this linkage.
+  if (isInterruptedSuccessor(receipt?.attempt?.source_correction))
+    throw new Error("review_export_interruption_requires_original");
   // This lossy historical projection is not a source for the new contract.
   // Retain the original receipt and its private artifact references instead.
   if (hasMaintenanceMarker(receipt)) throw new Error("review_export_maintenance_requires_original");
@@ -51,7 +56,7 @@ export function createPrivateReviewExport(receipt) {
     toolchain: { node: pick(receipt.environment.node, ["actual_version", "path_version", "canonical_version", "compatibility_range", "canonical_match", "compatibility_match"]), npm_version: receipt.environment.npm_version,
       operating_system: receipt.environment.operating_system, architecture: receipt.environment.architecture },
     inputs: receipt.inputs ? { contract: receipt.inputs.contract, fingerprint: receipt.inputs.fingerprint,
-      path_kind: receipt.inputs.path_kind, binding: pick(receipt.inputs.binding, ["head", "tree", "executor_fingerprint", "phase_inventory", "phase_environment_fingerprints", "environment_keys", "authenticated_transport", "provider_policy"]),
+      path_kind: receipt.inputs.path_kind, binding: pick(receipt.inputs.binding, ["head", "tree", "executor_fingerprint", "phase_inventory", "selection_sha256", "phase_environment_fingerprints", "environment_keys", "authenticated_transport", "provider_policy"]),
       ...(browser ? { runtime_inputs: structuredClone(runtime) } : {}),
       resources: receipt.inputs.resources.map(r => ({ id: r.id, classification: r.classification, excludePreferences: r.excludePreferences === true })),
       events: receipt.inputs.events.map(e => ({ resource: e.resource, disposition: e.disposition, observed_at: e.observed_at, identity: e.identity,
@@ -89,7 +94,8 @@ export function inspectPrivateReviewExport(value) {
   const copy = structuredClone(value); delete copy.export_fingerprint;
   let safe = true; try { assertPublicSafeReceipt(value); } catch { safe = false; }
   const revisionValid = (value.attempt?.source_correction?.schema === REVIEWED_REVISION_SCHEMA) || value.attempt?.source_correction?.kind === "reviewed_revision" || value.attempt?.revision_authority ? validReviewedRevisionAttempt(value.attempt) && value.receipt_version === 4 : true;
-  const correctionValid = !value.attempt?.source_correction || (supportsSourceCorrection(value.attempt.source_correction) && value.receipt_version === 4);
+  const correctionValid = !value.attempt?.source_correction || (!isInterruptedSuccessor(value.attempt.source_correction) &&
+    supportsSourceCorrection(value.attempt.source_correction) && value.receipt_version === 4);
   const p = value.attempt?.source_correction, runtime = value.inputs?.runtime_inputs;
   const browserValid = isBrowserRevision(p) ? validCanonicalRuntimeInputs(runtime) && !!runtime.browser &&
     digest(runtime) === p.inputs.identity_sha256 && Array.isArray(value.phases) && value.phases.every(phase => {

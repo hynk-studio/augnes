@@ -137,7 +137,7 @@ export function assertCommitExists(repositoryRoot, sha, label) {
 
 export function collectHostEnvironment(repositoryRoot) {
   const browser = selectBrowserExecutable(repositoryRoot);
-  const disk = collectDiskObservation(repositoryRoot);
+  const capacityHost = collectVerificationCapacityHost(repositoryRoot);
   const nodeExecutableVersion = runVersionCommand("node", ["--version"]).replace(
     /^v/u,
     "",
@@ -161,10 +161,8 @@ export function collectHostEnvironment(repositoryRoot) {
       operating_system_version: productVersion,
       operating_system_build: productBuild,
       architecture: process.arch,
-      logical_cpu_count: os.cpus().length,
-      physical_memory_bytes: os.totalmem(),
+      ...capacityHost,
       free_memory_bytes_at_start: os.freemem(),
-      disk_free_bytes_at_start: disk.free_bytes,
       node_version: process.versions.node,
       path_node_version: nodeExecutableVersion,
       npm_version: npmVersion,
@@ -179,6 +177,14 @@ export function collectHostEnvironment(repositoryRoot) {
       },
     },
     browserExecutablePath: browser?.path ?? null,
+  };
+}
+
+export function collectVerificationCapacityHost(repositoryRoot) {
+  return {
+    logical_cpu_count: os.cpus().length,
+    physical_memory_bytes: os.totalmem(),
+    disk_free_bytes_at_start: collectDiskObservation(repositoryRoot).free_bytes,
   };
 }
 
@@ -262,7 +268,7 @@ export function hashFile(filePath) {
   return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
-export function ensureBoundedLocalDirectory(repositoryRoot, candidate) {
+export function ensureBoundedLocalDirectory(repositoryRoot, candidate, { create = true } = {}) {
   const resolvedRepositoryRoot = realpathSync(repositoryRoot);
   const absoluteCandidate = path.resolve(candidate);
   const relative = path.relative(resolvedRepositoryRoot, absoluteCandidate);
@@ -279,10 +285,13 @@ export function ensureBoundedLocalDirectory(repositoryRoot, candidate) {
   let current = resolvedRepositoryRoot;
   for (const segment of relative.split(path.sep)) {
     current = path.join(current, segment);
-    if (!existsSync(current)) {
-      mkdirSync(current, { mode: 0o700 });
+    let stats = lstatSync(current, { throwIfNoEntry: false });
+    if (!stats) {
+      if (!create) return null;
+      try { mkdirSync(current, { mode: 0o700 }); }
+      catch (error) { if (error.code !== "EEXIST") throw error; }
+      stats = lstatSync(current);
     }
-    const stats = lstatSync(current);
     if (!stats.isDirectory() || stats.isSymbolicLink()) {
       const error = new Error(
         "local artifact path must contain only real directories",
@@ -291,7 +300,10 @@ export function ensureBoundedLocalDirectory(repositoryRoot, candidate) {
       throw error;
     }
   }
-  return realpathSync(absoluteCandidate);
+  if (realpathSync(absoluteCandidate) !== absoluteCandidate) {
+    throw Object.assign(new Error("local artifact directory changed during observation"), { code: "unsafe_local_artifact_directory" });
+  }
+  return absoluteCandidate;
 }
 
 export function ensureMachineFingerprint(artifactRoot) {
