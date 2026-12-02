@@ -46,7 +46,9 @@ this implementation does not install it or activate a reviewer.
    Before sending, check what this recipient can read. Even if the request names
    one excerpt, `augnes_read_review_request` returns the question, the work
    definition and every selected note in the current packet, including the saved
-   choice.
+   choice. For a numbered reference inside that material, use the
+   [explicit source follow](#following-a-reference-in-a-review) to keep the
+   lookup separate from the sources the reviewer cites.
 
    If that scope exceeds what the recipient needs or is permitted to see,
    narrow the source selection through ordinary revision and prepare a fresh
@@ -82,6 +84,39 @@ one linked assessment form a loop. Ordinary source revision, retained lookup and
 explicit reselection can compose another loop while preserving earlier packets.
 The optional preparation below connects one next arrangement to its assessed
 predecessor without a separate manually authored continuity note.
+
+### Following a reference in a review
+
+After `augnes_read_review_request` returns the original notes, the reviewer can
+open a specific destination through a number found in an origin note. Call the
+same tool with `request_ref`, its `read_binding` and a `follow_source` step
+like the one below.
+
+```json
+{
+  "from_source_binding": "<dispatch register binding>",
+  "reference": "RT46",
+  "to_source_binding": "<corrected instruction binding>"
+}
+```
+
+The read returns the chosen whole note and a `lookup_witness` for the observed
+step. To continue from that destination, supply the returned witness as
+`previous_witness` on the next follow. In `augnes_reply_to_review`, `source_refs`
+names the sources the reviewer cites. The reviewer session automatically
+attaches the observed paths ending at those citations. A reviewer can choose
+specific paths, or carry an issued path to a fresh session, by passing
+`lookup_witnesses`. An explicit empty list selects citations alone. The client
+can hold eight paths per read for eight pending reviews. At capacity a follow
+returns `lookup_retention: "explicit_witness_required"` with its witness.
+Only the reply stores the paths. Direct citations and the observed steps are separate fields
+in the saved response. The lookup establishes which note was opened. Assessing
+whether the instruction applies remains part of the review.
+
+When the origin retains the reply through ordinary preview and save, the
+successor can expand its lookup paths in **Current work definition → Current
+selected source notes**. Each step gives the original source identities and
+the number followed.
 
 ## Manual contribution without a configured reviewer (#1511)
 

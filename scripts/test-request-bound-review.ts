@@ -297,6 +297,28 @@ export async function testRequestBoundReview() {
         const applicationState = () => digest({ config: readFileSync(configPath, "utf8"), callbacks, verifyCalls,
             tables: db.prepare("SELECT name,sql FROM sqlite_master WHERE type='table' ORDER BY name").all().map((t: any) => [t.name, t.sql,
                 db.prepare(`SELECT * FROM "${t.name.replaceAll('"', '""')}"`).all().map(row => JSON.stringify(row)).sort()]) });
+        // Run the reference-following handoff with its own focused invocation;
+        // the registered Events/recovery child retains its existing workload.
+        if (process.argv.includes("--source-lookup")) {
+            const { checkReviewSourceLookup } = await import("./review-source-lookup-checks");
+            const lookupReviewer = async (name: string, args: object, foreign = false) => ((await (foreign ? adapter(b) : reviewer).handle(
+                modernMessage("tools/call", { name, arguments: args }))) as any).result.structuredContent;
+            await checkReviewSourceLookup({
+                db, scope: pa.scope, foreignScope: pb.scope, applicationState,
+                change: changes => writeWork(pa.root, changes), request, reviewer: lookupReviewer,
+                read: ref => lookupReviewer("augnes_read_review_request", { request_ref: ref }),
+                origin: args => op({ ...args, connection_ref: a.id }),
+                save: async prepared => {
+                    const preview = await call(prepared.revision_tool, prepared.revision_arguments);
+                    return call("augnes_save_repository_work_revision", { ...prepared.revision_arguments, previewBinding: preview.preview_binding });
+                },
+                coldReviewer: async (name, args) => (await stdioRequests([modernMessage("tools/call", { name, arguments: args })], a.id))[0].result.structuredContent,
+            });
+            assert.deepEqual(errors, []);
+            assert.equal(guard.attempts.length, 0);
+            console.log(JSON.stringify({ test: "review-source-lookup", status: "pass", elapsed_ms: Date.now() - started }));
+            return;
+        }
         let preservedStatusReads = 0, statusTarget: any, pendingTarget: any;
         async function statusOnly(action: () => Promise<void>) {
             const before = applicationState();

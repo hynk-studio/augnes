@@ -211,6 +211,19 @@ the view, total source count and omitted bindings so an inventory or subset
 cannot be mistaken for the complete source response. The complete work definition
 can accompany either view through the existing `includeWorkDefinition: true`.
 
+When an open note gives a reference number, choose the destination note and
+pass `sourceSelection: { mode: "follow", step: { from_source_binding,
+reference, to_source_binding } }` on the same snapshot. The reader checks the
+literal in the origin excerpt and in the target excerpt or disclosed locator.
+On success it opens the whole destination and returns `lookup_path.steps` with
+those two bindings and that number. For example, a dispatch register can lead
+through `RT46` to the corrected instruction. If two notes contain `RT46`, the
+step records only the destination the caller chose. Reference numbers are
+case-sensitive ASCII identifiers containing a digit, up to 64 characters.
+A missing binding or reference returns no path or note. This read creates no
+history or citation. For a saved reviewer handoff use the [request-bound review
+flow](./EXECUTION_CHOICE_USAGE.md#following-a-reference-in-a-review).
+
 These options are local Operator projections applied only after the complete
 authenticated source response passes its existing validation. They are not sent
 to the Companion route and do not change its request or result contract. Invalid

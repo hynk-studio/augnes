@@ -3570,6 +3570,53 @@ next-action benefit, review burden, cost, and latency against the existing
 credible baseline. Blanket deferral and sending all history are not cost-free
 successes; deterministic fixtures do not establish live model usefulness.
 
+##### Numbered-source handoffs
+
+When the request names its target and the notes supply reference numbers, use
+target lookup followed by exact numbers from returned note text as the
+no-training retrieval baseline. Compare its source coverage with the first
+target lookup alone. Hold the request, target and lookup budget fixed across
+the two snapshots.
+Keep pair labels, expected actions, sufficient source sets and ordered source
+paths in the evaluator. The worker receives the request and the delivered notes.
+
+Score the requested action, the named target and the worker's own citations
+separately. Record the ordered lookup path alongside its cited destination.
+Score whether the reader observed an expected path even when the worker omitted
+a citation. A direct or path-assisted answer earns evidence credit only for
+sources actually delivered. Attaching the path leaves the original action
+and citations intact. Count an action pair correct when *both* snapshots are
+correct. Report pairs that require a change and pairs that require the action
+to stay the same separately. Missing answers stay in the denominators.
+
+For citation-level evaluation, the optional `citation_paths` answer key maps
+a source ID to its expected ordered path (at least one numbered hop, ending at
+that ID), or to `null` when the evidence cannot establish a unique link.
+Grade each distinct citation as an exact path, a false attachment, a correct
+abstention or a missed link. A direct target-name hit has no numbered hop.
+Report undelivered citations and citations without a key entry separately.
+An unanswered view contributes no citation grades. The report counts annotated
+views explicitly. Earlier keys retain their original scores. A view with a
+citation key can use an empty `source_paths` list if it has no expected
+retrieval path. These grades assess the reader's first-discovery path against
+the reference evidence for the task. A correct path and an erroneous one can
+coexist in a response with sufficient evidence overall.
+
+The [offline evaluator](../../scripts/evaluate-numbered-handoffs.ts) runs the
+retained-source reader against synthetic snapshots. From the repository root,
+set `d=scripts/fixtures/numbered-handoffs` and run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts retrieve "$d/public.json"`.
+Only the `input` field is the worker's material. The caller records its
+`input_sha256` alongside the answer. To score the three developer-exposed
+example pairs, run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts score "$d/public.json" "$d/key.json" "$d/scripted-answers.json"`.
+The [example inputs](../../scripts/fixtures/numbered-handoffs) also give the
+format for new evaluations. The equipment example includes duplicate numbers
+from different registers and a photo whose original reference is lost.
+Four lookups is this comparison's budget.
+The fixtures exercise scoring with scripted answers. Training effects and
+usefulness on real work require their own comparisons.
+
 ##### Conditional case: repeated derivatives and correction uptake
 
 Where the source-first check above finds a gap, consider one disposable paired

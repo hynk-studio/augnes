@@ -195,6 +195,9 @@ with the same Resume binding to open exact whole notes. Both views support
 read when every note is useful. The response identifies its coverage; inventory
 metadata is not a substitute for reading the relevant source. Each call still
 validates all notes locally, so compare both calls when assessing delivery cost.
+For a numbered reference, `sourceSelection: { mode: "follow", step: {
+from_source_binding, reference, to_source_binding } }` returns the chosen whole
+note and its lookup path. See [saving a path with a reviewer’s citations](../../docs/EXECUTION_CHOICE_USAGE.md#following-a-reference-in-a-review).
 If the loaded client lacks this tool, compare it with the reviewed installed
 package before an explicit update. The Companion UI must support the requested
 contract through its normal lifecycle. Candidate qualification in a disposable runtime does not
