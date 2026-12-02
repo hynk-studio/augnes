@@ -52,7 +52,9 @@ files into the configuration.
 
 The opt-in `scripts/llama-companion-stdio.mjs` adapter calls the existing proxy
 once per request and appends its already-returned `structuredContent` as JSON
-text. It does not discover new information, bypass validation, alter arguments,
+text. A successful work-revision preview also names the submitted change fields
+and shows the single binding to add to the original arguments for Save.
+It does not discover new information, bypass validation, alter arguments,
 retry, start an execution or change the default Operator plugin. This matters
 because llama.cpp v1's stdio bridge forwards only text content to the model;
 the ordinary proxy's short text alone omits exact snapshot/preview bindings and
@@ -134,9 +136,13 @@ Use the exact returned `continuity.snapshot.binding` to read selected sources
 and, when useful, the full work definition. Check that the tool text actually
 contains those fields and source content. If there is no work yet, use the
 existing initial-work preview/define flow only within the user's requested task.
-For an authorized revision, inspect its preview and save identical changes with
-the returned preview binding, then explicitly Resume/read back. Do not convert
-a continuity save into a claim of a completed execution or accepted result.
+For an authorized revision, keep the Preview call's original arguments. Inspect
+the full before/after views, then copy those arguments and add `previewBinding`
+from the returned `preview_binding` for Save. If the edit changed only
+`success_criteria`, leave `non_goals` and `sources` out of `changes`.
+Preview a different edit before saving it. After Save, Resume and read back the
+revised work. A continuity save records the edit. Execution and result acceptance
+have their own evidence.
 
 For Web work, list the permitted file requests, read one exact small document,
 and check its `file.digest` and current `save_base`. Within the agreed task,

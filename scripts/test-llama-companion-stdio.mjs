@@ -37,8 +37,7 @@ for (const [name, projection, isError] of [
   ["augnes_preview_repository_initial_work", { status: "previewed", preview_binding: previewBinding,
     expected_snapshot_binding: snapshotBinding, definition }, false],
   ["augnes_define_repository_initial_work", { status: "saved", preview_binding: previewBinding, packet_fingerprint: packetFingerprint }, false],
-  ["augnes_preview_repository_work_revision", { status: "previewed", preview_binding: previewBinding,
-    expected_snapshot_binding: snapshotBinding, definition, sources: [note] }, false],
+  ["augnes_preview_repository_work_revision", { status: "refused", reason: "refresh_required" }, true],
   ["augnes_save_repository_work_revision", { status: "exact_replay", preview_binding: previewBinding, packet_fingerprint: packetFingerprint }, false],
   ["augnes_save_repository_work_revision", { status: "refused", reason: "refresh_required", authority: { execution: false } }, true],
   ["augnes_save_repository_work_revision", { status: "unknown", reason: "response_lost" }, true],
@@ -60,6 +59,44 @@ for (const [name, projection, isError] of [
   const textOnly = response.result.content.filter(item => item.type === "text").map(item => item.text);
   assert.deepEqual(JSON.parse(textOnly.at(-1)), projection);
   assert.equal(response.result.isError, isError);
+  fixtureCount++;
+}
+
+// A criteria-only preview still describes unchanged non-goals and sources.
+// The text-only consumer needs the original patch when constructing Save.
+for (const changes of [
+  { success_criteria: ["Read the saved work back"] },
+  { non_goals: ["No managed execution"], sources: { deselect: [packetFingerprint] } },
+]) {
+  const args = { repositoryRoot: "/fixture/project", expectedSnapshotBinding: snapshotBinding, changes };
+  const message = { jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "augnes_preview_repository_work_revision", arguments: args } };
+  const projection = { status: "previewed", expected_snapshot_binding: snapshotBinding, preview_binding: previewBinding,
+    definition: { before: definition, after: { ...definition, success_criteria: changes.success_criteria ?? definition.success_criteria } },
+    sources: { before: [note], after: changes.sources ? [] : [note] } };
+  const summary = { type: "text", text: "Preview only." };
+  let calls = 0;
+  const response = await handleLlamaMessageV01(message, async request => {
+    assert.deepEqual(request, message);
+    calls++;
+    return { jsonrpc: "2.0", id: 1, result: { isError: false, content: [summary], structuredContent: projection } };
+  });
+  assert.equal(calls, 1, "Preview does not dispatch Save");
+  const [originalSummary, guidance] = response.result.content;
+  assert.deepEqual(originalSummary, summary);
+  assert.equal(response.result.content.length, 3);
+  assert.equal(guidance.type, "text");
+  assert(guidance.text.includes(JSON.stringify(Object.keys(changes))));
+  assert(!guidance.text.includes(note.excerpt_text) && !guidance.text.includes(packetFingerprint));
+  // llama.cpp v1 joins every text part with a newline before the model sees it.
+  const lines = response.result.content.filter(part => part.type === "text")
+    .map(part => part.text).join("\n").split("\n");
+  const addition = JSON.parse(lines.at(-2));
+  assert.deepEqual(addition, { previewBinding });
+  assert.deepEqual({ ...args, ...addition }, { repositoryRoot: "/fixture/project", expectedSnapshotBinding: snapshotBinding,
+    changes, previewBinding });
+  assert.deepEqual(JSON.parse(lines.at(-1)), projection);
+  assert.deepEqual(response.result.structuredContent, projection);
   fixtureCount++;
 }
 
