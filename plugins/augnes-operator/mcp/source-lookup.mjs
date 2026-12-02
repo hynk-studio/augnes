@@ -34,6 +34,15 @@ function containsReference(text, reference) {
   return sourceReferenceOccurrences(text).some(match => match[0] === reference);
 }
 
+function locatorContainsReference(locator, reference) {
+  if (containsReference(locator, reference)) return true;
+  // A public URL can identify the record by its final path component(s).
+  // Keep the literal spelling and compare at a slash boundary.
+  const url = URL.parse(locator);
+  return (url?.protocol === "https:" || url?.protocol === "http:") &&
+    url.pathname.replace(/\/+$/u, "").endsWith(`/${reference}`);
+}
+
 export function openSourceReference(sources, step) {
   if (!validSourceReferenceStep(step)) return null;
   const origin = sources.filter(source => source.source_binding === step.from_source_binding);
@@ -41,6 +50,6 @@ export function openSourceReference(sources, step) {
   if (origin.length !== 1 || target.length !== 1 || !containsReference(origin[0].excerpt_text, step.reference)) return null;
   const note = target[0];
   if (containsReference(note.excerpt_text, step.reference) ||
-      (note.source_locator_status === "included_export_safe" && containsReference(note.source_locator, step.reference))) return note;
+      (note.source_locator_status === "included_export_safe" && locatorContainsReference(note.source_locator, step.reference))) return note;
   return null;
 }

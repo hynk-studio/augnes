@@ -21,11 +21,12 @@ type ReviewFixture = {
 /** The ordinary review adapter, durable SQLite response, and authorized Browser work revision. */
 export async function checkReviewSourceLookup(f: ReviewFixture) {
     const notes = [
-        ["register", "모래지도 접수대. 회송 묶음 RT46을 확인한다."],
-        ["dispatch", "회송 묶음 RT46. 최신 지시서는 WH23을 확인한다."],
-        ["instruction", "WH23 정정 지시서. 서문분관으로 보낸다."],
-        ["other", "RT46 사본. 동문분관의 이전 요청."],
-    ].map(([source, text]) => ({ source: "note-ref:" + source, text, observed_at: null, provenance: "imported_unverified", label: "Next check" }));
+        ["note-ref:register", "모래지도 접수대. 회송 묶음 RT46을 확인한다."],
+        ["note-ref:dispatch", "회송 묶음 RT46. 최신 지시서는 WH23을 확인한다."],
+        ["note-ref:instruction", "WH23 정정 지시서. 서문분관으로 보낸다."],
+        ["https://example.org/records/RT46", "동문분관의 이전 요청."],
+        ["https://intranet.example.org/records/RT46", "번호가 공개되지 않은 요청."],
+    ].map(([source, text]) => ({ source, text, observed_at: null, provenance: "imported_unverified", label: "Next check" }));
     await f.change({ sources: { add: notes } });
     const request = await f.request("모래지도 꾸러미를 어느 분관에 보내는가?");
     const other = await f.request("같은 자료를 독립적으로 검토한다.");
@@ -55,8 +56,12 @@ export async function checkReviewSourceLookup(f: ReviewFixture) {
     assert.deepEqual(selected.source, origin.sources.find((s: any) => s.source_binding === bindings[2]));
     assert.deepEqual(selected.lookup_witness.steps, [first, next]);
     assert(!Object.hasOwn(selected, "sources"));
-    const duplicateNumber = await follow(origin, { ...first, to_source_binding: bindings[3] });
-    assert.equal(duplicateNumber.source.source_binding, bindings[3]);
+    const fromLocator = await follow(origin, { ...first, to_source_binding: bindings[3] });
+    assert.equal(fromLocator.status, "available");
+    assert.equal(fromLocator.source.source_binding, bindings[3]);
+    assert.equal(fromLocator.source.source_locator, notes[3].source);
+    assert.equal(origin.sources.find((s: any) => s.source_binding === bindings[4]).source_locator, null);
+    assert.equal((await follow(origin, { ...first, to_source_binding: bindings[4] })).reason, "review_source_reference_unavailable");
     const partial = await follow(origin, { ...first, reference: "RT4" });
     assert.equal(partial.reason, "review_source_reference_unavailable");
     assert(!("source" in partial) && !("lookup_witness" in partial));

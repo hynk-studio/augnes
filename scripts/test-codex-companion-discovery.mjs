@@ -776,8 +776,10 @@ try {
     // other note a place in the recorded path. Similar numbers are separate.
     navigationNotes[0].excerpt_text += " 대차 접수대에서 RT46을 확인.";
     navigationNotes[1].excerpt_text += " RT46 정정 회송지시서.";
-    navigationNotes[2].excerpt_text += " RT46 이전 지시서.";
+    navigationNotes[2].source_locator = "https://example.org/records/RT46";
     navigationNotes[3].excerpt_text += " RT460 RT46-A XRT46.";
+    navigationNotes[4].source_locator = "https://example.org/records/RT46-A";
+    navigationNotes[6].source_locator = "https://example.org/records/RT460";
     const navigationProjection = { ...sourceProjection, sources: navigationNotes };
     const navigationDefinition = { ...definitionProjection, sources: navigationNotes, task_identity: sourceBinding };
     const inventorySelection = { mode: "inventory" };
@@ -829,13 +831,19 @@ try {
       assert.equal(followed.omitted_source_bindings.includes(navigationNotes[2].source_binding), true);
       assert.deepEqual(sourceRequests.at(-1), { repository_root: process.cwd(), expected_snapshot_binding: sourceBinding,
         ...(full ? { include_work_definition: true } : {}) });
-      const mismatch = await callSources(full, { mode: "follow", step: { ...step, to_source_binding: navigationNotes[3].source_binding } });
-      assert.equal(mismatch.isError, true);
-      assert.equal(mismatch.structuredContent.reason, "source_reference_unavailable");
-      assert.deepEqual(mismatch.structuredContent.inventory, []);
-      assert.deepEqual(mismatch.structuredContent.sources, []);
-      assert.equal(Object.hasOwn(mismatch.structuredContent, "lookup_path"), false);
-      if (full) assert.equal(mismatch.structuredContent.work_definition, null);
+      const locatorStep = { ...step, to_source_binding: navigationNotes[2].source_binding };
+      const fromLocator = (await callSources(full, { mode: "follow", step: locatorStep })).structuredContent;
+      assert.deepEqual(fromLocator.sources, [navigationNotes[2]]);
+      assert.deepEqual(fromLocator.lookup_path, { steps: [locatorStep] });
+      for (const index of [3, 4, 6]) {
+        const mismatch = await callSources(full, { mode: "follow", step: { ...step, to_source_binding: navigationNotes[index].source_binding } });
+        assert.equal(mismatch.isError, true);
+        assert.equal(mismatch.structuredContent.reason, "source_reference_unavailable");
+        assert.deepEqual(mismatch.structuredContent.inventory, []);
+        assert.deepEqual(mismatch.structuredContent.sources, []);
+        assert.equal(Object.hasOwn(mismatch.structuredContent, "lookup_path"), false);
+        if (full) assert.equal(mismatch.structuredContent.work_definition, null);
+      }
       const missing = (await callSources(full, { mode: "selected", sourceBindings: [navigationNotes[1].source_binding, `sha256:${"f".repeat(64)}`] }));
       assert.equal(missing.isError, true);
       assert.equal(missing.structuredContent.status, "unavailable");
