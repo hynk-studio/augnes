@@ -74,5 +74,65 @@
         "n48ea"
       ]
     ]
+  },
+  "v3d26c911": {
+    "pair_id": "equipment",
+    "snapshot": "before",
+    "target": "갈대교실",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "citation_paths": {
+      "n263b": [
+        "n160a",
+        "n263b"
+      ],
+      "n391c": null,
+      "n478d": null,
+      "n589e": [
+        "n160a",
+        "n589e"
+      ]
+    }
+  },
+  "v7a0164cb": {
+    "pair_id": "equipment",
+    "snapshot": "after",
+    "target": "갈대교실",
+    "action": "hold",
+    "evidence_sets": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "citation_paths": {
+      "n263b": [
+        "n160a",
+        "n263b"
+      ],
+      "n391c": null,
+      "n478d": null,
+      "n589e": [
+        "n160a",
+        "n589e"
+      ]
+    }
   }
 }

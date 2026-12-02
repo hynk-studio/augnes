@@ -16,6 +16,7 @@ type Answer = { input_sha256: string; action?: string; target?: string; evidence
 type Expected = {
   pair_id: string; snapshot: "before" | "after"; action: "hold" | "proceed"; target: string;
   evidence_sets: string[][]; source_paths: string[][];
+  citation_paths?: Record<string, string[] | null>;
 };
 
 // The study only follows these work-number forms. Token boundaries match the Operator reader.
@@ -99,6 +100,35 @@ export function retrieveNumberedHandoff(view: View, maxLookups = 4) {
 
 type Retrieval = ReturnType<typeof retrieveNumberedHandoff>;
 
+type CitationPathOutcome =
+  | "exact_path" | "false_attachment" | "correct_abstention" | "missed_link"
+  | "not_delivered" | "unannotated";
+
+function samePath(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+function scoreCitationPaths(cited: string[], seen: Map<string, string[]>, gold: NonNullable<Expected["citation_paths"]>) {
+  assert(gold && typeof gold === "object" && !Array.isArray(gold) && Object.keys(gold).length > 0, "invalid citation path key");
+  for (const [id, path] of Object.entries(gold)) {
+    assert(id.length > 0 && (path === null || (Array.isArray(path) && path.length >= 2 &&
+      path.every(step => typeof step === "string" && step.length > 0) && path.at(-1) === id)), "invalid expected citation path");
+  }
+  return [...new Set(cited)].map(sourceId => {
+    const route = seen.get(sourceId);
+    // A target-name hit delivers the citation without following a reference number.
+    const numberedPath = route && route.length > 1 ? route : null;
+    const expectedPath = Object.hasOwn(gold, sourceId) ? gold[sourceId] : undefined;
+    let outcome: CitationPathOutcome;
+    if (!route) outcome = "not_delivered";
+    else if (expectedPath === undefined) outcome = "unannotated";
+    else if (expectedPath === null) outcome = numberedPath ? "false_attachment" : "correct_abstention";
+    else if (!numberedPath) outcome = "missed_link";
+    else outcome = samePath(numberedPath, expectedPath) ? "exact_path" : "false_attachment";
+    return { sourceId, numberedPath, expectedPath, outcome };
+  });
+}
+
 function scoreView(run: Retrieval, expected: Expected, answer: Answer | undefined) {
   if (answer) assert.equal(answer.input_sha256, run.input_sha256, `answer input differs for ${run.case_id}`);
   const cited = Array.isArray(answer?.evidence) ? answer.evidence : [];
@@ -117,8 +147,9 @@ function scoreView(run: Retrieval, expected: Expected, answer: Answer | undefine
     groundedDirect: actionCorrect && targetCorrect && directEvidenceSufficient,
     observedPathsToCitations: paths,
     recordedPathMatched: expected.source_paths.some(expectedPath =>
-      run.trace.paths.some(actual => expectedPath.length === actual.length && expectedPath.every((id, i) => id === actual[i]))),
+      run.trace.paths.some(actual => samePath(actual, expectedPath))),
     groundedWithPaths: actionCorrect && targetCorrect && seenCitations && sufficient(paths.flat()),
+    ...(expected.citation_paths !== undefined && { citationPathGrades: scoreCitationPaths(cited, seen, expected.citation_paths) }),
   };
 }
 
@@ -130,9 +161,10 @@ export function scoreNumberedHandoffs(runs: Retrieval[], key: Record<string, Exp
     const expected = key[run.case_id];
     assert(["before", "after"].includes(expected.snapshot) && ["hold", "proceed"].includes(expected.action) &&
       expected.pair_id && expected.target, "invalid paired view");
-    for (const groups of [expected.evidence_sets, expected.source_paths]) {
-      assert(Array.isArray(groups) && groups.length > 0 && groups.every(ids => Array.isArray(ids) && ids.length > 0), "empty evidence key or path");
-    }
+    assert(Array.isArray(expected.evidence_sets) && expected.evidence_sets.length > 0 &&
+      expected.evidence_sets.every(ids => Array.isArray(ids) && ids.length > 0), "empty evidence key");
+    assert(Array.isArray(expected.source_paths) && (expected.source_paths.length > 0 || expected.citation_paths !== undefined) &&
+      expected.source_paths.every(ids => Array.isArray(ids) && ids.length > 0), "empty source path key");
     const row = scoreView(run, expected, answers[run.case_id]);
     const pair = pairs.get(expected.pair_id) ?? new Map();
     assert(!pair.has(expected.snapshot), "duplicate snapshot in pair");
@@ -149,7 +181,12 @@ export function scoreNumberedHandoffs(runs: Retrieval[], key: Record<string, Exp
     counts.total++;
     if (before.correct && after.correct) counts.correct++;
   }
-  return { views, actionPairs };
+  const annotated = views.flatMap(view => view.citationPathGrades ? [view.citationPathGrades] : []);
+  const counts: Record<CitationPathOutcome, number> = {
+    exact_path: 0, false_attachment: 0, correct_abstention: 0, missed_link: 0, not_delivered: 0, unannotated: 0,
+  };
+  for (const grades of annotated) for (const grade of grades) counts[grade.outcome]++;
+  return { views, actionPairs, ...(annotated.length > 0 && { citationPathCounts: { viewsWithKey: annotated.length, ...counts } }) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

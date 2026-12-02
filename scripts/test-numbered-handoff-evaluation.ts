@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { retrieveNumberedHandoff, scoreNumberedHandoffs } from "./evaluate-numbered-handoffs";
 import views from "./fixtures/numbered-handoffs/public.json";
-import answers from "./fixtures/numbered-handoffs/scripted-answers.json";
+import allAnswers from "./fixtures/numbered-handoffs/scripted-answers.json";
 import expected from "./fixtures/numbered-handoffs/key.json";
 
-const key = expected as Parameters<typeof scoreNumberedHandoffs>[1];
-const runs = views.map(view => retrieveNumberedHandoff(view));
+const allKeys = expected as Parameters<typeof scoreNumberedHandoffs>[1];
+const allRuns = views.map(view => retrieveNumberedHandoff(view));
+const key = Object.fromEntries(Object.entries(allKeys).filter(([, value]) => !value.citation_paths));
+const runs = allRuns.filter(run => Object.hasOwn(key, run.case_id));
+const answers = Object.fromEntries(Object.entries(allAnswers).filter(([id]) => Object.hasOwn(key, id)));
 const report = scoreNumberedHandoffs(runs, key, answers);
 assert.equal(runs.length, 4);
+assert(!Object.hasOwn(report, "citationPathCounts"));
 for (const view of report.views) {
+  assert(!Object.hasOwn(view, "citationPathGrades"));
   assert.equal(view.targetLookupSufficient, false);
   assert.equal(view.retrievalSufficient, true);
   assert.equal(view.recordedPathMatched, true);
@@ -62,4 +67,35 @@ assert.equal(scoreNumberedHandoffs(runs, reversed, answers).views.find(v => v.ca
 assert.throws(() => scoreNumberedHandoffs(runs.slice(1), key, answers), /view IDs/);
 const crossed = { ...key, [after.case_id]: { ...key[after.case_id], target: "다른 꾸러미" } };
 assert.throws(() => scoreNumberedHandoffs(runs, crossed, answers), /different task or target/);
-console.log("Numbered-handoff retrieval, ordered paths, direct citations and both-snapshot actions passed (2 synthetic pairs).");
+
+const mixed = scoreNumberedHandoffs(allRuns, allKeys, allAnswers);
+const beforeId = "v3d26c911", afterId = "v7a0164cb";
+const before = mixed.views.find(view => view.case_id === beforeId)!;
+const afterChange = mixed.views.find(view => view.case_id === afterId)!;
+assert.deepEqual(mixed.actionPairs, { flip: { correct: 1, total: 2 }, stable: { correct: 1, total: 1 } });
+assert(before.groundedWithPaths && before.recordedPathMatched);
+assert.deepEqual(before.citationPathGrades, [
+  { sourceId: "n263b", numberedPath: ["n160a", "n263b"], expectedPath: ["n160a", "n263b"], outcome: "exact_path" },
+  { sourceId: "n391c", numberedPath: ["n160a", "n391c"], expectedPath: null, outcome: "false_attachment" },
+]);
+assert.deepEqual(afterChange.citationPathGrades?.map(row => row.outcome), ["exact_path", "correct_abstention", "missed_link"]);
+assert.deepEqual(afterChange.citationPathGrades?.map(row => row.numberedPath), [["n160a", "n263b"], null, null]);
+assert.deepEqual(mixed.citationPathCounts, {
+  viewsWithKey: 2, exact_path: 2, false_attachment: 1, correct_abstention: 1, missed_link: 1, not_delivered: 0, unannotated: 0,
+});
+
+function gradeBefore(citation_paths: NonNullable<typeof allKeys[string]["citation_paths"]>, evidence: string[], source_paths = allKeys[beforeId].source_paths) {
+  const keys = { ...allKeys, [beforeId]: { ...allKeys[beforeId], source_paths, citation_paths } };
+  const submitted = { ...allAnswers, [beforeId]: { ...allAnswers[beforeId], evidence } };
+  return scoreNumberedHandoffs(allRuns, keys, submitted).views.find(row => row.case_id === beforeId)!;
+}
+const repeated = gradeBefore({ n263b: ["n478d", "n263b"], absent: null }, ["n263b", "n263b", "n160a", "absent"]);
+assert.equal(repeated.directCitations.length, 4);
+assert.deepEqual(repeated.citationPathGrades?.map(row => row.outcome), ["false_attachment", "unannotated", "not_delivered"]);
+assert.deepEqual(gradeBefore({ n478d: null }, [], []).citationPathGrades, []);
+const brokenOnly = gradeBefore({ n478d: null }, ["n478d"], []);
+assert.equal(brokenOnly.recordedPathMatched, false);
+assert.equal(brokenOnly.citationPathGrades?.[0].outcome, "correct_abstention");
+assert.throws(() => gradeBefore({ n263b: ["n263b"] }, []), /invalid expected citation path/);
+assert.throws(() => gradeBefore({ n263b: ["n263b", "n160a"] }, []), /invalid expected citation path/);
+console.log("Numbered-handoff retrieval, per-citation path grading and paired actions passed (3 synthetic pairs).");
