@@ -1,0 +1,78 @@
+{
+  "v280e3b3d": {
+    "pair_id": "ly",
+    "snapshot": "before",
+    "target": "호박배",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ]
+  },
+  "v4182c12c": {
+    "pair_id": "lm",
+    "snapshot": "before",
+    "target": "모래지도",
+    "action": "hold",
+    "evidence_sets": [
+      [
+        "n7ad8",
+        "n48e2"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n7ad8",
+        "n48e2"
+      ]
+    ]
+  },
+  "v791e6632": {
+    "pair_id": "ly",
+    "snapshot": "after",
+    "target": "호박배",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ]
+  },
+  "v80f5a472": {
+    "pair_id": "lm",
+    "snapshot": "after",
+    "target": "모래지도",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n7ad8",
+        "n48ea"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n7ad8",
+        "n48ea"
+      ]
+    ]
+  }
+}

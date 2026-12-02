@@ -560,8 +560,7 @@ try {
     assert.deepEqual(byName.get("augnes_read_repository_work_sources").inputSchema.required,
       ["repositoryRoot", "expectedSnapshotBinding"]);
     const navigationModes = byName.get("augnes_read_repository_work_sources").inputSchema.properties.sourceSelection.oneOf;
-    assert.equal(navigationModes.length, 2);
-    assert.deepEqual(navigationModes.map(mode => mode.properties.mode.const), ["inventory", "selected"]);
+    assert.deepEqual(navigationModes.map(mode => mode.properties.mode.const), ["inventory", "selected", "follow"]);
     assert.equal(navigationModes[1].properties.sourceBindings.minItems, 1);
     assert.equal(navigationModes[1].properties.sourceBindings.maxItems, 8);
     assert.equal(navigationModes[1].properties.sourceBindings.uniqueItems, true);
@@ -741,6 +740,8 @@ try {
           { mode: "selected", sourceBindings: ["/private/note"] },
           { mode: "selected", sourceBindings: [sourceBinding.toUpperCase()] },
           { mode: "selected", sourceBindings: [sourceBinding], foreign: true },
+          { mode: "follow" },
+          { mode: "follow", step: { from_source_binding: sourceBinding, reference: "RT46", to_source_binding: sourceBinding } },
         ].map(sourceSelection => ({ sourceSelection })),
         ...(name === "augnes_read_repository_method_outlook" ? [{ includeWorkDefinition: true },
           { sourceSelection: { mode: "inventory" } }, { sourceSelection: { mode: "selected", sourceBindings: [sourceBinding] } }] : []),
@@ -771,9 +772,17 @@ try {
       observed_at: null,
       currentness: { status: "unknown", as_of: null, basis: "Selected context is not verified evidence." },
     }));
+    // Two notes use the same identifier; opening one must never grant the
+    // other note a place in the recorded path. Similar numbers are separate.
+    navigationNotes[0].excerpt_text += " 대차 접수대에서 RT46을 확인.";
+    navigationNotes[1].excerpt_text += " RT46 정정 회송지시서.";
+    navigationNotes[2].excerpt_text += " RT46 이전 지시서.";
+    navigationNotes[3].excerpt_text += " RT460 RT46-A XRT46.";
     const navigationProjection = { ...sourceProjection, sources: navigationNotes };
     const navigationDefinition = { ...definitionProjection, sources: navigationNotes, task_identity: sourceBinding };
     const inventorySelection = { mode: "inventory" };
+    const step = { from_source_binding: navigationNotes[0].source_binding, reference: "RT46", to_source_binding: navigationNotes[1].source_binding };
+    const followSelection = { mode: "follow", step };
     const subsetSelection = { mode: "selected", sourceBindings: [navigationNotes[6].source_binding, navigationNotes[1].source_binding] };
     for (const full of [false, true]) {
       sourcesScenario = { body: full ? navigationDefinition : navigationProjection };
@@ -782,6 +791,7 @@ try {
       assert.equal(inventory.projection_version, "codex_repository_work_source_navigation.v0.1");
       assert.equal(inventory.status, "available");
       assert.equal(inventory.source_view, "inventory");
+      assert.equal(Object.hasOwn(inventory, "lookup_path"), false);
       assert.equal(inventory.source_count, navigationNotes.length);
       assert.deepEqual(inventory.sources, []);
       assert.deepEqual(inventory.omitted_source_bindings, navigationNotes.map(note => note.source_binding));
@@ -802,6 +812,7 @@ try {
         ...(full ? { include_work_definition: true } : {}) }, "navigation options never widen the HTTP contract");
       const selected = (await callSources(full, subsetSelection)).structuredContent;
       assert.equal(selected.source_view, "selected");
+      assert.equal(Object.hasOwn(selected, "lookup_path"), false);
       assert.equal(selected.source_count, navigationNotes.length);
       assert.deepEqual(selected.inventory, inventory.inventory);
       assert.deepEqual(selected.sources, [navigationNotes[1], navigationNotes[6]], "requested reverse order must preserve canonical source order and complete notes");
@@ -811,6 +822,20 @@ try {
         assert.deepEqual(selected.work_definition, navigationDefinition.work_definition);
         assert.equal(selected.task_identity, sourceBinding);
       }
+      const followed = (await callSources(full, followSelection)).structuredContent;
+      assert.deepEqual(followed.lookup_path, { steps: [step] });
+      assert.deepEqual(followed.sources, [navigationNotes[1]]);
+      assert.equal(followed.snapshot_binding, sourceBinding);
+      assert.equal(followed.omitted_source_bindings.includes(navigationNotes[2].source_binding), true);
+      assert.deepEqual(sourceRequests.at(-1), { repository_root: process.cwd(), expected_snapshot_binding: sourceBinding,
+        ...(full ? { include_work_definition: true } : {}) });
+      const mismatch = await callSources(full, { mode: "follow", step: { ...step, to_source_binding: navigationNotes[3].source_binding } });
+      assert.equal(mismatch.isError, true);
+      assert.equal(mismatch.structuredContent.reason, "source_reference_unavailable");
+      assert.deepEqual(mismatch.structuredContent.inventory, []);
+      assert.deepEqual(mismatch.structuredContent.sources, []);
+      assert.equal(Object.hasOwn(mismatch.structuredContent, "lookup_path"), false);
+      if (full) assert.equal(mismatch.structuredContent.work_definition, null);
       const missing = (await callSources(full, { mode: "selected", sourceBindings: [navigationNotes[1].source_binding, `sha256:${"f".repeat(64)}`] }));
       assert.equal(missing.isError, true);
       assert.equal(missing.structuredContent.status, "unavailable");
@@ -836,7 +861,7 @@ try {
     assert.equal(emptyInventory.status, "available");
     assert.equal(emptyInventory.source_count, 0);
     assert.deepEqual(emptyInventory.inventory, []);
-    for (const sourceSelection of [inventorySelection, subsetSelection]) {
+    for (const sourceSelection of [inventorySelection, subsetSelection, followSelection]) {
       for (const [body, responseGeneration] of [
         [{ ...navigationDefinition, sources: navigationNotes.map((note, index) => index === 0 ? { ...note, excerpt_text: null } : note) }],
         [{ ...navigationDefinition, sources: [navigationNotes[0], navigationNotes[0]] }],

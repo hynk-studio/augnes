@@ -3570,6 +3570,38 @@ next-action benefit, review burden, cost, and latency against the existing
 credible baseline. Blanket deferral and sending all history are not cost-free
 successes; deterministic fixtures do not establish live model usefulness.
 
+##### Numbered-source handoffs
+
+When the request names its target and the notes supply reference numbers, use
+target lookup followed by exact numbers from returned note text as the
+no-training retrieval baseline. Compare its source coverage with the first
+target lookup alone. Hold the request, target and lookup budget fixed across
+the two snapshots.
+Keep pair labels, expected actions, sufficient source sets and ordered source
+paths in the evaluator. The worker receives the request and the delivered notes.
+
+Score the requested action, the named target and the worker's own citations
+separately. Record the ordered lookup path alongside its cited destination.
+Score whether the reader observed an expected path even when the worker omitted
+a citation. A direct or path-assisted answer earns evidence credit only for
+sources actually delivered. Attaching the path leaves the original action
+and citations intact. Count an action pair correct when *both* snapshots are
+correct. Report pairs that require a change and pairs that require the action
+to stay the same separately. Missing answers stay in the denominators.
+
+The [offline evaluator](../../scripts/evaluate-numbered-handoffs.ts) runs the
+retained-source reader against synthetic snapshots. From the repository root,
+set `d=scripts/fixtures/numbered-handoffs` and run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts retrieve "$d/public.json"`.
+Only the `input` field is the worker's material. The caller records its
+`input_sha256` alongside the answer. To score the two abridged,
+developer-exposed examples, run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts score "$d/public.json" "$d/key.json" "$d/scripted-answers.json"`.
+The [example inputs](../../scripts/fixtures/numbered-handoffs) also give the
+format for new evaluations. Four lookups is this comparison's budget.
+The fixtures exercise scoring with scripted answers. Training effects and
+usefulness on real work require their own comparisons.
+
 ##### Conditional case: repeated derivatives and correction uptake
 
 Where the source-first check above finds a gap, consider one disposable paired

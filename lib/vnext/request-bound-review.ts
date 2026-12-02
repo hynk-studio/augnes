@@ -9,12 +9,14 @@ import { readProjectWorkBindingV01 } from "./runtime/project-work-binding";
 import { readProjectWorkRevisionEligibilityStrictV01 } from "./runtime/project-work-revision";
 import { inspectPreExecutionProjectWorkRevisionChainV01 } from "./runtime/pre-execution-project-work-revision";
 import { PRE_EXECUTION_NEW_WORK_COMPILER_VERSION_V01 } from "@/types/vnext/project-work-revision";
+import { REVIEW_LOOKUP_NOTE_MARKER, type ReviewLookupPath, type ReviewLookupStep } from "@/types/vnext/review-lookup";
 import { readCanonicalProjectWithRootV01 } from "./persistence/project-identity-registry";
 import { inspectNativeHostPhysicalRootIdentitySynchronouslyV01 } from "./native-host/project-root-identity";
 import { readCodexCurrentContinuitySnapshotV01 } from "./codex-current-continuity/codex-current-continuity";
 import { COMPANION_WORK_OPERATOR_ID_V01 } from "./runtime/local-operator-session";
 import { selectedWorkSourceInput, buildSelectedWorkSourceEntry, readSelectedWorkSources } from "@/lib/intake/selected-work-source-comparison";
 import { REVIEW_MARKER, digest, canonical, currentReviewConnection, readReviewConnections, sameSecret } from "../../plugins/augnes-operator/mcp/review-connection.mjs";
+import { openSourceReference, validSourceReferenceStep } from "../../plugins/augnes-operator/mcp/source-lookup.mjs";
 export class ReviewError extends Error {
     constructor(readonly code: string, readonly status = 409) { super(code); }
 }
@@ -135,7 +137,7 @@ function validateReviewRow(row: ReviewRow, c: ReviewConnection) {
         bounded(row.question, 2000);
         if (row.response_ref) {
             const response = reviewObject(JSON.parse(row.response_json!));
-            reviewKeys(response, ["request_ref", "material_ref", "answer", "limitations", "source_refs", "attribution"]);
+            reviewKeys(response, ["request_ref", "material_ref", "answer", "limitations", "source_refs", "attribution"], ["lookup_paths"]);
             bounded(response.answer, 1000);
             bounded(response.limitations, 240);
             if (digest(response) !== row.response_ref || response.request_ref !== row.request_ref || response.material_ref !== row.material_ref ||
@@ -144,6 +146,15 @@ function validateReviewRow(row: ReviewRow, c: ReviewConnection) {
                 canonical(response.attribution) !== canonical({ principal: c.principal, destination: c.destination, label: c.reviewer_label,
                     basis: "configured_capability_possession", model_and_tier: "unverified" }))
                 throw new Error();
+            if (response.lookup_paths !== undefined) {
+                if (!Array.isArray(response.lookup_paths) || !response.lookup_paths.length || response.lookup_paths.length > 8)
+                    throw new Error();
+                for (const path of response.lookup_paths) {
+                    reviewKeys(reviewObject(path), ["steps"]);
+                    const steps = reviewLookupSteps(path.steps);
+                    if (!response.source_refs.includes(steps.at(-1)!.to_source_binding)) throw new Error();
+                }
+            }
         }
         else if (row.response_json || row.response_saved_at)
             throw new Error();
@@ -155,11 +166,54 @@ function validateReviewRow(row: ReviewRow, c: ReviewConnection) {
 export function responseNote(row: ReviewRow) {
     const response = JSON.parse(row.response_json!);
     return { source: `note_ref:augnes-review:${row.response_ref!.slice(7)}`,
-        text: `Review ${row.request_ref}; material ${row.material_ref}.\n${response.answer}\nLimitations: ${response.limitations}\nAttribution: ${response.attribution.label} (configured connection; model/tier unverified).`,
+        text: `Review ${row.request_ref}; material ${row.material_ref}.\n${response.answer}\nLimitations: ${response.limitations}\nAttribution: ${response.attribution.label} (configured connection; model/tier unverified).` +
+            (response.lookup_paths?.length ? `\n${REVIEW_LOOKUP_NOTE_MARKER}` : ""),
         provenance: "imported_unverified", observed_at: row.response_saved_at, label: "Unclassified / needs review" };
 }
 function originalReadBinding(row: ReviewRow, c: ReviewConnection) {
     return `sha256:${createHmac("sha256", c.storage_key).update(canonical({ request: row.request_ref, material: row.material_ref, reviewer: c.principal })).digest("hex")}`;
+}
+
+// Each of the at most eight current sources may occur once in an explicit path.
+function reviewLookupSteps(value: unknown): ReviewLookupStep[] {
+    if (!Array.isArray(value) || !value.length || value.length > 7 || !value.every(validSourceReferenceStep))
+        refuseReview("review_lookup_path_invalid", 422);
+    const steps = value as ReviewLookupStep[];
+    const visited = new Set([steps[0].from_source_binding]);
+    for (const [index, step] of steps.entries()) {
+        if ((index > 0 && steps[index - 1].to_source_binding !== step.from_source_binding) || visited.has(step.to_source_binding))
+            refuseReview("review_lookup_path_invalid", 422);
+        visited.add(step.to_source_binding);
+    }
+    return steps;
+}
+
+// The read itself leaves no trail in storage. This proof lets an explicit reply
+// retain the observed operation without accepting a client-authored path.
+function lookupWitnessRef(row: ReviewRow, c: ReviewConnection, steps: ReviewLookupStep[]) {
+    const basis = { purpose: "augnes.review-source-follow.v1", request: row.request_ref, material: row.material_ref,
+        connection: c.binding, reviewer: c.principal, steps };
+    return `sha256:${createHmac("sha256", c.storage_key).update(canonical(basis)).digest("hex")}`;
+}
+
+function verifiedLookupSteps(row: ReviewRow, c: ReviewConnection, value: unknown) {
+    const witness = reviewObject(value);
+    reviewKeys(witness, ["steps", "witness_ref"]);
+    const steps = reviewLookupSteps(witness.steps);
+    if (!sameSecret(witness.witness_ref, lookupWitnessRef(row, c, steps)))
+        refuseReview("review_lookup_witness_refused", 403);
+    return steps;
+}
+
+function replyLookupPaths(row: ReviewRow, c: ReviewConnection, witnesses: unknown, cited: string[]) {
+    if (!Array.isArray(witnesses) || witnesses.length > 8) refuseReview("invalid_review_input", 400);
+    const paths = new Map<string, ReviewLookupPath>();
+    for (const witness of witnesses) {
+        const steps = verifiedLookupSteps(row, c, witness);
+        if (!cited.includes(steps.at(-1)!.to_source_binding)) refuseReview("review_lookup_target_not_cited", 422);
+        paths.set(canonical(steps), { steps });
+    }
+    return [...paths.keys()].sort().map(key => paths.get(key)!);
 }
 /** Recover bytes from the bounded, validated ordinary history owner. Neither a
  * digest, a current source with the same locator, nor a caller copy is proof. */
@@ -241,6 +295,21 @@ function projectRow(row: ReviewRow, material: ReturnType<typeof readReviewMateri
         next_action,
     };
 }
+const REVIEW_RESPONSE_BYTES = 128000;
+
+/** Keep whole replies and use the last delivered row as the keyset cursor. */
+export function projectReviewList<T extends { request_ref: string }>(items: T[], more: boolean) {
+    const requests = items.slice();
+    let next_cursor = more ? requests.at(-1)?.request_ref ?? null : null;
+    while (true) {
+        const page = { ...reviewProjection("available"), requests, next_cursor };
+        if (Buffer.byteLength(JSON.stringify(page)) <= REVIEW_RESPONSE_BYTES) return page;
+        if (requests.length <= 1) refuseReview("review_list_out_of_bounds");
+        requests.pop();
+        next_cursor = requests.at(-1)!.request_ref;
+    }
+}
+
 export async function handleReviewOperation(inputValue: unknown, reviewerSecret: string | null) {
     const input = reviewObject(inputValue);
     const db = openDatabase();
@@ -269,7 +338,8 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
         if (reviewer && input.connection_ref !== c.id)
             refuseReview("review_access_refused", 403);
         const scope = await resolveReviewScope(db, c);
-        if (["status", "prepare_use", "reassess", "prepare_reassessed_use"].includes(input.action)) {
+        const followSource = input.action === "read" && Object.hasOwn(input, "follow_source");
+        if (followSource || ["status", "prepare_use", "reassess", "prepare_reassessed_use"].includes(input.action)) {
             db.exec("BEGIN");
         } else {
             // A concurrent work save may need this event loop to finish its transaction.
@@ -289,8 +359,13 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
             reviewKeys(input, common, ["cursor"]);
         else if (input.action === "request")
             reviewKeys(input, [...common, "expected_material_ref", "question"]);
-        else if (input.action === "reply")
-            reviewKeys(input, [...common, "request_ref", "read_binding", "answer", "limitations", "source_refs"], ["receipt_mode"]);
+        else if (followSource)
+            reviewKeys(input, [...common, "request_ref", "read_binding", "follow_source"], ["previous_witness"]);
+        else if (input.action === "reply") {
+            reviewKeys(input, [...common, "request_ref", "read_binding", "answer", "limitations", "source_refs"],
+                ["receipt_mode", "lookup_witnesses", "observed_lookup_witnesses"]);
+            if (input.lookup_witnesses !== undefined && input.observed_lookup_witnesses !== undefined) refuseReview("invalid_review_input", 400);
+        }
         else if (input.action === "prepare_use")
             reviewKeys(input, [...common, "request_ref", "choice", "reasoning"]);
         else if (input.action === "prepare_reassessed_use")
@@ -330,8 +405,7 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
         AND (? IS NULL OR (created_at,request_ref)<(?,?)) ORDER BY created_at DESC,request_ref DESC LIMIT 6`)
                 .all(scope.workspace_id, scope.project_id, c.id, c.binding, cursor?.request_ref ?? null, cursor?.created_at ?? null, cursor?.request_ref ?? null) as ReviewRow[];
             rows.forEach(row => validateReviewRow(row, c));
-            result = reviewProjection("available", { requests: rows.slice(0, 5).map(r => projectRow(r, material, reviewer ? "reviewer" : "origin")),
-                next_cursor: rows.length > 5 ? rows[4].request_ref : null });
+            result = projectReviewList(rows.slice(0, 5).map(r => projectRow(r, material, reviewer ? "reviewer" : "origin")), rows.length > 5);
         }
         else {
             const row = scopedReview(db, c, scope, input.request_ref);
@@ -345,6 +419,16 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
             else if (input.action === "read") {
                 if (!current)
                     result = reviewProjection("changed", { reason: "review_material_changed", request_ref: row.request_ref, material_ref: row.material_ref, next_action: "Request an explicit updated review; no replacement material returned." });
+                else if (followSource) {
+                    if (!sameSecret(input.read_binding, row.read_binding) || !sameSecret(row.read_binding, originalReadBinding(row, c)))
+                        refuseReview("review_read_binding_refused", 403);
+                    const prior = input.previous_witness === undefined ? [] : verifiedLookupSteps(row, c, input.previous_witness);
+                    const steps = reviewLookupSteps([...prior, input.follow_source]);
+                    const source = openSourceReference(material.sources, steps.at(-1)!);
+                    if (!source) refuseReview("review_source_reference_unavailable", 422);
+                    result = reviewProjection("available", { request_ref: row.request_ref, material_ref: row.material_ref,
+                        source, lookup_witness: { steps, witness_ref: lookupWitnessRef(row, c, steps) } });
+                }
                 else {
                     const binding = originalReadBinding(row, c);
                     db.prepare("UPDATE vnext_review_requests SET read_binding=? WHERE request_ref=?").run(binding, row.request_ref);
@@ -362,10 +446,21 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
                 const answer = bounded(input.answer, 1000), limitations = bounded(input.limitations, 240);
                 if (!Array.isArray(input.source_refs) || input.source_refs.length > 8 || input.source_refs.some((v: unknown) => typeof v !== "string" || !/^sha256:[a-f0-9]{64}$/.test(v)))
                     refuseReview("invalid_review_input", 400);
+                const source_refs = [...new Set<string>(input.source_refs)].sort();
+                const witnesses = input.lookup_witnesses !== undefined ? input.lookup_witnesses : input.observed_lookup_witnesses;
+                const observed = witnesses === undefined ? [] : replyLookupPaths(row, c, witnesses, source_refs);
+                // A normal retry can arrive through a fresh adapter or after further
+                // reads. Keep the first reply's recorded path selection. An explicit
+                // replacement, including [], still participates in conflict detection.
+                const paths: ReviewLookupPath[] = row.response_ref && input.lookup_witnesses === undefined
+                    ? (JSON.parse(row.response_json!).lookup_paths ?? []) : observed;
                 const response = { request_ref: row.request_ref, material_ref: row.material_ref, answer, limitations,
-                    source_refs: [...new Set(input.source_refs)].sort(),
+                    source_refs, ...(paths.length ? { lookup_paths: paths } : {}),
                     attribution: { principal: c.principal, destination: c.destination, label: c.reviewer_label, basis: "configured_capability_possession", model_and_tier: "unverified" } };
-                const responseRef = digest(response);
+                const serialized = canonical(response);
+                // Match SQLite length(TEXT), including multi-byte source text.
+                if (paths.length && [...serialized].length > 16000) refuseReview("review_response_out_of_bounds", 422);
+                const responseRef = digest(serialized);
                 if (row.response_ref && row.response_ref !== responseRef)
                     refuseReview("review_reply_conflict");
                 if (!row.response_ref) {
@@ -374,7 +469,7 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
                     if (response.source_refs.some(v => v !== row.packet_ref && !(original ?? material).sources.some(s => s.source_binding === v)))
                         refuseReview("review_source_ref_refused", 403);
                     db.prepare("UPDATE vnext_review_requests SET response_json=?,response_ref=?,response_saved_at=? WHERE request_ref=? AND response_ref IS NULL")
-                        .run(canonical(response), responseRef, new Date().toISOString(), row.request_ref);
+                        .run(serialized, responseRef, new Date().toISOString(), row.request_ref);
                 }
                 result = reviewProjection(row.response_ref ? "exact_replay" : "saved", { request_ref: row.request_ref, response_ref: responseRef,
                     currentness: current ? "current" : "historical", persistence: "saved", next_action: "Originating agent must read and deliberately use the response. No further review was requested." });
@@ -441,7 +536,7 @@ export async function handleReviewOperation(inputValue: unknown, reviewerSecret:
         }
         // Preserve the existing private review transport's complete-response
         // bound. A long validated chain is unavailable, never a clipped basis.
-        if (["reassess", "prepare_reassessed_use"].includes(input.action) && Buffer.byteLength(JSON.stringify(result)) > 128000)
+        if (["reassess", "prepare_reassessed_use"].includes(input.action) && Buffer.byteLength(JSON.stringify(result)) > REVIEW_RESPONSE_BYTES)
             refuseReview("review_reassessment_out_of_bounds");
         currentReviewConnection(c.id, c.binding);
         db.exec("COMMIT");
