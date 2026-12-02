@@ -13,6 +13,7 @@ const versionPattern = /^[A-Za-z][A-Za-z0-9 ._/-]{1,127}$/u;
 // Actual launch counts in the registered Mac workload, including nested children.
 // This is evidence coverage, not a new phase, launch owner or test allowance.
 const consumers = Object.freeze({
+  "web-succession-browser": { "web-planning": 1 },
   integration: { "durable-work-surface": 3, "cumulative-work-surface": 2 },
   "e2e-project-experience": { "project-experience": 1, "project-client": 2, "web-planning": 2 },
   "e2e-operator-review-control": { "operator-review-control": 5 },

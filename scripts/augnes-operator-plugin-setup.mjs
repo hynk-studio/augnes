@@ -29,6 +29,7 @@ const REVIEWED_FILES = Object.freeze([
   ".codex-plugin/plugin.json",
   ".mcp.json",
   "mcp/companion-proxy.mjs",
+  "mcp/source-lookup.mjs",
   "mcp/execution-choice.mjs",
   "mcp/manual-contribution.mjs",
   "mcp/operating-profile.mjs",
