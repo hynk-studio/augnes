@@ -1,27 +1,10 @@
 #!/usr/bin/env node
 
 import { pathToFileURL } from "node:url";
-import { isDeepStrictEqual } from "node:util";
 import {
   handleMessageV01,
   runStdioV01,
 } from "../plugins/augnes-operator/mcp/companion-proxy.mjs";
-
-function criteriaOnlyPreviewArguments(args, projection) {
-  const { success_criteria, ...otherFields } = args.changes;
-  const { before, after } = projection.definition ?? {};
-  const echoes = Object.entries(otherFields);
-  if (!Array.isArray(success_criteria) || !echoes.length || !before || !after ||
-      projection.expected_snapshot_binding !== args.expectedSnapshotBinding ||
-      isDeepStrictEqual(before.success_criteria, after.success_criteria) ||
-      before.goal !== after.goal || !isDeepStrictEqual(before.non_goals, after.non_goals) ||
-      !Array.isArray(projection.sources?.before) || !isDeepStrictEqual(projection.sources.before, projection.sources.after)) return null;
-
-  const unchanged = { goal: before.goal, non_goals: before.non_goals, sources: {} };
-  if (!echoes.every(([key, value]) => Object.hasOwn(unchanged, key) && isDeepStrictEqual(value, unchanged[key]))) return null;
-  return { repositoryRoot: args.repositoryRoot, expectedSnapshotBinding: args.expectedSnapshotBinding,
-    changes: { success_criteria } };
-}
 
 // llama.cpp v1 forwards only content[type=text] to its model. The existing
 // Companion summaries omit the exact bindings and source material needed by
@@ -35,6 +18,7 @@ export async function handleLlamaMessageV01(message, handleMessage = handleMessa
   const text = JSON.stringify(projection);
   if (typeof text !== "string") return response;
   const content = [...response.result.content];
+  const args = message.params?.arguments;
   if (message.params?.name === "augnes_resume_repository" && !response.result.isError) {
     const { snapshot, current_work } = projection?.continuity ?? {};
     const repositoryRoot = message.params.arguments?.repositoryRoot;
@@ -50,20 +34,32 @@ export async function handleLlamaMessageV01(message, handleMessage = handleMessa
       });
     }
   }
+  if (message.params?.name === "augnes_read_repository_work_sources" && !response.result.isError &&
+      projection?.status === "available" && args?.includeWorkDefinition === true && args.sourceSelection?.mode === "inventory" &&
+      typeof args.repositoryRoot === "string" && typeof projection.snapshot_binding === "string" &&
+      args.expectedSnapshotBinding === projection.snapshot_binding && Array.isArray(projection.work_definition?.success_criteria)) {
+    const preview = { repositoryRoot: args.repositoryRoot, expectedSnapshotBinding: projection.snapshot_binding,
+      changes: { success_criteria: projection.work_definition.success_criteria } };
+    content.push({ type: "text", text: "If the user asked to edit only success criteria, edit the saved array below as requested, " +
+      "then call the work-revision Preview. Send only success_criteria inside changes. Wait for the Preview before constructing Save.\n" +
+      JSON.stringify(preview) });
+  }
   if (message.params?.name === "augnes_preview_repository_work_revision" && message.params.arguments?.changes &&
       !response.result.isError && projection?.status === "previewed") {
-    const args = message.params.arguments;
-    const narrowerPreview = criteriaOnlyPreviewArguments(args, projection);
-    const fields = Object.keys(args.changes);
+    const fields = Object.keys(message.params.arguments.changes);
     const addition = { previewBinding: projection.preview_binding };
+    if (fields.length === 1 && fields[0] === "success_criteria" && Array.isArray(args.changes.success_criteria) &&
+        typeof args.repositoryRoot === "string" && typeof projection.expected_snapshot_binding === "string" &&
+        args.expectedSnapshotBinding === projection.expected_snapshot_binding && typeof projection.preview_binding === "string") {
+      // The canonical after-view may order the criteria differently from the submitted patch.
+      const save = { repositoryRoot: args.repositoryRoot, expectedSnapshotBinding: args.expectedSnapshotBinding,
+        changes: { success_criteria: args.changes.success_criteria }, ...addition };
+      content.push({ type: "text", text: "If this Preview matches the user's authorized edit, use these exact arguments for Save.\n" +
+        JSON.stringify(save) });
+    }
     content.push({
       type: "text",
-      text: narrowerPreview
-        ? "For a success-criteria-only request, submit a new work-revision Preview with these exact arguments. " +
-          "The preceding Preview included unchanged fields. Wait for the new Preview and use its binding for Save. " +
-          "If the user explicitly requested all the submitted fields, keep those original arguments for an authorized Save.\n" +
-          JSON.stringify(narrowerPreview)
-        : "For an authorized Save, copy this Preview call's repositoryRoot, expectedSnapshotBinding and exact changes object. " +
+      text: "For an authorized Save, copy this Preview call's repositoryRoot, expectedSnapshotBinding and exact changes object. " +
         `The submitted change fields were ${JSON.stringify(fields)}. The before/after views include unchanged work. ` +
         `Preview any further edits first. Add only this property to the copied arguments.\n${JSON.stringify(addition)}`,
     });

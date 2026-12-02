@@ -154,16 +154,18 @@ model to read `work_definition` with `includeWorkDefinition: true`. For current
 work, an exact Resume supplies a copyable set of read arguments containing
 the project folder and the returned snapshot binding. This read preserves
 entries that can look identical in the compact Resume display.
+When this inventory read returns the full definition, it also shows the saved
+success criteria in a Preview argument example. For an edit limited to those
+criteria, apply the requested change to the array and submit that Preview.
 To review each Save, turn off **Always allow** for Save in **Settings → Tools**.
 Compare the Preview with your request and the Save arguments with the Preview
 before choosing **Allow once**.
 
 For an authorized revision, keep the Preview call's original arguments. Inspect
 the full before/after views, then copy those arguments and add `previewBinding`
-from the returned `preview_binding` for Save. For a success-criteria-only edit,
-send only `success_criteria` in `changes`. If Preview also received unchanged
-fields, the adapter can show the arguments for a criteria-only Preview. Submit
-that Preview and use the binding it returns when you save.
+from the returned `preview_binding` for Save. A Preview of `success_criteria`
+alone shows the complete Save arguments with the criteria in their original
+submission order. The stored view can display those criteria in a different order.
 Preview a different edit before saving it. After Save, Resume and read back the
 revised work. A continuity save records the edit. Execution and result acceptance
 have their own evidence.

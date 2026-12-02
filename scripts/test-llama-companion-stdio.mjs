@@ -82,17 +82,56 @@ for (const [name, projection, isError, expectReadArguments] of [
   fixtureCount++;
 }
 
+const inventoryArgs = { repositoryRoot: '/fixture/an "existing" project', expectedSnapshotBinding: snapshotBinding,
+  includeWorkDefinition: true, sourceSelection: { mode: "inventory" } };
+const storedCriteria = ['Keep  "two spaces"', "First line\n둘째 줄"];
+const inventory = { status: "available", snapshot_binding: snapshotBinding,
+  work_definition: { ...definition, success_criteria: storedCriteria }, sources: [note] };
+for (const [args, projection, isError, expectPreviewArguments] of [
+  [inventoryArgs, inventory, false, true],
+  [inventoryArgs, { ...inventory, work_definition: { ...definition, success_criteria: [] } }, false, true],
+  [{ ...inventoryArgs, includeWorkDefinition: false }, inventory, false, false],
+  [{ ...inventoryArgs, sourceSelection: { mode: "selected", sourceBindings: [packetFingerprint] } }, inventory, false, false],
+  [{ repositoryRoot: inventoryArgs.repositoryRoot, expectedSnapshotBinding: snapshotBinding, includeWorkDefinition: true }, inventory, false, false],
+  [inventoryArgs, { ...inventory, status: "refresh_required" }, false, false],
+  [inventoryArgs, { ...inventory, snapshot_binding: packetFingerprint }, false, false],
+  [inventoryArgs, { ...inventory, work_definition: null }, false, false],
+  [inventoryArgs, inventory, true, false],
+]) {
+  const message = { method: "tools/call", params: { name: "augnes_read_repository_work_sources", arguments: args } };
+  const result = { content: [{ type: "text", text: "Source inventory." }], structuredContent: projection, isError };
+  let calls = 0;
+  const response = await handleLlamaMessageV01(message, async request => {
+    assert.equal(request, message);
+    calls++;
+    return { result };
+  });
+  assert.equal(calls, 1, "the read only formats the owner's response");
+  assert.equal(response.result.content.length, expectPreviewArguments ? 3 : 2);
+  if (expectPreviewArguments) {
+    const guidance = response.result.content[1].text;
+    const preview = JSON.parse(guidance.split("\n").at(-1));
+    assert.deepEqual(preview, { repositoryRoot: args.repositoryRoot, expectedSnapshotBinding: snapshotBinding,
+      changes: { success_criteria: projection.work_definition.success_criteria } });
+    assert(!guidance.includes(note.label) && !guidance.includes(definition.goal));
+  }
+  assert.deepEqual(response.result.content.at(-1), { type: "text", text: JSON.stringify(projection) });
+  assert.deepEqual(result.content, [{ type: "text", text: "Source inventory." }]);
+  assert.deepEqual(response.result.structuredContent, projection);
+  fixtureCount++;
+}
+
 // A criteria-only preview still describes unchanged non-goals and sources.
 // The text-only consumer needs the original patch when constructing Save.
 for (const changes of [
-  { success_criteria: ["Read the saved work back"] },
+  { success_criteria: storedCriteria },
   { non_goals: ["No managed execution"], sources: { deselect: [packetFingerprint] } },
 ]) {
   const args = { repositoryRoot: "/fixture/project", expectedSnapshotBinding: snapshotBinding, changes };
   const message = { jsonrpc: "2.0", id: 1, method: "tools/call",
     params: { name: "augnes_preview_repository_work_revision", arguments: args } };
   const projection = { status: "previewed", expected_snapshot_binding: snapshotBinding, preview_binding: previewBinding,
-    definition: { before: definition, after: { ...definition, success_criteria: changes.success_criteria ?? definition.success_criteria } },
+    definition: { before: definition, after: { ...definition, success_criteria: changes.success_criteria?.toReversed() ?? definition.success_criteria } },
     sources: { before: [note], after: changes.sources ? [] : [note] } };
   const summary = { type: "text", text: "Preview only." };
   let calls = 0;
@@ -102,9 +141,14 @@ for (const changes of [
     return { jsonrpc: "2.0", id: 1, result: { isError: false, content: [summary], structuredContent: projection } };
   });
   assert.equal(calls, 1, "Preview does not dispatch Save");
-  const [originalSummary, guidance] = response.result.content;
-  assert.deepEqual(originalSummary, summary);
-  assert.equal(response.result.content.length, 3);
+  const parts = response.result.content;
+  assert.deepEqual(parts[0], summary);
+  assert.equal(parts.length, changes.success_criteria ? 4 : 3);
+  if (changes.success_criteria) {
+    assert.deepEqual(JSON.parse(parts[1].text.split("\n").at(-1)), { ...args, previewBinding });
+    assert(!parts[1].text.includes(note.label) && !parts[1].text.includes(packetFingerprint));
+  }
+  const guidance = parts.at(-2);
   assert.equal(guidance.type, "text");
   assert(guidance.text.includes(JSON.stringify(Object.keys(changes))));
   assert(!guidance.text.includes(note.excerpt_text) && !guidance.text.includes(packetFingerprint));
@@ -117,40 +161,6 @@ for (const changes of [
     changes, previewBinding });
   assert.deepEqual(JSON.parse(lines.at(-1)), projection);
   assert.deepEqual(response.result.structuredContent, projection);
-  fixtureCount++;
-}
-
-// An over-wide Preview can show the right result while binding an over-wide
-// request. The next Preview must use the model's submitted criterion order.
-const proposedCriteria = [...definition.success_criteria, "Confirm the UTC timestamp"];
-const broadChanges = { ...definition, success_criteria: proposedCriteria, sources: {} };
-const previewAfter = { ...definition, success_criteria: [...proposedCriteria].reverse() };
-for (const [changes, after, expectedNarrower] of [
-  [broadChanges, previewAfter, true],
-  [{ success_criteria: proposedCriteria, non_goals: definition.non_goals }, previewAfter, true],
-  [{ ...broadChanges, goal: "A different goal" }, { ...previewAfter, goal: "A different goal" }, false],
-  [{ ...broadChanges, non_goals: ["A different non-goal"] }, { ...previewAfter, non_goals: ["A different non-goal"] }, false],
-  [{ ...broadChanges, sources: { deselect: [packetFingerprint] } }, previewAfter, false],
-  [{ ...broadChanges, success_criteria: definition.success_criteria }, definition, false],
-]) {
-  const args = { repositoryRoot: "/fixture/project", expectedSnapshotBinding: snapshotBinding, changes };
-  const message = { method: "tools/call", params: { name: "augnes_preview_repository_work_revision", arguments: args } };
-  const projection = { status: "previewed", expected_snapshot_binding: snapshotBinding, preview_binding: previewBinding,
-    definition: { before: definition, after }, sources: { before: [note], after: [note] } };
-  const original = { result: { content: [{ type: "text", text: "Preview only." }], structuredContent: projection } };
-  let calls = 0;
-  const response = await handleLlamaMessageV01(message, async received => {
-    assert.equal(received, message);
-    calls++;
-    return original;
-  });
-  assert.equal(calls, 1);
-  const data = JSON.parse(response.result.content[1].text.split("\n").at(-1));
-  assert.deepEqual(data, expectedNarrower
-    ? { repositoryRoot: args.repositoryRoot, expectedSnapshotBinding: snapshotBinding, changes: { success_criteria: proposedCriteria } }
-    : { previewBinding });
-  assert.deepEqual(response.result.content.at(-1), { type: "text", text: JSON.stringify(projection) });
-  assert.deepEqual(original.result.content, [{ type: "text", text: "Preview only." }]);
   fixtureCount++;
 }
 
