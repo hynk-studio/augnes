@@ -1760,6 +1760,30 @@ where model-state access or compatibility is absent. This possibility note assig
 no dedicated study, implementation, spending or new framework and leaves existing
 model-research allocations and Current/Next work unchanged.
 
+**Research refinement — Plato's Key (2026-11-25).** The researchers map one
+hidden state at the donor's subject token into a chosen layer of a frozen
+recipient model. Their main factual-recall comparison uses facts both
+models answer correctly. The compression and chaining results measure accuracy
+relative to the full and direct maps, respectively. In a separate test, a donor
+key recovered some facts the recipient missed on a direct prompt but could
+identify under another probe. [Research report](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key)
+
+Within L1/L2, ask whether an executor change can preserve a useful next action
+at lower reconstruction cost. Distinguish helping a successor find permitted
+current evidence from conveying new episode facts and applicability conditions.
+Reuse the current-question guide and conditional-method owners. Trying the
+reported method requires an executor that can read the donor's activation and
+replace the recipient's activation at the selected token and layer. Check for
+those operations explicitly when an executor offers embeddings or KV-cache reuse.
+Use [the comparison for the claim being tested](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#cross-model-representation-and-continuity-claims).
+
+Where learned state contributes useful capability and source-based rebuilding
+would be materially costly, consider retaining it with the source, model,
+transform and compatible interpreter versions needed for later use or recovery.
+Its data-use scope follows its inputs. Accepted project state and execution
+authority still come from their existing owners. This refinement is
+**Research / unexecuted** within the existing scope and study allocations.
+
 Keep qualitative interpretation and selection in the existing host/model
 procedure where sufficient. Programmatic owners enforce current source bindings,
 eligibility, grants, supported resource admission, duplicate handling and durable

@@ -3424,6 +3424,40 @@ unnecessary rereading, and common preparation separately from arm-specific
 burden. This is an application of the existing evaluation distinctions, not a
 new framework or authorization to execute a study or change a product default.
 
+### Cross-model representation and continuity claims
+
+Choose the comparison that answers the [communication and context reuse question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25)
+for the task.
+
+| Claim | Discriminating comparison |
+|---|---|
+| Recall of existing knowledge | Establish what each model can already recall. A recipient that misses a direct question may still retrieve the fact under a different prompt. |
+| Transfer of a new task fact or condition | Use a fresh assignment known only to the donor before handoff. Give the text or structured handoff the same fact. Record other available routes and credit any source lookup that supplies the answer. |
+| Help finding current evidence | Give each method the same permitted source access. Observe which source the recipient opens, whether it applies, and what action follows. |
+
+The [room-correction replay](../reports/room-correction-recomputation.md) supplies
+a scripted reference for the next action and its evidence. Admission stays free,
+but the applicable citation moves to the room B correction and the next check
+concerns wheelchair access in B. The replay used no models. To assess a recipient,
+observe its own source use and next action under relevant changes, and whether
+it keeps still-valid work under irrelevant changes. Use the
+[recurring-condition contrasts](#learning-and-retention-across-recurring-conditions-p4p5)
+as needed.
+
+Apply the [strong-comparison rules](#strong-comparisons-and-independence) to the
+claim, including current Augnes, capable adaptive notes/direct reading, and donor
+completion where it is a feasible alternative. Fit mappings and select layers
+on calibration material. Hold out projects, subjects, later tasks or model pairs
+as needed for the generalization claimed. Identify any differences in information,
+access, models or tools that could explain the outcome.
+
+Under [total burden](#cost-and-user-burden), include calibration, encoding,
+reconstruction, updates, fallback reads and human correction. Compare retained
+learned state with source-based rebuilding when deciding whether its recovery
+value justifies preservation. Include the model and interpreter versions, the
+permitted uses of the inputs and what the successor can recover after cache
+loss. Existing evidence and study allocations govern these comparisons.
+
 ### Conditional procedure adaptation (P4.6)
 
 The [first executable #1320 sequence](../verification/P4_6_CONDITIONAL_PROCEDURE_LEARNING.md)
