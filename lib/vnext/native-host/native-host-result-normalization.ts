@@ -100,11 +100,7 @@ export function normalizeNativeHostResultResidueV01(input: {
       }),
     ),
   ].sort(compareProtocolCanonicalV01);
-  const capabilityCoverage = normalizeIdentityArrayV01(
-    input.result.capability_coverage,
-    (item) => item.capability,
-    "native_host_capability_coverage_conflict",
-  );
+  const capabilityCoverage = normalizeNativeHostCapabilityCoverageV01(input.result.capability_coverage);
   return {
     result: {
       ...input.result,
@@ -127,6 +123,16 @@ export function normalizeNativeHostResultResidueV01(input: {
     },
     synthesized_skipped_check_ids: synthesizedSkippedCheckIds,
   };
+}
+
+export function normalizeNativeHostCapabilityCoverageV01(
+  entries: NativeHostResultV01["capability_coverage"],
+): NativeHostResultV01["capability_coverage"] {
+  return normalizeIdentityArrayV01(
+    entries,
+    (entry) => entry.capability,
+    "native_host_capability_coverage_conflict",
+  );
 }
 
 function normalizeIdentityArrayV01<T>(
