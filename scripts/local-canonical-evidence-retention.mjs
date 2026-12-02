@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { assertCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
 
@@ -16,7 +16,15 @@ export function pinVerificationEvidence({ root, checkoutOwner, runId, reason = "
   assertCheckoutVerificationOwnership(checkoutOwner, root);
   if (!validId(runId) || !["explicit_review", "attempt_family"].includes(reason)) throw fail();
   const pins = pinRoot(root, true);
-  writeFileSync(path.join(pins, `${runId}.json`), `${JSON.stringify({ schema: "augnes.local-canonical-evidence-pin.v1", run_id: runId, reason })}\n`, { flag: "wx", mode: 0o600 });
+  const beforeReservation = reason === "attempt_family" && ["darwin", "linux"].includes(process.platform);
+  writeFileSync(path.join(pins, `${runId}.json`), `${JSON.stringify({ schema: "augnes.local-canonical-evidence-pin.v1", run_id: runId, reason })}\n`,
+    { flag: "wx", mode: 0o600, flush: beforeReservation });
+  if (beforeReservation) {
+    for (const directory of [pins, path.dirname(pins)]) {
+      const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      try { fsyncSync(fd); } finally { closeSync(fd); }
+    }
+  }
 }
 
 export function readPinnedEvidence(root) {
