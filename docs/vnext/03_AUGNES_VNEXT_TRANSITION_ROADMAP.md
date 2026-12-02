@@ -897,6 +897,28 @@ model alternate routes with zero real provider calls; their existence is not
 live alternate-host or automatic fallback evidence. These are current-source
 observations, not new test results or claims about the installed Mac.
 
+The same Gateway purpose can serve several callers. Their entry points and
+results determine which behavior can be reused.
+
+| Gateway purpose / consumer | Current source and use |
+|---|---|
+| `observe_delta_compile`, `planner_plan` and `temporal_interpretation` in the [legacy Cockpit](../../lib/workplane/legacy-cockpit-local-control-classification.ts) | Observe produces pending local change proposals. Plan Next displays recommendations based on the project's state. Temporal Preview returns a read-only interpretation. All three controls are retained for compatibility. |
+| `planner_plan` in the [policy-triggered Planner runner](../../lib/vnext/automation/policy-triggered-planner-run.ts) | The runner checks the project's automation controls and a matching capability grant. On success it returns recommendations from one Gateway invocation, the model invocation receipt and a RunReceipt. Its checked-in callers are in the [lifecycle test](../../scripts/test-policy-triggered-model-run.ts). The recommendations are advisory. |
+| `planner_plan` in [stateless source review](../../lib/vnext/runtime/stateless-source-review.ts) | This opt-in local path supplies the task and selected source inventory to the first judgment. The observation step reads the selected ranges if requested or records non-use. A second judgment can use or decline the observation, defer or stop. The run records the results under its grant and produces a RunReceipt on completion. |
+| `guidebrief_interpretation` in [GuideBrief](../../lib/vnext/guide-brief/guide-brief-interpretation-service.ts) | When deterministic interpretation leaves an eligible request unresolved, the model can select a token for an existing question or action candidate. The service rechecks the choice before returning the question intent or action-preparation plan. |
+| `strategic_advantage_transfer` in [local assessment](../../lib/vnext/runtime/operator-pilot-strategic-advantage-transfer.ts) | Optional enrichment can produce a separate proposal for review. The required criterion assessment can proceed independently, as specified in [02](./02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md#102-model-gateway). |
+| `governed_actor_lab` and the operational-reentry purposes | The [lab](../../lib/vnext/governed-actor-lab-live.ts), [matched cohort](../../lib/vnext/operational-reentry-matched-cohort.ts) and [cross-case replication](../../lib/vnext/operational-reentry-stale-reset-cross-case-replication.ts) use these calls for bounded studies and provider compatibility checks. Study results and call budgets belong to their original assignments. |
+
+The generic [Planner prompt and output schema](../../lib/vnext/model-gateway/openai/planner-codec.ts)
+favor demo readiness. When a recommendation names a tool, its choices are a
+README checklist, a security checklist or a demo script. Stateless source
+review uses its own prompt, with different choices for the first and final
+judgments. When a request omits its context,
+[Temporal Preview](../../lib/temporal-interpretation/preview.ts) supplies
+[demo priorities and a Cockpit screenshot step](../../lib/temporal-interpretation/context.ts).
+When reusing a caller, check whether its inputs and permitted results fit the
+actual task. See [selective model application](#selective-model-application-across-local-and-web-work).
+
 #### Platform responsibilities across local, web and external participants
 
 These logical responsibilities connect the customer-facing direction to current
