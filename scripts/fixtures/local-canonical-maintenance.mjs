@@ -57,6 +57,6 @@ export async function createMaintenanceFixture(root,env,prepare=null) {
   };
   c.syntheticDependencies=packages.map(x=>({...x,prerequisite:x.before}));c.proof=c.rebuild();
   c.material=()=>maintenanceMaterial(c.checkout,c.proof);c.authorize=()=>authorizeMaintenance(c.proof,c.material(),c.transport());
-  c.reserve=async(options={})=>beginAttempt({...c.request(),runId:"maintenance",...options,revisionAuthorization:await c.authorize()});
+  c.reserve=async(options={})=>beginAttempt({...c.request("maintenance"),...options,revisionAuthorization:await c.authorize()});
   readSourceCorrectionProof(c.file,c.checkout);return c;
 }

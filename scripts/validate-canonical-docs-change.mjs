@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { collectMarkdownAnchors, extractMarkdownDestinations, planCanonicalChange } from "./canonical-change-planner.mjs";
+import { collectMarkdownAnchors, CONSUMER_REVIEW_PLAN, extractMarkdownDestinations, planCanonicalChange } from "./canonical-change-planner.mjs";
+import { readVerificationSelection } from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 
 const repositoryRoot = path.resolve(
@@ -51,6 +52,7 @@ export function validateCanonicalOperatingPolicyChange({
 }
 
 export function validateCanonicalOwnerTargetedChange({
+  selection = null,
   baseSha,
   headSha,
   cwd = repositoryRoot,
@@ -59,6 +61,7 @@ export function validateCanonicalOwnerTargetedChange({
     baseSha,
     headSha,
     cwd,
+    selection,
     expectedPlan: "owner-targeted",
     test: "canonical-owner-targeted-change",
   });
@@ -69,10 +72,12 @@ function validateCanonicalMarkdownChange({
   headSha,
   cwd,
   expectedPlan,
+  selection = null,
   test,
 }) {
   const plan = planCanonicalChange({
     eventName: "pull_request",
+    selection,
     baseSha,
     headSha,
     cwd,
@@ -87,10 +92,8 @@ function validateCanonicalMarkdownChange({
     (!Array.isArray(plan.owner_ids) ||
       plan.owner_ids.length === 0 ||
       !Array.isArray(plan.targeted_phase_ids) ||
-      plan.targeted_phase_ids.length < 4 ||
-      plan.targeted_phase_ids[0] !== "targeted-change-validator" ||
-      plan.targeted_phase_ids[1] !== "dependencies-root" ||
-      plan.targeted_phase_ids[2] !== "dependencies-nested")
+      plan.targeted_phase_ids.length < 2 ||
+      plan.targeted_phase_ids[0] !== "targeted-change-validator")
   ) {
     throw new Error(
       "owner-targeted validator requires explicit owners and deciding phases",
@@ -186,6 +189,8 @@ function validateCanonicalMarkdownChange({
     preexisting_broken_references: preexisting,
     historical_references: historical,
     documentation_responsibilities: plan.documentation_responsibilities,
+    ...(plan.required_product_plan ? { required_product_plan: plan.required_product_plan } : {}),
+    ...(plan.review_obligations ? { review_obligations: plan.review_obligations } : {}),
     required_contract_checks: plan.documentation_checks.filter((check) => check !== "references"),
     review_required: "meaning, dynamic/external consumers, retention and authority; link checks do not prove these",
     runtime_verified: false,
@@ -341,6 +346,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const args = parseCliArguments(process.argv.slice(2));
     const expectedPlan = args.get("plan") ?? "documentation-only";
+    const selection = args.has("selection") ? readVerificationSelection(args.get("selection")) :
+      args.has("selection-data") ? JSON.parse(Buffer.from(args.get("selection-data"), "base64url").toString("utf8")) : null;
     let result;
     if (expectedPlan === "documentation-only") {
       result = validateCanonicalDocumentationChange({
@@ -354,11 +361,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       });
     } else if (expectedPlan === "owner-targeted") {
       result = validateCanonicalOwnerTargetedChange({
+        selection,
         baseSha: args.get("base"),
         headSha: args.get("head"),
       });
-    } else if (expectedPlan === "full-canonical") {
-      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, test: "canonical-full-change-documentation" });
+    } else if (["full-canonical", "verification-review", CONSUMER_REVIEW_PLAN].includes(expectedPlan)) {
+      const test = { "full-canonical": "canonical-full-change-documentation", "verification-review": "verifier-change-documentation",
+        [CONSUMER_REVIEW_PLAN]: "consumer-review-documentation" }[expectedPlan];
+      result = validateCanonicalMarkdownChange({ baseSha: args.get("base"), headSha: args.get("head"), cwd: repositoryRoot, expectedPlan, selection, test });
     } else {
       throw new Error(`unsupported Markdown validator plan: ${expectedPlan}`);
     }

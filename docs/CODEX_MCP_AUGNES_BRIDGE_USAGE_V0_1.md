@@ -47,6 +47,26 @@ material in a way that changes provenance, or repeat the identical invalid input
 If a revised request is useful, inspect its new preview and save with that new
 binding; the refused preview does not authorize a save.
 
+### Handing off a report
+
+If verified reporting code already exists, link to the checked version in the
+usual handoff note. State which records counted and what one reported item
+represented, for example one row per successful build attempt.
+
+When the recipient changes which records count or what one item represents,
+identify the expected source row IDs on a representative input using the
+recipient's current criteria. Compare them with the IDs the report actually
+selects. Reuse an existing check if it covers that comparison. Prefer a case
+where the rules can select different rows. An earlier successful attempt and a
+final failed retry can both take 0 ms. Selecting either can give the same
+count, total time and failed time.
+
+If the recipient's current sources leave several rules plausible, check whether
+the choice affects this report. If all rules select the same rows across its
+full input and give the same result, finish this report and leave the rule open
+for future inputs. If the choice changes the report, ask the recipient about
+the specific difference, such as a row that one rule includes and another excludes.
+
 ### Host permissions and setup boundaries
 
 Inspect the actual external Codex client/version and effective settings. The

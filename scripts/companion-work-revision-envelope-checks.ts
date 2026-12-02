@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { channel } from "node:diagnostics_channel";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import Database from "better-sqlite3";
 import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
 import { getOrCreateDefaultWorkspaceIdentityV01, getOrCreateCanonicalProjectForLocalRootV01, normalizeLocalProjectRootRefV01 } from "../lib/vnext/persistence/project-identity-registry";
@@ -125,7 +129,16 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
     "x-augnes-runtime-generation": identity.generation_id, "x-augnes-runtime-repository": identity.repository_fingerprint };
   let loseInitialResponse = false;
   let loseRevisionResponse = false;
-  const server = createServer(async (incoming, outgoing) => {
+  let holdWriterForNextRevisionRequest = false;
+  const revisionTarget = "/api/augnes/repository-work-revision?scope=repository:local";
+  type RaceRequests = { bodies: unknown[]; handlers: Promise<void>[] };
+  let raceRequests: RaceRequests | undefined;
+  const server = createServer((incoming, outgoing) => {
+    const race = incoming.method === "POST" && incoming.url === revisionTarget ? raceRequests : undefined;
+    const handled = serve(incoming, outgoing, race?.bodies);
+    race?.handlers.push(handled);
+  });
+  async function serve(incoming: IncomingMessage, outgoing: ServerResponse, raceBodies?: unknown[]) {
     try {
       const url = new URL(incoming.url!, "http://127.0.0.1");
       if (["/api/healthz", "/healthz"].includes(url.pathname)) {
@@ -143,20 +156,32 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
       });
       const route = url.pathname === "/api/augnes/repository-work-revision" ? revisionPOST
         : url.pathname.endsWith("codex-repository-work-sources") ? sourcesPOST : resumePOST;
-      const response = await route(request);
-      const body = await response.text();
-      if (route === revisionPOST) observations.push({ action: JSON.parse(bytes.toString()).action,
-        bytes: bytes.byteLength, status: response.status, response_bytes: Buffer.byteLength(body) });
-      if (loseInitialResponse && route === revisionPOST && JSON.parse(bytes.toString()).intent === "initial_work" && response.status === 200) {
-        loseInitialResponse = false; outgoing.destroy(); return;
+      let response: Response;
+      if (route === revisionPOST && holdWriterForNextRevisionRequest) {
+        holdWriterForNextRevisionRequest = false;
+        db.exec("BEGIN IMMEDIATE");
+        // The other connection can release its lock only when the route yields.
+        const release = nextTurn().then(() => db.exec("ROLLBACK"));
+        try { response = await route(request); }
+        finally { await release; }
+      } else {
+        response = await route(request);
       }
-      if (loseRevisionResponse && route === revisionPOST && JSON.parse(bytes.toString()).action === "save" &&
-          !JSON.parse(bytes.toString()).intent && response.status === 200) {
-        loseRevisionResponse = false; outgoing.destroy(); return;
+      const body = await response.text();
+      if (route === revisionPOST) {
+        const input = JSON.parse(bytes.toString());
+        raceBodies?.push(input);
+        observations.push({ action: input.action, bytes: bytes.byteLength, status: response.status, response_bytes: Buffer.byteLength(body) });
+        if (loseInitialResponse && input.intent === "initial_work" && response.status === 200) {
+          loseInitialResponse = false; outgoing.destroy(); return;
+        }
+        if (loseRevisionResponse && input.action === "save" && !input.intent && response.status === 200) {
+          loseRevisionResponse = false; outgoing.destroy(); return;
+        }
       }
       outgoing.writeHead(response.status, Object.fromEntries(response.headers)); outgoing.end(body);
     } catch { outgoing.writeHead(500); outgoing.end(); }
-  });
+  }
   try {
     db.pragma("foreign_keys = ON"); applyCanonicalDatabaseMigrations(db);
     const workspace = getOrCreateDefaultWorkspaceIdentityV01(db);
@@ -213,6 +238,7 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
     assert.equal((await call("augnes_define_repository_initial_work", firstSave)).reason, "first_work_write_failed");
     assert.deepEqual(db.serialize(), beforeInitialFailure, "admission and initial packet roll back together");
     db.exec("DROP TRIGGER fail_initial_write");
+    holdWriterForNextRevisionRequest = true;
     loseInitialResponse = true;
     const dispatches = observations.length;
     assert.equal((await call("augnes_define_repository_initial_work", firstSave)).status, "outcome_unknown");
@@ -300,6 +326,7 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
       assert.equal(reads, length === "64001" ? 0 : 2); assert(cancelled); assert.equal(stream.locked, false);
     }
     assert.deepEqual(db.serialize(), before, "every preview and refusal preserves all state");
+    holdWriterForNextRevisionRequest = true;
     const saved = await call("augnes_save_repository_work_revision", saveArgs);
     assert.equal(saved.status, "saved");
     const saveObservation = observations.at(-1)!;
@@ -427,16 +454,66 @@ export async function assertCompanionWorkRevisionEnvelopeV01(temporaryRoot: stri
     racePreview = await call("augnes_preview_repository_initial_work", raceArgs);
     assert.equal(racePreview.status, "previewed");
     select(consumerScope.project_id);
-    const requestsBeforeRace = observations.length;
-    const racers = await Promise.all([0, 1].map(() => call("augnes_define_repository_initial_work", { ...raceArgs, previewBinding: racePreview.preview_binding })));
-    assert.equal(observations.length, requestsBeforeRace + 2, "one dispatch per contender");
-    assert.equal(racers.filter(result => result.status === "saved").length, 1);
+    // Both calls use the same preview and bytes. Attribute outbound requests to
+    // their callers without changing the wire request or serializing the race.
+    const posts = [0, 0];
+    const caller = new AsyncLocalStorage<number>();
+    const created = channel("undici:request:create");
+    const onCreate = (message: unknown) => {
+      const { request } = message as { request: { method: string; origin: string; path: string } };
+      const contender = caller.getStore();
+      if (contender !== undefined && request.method === "POST" &&
+          String(request.origin) === manifest.effective_url && request.path === revisionTarget) posts[contender]++;
+    };
+    const beforeRace = observations.length;
+    const received: RaceRequests = { bodies: [], handlers: [] };
+    raceRequests = received;
+    created.subscribe(onCreate);
+    const settled = await Promise.allSettled(posts.map((_, index) => caller.run(index,
+      () => call("augnes_define_repository_initial_work", { ...raceArgs, previewBinding: racePreview.preview_binding })))).finally(() => {
+      created.unsubscribe(onCreate);
+      caller.disable();
+    });
+    raceRequests = undefined;
+    // A client can settle before its HTTP handler finishes. Join only requests
+    // that reached this fixture before reading responses or the database.
+    const responsesAtClientSettlement = observations.length - beforeRace;
+    await Promise.all(received.handlers);
+    const responses = observations.slice(beforeRace);
+    const expectedSave = { ...firstWire, repository_root: raceRoot, expected_snapshot_binding: raceArgs.expectedSnapshotBinding,
+      changes: raceArgs.changes, preview_binding: racePreview.preview_binding };
+    const matchingSaves = received.bodies.map(body => isDeepStrictEqual(body, expectedSave));
+    const packets = db.prepare("SELECT fingerprint FROM vnext_core_records WHERE project_id = ? AND record_kind = 'task_context_packet'")
+      .all(raceScope.project_id) as Array<{ fingerprint: string }>;
+    const admissions = (db.prepare("SELECT COUNT(*) AS n FROM vnext_local_operator_sessions WHERE project_id = ?")
+      .get(raceScope.project_id) as { n: number }).n;
+    // Preserve both returns and the durable state even when a later assertion fails.
+    console.log(JSON.stringify({ concurrent_initial_creation_observations: {
+      contenders: settled.map((row, index) => row.status === "fulfilled" ? {
+        posts: posts[index], status: row.value.status ?? row.value.repository_resolution?.status,
+        reason: row.value.reason, http_status: row.value.http_status, packet_fingerprint: row.value.packet_fingerprint,
+      } : { posts: posts[index], status: "rejected", reason: String(row.reason) }),
+      server_arrivals: received.handlers.length, matching_save_bodies: matchingSaves, responses_at_client_settlement: responsesAtClientSettlement,
+      route_statuses: responses.map(row => row.status),
+      stored_fingerprints: packets.map(row => row.fingerprint), admissions,
+    } }));
+    const racers = settled.map(row => {
+      if (row.status === "rejected") throw row.reason;
+      return row.value;
+    });
+    assert.deepEqual(posts, [1, 1], "one outbound save per contender");
+    assert.equal(received.handlers.length, 2, "both saves reached the HTTP fixture");
+    assert.equal(responses.length, 2, "both revision routes produced responses");
+    assert.deepEqual(matchingSaves, [true, true], "both requests carried the authorized initial save");
+    const successful = racers.filter(result => result.status === "saved");
+    assert.equal(successful.length, 1);
     assert(racers.every(result => result.status === "saved" || result.reason === "refresh_required" || result.status === "outcome_unknown"));
+    assert.deepEqual(packets, [{ fingerprint: successful[0].packet_fingerprint }], "the acknowledged first packet is the only persisted packet");
+    assert.equal(admissions, 1);
     // SQLite contention may be outcome_unknown; reconcile with explicit readback.
     const raceReadback = await call("augnes_resume_repository", { repositoryRoot: raceRoot });
     assert.equal(raceReadback.continuity.current_work.lineage_kind, "initial_user_defined");
     assert.equal(inspectPreExecutionProjectWorkRevisionChainV01(db, raceScope).packets.length, 1);
-    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM vnext_local_operator_sessions WHERE project_id = ?").get(raceScope.project_id) as { n: number }).n, 1);
     assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
     console.log(JSON.stringify({ concurrent_initial_creation: racers.map(result => ({ status: result.status, reason: result.reason })), unique_genesis: true,
       changed_runtime_authentication_role_recovery_and_root_refused: true, unrelated_selection_independent: true, explicit_resume_reconciled: true }));

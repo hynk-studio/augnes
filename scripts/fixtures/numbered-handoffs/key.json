@@ -1,0 +1,138 @@
+{
+  "v280e3b3d": {
+    "pair_id": "ly",
+    "snapshot": "before",
+    "target": "호박배",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ]
+  },
+  "v4182c12c": {
+    "pair_id": "lm",
+    "snapshot": "before",
+    "target": "모래지도",
+    "action": "hold",
+    "evidence_sets": [
+      [
+        "n7ad8",
+        "n48e2"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n7ad8",
+        "n48e2"
+      ]
+    ]
+  },
+  "v791e6632": {
+    "pair_id": "ly",
+    "snapshot": "after",
+    "target": "호박배",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n09cc",
+        "n8ca2",
+        "nb2f1"
+      ]
+    ]
+  },
+  "v80f5a472": {
+    "pair_id": "lm",
+    "snapshot": "after",
+    "target": "모래지도",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n7ad8",
+        "n48ea"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n7ad8",
+        "n48ea"
+      ]
+    ]
+  },
+  "v3d26c911": {
+    "pair_id": "equipment",
+    "snapshot": "before",
+    "target": "갈대교실",
+    "action": "proceed",
+    "evidence_sets": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "citation_paths": {
+      "n263b": [
+        "n160a",
+        "n263b"
+      ],
+      "n391c": null,
+      "n478d": null,
+      "n589e": [
+        "n160a",
+        "n589e"
+      ]
+    }
+  },
+  "v7a0164cb": {
+    "pair_id": "equipment",
+    "snapshot": "after",
+    "target": "갈대교실",
+    "action": "hold",
+    "evidence_sets": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "source_paths": [
+      [
+        "n160a",
+        "n263b"
+      ]
+    ],
+    "citation_paths": {
+      "n263b": [
+        "n160a",
+        "n263b"
+      ],
+      "n391c": null,
+      "n478d": null,
+      "n589e": [
+        "n160a",
+        "n589e"
+      ]
+    }
+  }
+}

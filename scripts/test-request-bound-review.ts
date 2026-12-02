@@ -5,6 +5,7 @@ import { createServer, request as httpRequest } from "node:http";
 import https from "node:https";
 import dns from "node:dns";
 import { Writable, Readable } from "node:stream";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, realpathSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -296,6 +297,28 @@ export async function testRequestBoundReview() {
         const applicationState = () => digest({ config: readFileSync(configPath, "utf8"), callbacks, verifyCalls,
             tables: db.prepare("SELECT name,sql FROM sqlite_master WHERE type='table' ORDER BY name").all().map((t: any) => [t.name, t.sql,
                 db.prepare(`SELECT * FROM "${t.name.replaceAll('"', '""')}"`).all().map(row => JSON.stringify(row)).sort()]) });
+        // Run the reference-following handoff with its own focused invocation;
+        // the registered Events/recovery child retains its existing workload.
+        if (process.argv.includes("--source-lookup")) {
+            const { checkReviewSourceLookup } = await import("./review-source-lookup-checks");
+            const lookupReviewer = async (name: string, args: object, foreign = false) => ((await (foreign ? adapter(b) : reviewer).handle(
+                modernMessage("tools/call", { name, arguments: args }))) as any).result.structuredContent;
+            await checkReviewSourceLookup({
+                db, scope: pa.scope, foreignScope: pb.scope, applicationState,
+                change: changes => writeWork(pa.root, changes), request, reviewer: lookupReviewer,
+                read: ref => lookupReviewer("augnes_read_review_request", { request_ref: ref }),
+                origin: args => op({ ...args, connection_ref: a.id }),
+                save: async prepared => {
+                    const preview = await call(prepared.revision_tool, prepared.revision_arguments);
+                    return call("augnes_save_repository_work_revision", { ...prepared.revision_arguments, previewBinding: preview.preview_binding });
+                },
+                coldReviewer: async (name, args) => (await stdioRequests([modernMessage("tools/call", { name, arguments: args })], a.id))[0].result.structuredContent,
+            });
+            assert.deepEqual(errors, []);
+            assert.equal(guard.attempts.length, 0);
+            console.log(JSON.stringify({ test: "review-source-lookup", status: "pass", elapsed_ms: Date.now() - started }));
+            return;
+        }
         let preservedStatusReads = 0, statusTarget: any, pendingTarget: any;
         async function statusOnly(action: () => Promise<void>) {
             const before = applicationState();
@@ -411,7 +434,31 @@ export async function testRequestBoundReview() {
         // protocol/isolation case. Delay the second continuation and version-race
         // history until those cases finish: revalidating that extra history on
         // each unrelated read adds cost without establishing another assertion.
-        const foreign = await request("B isolation fixture", b);
+        const material = await op({ action: "inspect", connection_ref: b.id });
+        const foreignRequest = { action: "request", connection_ref: b.id, expected_material_ref: material.material_ref, question: "B isolation fixture" };
+        const originalExec = Database.prototype.exec;
+        let releaseWriter: Promise<void> | undefined;
+        let foreign;
+        db.exec("BEGIN IMMEDIATE");
+        try {
+            // Release the competing connection on the next turn after the review
+            // actually tries to reserve the writer. Its async scope lookup runs first.
+            Database.prototype.exec = function (sql) {
+                if (this !== db && this.name === dbPath && sql === "BEGIN IMMEDIATE" && !releaseWriter) {
+                    releaseWriter = nextTurn().then(() => { db.exec("ROLLBACK"); });
+                }
+                return originalExec.call(this, sql);
+            };
+            foreign = await op(foreignRequest);
+            assert(releaseWriter, "review must have attempted its reservation while the writer was held");
+            assert.equal(foreign.status, "saved");
+            assert.deepEqual(db.prepare("SELECT request_ref FROM vnext_review_requests WHERE project_id=? AND question=?")
+                .pluck().all(pb.scope.project_id, foreignRequest.question), [foreign.request_ref]);
+        } finally {
+            Database.prototype.exec = originalExec;
+            await releaseWriter;
+            if (db.inTransaction) db.exec("ROLLBACK");
+        }
         await statusOnly(async () => {
             for (const ref of [foreign.request_ref, "sha256:" + "f".repeat(64), "malformed", null, 7])
                 assert.equal((await status(ref)).reason, "review_access_refused");
@@ -755,6 +802,11 @@ export async function testRequestBoundReview() {
         assert.equal((await reply(readA)).status, "saved");
         const preRead = await request("race before read");
         await writeWork(pa.root, { goal: "A2: revised material" });
+        const staleRequest = await raw({ action: "request", connection_ref: a.id, expected_material_ref: preRead.material_ref, question: "Review the previous revision" });
+        assert.equal(staleRequest.status, 409);
+        assert.equal(staleRequest.value.reason, "review_material_changed");
+        assert.equal(db.prepare("SELECT 1 FROM vnext_review_requests WHERE project_id=? AND question=?")
+            .get(pa.scope.project_id, "Review the previous revision"), undefined);
         assert.equal((await read(preRead.request_ref)).status, "changed");
         const preReply = await request("race after read"), readOld = await read(preReply.request_ref);
         await writeWork(pa.root, { goal: "A3: revised again" });

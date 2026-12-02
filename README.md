@@ -30,11 +30,21 @@ engine, require a model call or change the existing approval boundaries.
 [Authority](#repository-authority) ·
 [Verification](#canonical-verification)
 
-**Join an open research project.** In the [public research portfolio](https://github.com/hynk-studio/augnes/issues/1632),
-you can [test whether a pattern in penguin measurements holds within species and sex](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7002654468)
-or [check how a CSV reader handles a quoted line break](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7003942362).
-Each call links the data and a worked result. You can use your own tools and
-reply in the GitHub issue with a reproducible finding.
+**Public research.** Read the results and try the examples without installing
+Augnes. [Research portfolio and participation guide](https://github.com/hynk-studio/augnes/issues/1632)
+
+- **Palmer penguin bill depth and body mass.** The pooled slope was negative,
+  and all six species-by-sex slopes were positive on the same 333 birds.
+  [Published result](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724) ·
+  [Data and independent reproduction](https://github.com/hynk-studio/augnes/issues/1633)
+- **CSV, OpenRefine, and EPUB.** Two CSV readers agreed on 5,848 field values.
+  You can report observations on [quoted CSV fields and line breaks](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7003942362),
+  [OpenRefine recipes with a missing column](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7044820529),
+  and [EPUB return links after an extended image description](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7053596616).
+- **Stories260K neuron predictions.** The designated description tied the
+  last-word baseline at 58/72 on 24 held-out prompts.
+  [Published result](https://github.com/hynk-studio/augnes/issues/1634#issuecomment-7006509035) ·
+  [Public predictor and replay instructions](https://github.com/hynk-studio/augnes/issues/1687#issuecomment-7006498660)
 
 ## Try a method without setup
 
@@ -186,6 +196,8 @@ Supported operation and detailed managed-run/platform qualifications are in
 
 ## Quickstart
 
+To run Augnes from a checkout, see [local source setup](#local-source-setup).
+
 **Experimental llama.cpp host connection:** prepare a private MCP configuration
 for an existing local Companion or a permitted hosted Web file task using the
 [llama.cpp connection guide](docs/LLAMA_CPP_CONNECTIONS.md). Setup does not
@@ -249,17 +261,33 @@ can use **Prepare a source inspection** to select the new decision and its
 supporting files. That step uses one more record. Use a version that supports
 continued decisions to reopen or restore this history.
 
+### Local source setup
+
 The source checkout supports patched Node.js `^22.23.4 || ^24.22.1`
 with npm 10 or 11. Node 22 is a source compatibility line; Companion requires
-Node 24.22.1 or later within Node 24. Exact Local Canonical verification uses Node.js 24.22.1 and
-npm 11.16.0.
+Node 24.22.1 or later within Node 24. Exact Local Canonical verification uses
+Node.js 24.22.1 and npm 11.16.0.
 
-On a supported macOS development host, install the exact checkout-bound local
-Companion service once:
+From the source checkout, install both dependency sets:
 
 ```bash
 npm install
 npm --prefix apps/augnes_apps install
+```
+
+**Foreground development (including Linux and Windows).** From the same
+checkout, run:
+
+```bash
+npm run dev
+```
+
+Keep that terminal open while using Augnes.
+
+**macOS Companion service.** On a supported macOS development host, install
+the exact checkout-bound local service once:
+
+```bash
 npm run augnes:service:install
 ```
 
@@ -270,12 +298,8 @@ survives the installing terminal, starts at login, and recovers unexpected
 runtime failure. It grants no repository execution, managed-run Resume,
 provider, semantic, external-effect, publication, or merge authority. Stop or
 remove it reversibly with `npm run augnes:service:stop` or
-`npm run augnes:service:uninstall`. Linux and Windows service installation are
-unsupported; their source development flow remains foreground-only.
-
-For foreground source development, including Linux and Windows, install the
-same two dependency sets above and run `npm run dev` from this checkout instead
-of the service-install command. Keep that terminal open while using Augnes.
+`npm run augnes:service:uninstall`. The supported Linux and Windows source
+development path is foreground-only.
 
 Normal startup prepares the application-owned local database and does not
 reset or seed operator data. Ordinary reads and writes then connect only to that
@@ -607,9 +631,9 @@ configurable-root mode exists.
 
 ## Canonical verification
 
-GitHub is used for source control, pull requests, review, and history. This
-repository has no active GitHub Actions workflow; deciding verification is
-repository-owned Local Canonical execution.
+GitHub provides source control, pull requests, review and history.
+Product changes use repository-owned Local Canonical verification. Changes
+confined to verifier tooling can use focused evidence under PR review.
 
 Use:
 
@@ -631,7 +655,11 @@ and documentation dispositions use the bounded static checks and consumer review
 in the Local Canonical policy. Static checks do not qualify runtime behavior.
 
 `quick` is non-deciding developer feedback. `changed` runs the exact-SHA
-planner-selected lane. `full` deliberately runs the complete surface. Deciding
+planner-selected lane. On `verification-review` or `consumer-review`, it stops
+before execution and reports what needs review. Inspect `review_obligations`
+and carry forward the checks in `required_product_plan` when present.
+For a verifier change, use the accepted base to judge the exact candidate in
+the environment its behavior requires. `full` runs the complete surface. Canonical
 verification requires the exact clean head, repository-required Node/npm
 versions, planner-selected scope, successful cleanup, and a validated local
 receipt.

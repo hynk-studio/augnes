@@ -7,7 +7,10 @@ import { ATTEMPT_CONTRACT, hasRetiredQualificationMarker, supportsSourceCorrecti
 import { acquireCheckoutVerificationOwnership, releaseCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
 import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "./canonical-test-environment.mjs";
 import { createPrivateReviewExport, inspectPrivateReviewExport } from "./local-canonical-review-export.mjs";
-import { digest } from "./local-canonical-inputs.mjs";
+import { digest, freezeInputContract } from "./local-canonical-inputs.mjs";
+import { beginBrowserUse } from "./local-canonical-browser-identity.mjs";
+import { RECIPIENT_CHECK_IDS, selectionDigest } from "./canonical-verification-selection.mjs";
+import { buildPhasePlan } from "./run-local-canonical-verification.mjs";
 
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 
@@ -239,6 +242,20 @@ const reuseContext = {
   expectedPhaseIds: reuseReceipt.evidence.planner_targeted_phase_ids,
 };
 assert.equal(inspectReceiptForDecision(finalizeReceipt(reuseReceipt), reuseContext).valid_deciding_evidence, true);
+// Old receipts keep all three installs. A current pure reuse owner needs root
+// and Apps. Removing Apps is invalid even with a self-consistent phase list.
+const scopedReuse = structuredClone(reuseReceipt);
+scopedReuse.dependencies.policy = "owner_targeted_clean_npm_ci_for_selected_checks";
+scopedReuse.phases = scopedReuse.phases.filter(phase => phase.id !== "dependencies-web-planning");
+for (const missing of [null, "dependencies-nested"]) {
+  const sample = structuredClone(scopedReuse);
+  sample.phases = sample.phases.filter(phase => phase.id !== missing);
+  const ids = sample.phases.map(phase => phase.id);
+  sample.evidence.planner_targeted_phase_ids = ids;
+  const result = inspectReceiptForDecision(finalizeReceipt(sample), { ...reuseContext, expectedTargetedPhaseIds: ids, expectedPhaseIds: ids });
+  assert.equal(result.valid_deciding_evidence, missing === null);
+  if (missing) assert(result.issues.includes("receipt_targeted_dependency_provenance_invalid"));
+}
 for (const mutate of [
   (r) => r.phases.pop(),
   (r) => r.phases.push(structuredClone(r.phases.at(-1))),
@@ -363,6 +380,59 @@ for (const [label, mutate, issue] of [
   mutate(candidate, context);
   const result = inspectReceiptForDecision(finalizeReceipt(candidate), context);
   assert.equal(result.valid_deciding_evidence, false, label); assert(result.issues.includes(issue), `${label}: ${result.issues}`);
+}
+// A fully passing synthetic v4 receipt for the new workload, then independent
+// stock against missing, stale, mislabelled and interrupted evidence.
+{
+  const receipt = structuredClone(targetedReceipt);
+  receipt.receipt_version = 4;
+  const tree = receipt.repository.tree_sha = "7".repeat(40);
+  const base = receipt.repository.base_sha, head = receipt.repository.head_sha;
+  const selection = { schema: "augnes.verification-selection.v1", base, head, tree,
+    checks: ["web-succession-browser"], reason: "Verify the recipient draft." };
+  const ids = [...targetedPhaseIds.slice(0, 4), ...RECIPIENT_CHECK_IDS];
+  const definitions = buildPhasePlan({ mode: "changed", selectedPlan: "owner-targeted", baseSha: base, headSha: head,
+    targetedPhaseIds: ids, selection });
+  const ownerIds = ["reviewed-recipient-presentation"];
+  Object.assign(receipt.evidence, { verification_selection: selection, planner_targeted_phase_ids: ids,
+    planner_owner_ids: ownerIds, planner_browser_phase_ids: ["web-succession-browser"] });
+  const resourcesOwner = createCanonicalTestResourceRoot("ag-resource-test-");
+  try {
+    const file = path.join(resourcesOwner.root, "fixture-browser");
+    writeFileSync(file, "fixture browser observation\n", { mode: 0o700 });
+    const use = beginBrowserUse(file, { consumer: "web-planning", env: {}, emit() {} });
+    use.version("Fixture/1.0"); use.version("Fixture/1.0", "cdp");
+    const observation = use.finish();
+    receipt.phases = definitions.map(def => ({ ...structuredClone(baseReceipt.phases[0]), id: def.id,
+      command: def.display, cwd_scope: def.cwdScope, exclusive: def.exclusive, browser: def.browser,
+      base_sha: def.base_sha, head_sha: def.head_sha, environment_fingerprint: "a".repeat(64),
+      browser_use: def.browser ? [observation] : [], cleanup: { completed: true, remaining_owned_processes: 0,
+        termination_reason: "natural_exit", exit_observed: true, streams_closed: true, listener_residue_count: def.browser ? 0 : null } }));
+    const resources = ["codex-preferences", "user-instructions", "auth-location", "git-config", "node-executable", "browser-executable"]
+      .map(id => ({ id, file, classification: "execution", ...(id === "browser-executable" ? { readOnlyExecutable: true } : {}) }));
+    const inputs = freezeInputContract({ pathKind: "canonical-conservative-v1", resources, binding: {
+      head, tree, executor_fingerprint: receipt.executor.source_fingerprint, selection_sha256: selectionDigest(selection),
+      phase_inventory: digest(definitions), phase_environment_fingerprints: ids.map(id => ({ id, fingerprint: "a".repeat(64) })) } });
+    inputs.check(); receipt.inputs = inputs.snapshot();
+    receipt.attempt = { contract: ATTEMPT_CONTRACT, number: 1, attempt_id: receipt.run.id, head, tree,
+      contract_fingerprint: receipt.inputs.fingerprint, selection_sha256: selectionDigest(selection),
+      prior_attempt_id: null, recovery: null, budget: { initial: 1, recovery: 1 } };
+    receipt.outcome = { disposition: "completed_success", execution: "complete_pass", validity: "valid_within_observed_scope", safety: "preserved_within_observed_scope" };
+    const context = { ...targetedContext, expectedPhaseIds: ids, expectedTargetedPhaseIds: ids, expectedOwnerIds: ownerIds,
+      expectedDefinitions: definitions, expectedSelection: selection, currentAttemptRecordsValid: true, currentInputStateValid: true };
+    const inspect = value => inspectReceiptForDecision(finalizeReceipt(value), context);
+    assert.deepEqual(inspect(receipt).issues, []);
+    for (const mutate of [
+      r => { delete r.evidence.verification_selection; }, r => { r.evidence.verification_selection.reason += " altered"; },
+      r => { r.inputs.binding.phase_inventory = "a".repeat(64); }, r => { r.phases.pop(); },
+      r => { r.phases.at(-1).browser_use = []; }, r => { r.phases.at(-1).browser = false; },
+      r => { r.phases.at(-1).command = "npm test"; }, r => { r.phases.at(-1).cleanup.streams_closed = false; },
+      r => { r.evidence.planner_browser_phase_ids = []; }, r => { r.phases.at(-1).status = "not_run"; },
+    ]) {
+      const copy = structuredClone(receipt); mutate(copy);
+      assert.equal(inspect(copy).valid_deciding_evidence, false);
+    }
+  } finally { assert(cleanupCanonicalTestResources([resourcesOwner])[0].completed); }
 }
 assert.deepEqual(
   inspectReceiptForDecision(finalizedTargetedReceipt, targetedContext),

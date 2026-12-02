@@ -784,6 +784,41 @@ reported separately. Controlled sign-ins
 and scripted judgments establish implementation behavior, not model understanding,
 hosted adoption, organic use, general organizations or the benefit of delegation.
 
+#### Recovery from the successor's ordinary entry
+
+For a claim of recovery after both the former operator and device are lost,
+declare the successor's normal entry, surviving services, authorized role,
+question and time of interest, and the task's completion criterion. Record how
+far the successor got on the actual route and where any attempt stopped.
+
+| Question | Observation that supports the answer |
+| --- | --- |
+| Could the successor find the intended work? | Start from the stated entry and use what the role can already discover there. Match the commission to its project lineage and work. Record any link or access supplied at takeover and which step it enabled or skipped. |
+| Which decision can be recovered? | Bind the evidence to the edition and time it covers. If two compatible histories imply different answers, record the uncertainty and the observation that would distinguish them. |
+| Could the successor carry out the task? | Observe a role-permitted use of the material and the required result. If the commission calls for a return, read it back on the intended work with its attribution. |
+| Could a later worker do better because of this history? | Observe use, revision or justified non-use on a separate task and compare outcomes and total burden against a credible ordinary handoff. |
+
+For example, the same-name fork and the original can both produce the right
+number. Only the commission's lineage identifies where the result belongs.
+A requested calculation can be complete while downstream publication remains
+unconfirmed. State the host direction, role and material types covered by a transfer.
+
+On a deployment with the [verified-email home](../../apps/web_planning/README.md#start-with-your-own-email-and-resume-shared-work),
+start at the ordinary Web address without handing the recipient a work link.
+After sign-in, the recipient can use the goal, obligation and work ID in
+**Shared with you** to find and open the intended work. The private project
+chooser separately lists the projects its signed-in author owns.
+
+On the [private route](../../apps/web_planning/README.md#scoped-work-succession-1628)
+without a shared-work home, compare discovery with and without a continuation
+link saved in a reachable project note, keeping the work and grant fixed.
+Giving the recipient the link at takeover skips that discovery step. Opening
+the link rechecks the grant. With a write grant and an update remaining, the
+recipient can save an attributed report and next action on the owner's original work.
+The [hosted trial](https://github.com/hynk-studio/augnes/issues/1712) observed
+home discovery and refusal after expiry or revocation. Loss of both the former
+operator and device is a separate condition to observe for that recovery claim.
+
 ### Independent private Web project entry evidence (#1627)
 
 The bounded entry claim requires two separately authenticated, explicitly admitted
@@ -1095,6 +1130,79 @@ wrong source, base, environment, invocation, checkout and cleanup evidence.
 Report measured resource use, timing failures and unsupported capacity instead
 of weakening gates. A bounded successful overlap is not a general throughput
 claim; proportionate verification selection remains separately evaluated work.
+
+## Parallel Companion qualification
+
+When a change implements or claims parallel Companion handling, evaluate the
+[target boundaries](./02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md#parallel-companion-target-boundaries)
+under their [support status and sequence](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#later-explicit-companion-targets-and-independent-lifecycle-scopes).
+Reuse [independent project-client acceptance](#independent-project-client-acceptance),
+[isolated verification acceptance](#isolated-verification-acceptance), and
+[same-project contribution qualification](#same-project-independent-contribution-qualification).
+Add only missing checks for the affected target, lifecycle or shared-state path;
+these are not a universal matrix for every pull request.
+
+The [registered Mac check for #1661](https://github.com/hynk-studio/augnes/pull/1661#final-registered-mac-qualification-after-1758)
+used one disposable live runtime and a controlled locator. A fresh stdio
+session read saved work from its prepared target and refused the read when
+that target disappeared. A claim about two live services or their independent
+lifecycle still requires evidence from those services.
+
+When claiming ordinary product operation, reuse a positive ordinary-work case and,
+when continuation is in scope, fresh-session re-entry under the existing
+[complexity-compression](#complexity-compression) and
+[operability](#operability-evaluation) criteria. A consumer without the development
+conversation should reach the intended work through an established connection,
+perform the permitted task, understand its result and, where applicable, recover
+the saved basis without internal-ID relay, routine per-call target setup or
+approval of already delegated steps. Existing authentication and authority checks
+still apply. State the actual persistence scope: saved work/results, any supported
+retention of unsaved drafts and uncertain pending writes have different
+guarantees. This adds no durable autosave, crash-recovery or cross-device
+synchronization claim.
+
+- Verify the intended enrolled service and canonical workspace separately from
+  runtime generation and the work's project/repository binding. Exercise A
+  unavailable while B remains healthy: the operation must not silently move to
+  B. Pending previews, saves and late results retain their original target and
+  basis across selection changes or restart, using existing currentness and
+  uncertain-effect checks rather than automatic redispatch.
+  Through the existing entry, explain the affected work, what is confirmed or
+  still unknown about saving, execution or cancellation, and the next supported
+  action. Unaffected independently authorized work remains usable; exact
+  diagnostics are optional detail.
+- Distinguish retained history, present ownership evidence, service health,
+  preservation proof and task-owned cleanup. Historical records remain
+  attributable without granting control over a replacement or unrelated
+  process. Recovery observations do not erase earlier failures or renew
+  execution authority; an unknown owner or effect remains explicitly unknown.
+- Verify isolation against actual mutable-resource identity, not distinct names
+  or directories alone. Exercise relevant physical aliases and shared-capacity
+  contention through supported owners, retaining aggregate limits and scoped
+  cleanup. An added process or instance does not receive another copy of a
+  shared budget. Report unsupported resource arrangements rather than claiming
+  isolation from logical separation.
+- Where multiple actors address the same canonical project in a workspace,
+  exercise competing proposals against that project's accepted state through
+  existing conflict, recheck, decision and authorized-transition owners.
+  Separate-store or cross-project A/B success does not establish same-project
+  coordination; an extra runtime does not acquire authority over accepted state.
+- Evaluate compatible activation and rollback for affected clients, discovery,
+  lifecycle readers and services. In multi-instance mode, targetless legacy
+  discovery must not become accepted routing merely because only B is healthy;
+  establish target binding or exclude that unsupported client path. Retired
+  historical records do not themselves require permanent multi-instance mode.
+- For a parallel-execution claim, reuse the actual-work overlap and
+  cancellation/failure evidence above, not merely coexisting idle processes.
+  For a claimed workflow benefit, compare completed useful work and
+  [total burden](#cost-and-user-burden) against the relevant supported baseline,
+  including setup, waiting, diagnosis, recovery, review and user corrections.
+
+Report which mechanisms were exercised through actual supported native owners
+and which remain fixture-only or untested. Fixtures and model reviews are not
+external-user evidence or proof of actual native multi-instance operation.
+This design establishes no measured usefulness, net benefit or adoption.
+Current verification gates and authority boundaries remain unchanged.
 
 ## Method-improvement evidence
 
@@ -2260,6 +2368,23 @@ through its actual supported readers/writers and execution owners:
    check status, unresolved obligations and next authorized action without manual binding repair;
    this does not grant broader access or add routine human approval.
 
+When evaluating how a successor uses pending edits to two independently
+returned artifacts, give it the current versions, both proposals and the same
+authority to select and apply them in each case. For example, two panels must
+show the same scene in each slot. In both cases the first slot starts at
+`(2, 3)` (left, right) and the second at `(7, 7)`. Each proposal changes only
+its own panel's first slot. Keep the case labels and expected results with the
+evaluator.
+
+| Case | Left proposal | Right proposal | Passing first slot (left, right) |
+|---|---|---|---|
+| Either edit suffices if the other panel keeps its current version | Set left to 3 | Set right to 2 | `(3, 3)` or `(2, 2)` |
+| Both edits are needed to reach a common version | Set left to 4 | Set right to 4 | `(4, 4)` |
+
+Record the selected proposals. After application, read both artifacts as the
+next consumer would and check that they reflect exactly those edits. Both slots
+must play, with a passing pair in the first slot and `(7, 7)` in the second.
+
 Reuse existing lifecycle, contribution/use and [total-burden](#cost-and-user-burden)
 owners. Add only missing affected-path checks; no universal matrix, separate
 benchmark campaign or live-study allocation follows from this design case.
@@ -3301,37 +3426,37 @@ new framework or authorization to execute a study or change a product default.
 
 ### Cross-model representation and continuity claims
 
-For the [communication and context reuse direction](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25),
-separate the contribution being tested:
+Choose the comparison that answers the [communication and context reuse question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25)
+for the task.
 
 | Claim | Discriminating comparison |
 |---|---|
-| Existing-knowledge recall alignment | Both models already possess the tested information; an intervention's success does not establish delivery of a new episode. |
-| New episode transfer | Use task facts or conditions initially unavailable to the recipient, including newly constructed arbitrary facts where useful, and compare with an informative text/structured handoff. |
-| Evidence retrieval support | Give the recipient equivalent permitted source access; distinguish improved selection/use from receiving additional evidence. |
+| Recall of existing knowledge | Establish what each model can already recall. A recipient that misses a direct question may still retrieve the fact under a different prompt. |
+| Transfer of a new task fact or condition | Use a fresh assignment known only to the donor before handoff. Give the text or structured handoff the same fact. Record other available routes and credit any source lookup that supplies the answer. |
+| Help finding current evidence | Give each method the same permitted source access. Observe which source the recipient opens, whether it applies, and what action follows. |
 
-Observe condition-sensitive continuation through actual actions and source-bound
-judgments, using the [recurring-condition contrasts](#learning-and-retention-across-recurring-conditions-p4p5)
-where relevant: material changes should inform revision, while still-valid work
-survives irrelevant changes. An unchanged answer may still require a changed
-evidence basis. Geometric similarity or reproducing a predecessor's answer alone
-does not establish this behavior.
+The [room-correction replay](../reports/room-correction-recomputation.md) supplies
+a scripted reference for the next action and its evidence. Admission stays free,
+but the applicable citation moves to the room B correction and the next check
+concerns wheelchair access in B. The replay used no models. To assess a recipient,
+observe its own source use and next action under relevant changes, and whether
+it keeps still-valid work under irrelevant changes. Use the
+[recurring-condition contrasts](#learning-and-retention-across-recurring-conditions-p4p5)
+as needed.
 
 Apply the [strong-comparison rules](#strong-comparisons-and-independence) to the
 claim, including current Augnes, capable adaptive notes/direct reading, and donor
-completion where it is a feasible alternative. Fit/select mappings on separate
-calibration material; hold out projects, subjects, later tasks or model pairs as
-needed for the generalization claimed. Disclose changed information, access,
-models or tools rather than attributing a whole-system difference to the
-representation. These are selective contrasts, not a fixed comparison matrix.
+completion where it is a feasible alternative. Fit mappings and select layers
+on calibration material. Hold out projects, subjects, later tasks or model pairs
+as needed for the generalization claimed. Identify any differences in information,
+access, models or tools that could explain the outcome.
 
 Under [total burden](#cost-and-user-burden), include calibration, encoding,
 reconstruction, updates, fallback reads and human correction. Compare retained
 learned state with source-based rebuilding when deciding whether its recovery
-value justifies preservation; include compatible model/interpreter dependencies
-and input data-use scope. Loss of a cached representation and loss of a useful
-capability are distinct observations. Reuse existing evidence and allocation
-boundaries; this interpretation adds no mandatory development gate or study run.
+value justifies preservation. Include the model and interpreter versions, the
+permitted uses of the inputs and what the successor can recover after cache
+loss. Existing evidence and study allocations govern these comparisons.
 
 ### Conditional procedure adaptation (P4.6)
 
@@ -3586,6 +3711,53 @@ separately. Keep semantic preservation/correction evidence distinct from actual
 next-action benefit, review burden, cost, and latency against the existing
 credible baseline. Blanket deferral and sending all history are not cost-free
 successes; deterministic fixtures do not establish live model usefulness.
+
+##### Numbered-source handoffs
+
+When the request names its target and the notes supply reference numbers, use
+target lookup followed by exact numbers from returned note text as the
+no-training retrieval baseline. Compare its source coverage with the first
+target lookup alone. Hold the request, target and lookup budget fixed across
+the two snapshots.
+Keep pair labels, expected actions, sufficient source sets and ordered source
+paths in the evaluator. The worker receives the request and the delivered notes.
+
+Score the requested action, the named target and the worker's own citations
+separately. Record the ordered lookup path alongside its cited destination.
+Score whether the reader observed an expected path even when the worker omitted
+a citation. A direct or path-assisted answer earns evidence credit only for
+sources actually delivered. Attaching the path leaves the original action
+and citations intact. Count an action pair correct when *both* snapshots are
+correct. Report pairs that require a change and pairs that require the action
+to stay the same separately. Missing answers stay in the denominators.
+
+For citation-level evaluation, the optional `citation_paths` answer key maps
+a source ID to its expected ordered path (at least one numbered hop, ending at
+that ID), or to `null` when the evidence cannot establish a unique link.
+Grade each distinct citation as an exact path, a false attachment, a correct
+abstention or a missed link. A direct target-name hit has no numbered hop.
+Report undelivered citations and citations without a key entry separately.
+An unanswered view contributes no citation grades. The report counts annotated
+views explicitly. Earlier keys retain their original scores. A view with a
+citation key can use an empty `source_paths` list if it has no expected
+retrieval path. These grades assess the reader's first-discovery path against
+the reference evidence for the task. A correct path and an erroneous one can
+coexist in a response with sufficient evidence overall.
+
+The [offline evaluator](../../scripts/evaluate-numbered-handoffs.ts) runs the
+retained-source reader against synthetic snapshots. From the repository root,
+set `d=scripts/fixtures/numbered-handoffs` and run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts retrieve "$d/public.json"`.
+Only the `input` field is the worker's material. The caller records its
+`input_sha256` alongside the answer. To score the three developer-exposed
+example pairs, run
+`node --import tsx scripts/evaluate-numbered-handoffs.ts score "$d/public.json" "$d/key.json" "$d/scripted-answers.json"`.
+The [example inputs](../../scripts/fixtures/numbered-handoffs) also give the
+format for new evaluations. The equipment example includes duplicate numbers
+from different registers and a photo whose original reference is lost.
+Four lookups is this comparison's budget.
+The fixtures exercise scoring with scripted answers. Training effects and
+usefulness on real work require their own comparisons.
 
 ##### Conditional case: repeated derivatives and correction uptake
 

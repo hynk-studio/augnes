@@ -1,6 +1,6 @@
 // Actual Operator proxy / HTTP / canonical-writer integration. Disposable only.
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +33,13 @@ const tools = { read: "augnes_read_repository_result_work", compare: "augnes_com
   preview: "augnes_preview_repository_result_work", save: "augnes_prepare_repository_result_work" };
 const obligation = "Organiser approval remains pending. Do not publish, send invitations or book the room.";
 const omitted = "UNSELECTED_PRIVATE_NOTE: the earlier poster colour discussion is outside this capacity correction.";
-let origin = "", requestId = 0, dropNextSave = false, droppedSaves = 0;
+type SaveRace = {
+  handlers: Promise<void>[];
+  completed: number;
+  responses: { previewBinding: string; httpStatus: number; fingerprint: string | null; dropped: boolean; connectionOpen: boolean }[];
+};
+let origin = "", requestId = 0;
+let activeSaveRace: SaveRace | undefined;
 const operations: unknown[] = [], serverErrors: string[] = [];
 const routes: Record<string, (request: Request) => Promise<Response>> = {
   "/api/augnes/read/codex-repository-continuity": resumeRoute,
@@ -41,9 +47,15 @@ const routes: Record<string, (request: Request) => Promise<Response>> = {
   "/api/augnes/repository-work-revision": revisionRoute,
   "/api/augnes/repository-result-work": resultRoute,
 };
-const server = trackServerConnections(createServer(async (req, res) => {
+const server = trackServerConnections(createServer((req, res) => {
+  const url = new URL(req.url!, origin);
+  const race = req.method === "POST" && url.pathname === "/api/augnes/repository-result-work" ? activeSaveRace : undefined;
+  const handled = serve(req, res, url, race);
+  if (race) race.handlers.push(handled.finally(() => { race.completed++; }));
+}));
+
+async function serve(req: IncomingMessage, res: ServerResponse, url: URL, race?: SaveRace) {
   try {
-    const url = new URL(req.url!, origin);
     if (["/healthz", "/api/healthz"].includes(url.pathname)) {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ ok: true, name: "augnes-console", service: "augnes-ui", status: "ready", mode: "http", live_core_status: "ready", recovery_mode: false,
@@ -59,12 +71,15 @@ const server = trackServerConnections(createServer(async (req, res) => {
       assert(before.equals(db.serialize()), "Read, comparison and full preview must not write");
     operations.push({ route: url.pathname, action: parsed.action ?? "read", http_status: response.status,
       status: result.status ?? null, refusal: result.error?.code ?? null, packet_fingerprint: result.packet_fingerprint ?? null });
-    if (dropNextSave && url.pathname.endsWith("repository-result-work") && parsed.action === "save" && result.status === "saved") {
-      dropNextSave = false; droppedSaves++; res.destroy(); return;
+    if (race && parsed.action === "save") {
+      const dropped = result.status === "saved" && !race.responses.some(row => row.dropped);
+      race.responses.push({ previewBinding: parsed.preview_binding, httpStatus: response.status, fingerprint: result.packet_fingerprint ?? null,
+        dropped, connectionOpen: res.socket?.destroyed === false });
+      if (dropped) { res.destroy(); return; }
     }
     response.headers.forEach((value, key) => res.setHeader(key, value)); res.writeHead(response.status).end(text);
   } catch (error) { serverErrors.push(String(error)); res.writeHead(500).end('{"fixture_error":true}'); }
-}));
+}
 
 async function raw(name: string, args: object): Promise<any> {
   try { return await handleMessageV01({ jsonrpc: "2.0", id: ++requestId, method: "tools/call", params: { name, arguments: args } }); }
@@ -282,17 +297,47 @@ async function main() {
   const uncertain = await fixture("uncertain-concurrent-save");
   const otherDraft = { ...uncertain.draft, definition: { ...uncertain.definition, goal: "Prepare the alternative 24-seat workshop draft" } };
   const otherPreview = await call(tools.preview, otherDraft);
-  const beforeRace = coreRows(), beforeRuns = runRows(); dropNextSave = true;
-  const raced = await Promise.all([raw(tools.save, uncertain.save), raw(tools.save, { ...otherDraft, previewBinding: otherPreview.preview_binding })]);
-  assert.equal(droppedSaves, 1); assert.equal(coreRows().length, beforeRace.length + 1);
+  const beforeRace = coreRows(), beforeRuns = runRows();
+  const race: SaveRace = { handlers: [], completed: 0, responses: [] };
+  const snapshot = () => ({
+    handlers_completed: race.completed, dropped_responses: race.responses.filter(row => row.dropped).length,
+    packets: db.prepare("SELECT fingerprint FROM vnext_core_records WHERE project_id = ? AND record_kind = 'task_context_packet' ORDER BY fingerprint")
+      .pluck().all(uncertain.scope.project_id) as string[],
+    admissions: db.prepare("SELECT COUNT(*) FROM vnext_local_operator_sessions WHERE project_id = ?").pluck().get(uncertain.scope.project_id) as number,
+  });
+  const before = snapshot();
+  activeSaveRace = race;
+  const callers = await Promise.all([uncertain.save, { ...otherDraft, previewBinding: otherPreview.preview_binding }].map(async args => {
+    const result = await raw(tools.save, args);
+    const droppedBeforeSettlement = race.responses.some(row => row.previewBinding === args.previewBinding && row.dropped);
+    return { previewBinding: args.previewBinding, result, droppedBeforeSettlement };
+  }));
+  activeSaveRace = undefined;
+  const atSettlement = snapshot();
+  await Promise.all(race.handlers);
+  const afterHttp = snapshot();
+  console.log(JSON.stringify({ concurrent_successor_save_observations: { before, at_caller_settlement: atSettlement,
+    after_http_handlers: afterHttp, responses: race.responses, callers: callers.map(({ previewBinding, result, droppedBeforeSettlement }) =>
+      ({ previewBinding, status: result.result?.structuredContent?.status ?? null, droppedBeforeSettlement })) } }));
+  assert.equal(afterHttp.handlers_completed, 2); assert.equal(race.responses.length, 2);
+  const dropped = race.responses.filter(row => row.dropped);
+  assert.equal(dropped.length, 1); assert.equal(dropped[0].httpStatus, 200);
+  const winner = callers.find(row => row.previewBinding === dropped[0].previewBinding);
+  assert(winner?.droppedBeforeSettlement, "The intentional response drop must precede settlement of its caller");
+  assert(dropped[0].connectionOpen, "The fixture must destroy an open connection to inject response loss");
+  assert.equal(winner.result.result?.structuredContent?.status, "outcome_unknown");
+  assert.deepEqual(afterHttp.packets.filter(fp => !before.packets.includes(fp)), [dropped[0].fingerprint]);
+  assert.equal(afterHttp.admissions, before.admissions + 1);
+  assert.equal(coreRows().length, beforeRace.length + 1);
   assert.deepEqual(runRows(), beforeRuns);
+  const raced = callers.map(row => row.result);
   assert(raced.every(result => result.error || result.thrown || result.result?.isError), "Dropped delivery and concurrent contention must not claim confirmed saves");
-  assert(raced.some(result => result.result?.structuredContent?.status === "outcome_unknown"));
   // Explicit normal Resume/readback reconciles the unknown response. No save retry.
   const reconciled = await resume(uncertain.root);
   const readback = await call("augnes_read_repository_work_sources", { repositoryRoot: uncertain.root,
     expectedSnapshotBinding: reconciled.continuity.snapshot.binding, includeWorkDefinition: true });
   assert.equal(readback.status, "available");
+  assert.equal(readback.packet_fingerprint, dropped[0].fingerprint);
   assert([uncertain.definition.goal, otherDraft.definition.goal].includes(readback.work_definition.goal));
   assert.equal(readback.sources.length, 4);
   await refusal(tools.save, uncertain.save, /^refresh_required$/);
@@ -303,7 +348,7 @@ async function main() {
     predecessor: { run_id: f.completed.receipt.run_id, receipt_id: f.completed.receipt.receipt_id,
       execution: f.completed.receipt.execution.status, verification: f.completed.receipt.verification.status },
     fresh_consumer: consumed, adverse, concurrent_lost_response: { responses: raced, reconciled_definition: readback.work_definition,
-      appended_packets: 1, dropped_responses: droppedSaves, replay_supported: false },
+      appended_packets: 1, dropped_responses: afterHttp.dropped_responses, replay_supported: false },
     operations, recovery: "valid", external_requests: guard.attempts.length, model_calls: 0,
     child_cleanup: { exit_observed: consumer.exit_observed, streams_closed: consumer.streams_closed,
       cleanup_completed: consumer.cleanup_completed, remaining_owned_processes: consumer.remaining_owned_processes } }));
