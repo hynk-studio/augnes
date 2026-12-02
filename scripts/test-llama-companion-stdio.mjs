@@ -120,6 +120,40 @@ for (const changes of [
   fixtureCount++;
 }
 
+// An over-wide Preview can show the right result while binding an over-wide
+// request. The next Preview must use the model's submitted criterion order.
+const proposedCriteria = [...definition.success_criteria, "Confirm the UTC timestamp"];
+const broadChanges = { ...definition, success_criteria: proposedCriteria, sources: {} };
+const previewAfter = { ...definition, success_criteria: [...proposedCriteria].reverse() };
+for (const [changes, after, expectedNarrower] of [
+  [broadChanges, previewAfter, true],
+  [{ success_criteria: proposedCriteria, non_goals: definition.non_goals }, previewAfter, true],
+  [{ ...broadChanges, goal: "A different goal" }, { ...previewAfter, goal: "A different goal" }, false],
+  [{ ...broadChanges, non_goals: ["A different non-goal"] }, { ...previewAfter, non_goals: ["A different non-goal"] }, false],
+  [{ ...broadChanges, sources: { deselect: [packetFingerprint] } }, previewAfter, false],
+  [{ ...broadChanges, success_criteria: definition.success_criteria }, definition, false],
+]) {
+  const args = { repositoryRoot: "/fixture/project", expectedSnapshotBinding: snapshotBinding, changes };
+  const message = { method: "tools/call", params: { name: "augnes_preview_repository_work_revision", arguments: args } };
+  const projection = { status: "previewed", expected_snapshot_binding: snapshotBinding, preview_binding: previewBinding,
+    definition: { before: definition, after }, sources: { before: [note], after: [note] } };
+  const original = { result: { content: [{ type: "text", text: "Preview only." }], structuredContent: projection } };
+  let calls = 0;
+  const response = await handleLlamaMessageV01(message, async received => {
+    assert.equal(received, message);
+    calls++;
+    return original;
+  });
+  assert.equal(calls, 1);
+  const data = JSON.parse(response.result.content[1].text.split("\n").at(-1));
+  assert.deepEqual(data, expectedNarrower
+    ? { repositoryRoot: args.repositoryRoot, expectedSnapshotBinding: snapshotBinding, changes: { success_criteria: proposedCriteria } }
+    : { previewBinding });
+  assert.deepEqual(response.result.content.at(-1), { type: "text", text: JSON.stringify(projection) });
+  assert.deepEqual(original.result.content, [{ type: "text", text: "Preview only." }]);
+  fixtureCount++;
+}
+
 // Non-tool messages, notifications, plain text tools and JSON-RPC errors keep
 // their original envelope. Exceptions still reach the existing stdio owner.
 for (const [message, original] of [

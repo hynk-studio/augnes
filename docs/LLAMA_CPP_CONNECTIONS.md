@@ -160,8 +160,10 @@ before choosing **Allow once**.
 
 For an authorized revision, keep the Preview call's original arguments. Inspect
 the full before/after views, then copy those arguments and add `previewBinding`
-from the returned `preview_binding` for Save. If the edit changed only
-`success_criteria`, leave `non_goals` and `sources` out of `changes`.
+from the returned `preview_binding` for Save. For a success-criteria-only edit,
+send only `success_criteria` in `changes`. If Preview also received unchanged
+fields, the adapter can show the arguments for a criteria-only Preview. Submit
+that Preview and use the binding it returns when you save.
 Preview a different edit before saving it. After Save, Resume and read back the
 revised work. A continuity save records the edit. Execution and result acceptance
 have their own evidence.
