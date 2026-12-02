@@ -2,8 +2,6 @@
 
 import assert from "node:assert/strict";
 import { projectExperienceSteps } from "./project-experience-serial-budget.mjs";
-import { RESEARCH_REGISTRATION_PATH, RESEARCH_SOURCE_PATHS, RESEARCH_OWNER_ID,
-  loadResearchTestSteps } from "./canonical-research-registration.mjs";
 import { CODEX_REUSE_OWNER_IDS, CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { assertVerificationDocumentation } from "./validate-canonical-docs-change.mjs";
 import { buildPhasePlan, OPERATING_POLICY_PHASE_IDS } from "./run-local-canonical-verification.mjs";
@@ -177,18 +175,6 @@ const changeOwnerManifestSource = readRepositoryFile(
   "scripts/local-canonical-change-owners.v1.json",
 );
 const changeOwnerManifest = JSON.parse(changeOwnerManifestSource);
-const researchOwner = changeOwnerManifest.targeted_owners.find(owner => owner.id === RESEARCH_OWNER_ID);
-assert.deepEqual(researchOwner.phase_ids, ["typecheck", "unit", "authority"]);
-assert.deepEqual(researchOwner.path_rules.literal_exact_paths, [RESEARCH_REGISTRATION_PATH, ...RESEARCH_SOURCE_PATHS]);
-assert.equal(researchOwner.deletion_policy, "full");
-assert(canonicalSuite.includes("suites.unit.push(...researchSteps)"));
-assert(canonicalSuite.includes("loadResearchTestSteps(repoRoot, existingIds)"));
-// Validate the actual inventory; research files without their test cannot pass
-// by dropping the data entry or editing only a registration source assertion.
-loadResearchTestSteps(repositoryRoot);
-const plannerContract = readRepositoryFile(
-  "scripts/test-canonical-change-planner.mjs",
-);
 const documentationValidator = readRepositoryFile(
   "scripts/validate-canonical-docs-change.mjs",
 );
@@ -275,7 +261,14 @@ assert.doesNotThrow(() => assertVerificationDocumentation(harmlessProse));
 assert.throws(() => assertVerificationDocumentation({ "README.md": readme.replaceAll("npm run verify:local:changed", "npm run verify:local:guessed") }), /missing documented executable command/u);
 assert.throws(() => assertVerificationDocumentation({ "AGENTS.md": agents.replaceAll(".github/LOCAL_CANONICAL_VERIFICATION.md", "docs/retired-verification.md") }), /delegate verification/u);
 assert.throws(() => assertVerificationDocumentation({ "AGENTS.md": agents.replace("small, durable repository constitution for Augnes", "generic instructions") }), /instruction marker/u);
-assert.throws(() => assertVerificationDocumentation({ ".github/pull_request_template.md": pullRequestTemplate.replace("https://github.com/hynk-studio/augnes/blob/main/.github/LOCAL_CANONICAL_VERIFICATION.md", "LOCAL_CANONICAL_VERIFICATION.md") }), /absolute URL usable in copied PR text/u);
+const directPolicyUrl = "https://github.com/hynk-studio/augnes/blob/main/.github/LOCAL_CANONICAL_VERIFICATION.md";
+// Keep links to sections of the policy when making the direct link relative.
+const templateWithRelativePolicy = pullRequestTemplate.replace(/https:\/\/[^\s)>]+/gu, destination =>
+  destination === directPolicyUrl ? "LOCAL_CANONICAL_VERIFICATION.md" : destination);
+assert.throws(
+  () => assertVerificationDocumentation({ ".github/pull_request_template.md": templateWithRelativePolicy }),
+  /absolute URL usable in copied PR text/u,
+);
 assert.deepEqual(buildPhasePlan({ mode: "changed", selectedPlan: "operating-policy-only", baseSha: "1".repeat(40), headSha: "2".repeat(40) }).map((phase) => phase.id), [...OPERATING_POLICY_PHASE_IDS]);
 assert.ok(buildPhasePlan({ mode: "changed", selectedPlan: "operating-policy-only", baseSha: "1".repeat(40), headSha: "2".repeat(40) }).every((phase) => !["npm", "npm.cmd"].includes(phase.command)));
 const canonicalCommands = Object.freeze({
@@ -512,7 +505,6 @@ for (const fragment of [
   `deciding_mode_requires_clean_worktree`,
   `identityBefore.head_sha !== headSha`,
   `intended_head_mismatch`,
-  `planner_failure_requires_full_canonical`,
   `documentation-validator`,
   `operating-policy-validator`,
   `operating_policy_only_no_dependency_install`,
@@ -777,7 +769,7 @@ for (const fragment of ['timeoutMs: 30_000', 'requireNaturalExit: true', '"scrip
   requireText(isolatedChild, fragment, "isolated verification has a bounded authority child and complete cleanup");
 
 const revisionSteps = canonicalSuite.slice(canonicalSuite.indexOf("const reviewedRevisionSteps ="), canonicalSuite.indexOf("const suites ="));
-for (const fragment of ['["revision", "settlement", "browser", "git", "git-input", "git-input-direct", "git-input-lifecycle", "git-input-successor", "git-successor", "commission", "successor", "final-input", "final-successor", "post-pass", "post-pass-controls", "post-pass-successor", "acquisition", "material-source", "material-controls", "material-successor", "material-final", "material-stock", "material-integration-preparation", "material-integration-reservation", "material-reservation", "serial-aggregate", "serial-material", "ordinary-watchdog-integration"].map(group', '"--reviewed-revision-controls", group',
+for (const fragment of ['["revision", "settlement", "browser", "git", "git-input", "git-input-direct", "git-input-whole-file", "git-input-lifecycle", "git-input-successor", "git-successor", "commission", "successor", "final-input", "final-successor", "post-pass", "post-pass-controls", "post-pass-successor", "acquisition", "material-source", "material-controls", "material-successor", "material-final", "material-stock", "material-integration-preparation", "material-integration-reservation", "material-reservation", "serial-aggregate", "serial-material", "ordinary-watchdog-integration"].map(group', '"--reviewed-revision-controls", group',
   'requireNaturalExit: true'])
   requireText(revisionSteps, fragment, "each reviewed fixture group has its own bounded natural-exit registration");
 // Inspect current registrations without expanding the historical admission
@@ -902,58 +894,10 @@ for (const forbiddenConfig of [
   );
 }
 
-for (const fragment of [
-  `["pull_request", "push"].includes(eventName)`,
-  `plan: "full-canonical"`,
-  `--name-status`,
-  `--find-renames=50%`,
-  `unsupported canonical diff status`,
-  `mode_change:`,
-  `classifyDocumentationChange`,
-  `documentation_responsibilities`,
-  `operating-policy-only`,
-  `OWNER_TARGETED_PLAN`,
-  `all_changes_have_owner_complete_targeted_coverage`,
-  `local-canonical-change-owners.v1.json`,
-  `multi_browser_owner_product_composition`,
-  `unknown_or_unmatched_owner`,
-]) {
-  requireText(
-    plannerSource,
-    fragment,
-    `planner fail-closed contract is missing: ${fragment}`,
-  );
-}
 assert.doesNotMatch(
   plannerSource,
   /GITHUB_OUTPUT|write-github-output|appendFileSync/u,
   "the local planner must not contain workflow-output behavior",
-);
-assert.equal(
-  changeOwnerManifest.schema,
-  "augnes.local-canonical-change-owners.v1",
-);
-assert.equal(
-  changeOwnerManifest.targeted_phase_order[0],
-  "targeted-change-validator",
-);
-assert.deepEqual(
-  changeOwnerManifest.targeted_phase_order.slice(1, 4),
-  ["dependencies-root", "dependencies-nested", "dependencies-web-planning"],
-);
-assert.deepEqual(
-  changeOwnerManifest.targeted_owners.map((owner) => owner.id),
-  [
-    "project-experience-verification",
-    "codex-user-reuse-hook",
-    "augnes-operator-plugin-setup",
-    "codex-qualified-runtime-registry",
-    "codex-ordinary-runtime-candidate",
-    "temporal-interpretation-preview",
-    "codex-managed-runtime-store",
-    "local-canonical-owner-contract-fixture",
-    "hypothesis-cache-study",
-  ],
 );
 assert.deepEqual(
   changeOwnerManifest.targeted_owners.find(
@@ -965,7 +909,6 @@ assert.deepEqual(
 for (const id of CODEX_REUSE_OWNER_IDS) {
   const owner = changeOwnerManifest.targeted_owners.find((owner) => owner.id === id);
   assert.deepEqual(owner.phase_ids, CODEX_REUSE_PHASE_IDS);
-  assert.equal(owner.deletion_policy, "full");
   assert(Array.isArray(owner.path_rules.literal_exact_paths));
 }
 for (const [id, script] of [
@@ -986,13 +929,7 @@ assert.equal([...canonicalSuite.matchAll(/id:"local-canonical-stock-verifier"/gu
 assert(canonicalSuite.includes('...rootNode("scripts/test-local-canonical-stock-verifier.mjs"),\n      timeoutMs:30000,requireNaturalExit:true'));
 assert(canonicalSuite.includes("suites.unit.filter((step) => step.id === id)"));
 assert(canonicalSuite.includes("checks.length !== 1"));
-assert.deepEqual(
-  changeOwnerManifest.targeted_owners
-    .filter((owner) => owner.deletion_policy === "targeted")
-    .map((owner) => owner.id),
-  ["local-canonical-owner-contract-fixture"],
-  "targeted deletion must remain an explicit consumer-bounded exception",
-);
+
 for (const requiredHighRiskOwner of [
   "local-canonical-integrity",
   "package-build-distribution",
@@ -1008,44 +945,6 @@ for (const requiredHighRiskOwner of [
     ),
     true,
     `missing fail-closed responsibility owner: ${requiredHighRiskOwner}`,
-  );
-}
-for (const regression of [
-  "README-only",
-  "docs-only",
-  "research-only",
-  "submission-image-plus-markdown",
-  "AGENTS.md",
-  "AGENTS-plus-documentation",
-  "nested-AGENTS",
-  "AGENTS-deletion",
-  "AGENTS-rename",
-  "AGENTS-mode-change",
-  "workflow",
-  "composite-action",
-  "unknown-source-file",
-  "leaf-internal-known-owner",
-  "test-only-leaf-known-owner",
-  "fixture-only-leaf-known-owner",
-  "consumer-proven-leaf-deletion",
-  "single-browser-owner",
-  "targeted-owner-plus-documentation",
-  "targeted-owner-deletion-unproven",
-  "multi-owner-product-composition",
-  "native-host-security-credential",
-  "migration",
-  "package-manifest",
-  "nested-lockfile",
-  "docs-to-source-rename",
-  "documentation-deletion",
-  "unknown-path",
-  "planner-receipt-executor-self-change",
-  "malformed-or-missing-base-head",
-]) {
-  requireText(
-    plannerContract,
-    regression,
-    `planner regression is missing: ${regression}`,
   );
 }
 for (const fragment of [

@@ -114,6 +114,23 @@ intervention effect, comparative usefulness and autonomy remain separate claims
 under [04](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#local-external-response-evidence-1453).
 Public discovery/distribution under #1447 continues independently.
 
+### Project continuity in ordinary work
+
+Project continuity is the ability to use what an undertaking previously
+observed, decided, promised or learned, with its basis and conditions, to
+justify continuing, revising or completing its present work. The same person
+can do this in one uninterrupted session. Recovery after a change of device
+or contributor tests resilience to that particular change.
+
+For a concrete question, consider what the working surface makes available,
+what the evidence supports at the relevant time, who can decide or act, and
+which undertaking owns the work or remaining commitment. A legitimate change
+of purpose can continue the undertaking. Closure followed by an independent
+project can preserve a useful method and its provenance. An earlier judgment
+may still be justified, or new evidence may support a different decision.
+Use existing records and sources that carry these distinctions through
+[Resume, Verify, Anticipate and Decide](#2-product-compass-resume--verify--anticipate--decide).
+
 ### Web-active users and continuing cooperation
 
 Potential users include people, teams, organizations and every kind of agent
@@ -881,9 +898,10 @@ the product must not suggest a fresh attempt merely because an earlier response
 was lost. Retaining a result and authorizing a new action from it remain distinct.
 
 When both the previous operator and device are unavailable, state where the
-authorized successor normally starts and which surviving reference connects the
-commission to its project and work. A private link retained there before the
-loss can supply that connection. An identical name or a copied project ID can
+authorized successor normally starts and how that entry connects the commission
+to its project and work. The successor might find an existing share on their
+own home page or follow a private link they retained before the loss. Record
+any help supplied at takeover. An identical name or a copied project ID can
 belong to several branches. The commission and its adopted lineage determine
 which branch can receive this result.
 
@@ -923,6 +941,16 @@ not require redefining product meaning or Core semantics. Replaceable models may
 help derive, select or revise methods; their availability must not determine the
 ability to inspect durable work or use Core continuity, decision and recovery
 paths. Reusing a method does not itself authorize its execution.
+
+Project continuity, Companion service instances and verification environments are
+distinct scopes. The product direction includes independently addressable,
+compatible parallel Companion instances where useful, without requiring one service
+per project or treating service instances as agent roles. Lifecycle control and
+recovery should follow the selected target, its owned resources and evidenced shared
+dependencies, preserving unrelated independently permitted work. Single-instance
+operation remains valid. [03](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#later-explicit-companion-targets-and-independent-lifecycle-scopes)
+owns the implementation sequence; this direction does not assert that general
+multi-instance operation is already supported.
 
 ### Non-model harness responsibility
 

@@ -67,9 +67,9 @@ try {
   assert.equal(addCalls, 1);
   assert.equal(verified.version, "0.5.0");
   assert.equal(verified.stale_cache_versions, 0);
-  assert.equal(verified.reviewed_files_verified, 18);
+  assert.equal(verified.reviewed_files_verified, 19);
   assert.equal(verified.canonical_developer_identity, true);
-  for (const name of ["node-runtime-policy.mjs", "manual-contribution.mjs", "operating-profile.mjs", "external-response.mjs", "checkout-identity.mjs", "checkout-identity-darwin.py"]) {
+  for (const name of ["node-runtime-policy.mjs", "source-lookup.mjs", "manual-contribution.mjs", "operating-profile.mjs", "external-response.mjs", "checkout-identity.mjs", "checkout-identity-darwin.py"]) {
     const module = path.join(currentCache, "mcp", name);
     const bytes = readFileSync(module);
     writeFileSync(module, "# altered reviewed entry\n");
@@ -122,7 +122,6 @@ try {
     duplicate_generic_skills_absent: true,
     project_local_hooks_verified: true,
     stop_continuation_absent: true,
-    structured_verification_status_only: true,
     committed_plugin_cache_files: 0,
     real_provider_calls: 0,
   }, null, 2));
@@ -146,19 +145,17 @@ function verifyNoPluginLifecycleHooks(pluginRoot) {
 function verifyProjectHooks() {
   const config = JSON.parse(readFileSync(path.join(repositoryRoot, ".codex", "hooks.json"), "utf8"));
   assert.deepEqual(Object.keys(config.hooks).sort(), [
-    "PostToolUse",
     "PreToolUse",
     "SessionStart",
   ]);
   assert.equal(Object.hasOwn(config.hooks, "Stop"), false);
   assert.equal(Object.hasOwn(config.hooks, "UserPromptSubmit"), false);
   assert.equal(config.hooks.PreToolUse[0].matcher, "Bash");
-  assert.equal(config.hooks.PostToolUse[0].matcher, "Bash");
 
   const commands = Object.values(config.hooks).flatMap((groups) =>
     groups.flatMap((group) => group.hooks.map((hook) => hook.command)),
   );
-  assert.equal(commands.length, 3);
+  assert.equal(commands.length, 2);
   for (const command of commands) {
     assert.match(command, /^node "\$\(git rev-parse --show-toplevel\)\/\.codex\/hooks\/[a-z0-9-]+\.mjs"$/u);
     assert.equal(command.includes("$PLUGIN_ROOT"), false);
@@ -223,31 +220,6 @@ function verifyProjectHooks() {
       tool_input: { command },
     }).hookSpecificOutput?.permissionDecision, "deny", `direct command must be denied: ${JSON.stringify(command)}`);
   }
-
-  assert.deepEqual(runProjectHook("augnes-operator-post-tool-use-review.mjs", {
-    hook_event_name: "PostToolUse",
-    tool_name: "Bash",
-    tool_input: { command: "sed -n '1,80p' docs/example.md" },
-    tool_response: { exit_code: 0, output: "Process exited with code 1; failure" },
-  }), {});
-  assert.deepEqual(runProjectHook("augnes-operator-post-tool-use-review.mjs", {
-    hook_event_name: "PostToolUse",
-    tool_name: "Bash",
-    tool_input: { command: "npm run typecheck" },
-    tool_response: "Process exited with code 1",
-  }), {});
-  assert.match(runProjectHook("augnes-operator-post-tool-use-review.mjs", {
-    hook_event_name: "PostToolUse",
-    tool_name: "Bash",
-    tool_input: { command: "npm run typecheck" },
-    tool_response: { exit_code: 0, output: "fixture says failure" },
-  }).hookSpecificOutput?.additionalContext ?? "", /verification pass/u);
-  assert.match(runProjectHook("augnes-operator-post-tool-use-review.mjs", {
-    hook_event_name: "PostToolUse",
-    tool_name: "Bash",
-    tool_input: { command: "npm run verify:local:quick" },
-    tool_response: { exit_code: 1, output: "" },
-  }).hookSpecificOutput?.additionalContext ?? "", /verification failure/u);
 }
 
 function runProjectHook(file, input) {

@@ -182,18 +182,72 @@ selection from authenticated preparation, Browser sessions, repository-bound
 Companion writers and supported run observation/control, including project-scoped
 semantic-preview transport. Source integration is separate from installed adoption.
 
-The next infrastructure slice extends the existing Local Canonical executor to
-explicitly admitted, separately owned verification worktrees on the authorized
-Mac. Its Draft PR owns the actual overlap, cancellation, capacity, preservation
-and receipt evidence. The introducing PR still requires its own exact-head
-qualification through the established canonical checkout; proposed-path evidence
-does not waive that gate. The active [verification policy](../../.github/LOCAL_CANONICAL_VERIFICATION.md)
-owns admission and lifecycle requirements.
+The infrastructure slice merged in [#1434](https://github.com/hynk-studio/augnes/pull/1434).
+It extends the existing Local Canonical executor to explicitly admitted, separately
+owned verification worktrees on the authorized host, with bounded overlap,
+cancellation, capacity, preservation and receipt evidence. This establishes the
+reviewed isolated-worktree path, not general multi-Companion operation or two
+simultaneously completed Full Canonical runs. Source integration, installed adoption
+and each candidate's qualification remain distinct. The active
+[verification policy](../../.github/LOCAL_CANONICAL_VERIFICATION.md) owns admission
+and lifecycle requirements.
 
 The Full Canonical queue is not declared solved. Further environment qualification
 and proportionate verification selection remain open under #1430, with current
 planner coverage and fixed timing gates preserved. The separate #1429 research
 implementation and its qualification are not included.
+
+### Later: explicit Companion targets and independent lifecycle scopes
+
+Extend the merged project/client separation in #1432 and isolated verification
+environments in #1434 rather than replacing them. Establish the target and resource
+boundaries required by the chosen multi-instance increment before activation. The
+following is not a fixed four-PR program or a global serial queue: existing valid
+implementation and evidence may satisfy a dependency, and compatible increments
+may be combined where their boundaries remain demonstrable.
+
+1. **Make the execution target explicit.** Distinguish the selected project,
+   Companion service target and verification environment. Preserve a compatible
+   unambiguous singleton default; in multi-instance operation, an unavailable
+   selected target must not silently fall back to a healthy different target.
+   [02](./02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md#parallel-companion-target-boundaries)
+   owns the target, discovery and compatibility boundaries.
+2. **Scope ownership to actual resource conflicts.** Identify the resources
+   affected by lifecycle changes and execution. Coordinate genuinely shared
+   mutation while preserving independently permitted work on non-conflicting
+   resources; an instance label alone proves neither isolation nor a
+   project-wide veto.
+3. **Enable compatible multiple instances.** Use the established target and
+   ownership boundaries for a bounded multi-instance increment, with affected
+   compatibility, lifecycle and recovery behavior demonstrated. Single-instance
+   operation remains valid. Multiple services do not by themselves establish
+   independent same-project managed deliveries or expand current-work semantics.
+4. **Refine verification dependency scope on evidence.** Where demonstrated
+   recurring or cumulative cost, a material integrity defect or an unreliable
+   required check justifies change, map each check to its actual target and shared
+   dependencies. Narrow affected holds or preservation dependencies only with
+   evidence supporting that boundary; retain established requirements elsewhere.
+   This refinement may proceed independently under its existing owner without
+   waiting for general multi-instance support.
+
+[04](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#parallel-companion-qualification)
+owns affected qualification evidence; concrete protocol changes belong to 02 and
+their enforcing implementation owners, and verification changes belong to the
+verification policy. This direction neither grants service mutation, execution or
+retry authority nor adds completion conditions to unrelated current PRs. It leaves
+#1430's remaining scope, R1–R8, L1/L2/G1, P2–P5 and current work assignments unchanged;
+only a selected increment's affected behavior needs the corresponding evidence.
+
+[#1661](https://github.com/hynk-studio/augnes/pull/1661) completed the first
+read-only connection increment tracked by [#1659](https://github.com/hynk-studio/augnes/issues/1659)
+under #1430 and #1212. The connected-project reader's `--prepare` command prints
+a configuration for the approved host to save. It retains the runtime location
+and Companion checkout lookup key alongside the canonical workspace/project
+key. A fresh stdio session can reuse it to read the saved work definition and
+selected notes. An unavailable target refuses the read without fallback. If
+the generation changes during a read, the reader withholds the result.
+The supported product still uses one production service. Targeted writes,
+delegation and lifecycle operations across services remain future work.
 
 ### Proposed qualification after a protected Git-input interruption
 
@@ -585,6 +639,13 @@ repeats the independent packet/Web/retained-file experiments nor changes those
 limits. #1446 remains independently owned. No installed Companion adoption,
 production migration, provider/paid experiment or external execution is included.
 
+The subsequent Native owner workflow records a new decision on the same project
+after its first 512 direction records. The owner can reopen earlier decisions,
+review pending work against its original sources, and explicitly select the new
+decision for that work. Each outstanding grant keeps room for withdrawal within
+the 1,024-record limit. See the [history and recovery contract](../DATABASE_ACCESS_LIFECYCLE.md#accumulated-native-history-refusal-and-preservation-1439)
+for capacity and version compatibility.
+
 ## Status reconciliation — 2026-10-06
 
 The reviewed integration baseline is main
@@ -661,6 +722,35 @@ Recurring research/development operators and contributors are initial example
 cases, not an admission list or established product-market fit. Read-only,
 fixed-function and one-time participants remain within the product scope.
 
+### Applying project continuity to existing work
+
+Apply the [project continuity foundation](./01_AUGNES_VNEXT_MASTERPLAN.md#project-continuity-in-ordinary-work)
+through the owners that already serve the question. This maps existing
+implementation and the first bounded application within P3/P4/P5.
+
+| Where work continues | Existing implementation and boundary |
+| --- | --- |
+| Current work and effective direction | The [native direction reader](../../lib/vnext/persistence/project-direction-store.ts) binds pending work to its selected decision. [Codex current work](../../lib/vnext/codex-current-continuity/codex-current-continuity.ts) checks that binding before Start. Web private projects own their separate work and revision histories. |
+| Reconsidering a saved judgment | The [Web reassessment reader](../../apps/web_planning/src/return-reassessment-ops.ts) serves the browser and the [file client](../../apps/augnes_apps/scripts/web-file-client.mjs). Current source compares the selected file's occurrence and bytes with the evidence used for this consumer's most recent saved judgment, retaining the original return separately. Unreadable selected evidence yields no comparison. |
+| Conditional outlook and observed result | The [native expectation store](../../lib/vnext/persistence/work-expectation-store.ts) binds a pre-outcome expectation to one criterion and attempt. A later result can be compared only within that binding and its cutoff. Broader forecast learning requires later-work evidence. |
+| Action, effects and remaining commitments | The [external response owner](../../lib/vnext/external-response.ts) and [work handoff reader](../../lib/vnext/work-handoff.ts) preserve unresolved effects and obligations within their supported scopes. A returned result, a receiving project's assessed use and an external effect have separate owners. |
+| Changed purposes and reusable methods | [Web cooperation and method derivation](#web-undertaking-implementation-commission--2026-11-11) distinguish a project's own later work from another project's reuse. Broader claims about project amendment or closure depend on the applicable decision and affected commitments. |
+
+Prioritize an authorized successor's ability to find the undertaking, recover its
+judgment basis and continue remaining work when the original device or Companion
+is unavailable. The first practical route to connect and qualify is
+**local -> Web -> local**, using the existing
+[Web file exchange](../../apps/web_planning/README.md#connect-a-local-or-hosted-assistant)
+and [native selected-source handoff](../WEB_EXPORT_NATIVE_HANDOFF.md), with source
+lineage, current applicability and each surface's work/authority boundaries
+preserved. Product work toward usable continuation can proceed without waiting
+for comparative research to establish a specialized method's advantage.
+Address material gaps through the existing owners and supported transfer paths.
+Device replacement, continuation through a deployed Web service and automatic
+recovery remain distinct outcomes whose end-to-end completion is not established
+by this roadmap priority. A platform-wide dependency index and cross-device
+synchronization remain open implementation choices.
+
 ### Selective model application across local and web work
 
 The [Anticipate responsibility](./01_AUGNES_VNEXT_MASTERPLAN.md#anticipate) is
@@ -727,6 +817,11 @@ Define any newly needed Core contract in 02 with a concrete implementation,
 rather than adding a speculative schema here.
 
 Evaluate the incremental contribution under [04](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#question-specific-model-evidence).
+For claims about changed sources, use the
+[selective-reconsideration contrasts](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#conditional-sufficiency-and-selective-reconsideration),
+including newly relevant unselected evidence. For recombination claims, use the
+[transfer distinctions](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#goal-directed-recombination-and-candidate-paths-p4p5)
+between changed presentation, new inputs and new rule combinations.
 Preserve #1464's completed SIMPLIFY result and ordinary adaptive memo/code default.
 #1538's [accepted bounded simulations and comparison](#economic-undertaking-application--2026-10-25)
 now supply observations within their actual scopes; this guidance does not change
@@ -812,7 +907,7 @@ or project-authority boundary.
 | Logical responsibility | Current foothold | Target connection or limit |
 |---|---|---|
 | Project-owned continuing work | Native current-work/source/decision owners and host-native entries. | Retain purpose, judgments, commitments and authorized continuation; a cooperating provider does not acquire the project's direction. |
-| Private web work | [Web Planning](../../apps/web_planning/README.md) has one configured owner, independent authored work and selected files. | Web is not a mirror of the native database. The [explicit selected-source handoff](../WEB_EXPORT_NATIVE_HANDOFF.md) admits permitted current-revision text to an authorized native target, not full project migration, automatic synchronization or transferred authority. |
+| Private web work | [Web Planning](../../apps/web_planning/README.md#independent-private-projects-opt-in) retains its configured-owner default and supports opt-in independent private projects (#1627/#1631), alongside authored work and selected files. See the [current Web undertaking scope](#web-undertaking-implementation-commission--2026-11-11); source integration is not hosted adoption. | Web is not a mirror of the native database. The [explicit selected-source handoff](../WEB_EXPORT_NATIVE_HANDOFF.md) admits permitted current-revision text to an authorized native target, not full project migration, automatic synchronization or transferred authority. |
 | Discovery and bounded exchange | #1447's distributed public component and #1443's request/contribution owners. | Selective public/shared reading, current offers and request-bound cross-owner submission need their own supported access boundaries. They are not already supplied by private Web Planning or a global directory. |
 | Independent provider work | Existing participant-owned runtimes/resources and manual/configured request-return paths. | Providers keep private methods, credentials and their own policies. Discovery, willingness, per-task commitment and execution remain separate; preparation is not general automatic commissioning. |
 | Checked use and later capability | Recipient check/use writers, #1453's conditional experience, source/material/correction and ordinary later-task use. | Connect permitted results to a reusable method and genuinely new use without copying authority or private inputs. Each recipient owns adoption; cross-project offers, settlement and independent undertaking growth remain bounded future connections. |
@@ -1107,6 +1202,26 @@ a scripted producer that writes and rereads a disposable file. On Linux x64,
 `npm run test:project-work-initialization -- --pi-successor-only --pi-executable /absolute/path/to/pi`
 exercises the fresh Pi worker and stored patch readback. Omit the executable
 to exercise the succession and refusal checks without launching Pi.
+
+The intervention fixture exercises steering and follow-up during a running
+Pi 1.5.2 file inspection. It uses the real RPC process, agent loop and read
+tool with a deterministic local response provider inside the Linux sandbox.
+A follow-up asking for a summary is queued before a steering request to
+reread the file. The controller changes the fixture bytes after the first
+read. Pi reads the changed bytes before finishing the check, then summarizes
+that result once. Without intervention the check uses the first read.
+
+Cancelling through the operator run service after the reread recovers the
+pending follow-up before abort. After service shutdown, a fresh authenticated
+operator session can read which file checks ran and whether the follow-up was
+processed or recovered. The bounded transport observations are recorded in
+the existing receipt. The synthetic task keeps the project packet undispatched,
+so the project outcome is blocked on ordinary completion and cancelled on stop.
+The follow-up runs in a later turn of the same Pi session.
+
+Run `npm run test:project-work-initialization -- --pi-intervention-only --pi-executable /absolute/path/to/pi`
+on the supported Linux x64 sandbox. Without the executable the command tests
+the cancellation receipt and its attribution controls.
 
 Codex chooses current files, functions and focused tests from the source. Keep
 each increment reversible and reviewable in Draft PRs; existing satisfied behavior
@@ -1902,6 +2017,35 @@ useful presentation change against the capable direct-reading/adaptive alternati
 consider automated iteration only if residual cost and likely reuse before
 invalidation justify it within the existing assignment.
 
+External evidence in
+[Language Model Harnesses Can Be Compositional Generalizers](https://www.alphaxiv.org/abs/2611.harness-cg.pdf)
+(sections 3–4) motivates a related, unmeasured Augnes hypothesis within this
+same L1 option: can question-specific input construction, with access to
+decision-relevant source distinctions, improve correct continuation or total
+burden over the current strong native/adaptive-memo alternative? Shorter input
+alone is not the target, and the paper establishes neither Augnes benefit nor
+locally in-distribution behavior in its consumers.
+
+For a first discriminating application, use the existing
+[Web reassessment reader](../../apps/web_planning/src/return-reassessment-ops.ts)
+and [file client](../../apps/augnes_apps/scripts/web-file-client.mjs). The reader
+already compares newly selected evidence with the evidence behind the consumer's
+most recent saved judgment. Reuse the existing
+[summary-versus-approval contrast](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#conditional-case-valid-format-misleading-predecessor-material)
+to ask whether a question-specific view supports the appropriate saved judgment
+and next action when source applicability differs. Inspect current inputs and
+available lookups before proposing a change; the existing path may suffice.
+Native applications may reuse supported GuideBrief/TaskContextPacket projections
+where relevant, without introducing a universal packet schema.
+
+Keep deterministic fixture correctness, prompt/code method optimization and
+model-weight SFT distinct; synthetic tool/sub-call success does not establish
+real-work transfer. Retain the current route when it suffices or the candidate
+adds no net value. Select a follow-up on omitted dependencies, method reuse or
+longer/structurally different tasks only when it resolves a concrete remaining
+question. Methods remain revisable within the existing assignment; this
+refinement launches no SFT or runtime work and adds no attempt cap or phase.
+
 Keep stable navigation/method guidance distinct from mutable state, source revisions
 and access/approval conditions. Preserve mandatory packet material and relevant
 condition/correction/counterevidence groups. Disclose coverage and omissions, retaining
@@ -2402,6 +2546,27 @@ A justified follow-up would preserve historical observations,
 use permitted new evidence to revise the affected prediction or applicability,
 and carry that revision into actual later work while retaining unaffected uses.
 Apply the [bounded evidence guidance](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#active-observation-and-productive-action-selection-1464).
+
+[Jensen et al.'s spacetime attractor](https://elifesciences.org/reviewed-preprints/109757v2)
+(Figure 7 and Methods) motivates a related, unmeasured Anticipate hypothesis:
+can later requirements and time-specific transition or resource availability,
+considered together, improve present preparation and replanning? Start with a
+bounded multi-step case in which a later requirement could change today's next
+action. Use existing source-linked outlooks or selected notes to relate candidate
+future states, their prerequisites and the currently adopted direction. Revise
+affected routes while retaining applicable observations, completed work and
+remaining commitments. Distinguish available, unavailable, conditional and
+unknown routes, and absolute deadlines from relative plan steps where that
+distinction changes the choice.
+
+The paper's experiments supply future rewards and use deterministic transitions
+fixed within each trial; goal-conditioned trajectories and fixed-point convergence
+establish neither calibrated forecasts nor real-work success. Current evidence
+and execution authority retain their existing owners. Evaluate the incremental contribution
+against ordinary planning under [bounded outlook evaluation](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#bounded-project-outlook-and-later-use),
+retaining the ordinary method when it suffices. This is a candidate within the
+existing follow-up, not a commitment to a neural planner or new representation.
+
 This conditional question stays under the broader P3/P4/P5 owners. It starts
 no experiment, reopens neither closed #1464 nor #1465's study, and does not
 expand #1468/#1471's retrieval implementation. It requires no new critic, training

@@ -1,4 +1,5 @@
 import { isHistoricalProjectSelectionRevision } from "@/lib/vnext/project-selection";
+import { ProjectDirectionError } from "@/lib/vnext/persistence/project-direction-store";
 import { readProjectWorkBindingV01 } from "@/lib/vnext/runtime/project-work-binding";
 import { inspectRevisableProjectWorkChainV01 } from "@/lib/vnext/runtime/project-work-revision";
 import { NewProjectWorkPreparationErrorV01 } from "@/lib/vnext/runtime/new-project-work-preparation";
@@ -11,6 +12,7 @@ import type Database from "better-sqlite3";
 import { NextResponse } from "next/server";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, SelectedWorkSourceError } from "@/lib/intake/selected-work-source-comparison";
 import { recallRetainedWorkSources, resolveRetainedWorkSources } from "@/lib/intake/retained-work-source-recall";
+import { readRetainedReviewLookup } from "@/lib/vnext/runtime/retained-review-lookup";
 
 import {
   VNextLocalOperatorSessionErrorV01,
@@ -163,6 +165,7 @@ export function createVNextOperatorContextUseReviewHandlerV01(
         "define_initial_project_work",
         "compare_selected_work_sources",
         "lookup_retained_work_sources",
+        "read_retained_review_lookup",
         "revise_pre_execution_project_work",
         "preview_new_project_work",
         "prepare_new_project_work",
@@ -173,6 +176,25 @@ export function createVNextOperatorContextUseReviewHandlerV01(
         "prepare_result_work",
       ].includes(body.action as string)) {
         throw new VNextLocalOperatorSessionErrorV01("operator_pilot_disabled", 404);
+      }
+      if (body.action === "read_retained_review_lookup") {
+        const keys = ["action", "expected_current_packet_fingerprint", "expected_project_id", "source_binding"];
+        const { expected_current_packet_fingerprint, expected_project_id, source_binding } = body;
+        if (Object.keys(body).sort().join(",") !== keys.join(",") || typeof expected_project_id !== "string" ||
+          typeof expected_current_packet_fingerprint !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(expected_current_packet_fingerprint) ||
+          typeof source_binding !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(source_binding)) {
+          throw new VNextOperatorPilotContinuityErrorV01("review_lookup_request_invalid", 400);
+        }
+        const lookup = db.transaction(() => {
+          authenticateVNextLocalOperatorSessionV01(db!, { config, credential, clock: options.clock });
+          const work = readProjectWorkInitializationV01(db!, config);
+          if (expected_project_id !== work.project_id || work.current_packet?.packet_fingerprint !== expected_current_packet_fingerprint) {
+            throw new VNextOperatorPilotContinuityErrorV01("review_lookup_current_work_changed", 409);
+          }
+          return readRetainedReviewLookup(db!, work, source_binding);
+        })();
+        if (!lookup) throw new VNextOperatorPilotContinuityErrorV01("review_lookup_unavailable", 404);
+        return jsonResponse({ ok: true, status: "retained_review_lookup", lookup, projection_is_read_only: true });
       }
       if (body.action === "export_hosted_snapshot") {
         const keys = ["action", "expected_active_project_id", "expected_active_selection_revision",
@@ -429,6 +451,7 @@ function errorResponse(error: unknown, includePacketBudgetDiagnostics = false): 
   }
   const known =
     error instanceof VNextLocalOperatorSessionErrorV01 ||
+    (error instanceof ProjectDirectionError && error.code === "project_direction_history_bound") ||
     error instanceof VNextOperatorPilotContinuityErrorV01 ||
     error instanceof VNextOperatorPilotContextUseReviewErrorV01 ||
     error instanceof NewProjectWorkPreparationErrorV01 || error instanceof ProjectWorkRevisionErrorV01 ||
