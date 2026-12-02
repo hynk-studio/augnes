@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { handleLlamaMessageV01 } from "./llama-companion-stdio.mjs";
 import { handleMessageV01 } from "../plugins/augnes-operator/mcp/companion-proxy.mjs";
@@ -141,9 +141,20 @@ assert.deepEqual(await handleLlamaMessageV01(listRequest), rawList);
 assert.equal(rawList.result.nextCursor, undefined, "llama v1 consumes one tools/list page");
 const names = rawList.result.tools.map(tool => tool.name);
 assert(names.length > 0);
-assert.equal(new Set(names.map(name => `augnes_${name}`)).size, names.length);
+const hostNames = new Set(names.map(name => `augnes_${name}`));
+assert.equal(hostNames.size, names.length);
 for (const name of names) assert(`augnes_${name}`.length <= 64,
   `llama's prefixed tool name exceeds the hosted-model limit: augnes_${name}`);
+
+const profile = JSON.parse(readFileSync(new URL("../examples/llama-cpp/local-work-ui.json", import.meta.url), "utf8"));
+assert.deepEqual(Object.keys(profile).sort(), ["customJson", "systemMessage"]);
+assert.deepEqual(JSON.parse(profile.customJson), { parallel_tool_calls: false },
+  "the local work example requests one tool call per model turn");
+assert.equal(typeof profile.systemMessage, "string");
+const mentionedTools = profile.systemMessage.match(/\baugnes_\w+\b/gu) ?? [];
+assert(mentionedTools.length > 0, "the example must name a discoverable tool");
+for (const name of mentionedTools) assert(hostNames.has(name), `Web UI example refers to an unknown tool: ${name}`);
+
 for (const name of ["augnes_resume_repository", "augnes_read_repository_work_sources",
   "augnes_preview_repository_initial_work", "augnes_define_repository_initial_work",
   "augnes_preview_repository_work_revision", "augnes_save_repository_work_revision"]) assert(names.includes(name));
