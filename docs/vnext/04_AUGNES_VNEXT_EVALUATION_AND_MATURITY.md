@@ -784,6 +784,41 @@ reported separately. Controlled sign-ins
 and scripted judgments establish implementation behavior, not model understanding,
 hosted adoption, organic use, general organizations or the benefit of delegation.
 
+#### Recovery from the successor's ordinary entry
+
+For a claim of recovery after both the former operator and device are lost,
+declare the successor's normal entry, surviving services, authorized role,
+question and time of interest, and the task's completion criterion. Record how
+far the successor got on the actual route and where any attempt stopped.
+
+| Question | Observation that supports the answer |
+| --- | --- |
+| Could the successor find the intended work? | Start from the stated entry and use what the role can already discover there. Match the commission to its project lineage and work. Record any link or access supplied at takeover and which step it enabled or skipped. |
+| Which decision can be recovered? | Bind the evidence to the edition and time it covers. If two compatible histories imply different answers, record the uncertainty and the observation that would distinguish them. |
+| Could the successor carry out the task? | Observe a role-permitted use of the material and the required result. If the commission calls for a return, read it back on the intended work with its attribution. |
+| Could a later worker do better because of this history? | Observe use, revision or justified non-use on a separate task and compare outcomes and total burden against a credible ordinary handoff. |
+
+For example, the same-name fork and the original can both produce the right
+number. Only the commission's lineage identifies where the result belongs.
+A requested calculation can be complete while downstream publication remains
+unconfirmed. State the host direction, role and material types covered by a transfer.
+
+On a deployment with the [verified-email home](../../apps/web_planning/README.md#start-with-your-own-email-and-resume-shared-work),
+start at the ordinary Web address without handing the recipient a work link.
+After sign-in, the recipient can use the goal, obligation and work ID in
+**Shared with you** to find and open the intended work. The private project
+chooser separately lists the projects its signed-in author owns.
+
+On the [private route](../../apps/web_planning/README.md#scoped-work-succession-1628)
+without a shared-work home, compare discovery with and without a continuation
+link saved in a reachable project note, keeping the work and grant fixed.
+Giving the recipient the link at takeover skips that discovery step. Opening
+the link rechecks the grant. With a write grant and an update remaining, the
+recipient can save an attributed report and next action on the owner's original work.
+The [hosted trial](https://github.com/hynk-studio/augnes/issues/1712) observed
+home discovery and refusal after expiry or revocation. Loss of both the former
+operator and device is a separate condition to observe for that recovery claim.
+
 ### Independent private Web project entry evidence (#1627)
 
 The bounded entry claim requires two separately authenticated, explicitly admitted
