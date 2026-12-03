@@ -229,6 +229,18 @@ The deciding npm baseline remains exactly 11.16.0 and is checked independently
 of Node. Task-owned binaries may be selected through PATH; global replacement
 and installed Companion adoption require separate authority.
 
+When the selected Mac workload includes the Unit suite's Companion output observer,
+the executor checks the active Node and its matching sibling `include/node`, then
+compiles the candidate observer into a disposable directory with the fixture's
+Clang arguments and five-second limit. Unit launches that Companion child with
+the same physical Node even if npm adds another Node to its script PATH.
+Preparation happens before taking a Mac slot, reserving an attempt or starting
+service maintenance. For a missing or mismatched
+header tree, prepare the matching Node distribution at the path reported by the
+executor. With valid headers, inspect any compiler diagnostic against the candidate.
+The probe supplies no phase coverage. The selected Unit suite still builds and
+exercises the observer itself.
+
 ### Choosing the verification environment
 
 Start with the accepted diff, its consumers and the applicable check inventory.
