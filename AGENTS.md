@@ -20,7 +20,7 @@ repository contracts remain the reference for development and review.
 ## Repository and workspace identity
 
 - The sole current repository is `hynk-studio/augnes`. The registered reference
-  installation and deciding verification host are defined by the
+  installation and the deciding environments for each scope are defined by the
   [Local Canonical policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
   Verification-only linked worktrees require explicit admission under that
   policy; they do not change installed-production identity or grant adoption
@@ -178,6 +178,8 @@ Acceptance and authority to merge remain separate.
 - For changes requiring deciding pull-request verification, ask the Local
   Canonical planner for the final exact head and follow the
   [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
+- A reviewed llama.cpp adapter text-output change can use the planner's Linux
+  x64 option. Use the accepted-base verifier and its matching receipt reader.
 - For a `verification-review` plan, including changes to the selector, choose
   evidence for the affected verifier behavior using the accepted base and the exact candidate. Use the reference
   host when the conclusion depends on its process, filesystem or installed

@@ -93,6 +93,18 @@ try {
   runAuditedDocumentationReaderCases();
   runSameNameMarkdownConsumerCases();
   runContinuationDocumentationCases();
+  for (const withService of [false, true]) {
+    runPlanCase(withService ? "llama-output-with-service" : "llama-output-review", "consumer-review", repo => {
+      const adapter = "scripts/llama-companion-stdio.mjs";
+      const service = "scripts/augnes-companion-service.mjs";
+      repo.write(adapter, "// old projection\n");
+      repo.write(service, "// existing service\n");
+      commitAll(repo.cwd, "existing adapter and service");
+      repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+      repo.write(adapter, "// new projection\n");
+      if (withService) repo.write(service, "// changed installation\n");
+    }, { optionalReview: withService ? undefined : "linux-x64-llama-adapter-output" });
+  }
   runPlanCase("README-only", "operating-policy-only", ({ write }) => {
     write("README.md", "# Updated\n");
   });
@@ -1065,6 +1077,7 @@ function runPlanCase(name, expectedPlan, mutate, expected = {}) {
     recordComparison(name, query, plan);
   }
   assert.equal(plan.plan, expectedPlan, name);
+  assert.equal(plan.optional_review, expected.optionalReview, name);
   if (expectedPlan === "consumer-review") {
     assert(plan.review_obligations.length > 0, name);
     assert.deepEqual(plan.browser_phase_ids, [], name);

@@ -634,6 +634,8 @@ configurable-root mode exists.
 GitHub provides source control, pull requests, review and history.
 Product changes use repository-owned Local Canonical verification. Changes
 confined to verifier tooling can use focused evidence under PR review.
+For a reviewed llama.cpp adapter output change, the planner can also offer a
+[deciding Linux x64 check](.github/LOCAL_CANONICAL_VERIFICATION.md#linux-x64-adapter-output).
 
 Use:
 

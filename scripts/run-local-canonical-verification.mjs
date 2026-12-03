@@ -415,6 +415,7 @@ export function resolveVerificationPlan({
         ? "full_mode_explicitly_expands_narrow_plan"
         : result.reason,
     ...(result.required_product_plan ? { required_product_plan: result.required_product_plan } : {}),
+    ...(mode === "changed" && result.optional_review ? { optional_review: result.optional_review } : {}),
     ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
     planner_change_count: result.change_count,
     planner_changed_paths: result.changed_paths,
@@ -540,6 +541,7 @@ export async function executeLocalCanonicalVerification({
     const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
       ...(declared.plan.required_product_plan ? { required_product_plan: declared.plan.required_product_plan } : {}),
       ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
+      ...(declared.plan.optional_review ? { optional_review: declared.plan.optional_review } : {}),
       status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
     console.log(JSON.stringify(result));
     return { exitCode: 2, ...result };

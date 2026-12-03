@@ -39,6 +39,9 @@ export const PERMANENT_BROWSER_PHASE_IDS = Object.freeze([
 ]);
 export const VERIFIER_REVIEW_PLAN = "verification-review";
 export const CONSUMER_REVIEW_PLAN = "consumer-review";
+export const LLAMA_ADAPTER = "scripts/llama-companion-stdio.mjs";
+export const LLAMA_ADAPTER_TEST = "scripts/test-llama-companion-stdio.mjs";
+const adapterOutputPaths = new Set([LLAMA_ADAPTER, LLAMA_ADAPTER_TEST, "docs/LLAMA_CPP_CONNECTIONS.md"]);
 export const OWNER_TARGETED_PLAN = "owner-targeted";
 export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = TARGETED_DEPENDENCIES;
 export const TARGETED_PHASE_ORDER = Object.freeze([
@@ -155,6 +158,13 @@ export function planCanonicalChange({
     schema_version: 2,
     event: eventName,
     plan: selectedPlan,
+    // A routing hint only. The accepted Linux verifier inspects both programs,
+    // the exact review obligations and the original proxy/stdio fixtures.
+    ...(pending === CONSUMER_REVIEW_PLAN && !productPlan && !unavailable.size &&
+      changes.some(change => change.newPath === LLAMA_ADAPTER) && changes.every(change =>
+        change.status === "M" && change.oldPath === change.newPath && adapterOutputPaths.has(change.newPath) &&
+        change.oldMode === "100644" && change.newMode === "100644")
+      ? { optional_review: "linux-x64-llama-adapter-output" } : {}),
     ...(review ? { verification_selection: review } : {}),
     reason: reviewedConsumers ? "consumer_review_resolved_with_registered_checks"
       : pending === CONSUMER_REVIEW_PLAN ? "resolve_consumers_before_selecting_checks"

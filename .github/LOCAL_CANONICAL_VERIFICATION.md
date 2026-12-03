@@ -9,8 +9,10 @@ schedule, dispatch, reusable workflow, status fabrication, or other repository
 event may start or impersonate verification compute.
 
 For product executable, data, enforced authority, packaging, or other product
-runtime changes, the deciding surface is one completed local run for
-the exact proposed head on the authorized shared Mac. Pure documentation-only
+runtime changes, the default deciding surface is one completed local run for
+the exact proposed head on the authorized shared Mac. A reviewed llama.cpp
+adapter output change can instead finish on the [Linux x64 profile](#linux-x64-adapter-output).
+Pure documentation-only
 changes are exempt from Local Canonical deciding execution and receipt
 requirements after source/consumer review establishes their explanatory
 responsibility. Markdown extensions alone do not establish that responsibility.
@@ -52,7 +54,8 @@ GitHub remains source control, pull-request, review, and history infrastructure 
 Explicitly user-authorized isolated Codex Cloud checkouts may inspect source,
 implement changes, run focused development tests and static documentation
 checks, and create branches, commits, pushes, and Draft pull requests within
-task scope. These can establish portable verifier behavior. Claims about the actual Mac
+task scope. A clean authorized Linux checkout can also supply deciding evidence
+within the adapter output profile. Claims about the actual Mac
 installation require observation there. The actual Mac installed runtime and Local
 Canonical host remain rooted at `/Users/hynk/code/augnes`. The default executor
 still requires that fixed checkout. Explicitly admitted linked worktrees on the
@@ -192,7 +195,7 @@ owner artifact to gain capacity.
 
 ## Node and platform policy
 
-Exact deciding evidence uses Node.js 24.22.1 on macOS arm64. `.node-version`
+The Mac deciding profile uses Node.js 24.22.1 on macOS arm64. `.node-version`
 is the single repository version marker. The supported source-compatibility
 range is the maintained even LTS lines `^22.23.4 || ^24.22.1`, with npm 10 or
 11. Compatibility does not equal Canonical identity:
@@ -204,9 +207,8 @@ range is the maintained even LTS lines `^22.23.4 || ^24.22.1`, with npm 10 or
   run as non-deciding feedback; changed and full fail before long phases.
 
 The policy does not install a version manager, switch the system runtime,
-invoke Homebrew, or modify global settings. Linux and Windows remain separate
-compatibility surfaces rather than substitutes for the current local Canonical
-host.
+invoke Homebrew, or modify global settings. The Linux adapter profile uses the
+same Node/npm pins. Other Linux and Windows checks retain their existing scope.
 
 The compatibility evaluator enforces each line's security floor; it does not
 accept every release in those majors. Companion selects only Node 24.22.1 or
@@ -216,6 +218,49 @@ the minimum Node 24 bundles 7.30.1, while the minimum Node 22 bundles 6.29.1.
 The deciding npm baseline remains exactly 11.16.0 and is checked independently
 of Node. Task-owned binaries may be selected through PATH; global replacement
 and installed Companion adoption require separate authority.
+
+### Linux x64 adapter output
+
+For a change to the text returned by the opt-in llama.cpp stdio adapter, the
+accepted planner can return `optional_review: linux-x64-llama-adapter-output`.
+Its `consumer-review` result lists the ordinary source and guide consumers to
+inspect. The hint covers an in-place adapter edit, optionally its existing
+fixture and connection guide. In the PR, identify the changed output a text
+client sees and the fixture or direct observation that exercises it. Check
+that the guide is explanatory, the assertions cover the intended output, and
+source disclosure and authorization are preserved. Use the usual plan for a
+change to dispatch, persistence, grants, service installation or a mixed PR.
+
+From a clean checkout of the accepted base, with the candidate commit fetched
+and the root lockfile dependencies prepared (`npm ci --ignore-scripts` suffices),
+run the commands below. Supply exact commit SHAs and a new private receipt path
+outside the source tree. Codex Cloud or another authorized Linux x64 host with
+the pinned Node and npm versions can run it.
+
+```bash
+node scripts/local-canonical-linux-adapter.mjs run BASE HEAD RECEIPT
+node scripts/local-canonical-linux-adapter.mjs validate BASE HEAD RECEIPT RUN_FINGERPRINT
+```
+
+The verifier compares both programs. The imports, proxy dispatch, early
+protocol guard, stdio entry and structured response envelope must match.
+The admitted code assembles strings from the disclosed projection, tool name,
+submitted field names and success/error information. It runs the
+existing diff/Markdown validator, then the accepted protocol and projection
+fixture against the clean candidate in a disposable checkout. When the fixture
+changes it runs the candidate fixture there as well. Each child must exit
+naturally and release its resources. The reader rechecks eligibility, exact
+base, head, tree, Linux profile, check inventory, cleanup and receipt integrity.
+Take `RUN_FINGERPRINT` from the original execution's stdout through the trusted
+task or operator. This binds a separately read copy to that observed run;
+the file's own integrity hash alone cannot authenticate the producer. Cite
+the original result, fingerprint and consumer review in the existing
+PR. Together they can close this scope without another Mac run. The Mac run
+also remains sufficient. An explicit broader grant or a claim about an actual
+installation, live model or service still needs its own evidence.
+
+For changes to this verifier, `node scripts/test-local-canonical-linux-adapter.mjs`
+exercises its output boundary and receipt reader with the accepted parser installed.
 
 ## Mode selection
 
