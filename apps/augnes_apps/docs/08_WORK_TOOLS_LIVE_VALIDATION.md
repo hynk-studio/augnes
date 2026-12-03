@@ -27,7 +27,7 @@ ChatGPT Developer Mode
 
 ## Local Runtime
 
-From the repository root:
+For a fresh disposable test database, run from the repository root:
 
 ```bash
 npm run db:reset
@@ -110,7 +110,7 @@ Local smoke covers these expectations:
 ```bash
 cd apps/augnes_apps
 npm run typecheck
-npm run smoke
+node --import tsx scripts/smoke.ts
 ```
 
 Optional MCP Inspector:
@@ -210,14 +210,14 @@ Select AG-001 in Work Focus and confirm the recent event appears.
 Runtime API does not respond:
 
 - Confirm the runtime is running on port `3000`.
-- Rerun `npm run db:reset`, `npm run db:migrate`, and `npm run demo:seed`.
+- Check that the runtime started against the intended disposable test database.
 - Use `npm run dev -- --port 3000 --webpack` if Turbopack root inference fails locally.
 
 Bridge tool is missing:
 
 - Confirm `AUGNES_ENABLE_AGENT_BRIDGE=true` for `augnes_record_work_event`.
 - Restart the bridge after changing environment variables.
-- Run `npm run smoke` in `apps/augnes_apps` to confirm expected tool surfaces.
+- Run `node --import tsx scripts/smoke.ts` in `apps/augnes_apps` to confirm expected tool surfaces.
 
 Developer Mode cannot connect:
 

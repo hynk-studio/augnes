@@ -47,8 +47,9 @@ change an existing execution assignment.
 ### Active implementation contracts
 
 Versioned contracts such as
-[`GUIDEBRIEF_CONTRACT_V0_2.md`](../GUIDEBRIEF_CONTRACT_V0_2.md), Local Canonical
-verification policy, current review-window and operability contracts,
+[`GUIDEBRIEF_CONTRACT_V0_2.md`](../GUIDEBRIEF_CONTRACT_V0_2.md), the
+[Local Canonical policy for choosing a verification environment](../../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment),
+current review-window and operability contracts,
 recovery/portability contracts, and active package contracts constrain actual
 implementations. They implement canonical authority but do not override it.
 

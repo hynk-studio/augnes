@@ -125,9 +125,10 @@ refusal matrices. It makes no provider or external-network request.
 
 The operator parent command is not a nested receipt phase. Local Canonical
 records its four children directly so timing, cleanup, and failures remain
-attributable. Full Canonical on the supported macOS host has fifteen required
-phases: eight non-Browser phases followed by these seven Browser phases. Both
-the complete Browser command and the operator aggregate select F1 exactly once.
+attributable. The platform-specific Full inventory in the
+[Canonical runner](../scripts/run-local-canonical-verification.mjs)
+(`FULL_PHASE_IDS`) includes these seven Browser phases. Both the complete
+Browser command and the operator aggregate select F1 exactly once.
 The focused command is
 `node scripts/run-canonical-test-suite.mjs e2e-operator-work-expectation`.
 
@@ -335,9 +336,8 @@ checks during consumer review, and selects the Browser phases for Full.
 
 ## Deciding Local Canonical receipt
 
-The planner writes the selected Browser phase IDs into its plan. Every selected
-phase is bound to the exact receipt base and head and must appear exactly once.
-For each required Browser phase, deciding evidence requires:
+For a whole Local Canonical receipt, each Browser phase selected by the planner
+must appear exactly once with the following evidence.
 
 - pass status and exit code 0;
 - exact base/head binding;
@@ -347,10 +347,13 @@ For each required Browser phase, deciding evidence requires:
 - no timeout, omission, skip, or stale result.
 
 An absent, unrun, failed, timed-out, stale, or cleanup-incomplete selected phase
-makes the aggregate receipt non-deciding. A focused owner result is deciding
-only when the exact planner selected it inside an owner-complete exact-head
-receipt; an arbitrary standalone focused run is diagnostic evidence, not a
-substitute for that receipt.
+leaves the whole workload unqualified.
+
+For PR review, reuse an original exact-target Browser result when the host
+exercised the affected journey and the result shows its required assertions and
+cleanup. A validated scoped Mac receipt covers the phases it observed. Combine
+it with evidence for the remaining required checks as described in
+[Choosing the verification environment](../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment).
 
 ## Timing policy
 

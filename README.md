@@ -638,7 +638,10 @@ Mac-independent work finishes with sufficient evidence from that environment.
 A registered Mac run requires a specific Mac-dependent observation.
 [Choosing the verification environment](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
 
-Use:
+With this policy on the accepted base, the bare `changed` and `full` commands
+below report the plan on Linux or the registered Mac. Exit 2 directs you to
+the applicable evidence before any phase executes. A registered Windows
+checkout runs its native sequence when the plan calls for it.
 
 ```bash
 npm run verify:local:quick
@@ -665,10 +668,13 @@ For a verifier change, use the accepted base to judge the exact candidate in
 the environment its behavior requires. `full` selects the complete workload.
 A Mac execution binds the exact clean head, repository-required Node/npm
 versions, selected scope, successful cleanup and original local receipt.
-For mixed work, the Mac receipt identifies the checks it covers and those
-still owed. A registered Windows checkout can run its own native checks.
+For mixed work, receipt validation also exits 2 for a successful partial Mac
+run. The result identifies the covered checks and those still owed. Combine
+it with the original results for the remaining checks.
 
-The complete surface consists of:
+The following npm scripts exercise the product checks. The `test:e2e`
+aggregate includes the focused Browser journeys. The Full executor records
+each selected Browser phase once.
 
 - `npm run typecheck`
 - `npm run build`

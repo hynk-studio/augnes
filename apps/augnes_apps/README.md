@@ -647,8 +647,13 @@ For cross-surface decision/control roles, see
 
 ## Local run
 
+Run these commands from `apps/augnes_apps`. Linux can verify the default tool
+catalog, response contracts and widget metadata. Use ChatGPT Developer Mode
+when the review needs to observe what the host registers or renders.
+[PR verification policy](../../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
+
 ```bash
-npm install
+npm ci --no-audit --no-fund
 npm run typecheck
 node --import tsx scripts/smoke.ts
 node --import tsx scripts/invariants.ts
@@ -992,7 +997,7 @@ Runbooks:
 - [Work Tools Live Validation](docs/08_WORK_TOOLS_LIVE_VALIDATION.md)
 - [First Run Validation](docs/08_FIRST_RUN_VALIDATION.md)
 - [Codex Completion Protocol](docs/09_CODEX_COMPLETION_PROTOCOL.md)
-- [Real Read Path Plan](docs/09_REAL_READ_PATH_PLAN.md)
+- [Sprint 3–4 read-path plan for the nine legacy tools](docs/09_REAL_READ_PATH_PLAN.md)
 - [Widget Security Review](docs/10_WIDGET_SECURITY_REVIEW.md)
 - [Agent Bridge Local Runbook](docs/11_AGENT_BRIDGE_LOCAL_RUNBOOK.md)
 
@@ -1012,7 +1017,7 @@ Answer in plain language first: current status, next step, why, and needs-your-d
 
 The app must not add direct commit/reject tools, autonomous Codex execution, hosted auth flows, or new runtime lifecycle semantics. Public default behavior remains the nine legacy read-only tools plus the two WorkBrief reads. The explicitly enabled Bridge has its own registration gates; presentation profile never grants authority.
 
-See [Using the ChatGPT App as the human-facing Augnes assistant](docs/11_AGENT_BRIDGE_LOCAL_RUNBOOK.md#using-the-chatgpt-app-as-the-human-facing-augnes-assistant) for the full answer pattern and example.
+The local bridge runbook describes [how to answer from the state brief](docs/11_AGENT_BRIDGE_LOCAL_RUNBOOK.md#human-facing-answers).
 
 ## Verification
 
@@ -1025,7 +1030,7 @@ Local smoke coverage is intentionally small:
 - widget avoids storage, eval, and direct browser network APIs
 - sanitizer strips review-unsafe keys
 - mock adapter returns all public read models
-- public tool names remain the intended nine
+- the default catalog contains the nine legacy reads and the two work reads
 - HTTP adapter failures return stable sanitized errors
 - invariants assert exact tool names, read-only annotations, and sanitizer ID preservation
 - file-backed Working View, Casefile, Search, Fetch, Continuity Report, Boundary Packet, Strategy Rationale, and Governance Audit read fixtures and fail clearly for missing or invalid files at method call time

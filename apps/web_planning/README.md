@@ -2096,8 +2096,11 @@ npm run web:test
 npm run web:test:browser
 ```
 
-The Sites build dependencies require Node 22.13+ or 24; deciding verification
-still requires the repository's exact Node 24.22.1/npm 11.16.0 toolchain.
+The prepared Linux checkout and registered verification profiles use Node
+24.22.1 and npm 11.16.0. A Web PR can finish with Linux evidence covering its
+affected Worker, D1 and browser behavior. Use the actual hosted service for
+claims about AuthKit email delivery, live sessions or production bindings.
+[Choosing the verification environment](../../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
 
 The web source compatibility range is `^22.23.4 || ^24.22.1`. Its three
 Miniflare paths use scoped overrides for sharp 0.35.5 and Undici 7.30.1.
@@ -2147,10 +2150,11 @@ Cloudflare's workerd/D1 local runtime. esbuild remains the local synthetic-ingre
 bundler; TypeScript and Chrome/CDP ownership are reused. The locked Sites/Vite
 build and Drizzle tools below are development dependencies in the same isolated
 app package. Its dependency graph is isolated from the root and existing Apps
-graphs; historical package fixtures retain their exact original inputs. The
-Canonical dependency owner cleanly installs all three locked trees and binds
-the web lock in its receipt before tests. Local loading refuses a fallback to
-root/global Miniflare. The new runtime's locked transitive dependencies include
+graphs; historical package fixtures retain their exact original inputs.
+Executing the complete Full workload installs all three locked trees and
+records the web lock in its receipt. A scoped Mac run prepares the trees its
+selected checks use. Local loading refuses a fallback to root/global Miniflare.
+The new runtime's locked transitive dependencies include
 sharp, workerd and their platform packages. No remote bindings, deploy commands
 or provider credentials are used by these entry points.
 
