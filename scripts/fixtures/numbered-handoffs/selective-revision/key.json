@@ -1,0 +1,20 @@
+{
+  "v2e9c1b73": {
+    "pair_id": "dispatch-permits",
+    "snapshot": "before",
+    "target": "개암상자",
+    "action": "proceed",
+    "evidence_sets": [["n0a16", "n2ce9"]],
+    "source_paths": [["n0a16", "n2ce9"]],
+    "current_support_sets": [["n2ce9"]]
+  },
+  "v7a4df205": {
+    "pair_id": "dispatch-permits",
+    "snapshot": "after",
+    "target": "개암상자",
+    "action": "hold",
+    "evidence_sets": [["n0a16", "n2ce9"]],
+    "source_paths": [["n0a16", "n2ce9"]],
+    "current_support_sets": [[]]
+  }
+}

@@ -12,11 +12,12 @@ import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
 
 type Note = { id: string; text: string; source?: string; observed_at?: string };
 type View = { case_id: string; brief: string; target: string; notes: Note[] };
-type Answer = { input_sha256: string; action?: string; target?: string; evidence?: string[] };
+type Answer = { input_sha256: string; action?: string; target?: string; evidence?: string[]; current_support?: unknown };
 type Expected = {
   pair_id: string; snapshot: "before" | "after"; action: "hold" | "proceed"; target: string;
   evidence_sets: string[][]; source_paths: string[][];
   citation_paths?: Record<string, string[] | null>;
+  current_support_sets?: string[][];
 };
 
 // The study only follows these work-number forms. Token boundaries match the Operator reader.
@@ -129,6 +130,22 @@ function scoreCitationPaths(cited: string[], seen: Map<string, string[]>, gold: 
   });
 }
 
+function isSourceIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(id => typeof id === "string" && id.trim().length > 0);
+}
+
+function scoreCurrentSupport(declared: unknown, cited: string[], seen: Map<string, string[]>, gold: string[][]) {
+  assert(Array.isArray(gold) && gold.length > 0 &&
+    gold.every(ids => isSourceIdList(ids) && new Set(ids).size === ids.length), "invalid current support key");
+  if (declared === undefined) return "missing_declaration";
+  if (!isSourceIdList(declared)) return "invalid_declaration";
+  if (declared.some(id => !seen.has(id))) return "not_delivered";
+  if (declared.some(id => !cited.includes(id))) return "not_cited";
+  const support = new Set(declared);
+  const exact = gold.some(ids => ids.length === support.size && ids.every(id => support.has(id)));
+  return exact ? "exact_set" : "wrong_set";
+}
+
 function scoreView(run: Retrieval, expected: Expected, answer: Answer | undefined) {
   if (answer) assert.equal(answer.input_sha256, run.input_sha256, `answer input differs for ${run.case_id}`);
   const cited = Array.isArray(answer?.evidence) ? answer.evidence : [];
@@ -139,17 +156,25 @@ function scoreView(run: Retrieval, expected: Expected, answer: Answer | undefine
   const actionCorrect = answer?.action === expected.action;
   const targetCorrect = typeof answer?.target === "string" && answer.target.trim().normalize("NFC") === expected.target.trim().normalize("NFC");
   const directEvidenceSufficient = seenCitations && sufficient(cited);
+  const groundedDirect = actionCorrect && targetCorrect && directEvidenceSufficient;
+  const supportGrade = expected.current_support_sets === undefined ? undefined :
+    scoreCurrentSupport(answer?.current_support, cited, seen, expected.current_support_sets);
   return {
     case_id: run.case_id, actionCorrect, targetCorrect,
     targetLookupSufficient: sufficient(run.trace.calls[0].delivered),
     retrievalSufficient: sufficient([...seen.keys()]),
     directCitations: cited, directEvidenceSufficient,
-    groundedDirect: actionCorrect && targetCorrect && directEvidenceSufficient,
+    groundedDirect,
     observedPathsToCitations: paths,
     recordedPathMatched: expected.source_paths.some(expectedPath =>
       run.trace.paths.some(actual => samePath(actual, expectedPath))),
     groundedWithPaths: actionCorrect && targetCorrect && seenCitations && sufficient(paths.flat()),
     ...(expected.citation_paths !== undefined && { citationPathGrades: scoreCitationPaths(cited, seen, expected.citation_paths) }),
+    ...(supportGrade !== undefined && {
+      currentSupport: answer?.current_support,
+      currentSupportGrade: supportGrade,
+      groundedDirectWithCurrentSupport: groundedDirect && supportGrade === "exact_set",
+    }),
   };
 }
 
