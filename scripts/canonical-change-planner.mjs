@@ -797,7 +797,12 @@ function onlyUnrelatedMarkdownDestinations(file, relativePath, revision, context
   // remain conservative; this is deliberately not a general Markdown parser.
   // Screen the whole source: a delimiter prefix does not prove YAML and may hide
   // an open code/HTML context. Tabs and excess list padding may introduce code.
-  if (/[`\t\\<>~{}$]|^ {4}|(?:^| )(?:[-+*]|\d+[.)]) {5}/mu.test(source)) return false;
+  if (/[`\t\\<>~{}$]|^ {4}/mu.test(source)) return false;
+  // Only a sequence of list markers at a line's start can introduce item padding.
+  // Marker-shaped text in the remainder of the paragraph is ordinary prose.
+  for (const [prefix] of source.matchAll(/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)]) +)+/gmu)) {
+    if (prefix.includes("     ")) return false;
+  }
   const frontMatter = source.match(/^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)/u)?.[0] ?? "";
   if (/^---\r?\n/u.test(source) && !frontMatter) return false;
   const body = source.slice(frontMatter.length);

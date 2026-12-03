@@ -1850,6 +1850,8 @@ function runSameNameMarkdownConsumerCases() {
   addCase("front-matter-safe-body", ({ safe }) => ({ text: `---\nname: example\n---\n${safe}`, safe: true }));
   addCase("context-three-space-paragraph", ({ safe }) => ({ text: "   " + safe, safe: true }));
   addCase("context-normal-ordered-list", ({ safe }) => ({ text: "1. Read material.\n   " + safe, safe: true }));
+  addCase("prose-dash-before-spaced-link", ({ safe }) => ({ text: "Read the policy -     " + safe + ".", safe: true }));
+  addCase("prose-number-before-spaced-link", ({ safe }) => ({ text: "See item 1.     " + safe, safe: true }));
   addCase("context-four-space-list-padding", ({ safe }) => ({ text: "-    " + safe, safe: true }));
   addCase("context-one-space-tab-code", ({ safe }) => ({ text: " \t" + safe }));
   addCase("context-two-space-tab-code", ({ safe }) => ({ text: "  \t" + safe }));
