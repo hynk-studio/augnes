@@ -39,6 +39,7 @@ export const PERMANENT_BROWSER_PHASE_IDS = Object.freeze([
 ]);
 export const VERIFIER_REVIEW_PLAN = "verification-review";
 export const CONSUMER_REVIEW_PLAN = "consumer-review";
+export const DEPENDENCY_ENVIRONMENT_POLICY = "affected-dependency-v1";
 export const OWNER_TARGETED_PLAN = "owner-targeted";
 export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = TARGETED_DEPENDENCIES;
 export const TARGETED_PHASE_ORDER = Object.freeze([
@@ -94,9 +95,21 @@ export function planCanonicalChange({
     throw new Error("changed path count exceeds the planner limit; review the exact range");
   }
 
+  // The accepted base decides whether a completed verifier review can accompany
+  // a product workload required by the planner or established in source review.
+  const manifest = "scripts/local-canonical-change-owners.v1.json";
+  const environmentPolicy = reader.tree(baseSha).get(manifest)?.mode === "100644"
+    ? JSON.parse(reader.read(baseSha, manifest)).environment_policy : undefined;
+  if (environmentPolicy !== undefined && environmentPolicy !== DEPENDENCY_ENVIRONMENT_POLICY) {
+    throw new Error("unknown accepted verification environment policy");
+  }
+  const reviewedConsumers = review?.resolved_review_obligations;
+  // A selection naming completed obligations must match the original list,
+  // including paths for which selecting a check usually resolves the review.
+  const pathSelection = environmentPolicy && reviewedConsumers ? null : review;
   const documentContext = createDocumentationContext({ cwd, baseSha, headSha, changes, reader });
   const classifications = changes.map(change => {
-    const item = classifyChangeResponsibility(change, documentContext, review);
+    const item = classifyChangeResponsibility(change, documentContext, pathSelection);
     return item.kind === "review" ? retainChangedPathOwners(change, item) : item;
   });
   classifyVerificationTooling(changes, classifications, reader, cwd, baseSha, headSha);
@@ -107,7 +120,6 @@ export function planCanonicalChange({
     obligations: [...unavailable].map(file => "inspect_accepted_planner_input:" + file) });
   const products = classifications.filter(item => item.kind === "targeted" || item.kind === "full" || item.fullReasons?.length || item.phaseIds?.length);
   const fullReasons = products.flatMap(item => item.kind === "full" ? [item.reason] : item.fullReasons ?? []);
-  const reviewedConsumers = review?.resolved_review_obligations;
   const productPlan = fullReasons.length ? "full-canonical" : products.length || reviewedConsumers ? OWNER_TARGETED_PLAN : null;
   const documentationOnly = classifications.every(item => item.kind === "documentation");
   const operatingPolicyOnly = !documentationOnly && classifications.every(item =>
@@ -130,8 +142,16 @@ export function planCanonicalChange({
   const obligations = [...new Set(reviews.flatMap(item => item.obligations ?? [item.reason]))].sort();
   // The operator records the inspection in the existing PR. This only binds
   // that decision to exact accepted-base obligations and registered checks.
-  // It is neither a grant nor a way to waive verifier review or product floors.
-  if (reviewedConsumers && (!reviews.length || unavailable.size || reviews.some(item => item.kind !== "review") ||
+  // An independent source that already permits consumer review can keep its
+  // reviewed runtime checks alongside a verifier. Its reviewer establishes
+  // the actual product use. Verification tooling and prose alone provide none.
+  const hasProductScope = products.length > 0 || classifications.some((item, index) =>
+    item.kind === "review" && item.ownerId !== "local-canonical-integrity" &&
+    [...changedPaths(changes[index]), ...(item.documentConsumers ?? [])].some(file =>
+      !isVerificationToolPath(file) && !isDocumentationCandidate(file) && path.posix.extname(file).toLowerCase() !== ".md"));
+  const verifierNeedsSeparateReview = reviews.some(item => item.kind === "verifier") &&
+    (environmentPolicy !== DEPENDENCY_ENVIRONMENT_POLICY || !hasProductScope);
+  if (reviewedConsumers && (!reviews.length || unavailable.size || verifierNeedsSeparateReview ||
       JSON.stringify(reviewedConsumers) !== JSON.stringify(obligations))) {
     throw Object.assign(new Error("selection does not resolve the exact consumer review"), { code: "invalid_verification_selection" });
   }
@@ -155,6 +175,7 @@ export function planCanonicalChange({
     schema_version: 2,
     event: eventName,
     plan: selectedPlan,
+    ...(environmentPolicy ? { environment_policy: environmentPolicy } : {}),
     ...(review ? { verification_selection: review } : {}),
     reason: reviewedConsumers ? "consumer_review_resolved_with_registered_checks"
       : pending === CONSUMER_REVIEW_PLAN ? "resolve_consumers_before_selecting_checks"
@@ -361,11 +382,14 @@ function toolingConsumers(cwd, revision, files, reader) {
   return { obligations: [...obligations] };
 }
 
+function isVerificationToolPath(file) {
+  return plannerReviewFiles.has(file) || /^scripts\/(?:fixtures\/)?(?:test-|prepare-|run-)?local-canonical-[a-z0-9-]+\.mjs$/u.test(file);
+}
+
 function classifyVerificationTooling(changes, classifications, reader, cwd, base, head) {
-  const toolingPath = /^scripts\/(?:fixtures\/)?(?:test-|prepare-|run-)?local-canonical-[a-z0-9-]+\.mjs$/u;
   const indices = changes.flatMap((change, index) => {
     const file = change.newPath ?? change.oldPath;
-    return (toolingPath.test(file) || plannerReviewFiles.has(file)) &&
+    return isVerificationToolPath(file) &&
       ["A", "M", "D"].includes(change.status) &&
       (!change.oldPath || change.oldMode === "100644") && (!change.newPath || change.newMode === "100644") ? [index] : [];
   });
@@ -861,6 +885,7 @@ function classifyDocumentationChange(change, context) {
     if (unprovenConsumers.length) {
       return {
         ...reviewClassification("unproven-documentation-consumers", `unproven_documentation_consumer:${file}:${unprovenConsumers[0]}`),
+        documentConsumers: unprovenConsumers,
         obligations: unprovenConsumers.map(source => "inspect_document_consumer:" + file + ":" + source),
         documentation: [{ paths: [...new Set(paths)], responsibility: "unresolved-consumers", disposition: isDisposition,
           consumer_review: "resolve source, packaging and external use before accepting this change" }],

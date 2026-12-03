@@ -262,6 +262,15 @@ export function beginAttempt(options) {
   return afterRevisionValidation(options.observeRevision, () => prepareAttempt(options), (finish, current, check) => finish(current, check));
 }
 
+// Corrections can repair a missing executable or choose another checkout.
+// The admitted observation and phase inventory still identify the same work.
+function macScopeDigest(binding) {
+  if (binding?.mac_requirement_sha256 === undefined) return null;
+  if (!sha(binding.mac_requirement_sha256) || !Array.isArray(binding.phase_environment_fingerprints) ||
+      !binding.phase_environment_fingerprints.length) throw fail("attempt_mac_scope_invalid");
+  return digest({ requirement: binding.mac_requirement_sha256, phase_ids: binding.phase_environment_fingerprints.map(row => row.id) });
+}
+
 // A separately delegated correction admits one exact successor on the same
 // ledger. Its ordinal includes every earlier reservation, including failures.
 export function assertCorrectionTask(prior, spent, task, proof, previous, predecessorPr = null) {
@@ -285,6 +294,7 @@ function beginInterruptedSuccessor({anchorRoot, repositoryRoot, checkoutOwner, b
   const grant = assertInterruptionAuthorization(proof, observation);
   assertInputContractBinding(inputContract, contractFingerprint);
   const bound = inputContract.snapshot().binding;
+  const macScope = macScopeDigest(bound);
   if (bound.head !== head || bound.tree !== tree || (bound.selection_sha256 ?? null) !== proof.selection_sha256 ||
       digest(bound.phase_environment_fingerprints?.map(row => row.id) ?? null) !== digest(proof.phase_ids))
     throw fail("interruption_plan_mismatch");
@@ -313,6 +323,7 @@ function beginInterruptedSuccessor({anchorRoot, repositoryRoot, checkoutOwner, b
   const record = {contract:ATTEMPT_CONTRACT, family_id:familyId, attempt_id:runId, number:1, branch:proof.branch,
     head, tree, contract_fingerprint:contractFingerprint, started_at:new Date().toISOString(),
     ...(bound.selection_sha256 ? {selection_sha256:bound.selection_sha256} : {}),
+    ...(macScope ? {mac_scope_sha256:macScope} : {}),
     ...(consumerCommitment ? {consumer_settlement_sha256:consumerCommitment} : {}),
     prior_attempt_id:history.attempt_id, prior_receipt_fingerprint:null, recovery:null,
     source_correction:structuredClone(proof), ...(grant ? {interruption_grant:structuredClone(grant)} : {}), budget:{initial:1,recovery:0}};
@@ -474,7 +485,9 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
   if (observeRevision && (!(isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) || typeof observeRevision !== "function" || typeof assertCurrent !== "function")) throw fail("revision_observer_invalid");
   if ((requiresPreparedEligibility(sourceCorrection) || isReproducedRootLayout(sourceCorrection)) && inputContract === null) throw fail("input_contract_owner_invalid");
   if (inputContract !== null) assertInputContractBinding(inputContract, contractFingerprint);
-  const selectionHash = inputContract?.snapshot().binding?.selection_sha256 ?? null;
+  const frozenBinding = inputContract?.snapshot().binding;
+  const selectionHash = frozenBinding?.selection_sha256 ?? null;
+  const macScope = macScopeDigest(frozenBinding);
   if (task && (recoveryProof || !inputContract)) throw fail("verification_task_initial_required");
   const taskRecord = task && verificationTask({ ...task, branch, base:acceptedMain, head, tree, selection_sha256:selectionHash,
     phase_ids:inputContract.snapshot().binding.phase_environment_fingerprints.map(phase => phase.id) }, task.scope);
@@ -534,6 +547,7 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     if (entries.includes("attempt-2.json") || !entries.includes("completion-1.json") || isInterruptedSuccessor(previous.source_correction))
       throw fail("attempt_budget_or_unsettled");
     if ((previous.selection_sha256 ?? null) !== selectionHash) throw fail("attempt_recovery_selection_changed");
+    if ((previous.mac_scope_sha256 ?? null) !== macScope) throw fail("attempt_recovery_mac_scope_changed");
     prior = read(path.join(root, "completion-1.json"));
     if (prior.attempt_id !== previous.attempt_id || prior.disposition !== "infrastructure_interruption" || prior.cleanup_complete !== true ||
         previous.head !== head || previous.tree !== tree || !sha(prior.receipt_fingerprint) ||
@@ -548,6 +562,7 @@ function prepareAttempt({ anchorRoot, repositoryRoot, checkoutOwner, branch, hea
     ...(consumerCommitment ? {consumer_settlement_sha256:consumerCommitment} : {}),
     head, tree, contract_fingerprint: contractFingerprint, started_at: new Date().toISOString(),
     ...(selectionHash ? { selection_sha256: selectionHash } : {}),
+    ...(macScope ? {mac_scope_sha256:macScope} : {}),
     prior_attempt_id: prior?.attempt_id ?? null, prior_receipt_fingerprint: prior?.receipt_fingerprint ?? null,
     recovery: number === 2 ? recoveryProof : null, source_correction: sourceCorrection,
     ...(isReviewedRevision(sourceCorrection) ? { revision_authority: revisionAuthorization.observations } : {}),
@@ -743,9 +758,11 @@ function prepareAttemptInspection({ anchorRoot, repositoryRoot = anchorRoot, rec
         completion.receipt_fingerprint !== receipt.integrity.content_fingerprint ||
         completion.disposition !== receipt.outcome.disposition || completion.cleanup_complete !== receipt.cleanup.completed) return false;
     if ((attempt.selection_sha256 ?? null) !== (receipt.inputs?.binding?.selection_sha256 ?? null)) return false;
+    if ((attempt.mac_scope_sha256 ?? null) !== macScopeDigest(receipt.inputs?.binding)) return false;
     if (attempt.number === 2) {
       const first = read(path.join(root, "attempt-1.json"));
-      if (hasRetiredQualificationMarker(first) || (first.selection_sha256 ?? null) !== (attempt.selection_sha256 ?? null)) return false;
+      if (hasRetiredQualificationMarker(first) || (first.selection_sha256 ?? null) !== (attempt.selection_sha256 ?? null) ||
+          (first.mac_scope_sha256 ?? null) !== (attempt.mac_scope_sha256 ?? null)) return false;
       const prior = read(path.join(root, "completion-1.json"));
       if (prior.disposition !== "infrastructure_interruption" || !validRecoveryProof(attempt.recovery, prior)) return false;
     }

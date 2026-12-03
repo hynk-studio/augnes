@@ -432,6 +432,62 @@ for (const [label, mutate, issue] of [
       const copy = structuredClone(receipt); mutate(copy);
       assert.equal(inspect(copy).valid_deciding_evidence, false);
     }
+    // A scoped receipt binds the commands actually run and keeps every
+    // remaining obligation in the planner. Neither receipt mode can upgrade it.
+    for (const mode of ["changed", "full"]) {
+      const full = mode === "full";
+      const sample = structuredClone(receipt);
+      const check = full ? "dependencies-root" : "web-continuation-client";
+      const plan = full ? buildPhasePlan({ mode, selectedPlan: "full-canonical", baseSha: base, headSha: head }) : definitions;
+      const observed = plan.filter(def => def.id === check || def.id === "targeted-change-validator");
+      const requirement = { changed_path: full ? "package-lock.json" : "apps/web_planning/src/continuation-client.js.txt",
+        observation: full ? "Observe the Darwin native package installation" : "Check the installed client integration on macOS",
+        checks: [check] };
+      const browserIds = plan.filter(def => def.browser).map(def => def.id);
+      Object.assign(sample.evidence, { mode, selected_plan: full ? "full-canonical" : "owner-targeted", mac_scope_only: true,
+        mac_requirement: requirement, deciding: false, transferable: false, planner_browser_phase_ids: browserIds,
+        planner_targeted_phase_ids: full ? [] : ids });
+      if (full) delete sample.evidence.verification_selection;
+      sample.dependencies.policy = "mac_scoped_clean_npm_ci_for_selected_checks";
+      sample.dependencies.installed_trees = full ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required";
+      sample.phases = observed.map(def => structuredClone(receipt.phases.find(row => row.id === def.id)));
+      const binding = { ...receipt.inputs.binding, mac_requirement_sha256: digest(requirement),
+        phase_inventory: digest(observed), phase_environment_fingerprints: observed.map(def => ({ id: def.id, fingerprint: "a".repeat(64) })) };
+      if (full) delete binding.selection_sha256;
+      const scopedInputs = freezeInputContract({ pathKind: "canonical-conservative-v1", resources, binding });
+      scopedInputs.check();
+      sample.inputs = scopedInputs.snapshot();
+      sample.attempt.contract_fingerprint = sample.inputs.fingerprint;
+      sample.attempt.mac_scope_sha256 = digest({ requirement: binding.mac_requirement_sha256,
+        phase_ids: observed.map(def => def.id) });
+      if (full) sample.attempt.selection_sha256 = null;
+      const other = plan.filter(def => def.id !== "targeted-change-validator" && !def.id.startsWith("dependencies-") && def.id !== check).map(def => def.id);
+      const expectedMacRoute = { status: "use_focused_mac_evidence", mac_requirement: requirement, other_checks: other };
+      const scopeContext = { ...context, expectedMacRoute, expectedBrowserPhaseIds: browserIds,
+        expectedSelection: full ? null : selection, expectedSelectedPlan: sample.evidence.selected_plan,
+        expectedTargetedPhaseIds: sample.evidence.planner_targeted_phase_ids,
+        expectedDefinitions: observed, expectedPhaseIds: observed.map(def => def.id) };
+      const read = (value, options = scopeContext) => inspectReceiptForDecision(finalizeReceipt(value), options);
+      const result = read(sample);
+      assert.deepEqual(result.issues, []);
+      assert.equal(result.valid_scoped_evidence, true);
+      assert.equal(result.valid_deciding_evidence, false);
+      assert.deepEqual(result.observed_checks, [check]);
+      assert.deepEqual(result.other_checks, other);
+      assert.equal(result.dimensions.current_merge_applicability, "requires_other_evidence");
+      for (const mutate of [value => { delete value.evidence.mac_scope_only; },
+        value => { value.evidence.deciding = value.evidence.transferable = true; },
+        value => { value.evidence.mac_requirement.observation += " altered"; },
+        value => { value.phases.at(-1).command = "npm test"; }, value => { value.phases.pop(); },
+        value => { value.capacity_ownership.released = false; }]) {
+        const copy = structuredClone(sample);
+        mutate(copy);
+        const rejected = read(copy);
+        assert.equal(rejected.valid_deciding_evidence, false);
+        assert.notEqual(rejected.valid_scoped_evidence, true);
+      }
+      assert.equal(read(sample, { ...scopeContext, expectedMacRoute: null }).valid_scoped_evidence, false);
+    }
   } finally { assert(cleanupCanonicalTestResources([resourcesOwner])[0].completed); }
 }
 assert.deepEqual(
@@ -1090,6 +1146,7 @@ console.log(
       documentation_feedback_cannot_be_deciding: true,
       quick_dirty_explicitly_non_deciding: true,
       canonical_node_mismatch_refused: true,
+      scoped_mac_receipt_preserves_other_obligations: true,
     },
     null,
     2,

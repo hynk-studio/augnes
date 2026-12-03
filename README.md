@@ -632,8 +632,11 @@ configurable-root mode exists.
 ## Canonical verification
 
 GitHub provides source control, pull requests, review and history.
-Product changes use repository-owned Local Canonical verification. Changes
-confined to verifier tooling can use focused evidence under PR review.
+Use the accepted-base planner to identify the required checks. For every
+subsystem, verify changed behavior where its dependencies can be observed.
+Mac-independent work finishes with sufficient evidence from that environment.
+A registered Mac run requires a specific Mac-dependent observation.
+[Choosing the verification environment](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
 
 Use:
 
@@ -654,15 +657,16 @@ review the exact diff and use content-appropriate checks. Authority/contract doc
 and documentation dispositions use the bounded static checks and consumer review
 in the Local Canonical policy. Static checks do not qualify runtime behavior.
 
-`quick` is non-deciding developer feedback. `changed` runs the exact-SHA
-planner-selected lane. On `verification-review` or `consumer-review`, it stops
+`quick` is non-deciding developer feedback. `changed` reports the exact-SHA
+planner-selected checks before Mac admission. On `verification-review` or `consumer-review`, it stops
 before execution and reports what needs review. Inspect `review_obligations`
 and carry forward the checks in `required_product_plan` when present.
 For a verifier change, use the accepted base to judge the exact candidate in
-the environment its behavior requires. `full` runs the complete surface. Canonical
-verification requires the exact clean head, repository-required Node/npm
-versions, planner-selected scope, successful cleanup, and a validated local
-receipt.
+the environment its behavior requires. `full` selects the complete workload.
+A Mac execution binds the exact clean head, repository-required Node/npm
+versions, selected scope, successful cleanup and original local receipt.
+For mixed work, the Mac receipt identifies the checks it covers and those
+still owed. A registered Windows checkout can run its own native checks.
 
 The complete surface consists of:
 

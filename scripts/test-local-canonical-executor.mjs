@@ -490,9 +490,10 @@ assert.deepEqual(operatingPolicyPhases[0].args,
   ["scripts/validate-canonical-docs-change.mjs", "--base", baseSha, "--head", headSha, "--plan", "operating-policy-only"]);
 const decisionExpression = executorSource.slice(executorSource.indexOf("  const deciding ="), executorSource.indexOf("  const finishedMs ="));
 assert.ok(decisionExpression.includes("plan.selected_plan"));
-const evaluateDecision = new Function("plan", "mode", "passing", "nodePolicy", "identityBefore", "identityAfter", `${decisionExpression} return deciding;`);
+const evaluateDecision = new Function("plan", "mode", "passing", "nodePolicy", "identityBefore", "identityAfter", "macScopeOnly", `${decisionExpression} return deciding;`);
 for (const [selected_plan, expected] of [["documentation-only", false], ["operating-policy-only", true], ["owner-targeted", true], ["full-canonical", true]]) {
   assert.equal(evaluateDecision({ selected_plan }, "changed", true, {canonical_match: true}, {worktree_dirty: false}, {worktree_dirty: false}), expected);
+  assert.equal(evaluateDecision({ selected_plan }, "changed", true, {canonical_match: true}, {worktree_dirty: false}, {worktree_dirty: false}, true), false);
 }
 
 const ownerTargetedPlan = resolveVerificationPlan({
@@ -1090,6 +1091,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
       return {};
     };
     const context = {
+      macRoute: null,
       checkoutContext: isolated ? "isolated-worktree" : "canonical", verificationContext: {}, signal: { aborted: false },
       controller: new AbortController(), taskAdmission: null, recoveryProofPath: null, interruptionProof: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
       isMaintenance, isImprovement, isReviewedIntegration, isReviewedRevision, isBrowserRevision, isGitObservationRevision, isInventoryBoundRevision, isSerialAggregateRevision, isOrdinaryInitialPreparationRevision, digest, REVIEWED_REVISION_PHASES,
