@@ -24,6 +24,10 @@ function cleanCheckout(cwd, revision) {
   assert.equal(realpathSync(git(cwd, "rev-parse", "--show-toplevel")), realpathSync(cwd), "use the repository root");
   assert.equal(git(cwd, "remote", "get-url", "origin"), CANONICAL_ORIGIN_URL, "canonical origin required");
   assert.equal(git(cwd, "rev-parse", "HEAD"), revision, "checkout revision mismatch");
+  // A skip-worktree or assume-unchanged entry can hide an input from status.
+  // Git marks the former S and lowercases the tag for the latter.
+  const entries = git(cwd, "ls-files", "-v", "-z").split("\0");
+  assert(!entries.some(entry => /^[Sa-z] /u.test(entry)), "tracked inputs must be visible to Git in both checkouts");
   assert.equal(git(cwd, "status", "--porcelain=v1", "--untracked-files=all"), "", "clean checkout required");
 }
 

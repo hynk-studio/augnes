@@ -230,7 +230,9 @@ Start with the accepted diff, its consumers and the applicable check inventory.
 Use the existing PR to identify what each material change must demonstrate.
 Reuse original evidence for the exact target. For portable work a reproducible
 Linux checkout is the usual choice. Windows filesystem behavior needs the
-applicable Windows filesystem. Hosted authentication or revocation needs the
+applicable Windows filesystem. The registered Windows x64 executor runs its
+ordinary Changed or Full command on that host, including the native helper
+when selected. Hosted authentication or revocation needs the
 actual service integration. A package or lockfile edit needs macOS coverage
 only if a changed native ABI, installation path, platform-specific dependency
 or other material behavior calls for it. A new module or file needs no
@@ -250,7 +252,8 @@ dependency before scheduling the affected work.
 
 An optional recorder runs one existing Node or npm test in a separate clean
 candidate checkout. Run its entry from the accepted base, with both commits
-available. Use a receipt path outside both checkouts and take the fingerprint
+available and their tracked files fully materialized and visible to Git.
+Use a receipt path outside both checkouts and take the fingerprint
 from the original execution. For example:
 
 ```bash
@@ -266,33 +269,45 @@ overall PR decision belongs in its existing review.
 
 For an accepted base with `environment_policy: affected-dependency-v1`,
 `changed` and explicit `full` return the required coverage before taking Mac
-ownership. Exit 2 with `use_applicable_environment_evidence` directs the
+ownership. In a Linux checkout or on the Mac, exit 2 with
+`use_applicable_environment_evidence` directs the
 contributor to that evidence. `use_static_evidence` directs documentation to
 its validator. `review_required` carries unresolved source questions.
 These routes execute zero Mac phases and consume zero Mac attempts.
 
 Request a Mac execution only for an observation that genuinely requires macOS
 or that installation. Identify the affected file (either side of the exact
-diff), the dependency and observable consequence, and the registered
-behavioral phase IDs from the plan. For example, on a reviewed plan that
-selects `operability` for a changed service:
+diff), the dependency and observable consequence, and the registered phase
+IDs that can demonstrate it. The corresponding install phase can establish
+whether a Darwin install of a changed lockfile or manifest completes. If the
+claim is that an optional native module is present and usable, observe the
+module loading or exercising its native behavior as well. For a reviewed
+service change the `operability` phase includes a real Darwin test of
+LaunchAgent recovery using a task-owned service:
 
 ```bash
-npm run verify:local:changed -- --base BASE --head HEAD --mac-dependency scripts/augnes-companion-service.mjs --mac-observation "Inspect launchctl recovery of the installed LaunchAgent after its process exits" --mac-checks operability
+npm run verify:local:changed -- --base BASE --head HEAD --mac-dependency scripts/augnes-companion-service.mjs --mac-observation "Observe launchd restoring the test service after its manager exits" --mac-checks operability
 ```
 
-On a mixed change with a pending consumer review, pass the exact-target
-`--selection` resolving those obligations to `changed` or `full`. Explicit
-`full` retains the complete workload after the review.
-Use comma-separated IDs for a shared dependency that genuinely affects more
-than one check. Existing task authority, attempt limits, source review and
-host admission still apply. If only some phases need the Mac, the command
-returns `use_focused_mac_evidence` and the remaining checks before reservation.
-Run or reuse just the named Mac observation using the applicable scoped check
-and its existing checkout, capacity and service protections. Cover the other
-checks on their respective hosts. A whole Mac run is admitted only when the stated dependency
-covers its entire behavioral inventory. Record the rationale with the run.
-Explicit Full specifies coverage; it does not establish a Mac dependency.
+When the change includes verification tooling and a separate product
+workload identified by the planner or by source review, inspect both the
+tooling and its consumers. Record the
+evidence in the PR and pass the exact-target `--selection` resolving the
+reported obligations. Changed retains its minimum product coverage. Explicit
+Full retains the complete workload.
+
+Use comma-separated IDs for a Mac observation that requires multiple checks.
+For mixed work the same command in Linux reports `use_focused_mac_evidence`
+and the remaining checks. On the admitted Mac it runs the named checks and
+their prerequisites under the existing checkout, capacity, service and attempt
+controls. Its receipt binds the Mac observation and actual phase inventory.
+The receipt validator returns exit 2 with `valid_scoped_evidence: true`,
+`observed_checks` and `other_checks` for a successful partial run. Exit 0
+remains reserved for a validated whole-workload receipt and exit 1 denotes
+invalid evidence. Combine the partial result with the other observations in
+the PR. If a narrower existing test already establishes the needed behavior
+within its normal resource controls, its original result can be reused.
+A whole Mac run requires a dependency that covers its full workload.
 
 Apply this rule to new assignments on adoption. Existing receipts, consumed
 attempts and already authorized in-flight commissions retain their original

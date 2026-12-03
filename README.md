@@ -665,6 +665,8 @@ For a verifier change, use the accepted base to judge the exact candidate in
 the environment its behavior requires. `full` selects the complete workload.
 A Mac execution binds the exact clean head, repository-required Node/npm
 versions, selected scope, successful cleanup and original local receipt.
+For mixed work, the Mac receipt identifies the checks it covers and those
+still owed. A registered Windows checkout can run its own native checks.
 
 The complete surface consists of:
 

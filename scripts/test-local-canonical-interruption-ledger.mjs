@@ -37,9 +37,10 @@ function releaseConsumers(root, owner, attempt) {
     maintenanceAttempted: false, phaseReceipts: [{ status: "pass", cleanup }] }));
 }
 
-function input(repositoryRoot, head, tree) {
+function input(repositoryRoot, head, tree, macRequirement = null) {
   return freezeInputContract({ resources: [{ id: "fixture", file: path.join(repositoryRoot, "file"), classification: "execution" }],
     pathKind: "isolated-model-free-v1", binding: { head, tree, selection_sha256: selected,
+      ...(macRequirement ? { mac_requirement_sha256: digest(macRequirement) } : {}),
       phase_environment_fingerprints: phaseIds.map(id => ({ id, fingerprint: digest(id) })) } });
 }
 
@@ -112,7 +113,8 @@ async function candidate(root, label, action) {
   const state = read(path.join(root, "request.json")), proof = state.proof;
   const owner = acquireCheckoutVerificationOwnership({repositoryRoot});
   try {
-    const inputs = input(repositoryRoot, proof.head, proof.tree), observation = await observer(proof, state.at);
+    const inputs = input(repositoryRoot, proof.head, proof.tree, action === "change-mac-scope" ? "different observation" : null);
+    const observation = await observer(proof, state.at);
     let observations = 0;
     const assertCurrent = () => {
       if (++observations === 1 && action === "race") {
@@ -372,6 +374,10 @@ async function taskContinuations(root, limit) {
     assert.equal(proof.maximum_total_attempts,limit);
     if (fs.existsSync(file)) fs.unlinkSync(file);
     write(file,{proof});
+    if (limit !== null && label === "one") {
+      assert.deepEqual(invoke(root,label,"change-mac-scope"), {admitted:false, code:"interruption_mac_scope_changed"});
+      fs.unlinkSync(path.join(root, label + ".result"));
+    }
     const result=invoke(root,label,limit === null && label === "two" ? "complete" : "abandon");
     assert.equal(result.admitted,true);
     assert.equal(result.attempt.interruption_grant,undefined);

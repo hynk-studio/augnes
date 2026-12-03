@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CANONICAL_ORIGIN_URL } from "./canonical-repository-identity.mjs";
@@ -21,11 +21,24 @@ try {
   for (const file of ["bounded-file-signal.mjs", "test-bounded-file-signal.mjs"]) {
     copyFileSync(new URL(file, import.meta.url), path.join(accepted, "shared", file));
   }
+  const setting = "shared/order.txt";
+  writeFileSync(path.join(accepted, setting), "ascending");
+  writeFileSync(path.join(accepted, "test-order.mjs"), [
+    'import assert from "node:assert/strict";',
+    'import { existsSync, readFileSync } from "node:fs";',
+    `const file = ${JSON.stringify(setting)};`,
+    'assert.equal(existsSync(file) ? readFileSync(file, "utf8") : "ascending", "ascending");',
+  ].join("\n"));
+  writeFileSync(path.join(accepted, "test-index-state.mjs"), [
+    'import { execFileSync } from "node:child_process";',
+    `execFileSync("git", ["update-index", "--assume-unchanged", "--", ${JSON.stringify(setting)}]);`,
+  ].join("\n"));
   writeFileSync(path.join(accepted, "test-control.mjs"), 'console.log("# skipped 1");\n');
   writeFileSync(path.join(accepted, "package.json"), JSON.stringify(registered));
   git(accepted, "add", "."); git(accepted, "commit", "--quiet", "-m", "accepted test registrations");
   const base = git(accepted, "rev-parse", "HEAD");
   git(accepted, "worktree", "add", "--quiet", "--detach", candidate, base);
+  writeFileSync(path.join(candidate, setting), "descending");
   writeFileSync(path.join(candidate, "shared", "bounded-file-signal.mjs"), "\n// Scoped portable change.\n", { flag: "a" });
   git(candidate, "commit", "--quiet", "-am", "candidate fixture");
   const head = git(candidate, "rev-parse", "HEAD");
@@ -53,6 +66,22 @@ try {
   const skipped = await run("test-control.mjs", "skip");
   assert.equal(skipped.outcome, "review_skips");
   assert.equal(skipped.check_completed, false);
+
+  assert.equal((await run("test-order.mjs", "changed-order")).outcome, "failed");
+  git(candidate, "sparse-checkout", "set", "--no-cone", "/test-order.mjs");
+  assert.equal(existsSync(path.join(candidate, setting)), false);
+  assert.equal(git(candidate, "status", "--porcelain"), "");
+  await assert.rejects(run("test-order.mjs", "sparse"), /tracked inputs must be visible/u);
+  git(candidate, "sparse-checkout", "disable");
+  const indexChange = await run("test-index-state.mjs", "hidden-after");
+  assert.equal(load("hidden-after").result.exit_code, 0);
+  assert.equal(load("hidden-after").identity_after, false);
+  assert.equal(indexChange.outcome, "failed");
+  writeFileSync(path.join(candidate, setting), "ascending");
+  assert.equal(git(candidate, "status", "--porcelain"), "");
+  await assert.rejects(run("test-order.mjs", "assumed"), /tracked inputs must be visible/u);
+  git(candidate, "update-index", "--no-assume-unchanged", "--", setting);
+  git(candidate, "restore", "--", setting);
 
   writeFileSync(path.join(candidate, "test-control.mjs"), "process.exitCode = 1;\n");
   await assert.rejects(run(check, "dirty"), /clean checkout/u);

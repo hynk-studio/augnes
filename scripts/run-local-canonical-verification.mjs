@@ -516,10 +516,14 @@ export function computeExecutorSourceFingerprint(
 
 // Workload selection and host selection are separate. Only new execution uses
 // this decision; stock receipt reading and pre-adoption delegations keep theirs.
-export function routeRegisteredMac({ mode, plan, baseSha, headSha, requirement = null, cwd = repositoryRoot }) {
+export function routeRegisteredMac({ mode, plan, baseSha, headSha, requirement = null, cwd = repositoryRoot, platform = process.platform }) {
   if (plan?.environment_policy !== DEPENDENCY_ENVIRONMENT_POLICY) {
     if (requirement) throw new Error("Mac dependency routing requires an admitted base with the dependency policy");
     return null;
+  }
+  if (platform === "win32" && requirement) {
+    throw Object.assign(new Error("a registered Windows host cannot supply the requested Mac observation"),
+      { code: "mac_observation_requires_darwin" });
   }
   const route = { environment_policy: plan.environment_policy, selected_plan: plan.selected_plan,
     base: baseSha, head: headSha, valid_deciding_evidence: false, executed_phases: [] };
@@ -534,9 +538,11 @@ export function routeRegisteredMac({ mode, plan, baseSha, headSha, requirement =
   if (["documentation-only", "operating-policy-only"].includes(plan.selected_plan)) {
     return { ...required, status: "use_static_evidence" };
   }
+  // Windows has its own registered deciding profile and native helper.
+  if (platform === "win32") return null;
   if (!requirement) return { ...required, status: "use_applicable_environment_evidence" };
   const { changed_path: file, observation, checks } = requirement;
-  const invalid = () => Object.assign(new Error("identify the exact changed path, Mac observation and applicable behavioral checks"),
+  const invalid = () => Object.assign(new Error("identify the exact changed path, Mac observation and applicable checks"),
     { code: "invalid_mac_dependency" });
   if (typeof file !== "string" || !file || file.length > 4096 || file.split("/").some(part => !part || part === "." || part === "..") ||
       /[\u0000-\u001f\u007f]/u.test(file) || typeof observation !== "string" || !observation.trim() ||
@@ -549,12 +555,30 @@ export function routeRegisteredMac({ mode, plan, baseSha, headSha, requirement =
   if ((old?.type === "tree" || proposed?.type === "tree") ||
       (old?.oid === proposed?.oid && old?.mode === proposed?.mode)) throw invalid();
   const behavioral = phases.filter(id => id !== "targeted-change-validator" && !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
-  if (checks.some(id => !behavioral.includes(id))) throw invalid();
-  const mac = { changed_path: file, observation: observation.trim(), checks: behavioral.filter(id => checks.includes(id)) };
+  // A native or optional package may be exercised by npm ci itself. Only
+  // the install that owns the changed manifest or lockfile can be named.
+  const project = path.posix.dirname(file);
+  const install = ["package.json", "package-lock.json"].includes(path.posix.basename(file)) ?
+    new Map([[".", "dependencies-root"], ["apps/augnes_apps", "dependencies-nested"],
+      ["apps/web_planning", "dependencies-web-planning"]]).get(project) : null;
+  if (checks.some(id => !behavioral.includes(id) && !(id === install && phases.includes(id)))) throw invalid();
+  const mac = { changed_path: file, observation: observation.trim(), checks: phases.filter(id => checks.includes(id)) };
   assertPublicSafeReceipt(mac);
   const other = behavioral.filter(id => !checks.includes(id));
-  if (other.length) return { ...required, status: "use_focused_mac_evidence", mac_requirement: mac, other_checks: other };
+  if (other.length) return { ...required, status: "use_focused_mac_evidence", mac_scope_only: true,
+    mac_requirement: mac, other_checks: other };
   return { mac_requirement: mac }; // The review tied the entire named workload to the Mac observation.
+}
+
+// Keep commands and ordering from the accepted workload. The registered
+// Browser checks start their own source runtime and do not consume a prior
+// production build. An observed production build can itself be selected.
+export function macScopedPhaseDefinitions(definitions, requirement) {
+  const selected = new Set(requirement.checks);
+  const checks = requirement.checks.filter(id => !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  for (const dependency of targetedDependencies(checks)) selected.add(dependency);
+  selected.add("targeted-change-validator");
+  return definitions.filter(phase => selected.has(phase.id));
 }
 
 export async function executeLocalCanonicalVerification({
@@ -588,7 +612,8 @@ export async function executeLocalCanonicalVerification({
   });
   const macRoute = routeRegisteredMac({ mode, plan: declared?.plan, baseSha: requestedBaseSha, headSha: requestedHeadSha,
     requirement: macRequirement });
-  if (macRoute?.status) {
+  const macScopeOnly = macRoute?.mac_scope_only === true && process.platform === "darwin";
+  if (macRoute?.status && !macScopeOnly) {
     console.log(JSON.stringify(macRoute));
     return { exitCode: 2, ...macRoute };
   }
@@ -626,7 +651,7 @@ export async function executeLocalCanonicalVerification({
       (pullRequest !== null && (interruptionProofPath || interruptionGrantId !== null || recoveryProofPath ||
         !["changed","full"].includes(mode) || (!decidingTask && (sourceCorrectionProofPath || predecessorRoot !== null || maximumTotalAttempts !== null)))))
     throw Object.assign(new Error("verification_task_arguments_invalid"), { code:"verification_task_arguments_invalid" });
-  const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
+  const requiredDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
     mode,
     selectedPlan: plan.selected_plan,
     baseSha,
@@ -635,6 +660,7 @@ export async function executeLocalCanonicalVerification({
     targetedPhaseIds: plan.planner_targeted_phase_ids,
     selection: plan.verification_selection,
   });
+  const phaseDefinitions = macScopeOnly ? macScopedPhaseDefinitions(requiredDefinitions, macRoute.mac_requirement) : requiredDefinitions;
   const taskTransport = pullRequest === null || !decidingTask ? null : createGitHubObserverAuthorizationTransport(Number(pullRequest));
   const taskAdmission = !taskTransport ? null : await prepareVerificationTask({
     anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, identity: identityBefore, taskScope, sourceCorrection,
@@ -652,7 +678,7 @@ export async function executeLocalCanonicalVerification({
        interruptionProof.base !== baseSha || interruptionProof.head !== headSha || identityBefore.head_sha !== headSha))) {
     throw Object.assign(new Error("interruption_target_invalid"), { code: "interruption_target_invalid" });
   }
-  if ((isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && (((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || recoveryProofPath || plan.selected_plan !== "full-canonical"))
+  if ((isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && (macScopeOnly || ((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || recoveryProofPath || plan.selected_plan !== "full-canonical"))
     throw Object.assign(new Error("reviewed_revision_full_route_required"), { code: "reviewed_revision_full_route_required" });
   const hostResult = collectHostEnvironment(repositoryRoot);
   const runtimeInputs = isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection) ? observeRevisionInputs(sourceCorrection, hostResult) : null;
@@ -873,7 +899,8 @@ export async function executeLocalCanonicalVerification({
       }
       // Refused checkout contenders need a receipt, but have no phase logs.
       ensureBoundedLocalDirectory(repositoryRoot, runLogRoot);
-      inputs = prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath: hostResult.browserExecutablePath, runtimeInputs, headSha, executorFingerprint, phaseDefinitions, selection: plan.verification_selection });
+      inputs = prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath: hostResult.browserExecutablePath,
+        runtimeInputs, headSha, executorFingerprint, phaseDefinitions, selection: plan.verification_selection, macRequirement: macRoute?.mac_requirement });
       const assertOwnedInputs = () => {
         if (checkoutOwner) assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
         if (capacityLease) assertVerificationCapacity(capacityLease, verificationContext);
@@ -1212,6 +1239,7 @@ export async function executeLocalCanonicalVerification({
     allSelectedPhasesPassed;
   const deciding =
     passing &&
+    !macScopeOnly &&
     mode !== "quick" &&
     plan.selected_plan !== "documentation-only" &&
     nodePolicy.canonical_match &&
@@ -1285,6 +1313,7 @@ export async function executeLocalCanonicalVerification({
       selected_plan: plan.selected_plan,
       deciding,
       ...(macRoute?.mac_requirement ? { mac_requirement: macRoute.mac_requirement } : {}),
+      ...(macScopeOnly ? { mac_scope_only: true } : {}),
       transferable: deciding,
       worktree_policy: worktreePolicy.reason,
     },
@@ -1317,7 +1346,7 @@ export async function executeLocalCanonicalVerification({
     },
     dependencies: {
       policy:
-        plan.selected_plan === "full-canonical"
+        macScopeOnly ? "mac_scoped_clean_npm_ci_for_selected_checks" : plan.selected_plan === "full-canonical"
           ? "clean_npm_ci_root_and_nested"
           : plan.selected_plan === "operating-policy-only"
             ? "operating_policy_only_no_dependency_install"
@@ -1445,7 +1474,7 @@ export function observeRevisionInputs(proof, host) {
   return observeCanonicalRuntimeInputs({ browserExecutable: host.browserExecutablePath });
 }
 
-export function prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath, runtimeInputs = null, headSha, executorFingerprint, phaseDefinitions, selection = null }) {
+export function prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath, runtimeInputs = null, headSha, executorFingerprint, phaseDefinitions, selection = null, macRequirement = null }) {
   if ((verificationContext.kind === "isolated-worktree") !== Boolean(isolatedResources))
     throw Object.assign(new Error("input_isolation_context_mismatch"), { code: "input_isolation_context_mismatch" });
   const environments = phaseDefinitions.map(phase => ({ id: phase.id, values: phaseEnvironment({ phase, isolatedResources, browserExecutablePath, runtimeInputs }) }));
@@ -1454,6 +1483,7 @@ export function prepareInvocationInputs({ verificationContext, isolatedResources
     binding: { head: headSha, tree: runGit(repositoryRoot, ["rev-parse", `${headSha}^{tree}`]).trim(),
       executor_fingerprint: executorFingerprint, phase_inventory: digest(phaseDefinitions),
       ...(selection ? { selection_sha256: selectionDigest(selection) } : {}),
+      ...(macRequirement ? { mac_requirement_sha256: digest(macRequirement) } : {}),
       phase_environment_fingerprints: environments.map(e => ({ id: e.id, fingerprint: digest(e.values) })),
       environment_keys: [...new Set(environments.flatMap(e => Object.keys(e.values)))].sort(), authenticated_transport: "github_authenticated_main_branch_get",
       provider_policy: "no_live_model_calls;private_fixture_adapters_only", ...(runtimeInputs ? { runtime_inputs: runtimeInputs } : {}) } });
@@ -1679,6 +1709,7 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   let expectedPhaseIds = null;
   let expectedDefinitions = null;
   let expectedSelection = null;
+  let expectedMacRoute = null;
   let expectedOwnerIds = [];
   let expectedTargetedPhaseIds = [];
   let expectedBrowserPhaseIds = [...PERMANENT_BROWSER_PHASE_IDS];
@@ -1694,6 +1725,18 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
     expectedOwnerIds = plan.planner_owner_ids ?? [];
     expectedTargetedPhaseIds = plan.planner_targeted_phase_ids ?? [];
     expectedBrowserPhaseIds = plan.planner_browser_phase_ids;
+    const hasMacClaim = Object.hasOwn(receipt.evidence, "mac_requirement") || Object.hasOwn(receipt.evidence, "mac_scope_only");
+    const needsMacRationale = plan.environment_policy === DEPENDENCY_ENVIRONMENT_POLICY &&
+      host.operating_system === "macOS" && ["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan);
+    if (hasMacClaim || needsMacRationale) {
+      try {
+        expectedMacRoute = routeRegisteredMac({ mode: receipt.evidence.mode, plan,
+          baseSha: receipt.repository.base_sha, headSha: receipt.repository.head_sha,
+          requirement: receipt.evidence.mac_requirement ?? null }) ?? { status: "invalid_mac_dependency" };
+      } catch {
+        expectedMacRoute = { status: "invalid_mac_dependency" };
+      }
+    }
   } else if (receipt?.evidence?.mode === "quick") {
     expectedSelectedPlan = "quick-feedback";
   }
@@ -1707,6 +1750,9 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
       targetedPhaseIds: expectedTargetedPhaseIds,
       selection: expectedSelection,
     });
+    if (expectedMacRoute?.status === "use_focused_mac_evidence") {
+      expectedDefinitions = macScopedPhaseDefinitions(expectedDefinitions, expectedMacRoute.mac_requirement);
+    }
     expectedPhaseIds = expectedDefinitions.map(phase => phase.id);
   }
   let runtimeInputs = null;
@@ -1791,7 +1837,7 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
     currentLocks: locks,
     currentExecutorFingerprint: executorFingerprint,
     expectedSelectedPlan,
-    expectedSelection, expectedDefinitions,
+    expectedSelection, expectedDefinitions, expectedMacRoute, expectedBrowserPhaseIds,
     expectedPhaseIds,
     expectedOwnerIds,
     expectedTargetedPhaseIds,
@@ -2659,7 +2705,7 @@ if (
     if (command.mode === "validate") {
       const result = await validateReceiptAgainstCurrentRepository(command.receipt, command);
       console.log(JSON.stringify(result));
-      process.exitCode = result.valid_deciding_evidence ? 0 : 1;
+      process.exitCode = result.valid_deciding_evidence ? 0 : result.valid_scoped_evidence ? 2 : 1;
     } else {
       const controller = new AbortController();
       const cancel = () => controller.abort();

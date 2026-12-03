@@ -258,9 +258,11 @@ async function observedChild({ consumes = false, mutation = changed, observerFai
       probe: { exit_status: 0, cleanup_complete: true, artifact_sha256: digest(probe), finished_at: new Date().toISOString() } };
     // A completed fix and probe do not make a retired proof eligible for recovery.
     assert.throws(() => beginAttempt({ ...request, recoveryProof: { ...proof, guide_authority: false } }), { code: "qualification_route_retired" });
-    const selectionContract = freezeInputContract({ pathKind: "canonical-conservative-v1",
-      resources: [{ id: "scope-fixture", file: config, classification: "execution" }],
-      binding: { selection_sha256: digest("reviewed selection") } });
+    const selectedBinding = { selection_sha256: digest("reviewed selection"), mac_requirement_sha256: digest("reviewed Mac observation"),
+      phase_environment_fingerprints: [{id:"operability", fingerprint:digest("phase")} ] };
+    const prepareScopedInput = binding => freezeInputContract({ pathKind: "canonical-conservative-v1",
+      resources: [{ id: "scope-fixture", file: config, classification: "execution" }], binding });
+    const selectionContract = prepareScopedInput(selectedBinding);
     const selectedInput = { inputContract: selectionContract, contractFingerprint: selectionContract.snapshot().fingerprint };
     assert.throws(() => beginAttempt({ ...request, ...selectedInput, recoveryProof: proof }), { code: "attempt_recovery_selection_changed" });
     const attempt2 = beginAttempt({ ...request, runId: "recovery-run", recoveryProof: proof });
@@ -294,11 +296,17 @@ async function observedChild({ consumes = false, mutation = changed, observerFai
       probe: { ...proof.probe, artifact_sha256: digest(selectedProbe), finished_at: new Date().toISOString() } };
     assert.throws(() => beginAttempt({ ...request, branch: selectedRequest.branch, recoveryProof: selectedProof }),
       { code: "attempt_recovery_selection_changed" });
+    for (const binding of [{ ...selectedBinding, mac_requirement_sha256:digest("different Mac observation") },
+      { ...selectedBinding, phase_environment_fingerprints:[{id:"unit", fingerprint:digest("phase")}] }]) {
+      const changed = prepareScopedInput(binding);
+      assert.throws(() => beginAttempt({ ...selectedRequest, inputContract:changed, contractFingerprint:changed.snapshot().fingerprint,
+        recoveryProof:selectedProof }), { code: "attempt_recovery_mac_scope_changed" });
+    }
     const selectedSecond = beginAttempt({ ...selectedRequest, runId: "selected-recovery", recoveryProof: selectedProof });
     assert.equal(selectedSecond.number, 2);
     finishAttempt(selectedSecond, { receiptFingerprint: "6".repeat(64), disposition: "completed_success", cleanupComplete: true });
     const selectedReceipt = { ...linked, repository: { branch: selectedRequest.branch }, run: { id: selectedSecond.attempt_id },
-      attempt: selectedSecond, inputs: { binding: { selection_sha256: digest("reviewed selection") } } };
+      attempt: selectedSecond, inputs: { binding: selectedBinding } };
     assert(inspectAttemptRecords({ anchorRoot: root, receipt: selectedReceipt }));
     assert(!inspectAttemptRecords({ anchorRoot: root, receipt: { ...selectedReceipt, inputs: {} } }));
     const proofPath = path.join(root, "repair.json"), causePath = path.join(root, "cause.json"), probePath = path.join(root, "probe.json");
