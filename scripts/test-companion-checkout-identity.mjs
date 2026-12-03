@@ -36,26 +36,49 @@ try {
     mkdirSync(path.dirname(path.join(repository, file)), { recursive: true }); copyFileSync(file, path.join(repository, file));
   }
   const observed = observeCheckoutIdentity(repository);
-  check(observed.durable_observation === "observed", "real Darwin provider must be available, not mocked or skipped");
   check(JSON.stringify(observeCheckoutIdentity(repository)) === JSON.stringify(observed), "real descriptor round trip");
   const configuration = { schema_version: 2, repository_root: repository, repository_fingerprint: observed.repository_fingerprint,
     repository_device: observed.device, repository_inode: observed.inode, repository_identity: observed.durable_identity };
   const changedDevice = { ...observed, device: String(BigInt(observed.device) + 1n) };
-  check(compareCompanionCheckoutIdentity(configuration, changedDevice).valid, "separate lifecycle device renumbering: deterministic case, not real remount");
   check(checkoutObservationBinding(observed) !== checkoutObservationBinding(changedDevice), "active-run binding remains strict");
   const historical = { root: "/Users/hynk/code/augnes", fingerprint: "abde46b4408dd7423f7016b1a5e7ff57d8e0c5c76790ff6e6887219ae9599cf0", device: "16777234", inode: "100510742" };
   const later = { ...historical, device: "16777233" };
   check(!["root", "fingerprint", "device", "inode"].every(key => historical[key] === later[key]), "frozen old exactRelation regression still refuses");
+  for (const state of ["unsupported", "unavailable", "incoherent", undefined])
+    check(!compareCompanionCheckoutIdentity(configuration, { ...observed, durable_observation: state }).valid, `unavailable is not continuity: ${state}`);
+  symlinkSync(repository, path.join(root, "alias"));
+  assert.throws(() => observeCheckoutIdentity(path.join(root, "alias"))); cases++;
+  renameSync(repository, repository + "-original"); mkdirSync(repository);
+  const replacement = observeCheckoutIdentity(repository);
+  check(checkoutObservationBinding(observed) !== checkoutObservationBinding(replacement) &&
+    !compareCompanionCheckoutIdentity(configuration, replacement).valid, "real replaced directory refuses");
+  rmSync(repository, { recursive: true }); renameSync(repository + "-original", repository);
+
+  if (process.platform === "darwin") {
+    await checkDarwinCheckoutIdentity(observed, configuration, changedDevice);
+  } else {
+    check(observed.durable_observation === "unsupported" && observed.durable_identity === null, "no durable witness on an unsupported host");
+    const relation = compareCompanionCheckoutIdentity(configuration, observed);
+    check(!relation.valid && relation.category === "unsupported" &&
+      relation.comparisons.enrollment_device && relation.comparisons.enrollment_inode, "matching current stat cannot authorize durable continuity");
+    const reason = "companion_service_platform_unsupported";
+    assert.throws(() => previewCompanionIdentityEnrollment(options), { code: reason }); cases++;
+    await refused(() => enrollCompanionIdentity(options), reason);
+    check(actions.length === 0 && !existsSync(options.environment.AUGNES_COMPANION_SERVICE_TEST_ROOT), "unsupported enrollment has no service effects");
+    console.log(JSON.stringify({ status: "passed", cases, platform: process.platform, durable_observation: observed.durable_observation,
+      real_darwin_provider: false, stopped_lifecycle: false }));
+  }
+} finally { rmSync(root, { recursive: true, force: true }); }
+
+async function checkDarwinCheckoutIdentity(observed, configuration, changedDevice) {
+  check(observed.durable_observation === "observed", "real Darwin provider must be available, not mocked or skipped");
+  check(compareCompanionCheckoutIdentity(configuration, changedDevice).valid, "separate lifecycle device renumbering: deterministic case, not real remount");
   for (const [key, value] of [["volume_uuid", "11111111-1111-1111-1111-111111111111"], ["object_id", "1111111111111111"], ["birth_seconds", "1"]]) {
     const replaced = clone(observed); replaced.durable_identity[key] = value;
     check(!compareCompanionCheckoutIdentity(configuration, replaced).valid, `different ${key} refuses with same numeric inode/path`);
   }
-  for (const state of ["unsupported", "unavailable", "incoherent", undefined])
-    check(!compareCompanionCheckoutIdentity(configuration, { ...observed, durable_observation: state }).valid, `unavailable is not continuity: ${state}`);
   for (const identity of [null, {}, { ...observed.durable_identity, volume_uuid: "" }, { ...observed.durable_identity, extra: true }])
     check(!compareCompanionCheckoutIdentity({ ...configuration, repository_identity: identity }, observed).valid, "malformed persisted identity refuses");
-  symlinkSync(repository, path.join(root, "alias"));
-  assert.throws(() => observeCheckoutIdentity(path.join(root, "alias"))); cases++;
   const originalSpawn = childProcess.spawnSync;
   let swapped = false;
   const race = mock.method(childProcess, "spawnSync", (...args) => {
@@ -74,10 +97,6 @@ try {
     try { check(observeCheckoutIdentity(repository).durable_observation === state, "actual resolver preserves missing provider observation"); }
     finally { failure.mock.restore(); syncBuiltinESMExports(); }
   }
-  renameSync(repository, repository + "-original"); mkdirSync(repository);
-  check(!compareCompanionCheckoutIdentity(configuration, observeCheckoutIdentity(repository)).valid, "real replaced directory refuses");
-  rmSync(repository, { recursive: true }); renameSync(repository + "-original", repository);
-
   const installed = await installCompanionService({ ...options, start: false });
   check(installed.service.status === "installed_stopped", "supported stopped install, no launch or DB preparation");
   const layout = resolveCompanionServiceLayout(options);
@@ -272,4 +291,4 @@ try {
     real_mount_renumbering: "NOT_RUN", stopped_lifecycle: true, real_provider_calls: 0,
     provider_identity_fingerprint: createHash("sha256").update(JSON.stringify(observed.durable_identity)).digest("hex"),
     source_fingerprint: computeServiceSourceFingerprint(process.cwd()) }));
-} finally { rmSync(root, { recursive: true, force: true }); }
+}
