@@ -49,7 +49,7 @@ async function work(p: any, changes: any, intent?: 'initial_work' | 'new_task') 
   assert.equal(saved.status, 'saved'); return saved;
 }
 async function put(p: any, name: string, value: any, version = 'selected-material.v1', media = 'application/json') {
-  const body = Buffer.from(typeof value === 'string' ? value : canonical(value));
+  const body = Buffer.isBuffer(value) ? value : Buffer.from(typeof value === 'string' ? value : canonical(value));
   const data = { metadata: { name, media_type: media, version, source: 'Explicit synthetic prior source artifact',
     applicability: 'Declared conditions in the associated experience', dependencies: [], sha256: hashBytes(body), size: body.length }, base64: body.toString('base64') };
   const basis = (await op(p, 'read')).material_basis;
@@ -60,13 +60,16 @@ async function put(p: any, name: string, value: any, version = 'selected-materia
   return first.material_ref;
 }
 async function publish(p: any, target: any, key: string, fact: any, applies: string, sourceWork: string) {
-  await work(p, { sources: { add: [note(`note-ref:${key}`, `Selected ${key} artifact from ${sourceWork}; supplied context and conditions retained.`)] } });
   const material = await put(p, `${key}.json`, fact);
+  return publishMaterials(p, target, key, [material], applies, sourceWork);
+}
+async function publishMaterials(p: any, target: any, key: string, materials: string[], applies: string, sourceWork: string) {
+  await work(p, { sources: { add: [note(`note-ref:${key}`, `Selected ${key} artifact from ${sourceWork}; supplied context and conditions retained.`)] } });
   const current = await op(p, 'read');
   const source = current.sources.find((s: any) => s.source_locator === `note-ref:${key}`);
   const data = { key, title: `${applies} ${key}`, source_refs: [source.source_binding], conditions: JSON.stringify({ applies_to: applies }),
     association: { endpoint: 'none', account: 'unknown', operator: 'fixture author', confidence: 'declared' },
-    assessment: 'Supplied observation for bounded deterministic use; no independent truth or general usefulness claim.', materials: [material], targets: [scopeKey(target.scope)] };
+    assessment: 'Supplied observation for bounded deterministic use; no independent truth or general usefulness claim.', materials, targets: [scopeKey(target.scope)] };
   const first = await op(p, 'publish', data, current.material_basis);
   assert.equal((await op(p, 'publish', data, current.material_basis)).status, 'exact_replay');
   return { experience_ref: first.record.ref, source: { identity: `fixture:${key}`, revision: 'v1', work: sourceWork, session: `session:${sourceWork}`,
@@ -239,6 +242,38 @@ async function main() {
   const collectionRoute = await route(true, question); assert.equal(collectionRoute.status, 200);
   assert.deepEqual((await collectionRoute.json()).results, selectedAnswer.results);
   checks.push('private authenticated route delivers identical bytes; unauthenticated route refuses; ordinary tool exposes action');
+
+  const searchable = ['text/markdown; charset=utf-8', 'Text/Plain;charset=UTF-8', 'TEXT/JAVASCRIPT', 'Application/JSON; profile="a;b"; Charset="UTF-8"'];
+  const opaque = ['application/octet-stream', 'text/html; charset=utf-8', 'text/plain; charset=iso-8859-1', 'invalid'];
+  const fixtures = [];
+  for (const [i, media] of [...searchable, ...opaque].entries()) {
+    const term = `은하수${i}`;
+    const body = Buffer.from(JSON.stringify(term));
+    const ref = await put(prior, `media-${i}.txt`, body, 'selected-material.v1', media);
+    fixtures.push({ ref, media, term, base64: body.toString('base64') });
+  }
+  const mediaGroup = await publishMaterials(prior, successor, 'media-types', fixtures.map(f => f.ref), 'Media types', 'media-prior');
+  const mediaCorpus = await corpus(successor, [mediaGroup]);
+  const mediaBinding = (await op(successor, 'inspect_corpus', { corpus_ref: mediaCorpus })).corpus_binding;
+  for (const query_mode of ['literal', 'question']) {
+    for (const f of fixtures) {
+      const response = await route(true, { corpus_ref: mediaCorpus, expected_corpus_binding: mediaBinding, query: f.term, query_mode });
+      assert.equal(response.status, 200);
+      const { results } = await response.json();
+      const matches = searchable.includes(f.media);
+      assert.deepEqual(results.map((g: any) => g.experience.ref), matches ? [mediaGroup.experience_ref] : [], `${query_mode} ${f.media}`);
+      if (matches) {
+        const material = results[0].materials.find((m: any) => m.ref === f.ref);
+        assert.equal(material.metadata.media_type, f.media);
+        assert.equal(material.base64, f.base64);
+      }
+    }
+  }
+  const invalidRef = await put(prior, 'invalid.md', Buffer.from([0xff]), 'selected-material.v1', searchable[0]);
+  const invalidUtf8 = await publishMaterials(prior, successor, 'invalid-utf8', [invalidRef], 'Media types', 'media-prior');
+  const invalidCorpus = await corpus(successor, [invalidUtf8]);
+  await refuses(() => query(successor, invalidCorpus, '은하수'), /selected_source_text_invalid/);
+  checks.push('body-only MIME matches preserve stored bytes and metadata across both query modes; binary and other charsets stay opaque; invalid UTF-8 refuses');
 
   const backup = path.join(owner.root, 'backup.db'); await db.backup(backup);
   const restored = new Database(backup); validateExternalStore(restored); restored.close();
