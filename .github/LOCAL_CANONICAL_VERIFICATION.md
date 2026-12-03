@@ -501,6 +501,12 @@ reader both recompute coverage. Changes confined to the registered recipient
 tests may use an ordinary proposal for their four checks.
 The required workload for explicit Full includes all seven permanent Browser phases.
 
+The selection reader accepts up to 4,096 bytes for the entire UTF-8 JSON
+file, including the complete list of resolved obligations. If the list
+exceeds that limit, record the review and the applicable original results
+directly in the PR. If an existing commission requires a Canonical run
+through that selection, report the limit and the outstanding check.
+
 The original receipt binds the normalized proposal, executable phase
 definitions and observed rows to the frozen inputs. A fresh validator derives
 them again from the recorded proposal and exact Git trees. Ordinary recovery
