@@ -121,7 +121,7 @@ textual material. Locators are not searched. Ordering is stable exact identity,
 not relevance optimization. Both query modes search UTF-8 bodies labeled
 `text/plain`, `text/markdown`, `text/javascript` or `application/json`.
 Media type names are case-insensitive and may include parameters such as
-`charset=UTF-8`. A malformed parameter or a repeated charset leaves the
+`charset=UTF-8`. A malformed media type or a repeated charset leaves the
 body out of matching. Material with another declared encoding or media type
 is delivered in full when its group matches elsewhere. Invalid UTF-8 in
 searchable material refuses the query. A bounded miss

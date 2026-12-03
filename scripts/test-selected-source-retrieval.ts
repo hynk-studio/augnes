@@ -253,7 +253,7 @@ async function main() {
     fixtures.push({ ref, media, term, base64: body.toString('base64') });
   }
   const mediaGroup = await publishMaterials(prior, successor, 'media-types', fixtures.map(f => f.ref), 'Media types', 'media-prior');
-  const ambiguous = ['text/plain; charset = iso-8859-1', 'text/plain; charset=', 'text/plain; charset=utf-8; charset=iso-8859-1'];
+  const ambiguous = ['text/plain; charset = iso-8859-1', 'text/plain; charset=', 'text/plain; charset=utf-8; charset=iso-8859-1', 'text/plain\r\n'];
   const latin1Refs = [];
   for (const [i, media] of ambiguous.entries())
     latin1Refs.push(await put(prior, `latin1-${i}.txt`, Buffer.from([0xe9]), 'selected-material.v1', media));
