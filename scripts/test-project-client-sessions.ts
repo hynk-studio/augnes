@@ -13,6 +13,7 @@ import { resolveProjectClientEntryProjectV01 } from "../lib/vnext/runtime/projec
 import { readProjectSelectionStateV02, selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 
 async function main() {
+  assert(!process.argv.includes("--reproduce"), "historical_reproduction_retired");
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-project-sessions-")));
   const databasePath = path.join(root, "workspace.db"), db = new Database(databasePath);
   try {
@@ -29,6 +30,10 @@ async function main() {
     // Page entry needs only a stable navigation selector. Explicit scope must
     // neither build the GuideBrief nor touch the default database/selection.
     assert.equal(resolveProjectClientEntryProjectV01(a.project_id, { open_database: () => { throw new Error("unexpected_database_open"); } }), a.project_id);
+    for (const invalid of ["", " ", [a.project_id, b.project_id]]) {
+      assert.throws(() => resolveProjectClientEntryProjectV01(invalid as string, { open_database: () => { throw new Error("unexpected_database_open"); } }), /project_client_scope_invalid/u);
+    }
+    assert.equal(resolveProjectClientEntryProjectV01("project:unavailable", { open_database: () => { throw new Error("unexpected_database_open"); } }), "project:unavailable");
     const emptyDb = new Database(":memory:"); applyCanonicalDatabaseMigrations(emptyDb);
     assert.equal(resolveProjectClientEntryProjectV01(undefined, { open_database: () => emptyDb }), null);
     assert.equal(emptyDb.open, false, "A no-workspace entry closes its database");
@@ -77,12 +82,6 @@ async function main() {
     assert.equal((await call(sessions.GET, a.project_id)).value.session.project_id, a.project_id);
     await bootstrap(b);
     const afterB = await call(sessions.GET, a.project_id);
-    if (process.argv.includes("--reproduce")) {
-      assert.equal(afterB.status, 200);
-      assert.equal(afterB.value.session.project_id, b.project_id);
-      console.log("REPRODUCED: authenticating B replaces the shared cookie; tab A session read silently returns B.");
-      return;
-    }
     assert.equal(afterB.status, 200);
     assert.equal(afterB.value.session.project_id, a.project_id, "Authenticating B must not retarget A");
     assert.equal((await call(sessions.GET, b.project_id)).value.session.project_id, b.project_id);

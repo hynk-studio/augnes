@@ -1,4 +1,12 @@
 #!/usr/bin/env node
+import { isOrdinaryInitialPreparationRevision } from "./local-canonical-initial-preparation.mjs";
+import { isMaintenance, hasMaintenanceMarker, authorizeMaintenance, observeMaintenanceAuthority, inspectMaintenanceInputs } from "./local-canonical-maintenance.mjs";
+import {isSelectedMaintenanceIncident} from "./local-canonical-maintenance-reader-incident.mjs";
+import {isReproducedRootLayout} from "./local-canonical-failed-integration-fixture.mjs";
+import { isSerialAggregateRevision } from "./local-canonical-serial-aggregate.mjs";
+import { PROJECT_EXPERIENCE_ENVELOPE_MS, PROJECT_EXPERIENCE_SERIAL, PROJECT_EXPERIENCE_COMMITMENT, runProjectExperienceParent } from "./project-experience-serial-budget.mjs";
+import { CLOSEOUT_EXECUTION_BUDGETS } from "./local-canonical-closeout-budgets.mjs";
+
 
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -16,25 +24,41 @@ import {
 } from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { freezeInputContract, monitorInputContract, digest, deriveOperationalDisposition, observeInputFile, classifyInputChange, nonFaultInputChange } from "./local-canonical-inputs.mjs";
-import { beginAttempt, finishAttempt, readRecoveryProof, readSourceCorrectionProof, inspectAttemptRecords } from "./local-canonical-attempts.mjs";
-import { pinVerificationEvidence, readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
+import { freezeInputContract, monitorInputContract, digest, deriveOperationalDisposition, createInputReader, classifyInputChange, nonFaultInputChange, inputReadOptions, supportedInputContract, createGitTrackingResource, observeCanonicalRuntimeInputs, canonicalRuntimeInputEnvironment, observePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
+import { beginAttempt, finishAttempt, prepareAttemptDependencies, readRecoveryProof, readSourceCorrectionProof, inspectAttemptRecords, hasRetiredQualificationMarker, isReviewedRevision, isWebPlanningClientRevision, authorizeReviewedRevision, REVIEWED_REVISION_PHASES, improvementMaterial, maintenanceMaterial, isReviewedIntegration, hasReviewedIntegrationMarker, integrationMaterial, authorizeIntegration, observeIntegrationAuthority } from "./local-canonical-attempts.mjs";
+import { isImprovement, hasImprovementMarker, authorizeImprovement, observeImprovementAuthority } from "./local-canonical-improvement.mjs";
+import { readPinnedEvidence } from "./local-canonical-evidence-retention.mjs";
+import { isInterruptedSuccessor, observeInterruptionAuthorization, readInterruptionProof } from "./local-canonical-interruption-authority.mjs";
+import { createGitHubObserverAuthorizationTransport } from "./github-main-branch-transport.mjs";
+import { observeAssociatedPullRequests, prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
+import { recordInterruptionConsumerSettlement, discardInterruptionConsumerSettlement } from "./local-canonical-interruption-witness.mjs";
+import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRevision, gitRevisionInventory,
+  GIT_CURRENT_STOCK_COMPARISON, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
+import { isProspectiveRequalification } from "./local-canonical-prospective-requalification.mjs";
+import { isBrowserRevision, browserBindingMatches, verifyBrowserRevisionPreservation } from "./local-canonical-browser-revision.mjs";
+import { browserInstallationRoot } from "./local-canonical-inputs.mjs";
 import { BROWSER_IDENTITY_PREFIX, validPhaseBrowserUse, browserConsumersForPhase, MAX_BROWSER_USE_RECORDS, parseBrowserUseLine } from "./local-canonical-browser-identity.mjs";
 import { fileURLToPath } from "node:url";
 
 import {
-  OWNER_TARGETED_PLAN,
+  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN, DEPENDENCY_ENVIRONMENT_POLICY,
   OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
   PERMANENT_BROWSER_PHASE_IDS,
   TARGETED_PHASE_ORDER,
   planCanonicalChange,
 } from "./canonical-change-planner.mjs";
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
+import { preflightRuntimeOutputObserver } from "./local-canonical-companion-observer.mjs";
+import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { admitIntegrationBase } from "./local-canonical-integration-base.mjs";
-import { admitVerificationContext, assertVerificationContext, verificationAnchorRoot } from "./local-canonical-verification-context.mjs";
+import { admitVerificationContext, assertVerificationContext, verificationAnchorRoot, inspectVerificationCompanionPreservation, observeReviewedRevisionSettlementState } from "./local-canonical-verification-context.mjs";
 import { acquireVerificationCapacity, assertVerificationCapacity, releaseVerificationCapacity } from "./local-canonical-capacity.mjs";
+import { recoveryObligationsSettled } from "./local-canonical-slot-recovery.mjs";
 import { createIsolatedInvocationResources, isolatedInvocationEnvironment, cleanupIsolatedInvocationResources } from "./local-canonical-isolated-resources.mjs";
+import { R8A_PROVISION_MANIFEST, readPreparedR8ADependencies } from "./merged-r8a-dependency-provision.mjs";
+import { DURABLE_PROVISION_MANIFEST, readPreparedDurableDependencies } from "./durable-work-dependency-provision.mjs";
 import { prepareHistoricalInputs, finishHistoricalInputs } from "./local-canonical-historical-inputs.mjs";
 import {
   acquireCheckoutVerificationOwnership,
@@ -61,6 +85,7 @@ import {
   collectRepositoryIdentity,
   ensureBoundedLocalDirectory,
   ensureMachineFingerprint,
+  readMachineFingerprint,
   evaluateNodePolicy,
   hashFile,
   runGit,
@@ -69,6 +94,7 @@ import {
   LOCAL_CANONICAL_EXECUTOR_VERSION,
   LOCAL_CANONICAL_RECEIPT_SCHEMA,
   LOCAL_CANONICAL_RECEIPT_VERSION,
+  assertPublicSafeReceipt,
   canonicalSerialize,
   finalizeReceipt,
   inspectReceiptForDecision,
@@ -78,7 +104,6 @@ import {
   acquireCompanionServiceMaintenance,
   boundedLifecycleState,
   inspectCompanionService,
-  inspectCompanionPreservation,
   releaseCompanionServiceMaintenance,
 } from "../plugins/augnes-operator/mcp/companion-service-core.mjs";
 
@@ -87,6 +112,7 @@ const repositoryRoot = path.resolve(
   "..",
 );
 const nestedAppRoot = path.join(repositoryRoot, "apps", "augnes_apps");
+const executorNode = realpathSync(process.execPath);
 const webPlanningRoot = path.join(repositoryRoot, "apps", "web_planning");
 const artifactRoot = path.join(repositoryRoot, LOCAL_ARTIFACT_DIRECTORY);
 const receiptRoot = path.join(artifactRoot, "receipts");
@@ -99,20 +125,61 @@ const generatedWindowsHelperRoot = path.join(
 );
 const GENERATED_NEXT_DIRECTORY = ".next";
 const EXECUTOR_SOURCE_FILES = Object.freeze([
+  "scripts/local-canonical-browser-bundle.mjs",
+  "scripts/local-canonical-browser-revision.mjs",
+  "scripts/local-canonical-git-observation.mjs",
+  "scripts/local-canonical-whole-file-git.mjs",
+  "scripts/local-canonical-serial-aggregate.mjs",
+  "scripts/project-experience-serial-budget.mjs",
+  "scripts/project-experience-connection.mjs",
+  "scripts/prepare-local-canonical-serial-aggregate.mjs",
+  "scripts/prepare-local-canonical-material-source.mjs",
+  "scripts/prepare-local-canonical-prospective-requalification.mjs",
+  "scripts/local-canonical-prospective-requalification.mjs",
+  "scripts/local-canonical-ordinary-watchdog-integration.mjs",
+  "scripts/local-canonical-typecheck-witness.mjs",
+  "scripts/local-canonical-pure-contract-witness.mjs",
+  "scripts/local-canonical-fixture-budget-witness.mjs",
+  "scripts/local-canonical-stock-lifecycle-witness.mjs",
+  "scripts/local-canonical-prepared-eligibility-witness.mjs",
+  "scripts/local-canonical-verifier-lifecycle-witness.mjs",
+  "scripts/capture-local-canonical-verifier-lifecycle.mjs",
+  "scripts/capture-local-canonical-fixture-budget.mjs",
+  "scripts/canonical-revision-reader.mjs",
+  "scripts/local-canonical-browser-input.mjs",
   "scripts/browser-verification-owners.v1.json",
   "scripts/canonical-change-planner.mjs",
+  "scripts/canonical-verification-selection.mjs",
+  "scripts/verify-recipient-continuation-client.mjs",
+  "scripts/run-web-planning.mjs",
+  "scripts/build-web-planning.mjs",
   "scripts/codex-reuse-verification-ownership.mjs",
-  "scripts/canonical-research-registration.mjs",
   "scripts/canonical-research-tests.v1.json",
   "scripts/run-canonical-test-suite.mjs",
   "scripts/canonical-child-runner.mjs",
   "scripts/canonical-test-environment.mjs",
   "scripts/canonical-repository-identity.mjs",
   "scripts/local-canonical-environment.mjs",
+  "scripts/merged-r8a-dependency-provision.mjs",
+  "scripts/durable-work-dependency-provision.mjs",
+  "scripts/merged-r8a-fixture-dependencies.mjs",
+  "scripts/prepare-merged-r8a-dependencies.mjs",
+  "plugins/augnes-operator/mcp/node-runtime-policy.mjs",
   "scripts/local-canonical-change-owners.v1.json",
   "scripts/local-canonical-receipt.mjs",
   "scripts/local-canonical-inputs.mjs",
   "scripts/local-canonical-attempts.mjs",
+  "scripts/local-canonical-legacy-admission.mjs",
+  "scripts/local-canonical-interruption-authority.mjs",
+  "scripts/local-canonical-interruption-witness.mjs",
+  "scripts/prepare-local-canonical-interruption.mjs",
+  "scripts/local-canonical-interruption-ledger.mjs",
+  "scripts/local-canonical-initial-preparation.mjs",
+  "scripts/local-canonical-improvement.mjs",
+  "scripts/local-canonical-maintenance.mjs",
+  "scripts/local-canonical-failed-integration-fixture.mjs",
+  "scripts/local-canonical-maintenance-reader-incident.mjs",
+  "scripts/local-canonical-closeout-budgets.mjs",
   "scripts/local-canonical-evidence-retention.mjs",
   "scripts/local-canonical-review-export.mjs",
   "scripts/export-local-canonical-review.mjs",
@@ -120,6 +187,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/browser-validate-project-experience-v1.mjs",
   "scripts/browser-validate-continuity-v1.mjs",
   "scripts/operator-execution-browser-lifecycle-v1.mjs",
+  "scripts/operator-project-home-readiness-observation-v1.mjs",
   "scripts/test-durable-work-surfaces.ts",
   "scripts/test-durable-work-resumption.ts",
   "scripts/test-cumulative-work-history.ts",
@@ -131,6 +199,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-checkout-ownership.mjs",
   "scripts/local-canonical-verification-context.mjs",
   "scripts/local-canonical-capacity.mjs",
+  "scripts/local-canonical-slot-recovery.mjs",
   "scripts/local-canonical-isolated-resources.mjs",
   "scripts/local-canonical-historical-inputs.mjs",
   "scripts/canonical-historical-evidence.mjs",
@@ -139,6 +208,12 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/run-local-canonical-verification.mjs",
   "scripts/test-harness-process-lifecycle.mjs",
   "scripts/validate-canonical-docs-change.mjs",
+  "scripts/local-canonical-common-driver.mjs",
+  "scripts/local-canonical-material-stock-predecessor.mjs",
+  "scripts/local-canonical-stock-verifier-witness.mjs",
+  "scripts/local-canonical-stock-verifier-output.mjs",
+  "scripts/local-canonical-companion-matrix-integration.mjs",
+  "scripts/local-canonical-companion-observer.mjs",
 ]);
 const RECEIPT_RETENTION = 20;
 const LOG_RUN_RETENTION = 5;
@@ -153,10 +228,6 @@ export const QUICK_PHASE_IDS = Object.freeze([
 ]);
 export const OPERATING_POLICY_PHASE_IDS = Object.freeze([
   "operating-policy-validator",
-  "operating-policy-planner-contract",
-  "operating-policy-executor-contract",
-  "operating-policy-receipt-contract",
-  "operating-policy-verification-contract",
 ]);
 export const FULL_PHASE_IDS = Object.freeze([
   "dependencies-root",
@@ -185,6 +256,7 @@ export const RESOURCE_EXCLUSIVE_PHASE_IDS = Object.freeze([
   "build",
   "unit",
   ...CODEX_REUSE_PHASE_IDS,
+  ...RECIPIENT_CHECK_IDS,
   "authority",
   "integration",
   "operability",
@@ -250,20 +322,19 @@ export function removeBoundedGeneratedNextState({
 }
 
 export async function admitAndResolveVerificationPlan({
-  mode, baseSha, headSha, root = repositoryRoot, transport, planner,
+  mode, baseSha, headSha, root = repositoryRoot, transport, planner, selection = null,
 }) {
   const integrationBase = mode === "quick" ? null : await admitIntegrationBase({
     repositoryRoot: root, baseSha, headSha, transport,
   });
-  // A refused base must never reach responsibility selection, including its
-  // fail-closed-to-full fallback. Preserve a failed receipt with no phases.
+  // A refused base must never reach responsibility selection or any phases.
   const plan = integrationBase?.status === "refused" ? {
     planner_event: "pull_request",
     planner_status: "not_run",
     planner_plan: null,
     selected_plan: "not-admitted",
     planner_reason: integrationBase.reason_code,
-  } : resolveVerificationPlan({ mode, baseSha, headSha, planner });
+  } : resolveVerificationPlan({ mode, baseSha, headSha, planner, cwd: root, selection });
   return { integrationBase, plan };
 }
 
@@ -310,7 +381,13 @@ export function resolveVerificationPlan({
   baseSha,
   headSha,
   planner = planCanonicalChange,
+  cwd = repositoryRoot,
+  selection = null,
 }) {
+  if (selection !== null) {
+    if (!["changed", "full"].includes(mode)) throw new Error("verification selection requires changed or full mode");
+    assertPublicSafeReceipt(selection);
+  }
   if (mode === "quick") {
     return {
       planner_event: "local_quick",
@@ -325,48 +402,39 @@ export function resolveVerificationPlan({
     error.code = "identical_base_and_head";
     throw error;
   }
-  try {
-    const result = planner({
-      eventName: "pull_request",
-      baseSha,
-      headSha,
-      cwd: repositoryRoot,
-    });
-    return {
-      planner_event: result.event,
-      planner_status: "pass",
-      planner_plan: result.plan,
-      selected_plan: mode === "full" ? "full-canonical" : result.plan,
-      planner_reason:
-        mode === "full" && result.plan !== "full-canonical"
-          ? "full_mode_explicitly_expands_narrow_plan"
-          : result.reason,
-      planner_change_count: result.change_count,
-      planner_changed_paths: result.changed_paths,
-      planner_full_reasons: result.full_reasons,
-      planner_owner_ids: result.owner_ids,
-      planner_targeted_phase_ids: result.targeted_phase_ids,
-      planner_browser_phase_ids:
-        mode === "full"
-          ? [...PERMANENT_BROWSER_PHASE_IDS]
-          : result.browser_phase_ids,
-    };
-  } catch (error) {
-    if (mode === "changed") {
-      return {
-        planner_event: "pull_request",
-        planner_status: "failed_closed_to_full",
-        planner_plan: null,
-        selected_plan: "full-canonical",
-        planner_reason: "planner_failure_requires_full_canonical",
-        planner_error_code: safeErrorCode(error),
-        planner_owner_ids: ["planner-failure"],
-        planner_targeted_phase_ids: [],
-        planner_browser_phase_ids: [...PERMANENT_BROWSER_PHASE_IDS],
-      };
-    }
-    throw error;
+  const result = planner({
+    eventName: "pull_request",
+    baseSha,
+    headSha,
+    cwd, selection,
+  });
+  if (mode === "full" && selection && (result.environment_policy !== DEPENDENCY_ENVIRONMENT_POLICY ||
+      !result.verification_selection?.resolved_review_obligations?.length)) {
+    throw new Error("Full accepts a resolved consumer review under the accepted dependency policy");
   }
+  return {
+    ...(result.verification_selection ? { verification_selection: result.verification_selection } : {}),
+    ...(result.environment_policy ? { environment_policy: result.environment_policy } : {}),
+    planner_event: result.event,
+    planner_status: "pass",
+    planner_plan: result.plan,
+    selected_plan: mode === "full" ? "full-canonical" : result.plan,
+    planner_reason:
+      mode === "full" && result.plan !== "full-canonical"
+        ? "full_mode_explicitly_expands_narrow_plan"
+        : result.reason,
+    ...(result.required_product_plan ? { required_product_plan: result.required_product_plan } : {}),
+    ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
+    planner_change_count: result.change_count,
+    planner_changed_paths: result.changed_paths,
+    planner_full_reasons: result.full_reasons,
+    planner_owner_ids: result.owner_ids,
+    planner_targeted_phase_ids: result.targeted_phase_ids,
+    planner_browser_phase_ids:
+      mode === "full"
+        ? [...PERMANENT_BROWSER_PHASE_IDS]
+        : result.browser_phase_ids,
+  };
 }
 
 export function buildPhasePlan({
@@ -376,6 +444,7 @@ export function buildPhasePlan({
   headSha,
   browserPhaseIds = [...PERMANENT_BROWSER_PHASE_IDS],
   targetedPhaseIds = [],
+  selection = null,
 }) {
   if (mode === "quick") return quickPhases();
   if (selectedPlan === "documentation-only") {
@@ -403,7 +472,7 @@ export function buildPhasePlan({
     return ownerTargetedPhases({
       baseSha,
       headSha,
-      targetedPhaseIds,
+      targetedPhaseIds, selection,
     });
   }
   if (selectedPlan !== "full-canonical") {
@@ -448,6 +517,73 @@ export function computeExecutorSourceFingerprint(
   return hash.digest("hex");
 }
 
+// Workload selection and host selection are separate. Only new execution uses
+// this decision; stock receipt reading and pre-adoption delegations keep theirs.
+export function routeRegisteredMac({ mode, plan, baseSha, headSha, requirement = null, cwd = repositoryRoot, platform = process.platform }) {
+  if (plan?.environment_policy !== DEPENDENCY_ENVIRONMENT_POLICY) {
+    if (requirement) throw new Error("Mac dependency routing requires an admitted base with the dependency policy");
+    return null;
+  }
+  if (platform === "win32" && requirement) {
+    throw Object.assign(new Error("a registered Windows host cannot supply the requested Mac observation"),
+      { code: "mac_observation_requires_darwin" });
+  }
+  const route = { environment_policy: plan.environment_policy, selected_plan: plan.selected_plan,
+    base: baseSha, head: headSha, valid_deciding_evidence: false, executed_phases: [] };
+  if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(plan.planner_plan)) {
+    return { ...route, status: "review_required", review_obligations: plan.review_obligations,
+      ...(plan.required_product_plan ? { required_product_plan: plan.required_product_plan } : {}) };
+  }
+  const phases = buildPhasePlan({ mode, selectedPlan: plan.selected_plan, baseSha, headSha,
+    targetedPhaseIds: plan.planner_targeted_phase_ids, browserPhaseIds: plan.planner_browser_phase_ids,
+    selection: plan.verification_selection }).map(phase => phase.id);
+  const required = { ...route, required_phases: phases };
+  if (["documentation-only", "operating-policy-only"].includes(plan.selected_plan)) {
+    return { ...required, status: "use_static_evidence" };
+  }
+  // Windows has its own registered deciding profile and native helper.
+  if (platform === "win32") return null;
+  if (!requirement) return { ...required, status: "use_applicable_environment_evidence" };
+  const { changed_path: file, observation, checks } = requirement;
+  const invalid = () => Object.assign(new Error("identify the exact changed path, Mac observation and applicable checks"),
+    { code: "invalid_mac_dependency" });
+  if (typeof file !== "string" || !file || file.length > 4096 || file.split("/").some(part => !part || part === "." || part === "..") ||
+      /[\u0000-\u001f\u007f]/u.test(file) || typeof observation !== "string" || !observation.trim() ||
+      observation.length > 640 || /[\u0000-\u001f\u007f]/u.test(observation) ||
+      !Array.isArray(checks) || !checks.length || new Set(checks).size !== checks.length) throw invalid();
+  // Inspect both complete trees. The planner's bounded path summary can omit
+  // a legitimate changed consumer, including the old side of a rename.
+  const reader = createCanonicalRevisionReader(cwd);
+  const old = reader.tree(baseSha).get(file), proposed = reader.tree(headSha).get(file);
+  if ((old?.type === "tree" || proposed?.type === "tree") ||
+      (old?.oid === proposed?.oid && old?.mode === proposed?.mode)) throw invalid();
+  const behavioral = phases.filter(id => id !== "targeted-change-validator" && !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  // A native or optional package may be exercised by npm ci itself. Only
+  // the install that owns the changed manifest or lockfile can be named.
+  const project = path.posix.dirname(file);
+  const install = ["package.json", "package-lock.json"].includes(path.posix.basename(file)) ?
+    new Map([[".", "dependencies-root"], ["apps/augnes_apps", "dependencies-nested"],
+      ["apps/web_planning", "dependencies-web-planning"]]).get(project) : null;
+  if (checks.some(id => !behavioral.includes(id) && !(id === install && phases.includes(id)))) throw invalid();
+  const mac = { changed_path: file, observation: observation.trim(), checks: phases.filter(id => checks.includes(id)) };
+  assertPublicSafeReceipt(mac);
+  const other = behavioral.filter(id => !checks.includes(id));
+  if (other.length) return { ...required, status: "use_focused_mac_evidence", mac_scope_only: true,
+    mac_requirement: mac, other_checks: other };
+  return { mac_requirement: mac }; // The review tied the entire named workload to the Mac observation.
+}
+
+// Keep commands and ordering from the accepted workload. The registered
+// Browser checks start their own source runtime and do not consume a prior
+// production build. An observed production build can itself be selected.
+export function macScopedPhaseDefinitions(definitions, requirement) {
+  const selected = new Set(requirement.checks);
+  const checks = requirement.checks.filter(id => !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  for (const dependency of targetedDependencies(checks)) selected.add(dependency);
+  selected.add("targeted-change-validator");
+  return definitions.filter(phase => selected.has(phase.id));
+}
+
 export async function executeLocalCanonicalVerification({
   mode,
   baseSha: requestedBaseSha = null,
@@ -455,15 +591,45 @@ export async function executeLocalCanonicalVerification({
   checkoutContext = "canonical",
   signal: externalSignal,
   recoveryProofPath = null,
+  interruptionProofPath = null,
+  interruptionGrantId = null,
+  pullRequest = null,
+  taskScope = null,
+  maximumTotalAttempts = null,
+  predecessorRoot = null,
+  selection = null,
   sourceCorrectionProofPath = null,
+  macRequirement = null,
+  ...retiredOptions
 }) {
+  if (Object.hasOwn(retiredOptions, "browserReplacementProofPath")) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
   const controller = new AbortController();
   const forwardCancellation = () => controller.abort({ disposition: "user_cancellation" });
-  externalSignal?.addEventListener("abort", forwardCancellation, { once: true });
-  if (externalSignal?.aborted) forwardCancellation();
   const signal = controller.signal;
   const startedMs = Date.now();
   const startedAt = new Date(startedMs).toISOString();
+  // Review-only work has no physical-host reservation or receipt. Planning
+  // from immutable Git objects is also available away from the reference host.
+  const declared = mode === "quick" ? null : await admitAndResolveVerificationPlan({
+    mode, baseSha: requestedBaseSha, headSha: requestedHeadSha, selection,
+  });
+  const macRoute = routeRegisteredMac({ mode, plan: declared?.plan, baseSha: requestedBaseSha, headSha: requestedHeadSha,
+    requirement: macRequirement });
+  const macScopeOnly = macRoute?.mac_scope_only === true && process.platform === "darwin";
+  if (macRoute?.status && !macScopeOnly) {
+    console.log(JSON.stringify(macRoute));
+    return { exitCode: 2, ...macRoute };
+  }
+  if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(declared?.plan.selected_plan)) {
+    const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
+      ...(declared.plan.required_product_plan ? { required_product_plan: declared.plan.required_product_plan } : {}),
+      ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
+      status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
+    console.log(JSON.stringify(result));
+    return { exitCode: 2, ...result };
+  }
+  externalSignal?.addEventListener("abort", forwardCancellation, { once: true });
+  if (externalSignal?.aborted) forwardCancellation();
   const verificationContext = admitVerificationContext({ repositoryRoot, kind: checkoutContext });
   const identityBefore = collectRepositoryIdentity(repositoryRoot, { verificationContext });
   const baseSha =
@@ -478,11 +644,48 @@ export async function executeLocalCanonicalVerification({
   assertCommitExists(repositoryRoot, baseSha, "base");
   assertCommitExists(repositoryRoot, headSha, "head");
 
-  const { integrationBase, plan } = await admitAndResolveVerificationPlan({
-    mode, baseSha, headSha,
+  const { integrationBase, plan } = declared ?? await admitAndResolveVerificationPlan({
+    mode, baseSha, headSha, selection,
   });
 
+  const sourceCorrection = sourceCorrectionProofPath ? readSourceCorrectionProof(resolveArtifactPath(sourceCorrectionProofPath), repositoryRoot) : null;
+  const decidingTask = integrationBase?.status === "admitted" && ["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan);
+  if ((pullRequest === null && (taskScope !== null || maximumTotalAttempts !== null || predecessorRoot !== null)) ||
+      (pullRequest !== null && (interruptionProofPath || interruptionGrantId !== null || recoveryProofPath ||
+        !["changed","full"].includes(mode) || (!decidingTask && (sourceCorrectionProofPath || predecessorRoot !== null || maximumTotalAttempts !== null)))))
+    throw Object.assign(new Error("verification_task_arguments_invalid"), { code:"verification_task_arguments_invalid" });
+  const requiredDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
+    mode,
+    selectedPlan: plan.selected_plan,
+    baseSha,
+    headSha,
+    browserPhaseIds: plan.planner_browser_phase_ids,
+    targetedPhaseIds: plan.planner_targeted_phase_ids,
+    selection: plan.verification_selection,
+  });
+  const phaseDefinitions = macScopeOnly ? macScopedPhaseDefinitions(requiredDefinitions, macRoute.mac_requirement) : requiredDefinitions;
+  const taskTransport = pullRequest === null || !decidingTask ? null : createGitHubObserverAuthorizationTransport(Number(pullRequest));
+  const taskAdmission = !taskTransport ? null : await prepareVerificationTask({
+    anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, identity: identityBefore, taskScope, sourceCorrection,
+    pr: await taskTransport.pullRequest(), associatedPullRequests: observeAssociatedPullRequests,
+    target: { pull_request:Number(pullRequest), base:baseSha, head:headSha, phase_ids:phaseDefinitions.map(phase => phase.id),
+      selection_sha256:plan.verification_selection ? selectionDigest(plan.verification_selection) : null,
+      maximum_total_attempts:maximumTotalAttempts === null ? null : Number(maximumTotalAttempts) }, previousCheckout:predecessorRoot,
+  });
+  const interruptionProof = taskAdmission?.proof ??
+    (interruptionProofPath ? readInterruptionProof(resolveArtifactPath(interruptionProofPath), { grantCommentId: interruptionGrantId }) : null);
+  if ((interruptionGrantId !== null && !interruptionProof) || isInterruptedSuccessor(sourceCorrection) || (interruptionProof &&
+      (recoveryProofPath || sourceCorrectionProofPath || !["changed", "full"].includes(mode) ||
+       checkoutContext !== "isolated-worktree" || !identityBefore.detached ||
+       !["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan) ||
+       interruptionProof.base !== baseSha || interruptionProof.head !== headSha || identityBefore.head_sha !== headSha))) {
+    throw Object.assign(new Error("interruption_target_invalid"), { code: "interruption_target_invalid" });
+  }
+  if ((isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) && (macScopeOnly || ((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || recoveryProofPath || plan.selected_plan !== "full-canonical"))
+    throw Object.assign(new Error("reviewed_revision_full_route_required"), { code: "reviewed_revision_full_route_required" });
   const hostResult = collectHostEnvironment(repositoryRoot);
+  const runtimeInputs = isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection) ? observeRevisionInputs(sourceCorrection, hostResult) : null;
+  assertRuntimeInputSelection(runtimeInputs);
   const host = hostResult.public;
   const nodePolicy = evaluateNodePolicy();
   const locks = collectLockFingerprints();
@@ -499,20 +702,14 @@ export async function executeLocalCanonicalVerification({
     mode,
     worktreeDirty: identityBefore.worktree_dirty,
   });
-  const phaseDefinitions = integrationBase?.status === "refused" ? [] : buildPhasePlan({
-    mode,
-    selectedPlan: plan.selected_plan,
-    baseSha,
-    headSha,
-    browserPhaseIds: plan.planner_browser_phase_ids,
-    targetedPhaseIds: plan.planner_targeted_phase_ids,
-  });
+
   const phaseReceipts = phaseDefinitions.map(phase => ({ ...notRunPhaseReceipt(phase), invocation_id: invocationId }));
   let serviceLifecycleBefore = null;
   let serviceLifecycleAfter = null;
   let serviceObservations = { before: null, after: null };
   let dependencyMaintenance = null;
   let dependencyMaintenanceRelease = null;
+  let maintenanceAttempted = false;
   const preflightIssues = integrationBase?.status === "refused"
     ? [integrationBase.reason_code] : [];
   const selectedBrowserPhases = phaseDefinitions.filter(
@@ -572,6 +769,7 @@ export async function executeLocalCanonicalVerification({
 
   const generatedNextManaged = managesGeneratedNextState(plan.selected_plan);
   let inputs = null, inputMonitor = null, attempt = null;
+  let interruptionSettlement = null;
   let checkoutOwner = null;
   const checkoutOwnership = {
     required: requiresCheckoutVerificationOwnership(plan.selected_plan) || checkoutContext === "isolated-worktree" || (mode !== "quick" && phaseDefinitions.length > 0),
@@ -606,7 +804,13 @@ export async function executeLocalCanonicalVerification({
   };
   let executionFailure = preflightIssues.length > 0;
   let cleanupComplete = true;
+  let serviceLifecycleRestored = false;
   let cleanupReason = null;
+  let executionReason = null;
+  const cleanupErrors = [];
+  const recordCleanupFailure = code => {
+    cleanupComplete = false; cleanupReason ??= code; cleanupErrors.push(code);
+  };
   // A selected plan is not ownership. Acquisition must return successfully
   // before this invocation may mutate (or finally remove) shared build state.
   let sharedGeneratedStateOwned = false;
@@ -614,6 +818,24 @@ export async function executeLocalCanonicalVerification({
   let generatedNextPresentAfterExecutionCleanup = nextState.present_before;
   let generatedNextPresentAfter = nextState.present_before;
   let generatedWindowsHelperPresentAfter = null;
+
+  // The complete unit suite owns the Darwin observer. Use the routed Mac
+  // inventory here, before capacity, checkout ownership, maintenance or attempts.
+  if (!executionFailure && !signal.aborted && process.platform === "darwin" &&
+      phaseDefinitions.some(phase => phase.id === "unit")) {
+    try {
+      await preflightRuntimeOutputObserver({ cwd: repositoryRoot, signal, nodeExecutable: executorNode });
+    } catch (error) {
+      executionFailure = true;
+      executionReason = safeErrorCode(error);
+      preflightIssues.push(executionReason);
+      if (executionReason === "observer_probe_cleanup_failed") {
+        checkoutConsumersSettled = false;
+        recordCleanupFailure(executionReason);
+      }
+      console.error(`[local-canonical] Companion observer preflight: ${error.message}`);
+    }
+  }
 
   try {
     if (!executionFailure) {
@@ -635,14 +857,19 @@ export async function executeLocalCanonicalVerification({
           acquired_at: checkoutOwner.metadata.acquired_at,
         });
       }
+      // Required historical graphs are separate explicit preparation inputs.
+      // Validate with their existing readers before service/build mutation or
+      // attempt consumption, rather than discovering a missing graph in a child.
+      if (phaseDefinitions.some(phase => ["unit", "operability"].includes(phase.id)))
+        readPreparedR8ADependencies(repositoryRoot);
+      if (phaseDefinitions.some(phase => phase.id === "integration"))
+        readPreparedDurableDependencies(repositoryRoot);
       if (checkoutContext === "isolated-worktree") {
         isolatedResources = createIsolatedInvocationResources(invocationId);
         if (historicalInputsRequired) historicalInputs = prepareHistoricalInputs({
           context: verificationContext, repositoryRoot, checkoutOwner, invocationId,
         });
-        const observed = await inspectCompanionPreservation({
-          repositoryRoot: verificationAnchorRoot(verificationContext),
-        });
+        const observed = await inspectVerificationCompanionPreservation(verificationContext, { freshTransport: isBrowserRevision(sourceCorrection) || isGitObservationRevision(sourceCorrection) || isInventoryBoundRevision(sourceCorrection) || isSerialAggregateRevision(sourceCorrection) });
         serviceLifecycleBefore = observed.state;
         serviceObservations.before = observed.diagnostics;
         if (!observed.state.preservation_valid) throw Object.assign(
@@ -652,6 +879,7 @@ export async function executeLocalCanonicalVerification({
         plan.selected_plan === "full-canonical" ||
         plan.selected_plan === OWNER_TARGETED_PLAN
       ) {
+        maintenanceAttempted = true;
         dependencyMaintenance = await acquireCompanionServiceMaintenance({
           repositoryRoot,
           operationId: `local-canonical-dependencies:${runId}`,
@@ -692,7 +920,8 @@ export async function executeLocalCanonicalVerification({
       }
       // Refused checkout contenders need a receipt, but have no phase logs.
       ensureBoundedLocalDirectory(repositoryRoot, runLogRoot);
-      inputs = prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath: hostResult.browserExecutablePath, headSha, executorFingerprint, phaseDefinitions });
+      inputs = prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath: hostResult.browserExecutablePath,
+        runtimeInputs, headSha, executorFingerprint, phaseDefinitions, selection: plan.verification_selection, macRequirement: macRoute?.mac_requirement });
       const assertOwnedInputs = () => {
         if (checkoutOwner) assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
         if (capacityLease) assertVerificationCapacity(capacityLease, verificationContext);
@@ -700,7 +929,7 @@ export async function executeLocalCanonicalVerification({
       };
       inputMonitor = monitorInputContract(inputs, controller, { assertOwner: assertOwnedInputs });
       if (inputMonitor.check()) throw Object.assign(new Error("input_admission_refused"), { code: "input_admission_refused" });
-      let actualBrowserVersion = null;
+      let actualBrowserVersion = runtimeInputs?.browser?.actual_version ?? null;
       const completed = await runPhasesSequentially({
         phases: phaseDefinitions,
         signal,
@@ -708,25 +937,78 @@ export async function executeLocalCanonicalVerification({
           if (checkoutOwnership.required) assertCheckoutVerificationOwnership(checkoutOwner, repositoryRoot);
           if (capacityLease) assertVerificationCapacity(capacityLease);
           assertVerificationContext(verificationContext, repositoryRoot);
+          if (runtimeInputs) inputs.check({ force: true });
           if (inputMonitor.check() || signal.aborted) throw Object.assign(new Error("input_invalidation"), { code: "input_invalidation" });
           if (mode !== "quick") assertFrozenSource(identityBefore, verificationContext);
           if (!attempt && mode !== "quick" && plan.selected_plan !== "documentation-only" && phaseDefinitions.length > 0 && checkoutOwner) {
-            attempt = beginAttempt({ anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, checkoutOwner,
-              branch: identityBefore.branch, head: headSha, tree: inputs.snapshot().binding.tree, runId,
-              contractFingerprint: inputs.snapshot().fingerprint, acceptedMain: baseSha,
+            const reviewed = isReviewedIntegration(sourceCorrection) || isReviewedRevision(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection);
+            if (reviewed && (((isReviewedIntegration(sourceCorrection) || isImprovement(sourceCorrection) || isMaintenance(sourceCorrection)) ? !["full","changed"].includes(mode) : mode !== "full") || checkoutContext !== "isolated-worktree" || plan.selected_plan !== "full-canonical" ||
+                digest(phaseDefinitions.map(p => p.id)) !== digest(REVIEWED_REVISION_PHASES))) throw Object.assign(new Error("reviewed_revision_workload_invalid"), { code: "reviewed_revision_workload_invalid" });
+            attempt = await beginAttempt({ anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, checkoutOwner,
+              branch: taskAdmission?.branch ?? identityBefore.branch, task: taskAdmission?.task, predecessorPr: taskAdmission?.predecessorPr, head: headSha, tree: inputs.snapshot().binding.tree, runId,
+              contractFingerprint: inputs.snapshot().fingerprint, inputContract: inputs, acceptedMain: baseSha,
               recoveryProof: recoveryProofPath ? readRecoveryProof(resolveArtifactPath(recoveryProofPath)) : null,
-              sourceCorrection: sourceCorrectionProofPath ? readSourceCorrectionProof(resolveArtifactPath(sourceCorrectionProofPath), repositoryRoot) : null });
-            pinVerificationEvidence({ root: repositoryRoot, checkoutOwner, runId, reason: "attempt_family" });
+              ...(interruptionProof ? { interruption: {
+                proof: interruptionProof, observation: await observeInterruptionAuthorization(interruptionProof),
+              } } : {}),
+              sourceCorrection, revisionInputs: runtimeInputs,
+              observeRevision: reviewed ? async () => {
+                if (isReviewedIntegration(sourceCorrection)) {
+                  const material=integrationMaterial(repositoryRoot,sourceCorrection,verificationAnchorRoot(verificationContext));
+                  const workload={base:baseSha,head:headSha,selected_plan:plan.selected_plan,phases:phaseDefinitions.map(p=>p.id),owners:[...plan.planner_owner_ids].sort()};
+                  if(digest(workload)!==digest(material.planner))throw Object.assign(new Error("integration_planner_changed"),{code:"integration_planner_changed"});
+                  return {authorization:await authorizeIntegration(sourceCorrection,material),live:material.preparation ?
+                    await observeGitRevisionTarget(verificationContext,hostResult.browserExecutablePath,runtimeInputs) : null};
+                }
+                if (isMaintenance(sourceCorrection)) {
+                  const material=maintenanceMaterial(repositoryRoot,sourceCorrection);
+                  const workload={base:baseSha,head:headSha,selected_plan:plan.selected_plan,phases:phaseDefinitions.map(p=>p.id),owners:[...plan.planner_owner_ids].sort()};
+                  if(digest(workload)!==digest(material.planner))throw Object.assign(new Error("maintenance_planner_changed"),{code:"maintenance_planner_changed"});
+                  return {authorization:await authorizeMaintenance(sourceCorrection,material),live:material.fixture?
+                    await observeGitRevisionTarget(verificationContext,hostResult.browserExecutablePath,runtimeInputs):null};
+                }
+                if (isImprovement(sourceCorrection)) {
+                  const material = improvementMaterial(repositoryRoot,sourceCorrection);
+                  const workload = {base:baseSha,head:headSha,selected_plan:plan.selected_plan,phases:phaseDefinitions.map(p=>p.id),owners:[...plan.planner_owner_ids].sort()};
+                  if (digest(workload)!==digest(material.planner)) throw Object.assign(new Error("improvement_planner_changed"),{code:"improvement_planner_changed"});
+                  return {authorization:await authorizeImprovement(sourceCorrection,material),live:null};
+                }
+                const authorization = await authorizeReviewedRevision(sourceCorrection);
+                let live = sourceCorrection?.settlement && !isOrdinaryInitialPreparationRevision(sourceCorrection) ? await observeReviewedRevisionSettlementState(verificationContext) :
+                  isBrowserRevision(sourceCorrection) ? await inspectVerificationCompanionPreservation(verificationContext, { freshTransport: true }) : null;
+                if (isGitObservationRevision(sourceCorrection) || isInventoryBoundRevision(sourceCorrection) || isSerialAggregateRevision(sourceCorrection)) {
+                  live = await observeGitRevisionTarget(verificationContext, hostResult.browserExecutablePath, runtimeInputs, {settlement:isOrdinaryInitialPreparationRevision(sourceCorrection)});
+                  if (gitRevisionInventory(inputs.snapshot()) !== live.inventory) throw Object.assign(new Error("revision_git_inputs_changed"), {code:"revision_git_inputs_changed"});
+                }
+                return { authorization, live };
+              } : null,
+              assertCurrent: () => {
+                assertOwnedInputs();
+                assertVerificationContext(verificationContext, repositoryRoot);
+                inputs.check({ force: true });
+                if (inputMonitor.check() || signal.aborted) throw Object.assign(new Error("input_admission_refused"), { code: "input_admission_refused" });
+              } });
           }
           checkoutConsumersSettled = false;
           const result = await executePhase({
-            phase, mode, runLogRoot, isolatedResources, signal, invocationId,
+            phase, mode, runLogRoot, isolatedResources, signal, invocationId, runtimeInputs,
             browserExecutablePath: hostResult.browserExecutablePath,
             expectedBrowser: { ...inputs.snapshot().resources.find(r => r.id === "browser-executable"), actual_version: actualBrowserVersion },
           });
           actualBrowserVersion ??= result.browser_use?.[0]?.actual_version ?? null;
           checkoutConsumersSettled = result.cleanup?.completed === true &&
+            result.cleanup?.exit_observed === true && result.cleanup?.streams_closed === true &&
             result.cleanup?.remaining_owned_processes === 0;
+          if (runtimeInputs && result.status === "pass" && ["dependencies-root", "dependencies-nested", "dependencies-web-planning"].includes(phase.id)) {
+            try {
+              if (attempt) prepareAttemptDependencies(attempt, { repositoryRoot, inputs, phaseId: phase.id });
+              else inputs.prepareDependencies({ repositoryRoot, phaseId: phase.id });
+            }
+            catch (error) {
+              console.error(`[local-canonical] dependency_eligibility id=${phase.id} child_status=pass status=refused code=${safeErrorCode(error)}`);
+              result.status = "failure"; result.failure_code = safeErrorCode(error);
+            }
+          }
           return result;
         },
         onStart: (phase) => {
@@ -755,17 +1037,19 @@ export async function executeLocalCanonicalVerification({
     }
   } catch (error) {
     executionFailure = true;
-    cleanupComplete = false;
-    cleanupReason = safeErrorCode(error);
+    executionReason = safeErrorCode(error);
+    if (executionReason === "revision_current_preservation_unsafe" && error.revisionPreservation)
+      serviceObservations.rejected_admission = error.revisionPreservation;
     if (error.isolatedResourceCleanup) isolatedResourceCleanup = error.isolatedResourceCleanup;
     if (error.historicalInputCleanup) historicalInputCleanup = error.historicalInputCleanup;
     if (checkoutOwnership.required && !checkoutOwnership.acquired) {
-      checkoutOwnership.failure_code = cleanupReason;
+      checkoutOwnership.failure_code = executionReason;
     }
-    if (capacityOwnership.required && !capacityOwnership.acquired) capacityOwnership.failure_code = cleanupReason;
-    console.error(
-      `[local-canonical] failure phase=executor code=${cleanupReason}`,
-    );
+    if (capacityOwnership.required && !capacityOwnership.acquired) {
+      capacityOwnership.failure_code = executionReason;
+      if (error.capacity_status) console.error("[local-canonical] capacity " + JSON.stringify(error.capacity_status));
+    }
+    console.error(`[local-canonical] failure phase=executor code=${executionReason}`);
   } finally {
     console.log("[local-canonical] cleanup_start");
     try {
@@ -774,8 +1058,7 @@ export async function executeLocalCanonicalVerification({
           nextState.removed_after_execution =
             removeBoundedGeneratedNextState({ checkoutOwner });
         } catch (error) {
-          cleanupComplete = false;
-          cleanupReason = safeErrorCode(error);
+          recordCleanupFailure(safeErrorCode(error));
         }
       }
       if (sharedGeneratedStateOwned) {
@@ -783,8 +1066,7 @@ export async function executeLocalCanonicalVerification({
         generatedNextPresentAfterExecutionCleanup = generatedNextEntryPresent();
       }
       if (sharedGeneratedStateOwned && generatedNextManaged && generatedNextPresentAfterExecutionCleanup) {
-        cleanupComplete = false;
-        cleanupReason ??= "generated_next_cleanup_incomplete";
+        recordCleanupFailure("generated_next_cleanup_incomplete");
       }
       if (
         sharedGeneratedStateOwned &&
@@ -798,8 +1080,7 @@ export async function executeLocalCanonicalVerification({
           rmSync(generatedWindowsHelperRoot, { recursive: true, force: true });
           windowsHelperState.removed_after_execution = true;
         } catch (error) {
-          cleanupComplete = false;
-          cleanupReason = safeErrorCode(error);
+          recordCleanupFailure(safeErrorCode(error));
         }
       }
       if (checkoutConsumersSettled && dependencyMaintenance && !dependencyMaintenanceRelease) {
@@ -809,8 +1090,7 @@ export async function executeLocalCanonicalVerification({
             lease: dependencyMaintenance.lease,
           });
         } catch (error) {
-          cleanupComplete = false;
-          cleanupReason = safeErrorCode(error);
+          recordCleanupFailure(safeErrorCode(error));
         }
       }
       try {
@@ -826,12 +1106,11 @@ export async function executeLocalCanonicalVerification({
           });
         }
       } catch (error) {
-        cleanupComplete = false;
-        cleanupReason = safeErrorCode(error);
+        recordCleanupFailure(safeErrorCode(error));
       }
       if (serviceLifecycleBefore !== null) {
         if (checkoutContext === "isolated-worktree") {
-          const observed = await inspectCompanionPreservation({ repositoryRoot: verificationAnchorRoot(verificationContext) });
+          const observed = await inspectVerificationCompanionPreservation(verificationContext, { freshTransport: isBrowserRevision(sourceCorrection) || isGitObservationRevision(sourceCorrection) || isInventoryBoundRevision(sourceCorrection) || isSerialAggregateRevision(sourceCorrection) });
           serviceLifecycleAfter = observed.state;
           serviceObservations.after = observed.diagnostics;
         } else {
@@ -846,38 +1125,52 @@ export async function executeLocalCanonicalVerification({
         generatedWindowsHelperPresentAfter = existsSync(generatedWindowsHelperRoot);
       }
     } catch (error) {
-      cleanupComplete = false;
-      cleanupReason = safeErrorCode(error);
+      recordCleanupFailure(safeErrorCode(error));
     } finally {
       if (historicalInputs) {
         try {
           historicalInputCleanup = finishHistoricalInputs(historicalInputs, { consumersSettled: checkoutConsumersSettled });
           if (!historicalInputCleanup.completed || !historicalInputCleanup.unchanged) {
-            cleanupComplete = false;
-            cleanupReason ??= "historical_inputs_not_preserved";
+            recordCleanupFailure("historical_inputs_not_preserved");
           }
-        } catch (error) { cleanupComplete = false; cleanupReason = safeErrorCode(error); }
+        } catch (error) { recordCleanupFailure(safeErrorCode(error)); }
       }
       if (isolatedResources) {
         try {
           isolatedResourceCleanup = cleanupIsolatedInvocationResources(isolatedResources, { consumersSettled: checkoutConsumersSettled });
           if (!isolatedResourceCleanup.completed) {
-            cleanupComplete = false;
-            cleanupReason ??= "isolated_resources_cleanup_incomplete";
+            recordCleanupFailure("isolated_resources_cleanup_incomplete");
           }
-        } catch (error) { cleanupComplete = false; cleanupReason = safeErrorCode(error); }
+        } catch (error) { recordCleanupFailure(safeErrorCode(error)); }
+      }
+      if (runtimeInputs && inputs) {
+        try { inputs.checkPreparedDependencies(); }
+        catch (error) { executionFailure = true; cleanupReason ??= safeErrorCode(error); }
       }
       inputMonitor?.stop();
       if (inputMonitor?.fault()) executionFailure = true;
+      serviceLifecycleRestored = checkoutContext === "isolated-worktree"
+        ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true &&
+          JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
+        : lifecycleStateRestored(serviceLifecycleBefore, serviceLifecycleAfter);
+      const consumerState = {
+        cleanupComplete: cleanupComplete && cleanupReason === null, serviceLifecycleRestored,
+        checkoutConsumersSettled, phaseReceipts, maintenanceAttempted, dependencyMaintenance, dependencyMaintenanceRelease,
+        isolatedResources, isolatedResourceCleanup, historicalInputs, historicalInputCleanup,
+      };
       if (checkoutOwner) {
+        if (attempt && checkoutContext === "isolated-worktree") {
+          interruptionSettlement = recordInterruptionConsumerSettlement({
+            repositoryRoot, checkoutOwner, attempt, ...consumerState,
+          });
+        }
         try {
           Object.assign(checkoutOwnership, releaseCheckoutVerificationOwnership(checkoutOwner, repositoryRoot, {
             consumersSettled: checkoutConsumersSettled && (!historicalInputs || historicalInputCleanup?.completed === true),
           }));
         } catch (error) {
-          cleanupComplete = false;
-          cleanupReason = safeErrorCode(error);
-          checkoutOwnership.failure_code = cleanupReason;
+          recordCleanupFailure(safeErrorCode(error));
+          checkoutOwnership.failure_code = safeErrorCode(error);
         }
       }
       if (capacityLease) {
@@ -885,26 +1178,35 @@ export async function executeLocalCanonicalVerification({
           Object.assign(capacityOwnership, releaseVerificationCapacity(capacityLease, {
             consumersSettled: checkoutConsumersSettled && (!isolatedResources || isolatedResourceCleanup?.completed === true) &&
               (!historicalInputs || historicalInputCleanup?.completed === true),
+            recoveryEligible: recoveryObligationsSettled({ ...consumerState, checkoutOwnership }),
           }));
         } catch (error) {
-          cleanupComplete = false; cleanupReason = safeErrorCode(error);
-          capacityOwnership.failure_code = cleanupReason;
+          recordCleanupFailure(safeErrorCode(error));
+          capacityOwnership.failure_code = safeErrorCode(error);
         }
       }
     }
   }
 
-  const serviceLifecycleRestored = checkoutContext === "isolated-worktree"
-    ? serviceLifecycleBefore?.preservation_valid === true && serviceLifecycleAfter?.preservation_valid === true && JSON.stringify(serviceLifecycleBefore) === JSON.stringify(serviceLifecycleAfter)
-    : lifecycleStateRestored(
-    serviceLifecycleBefore,
-    serviceLifecycleAfter,
-  );
+  // Execution exceptions do not prove a cleanup failure. Every acquired
+  // obligation must nevertheless have a positive settlement observation.
+  if (!checkoutConsumersSettled || phaseReceipts.some(phase => phase.status !== "not_run" &&
+      (phase.cleanup?.completed !== true || phase.cleanup?.exit_observed !== true ||
+       phase.cleanup?.streams_closed !== true || phase.cleanup?.remaining_owned_processes !== 0)))
+    recordCleanupFailure("executor_consumers_unsettled");
+  if ((checkoutOwnership.acquired && checkoutOwnership.released !== true) ||
+      (capacityOwnership.acquired && capacityOwnership.released !== true) ||
+      (dependencyMaintenance?.acquired && dependencyMaintenanceRelease?.released !== true))
+    recordCleanupFailure("executor_lease_settlement_unobserved");
+  if ((isolatedResources && isolatedResourceCleanup?.completed !== true) ||
+      (isolatedResourceCleanup && (isolatedResourceCleanup.completed !== true || isolatedResourceCleanup.failure_count !== 0)) ||
+      (historicalInputs && (historicalInputCleanup?.completed !== true || historicalInputCleanup?.unchanged !== true)))
+    recordCleanupFailure("executor_resource_settlement_unobserved");
+
   if (!serviceLifecycleRestored) {
     inputs?.reportSafetyEvent("installed_service_change");
     executionFailure = true;
-    cleanupComplete = false;
-    cleanupReason ??= "companion_service_not_restored";
+    recordCleanupFailure("companion_service_not_restored");
   }
   const cleanupRemaining = !checkoutConsumersSettled || phaseReceipts.some(
     (phase) =>
@@ -958,6 +1260,7 @@ export async function executeLocalCanonicalVerification({
     allSelectedPhasesPassed;
   const deciding =
     passing &&
+    !macScopeOnly &&
     mode !== "quick" &&
     plan.selected_plan !== "documentation-only" &&
     nodePolicy.canonical_match &&
@@ -975,7 +1278,8 @@ export async function executeLocalCanonicalVerification({
   const reasonCodes = [
     ...(signal?.aborted ? ["verification_cancelled"] : []),
     ...preflightIssues,
-    ...(cleanupReason ? [cleanupReason] : []),
+    ...(executionReason ? [executionReason] : []),
+    ...cleanupErrors,
     ...phaseReceipts
       .filter((phase) => phase.status === "failure")
       .map((phase) => phase.failure_code),
@@ -984,8 +1288,9 @@ export async function executeLocalCanonicalVerification({
     ...(plan.selected_plan === "documentation-only" ? ["documentation_feedback_not_deciding"] : []),
     ...(!nodePolicy.canonical_match ? ["canonical_node_mismatch"] : []),
   ];
-  const disposition = deriveOperationalDisposition({ phases: phaseReceipts, admitted: preflightIssues.length === 0,
+  const observedDisposition = deriveOperationalDisposition({ phases: phaseReceipts, admitted: preflightIssues.length === 0,
     fault: inputMonitor?.fault(), cancelled: signal.aborted && !inputMonitor?.fault(), cleanup: cleanupComplete && remainingOwnedProcesses === 0 });
+  const disposition = executionReason && observedDisposition === "completed_success" ? "product_failure" : observedDisposition;
   const receipt = finalizeReceipt({
     schema: LOCAL_CANONICAL_RECEIPT_SCHEMA,
     receipt_version: LOCAL_CANONICAL_RECEIPT_VERSION,
@@ -1002,10 +1307,12 @@ export async function executeLocalCanonicalVerification({
     },
     inputs: inputs?.snapshot() ?? null,
     attempt: attempt ? { ...attempt } : null,
-    outcome: { disposition, first_fault: inputMonitor?.fault() ?? null, execution: allSelectedPhasesPassed ? "complete_pass" : "incomplete_or_failed",
-      validity: inputs && !inputMonitor?.fault() && cleanupComplete ? "valid_within_observed_scope" : "invalid_or_unknown",
+    outcome: { disposition, first_fault: inputMonitor?.fault() ?? null, execution: !executionFailure && allSelectedPhasesPassed ? "complete_pass" : "incomplete_or_failed",
+      validity: inputs && !executionReason && !inputMonitor?.fault() && cleanupComplete ? "valid_within_observed_scope" : "invalid_or_unknown",
       safety: inputMonitor?.fault() ? "blocked" : cleanupComplete ? "preserved_within_observed_scope" : "unknown",
-      applicability_at_admission: integrationBase?.status === "admitted" ? "current_base" : "blocked" },
+      applicability_at_admission: integrationBase?.status === "admitted"
+        ? integrationBase.base_matches_current_main === true ? "current_base" : "declared_base"
+        : "blocked" },
     integration_base: integrationBase,
     verification_context: verificationContext,
     checkout_ownership: checkoutOwnership,
@@ -1014,6 +1321,7 @@ export async function executeLocalCanonicalVerification({
       mode,
       planner_event: plan.planner_event,
       planner_status: plan.planner_status,
+      ...(plan.verification_selection ? { verification_selection: plan.verification_selection } : {}),
       planner_plan: plan.planner_plan,
       planner_reason: plan.planner_reason,
       planner_change_count: plan.planner_change_count ?? null,
@@ -1025,6 +1333,8 @@ export async function executeLocalCanonicalVerification({
       planner_browser_phase_ids: plan.planner_browser_phase_ids ?? [],
       selected_plan: plan.selected_plan,
       deciding,
+      ...(macRoute?.mac_requirement ? { mac_requirement: macRoute.mac_requirement } : {}),
+      ...(macScopeOnly ? { mac_scope_only: true } : {}),
       transferable: deciding,
       worktree_policy: worktreePolicy.reason,
     },
@@ -1057,12 +1367,13 @@ export async function executeLocalCanonicalVerification({
     },
     dependencies: {
       policy:
-        plan.selected_plan === "full-canonical"
+        macScopeOnly ? "mac_scoped_clean_npm_ci_for_selected_checks" : plan.selected_plan === "full-canonical"
           ? "clean_npm_ci_root_and_nested"
           : plan.selected_plan === "operating-policy-only"
             ? "operating_policy_only_no_dependency_install"
             : plan.selected_plan === OWNER_TARGETED_PLAN
-              ? "owner_targeted_clean_npm_ci_root_and_nested"
+              ? (plan.planner_targeted_phase_ids.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id)).length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length
+                ? "owner_targeted_clean_npm_ci_root_and_nested" : "owner_targeted_clean_npm_ci_for_selected_checks")
               : mode === "quick"
                 ? "existing_installed_trees_feedback_only"
                 : "documentation_only_no_dependency_install",
@@ -1072,11 +1383,12 @@ export async function executeLocalCanonicalVerification({
           plan.selected_plan === OWNER_TARGETED_PLAN) &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
-          .length === OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length &&
+          .length === phaseDefinitions.filter(phase => phase.id.startsWith("dependencies-")).length &&
         phaseReceipts
           .filter((phase) => phase.id.startsWith("dependencies-"))
           .every((phase) => phase.status === "pass")
-          ? "replaced_from_lockfiles_by_npm_ci"
+          ? (phaseDefinitions.some(phase => phase.id.startsWith("dependencies-"))
+              ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required")
           : plan.selected_plan === "full-canonical" ||
               plan.selected_plan === OWNER_TARGETED_PLAN
             ? "not_prepared_or_incomplete"
@@ -1107,6 +1419,7 @@ export async function executeLocalCanonicalVerification({
     },
     cleanup: {
       completed: cleanupComplete && remainingOwnedProcesses === 0,
+      failure_codes: [...new Set(cleanupErrors)],
       remaining_owned_processes: remainingOwnedProcesses,
       isolated_resources: {
         required: checkoutContext === "isolated-worktree",
@@ -1160,6 +1473,7 @@ export async function executeLocalCanonicalVerification({
   if (attempt) finishAttempt(attempt, { receiptFingerprint: receipt.integrity.content_fingerprint,
     disposition, cleanupComplete: receipt.cleanup.completed,
     infrastructureCode: phaseReceipts.find(p => p.spawn_error_code)?.spawn_error_code ?? null });
+  if (interruptionSettlement) discardInterruptionConsumerSettlement(interruptionSettlement);
   externalSignal?.removeEventListener("abort", forwardCancellation);
   console.log(
     `[local-canonical] receipt=${receiptRelativePath} fingerprint=${receipt.integrity.content_fingerprint}`,
@@ -1174,18 +1488,55 @@ export async function executeLocalCanonicalVerification({
   };
 }
 
-export function prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath, headSha, executorFingerprint, phaseDefinitions }) {
-  const environments = phaseDefinitions.map(phase => ({ id: phase.id, values: phaseEnvironment({ phase, isolatedResources, browserExecutablePath }) }));
-  const resources = invocationInputResources({ verificationContext, browserExecutablePath });
-  return freezeInputContract({ resources, pathKind: isolatedResources ? "isolated-model-free-v1" : "canonical-conservative-v1",
-    binding: { head: headSha, tree: runGit(repositoryRoot, ["rev-parse", `${headSha}^{tree}`]).trim(),
-      executor_fingerprint: executorFingerprint, phase_inventory: digest(phaseDefinitions),
-      phase_environment_fingerprints: environments.map(e => ({ id: e.id, fingerprint: digest(e.values) })),
-      environment_keys: [...new Set(environments.flatMap(e => Object.keys(e.values)))].sort(), authenticated_transport: "github_authenticated_main_branch_get",
-      provider_policy: "no_live_model_calls;private_fixture_adapters_only" } });
+export function observeRevisionInputs(proof, host) {
+  if (!isBrowserRevision(proof)) return observeCanonicalRuntimeInputs();
+  if (!host.browserExecutablePath || host.public.browser?.source !== "operator_selected" ||
+      host.browserExecutablePath !== process.env.AUGNES_BROWSER_EXECUTABLE_PATH) throw Object.assign(new Error("browser_installation_selection_required"), { code: "browser_installation_selection_required" });
+  return observeCanonicalRuntimeInputs({ browserExecutable: host.browserExecutablePath });
 }
 
-function invocationInputResources({ verificationContext, browserExecutablePath }) {
+export function prepareInvocationInputs({ verificationContext, isolatedResources, browserExecutablePath, runtimeInputs = null, headSha, executorFingerprint, phaseDefinitions, selection = null, macRequirement = null }) {
+  if ((verificationContext.kind === "isolated-worktree") !== Boolean(isolatedResources))
+    throw Object.assign(new Error("input_isolation_context_mismatch"), { code: "input_isolation_context_mismatch" });
+  const environments = phaseDefinitions.map(phase => ({ id: phase.id, values: phaseEnvironment({ phase, isolatedResources, browserExecutablePath, runtimeInputs }) }));
+  const resources = invocationInputResources({ verificationContext, browserExecutablePath, runtimeInputs });
+  const frozen = freezeInputContract({ resources, pathKind: isolatedResources ? "isolated-model-free-v1" : "canonical-conservative-v1",
+    binding: { head: headSha, tree: runGit(repositoryRoot, ["rev-parse", `${headSha}^{tree}`]).trim(),
+      executor_fingerprint: executorFingerprint, phase_inventory: digest(phaseDefinitions),
+      ...(selection ? { selection_sha256: selectionDigest(selection) } : {}),
+      ...(macRequirement ? { mac_requirement_sha256: digest(macRequirement) } : {}),
+      phase_environment_fingerprints: environments.map(e => ({ id: e.id, fingerprint: digest(e.values) })),
+      environment_keys: [...new Set(environments.flatMap(e => Object.keys(e.values)))].sort(), authenticated_transport: "github_authenticated_main_branch_get",
+      provider_policy: "no_live_model_calls;private_fixture_adapters_only", ...(runtimeInputs ? { runtime_inputs: runtimeInputs } : {}) } });
+  if (runtimeInputs?.browser && !browserBindingMatches(frozen.snapshot(), runtimeInputs.browser))
+    throw Object.assign(new Error("browser_installation_changed_before_admission"), { code: "browser_installation_changed_before_admission" });
+  if (runtimeInputs) {
+    for (const [role, id] of [["node", "node-executable"], ["headers", "node-headers"]]) {
+      const resource = frozen.snapshot().resources.find(r => r.id === id);
+      if (resource?.location_fingerprint !== runtimeInputs[role].location_fingerprint || digest(resource.before) !== digest(runtimeInputs[role].observation))
+        throw Object.assign(new Error("runtime_input_changed_before_admission"), { code: "runtime_input_changed_before_admission" });
+    }
+  }
+  return frozen;
+}
+
+// The preflight, admission and separate stock process re-read the very same inventory.
+export async function observeGitRevisionTarget(verificationContext, browserExecutablePath, runtimeInputs, {settlement=false}={}) {
+  assertVerificationContext(verificationContext, repositoryRoot);
+  if (verificationContext.kind !== "isolated-worktree" || !browserExecutablePath || !runtimeInputs) throw new Error("revision_git_current_inputs_invalid");
+  const snapshot = () => freezeInputContract({
+    resources:invocationInputResources({verificationContext,browserExecutablePath,runtimeInputs}),
+    pathKind:"isolated-model-free-v1",binding:{}
+  }).snapshot();
+  const inputInventory = snapshot();
+  const inventory = gitRevisionInventory(inputInventory);
+  const current = settlement ? await observeReviewedRevisionSettlementState(verificationContext) :
+    {service:await inspectVerificationCompanionPreservation(verificationContext,{freshTransport:true})};
+  if (gitRevisionInventory(snapshot()) !== inventory) throw new Error("revision_git_inputs_changed");
+  return {inventory,inputInventory,...current};
+}
+
+function invocationInputResources({ verificationContext, browserExecutablePath, runtimeInputs = null }) {
   const isolated = verificationContext.kind === "isolated-worktree";
   const userHome = os.userInfo().homedir;
   return [
@@ -1194,29 +1545,48 @@ function invocationInputResources({ verificationContext, browserExecutablePath }
     { id: "auth-location", file: path.join(userHome, ".codex", "auth.json"), classification: "safety", metadataOnly: true },
     { id: "github-auth-location", file: path.join(process.env.GH_CONFIG_DIR ?? path.join(process.env.XDG_CONFIG_HOME ?? path.join(userHome, ".config"), "gh"), "hosts.yml"), classification: "safety", metadataOnly: true },
     { id: "git-user-config", file: path.join(userHome, ".gitconfig"), classification: "execution", metadataOnly: true },
-    { id: "git-config", file: path.join(verificationAnchorRoot(verificationContext), ".git", "config"), classification: "execution" },
-    { id: "node-executable", file: realpathSync(process.execPath), classification: "execution" },
+    ...(isolated ? [createGitTrackingResource(path.join(verificationAnchorRoot(verificationContext), ".git", "config"), [repositoryRoot, verificationAnchorRoot(verificationContext)])]
+      : [{ id: "git-config", file: path.join(verificationAnchorRoot(verificationContext), ".git", "config"), classification: "execution" }]),
+    { id: "node-executable", file: realpathSync(process.execPath), classification: "execution", ...(runtimeInputs ? { readOnlyExecutable: true } : {}) },
+    ...(runtimeInputs ? [{ id: "node-headers", file: path.join(path.dirname(path.dirname(realpathSync(process.execPath))), "include", "node"), classification: "execution", nodeHeaders: true }] : []),
     ...["npm", "git", "gh"].map(name => ({ id: `${name}-executable`, file: resolveExecutionTool(name), classification: "execution" })),
     ...[".npmrc", "apps/augnes_apps/.npmrc", "apps/web_planning/.npmrc", "AGENTS.md", ".github/LOCAL_CANONICAL_VERIFICATION.md"].map((file, i) => ({ id: `declared-config-${i}`, file: path.join(repositoryRoot, file), classification: "execution" })),
     { id: "npm-prefix-config", file: path.join(path.dirname(path.dirname(process.execPath)), "etc", "npmrc"), classification: "execution" },
+    { id: "historical-r8a-provision", file: path.join(repositoryRoot, R8A_PROVISION_MANIFEST), classification: "execution" },
+    { id: "historical-durable-provision", file: path.join(repositoryRoot, DURABLE_PROVISION_MANIFEST), classification: "execution" },
     ...["package-lock.json", "apps/augnes_apps/package-lock.json", "apps/web_planning/package-lock.json", ...EXECUTOR_SOURCE_FILES].map((file, i) => ({ id: `source-${i}`, file: path.join(repositoryRoot, file), classification: "execution" })),
+    ...(runtimeInputs?.browser ? [{ id: "installation-flags-walker", file: "/usr/bin/find", classification: "execution", readOnlyExecutable: true },
+      { id: "installation-plist-reader", file: "/usr/bin/plutil", classification: "execution", readOnlyExecutable: true },
+      { id: "browser-installation", file: browserInstallationRoot(browserExecutablePath), classification: "execution", protectedInstallation: true }] : []),
     ...(browserExecutablePath ? [{ id: "executable-permissions-reader", file: "/bin/ls", classification: "execution", readOnlyExecutable: true },
       ...(process.platform === "darwin" ? [{ id: "executable-flags-reader", file: "/usr/bin/stat", classification: "execution", readOnlyExecutable: true }, { id: "executable-attributes-reader", file: "/usr/bin/xattr", classification: "execution", readOnlyExecutable: true }] : []),
       { id: "browser-executable", file: browserExecutablePath, classification: "execution", readOnlyExecutable: true }] : []),
   ];
 }
 
-function currentInputEvidenceValid(receipt, verificationContext, browserExecutablePath) {
+function currentInputEvidenceValid(receipt, verificationContext, browserExecutablePath, runtimeInputs = null) {
   try {
-    const resources = invocationInputResources({ verificationContext, browserExecutablePath });
+    if (digest(runtimeInputs) !== digest(receipt.inputs?.binding?.runtime_inputs ?? null)) return false;
+    const resources = invocationInputResources({ verificationContext, browserExecutablePath, runtimeInputs });
+    const readInput = createInputReader();
     const declared = receipt.inputs?.resources;
-    if (!Array.isArray(declared) || resources.length !== declared.length) return false;
+    if (!supportedInputContract(receipt.inputs?.contract) || !Array.isArray(declared) || resources.length !== declared.length) return false;
+    if (runtimeInputs) {
+      const prepared = receipt.inputs?.prepared_dependencies;
+      const expected = receipt.phases.filter(phase => ["dependencies-root", "dependencies-nested", "dependencies-web-planning"].includes(phase.id) && phase.status === "pass").map(phase => phase.id);
+      if (!Array.isArray(prepared) || digest(prepared.map(record => record.phase_id)) !== digest(expected) || prepared.some(record =>
+          record.error || record.unchanged !== true || digest(preparedDependencyIdentity(record.before)) !== digest(preparedDependencyIdentity(record.after)) ||
+          digest(preparedDependencyIdentity(record.before)) !== digest(preparedDependencyIdentity(observePreparedDependencyInputs({ repositoryRoot, phaseId: record.phase_id, contract: record.before.contract }))))) return false;
+    }
     return resources.every(resource => {
       const prior = declared.find(r => r.id === resource.id);
       if (!prior || prior.location_fingerprint !== digest(resource.file) || prior.classification !== resource.classification ||
-          prior.excludePreferences !== resource.excludePreferences || prior.metadataOnly !== resource.metadataOnly || prior.readOnlyExecutable !== resource.readOnlyExecutable) return false;
-      const current = observeInputFile(resource.file, { metadataOnly: resource.metadataOnly, preferences: resource.excludePreferences, readOnlyExecutable: resource.readOnlyExecutable });
-      return nonFaultInputChange(classifyInputChange(prior.before, current, resource));
+          prior.excludePreferences !== resource.excludePreferences || prior.metadataOnly !== resource.metadataOnly || prior.readOnlyExecutable !== resource.readOnlyExecutable || prior.browserBundle !== resource.browserBundle || prior.protectedInstallation !== resource.protectedInstallation || prior.nodeHeaders !== resource.nodeHeaders) return false;
+      if (prior.gitTracking && digest(prior.gitTracking) !== digest(resource.gitTracking)) return false;
+      // An old declaration keeps its original reader and whole-file meaning.
+      const interpreted = { ...resource, gitTracking: prior.gitTracking };
+      const current = readInput(resource.file, { ...inputReadOptions(interpreted, receipt.inputs), force: true });
+      return nonFaultInputChange(classifyInputChange(prior.before, current, interpreted, receipt.inputs));
     });
   } catch { return false; }
 }
@@ -1240,7 +1610,7 @@ function assertFrozenSource(identityBefore, verificationContext) {
   if (head !== identityBefore.head_sha || dirty) throw Object.assign(new Error("source_input_changed"), { code: "source_input_changed" });
 }
 
-function lifecycleStateRestored(before, after) {
+export function lifecycleStateRestored(before, after) {
   if (!before || !after) return false;
   if (before.status === "live" || before.status === "starting") {
     return after.status === "live";
@@ -1253,18 +1623,96 @@ function lifecycleStateRestored(before, after) {
     before.service_identity === after.service_identity;
 }
 
+export function assertStockReceiptSupported(receipt) {
+  if (hasRetiredQualificationMarker(receipt)) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
+  if (![3, 4].includes(receipt?.receipt_version)) throw Object.assign(new Error("stock_receipt_version_unsupported"), { code: "stock_receipt_version_unsupported" });
+}
+
+export function readStockMachineIdentity(receipt, machineRoot) {
+  if (hasRetiredQualificationMarker(receipt)) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
+  // These revisions replay existing machine identity without creating or repairing it.
+  const attempt = receipt.attempt;
+  const revision = isInterruptedSuccessor(attempt?.source_correction) || hasReviewedIntegrationMarker(receipt) || hasMaintenanceMarker(receipt) || hasImprovementMarker(receipt) || isWebPlanningClientRevision(attempt?.source_correction) ||
+    (attempt?.source_correction?.schema === "augnes.local-canonical-source-correction.v7") ||
+    attempt?.source_correction?.kind === "reviewed_revision" || attempt?.revision_authority || attempt?.reviewed_revision_consumed;
+  return revision
+    ? readMachineFingerprint(machineRoot) : ensureMachineFingerprint(machineRoot);
+}
+
+// Shared by the real stock path and isolated transport controls. This only
+// observes authority; it never mints a capability or reserves an attempt.
+export async function inspectImprovementStock({ anchorRoot, repositoryRoot, receipt, runtimeInputs, assertCurrent, transport }) {
+  let improvementCurrentIssue = null;
+  const currentAttemptRecordsValid = await inspectAttemptRecords({
+    anchorRoot, repositoryRoot, receipt, revisionInputs: runtimeInputs, assertCurrent,
+    observeRevision: async () => {
+      try {
+        const proof=receipt.attempt.source_correction, material=improvementMaterial(repositoryRoot,proof);
+        await observeImprovementAuthority(proof,material,transport);
+        if (digest(runtimeInputs)!==digest(material.runtime)) improvementCurrentIssue="receipt_improvement_current_runtime_invalid";
+      } catch (error) { improvementCurrentIssue=error?.code === "improvement_current_applicability_refused" ? "receipt_improvement_current_applicability_refused" : "receipt_improvement_current_authorization_unverified"; }
+      // inspectAttemptRecords seals and rechecks originals, source, inputs and
+      // tip after this await, including when live authority is unavailable.
+      return {authorization:null,live:null};
+    },
+  });
+  return {currentAttemptRecordsValid,improvementCurrentIssue};
+}
+
+export async function inspectIntegrationStock({anchorRoot,repositoryRoot,receipt,assertCurrent,transport}) {
+  const integrationCurrentIssues=["receipt_integration_current_authorization_unverified"];
+  const currentAttemptRecordsValid=await inspectAttemptRecords({anchorRoot,repositoryRoot,receipt,
+    onHistoricalPrefix:kind=>{if(kind==="failed_reviewed_integration")integrationCurrentIssues.push("receipt_historical_failed_integration_prefix");},
+    assertCurrent:()=>{try{assertCurrent?.();}catch{integrationCurrentIssues.push("receipt_integration_current_inputs_invalid");}},
+    observeRevision:async()=>{
+      const p=receipt.attempt.source_correction,e=integrationMaterial(repositoryRoot,p,anchorRoot);
+      try{await observeIntegrationAuthority(p,e,transport,{executionAt:receipt.attempt.started_at});integrationCurrentIssues.splice(integrationCurrentIssues.indexOf("receipt_integration_current_authorization_unverified"),1);}
+      catch(error){integrationCurrentIssues.push(error?.code==="integration_current_applicability_refused"?"receipt_integration_current_applicability_refused":"receipt_integration_current_authorization_unverified");}
+      return {authorization:null,live:null};
+    }});
+  return {currentAttemptRecordsValid,integrationCurrentIssues:[...new Set(integrationCurrentIssues)]};
+}
+
+export async function inspectMaintenanceStock({anchorRoot,repositoryRoot,receipt,runtimeInputs,assertCurrent,transport,observeCurrentInputs}) {
+  const maintenanceCurrentIssues=["receipt_maintenance_current_authorization_unverified"];
+  // Physical historical replay must remain independent of live source/input
+  // applicability. The read scope still seals every original across the await.
+  const checkCurrent=()=>{try{assertCurrent?.();}catch{maintenanceCurrentIssues.push("receipt_maintenance_current_inputs_invalid");}};
+  const currentAttemptRecordsValid=await inspectAttemptRecords({anchorRoot,repositoryRoot,receipt,revisionInputs:runtimeInputs,assertCurrent:checkCurrent,
+    onHistoricalPrefix:kind=>{if(kind==="failed_maintenance_reader")maintenanceCurrentIssues.push("receipt_historical_failed_maintenance_prefix");},
+    observeRevision:async()=>{
+      const proof=receipt.attempt.source_correction,material=maintenanceMaterial(repositoryRoot,proof);
+      try{await observeMaintenanceAuthority(proof,material,transport);maintenanceCurrentIssues.splice(maintenanceCurrentIssues.indexOf("receipt_maintenance_current_authorization_unverified"),1);}
+      catch(error){maintenanceCurrentIssues.push(error?.code==="maintenance_current_applicability_refused"?"receipt_maintenance_current_applicability_refused":"receipt_maintenance_current_authorization_unverified");}
+      if(digest(runtimeInputs)!==digest(material.runtime))maintenanceCurrentIssues.push("receipt_maintenance_current_runtime_invalid");
+      try{inspectMaintenanceInputs(repositoryRoot,material);}catch{maintenanceCurrentIssues.push("receipt_maintenance_current_inputs_invalid");}
+      if(material.fixture)try{
+        const live=await observeCurrentInputs?.();
+        if(!live||live.inventory!==material.fixture.preparation.inventory_sha256||gitRevisionInventory(live.inputInventory)!==live.inventory)
+          maintenanceCurrentIssues.push("receipt_maintenance_current_inputs_invalid");
+        if(isReproducedRootLayout(proof))verifyBrowserRevisionPreservation(material.receipt.cleanup.companion_service.after,live?.service,{requireSameBinding:true});
+      }catch{maintenanceCurrentIssues.push("receipt_maintenance_current_inputs_invalid");}
+      return {authorization:null,live:null};
+    }});
+  return {currentAttemptRecordsValid,maintenanceCurrentIssues:[...new Set(maintenanceCurrentIssues)]};
+}
+
 export async function validateReceiptAgainstCurrentRepository(relativeReceiptPath, { checkoutContext = "canonical" } = {}) {
   const verificationContext = admitVerificationContext({ repositoryRoot, kind: checkoutContext });
   const receiptPath = resolveArtifactPath(relativeReceiptPath);
   const receipt = readReceiptFile(receiptPath);
-  const identity = collectRepositoryIdentity(repositoryRoot, { verificationContext });
+  assertStockReceiptSupported(receipt);
+  let identity = collectRepositoryIdentity(repositoryRoot, { verificationContext });
+  const stockSourceBinding = digest(identity);
   const locks = collectLockFingerprints();
   const executorFingerprint = computeExecutorSourceFingerprint();
-  ensureBoundedLocalDirectory(repositoryRoot, artifactRoot);
+  // Reviewed revisions reconstruct existing identity without claiming or
+  // repairing a successor during stock validation.
   const validationHost = collectHostEnvironment(repositoryRoot);
   const host = validationHost.public;
   const nodePolicy = evaluateNodePolicy();
-  const machineFingerprint = ensureMachineFingerprint(path.join(verificationAnchorRoot(verificationContext), LOCAL_ARTIFACT_DIRECTORY));
+  const machineRoot = path.join(verificationAnchorRoot(verificationContext), LOCAL_ARTIFACT_DIRECTORY);
+  const machineFingerprint = readStockMachineIdentity(receipt, machineRoot);
   let currentIntegrationBase = null;
   if (["changed", "full"].includes(receipt?.evidence?.mode)) {
     try {
@@ -1272,6 +1720,7 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
         repositoryRoot,
         baseSha: receipt?.repository?.base_sha,
         headSha: receipt?.repository?.head_sha,
+        contract: receipt?.integration_base?.contract ?? null,
       });
     } catch {
       // Invalid historical identity is not current integration-base evidence.
@@ -1279,46 +1728,128 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   }
   let expectedSelectedPlan = null;
   let expectedPhaseIds = null;
+  let expectedDefinitions = null;
+  let expectedSelection = null;
+  let expectedMacRoute = null;
   let expectedOwnerIds = [];
   let expectedTargetedPhaseIds = [];
   let expectedBrowserPhaseIds = [...PERMANENT_BROWSER_PHASE_IDS];
-  if (receipt?.evidence?.mode === "full") {
-    const fullPlan = resolveVerificationPlan({
-      mode: "full",
+  if (["full", "changed"].includes(receipt?.evidence?.mode)) {
+    const plan = resolveVerificationPlan({
+      mode: receipt.evidence.mode,
+      selection: receipt.evidence.verification_selection ?? null,
       baseSha: receipt?.repository?.base_sha,
       headSha: receipt?.repository?.head_sha,
     });
-    expectedSelectedPlan = "full-canonical";
-    expectedOwnerIds = fullPlan.planner_owner_ids ?? [];
-    expectedTargetedPhaseIds = fullPlan.planner_targeted_phase_ids ?? [];
-    expectedBrowserPhaseIds = fullPlan.planner_browser_phase_ids;
-  } else if (receipt?.evidence?.mode === "changed") {
-    const changedPlan = resolveVerificationPlan({
-      mode: "changed",
-      baseSha: receipt?.repository?.base_sha,
-      headSha: receipt?.repository?.head_sha,
-    });
-    expectedSelectedPlan = changedPlan.selected_plan;
-    expectedOwnerIds = changedPlan.planner_owner_ids ?? [];
-    expectedTargetedPhaseIds =
-      changedPlan.planner_targeted_phase_ids ?? [];
-    expectedBrowserPhaseIds = changedPlan.planner_browser_phase_ids;
+    expectedSelection = plan.verification_selection ?? null;
+    expectedSelectedPlan = plan.selected_plan;
+    expectedOwnerIds = plan.planner_owner_ids ?? [];
+    expectedTargetedPhaseIds = plan.planner_targeted_phase_ids ?? [];
+    expectedBrowserPhaseIds = plan.planner_browser_phase_ids;
+    const hasMacClaim = Object.hasOwn(receipt.evidence, "mac_requirement") || Object.hasOwn(receipt.evidence, "mac_scope_only");
+    const needsMacRationale = plan.environment_policy === DEPENDENCY_ENVIRONMENT_POLICY &&
+      host.operating_system === "macOS" && ["full-canonical", OWNER_TARGETED_PLAN].includes(plan.selected_plan);
+    if (hasMacClaim || needsMacRationale) {
+      try {
+        expectedMacRoute = routeRegisteredMac({ mode: receipt.evidence.mode, plan,
+          baseSha: receipt.repository.base_sha, headSha: receipt.repository.head_sha,
+          requirement: receipt.evidence.mac_requirement ?? null }) ?? { status: "invalid_mac_dependency" };
+      } catch {
+        expectedMacRoute = { status: "invalid_mac_dependency" };
+      }
+    }
   } else if (receipt?.evidence?.mode === "quick") {
     expectedSelectedPlan = "quick-feedback";
   }
   if (expectedSelectedPlan) {
-    expectedPhaseIds = buildPhasePlan({
+    expectedDefinitions = buildPhasePlan({
       mode: receipt.evidence.mode,
       selectedPlan: expectedSelectedPlan,
       baseSha: receipt?.repository?.base_sha,
       headSha: receipt?.repository?.head_sha,
       browserPhaseIds: expectedBrowserPhaseIds,
       targetedPhaseIds: expectedTargetedPhaseIds,
-    }).map((phase) => phase.id);
+      selection: expectedSelection,
+    });
+    if (expectedMacRoute?.status === "use_focused_mac_evidence") {
+      expectedDefinitions = macScopedPhaseDefinitions(expectedDefinitions, expectedMacRoute.mac_requirement);
+    }
+    expectedPhaseIds = expectedDefinitions.map(phase => phase.id);
   }
-  return inspectReceiptForDecision(receipt, {
-    currentInputStateValid: receipt.receipt_version === 4 ? currentInputEvidenceValid(receipt, verificationContext, validationHost.browserExecutablePath) : null,
-    currentAttemptRecordsValid: receipt.receipt_version === 4 ? inspectAttemptRecords({ anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, receipt }) : null,
+  let runtimeInputs = null;
+  const reviewed = isReviewedRevision(receipt.attempt?.source_correction);
+  if (isReviewedIntegration(receipt.attempt?.source_correction) || reviewed || isImprovement(receipt.attempt?.source_correction) || isMaintenance(receipt.attempt?.source_correction)) {
+    try { runtimeInputs = observeRevisionInputs(receipt.attempt.source_correction, validationHost); } catch { /* stock refuses unavailable runtime input */ }
+  }
+  let currentInputStateValid = null;
+  const checkCurrentInputs = () => {
+    assertVerificationContext(verificationContext, repositoryRoot);
+    currentInputStateValid = currentInputEvidenceValid(receipt, verificationContext, validationHost.browserExecutablePath, runtimeInputs);
+    identity = collectRepositoryIdentity(repositoryRoot, { verificationContext });
+    if (identity.worktree_dirty || digest(identity) !== stockSourceBinding)
+      throw Object.assign(new Error("revision_stock_source_changed"), {code:"revision_stock_source_changed"});
+    if (!currentInputStateValid) throw Object.assign(new Error("revision_stock_inputs_changed"), {code:"revision_stock_inputs_changed"});
+  };
+  let improvementCurrentIssue = null, maintenanceCurrentIssues = [], integrationCurrentIssues = [], currentAttemptRecordsValid = null;
+  let historicalMaterialIntegrationPrefix = false;
+  let historicalProspectiveIntegrationPrefix = false;
+  let interruptionConflict = null;
+  const gitCurrentStockContract = receipt.receipt_version === 4 && (isMaterialSourceRevision(receipt.attempt?.source_correction) || isProspectiveRequalification(receipt.attempt?.source_correction))
+    ? GIT_CURRENT_STOCK_COMPARISON : null;
+  let gitCurrentStockComparison = null;
+  if (receipt.receipt_version === 4 && isReviewedIntegration(receipt.attempt?.source_correction)) {
+    ({currentAttemptRecordsValid,integrationCurrentIssues}=await inspectIntegrationStock({anchorRoot:verificationAnchorRoot(verificationContext),repositoryRoot,receipt,assertCurrent:checkCurrentInputs}));
+  } else if (receipt.receipt_version === 4 && isMaintenance(receipt.attempt?.source_correction)) {
+    ({currentAttemptRecordsValid,maintenanceCurrentIssues}=await inspectMaintenanceStock({anchorRoot:verificationAnchorRoot(verificationContext),repositoryRoot,receipt,runtimeInputs,assertCurrent:checkCurrentInputs,
+      ...(isSelectedMaintenanceIncident(receipt.attempt.source_correction)?{observeCurrentInputs:()=>observeGitRevisionTarget(verificationContext,validationHost.browserExecutablePath,runtimeInputs)}:{})}));
+  } else if (receipt.receipt_version === 4 && isImprovement(receipt.attempt?.source_correction)) {
+    ({currentAttemptRecordsValid,improvementCurrentIssue}=await inspectImprovementStock({
+      anchorRoot:verificationAnchorRoot(verificationContext),repositoryRoot,receipt,runtimeInputs,assertCurrent:checkCurrentInputs,
+    }));
+  } else if (receipt.receipt_version === 4 && isInterruptedSuccessor(receipt.attempt?.source_correction)) {
+    try {
+      const interruptionAuthorization = await observeInterruptionAuthorization(receipt.attempt.source_correction);
+      currentAttemptRecordsValid = await inspectAttemptRecords({
+        anchorRoot:verificationAnchorRoot(verificationContext), repositoryRoot, receipt,
+        interruptionAuthorization, assertCurrent:checkCurrentInputs,
+        onInterruptionConflict: code => { interruptionConflict = code; },
+      });
+    } catch {
+      currentAttemptRecordsValid = false;
+    }
+  } else if (receipt.receipt_version === 4) currentAttemptRecordsValid = await inspectAttemptRecords({
+    anchorRoot: verificationAnchorRoot(verificationContext), repositoryRoot, receipt, revisionInputs: runtimeInputs,
+    onHistoricalPrefix:kind=>{if(kind==="successful_prospective_integration")historicalProspectiveIntegrationPrefix=true;else historicalMaterialIntegrationPrefix=true;},
+    gitCurrentStockContract,
+    observeRevision: reviewed ? async () => {
+      const proof = receipt.attempt.source_correction;
+      const authorization = await authorizeReviewedRevision(proof);
+      let live = isBrowserRevision(proof) ? await inspectVerificationCompanionPreservation(verificationContext, { freshTransport: true }) : null;
+      if (isGitObservationRevision(proof) || isInventoryBoundRevision(proof) || isSerialAggregateRevision(proof)) {
+        live = await observeGitRevisionTarget(verificationContext, validationHost.browserExecutablePath, runtimeInputs, {settlement:isOrdinaryInitialPreparationRevision(proof)});
+        if (gitCurrentStockContract === GIT_CURRENT_STOCK_COMPARISON) {
+          gitCurrentStockComparison = gitRevisionStockComparison(receipt.inputs, live.inputInventory, gitCurrentStockContract);
+          if (gitCurrentStockComparison.current_inventory_sha256 !== live.inventory || !gitCurrentStockComparison.equivalent) live = null;
+        } else if (gitRevisionInventory(receipt.inputs) !== live.inventory) live = null;
+      }
+      if (proof.settlement && !isOrdinaryInitialPreparationRevision(proof)) live = await observeReviewedRevisionSettlementState(verificationContext);
+      return {authorization,live};
+    } : null,
+    assertCurrent: checkCurrentInputs,
+  });
+  // Invalid/absent attempts still receive independent current-input stock.
+  if (receipt.receipt_version === 4 && currentInputStateValid === null) {
+    try { checkCurrentInputs(); } catch { currentInputStateValid = false; }
+  }
+  const currentStock = inspectReceiptForDecision(receipt, {
+    currentInputStateValid,
+    currentAttemptRecordsValid,
+    interruptionConflict,
+    historicalMaterialIntegrationPrefix,
+    historicalProspectiveIntegrationPrefix,
+    improvementCurrentIssue,
+    maintenanceCurrentIssues,
+    integrationCurrentIssues,
     currentVerificationContext: verificationContext,
     expectedRunId: path.basename(receiptPath, ".json"),
     currentIntegrationBase,
@@ -1327,6 +1858,7 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
     currentLocks: locks,
     currentExecutorFingerprint: executorFingerprint,
     expectedSelectedPlan,
+    expectedSelection, expectedDefinitions, expectedMacRoute, expectedBrowserPhaseIds,
     expectedPhaseIds,
     expectedOwnerIds,
     expectedTargetedPhaseIds,
@@ -1345,6 +1877,9 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
       },
     },
   });
+  // This is the current reader's attributed comparison, never a new field in
+  // the old receipt, proof, grant or physical attempt/completion records.
+  return gitCurrentStockComparison ? { ...currentStock, current_stock_input_comparison: gitCurrentStockComparison } : currentStock;
 }
 
 function quickPhases() {
@@ -1356,7 +1891,7 @@ function quickPhases() {
       command: process.execPath,
       args: ["scripts/test-local-canonical-executor.mjs"],
       display: "node scripts/test-local-canonical-executor.mjs",
-      timeoutMs: 60_000,
+      timeoutMs: CLOSEOUT_EXECUTION_BUDGETS.executorHarnessMs,
     }),
     phaseDefinition({
       id: "local-receipt-contract",
@@ -1364,7 +1899,7 @@ function quickPhases() {
       command: process.execPath,
       args: ["scripts/test-local-canonical-receipt.mjs"],
       display: "node scripts/test-local-canonical-receipt.mjs",
-      timeoutMs: 60_000,
+      timeoutMs: CLOSEOUT_EXECUTION_BUDGETS.receiptHarnessMs,
     }),
     phaseDefinition({
       id: "local-canonical-contract",
@@ -1396,51 +1931,21 @@ function operatingPolicyPhases({ baseSha, headSha }) {
         `node scripts/validate-canonical-docs-change.mjs --base ${baseSha} --head ${headSha} --plan operating-policy-only`,
       timeoutMs: 120_000,
     }),
-    phaseDefinition({
-      id: "operating-policy-planner-contract",
-      label: "operating-policy planner contract",
-      command: process.execPath,
-      args: ["scripts/test-canonical-change-planner.mjs"],
-      display: "node scripts/test-canonical-change-planner.mjs",
-      timeoutMs: 60_000,
-    }),
-    phaseDefinition({
-      id: "operating-policy-executor-contract",
-      label: "operating-policy local executor contract",
-      command: process.execPath,
-      args: ["scripts/test-local-canonical-executor.mjs"],
-      display: "node scripts/test-local-canonical-executor.mjs",
-      timeoutMs: 60_000,
-    }),
-    phaseDefinition({
-      id: "operating-policy-receipt-contract",
-      label: "operating-policy local receipt contract",
-      command: process.execPath,
-      args: ["scripts/test-local-canonical-receipt.mjs"],
-      display: "node scripts/test-local-canonical-receipt.mjs",
-      timeoutMs: 60_000,
-    }),
-    phaseDefinition({
-      id: "operating-policy-verification-contract",
-      label: "repository operating-policy verification contract",
-      command: process.execPath,
-      args: ["scripts/test-local-canonical-verification-contract.mjs", "--head", headSha],
-      display: `node scripts/test-local-canonical-verification-contract.mjs --head ${headSha}`,
-      timeoutMs: 60_000,
-    }),
   ];
 }
 
-function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
+function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds, selection }) {
   const reuseIds = Array.isArray(targetedPhaseIds)
     ? targetedPhaseIds.filter((id) => CODEX_REUSE_PHASE_IDS.includes(id)) : [];
+  const phases = Array.isArray(targetedPhaseIds) ? targetedPhaseIds.slice(1) : [];
+  const dependencies = phases.filter(id => OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const checks = phases.filter(id => !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  const scopes = JSON.stringify(dependencies);
+  // An accepted older planner can still prescribe all three lockfile installs.
   if (
-    !Array.isArray(targetedPhaseIds) ||
-    targetedPhaseIds.length < 5 ||
-    targetedPhaseIds[0] !== "targeted-change-validator" ||
-    targetedPhaseIds[1] !== "dependencies-root" ||
-    targetedPhaseIds[2] !== "dependencies-nested" ||
-    targetedPhaseIds[3] !== "dependencies-web-planning" ||
+    !checks.length || targetedPhaseIds[0] !== "targeted-change-validator" ||
+    (scopes !== JSON.stringify(targetedDependencies(checks)) &&
+      scopes !== JSON.stringify(OWNER_TARGETED_DEPENDENCY_PHASE_IDS)) ||
     new Set(targetedPhaseIds).size !== targetedPhaseIds.length ||
     (reuseIds.length > 0 && (targetedPhaseIds.includes("unit") ||
       JSON.stringify(reuseIds) !== JSON.stringify(CODEX_REUSE_PHASE_IDS))) ||
@@ -1457,6 +1962,7 @@ function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
   }
   return targetedPhaseIds.map((phaseId) => {
     if (phaseId === "targeted-change-validator") {
+      const reviewArgs = selection ? ["--selection-data", Buffer.from(JSON.stringify(selection)).toString("base64url")] : [];
       return phaseDefinition({
         id: phaseId,
         label: "exact-head owner-targeted change validator",
@@ -1469,9 +1975,10 @@ function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
           headSha,
           "--plan",
           OWNER_TARGETED_PLAN,
+          ...reviewArgs,
         ],
         display:
-          `node scripts/validate-canonical-docs-change.mjs --base ${baseSha} --head ${headSha} --plan ${OWNER_TARGETED_PLAN}`,
+          `node scripts/validate-canonical-docs-change.mjs --base ${baseSha} --head ${headSha} --plan ${[OWNER_TARGETED_PLAN, ...reviewArgs].join(" ")}`,
         timeoutMs: 120_000,
       });
     }
@@ -1480,6 +1987,14 @@ function ownerTargetedPhases({ baseSha, headSha, targetedPhaseIds }) {
 }
 
 function targetedCanonicalPhaseDefinition(id, { baseSha, headSha }) {
+  if (Object.hasOwn(RECIPIENT_CHECKS, id)) {
+    const { args, npm, timeoutMs } = RECIPIENT_CHECKS[id];
+    if (npm) return npmPhase(id, id, args, timeoutMs);
+    const browser = id === RECIPIENT_BROWSER;
+    return phaseDefinition({ id, label: id, command: process.execPath, args,
+      display: `node ${args.join(" ")}`, timeoutMs, browser,
+      ...(browser ? { baseSha, headSha } : {}) });
+  }
   if (CODEX_REUSE_PHASE_IDS.includes(id)) {
     return phaseDefinition({
       id,
@@ -1523,7 +2038,7 @@ function targetedCanonicalPhaseDefinition(id, { baseSha, headSha }) {
         "authority",
         "Canonical authority suite",
         ["run", "test:authority"],
-        2_400_000,
+        CLOSEOUT_EXECUTION_BUDGETS.authorityPhaseMs,
       ),
     integration: () =>
       npmPhase(
@@ -1552,8 +2067,9 @@ function targetedCanonicalPhaseDefinition(id, { baseSha, headSha }) {
 }
 
 function fullPhases({ baseSha, headSha, browserPhaseIds }) {
-  // Suite-level bounds cover the sum of their existing finite child bounds and
-  // cleanup margin. They do not replace or widen any child-owned timeout.
+  // Suite bounds are independent resource ceilings. In particular, the six-hour
+  // authority ceiling may cancel an incomplete workload; it does not promise
+  // every serial child its worst-case allowance. Child-owned limits still apply.
   return [
     npmPhase(
       "dependencies-root",
@@ -1592,7 +2108,7 @@ function fullPhases({ baseSha, headSha, browserPhaseIds }) {
       "authority",
       "Canonical authority suite",
       ["run", "test:authority"],
-      2_400_000,
+      CLOSEOUT_EXECUTION_BUDGETS.authorityPhaseMs,
     ),
     npmPhase(
       "integration",
@@ -1617,7 +2133,7 @@ function browserPhaseDefinition(id, { baseSha, headSha }) {
     "e2e-project-experience": {
       label: "Canonical project experience Browser owner",
       suite: "e2e-project-experience",
-      timeoutMs: 480_000,
+      timeoutMs: PROJECT_EXPERIENCE_ENVELOPE_MS,
     },
     "e2e-operator-review-control": {
       label: "Canonical operator review and control Browser owner",
@@ -1711,6 +2227,7 @@ function phaseDefinition({
     exclusive: RESOURCE_EXCLUSIVE_PHASE_IDS.includes(id),
     browser,
     browser_consumers: browserConsumersForPhase(id),
+    ...(id === "e2e-project-experience" ? { serial_budget: { inventory: PROJECT_EXPERIENCE_SERIAL, commitment: PROJECT_EXPERIENCE_COMMITMENT } } : {}),
     base_sha: baseSha,
     head_sha: headSha,
   };
@@ -1721,6 +2238,7 @@ export async function executePhase({
   mode,
   runLogRoot,
   browserExecutablePath = null,
+  runtimeInputs = null,
   expectedBrowser = null,
   isolatedResources = null,
   signal,
@@ -1736,7 +2254,7 @@ export async function executePhase({
   );
   const logPath = path.join(repositoryRoot, logRelativePath);
   const browserUse = [];
-  const environment = phaseEnvironment({ phase, isolatedResources, browserExecutablePath });
+  const environment = phaseEnvironment({ phase, isolatedResources, browserExecutablePath, runtimeInputs });
   const environmentFingerprint = digest(environment);
   const capture = createBoundedCapture(logPath, record => {
     // One overflow entry preserves refusal without unbounded capture.
@@ -1744,7 +2262,7 @@ export async function executePhase({
   });
   let result;
   try {
-    result = await runCanonicalChild({
+    result = await (phase.id === "e2e-project-experience" ? runProjectExperienceParent : runCanonicalChild)({
       suite: `local-${mode}`,
       label: phase.label,
       command: phase.command,
@@ -1788,11 +2306,12 @@ export async function executePhase({
   capture.close();
   const finishedMs = Date.now();
   const lifecyclePassed =
-    (Object.keys(browserConsumersForPhase(phase.id)).length === 0 && phase.browser !== true && !CODEX_REUSE_PHASE_IDS.includes(phase.id)) ||
+    (Object.keys(browserConsumersForPhase(phase.id)).length === 0 && phase.browser !== true && !CODEX_REUSE_PHASE_IDS.includes(phase.id) && !RECIPIENT_CHECK_IDS.includes(phase.id)) ||
     (result.termination_reason === "natural_exit" &&
       result.exit_observed === true &&
       result.streams_closed === true);
   const passed =
+    !result.serial_budget?.failure_code &&
     result.cancelled !== true &&
     result.exit_code === 0 &&
     result.timed_out === false &&
@@ -1818,9 +2337,10 @@ export async function executePhase({
     timed_out: result.timed_out,
     spawn_error_code: result.spawn_error_code ?? null,
     browser_use: browserUse,
+    ...(result.serial_budget ? { serial_budget: result.serial_budget } : {}),
     failure_code: passed
       ? null
-      : result.cancelled
+      : result.serial_budget?.failure_code ?? (result.cancelled
         ? "phase_cancelled"
       : result.timed_out
         ? "phase_timed_out"
@@ -1828,7 +2348,7 @@ export async function executePhase({
           ? "phase_failed"
         : !validPhaseBrowserUse(phase, browserUse, expectedBrowser)
           ? "browser_identity_invalid"
-          : "phase_cleanup_incomplete",
+          : "phase_cleanup_incomplete"),
     cleanup: {
       completed: result.cleanup_completed,
       remaining_owned_processes: result.remaining_owned_processes,
@@ -1841,13 +2361,32 @@ export async function executePhase({
   };
 }
 
-function phaseEnvironment({ phase, isolatedResources, browserExecutablePath }) {
-  return isolatedResources ? {
+export function assertRuntimeInputSelection(runtimeInputs, ambient = process.env) {
+  const expected = runtimeInputs ? {
+    AUGNES_CANONICAL_NODE_HEADERS: path.join(path.dirname(path.dirname(realpathSync(process.execPath))), "include", "node"),
+    AUGNES_CANONICAL_NODE_HEADERS_FINGERPRINT: digest(runtimeInputs.headers.observation),
+  } : {};
+  for (const key of ["AUGNES_CANONICAL_NODE_HEADERS", "AUGNES_CANONICAL_NODE_HEADERS_FINGERPRINT"]) {
+    if (ambient[key] !== undefined && (!runtimeInputs || ambient[key] !== expected[key]))
+      throw Object.assign(new Error("runtime_input_selection_unbound"), { code: "runtime_input_selection_unbound" });
+  }
+}
+
+export function phaseEnvironment({ phase, isolatedResources, browserExecutablePath, runtimeInputs = null }) {
+  const environment = isolatedResources ? {
     ...isolatedInvocationEnvironment(isolatedResources),
     ...(browserExecutablePath ? { AUGNES_BROWSER_EXECUTABLE_PATH: browserExecutablePath } : {}),
   } : buildLocalPhaseEnvironment(process.env, {
     browserExecutablePath,
   });
+  // npm test can put another node_modules/.bin/node ahead of the executor.
+  if (process.platform === "darwin" && phase?.id === "unit")
+    environment.AUGNES_CANONICAL_COMPANION_NODE = executorNode;
+  if (runtimeInputs) Object.assign(environment, canonicalRuntimeInputEnvironment({
+    AUGNES_CANONICAL_NODE_HEADERS: path.join(path.dirname(path.dirname(realpathSync(process.execPath))), "include", "node"),
+    AUGNES_CANONICAL_NODE_HEADERS_FINGERPRINT: digest(runtimeInputs.headers.observation),
+  }));
+  return environment;
 }
 
 function notRunPhaseReceipt(phase) {
@@ -2125,7 +2664,20 @@ function parseCli(argv) {
   }
   const allowed =
     mode === "validate" ? new Set(["receipt", "checkout-context"]) : new Set(["base", "head", "checkout-context", "recovery-proof", "source-correction-proof"]);
+  if (["changed", "full"].includes(mode)) {
+    allowed.add("selection");
+    allowed.add("mac-dependency");
+    allowed.add("mac-observation");
+    allowed.add("mac-checks");
+    allowed.add("interruption-successor");
+    allowed.add("interruption-grant");
+    allowed.add("maximum-total-attempts");
+    allowed.add("task-scope");
+    allowed.add("pull-request");
+    allowed.add("previous-checkout");
+  }
   for (const key of options.keys()) {
+    if (key === "browser-replacement-proof") throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
     if (!allowed.has(key)) {
       const error = new Error("unknown local canonical argument");
       error.code = "unknown_local_canonical_argument";
@@ -2153,7 +2705,17 @@ function parseCli(argv) {
     headSha: options.get("head") ?? null,
     receipt: options.get("receipt") ?? null,
     checkoutContext: options.get("checkout-context") ?? "canonical",
+    selection: options.has("selection") ? readVerificationSelection(options.get("selection")) : null,
+    macRequirement: ["mac-dependency", "mac-observation", "mac-checks"].some(key => options.has(key))
+      ? { changed_path: options.get("mac-dependency"), observation: options.get("mac-observation"),
+        checks: options.get("mac-checks")?.split(",") } : null,
     recoveryProofPath: options.get("recovery-proof") ?? null,
+    interruptionProofPath: options.get("interruption-successor") ?? null,
+    interruptionGrantId: options.get("interruption-grant") ?? null,
+    maximumTotalAttempts: options.get("maximum-total-attempts") ?? null,
+    taskScope: options.get("task-scope") ?? null,
+    pullRequest: options.get("pull-request") ?? null,
+    predecessorRoot: options.get("previous-checkout") ?? null,
     sourceCorrectionProofPath: options.get("source-correction-proof") ?? null,
   };
 }
@@ -2167,7 +2729,7 @@ if (
     if (command.mode === "validate") {
       const result = await validateReceiptAgainstCurrentRepository(command.receipt, command);
       console.log(JSON.stringify(result));
-      process.exitCode = result.valid_deciding_evidence ? 0 : 1;
+      process.exitCode = result.valid_deciding_evidence ? 0 : result.valid_scoped_evidence ? 2 : 1;
     } else {
       const controller = new AbortController();
       const cancel = () => controller.abort();

@@ -1,20 +1,25 @@
 # Developer Mode Runbook
 
-Use this runbook to validate the public Augnes ChatGPT App surface in ChatGPT Developer Mode.
+Use this runbook when acceptance depends on ChatGPT discovering the tools,
+rendering the widget or applying its CSP. For an App source change, start with
+the [local checks](../README.md#local-run).
 
 ## Preconditions
 
-- The app remains strictly read-only.
-- The public tool list is exactly `search`, `fetch`, `open_casefile`, `get_working_view`, `explain_strategy`, `get_boundary_packet`, `get_continuity_report`, `navigate_repo`, and `get_governance_audit`.
-- `npm run typecheck`, `npm run smoke`, and `npm run invariants` pass locally before Developer Mode validation.
+- The default public app exposes the nine legacy read-only tools and the two
+  work-read tools listed in the [public app profile](../AGENTS.md#public-app-profile).
+- Confirm the local typecheck, smoke and registration invariants for this
+  candidate. Reuse applicable results.
 
 ## Local Server
 
+Run from `apps/augnes_apps` for a fresh checkout.
+
 ```bash
-npm install
+npm ci --no-audit --no-fund
 npm run typecheck
-npm run smoke
-npm run invariants
+node --import tsx scripts/smoke.ts
+node --import tsx scripts/invariants.ts
 npm run dev
 ```
 
@@ -99,7 +104,9 @@ Do not expose any additional write-capable profile from this app during submissi
 
 1. Add the HTTPS `/mcp` endpoint in ChatGPT Developer Mode.
 2. Confirm the app registers without extra tools.
-3. Invoke all nine public tools once.
+3. For a full public-surface check, invoke all eleven tools. For the two work
+   reads, list items in the intended scope, then open a returned work ID in
+   that scope. Record a missing fixture if the intended work cannot be opened.
 4. Confirm widget-backed tools render in the Augnes console shell.
 5. Confirm model-only tools return useful text and structured content.
 6. Confirm no tool offers create, update, delete, send, job, action, promote, apply, or automation behavior.

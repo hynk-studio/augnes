@@ -75,6 +75,10 @@ During R2–R8, the normal merge gate is:
 - shared lifecycle coverage when interactive and automated runs are affected
 - no new unauthorized durable write, automation authority expansion, or unbounded external egress
 
+Choose the environment for each check from the behavior it must exercise.
+Combine the applicable exact-target results in the PR under the
+[verification environment policy](../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment).
+
 Alpha/RC gates may add short real-user interactive and automated flows, real provider/host round trips, backup/restore rehearsal, and usefulness evaluation.
 
 ## Reporting

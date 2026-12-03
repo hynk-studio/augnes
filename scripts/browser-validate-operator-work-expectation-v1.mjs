@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { checkReportSaveSettlement } from "./work-expectation-report-browser-checks.mjs";
+import { checkPreparationStay, checkPreparationPreviewResponse, checkPreparationSaveResponse, nativePreparationBrowser } from "./native-work-preparation-browser-checks.mjs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { canonicalizeProtocolValueV01 } from "../lib/vnext/protocol-primitives";
@@ -28,7 +30,6 @@ await runOperatorExecutionBrowserChildV1({
       entry.text === "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)" && ++capacityConsoleDeliveries === 1)
   ),
   console_allowlist_finalize: () => { assert.notEqual(expectedCapacityRefusal, null); assert.equal(capacityConsoleDeliveries, 1); },
-  request_failure_allowlist: entry => entry.phase === "work_expectation_recording" && entry.error_text === "net::ERR_ABORTED" && entry.method === "GET" && entry.path === "/api/augnes/read/guide-brief" && entry.request_type === "Fetch" && entry.response_status === null,
   execute: async ({ fixture, lifecycle, result, detailed_field_owner: completeDetailedField }) => {
     const appOrigin = lifecycle.app_origin;
     const initial = readExpectationState(fixture.writable_database_path, fixture.manifest.expectation_project_id);
@@ -52,7 +53,7 @@ await runOperatorExecutionBrowserChildV1({
       await lifecycle.evaluateBoolean(`(() => { document.querySelector('[data-work-expectation="preparation"]').open = true; return true; })()`);
       await lifecycle.waitForCondition(`document.querySelector('[data-expectation-history="1"]')?.textContent.includes('P32_FORECAST_ONLY_RESULT') === true`, "saved expectation survived reload");
       await lifecycle.navigate(`${appOrigin}/projects/${encodeURIComponent(fixture.manifest.expectation_project_id)}`);
-      await lifecycle.waitForCondition(`document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"][data-blank-state-project-management-hydrated="true"]') !== null`, "hydrated expectation Project Home");
+      await lifecycle.waitForCondition(`document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"][data-blank-state-project-management-hydrated="true"]') !== null`, "hydrated expectation Project Home", undefined, { observe_project_home_readiness: true });
       await openProjectOptions(lifecycle);
       await clickSelector(lifecycle, '[data-direct-host-action="deterministic"]');
       await lifecycle.waitForCondition(`document.querySelector('[data-direct-host-round-trip-status="completed"]') !== null`, "normal deterministic attempt completed");
@@ -64,7 +65,7 @@ await runOperatorExecutionBrowserChildV1({
       await lifecycle.navigate(resultUrl);
       await lifecycle.waitForCondition(`document.querySelector('[data-expectation-comparison="unassessed"]') !== null`, "normal result consumer has original expectation");
       assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-expectation-comparison="unassessed"]').getBoundingClientRect().height > 0`), true, "The comparison is visible in normal result review");
-      await reportBrowserExpectation(lifecycle, "unsatisfied", "This exact result did not establish the criterion.");
+      await checkReportSaveSettlement(lifecycle, reportBrowserExpectation, "unsatisfied", "This exact result did not establish the criterion.", completedReceipt.receipt_id);
       await lifecycle.waitForCondition(`document.querySelector('[data-expectation-comparison="match"]') !== null`, "expected criterion failure matches without task success");
       assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-task-success-status="satisfied"]') === null`), true);
       await reportBrowserExpectation(lifecycle, "satisfied", "R2_REPORT_ONLY_RESELECT: Correction: the operator now attests that the criterion was met.");
@@ -141,12 +142,51 @@ async function exerciseSavedSuccessorExpectation(fixture, lifecycle) {
   await lifecycle.waitForCondition(`document.querySelector('[data-selected-work-sources] [role="status"]')?.textContent.includes('2 selected')`, 'explicit report and original conditions selection');
   await clickSelector(lifecycle, '[data-reviewed-outcome-action="author"]');
   assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('#selected-note-source').value.startsWith('New authored note based on ')`), true, 'Edited reuse is authored material, not an unchanged saved report');
-  await lifecycle.setFormControlValue('#selected-note-source', '');
-  await lifecycle.setFormControlValue('#selected-note-text', '');
-  await clickSelector(lifecycle, '[data-augnes-primary-action="preview-new-work"]');
+  await clickSelector(lifecycle, '[data-selected-source-action="clear-draft"]');
+  const unfinished = { source: 'Unadded source and revision', time: '2026-11-09T09:30', provenance: 'derived_interpretation', kind: 'Open question', text: 'Complete unfinished note, including its attribution and time.' };
+  for (const [field, value] of Object.entries(unfinished)) await lifecycle.setFormControlValue('#selected-note-' + field, value);
+  const noteFields = `Object.fromEntries(['source','time','provenance','kind','text'].map(field=>[field,document.querySelector('#selected-note-'+field).value]))`;
+  // Confirmation is owned here; the pinned preparation probes remain strictly
+  // beforeunload-only. This listener is inert outside an explicit expectation.
+  const noteDialogs = [];
+  let pendingConfirmation = null;
+  lifecycle.cdp().on(event => {
+    if (!pendingConfirmation || event.method !== "Page.javascriptDialogOpening") return;
+    const pending = pendingConfirmation; pendingConfirmation = null;
+    noteDialogs.push(event.params);
+    void lifecycle.cdp().send("Page.handleJavaScriptDialog", { accept: pending.accept })
+      .then(() => pending.resolve(event.params), pending.reject);
+  });
+  async function expectNoteConfirmation(accept) {
+    assert.equal(pendingConfirmation, null);
+    let timer;
+    const dialog = new Promise((resolve, reject) => {
+      pendingConfirmation = { accept, resolve, reject };
+      timer = setTimeout(() => reject(new Error("Note replacement confirmation missing")), 10000);
+    });
+    try {
+      const [, event] = await Promise.all([clickSelector(lifecycle, '[data-reviewed-outcome-action="author"]'), dialog]);
+      assert.equal(event.type, "confirm");
+    } finally { clearTimeout(timer); pendingConfirmation = null; }
+  }
+  try {
+    await expectNoteConfirmation(false);
+    assert.deepEqual(await lifecycle.evaluate(noteFields), unfinished, 'H8 cancellation preserves every unfinished React field');
+    await expectNoteConfirmation(true);
+    const replacement = await lifecycle.evaluate(noteFields);
+    assert.match(replacement.source, /^New authored note based on /);
+    assert.equal(replacement.time, '');assert.equal(replacement.provenance, 'user_declaration');
+    assert.notEqual(replacement.text, unfinished.text);
+    assert.equal(noteDialogs.length, 2);
+    console.log(JSON.stringify({ native_unfinished_note: { cancelled_fields_preserved: Object.keys(unfinished), explicit_replacement: true, empty_draft_use: true, actual_react: true, actual_browser_dialogs: noteDialogs.length } }));
+  } finally { pendingConfirmation = null; }
+  await clickSelector(lifecycle, '[data-selected-source-action="clear-draft"]');
+  const preparationBrowser = { cdp: lifecycle.cdp(), evaluate: lifecycle.evaluate, waitForCondition: lifecycle.waitForCondition, projectId };
+  await checkPreparationStay(preparationBrowser);
+  await checkPreparationPreviewResponse(preparationBrowser, "result");
   await lifecycle.waitForCondition(`document.querySelector('[data-result-work-preview]') !== null`, 'ordinary B preview');
   assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-result-work-preview]').textContent.includes('Historical operator-attested outcome report v2') && document.querySelector('[data-result-work-preview]').textContent.includes('Original applicability conditions:')`), true);
-  await clickSelector(lifecycle, '[data-result-work-action="save"]');
+  await checkPreparationSaveResponse(preparationBrowser, "result");
   await lifecycle.waitForCondition(`document.querySelector('[data-result-work-saved]') !== null`, 'ordinary B saved');
   assert.equal(await lifecycle.evaluateString(`document.querySelector('[data-result-work-saved] a').getAttribute('href')`),
     `/workbench/semantic-review?project_id=${encodeURIComponent(projectId)}`);
@@ -250,7 +290,7 @@ async function exerciseSavedSuccessorExpectation(fixture, lifecycle) {
   assert.notEqual(finalForecast.packet_ref.external_id, b1Forecast.packet_ref.external_id);
   assert.equal(readExpectationState(fixture.writable_database_path, projectId).runs, 1, 'Authoring and revision create no execution');
   await lifecycle.navigate(`${appOrigin}/projects/${encodeURIComponent(projectId)}`);
-  await lifecycle.waitForCondition(`document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"][data-blank-state-project-management-hydrated="true"]') !== null`, 'hydrated B2 Project Home');
+  await lifecycle.waitForCondition(`document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"][data-blank-state-project-management-hydrated="true"]') !== null`, 'hydrated B2 Project Home', undefined, { observe_project_home_readiness: true });
   await openProjectOptions(lifecycle);
   await clickSelector(lifecycle, '[data-direct-host-action="deterministic"]');
   await lifecycle.waitForCondition(`document.querySelector('[data-direct-host-round-trip-status="completed"], [data-direct-host-round-trip-status="error"]') !== null`, 'normal B2 deterministic execution');
@@ -289,16 +329,66 @@ async function exerciseSavedSuccessorExpectation(fixture, lifecycle) {
 async function exerciseReviewedOutcomeReselection(lifecycle, retainedExpected) {
   await lifecycle.evaluateBoolean(`(() => { document.querySelector('[data-retained-work-sources]').open = true; return true; })()`);
   const observations = [];
+  const ui = nativePreparationBrowser({ cdp: lifecycle.cdp(), evaluate: lifecycle.evaluate, waitForCondition: lifecycle.waitForCondition });
+  const originalGoal = await lifecycle.evaluateString(`document.querySelector('#work-revision-goal').value`);
+  const revisionWrites = () => lifecycle.requests.filter(request => {
+    try { return JSON.parse(request.post_data ?? '{}').action === 'revise_pre_execution_project_work'; } catch { return false; }
+  }).length;
   for (const query of ['R2_REPORT_ONLY_RESELECT', 'P32_FORECAST_ONLY_RESULT']) {
     await lifecycle.setFormControlValue('#retained-source-query', query);
     await clickSelector(lifecycle, '[data-retained-source-action="search"]');
     await lifecycle.waitForCondition(`document.querySelector('[data-retained-source-results]') !== null`, `${query} lookup`);
     const returned = await lifecycle.evaluateJson(`Array.from(document.querySelectorAll('[data-retained-source-hit]')).map(node => node.textContent)`);
-    await clickSelector(lifecycle, '[data-retained-source-action="select"]');
+    const pendingControl = query === 'R2_REPORT_ONLY_RESELECT';
+    const writesBefore = revisionWrites();
+    if (pendingControl) {
+      await ui.input('#work-revision-goal', originalGoal + ' — pending selection control');
+      assert.equal(await lifecycle.evaluateString(`document.querySelector('#work-revision-goal').value`), originalGoal + ' — pending selection control');
+      await ui.hold('compare_selected_work_sources');
+    }
+    await ui.click('[data-retained-source-action="select"]');
+    if (pendingControl) {
+      await ui.held();
+      assert.equal(await lifecycle.evaluate('window.__nativePreparationResponse.status'), 200);
+      assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-work-revision-action="save"]').disabled`), true,
+        'An accepted historical selection blocks enclosing Save before its capacity comparison returns');
+      await ui.click('[data-work-revision-action="save"]');
+      assert.equal(revisionWrites(), writesBefore, 'Pending source selection cannot start a writer');
+      await ui.release();
+    }
     await lifecycle.waitForCondition(`document.querySelector('[data-selected-source-action="exclude"]') !== null`, 'lookup selection added');
-    await clickSelector(lifecycle, '[data-selected-source-action="compare"]');
+    if (pendingControl) {
+      assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-work-revision-action="save"]').disabled`), true,
+        'Accepted notes still require explicit current comparison');
+      await ui.hold('compare_selected_work_sources');
+    }
+    await ui.click('[data-selected-source-action="compare"]');
+    if (pendingControl) {
+      await ui.held();
+      assert.equal(await lifecycle.evaluate('window.__nativePreparationResponse.status'), 200);
+      assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-work-revision-action="save"]').disabled`), true);
+      await ui.click('[data-work-revision-action="save"]');
+      assert.equal(revisionWrites(), writesBefore);
+      await ui.release();
+    }
     await lifecycle.waitForCondition(`Array.from(document.querySelectorAll('[data-selected-work-sources] [role="status"]')).some(node => node.textContent.includes(' selected;')) || document.querySelector('[data-selected-work-sources] [role="alert"]') !== null`, 'lookup selection compared or explicitly refused');
     const compared = await lifecycle.evaluateBoolean(`Array.from(document.querySelectorAll('[data-selected-work-sources] [role="status"]')).some(node => node.textContent.includes('2 selected;'))`);
+    if (pendingControl) {
+      await lifecycle.waitForCondition(`!!document.querySelector('[data-work-revision-action="save"]:not(:disabled)')`, 'completed source comparison allows ordinary Save');
+      await ui.hold('compare_selected_work_sources');
+      await ui.click('[data-selected-source-action="compare"]');
+      await ui.held();
+      assert.equal(await lifecycle.evaluate('window.__nativePreparationResponse.status'), 200);
+      assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-work-revision-action="save"]').disabled`), true,
+        'Recomparison invalidates an already usable selection before awaiting its response');
+      await ui.click('[data-work-revision-action="save"]');
+      assert.equal(revisionWrites(), writesBefore);
+      await ui.release();
+      await lifecycle.waitForCondition(`!!document.querySelector('[data-work-revision-action="save"]:not(:disabled)')`, 'fresh comparison restores ordinary Save');
+      await ui.input('#work-revision-goal', originalGoal);
+      console.log(JSON.stringify({ pending_historical_selection_control: { genuine_response_status: 200, save_blocked_until_compared: true,
+        revision_writes_during_pending: revisionWrites() - writesBefore, source_notes_preserved: 2, actual_input: 'Chrome Input events' } }));
+    }
     observations.push({ query, returned_notes: returned.length, complete_visible_group: returned.some(text => text.includes('R2_REPORT_ONLY_RESELECT')) && returned.some(text => text.includes('P32_FORECAST_ONLY_RESULT')), compared });
     await clickSelector(lifecycle, '[data-selected-source-action="exclude"]');
     assert.equal(await lifecycle.evaluateBoolean(`document.querySelector('[data-selected-source-action="exclude"]') === null`), true, 'Exclusion removes the whole group');

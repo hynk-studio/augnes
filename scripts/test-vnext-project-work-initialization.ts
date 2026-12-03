@@ -1,3 +1,8 @@
+import { assertReceiptProvenance } from "./native-host-receipt-provenance-checks";
+import { captureProjectWorkInput, captureProjectWorkFile, projectWorkSeedBytes } from "./project-work-comparison-capture.mjs";
+import { assertOptionalExpectationDeparture } from "./work-expectation-departure-checks";
+import { assertFreshProjectWorkSemanticStateReadsV01 } from "./project-work-semantic-state-read-checks";
+import { assertIssuedSessionIdentityCompatibilityV01 } from "./local-operator-session-identity-checks";
 import { assertCompilerBudgetDiagnostics, assertExplicitArtifactPreservingRepair } from "./successor-budget-diagnostics-checks";
 import { differentSelectionRevision } from "./test-selection-observation";
 import { readVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
@@ -24,7 +29,7 @@ import { validateRunReceiptV01 } from "../lib/vnext/run-receipt";
 import { createRecordedCodexAppServerAdapterV01 } from "./codex-app-server-observation-recorder";
 import { assertNativeHostResultV01, assertNativeHostPublicTextV01 } from "../lib/vnext/native-host/native-host-contract";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync as rawReadFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync as rawWriteFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -34,7 +39,7 @@ import { listAutonomyRunLedgerRecords, readAutonomyRunLedgerRecord, updateAutono
 import { AUTONOMY_RUNNER_TERMINAL_STATUSES } from "../lib/autonomy/runner-state";
 import { LiveNativeHostRunServiceV01 } from "../lib/vnext/runtime/live-native-host-run-service";
 import { createCodexAppServerAdapterV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
-import { createCodexScopedTaskV01, createCodexFeasibilityWindowV01, createPersistedCodexFeasibilityContinuationV01, readCodexScopedSnapshotV01, releaseCodexScopedTaskV01 } from "../lib/vnext/native-host/codex-scoped-task";
+import { createCodexScopedTaskV01, createCodexFeasibilityWindowV01, createPersistedCodexFeasibilityContinuationV01, readCodexScopedSnapshotV01, readCodexScopedRequestBindingV01, releaseCodexScopedTaskV01 } from "../lib/vnext/native-host/codex-scoped-task";
 import { buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, normalizeNativeSelectedWorkSources, readSelectedWorkSources } from "../lib/intake/selected-work-source-comparison";
 import { SELECTED_WORK_SOURCE_LABELS } from "../types/vnext/project-work-revision";
@@ -121,7 +126,7 @@ import { inspectVNextOperatorPilotPacketLineageV01, projectVNextOperatorPilotCon
 import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
 import { readSharedProjectInspectorV01 } from "../lib/vnext/runtime/shared-project-inspector";
 import type { EpisodeDeltaProposalV01 } from "../types/vnext/episode-delta-proposal";
-import type { NativeHostRequestV01 } from "../types/vnext/native-host-adapter";
+import type { NativeHostLifecycleEventV01, NativeHostRequestV01 } from "../types/vnext/native-host-adapter";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 import type { RunReceiptV01 } from "../types/vnext/run-receipt";
 import {
@@ -136,6 +141,12 @@ import { issueVNextLocalReviewAccessV01 } from "./issue-vnext-local-review-acces
 import { localReviewAccessIssuerFailure } from "./augnes-runtime-supervisor-core.mjs";
 
 const ROOT = mkdtempSync(path.join(tmpdir(), "augnes-first-work-"));
+const readFileSync = ((...args: Parameters<typeof rawReadFileSync>) => {
+  const value=rawReadFileSync(...args);captureProjectWorkFile(args[0],ROOT,"read");return value;
+}) as typeof rawReadFileSync;
+const writeFileSync = ((...args: Parameters<typeof rawWriteFileSync>) => {
+  rawWriteFileSync(...args);captureProjectWorkFile(args[0],ROOT,"write");
+}) as typeof rawWriteFileSync;
 const T0 = "2026-08-01T00:00:00.000Z";
 const T1 = "2026-08-01T00:00:01.000Z";
 const T2 = "2026-08-01T00:00:02.000Z";
@@ -149,6 +160,24 @@ async function main(): Promise<void> {
   const initializationStarted = performance.now();
   const cumulativeNetwork = process.argv.some(a => a.startsWith("--cumulative-")) ? installZeroNetworkGuard({ allowLoopback: true }) : null;
   try {
+    if (process.argv.includes("--pi-project-file-only") || process.argv.includes("--pi-successor-only") || process.argv.includes("--pi-intervention-only")) {
+      const index = process.argv.indexOf("--pi-executable");
+      const executable = index < 0 ? undefined : process.argv[index + 1];
+      if (index >= 0 && (!executable || !path.isAbsolute(executable))) throw new Error("--pi-executable requires an absolute path");
+      if (executable && (process.platform !== "linux" || process.arch !== "x64")) throw new Error("The approved Pi executable requires Linux x64");
+      if (process.argv.includes("--pi-intervention-only")) await assertPiInterventionV01(executable);
+      else if (process.argv.includes("--pi-successor-only")) await assertPiSuccessorRouteV01(true, executable);
+      else await assertPiProjectFileRouteV01(executable);
+      return;
+    }
+    if (process.argv.includes("--pi-rpc-lifecycle-only")) {
+      const index = process.argv.indexOf("--pi-executable");
+      if (index >= 0 && !process.argv[index + 1]) throw new Error("Expected the path to the extracted Pi executable");
+      await assertPiRpcProjectLifecycleV01(index < 0 ? undefined : path.resolve(process.argv[index + 1]!));
+      return;
+    }
+    if (process.argv.includes("--host-receipt-provenance-only")) { await assertNativeHostReceiptProvenanceV01(); return; }
+    if (process.argv.includes("--semantic-state-read-only")) { await assertExecutedReviewedFollowUpV01(true); return; }
     if (process.argv.includes("--cumulative-budgets-only")) {
       const { cumulativeReadBudgets } = await import("./test-cumulative-work-history");
       cumulativeReadBudgets({ createFixtureV01 }); return;
@@ -178,6 +207,14 @@ async function main(): Promise<void> {
     if (process.argv.includes("--minimum-discriminating-check-only")) { await assertMinimumDiscriminatingCheckV01(); return; }
     if (process.argv.includes("--new-work-admission-only")) { await assertNewWorkAdmissionV01(); return; }
     if (process.argv.includes("--expectation-only")) { await assertWorkExpectationMechanics(); return; }
+    if (process.argv.includes("--capture-failure-ordering-only")) {
+      // Retain both permitted orderings and the old scheduling-sensitive
+      // boundary as controls. They do not run inside the full product owner.
+      for (const boundary of ["turn_started", "thread_started"] as const)
+        for (const order of ["turn_first", "terminal_first"] as const)
+          await assertResultAdmissionV01({ order, boundary });
+      return;
+    }
     if (process.argv.includes("--result-admission-only")) { await assertResultAdmissionV01(); return; }
     if (process.argv.includes("--scoped-host-only") || scopedInterruptionPoint()) {
       await assertScopedNativeHostConnectionV01();
@@ -206,6 +243,7 @@ async function main(): Promise<void> {
       await assertPersistedScopedContinuationV01();
       return;
     }
+    assertIssuedSessionIdentityCompatibilityV01();
     assertNormalizationAndCompilerV01();
     assertHistoricalNumericSelectionLineageV01();
     assertNativeHostRunIdentityCompatibilityV01();
@@ -225,6 +263,11 @@ async function main(): Promise<void> {
     await assertWebMcpCurrentReadV01();
     await assertRetainedSourceRecallV01();
     await assertSeparateNativeHostStartV01();
+    await assertNativeHostReceiptProvenanceV01();
+    await assertPiRpcProjectLifecycleV01();
+    await assertPiInterventionV01();
+    await assertPiProjectFileRouteV01();
+    await assertPiSuccessorRouteV01(false);
     await assertRevisedNativeHostStartV01();
     await assertNewWorkAdmissionV01();
     console.log(JSON.stringify({ initialization_ms: performance.now() - initializationStarted, scoped_cases: 0 }));
@@ -291,7 +334,9 @@ async function assertUnexecutedSuccessorRevisionV01(): Promise<void> {
       await cumulativeRevisionHistory({ ROOT, revisionRequestV01, credentialFromCookieV01, insertManagedRunV01 }, { fixture, saved }); return;
     }
     fixture.db.close(); fixture.db = new Database(fixture.config.database_path);
-    const current = readProjectWorkInitializationV01(fixture.db, fixture);
+    const readForReview = () => readProjectWorkInitializationV01(fixture.db, fixture, { include_result_basis: true });
+    const current = readForReview();
+    assert.equal(current.prepared_from_result?.receipt_id, first.receipt.receipt_id);
     const taskOrigin = () => readProjectWorkInitializationSnapshotV01(fixture.db, fixture).task_origin_fingerprint;
     assert.equal(taskOrigin(), saved.packet.integrity.fingerprint);
     assert.notEqual(taskOrigin(), initial.packet.integrity.fingerprint, "Original authored successor is a genuine task boundary");
@@ -409,6 +454,8 @@ async function assertUnexecutedSuccessorRevisionV01(): Promise<void> {
     assert.equal(b2.status, "inserted"); assert.equal(b2.revision_eligibility.revision_count, 2);
     assert.equal(taskOrigin(), saved.packet.integrity.fingerprint, "Source revision retains successor origin");
     assert.deepEqual(b2.packet.task, b1.packet.task);
+    assert.deepEqual(readForReview().prepared_from_result, current.prepared_from_result,
+      "Same-task edits preserve the original result and omissions");
     for (const table of unaffected) assert.deepEqual(fixture.db.prepare(table.query).all(), table.rows, "Revisions create no execution/grant or unrelated state change");
     const sessionsAfter = fixture.db.prepare("SELECT * FROM vnext_local_operator_sessions ORDER BY session_id").all() as Record<string, unknown>[];
     assert.deepEqual(sessionsAfter.map(row => row.session_id), sessionsBefore.map(row => row.session_id));
@@ -521,7 +568,12 @@ async function assertUnexecutedSuccessorRevisionV01(): Promise<void> {
         omitted_sources: laterComparison.unselected_previous.map(e => ({ source_binding: e.source_ref!, reason: "Not needed for the next bounded review" })) } });
     const c = await defineAuthoredSuccessorTaskV01(fixture.db, { config: fixture.config,
       credential: credentialFromCookieV01(executed.session_admission!.cookie_value), request: laterPreview.request, clock: fixedClock("2026-08-01T00:00:40.000Z") });
-    assert.equal(readProjectWorkInitializationV01(fixture.db, fixture).current_packet?.packet_id, c.packet.packet_id);
+    const nextWork = readForReview();
+    assert.equal(nextWork.current_packet?.packet_id, c.packet.packet_id);
+    assert.equal(nextWork.prepared_from_result?.receipt_id, executed.receipt.receipt_id,
+      "A genuinely new successor links to its own predecessor's result");
+    assert.deepEqual(nextWork.prepared_from_result?.omitted_sources.map(note => note.source).sort(),
+      laterComparison.unselected_previous.map(note => selectedWorkSourceInput(note).source).sort());
     assert.equal(taskOrigin(), c.packet.integrity.fingerprint);
     assert.notEqual(taskOrigin(), saved.packet.integrity.fingerprint, "A further authored successor does not inherit its predecessor's task origin");
     assert.equal(validateRecoveryCanonicalDatabaseV01(fixture.db).status, "valid");
@@ -595,6 +647,7 @@ async function assertOutcomeReuseV01(): Promise<void> {
       const credential = credentialFromCookieV01(first.session_admission!.cookie_value);
       const clock = fixedClock("2026-08-01T00:00:20.000Z");
       const frozen = listVNextCoreRecordsV01(fixture.db, { ...fixture, record_kinds: [...VNEXT_CORE_RECORD_KINDS_V01], limit: 100 }).map(row => [row.record_id, canonicalizeProtocolValueV01(row.payload)]);
+      captureProjectWorkInput("history-outcome-reuse-"+disposition,fixture.db,fixture.config);
       const beforeSelectionPreparation = readResultWorkPreparationV01(fixture.db, { config: fixture.config, receipt_id: first.receipt.receipt_id, clock });
       const otherRoot = path.join(ROOT, `outcome-other-${disposition}`); mkdirSync(otherRoot);
       const otherProject = getOrCreateCanonicalProjectForLocalRootV01(fixture.db, { workspace_id: fixture.workspace_id,
@@ -725,7 +778,26 @@ async function assertOutcomeReuseV01(): Promise<void> {
       const fresh = new Database(fixture.config.database_path, { readonly: true });
       try {
         fresh.pragma("query_only = ON");
-        assert.deepEqual(readProjectWorkInitializationV01(fresh, fixture).selected_source_context, comparison.entries);
+        assert.equal(readProjectWorkInitializationV01(fresh, fixture).prepared_from_result, undefined,
+          "The ordinary project projection must not disclose historical source names or omission reasons");
+        if (disposition === "revise") {
+          const { readBlankStateSourceV01 } = await import("../lib/vnext/blank-state/blank-state-source");
+          const projectPage = await readBlankStateSourceV01(fresh, { route_mode: "viewed_project", requested_project_id: fixture.project_id });
+          assert.equal(projectPage.work_initialization?.current_packet?.packet_id, saved.packet.packet_id);
+          assert(!JSON.stringify(projectPage).includes("Outside the next calibration task."));
+        }
+        const reopened = readProjectWorkInitializationV01(fresh, fixture, { include_result_basis: true });
+        assert.deepEqual(reopened.selected_source_context, comparison.entries);
+        assert.deepEqual(reopened.prepared_from_result, {
+          goal: revised.packet.task.goal,
+          receipt_id: first.receipt.receipt_id,
+          recorded_at: first.receipt.recorded_at,
+          execution_status: first.receipt.execution.status,
+          verification_status: first.receipt.verification.status,
+          prepared_at: saved.packet.generated_at,
+          omitted_sources: [{ source_binding: comparison.unselected_previous[0]!.source_ref,
+            source: originals[1]!.source, reason: "Outside the next calibration task." }],
+        }, "Fresh work must identify the checked predecessor and explain the original source omissions");
         const dependencies = { now: () => "2026-08-01T00:00:21.000Z", read_operator_config: () => fixture.config, managed_start_available: () => false };
         const resume = await readCodexCurrentContinuityV01(fresh, { viewed_project_id: fixture.project_id }, dependencies);
         assert.equal(resume.snapshot.status, "exact");
@@ -757,16 +829,26 @@ async function assertOutcomeReuseV01(): Promise<void> {
 
 // Fixed credential-free App Server transport; the adapter parser, direct
 // executor, result validator and durable receipt/proposal producers are real.
-async function assertResultAdmissionV01(): Promise<void> {
+async function assertResultAdmissionV01(control?: {
+  order: "turn_first" | "terminal_first";
+  boundary: "thread_started" | "turn_started";
+}): Promise<void> {
   for (const scenario of ["label_free", "labels", "labels_skipped", "private_summary", "private_check", "private_command", "private_skipped",
     "private_array", "credential", "final_root", "unknown_field", "capture_failure", "observer_failure"] as const) {
-    const fixture = createFixtureV01(`result-admission-${scenario}`);
-    const output = path.join(ROOT, `capture-${scenario}`); mkdirSync(output);
+    if (control && scenario !== "capture_failure") continue;
+    const suffix = control ? `-${control.boundary}-${control.order}` : "";
+    const fixture = createFixtureV01(`result-admission-${scenario}${suffix}`);
+    const output = path.join(ROOT, `capture-${scenario}${suffix}`); mkdirSync(output);
     const home = path.join(output, "home"); mkdirSync(home);
     const trace = path.join(output, "trace.jsonl"), cleanup = path.join(output, "cleanup"), network = path.join(output, "network");
     const pids = new Set<number>();
     let sessionId: string | undefined;
     const observations: import("../lib/vnext/native-host/codex-app-server-adapter").CodexAppServerAdapterObservationV01[] = [];
+    const appendAccounting: { kind: string; written: number; failure: string | null }[] = [];
+    const captureBoundary: { prefix: string[] | null } = { prefix: null };
+    let releaseTerminal!: () => void;
+    const terminalObserved = new Promise<void>(resolve => { releaseTerminal = resolve; });
+    const terminalRelease = path.join(output, "terminal.release");
     let request: NativeHostRequestV01 | undefined;
     const now = timestampSequenceV01("2026-08-01T00:00:04.000Z");
     const recorded = createRecordedCodexAppServerAdapterV01({ directory: output, stage: 2,
@@ -774,13 +856,37 @@ async function assertResultAdmissionV01(): Promise<void> {
         launch: { command: process.execPath, prefix_args: [path.resolve("scripts/fixtures/fake-codex-app-server.mjs")],
           environment: { NODE_ENV: "test", HOME: home, CODEX_HOME: home, TMPDIR: output, PATH: process.env.PATH,
             FAKE_CODEX_SCENARIO: "result_admission", FAKE_CODEX_RESULT_CASE: scenario,
-            FAKE_CODEX_TRACE_PATH: trace, FAKE_CODEX_CLEANUP_MARKER_PATH: cleanup, FAKE_CODEX_NETWORK_COUNT_PATH: network } },
+            FAKE_CODEX_TRACE_PATH: trace, FAKE_CODEX_CLEANUP_MARKER_PATH: cleanup, FAKE_CODEX_NETWORK_COUNT_PATH: network,
+            ...(control?.order === "turn_first" ? { FAKE_CODEX_RESULT_TERMINAL_RELEASE_PATH: terminalRelease } : {}) } },
         observe: event => {
           observations.push(event);
           if (event.kind === "spawned" && event.process_id) pids.add(event.process_id);
-          if (event.kind === "turn_started" && scenario === "capture_failure") {
+          if (scenario === "capture_failure") {
+            const status = recorded.readCaptureStatus();
+            appendAccounting.push({ kind: event.kind, written: status.observations_written, failure: status.capture_failure });
+            if (captureBoundary.prefix === null) {
+              const rows = readFileSync(path.join(output, "events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+              assert.equal(rows.length, status.observations_written);
+              assert.deepEqual(rows.map(row => row.kind), observations.map(row => row.kind));
+              assert.equal(status.capture_failure, null);
+            } else {
+              assert.equal(status.observations_written, captureBoundary.prefix.length);
+              assert.equal(status.capture_failure, "artifact_write_failed");
+            }
+          }
+          // The response continuation awaits the lifecycle sink before it
+          // observes turn_started; terminal notification may overtake it.
+          // thread_started is synchronous and precedes sending turn/start.
+          // Fail the real writer at that stable boundary, preserving both
+          // production orderings and the exact successful-append counter.
+          if (event.kind === (control?.boundary ?? "thread_started") && scenario === "capture_failure") {
+            assert.equal(captureBoundary.prefix, null);
+            captureBoundary.prefix = observations.map(row => row.kind);
             rmSync(path.join(output, "events.jsonl")); mkdirSync(path.join(output, "events.jsonl"));
           }
+          if (event.kind === "terminal_observed") releaseTerminal();
+          if (event.kind === "turn_started" && control?.order === "turn_first")
+            writeFileSync(terminalRelease, "released\n", { flag: "wx", mode: 0o600 });
           if (event.kind === "result_admission_rejected" && scenario === "observer_failure")
             throw new Error("SYNTHETIC_ADMISSION_OBSERVER_FAILURE");
         },
@@ -797,6 +903,13 @@ async function assertResultAdmissionV01(): Promise<void> {
         adapter: recorded.adapter, now, lifecycle_mode: "managed_live", live_host_egress_authorized: true,
         timeout_ms: 10_000, stop_settle_timeout_ms: 3_000,
         on_invocation_admitted: observed => { request = observed.request; },
+        ...(control ? { lifecycle_sink: {
+          async report_event(event: NativeHostLifecycleEventV01) {
+            if (control.order === "terminal_first" && event.event_kind === "turn_started" && !event.bounded_metadata.host_notification)
+              await terminalObserved;
+          },
+          async request_approval() { throw new Error("unexpected_capture_ordering_approval"); },
+        } } : {}),
       });
       if (scenario === "observer_failure") {
         await assert.rejects(invoke(), errorCode("direct_host_stop_unconfirmed"));
@@ -845,8 +958,22 @@ async function assertResultAdmissionV01(): Promise<void> {
       if (scenario === "capture_failure") {
         assert.equal(recorded.readCaptureStatus().capture_failure, "artifact_write_failed");
         assert.equal(recorded.readCaptureStatus().result_admission_diagnostic_written, false);
+        assert(captureBoundary.prefix);
+        assert.equal(recorded.readCaptureStatus().observations_written, captureBoundary.prefix.length);
+        if ((control?.boundary ?? "thread_started") === "thread_started")
+          assert.deepEqual(captureBoundary.prefix, ["invocation_created", "spawned", "initialized", "account_available", "thread_started"]);
+        for (const kind of ["turn_started", "terminal_observed", "result_admission_rejected", "settled"])
+          assert.equal(observations.filter(event => event.kind === kind).length, 1);
+        if (control) {
+          const kinds = observations.map(event => event.kind);
+          assert.equal(kinds.indexOf("turn_started") < kinds.indexOf("terminal_observed"), control.order === "turn_first");
+          console.log(JSON.stringify({ capture_ordering: { ...control, captured_prefix: captureBoundary.prefix, events: appendAccounting,
+            observations_written: recorded.readCaptureStatus().observations_written } }));
+        }
       } else if (expectedCompleted) {
         assert.equal(diagnostic, undefined);
+        assert.equal(result.receipt.capability_coverage.find(entry => entry.capability === "codex_thread_turn_lifecycle")?.coverage_level, "observed");
+        assert.equal(result.receipt.checks.find(check => check.check_id === "calibration_b_comparison")?.basis, "attested");
         assert.equal(result.host_result!.checks.find(check => check.check_id === "calibration_b_comparison")?.status, "passed");
         assert(result.receipt.attestations.some(item => item.summary.includes("reference=12")));
         assert(!result.receipt.observations.some(item => /reference=12|comparison attested/u.test(item.summary)), "Model text stays attested");
@@ -1112,7 +1239,7 @@ async function assertScopedNativeHostConnectionV01(): Promise<void> {
   console.log("scoped disposable service: fake App Server command items exercise the real adapter/service, authenticated synthetic admission, receipt/proposal and source/snapshot lineage; cwd aliases/default parity/replay pass; source/foreign snapshot/outside/traversal/forged binding/conflict refuse; checkpoints retained; source drift blocks and snapshot corruption invalidates; processes/sessions/DBs/snapshots settled; model calls=0; no actual task-command execution claimed");
 }
 
-async function assertExecutedReviewedFollowUpV01(): Promise<void> {
+async function assertExecutedReviewedFollowUpV01(checkSemanticStateReads = false): Promise<void> {
   const fixture = createFixtureV01("executed-reviewed-follow-up", false, true);
   const originalFetch = globalThis.fetch;
   let fetchCalls = 0;
@@ -1360,6 +1487,7 @@ async function assertExecutedReviewedFollowUpV01(): Promise<void> {
       { record_kind: "semantic_state", count: 1 }, { record_kind: "state_transition_receipt", count: 1 },
       { record_kind: "task_context_packet", count: 3 },
     ]);
+    if (checkSemanticStateReads) assertFreshProjectWorkSemanticStateReadsV01(fixture.db, fixture.config);
     const recovery = validateRecoveryCanonicalDatabaseV01(fixture.db);
     assert.equal(recovery.status, "valid", recovery.code);
     assert.equal(fetchCalls, 0);
@@ -1537,11 +1665,13 @@ async function assertMinimumDiscriminatingCheckV01(): Promise<void> {
     // produced entirely by normal writers. Each fresh SQLite copy receives
     // its own normal Start, request, receipt and review; no result is edited
     // or replayed as another result. This is not independent/cold-model data.
+    captureProjectWorkInput("derived-discriminating-base",fixture.db,fixture.config);
     const preCheckState = fixture.db.serialize();
     const preCheckCredential = credential;
     fixture.db.close();
     for (const outcome of outcomes) {
       fixture.db = new Database(preCheckState);
+      captureProjectWorkInput("derived-discriminating-"+outcome.name,fixture.db,fixture.config);
       credential = preCheckCredential;
       requests.splice(1);
       actions.splice(1);
@@ -1968,8 +2098,16 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
         const successorTrace = path.join(ROOT, `${name}-successor-trace.jsonl`);
         const successorHome = path.join(ROOT, `${name}-successor-home`); mkdirSync(successorHome);
         let successorFakeLaunches = 0, successorNativeCompleted = false;
+        const callbackOrder: string[] = [];
         const successorAdapter = createCodexAppServerAdapterV01({ scoped_task: successor.scope,
-          observe: observation => { if (observation.kind === "terminal_observed" && observation.public_reason === "completed") successorNativeCompleted = true; if (observation.kind === "spawned" && observation.process_id) { successorFakeLaunches += 1; processes.add(observation.process_id); } },
+          observe: observation => {
+            if (observation.kind === "terminal_observed" && observation.public_reason === "completed") successorNativeCompleted = true;
+            if (observation.kind === "spawned" && observation.process_id) {
+              assert.deepEqual(callbackOrder, ["admitted", "before_invoke"], "Scoped binding and caller callbacks precede host startup");
+              callbackOrder.push("spawned");
+              successorFakeLaunches += 1; processes.add(observation.process_id);
+            }
+          },
           launch: { command: process.execPath, prefix_args: [path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs")],
             environment: { NODE_ENV: "test", HOME: successorHome, CODEX_HOME: successorHome, PATH: process.env.PATH,
               FAKE_CODEX_SCENARIO: "scoped_command_cwd", FAKE_CODEX_COMMAND_CWD: successorSnapshot.root, FAKE_CODEX_SCOPED_RESULT_KIND: expiredScenario ? "rejected_result" : "x_only",
@@ -1990,8 +2128,20 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
         // not a B-looking fake answer, is the positive handoff evidence.
         const next = await runDirectNativeHostRoundTripV01(fixture.db, { config: fixture.config, mode: "interactive",
           operator_mutation: { credential, clock: { now: () => new Date().toISOString() } } }, { adapter: successorAdapter, scoped_task: successor.scope,
-          before_adapter_invoke: async request => { finalRequest = structuredClone(request); }, now: () => new Date().toISOString(), timeout_ms: 10_000, stop_settle_timeout_ms: 3_000 });
+          on_invocation_admitted: ({ request }) => {
+            assert.equal(callbackOrder.length, 0);
+            assert.match(readCodexScopedRequestBindingV01(successor.scope, request), /^sha256:[a-f0-9]{64}$/u,
+              "The fixed scope owner binds the actual admitted request before caller callbacks");
+            callbackOrder.push("admitted");
+          },
+          before_adapter_invoke: async request => {
+            assert.deepEqual(callbackOrder, ["admitted"]);
+            assert.match(readCodexScopedRequestBindingV01(successor.scope, request), /^sha256:[a-f0-9]{64}$/u);
+            callbackOrder.push("before_invoke");
+            finalRequest = structuredClone(request);
+          }, now: () => new Date().toISOString(), timeout_ms: 10_000, stop_settle_timeout_ms: 3_000 });
         credential = credentialFromCookieV01(next.session_admission!.cookie_value);
+        assert.deepEqual(callbackOrder, ["admitted", "before_invoke", "spawned"]);
         assert(finalRequest); assert.deepEqual(finalRequest.packet, successor.admission.packet);
         assert.deepEqual(finalRequest.guide_brief, successor.guide);
         const sent = readFileSync(successorTrace, "utf8").trim().split("\n").map(line => JSON.parse(line)).find(row => row.kind === "received" && row.value.method === "turn/start")!.value;
@@ -2068,6 +2218,24 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
                 return;
               }
 
+              const sourceRefusal = async (request: unknown, error: RegExp) => {
+                const before = fixture.db.serialize(), prepare = fixture.db.prepare;
+                let historyQueries = 0;
+                fixture.db.prepare = ((sql: string) => {
+                  const statement = prepare.call(fixture.db, sql);
+                  if (/SELECT \* FROM vnext_core_records[\s\S]*ORDER BY/u.test(sql)) {
+                    const all = statement.all;
+                    statement.all = function(...values: any[]) { historyQueries++; return all.apply(this, values); };
+                  }
+                  return statement;
+                }) as typeof prepare;
+                try {
+                  await assert.rejects(author(request), error);
+                  assert(before.equals(fixture.db.serialize()), "Source refusal preserves the database");
+                  assert.equal(historyQueries, 0, "An invalid predecessor/material binding must refuse before enumerating unrelated semantic history");
+                  console.log(JSON.stringify({ source_refusal_history_queries: historyQueries }));
+                } finally { fixture.db.prepare = prepare; }
+              };
               for (const expires_at of [null, expiredAt, "invalid", new Date(Date.parse(expiredAt) + 8 * 3_600_000 + 1).toISOString()])
                 await assert.rejects(author({ ...revalidated, revalidation: { ...revalidated.revalidation, expires_at } }), /revalidation_invalid|lifetime_invalid/);
               const shortBootstrap = issueVNextLocalOperatorBootstrapV01(fixture.db, { config: fixture.config, clock });
@@ -2077,13 +2245,14 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
                 credential: shortSession.credential, request: revalidated, clock, approved_instruction_files: approvedInstructionFiles }), /lifetime_invalid/); }
               finally { revokeVNextLocalOperatorSessionByIdV01(fixture.db, { config: fixture.config, session_id: shortSession.credential.session_id, clock }); }
               await assert.rejects(author({ ...revalidated, revalidation: { ...revalidated.revalidation, profile: "unsupported.v9" } }), /revalidation_invalid/);
-              await assert.rejects(author({ ...revalidated, expected_latest_receipt_id: laterReceipt.receipt_id,
-                expected_latest_receipt_fingerprint: laterReceipt.integrity.fingerprint }), /predecessor_unsettled_or_mismatched/);
+              await sourceRefusal({ ...revalidated, expected_latest_receipt_id: laterReceipt.receipt_id,
+                expected_latest_receipt_fingerprint: laterReceipt.integrity.fingerprint }, /predecessor_unsettled_or_mismatched/);
               await assert.rejects(author({ ...revalidated, expected_active_selection_revision: differentSelectionRevision(revalidated.expected_active_selection_revision) }), /selection_changed/);
               await assert.rejects(author({ ...revalidated, expected_root_fingerprint: `sha256:${"0".repeat(64)}` }), /root_changed/);
-              await assert.rejects(author({ ...revalidated, definition: { ...revalidated.definition,
-                materials: revalidated.definition.materials.map(m => ({ ...m, sha256: "0".repeat(64) })) } }), /reviewed_inputs_changed/);
-              await assert.rejects(author({ ...revalidated, definition: { ...revalidated.definition, approved_instruction_hashes: ["0".repeat(64)] } }), /reviewed_inputs_changed/);
+              const changedMaterials = { ...revalidated, definition: { ...revalidated.definition,
+                materials: revalidated.definition.materials.map(m => ({ ...m, sha256: "0".repeat(64) })) } };
+              await sourceRefusal(changedMaterials, /reviewed_inputs_changed/);
+              await sourceRefusal({ ...revalidated, definition: { ...revalidated.definition, approved_instruction_hashes: ["0".repeat(64)] } }, /reviewed_inputs_changed/);
               await assert.rejects(defineAuthoredSuccessorTaskV01(fixture.db, { config: fixture.config, credential: freshCredential,
                 request: revalidated, clock, approved_instruction_files: [{ path: file, sha256: files[0]!.sha256 }] }), /instruction_hashes_changed/);
               for (const bad of [{ status: "paused" as const }, { status: "running" as const }, { status: "completed" as const },
@@ -2113,6 +2282,45 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
               try { await assert.rejects(author(), /root|inventory/); } finally { rmSync(fixture.root, { recursive: true }); renameSync(replaced, fixture.root); }
               assert.deepEqual(listVNextCoreRecordsV01(fixture.db, { ...fixture, record_kinds: [...VNEXT_CORE_RECORD_KINDS_V01], limit: 100 }), history, "Refusals do not persist a task or mutate history");
               assert.equal(readFileSync(oldDispositionPath, "utf8"), consumedDisposition);
+              // Preflight work is never cached as write authority. Change the
+              // live predecessor after its second exact read, at the following
+              // filesystem await, and require the transaction to reject it.
+              const prepare = fixture.db.prepare, exec = fixture.db.exec;
+              let receiptReads = 0, changedAfterPreflight = false, transactionRechecked = false;
+              fixture.db.exec = function(sql: string) {
+                if (sql === "BEGIN IMMEDIATE") {
+                  assert(changedAfterPreflight, "The changed predecessor precedes transactional revalidation");
+                  transactionRechecked = true;
+                }
+                return exec.call(this, sql);
+              };
+              fixture.db.prepare = ((sql: string) => {
+                if (/SELECT \* FROM vnext_core_records\s+WHERE record_kind = \? AND record_id = \?/u.test(sql)) {
+                  const statement = prepare.call(fixture.db, sql), get = statement.get;
+                  statement.get = function(...values: any[]) {
+                    const row = get.apply(this, values);
+                    if (values[0] === "run_receipt" && values[1] === next.receipt.receipt_id && ++receiptReads === 2) {
+                      queueMicrotask(() => {
+                        assert.equal(fixture.db.inTransaction, false);
+                        updateAutonomyRunLedgerFields(failedRun.run_id, { finished_at: null }, { db: fixture.db });
+                        changedAfterPreflight = true;
+                      });
+                    }
+                    return row;
+                  };
+                  return statement;
+                }
+                return prepare.call(fixture.db, sql);
+              }) as typeof prepare;
+              try {
+                await assert.rejects(author(), /local_predecessor_binding/);
+                assert(changedAfterPreflight && transactionRechecked);
+              } finally {
+                fixture.db.prepare = prepare;
+                fixture.db.exec = exec;
+                updateAutonomyRunLedgerFields(failedRun.run_id, { finished_at: failedRun.finished_at }, { db: fixture.db });
+              }
+              assert.deepEqual(listVNextCoreRecordsV01(fixture.db, { ...fixture, record_kinds: [...VNEXT_CORE_RECORD_KINDS_V01], limit: 100 }), history);
               // Only after preservation assertions, independently change accepted
               // context through its normal synthetic review/Transition owners.
               assert(laterProposal.status === "available");
@@ -2143,6 +2351,9 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
               const stale = inspectVNextOperatorPilotPacketLineageV01(fixture.db, packetBinding);
               assert(stale.lineage_kind === "authored_successor_task"); assert.equal(stale.inherited_context_current, false);
               await assert.rejects(author(), /historical_context_stale_or_invalid/);
+              // Both invalid conditions still refuse; source binding has
+              // diagnostic precedence over unrelated stale semantic context.
+              await sourceRefusal(changedMaterials, /reviewed_inputs_changed/);
               console.log(JSON.stringify({ settled_expired_refusals: "passed", cases: authorCalls, history_preserved_before_separate_semantic_drift: true, stale_context_refused: true, new_task_worker_launches: 0 }));
               continue;
             }
@@ -4571,6 +4782,82 @@ function assertMutationRefusalsAndRollbackV01(): void {
   }
 }
 
+async function assertPiSuccessorRouteV01(focused: boolean, executable?: string): Promise<void> {
+  const { assertPiSuccessorChecks } = await import("./pi-successor-checks");
+  const cases = focused ? ["other_check", "omitted_report", "available"] as const : ["available"] as const;
+  for (const scenario of cases) {
+    const fixture = createFixtureV01("pi-successor-" + scenario, false, true, true);
+    try {
+      await assertPiSuccessorChecks(fixture, requestV01(fixture, {
+        goal: "Write and check one disposable text note for a later worker.",
+        success_criteria: ["Identify the written content and record its remaining check."],
+        non_goals: [],
+      }), scenario, executable);
+    } finally { fixture.db.close(); }
+  }
+  console.log(JSON.stringify({ test: "pi-checked-work-successor", predecessor: "scripted_codex_app_server",
+    cases, real_pi: Boolean(executable), fresh_pi_receipt_read: Boolean(executable) }));
+}
+
+async function assertPiProjectFileRouteV01(executable?: string): Promise<void> {
+  const { assertPiProjectFileChecks } = await import("./pi-project-file-checks");
+  const fixture = createFixtureV01("pi-project-file", false, true, true);
+  try {
+    await assertPiProjectFileChecks(fixture, requestV01(fixture, {
+      goal: "Prepare a final newline patch for notes.txt",
+      success_criteria: ["Recover the checked patch while the project file keeps its original bytes"],
+      non_goals: ["Do not apply the patch"],
+    }), executable);
+  } finally { fixture.db.close(); }
+}
+
+async function assertPiInterventionV01(executable?: string): Promise<void> {
+  const { checkPiIntervention } = await import("./pi-intervention-checks");
+  const portable = ["witness_control", "wrong_envelope", "conflicting_witness"] as const;
+  const scenarios = executable ? ["baseline", "finish", "cancel", ...portable] as const : portable;
+  for (const scenario of scenarios) {
+    const fixture = createFixtureV01("pi-intervention-" + scenario, false, true, true);
+    try {
+      const work = defineInitialProjectWorkV01(fixture.db, { config: fixture.config,
+        credential: authenticatedSessionV01(fixture, "pi"), request: requestV01(fixture), clock: fixedClock(T2) });
+      await checkPiIntervention({ config: fixture.config, credential: credentialFromCookieV01(work.session_admission.cookie_value),
+        readCredential: credentialFromCookieV01, executable, scenario });
+    } finally { fixture.db.close(); }
+  }
+}
+
+async function assertPiRpcProjectLifecycleV01(pinnedExecutable?: string): Promise<void> {
+  const { assertPiRpcLifecycleV01, assertPiRpcScriptedTransportV01 } = await import("./pi-rpc-lifecycle-checks");
+  const transportDir = mkdtempSync(path.join(ROOT, "pi-transport-"));
+  await assertPiRpcScriptedTransportV01(transportDir);
+  const scenarios = pinnedExecutable ? ["unpinned", "probe", "cancel"] as const : ["unpinned"] as const;
+  for (const scenario of scenarios) {
+    const fixture = createFixtureV01("pi-rpc-" + scenario, false, true, true);
+    try {
+      const work = defineInitialProjectWorkV01(fixture.db, {
+        config: fixture.config, credential: authenticatedSessionV01(fixture, "pi"),
+        request: requestV01(fixture), clock: fixedClock(T2),
+      });
+      await assertPiRpcLifecycleV01({ root: fixture.root, config: fixture.config,
+        credential: credentialFromCookieV01(work.session_admission.cookie_value),
+        readCredential: credentialFromCookieV01, pinnedExecutable, scenario });
+    } finally { fixture.db.close(); }
+  }
+}
+
+async function assertNativeHostReceiptProvenanceV01(): Promise<void> {
+  const fixture = createFixtureV01("receipt-provenance");
+  try {
+    defineInitialProjectWorkV01(fixture.db, {
+      config: fixture.config, credential: authenticatedSessionV01(fixture, "receipt"),
+      request: requestV01(fixture), clock: fixedClock(T2),
+    });
+    await assertReceiptProvenance(fixture.db.serialize(), fixture.config, ROOT);
+  } finally {
+    fixture.db.close();
+  }
+}
+
 async function assertSeparateNativeHostStartV01(): Promise<void> {
   const fixture = createFixtureV01("native-host-start");
   try {
@@ -5185,6 +5472,23 @@ async function assertReviewedOutcomeReuseV01(overBudget = false): Promise<void> 
       assert.equal(readReviewedOutcomeReuseV01(imported, { ...fixture, packet: initial.packet, receipt: first.receipt,
         assessment: readProjectRunResultDetailV01(fixture.db, { ...fixture, receipt_id: first.receipt.receipt_id }).criterion_assessment }).status, "local_chronology_unavailable");
     } finally { imported.close(); }
+    const omissionClock = fixedClock("2026-08-01T00:00:43.000Z");
+    const omitBoth = compareResultWorkSourcesV01(fixture.db, { config: fixture.config, binding: later.binding, notes: [], clock: omissionClock });
+    const parts = omitBoth.unselected_previous.map(entry => ({
+      source_binding: entry.source_ref!,
+      reason: entry.compatibility_source_ref!.ref_type === "reviewed_outcome_expectation"
+        ? "The forecast covered the earlier attempt." : "The outcome described the earlier workload.",
+    })).reverse();
+    const successorOwner = credentialFromCookieV01(executed.session_admission!.cookie_value);
+    const next = previewResultWorkV01(fixture.db, { config: fixture.config, session_id: successorOwner.session_id,
+      binding: later.binding, definition, clock: omissionClock, selected_sources: {
+        selected_source_context: [], expected_source_comparison: omitBoth.fingerprint, omitted_sources: parts } });
+    await defineAuthoredSuccessorTaskV01(fixture.db, { config: fixture.config, credential: successorOwner, request: next.request, clock: omissionClock });
+    const omissions = readProjectWorkInitializationV01(fixture.db, fixture, { include_result_basis: true }).prepared_from_result!.omitted_sources;
+    assert.deepEqual(omissions.map(({ source, reason }) => [source, reason]).sort(), [
+      [`Historical forecast (${r2.record_id})`, "The forecast covered the earlier attempt."],
+      [`Reviewed outcome report (${r2.record_id})`, "The outcome described the earlier workload."],
+    ], "Two parts of the same historical record retain their individual omission reasons");
     console.log(JSON.stringify({ reviewed_outcome_reuse: "pass", producer: "genuine_deterministic_A_and_authenticated_R1_R2", explicit_selection: true,
       fresh_native_sources: 2, actual_consumer: "exact_B2", no_retyping: "two_literal_notes_from_one_selection", stale_race: "refused", historical_R2_after_R3: "preserved", model_calls: 0 }));
   } finally { fixture.db.close(); }
@@ -5603,6 +5907,7 @@ async function assertSuccessorExpectationOptionalV01(original: FixtureV01, packe
 }
 
 async function assertWorkExpectationMechanics(): Promise<void> {
+  assertOptionalExpectationDeparture();
   await assertExpectationSchemaCompatibilityV01();
   // Declared before any outcome is introduced. These are recording mechanics,
   // not a predictive-accuracy or usefulness sample.
@@ -5650,6 +5955,9 @@ async function assertWorkExpectationMechanics(): Promise<void> {
       assert.equal(revised.response.status, 201, JSON.stringify(revised.body));
       const originalHistory = readWorkExpectationPreparation(fixture.db, fixture.config).history;
       assert.equal(originalHistory.length, 2); assert.deepEqual(originalHistory[0], saved.body.record);
+      if (testCase.name === "match") {
+        await assertRecoveryExpectationScopesV01(fixture, originalHistory);
+      }
       assert.equal(readProjectWorkRevisionEligibilityV01(fixture.db, fixture.config).eligible, true, "Optional notes add no task revision or Start gate");
       const beforeExecution = fixture.db.serialize();
       assert.equal((await post({ ...base, recorded_at: T0 }, "2026-08-01T00:00:06.000Z")).response.status, 409);
@@ -5778,6 +6086,127 @@ async function assertWorkExpectationMechanics(): Promise<void> {
       console.log(JSON.stringify({ expectation_disposition: disposition, criterion: comparison.actual_outcome, comparison: comparison.comparison }));
     } finally { fixture.db.close(); }
   }
+}
+
+async function assertRecoveryExpectationScopesV01(
+  fixture: FixtureV01,
+  history: WorkExpectation[],
+): Promise<void> {
+  const databasePath = path.join(ROOT, "expectation-recovery-scopes.db");
+  await fixture.db.backup(databasePath);
+  let historyReads = 0;
+  let canonicalScanStarted = false;
+  let appendAfterScan: (() => void) | undefined;
+  const db = new Database(databasePath, {
+    verbose(sql) {
+      if (typeof sql !== "string") return;
+      if (sql.includes("record_kind = 'work_expectation_record'") &&
+          sql.includes("ORDER BY created_at, record_id")) historyReads++;
+      if (!appendAfterScan) return;
+      if (canonicalScanStarted) {
+        // The next SQL statement begins after the synchronous canonical .all() has returned.
+        const append = appendAfterScan;
+        appendAfterScan = undefined;
+        append();
+      } else if (sql.includes("payload_json, created_at") && sql.includes("ORDER BY record_kind, record_id")) {
+        canonicalScanStarted = true;
+      }
+    },
+  });
+  const readValid = (populatedProjects: number) => {
+    historyReads = 0;
+    const result = validateRecoveryCanonicalDatabaseV01(db);
+    assert.equal(result.status, "valid", result.code);
+    assert.equal(historyReads, populatedProjects, "One full history read per populated project");
+    return result;
+  };
+  try {
+    assert.equal(db.pragma("journal_mode = WAL", { simple: true }), "wal");
+    // The first project has two authored revisions. The second adds one.
+    // Neither has executed work that would trigger a separate result-detail read.
+    readValid(1);
+    const root = path.join(ROOT, "expectation-second-project");
+    mkdirSync(root);
+    const { project } = getOrCreateCanonicalProjectForLocalRootV01(db, {
+      workspace_id: fixture.workspace_id,
+      local_root: normalizeLocalProjectRootRefV01(root, { base_path: ROOT }),
+    });
+    const other: FixtureV01 = {
+      ...fixture, db, root, project_id: project.project_id,
+      config: { ...fixture.config, project_id: project.project_id, database_path: databasePath },
+    };
+    const active = readActiveProjectSelectionV01(db, fixture.workspace_id)!;
+    const selection = selectActiveProjectV01(db, {
+      workspace_id: fixture.workspace_id,
+      project_id: other.project_id,
+      expected_project_id: active.project_id,
+      expected_revision: active.selection_revision,
+      now: T1,
+    });
+    const initial = defineInitialProjectWorkV01(db, {
+      config: other.config,
+      credential: authenticatedSessionV01(other, "second"),
+      request: requestV01(other),
+      clock: fixedClock(T2),
+    });
+    const forecastRequest = {
+      action: "record_work_expectation",
+      expected_active_project_id: other.project_id,
+      expected_active_selection_revision: selection.selection_revision,
+      expected_previous_id: null,
+      expected_packet_id: initial.packet.packet_id,
+      expected_packet_fingerprint: initial.packet.integrity.fingerprint,
+      criterion_id: deriveCriterionIdentityV01(initial.packet.task.success_criteria[0]!),
+      predicted_outcome: "satisfied",
+      reason: "A reviewer can verify the second project.",
+      conditions: "The packet remains available.",
+    };
+    const saved = recordWorkExpectationMaterial(db, {
+      config: other.config,
+      credential: credentialFromCookieV01(initial.session_admission.cookie_value),
+      clock: fixedClock("2026-08-01T00:00:04.000Z"),
+      request: forecastRequest,
+    });
+    const forecast = saved.record;
+    assert(forecast.kind === "expectation");
+
+    const valid = readValid(2);
+    for (const [last, wrongPrior] of [[history[1]!, history[0]!], [forecast, history[1]!]] as const) {
+      // Both referenced rows exist. One skips a revision, the other belongs to the first project.
+      const { record_id: _id, integrity: _integrity, ...body } = last;
+      const recorded_at = "2026-08-01T00:00:06.000Z";
+      const broken = buildWorkExpectationRecord<WorkExpectation>({
+        ...body, revision: last.revision + 1,
+        recorded_at, information_cutoff: recorded_at, previous_ref: expectationRef(wrongPrior),
+      });
+      db.exec("BEGIN");
+      try {
+        insertWorkExpectationRecord(db, broken);
+        assert.throws(() => readWorkExpectationRecords(db, last), /expectation_record_invalid/);
+        assert.equal(validateRecoveryCanonicalDatabaseV01(db).code, "database_canonical_invariant_failed");
+      } finally { db.exec("ROLLBACK"); }
+      assert.deepEqual(readValid(2), valid);
+    }
+    const writer = new Database(databasePath);
+    try {
+      writer.pragma("foreign_keys = ON");
+      appendAfterScan = () => {
+        recordWorkExpectationMaterial(writer, {
+          config: other.config,
+          credential: credentialFromCookieV01(saved.session_admission.cookie_value),
+          clock: fixedClock("2026-08-01T00:00:07.000Z"),
+          request: { ...forecastRequest, expected_previous_id: forecast.record_id },
+        });
+      };
+      assert.deepEqual(readValid(2), valid, "The in-flight read retains its enumerated record count");
+      assert.equal(appendAfterScan, undefined, "The second connection committed during recovery");
+    } finally { writer.close(); }
+    const afterAppend = { ...valid, record_count: valid.record_count + 1 };
+    assert.deepEqual(readValid(2), afterAppend);
+    const reopened = new Database(databasePath, { readonly: true });
+    try { assert.deepEqual(validateRecoveryCanonicalDatabaseV01(reopened), afterAppend); }
+    finally { reopened.close(); }
+  } finally { db.close(); }
 }
 
 async function assertExpectationSchemaCompatibilityV01(): Promise<void> {
@@ -5930,7 +6359,9 @@ function createFixtureV01(name: string, git = false, disk = false, canonicalRoot
   mkdirSync(root, { recursive: true });
   if (git) mkdirSync(path.join(root, ".git"));
   const databasePath = disk ? path.join(ROOT, `${name}.db`) : ":memory:";
-  const db = new Database(databasePath);
+  const seed=projectWorkSeedBytes();
+  if(seed&&disk)writeFileSync(databasePath,seed,{flag:"wx",mode:0o600});
+  const db = new Database(seed&&!disk?seed:databasePath);
   db.pragma("foreign_keys = ON");
   applyCanonicalDatabaseMigrations(db);
   const workspace = getOrCreateDefaultWorkspaceIdentityV01(db);
@@ -5946,7 +6377,7 @@ function createFixtureV01(name: string, git = false, disk = false, canonicalRoot
     expected_revision: null,
     now: T0,
   });
-  return {
+  const fixture: FixtureV01 = {
     db,
     root,
     workspace_id: workspace.workspace_id,
@@ -5959,6 +6390,8 @@ function createFixtureV01(name: string, git = false, disk = false, canonicalRoot
       database_path: databasePath,
     },
   };
+  captureProjectWorkInput("initial-"+name,db,fixture.config);
+  return fixture;
 }
 
 function authenticatedSessionV01(

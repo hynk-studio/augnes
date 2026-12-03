@@ -1,5 +1,7 @@
 "use client";
 
+import { useProjectClientHref } from "@/components/workbench/semantic-review/project-client-scope";
+
 import { RegisteredProjects } from "./registered-projects";
 import { ProjectDirection } from "./project-direction";
 
@@ -169,6 +171,7 @@ export function BlankStateClient({
   temporalContext: ContinuitiesTemporalContextV01;
   managementSafety: ManagementSafetyViewV01;
 }) {
+  const scopedHref = useProjectClientHref();
   const [recent, setRecent] = useState(source.recent_projects);
   const [selection, setSelection] = useState({ project_id: source.active_project_id,
     revision: source.active_selection_revision ?? source.recent_projects[0]?.active_selection_revision ?? null });
@@ -193,6 +196,7 @@ export function BlankStateClient({
   const [guideOpen, setGuideOpen] = useState(false);
   const guideDialogRef = useRef<HTMLDialogElement>(null);
   const guideLauncherRef = useRef<HTMLButtonElement>(null);
+  const guideOpenerRef = useRef<HTMLButtonElement | null>(null);
   const projectSettingsRef = useRef<HTMLDetailsElement>(null);
   const projectIdentityRef = useRef<HTMLElement>(null);
   const pickerAttemptRef = useRef(0);
@@ -201,7 +205,7 @@ export function BlankStateClient({
   useEffect(() => setHydrated(true), []);
   useEffect(() => setRecent(source.recent_projects), [source.recent_projects]);
   useEffect(() => {
-    const openAndFocusProjectSettings = () => {
+    const openAndFocusProjectSettings = (preferSummary = false) => {
       const settings = projectSettingsRef.current;
       const identity = projectIdentityRef.current;
       if (!settings && !identity) return;
@@ -212,26 +216,29 @@ export function BlankStateClient({
           'input[name="current-project-display-name"]',
         );
         const summary = settings?.querySelector<HTMLElement>(":scope > summary");
-        (settings && !wasOpen ? summary : identityInput ?? summary ?? identity)
+        (settings && (preferSummary || !wasOpen) ? summary : identityInput ?? summary ?? identity)
           ?.focus();
       });
     };
     const openFromHash = () => {
       if (window.location.hash === "#project-settings") {
-        openAndFocusProjectSettings();
+        // Hash entry must be idempotent when mount effects are replayed.
+        // Only an explicit repeat activation advances focus to the name field.
+        openAndFocusProjectSettings(true);
       }
     };
+    const activateProjectSettings = () => openAndFocusProjectSettings();
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
     window.addEventListener(
       PROJECT_SETTINGS_ACTIVATION_EVENT,
-      openAndFocusProjectSettings,
+      activateProjectSettings,
     );
     return () => {
       window.removeEventListener("hashchange", openFromHash);
       window.removeEventListener(
         PROJECT_SETTINGS_ACTIVATION_EVENT,
-        openAndFocusProjectSettings,
+        activateProjectSettings,
       );
     };
   }, []);
@@ -781,7 +788,7 @@ export function BlankStateClient({
     });
     const exactDestination =
       view.primary_action?.kind === "link"
-        ? view.primary_action.href
+        ? scopedHref(view.primary_action.href)
         : null;
     const targetHandle =
       exactDestination === null
@@ -876,7 +883,7 @@ export function BlankStateClient({
             }]
           : [],
     };
-  }, [busy, guide, view.primary_action]);
+  }, [busy, guide, scopedHref, view.primary_action]);
   const projectManagement = recovery ? (
     <ProjectRecovery
       recovery={recovery}
@@ -955,25 +962,28 @@ export function BlankStateClient({
     (continuityMode === "all" || item.requires_human_attention) &&
     continuityItemMatchesV01(item, normalizedContinuityFilter);
   const highlightedVisible = itemMatchesCurrentFilters(view.highlighted_item);
+  const supportingRecord = guide.source_refs.find((ref) =>
+    guide.primary_guidance.source_refs.includes(ref.ref_id) &&
+    (ref.kind === "result" || ref.kind === "attention" || ref.kind === "change") && ref.href,
+  );
   const visibleContinuityItems = view.continuity_items.filter((item) =>
     itemMatchesCurrentFilters(item)
   );
   const firstWorkSetup = view.focus === "first_work_not_defined";
 
-  function closeGuide() {
-    const dialog = guideDialogRef.current;
-    setGuideOpen(false);
-    if (dialog?.open) dialog.close();
-    window.requestAnimationFrame(() => guideLauncherRef.current?.focus());
+  function openGuide(opener: HTMLButtonElement) {
+    guideOpenerRef.current = opener;
+    setGuideOpen(true);
   }
 
-  const guideSupportText =
-    presentationMode === "active_continuities"
-      ? "Get context on the current project and what comes next."
-      : presentationMode === "local_project_onboarding" ||
-          presentationMode === "project_choice"
-        ? "Learn how to begin with a local project."
-        : "Get context on this project and the next available step.";
+  function closeGuide() {
+    setGuideOpen(false);
+    if (guideDialogRef.current?.open) guideDialogRef.current.close();
+  }
+
+  const guideSupportText = presentationMode === "local_project_onboarding" || presentationMode === "project_choice"
+    ? "Learn how to begin with a local project."
+    : "Get context on this project and the next available step.";
   const guideRailTarget =
     hydrated && typeof document !== "undefined"
       ? document.getElementById("continuities-guide-rail-support")
@@ -984,9 +994,7 @@ export function BlankStateClient({
       data-augnes-surface-role={SEMANTIC_SURFACE_ROLE.guideBrief}
       data-augnes-visual-priority={SEMANTIC_VISUAL_PRIORITY.supporting}
     >
-      <p className="blank-state-region-label">Contextual support</p>
-      <h2>Ask GuideBrief</h2>
-      <p>{guideSupportText}</p>
+      {!activeContinuities && <p>{guideSupportText}</p>}
       <button
         ref={guideLauncherRef}
         type="button"
@@ -995,7 +1003,7 @@ export function BlankStateClient({
         aria-expanded={guideOpen}
         data-continuities-guidebrief-launcher="true"
         aria-label="Open GuideBrief"
-        onClick={() => setGuideOpen(true)}
+        onClick={(event) => openGuide(event.currentTarget)}
       >
         <span className="continuities-action-label-full">
           Open GuideBrief
@@ -1067,7 +1075,18 @@ export function BlankStateClient({
                     >
                       <summary>Why this is next</summary>
                       <div>
-                        <p>{view.why_this_is_next.observed[0]}</p>
+                        <p><strong>Recorded status</strong> · {view.why_this_is_next.observed[0]}</p>
+                        {supportingRecord?.href ? (
+                          <p>
+                            Source ·{" "}
+                            <a
+                              className="blank-state-exact-detail-link"
+                              href={scopedHref(supportingRecord.href)}
+                            >
+                              {supportingRecord.label}
+                            </a>
+                          </p>
+                        ) : null}
                         {view.why_this_is_next.inferred[0] ? (
                           <p>
                             {view.why_this_is_next.inferred[0].statement}{" "}
@@ -1082,14 +1101,20 @@ export function BlankStateClient({
                             {view.why_this_is_next.needs_user_judgment[0]}
                           </p>
                         ) : null}
-                        <p>
-                          This guidance is read-only and does not make the
-                          decision for you.
-                        </p>
+                        <button
+                          type="button"
+                          className="blank-state-secondary-button"
+                          aria-haspopup="dialog"
+                          aria-controls="continuities-guide-dialog"
+                          aria-expanded={guideOpen}
+                          onClick={(event) => openGuide(event.currentTarget)}
+                        >
+                          Ask about this work
+                        </button>
                       </div>
                     </details>
                   ) : null}
-                  {!activeContinuities && view.primary_action && !recovery ? (
+                  {view.primary_action && !recovery && (!activeContinuities || highlightedVisible) ? (
                     <div className="continuities-focused-actions">
                       <PrimaryAction
                         action={view.primary_action}
@@ -1209,13 +1234,6 @@ export function BlankStateClient({
                   item={view.highlighted_item}
                   highlighted
                   source={source}
-                  primaryAction={view.primary_action}
-                  primaryEntry={primaryEntry}
-                  busy={busy}
-                  onChoose={() => void choose()}
-                  onOpen={(entry) => void open(entry)}
-                  onLocate={(entry) => void locate(entry)}
-                  onActivate={(projectId) => void activate(projectId)}
                 />
               ) : null}
               {visibleContinuityItems.length ? (
@@ -1226,13 +1244,6 @@ export function BlankStateClient({
                         item={item}
                         highlighted={false}
                         source={source}
-                        primaryAction={null}
-                        primaryEntry={null}
-                        busy={busy}
-                        onChoose={() => void choose()}
-                        onOpen={(entry) => void open(entry)}
-                        onLocate={(entry) => void locate(entry)}
-                        onActivate={(projectId) => void activate(projectId)}
                       />
                     </li>
                   ))}
@@ -1264,7 +1275,7 @@ export function BlankStateClient({
                           : "attention items exist"
                       } outside this view. `
                     : "Additional project attention may exist outside this view. "}
-                  <a href={view.source_attention_destination.href}>
+                  <a href={scopedHref(view.source_attention_destination.href)}>
                     {view.source_attention_destination.label}
                   </a>
                 </p>
@@ -1305,9 +1316,10 @@ export function BlankStateClient({
           }}
           onClose={() => {
             setGuideOpen(false);
-            window.requestAnimationFrame(() =>
-              guideLauncherRef.current?.focus()
-            );
+            window.requestAnimationFrame(() => {
+              const opener = guideOpenerRef.current;
+              (opener?.isConnected ? opener : guideLauncherRef.current)?.focus();
+            });
           }}
         >
           <div className="continuities-guide-dialog-heading">
@@ -1401,6 +1413,7 @@ function ContinuitiesTemporalContext({
 }: {
   view: ContinuitiesTemporalContextV01;
 }) {
+  const scopedHref = useProjectClientHref();
   return (
     <section
       className="continuities-temporal-context"
@@ -1430,7 +1443,7 @@ function ContinuitiesTemporalContext({
                     {item.href ? (
                       <a
                         className="continuities-temporal-title"
-                        href={item.href}
+                        href={scopedHref(item.href)}
                         title={item.label}
                       >
                         {item.label}
@@ -1473,7 +1486,7 @@ function ContinuitiesTemporalContext({
                     {item.href ? (
                       <a
                         className="continuities-temporal-title"
-                        href={item.href}
+                        href={scopedHref(item.href)}
                         title={item.summary}
                       >
                         {item.summary}
@@ -1508,51 +1521,32 @@ function ContinuityItem({
   item,
   highlighted,
   source,
-  primaryAction,
-  primaryEntry,
-  busy,
-  onChoose,
-  onOpen,
-  onLocate,
-  onActivate,
 }: {
   item: BlankStateContinuityItemV01;
   highlighted: boolean;
   source: BlankStateSourceV01;
-  primaryAction: BlankStatePrimaryActionV01 | null;
-  primaryEntry: RecentProjectEntryV01 | null;
-  busy: boolean;
-  onChoose: () => void;
-  onOpen: (entry: ProjectManagementEntryV02) => void;
-  onLocate: (entry: ProjectManagementEntryV02) => void;
-  onActivate: (projectId: string) => void;
 }) {
+  const scopedHref = useProjectClientHref();
   const delegatedStage = item.source_family === "delegated_work"
     ? source.delegated_work?.stage
     : undefined;
   const currentRunStatus = item.source_family === "current_run"
     ? source.projection?.run_results.current_run?.status
     : undefined;
-  const resultEntryHref =
-    source.projection?.run_results.workbench_entry?.href ?? null;
-  const itemDestination =
-    item.next_action?.kind === "link"
-      ? item.next_action.href
-      : item.secondary_action?.href ?? null;
-  const isResultItem = item.source_family === "saved_result" ||
-    (delegatedStage === "result_ready") ||
-    Boolean(resultEntryHref && resultEntryHref === itemDestination);
-  const resultOutcome = isResultItem
+  const latestResultHref = source.projection?.run_results.workbench_entry?.href;
+  const delegatedResultHref = delegatedStage === "result_ready"
+    ? source.delegated_work?.result?.review_href
+    : undefined;
+  const isResultHref = (href: string) => href === latestResultHref || href === delegatedResultHref;
+  const nextLink = item.next_action?.kind === "link" ? item.next_action : null;
+  const itemDestination = nextLink?.href ?? item.secondary_action?.href;
+  const resultOutcome = latestResultHref && itemDestination === latestResultHref
     ? source.projection?.run_results.latest_result?.outcome ?? "unknown"
     : undefined;
-  const secondaryAction =
-    item.secondary_action ??
-    (!highlighted && item.next_action?.kind === "link"
-      ? {
-          label: item.next_action.label,
-          href: item.next_action.href,
-        }
-      : null);
+  const secondaryAction = item.secondary_action ?? (!highlighted ? nextLink : null);
+  const rowAction = highlighted && item.next_action
+    ? nextLink && isResultHref(nextLink.href) ? nextLink : null
+    : secondaryAction;
   const attentionLabel = blankStateAttentionLabelV01(item);
 
   return (
@@ -1605,31 +1599,18 @@ function ContinuityItem({
               {formatTimestamp(item.last_meaningful_change.occurred_at)}
             </time>
           ) : null}
-          {highlighted && primaryAction ? (
-            <div className="blank-state-continuity-actions">
-              <PrimaryAction
-                action={primaryAction}
-                item={item}
-                busy={busy}
-                recentEntry={primaryEntry}
-                onChoose={onChoose}
-                onOpen={onOpen}
-                onLocate={onLocate}
-                onActivate={onActivate}
-              />
-            </div>
-          ) : secondaryAction ? (
+          {rowAction ? (
             <a
               className="blank-state-secondary-link"
-              href={secondaryAction.href}
-              aria-label={secondaryAction.label}
+              href={scopedHref(rowAction.href)}
+              aria-label={rowAction.label}
               data-blank-state-delegated-work-link={
                 item.source_family === "delegated_work" ? "true" : undefined
               }
-              data-review-result-link={isResultItem ? "true" : undefined}
+              data-review-result-link={isResultHref(rowAction.href) ? "true" : undefined}
             >
               <span className="continuities-action-label-full">
-                {secondaryAction.label}
+                {rowAction.label}
               </span>
               <span
                 className="continuities-action-label-compact"
@@ -1678,12 +1659,12 @@ function ContinuityItem({
             {highlighted && secondaryAction ? (
               <a
                 className="blank-state-secondary-link"
-                href={secondaryAction.href}
+                href={scopedHref(secondaryAction.href)}
                 aria-label={secondaryAction.label}
                 data-blank-state-delegated-work-link={
                   item.source_family === "delegated_work" ? "true" : undefined
                 }
-                data-review-result-link={isResultItem ? "true" : undefined}
+                data-review-result-link={isResultHref(secondaryAction.href) ? "true" : undefined}
               >
                 <span className="continuities-action-label-full">
                   {secondaryAction.label}
@@ -1700,7 +1681,7 @@ function ContinuityItem({
             item.exact_detail_href !== secondaryAction?.href ? (
               <a
                 className="blank-state-exact-detail-link"
-                href={item.exact_detail_href}
+                href={scopedHref(item.exact_detail_href)}
                 data-blank-state-exact-detail="true"
               >
                 View exact details
@@ -1790,11 +1771,12 @@ function PrimaryAction({
   onLocate: (entry: ProjectManagementEntryV02) => void;
   onActivate: (projectId: string) => void;
 }) {
+  const scopedHref = useProjectClientHref();
   if (action.kind === "link") {
     return (
       <a
         className="blank-state-primary-action"
-        href={action.href}
+        href={scopedHref(action.href)}
         aria-label={action.label}
         data-blank-state-primary-action={action.kind}
         data-workbench-entry-state={action.entry_state ?? undefined}
@@ -1807,13 +1789,7 @@ function PrimaryAction({
         data-augnes-primary-action={action.kind}
         data-augnes-visual-priority={SEMANTIC_VISUAL_PRIORITY.primaryAction}
       >
-        <span className="continuities-action-label-full">{action.label}</span>
-        <span
-          className="continuities-action-label-compact"
-          aria-hidden="true"
-        >
-          Open
-        </span>
+        {action.label}
       </a>
     );
   }
@@ -2707,6 +2683,7 @@ function ProjectOptions({
   directHostRoundTripAvailable: boolean;
   embedded?: boolean;
 }) {
+  const scopedHref = useProjectClientHref();
   const active = projection.project_summary.is_active;
   const content = (
     <div className="blank-state-options-grid">
@@ -2737,10 +2714,10 @@ function ProjectOptions({
               Automation stopped: {projection.automation.cycle.stop_reason.replaceAll("_", " ")}.
             </p>
           ) : null}
-          {projection.automation.cycle.run?.result_href ? <a href={projection.automation.cycle.run.result_href}>Open automated result</a> : null}
-          {projection.automation.cycle.run?.proposal_href ? <a href={projection.automation.cycle.run.proposal_href}>Review suggested change</a> : null}
-          {projection.automation.cycle.feedback_href ? <a href={projection.automation.cycle.feedback_href}>Share outcome</a> : null}
-          {active && projection.automation.inspector_href ? <a href={projection.automation.inspector_href} data-project-automation-inspector="true">View exact automation details</a> : null}
+          {projection.automation.cycle.run?.result_href ? <a href={scopedHref(projection.automation.cycle.run.result_href)}>Open automated result</a> : null}
+          {projection.automation.cycle.run?.proposal_href ? <a href={scopedHref(projection.automation.cycle.run.proposal_href)}>Review suggested change</a> : null}
+          {projection.automation.cycle.feedback_href ? <a href={scopedHref(projection.automation.cycle.feedback_href)}>Share outcome</a> : null}
+          {active && projection.automation.inspector_href ? <a href={scopedHref(projection.automation.inspector_href)} data-project-automation-inspector="true">View exact automation details</a> : null}
           <ProjectControls projection={projection} kind="automation" />
         </section>
 
@@ -2757,7 +2734,7 @@ function ProjectOptions({
                   <li key={`${item.why_included}:${index}`}>{publicBlankStateTextV01(item.summary ?? "Selected reviewed material")} · {publicBlankStateTextV01(item.why_included)}</li>
                 ))}
               </ul>
-              {active ? <a href={projection.personal_perspective.task_basis.inspector_href} data-personal-perspective-inspector="true">View exact inclusion details</a> : null}
+              {active ? <a href={scopedHref(projection.personal_perspective.task_basis.inspector_href)} data-personal-perspective-inspector="true">View exact inclusion details</a> : null}
             </div>
           ) : (
             <p className="blank-state-meta" data-personal-perspective-task-basis="absent">No reviewed Personal Perspective material is shown as part of the current work.</p>

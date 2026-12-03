@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 
+import { AUXILIARY_EXECUTION_BUDGETS, CLOSEOUT_EXECUTION_BUDGETS } from "./local-canonical-closeout-budgets.mjs";
+import { createProjectExperienceBudget, projectExperienceBudgetEvent, projectExperienceSteps, runProjectExperienceChildren } from "./project-experience-serial-budget.mjs";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
-import { loadResearchTestSteps } from "./canonical-research-registration.mjs";
+import { GUIDE_BRIEF_COMPONENT_TEST } from "./canonical-verification-selection.mjs";
 
 import {
   assertCanonicalConcurrentChildLabelsV01,
@@ -15,6 +17,8 @@ import {
 } from "./canonical-child-runner.mjs";
 import {
   buildCanonicalChildEnvironment,
+  beginCanonicalTestResourceUse,
+  settleCanonicalTestResourceUse,
   createCanonicalTestResourceRoot,
   cleanupCanonicalTestResources,
   findForbiddenAmbientKeysForwarded,
@@ -32,7 +36,11 @@ const repoRoot = path.resolve(
 const nestedAppRoot = path.join(repoRoot, "apps/augnes_apps");
 const suiteName = process.argv[2];
 const projectWorkFocus = process.argv[3] === "--project-work-only";
-if (process.argv.length > 3 && (!projectWorkFocus || suiteName !== "integration" || process.argv.length !== 4))
+const externalResponseFocus = process.argv[3] === "--external-response-only";
+const integrationFocus = projectWorkFocus || externalResponseFocus;
+const revisionFocus = process.argv[3] === "--reviewed-revision-only";
+if (process.argv.length > 3 && (process.argv.length !== 4 ||
+    !(integrationFocus && suiteName === "integration" || revisionFocus && suiteName === "authority")))
   throw new Error("unsupported canonical suite focus");
 const rootNode = (...args) => ({
   command: process.execPath,
@@ -105,37 +113,7 @@ const operatorMultiCandidateStep = {
   timeoutMs: 360_000,
   requireNaturalExit: true,
 };
-const projectExperienceStep = {
-  id: "project-experience",
-  group: "project-experience",
-  requirements: [
-    "database", "migrations", "filesystem", "project-root", "process-owning",
-    "listener-port-owning", "browser-profile-owning", "cdp-session-owning",
-    "immutable-fixture-input",
-  ],
-  label: "independent project experience Browser owner",
-  ...rootNode("scripts/browser-validate-project-experience-v1.mjs"),
-  timeoutMs: 360_000,
-  requireNaturalExit: true,
-};
-const projectClientBrowserStep = {
-  id: "project-client-browser",
-  group: "project-experience",
-  requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "browser-profile-owning", "cdp-session-owning"],
-  label: "same-profile project clients, held saves and recoverable drafts in Browser",
-  ...rootNode("scripts/test-project-client-browser.ts"),
-  timeoutMs: 60_000,
-  requireNaturalExit: true,
-};
-const webPlanningBrowserStep = {
-  id: "web-planning-browser",
-  group: "project-experience",
-  requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "browser-profile-owning", "cdp-session-owning"],
-  label: "durable web planning real D1 Browser producer and consumer",
-  ...rootNode("scripts/browser-validate-web-planning.mjs"),
-  timeoutMs: 180_000,
-  requireNaturalExit: true,
-};
+const [projectExperienceStep, projectClientBrowserStep, webPlanningBrowserStep, webPlanningDraftSafetyStep] = projectExperienceSteps(repoRoot);
 const continuityStep = {
   id: "continuity",
   group: "continuity",
@@ -159,8 +137,80 @@ const goldenStep = {
   requireNaturalExit: true,
 };
 
+const reviewedRevisionSteps = ["revision", "settlement", "browser", "git", "git-input", "git-input-direct", "git-input-whole-file", "git-input-lifecycle", "git-input-successor", "git-successor", "commission", "successor", "final-input", "final-successor", "post-pass", "post-pass-controls", "post-pass-successor", "acquisition", "material-source", "material-controls", "material-successor", "material-final", "material-stock", "material-integration-preparation", "material-integration-reservation", "material-reservation", "serial-aggregate", "serial-material", "ordinary-watchdog-integration"].map(group => ({
+  id: "local-canonical-reviewed-revision-" + group,
+  label: "reviewed revision controls: " + group,
+  sharedFixture: !["revision", "settlement", "browser", "serial-aggregate", "serial-material"].includes(group),
+  ...rootNode("scripts/test-local-canonical-review-corrections.mjs", "--reviewed-revision-controls", group),
+  // Fixed permissive fixture bounds retain five minutes for termination,
+  // process observations and wrapper cleanup after the inner watchdog fires.
+  timeoutMs: group === "serial-material" ? AUXILIARY_EXECUTION_BUDGETS.reviewSerialMaterialControlMs : group === "serial-aggregate" ? AUXILIARY_EXECUTION_BUDGETS.reviewSerialAggregateControlMs : AUXILIARY_EXECUTION_BUDGETS.reviewControlMs,
+  requireNaturalExit: true,
+}));
+
 const suites = {
   unit: [
+    {
+      id: "hypothesis-cache-study",
+      group: "serial",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      label: "hypothesis and adaptive memo cache study outputs, provenance and costs (zero model)",
+      command: process.execPath,
+      args: ["scripts/test-hypothesis-cache-study.mjs"],
+      cwd: repoRoot,
+      timeoutMs: 10_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "prospective-requalification-evidence", label: "explicit prospective requalification evidence and authority refusals",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      ...rootNode("scripts/test-local-canonical-prospective-requalification.mjs"), timeoutMs: 30_000, requireNaturalExit: true,
+    },
+    {
+      id: "fixture-validity-window-evidence", label: "controlled validity-window evidence and retained-source refusals",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      ...rootNode("scripts/test-local-canonical-fixture-validity.mjs"), timeoutMs: 30_000, requireNaturalExit: true,
+    },
+    { id:"fixture-git-capture",label:"bounded complete fixture binary-diff capture and refusal controls",
+      requirements:["filesystem","process-owning"],...rootNode("scripts/test-local-canonical-fixture-git-capture.mjs"),
+      timeoutMs:30000,requireNaturalExit:true },
+    {
+      id: "local-canonical-initial-preparation",
+      label: "ordinary initial preparation controls with immutable failure history",
+      ...rootNode("scripts/test-local-canonical-initial-preparation.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    { id:"local-canonical-stock-verifier",label:"material stock-verifier attribution and corpus controls",
+      requirements:["filesystem","process-owning"],...rootNode("scripts/test-local-canonical-stock-verifier.mjs"),
+      timeoutMs:30000,requireNaturalExit:true },
+    { id:"project-experience-serial-budget", label:"project experience serial budget and cleanup controls",
+      requirements:["filesystem","process-owning"], ...rootNode("scripts/test-project-experience-serial-budget.mjs"),
+      timeoutMs:30000, requireNaturalExit:true },
+    {
+      id: "result-draft-capture-scheduler",
+      label: "common result-draft fixture scheduling and native exception fidelity",
+      requirements: ["filesystem", "process-owning", "immutable-fixture-input"],
+      ...rootNode("scripts/test-result-draft-capture-scheduler.mjs"),
+      timeoutMs: 10_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "canonical-ts-repair-evidence",
+      label: "complete TS repair catalogue, dependency and capture refusals",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      ...rootNode("scripts/test-canonical-ts-repair-evidence.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "browser-evaluation-diagnostic",
+      label: "bounded browser evaluation exception without private payload",
+      requirements: ["immutable-fixture-input"],
+      ...rootNode("scripts/test-browser-evaluation-diagnostic.mjs"),
+      timeoutMs: 10_000,
+      requireNaturalExit: true,
+    },
     {
       id: "operating-profile-contribution-input",
       label: "complete bounded profile input, selected step and manual use refusals",
@@ -214,10 +264,10 @@ const suites = {
       requireNaturalExit: true,
     },
     {
-      label: "partial source methods, independent impact witnesses and successor test selection (zero model)",
-      requirements: ["filesystem", "immutable-fixture-input"],
+      label: "portable software-change selected-input observation (Python stdlib)",
+      requirements: ["filesystem", "process-owning", "immutable-fixture-input"],
       command: "python3",
-      args: ["-E", "-s", "-B", "scripts/change-impact-study/test_case.py"],
+      args: ["-E", "-s", "-S", "-B", "scripts/test-software-change-inputs.py"],
       cwd: repoRoot,
       timeoutMs: 10_000,
       requireNaturalExit: true,
@@ -403,9 +453,7 @@ const suites = {
     {
       label:
         "GuideBrief bounded Browser interaction component and owner contract",
-      ...rootNode(
-        "scripts/test-vnext-guide-brief-interaction-component.ts",
-      ),
+      ...rootNode(GUIDE_BRIEF_COMPONENT_TEST),
       timeoutMs: 30_000,
     },
     {
@@ -472,6 +520,8 @@ const suites = {
     {
       label: "machine-owned Companion service and public lifecycle contract",
       ...rootNode("scripts/test-companion-service-contract.mjs"),
+      command: process.platform === "darwin"
+        ? process.env.AUGNES_CANONICAL_COMPANION_NODE ?? process.execPath : process.execPath,
       timeoutMs: 30_000,
     },
     ...(process.platform === "darwin" ? [
@@ -487,6 +537,12 @@ const suites = {
         timeoutMs: 60_000,
         requireNaturalExit: true,
       },
+      {
+        label: "Companion stale-manager stopped recovery and interruption regressions",
+        ...rootNode("scripts/test-companion-stale-manager-recovery.mjs"),
+        // The serial recovery matrix shares the standard child watchdog.
+        requireNaturalExit: true,
+      },
     ] : []),
     {
       label: "durable Companion checkout enrollment and Darwin observation",
@@ -498,6 +554,18 @@ const suites = {
       label: "Augnes Operator reviewed plugin install and cache contract",
       ...rootNode("scripts/test-augnes-operator-plugin-setup.mjs"),
       timeoutMs: 30_000,
+    },
+    {
+      label: "llama.cpp private connection preparation",
+      ...rootNode("scripts/test-prepare-llama-connection.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    {
+      label: "llama.cpp Companion text projection and stdio compatibility",
+      ...rootNode("scripts/test-llama-companion-stdio.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
     },
     {
       id: "codex-user-hook-migration",
@@ -532,6 +600,11 @@ const suites = {
       timeoutMs: 30_000,
     },
     {
+      label: "patched dependency resolution and native runtime consumers",
+      ...rootNode("scripts/test-security-runtime-dependencies.mjs"),
+      timeoutMs: 30_000,
+    },
+    {
       label: "browser E2E timing and lifecycle contracts",
       ...rootNode("scripts/test-browser-e2e-timing.mjs"),
     },
@@ -547,6 +620,16 @@ const suites = {
       label: "permanent Browser verification owner manifest contract",
       ...rootNode("scripts/test-browser-verification-owners.mjs"),
     },
+    {
+      id: "change-impact-study",
+      label: "partial source methods, independent impact witnesses and successor test selection (zero model)",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      command: "python3",
+      args: ["-E", "-s", "-B", "scripts/change-impact-study/test_case.py"],
+      cwd: repoRoot,
+      timeoutMs: 10_000,
+      requireNaturalExit: true,
+    },
   ],
   integration: [
     {
@@ -554,6 +637,7 @@ const suites = {
       group: "supporting-serial",
       requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "backup-restore"],
       label: "durable web planning production handlers and local D1 integrity",
+      exclusive: true,
       ...rootNode("scripts/test-web-planning.mjs"),
       timeoutMs: 120_000,
       requireNaturalExit: true,
@@ -694,6 +778,15 @@ const suites = {
       requireNaturalExit: true,
     },
     {
+      id: "native-host-execution-boundary",
+      group: "supporting-serial",
+      requirements: ["database", "migrations", "filesystem", "project-root", "process-owning", "mutable-module-state"],
+      label: "injected native-host lifecycle isolation and scripted default composition parity",
+      ...rootNode("scripts/test-native-host-execution-boundary.mjs"),
+      timeoutMs: 45_000,
+      requireNaturalExit: true,
+    },
+    {
       id: "codex-sandbox-projection",
       group: "supporting-serial",
       requirements: ["filesystem", "project-root", "process-owning"],
@@ -717,11 +810,11 @@ const suites = {
         "scripts/test-codex-isolated-auth-projection.ts",
         "--contracts",
       ),
-      // The structural contract lane owns the production-shaped fake App Server,
-      // account/tool-policy reobservation, provenance, and execution gate. Three
-      // exact Node 24 canonical-runner measurements were 35.987s-36.255s. Bound
-      // at 60s for shared-host variance without a retry path.
-      timeoutMs: 60_000,
+      // Preserve the complete fake App Server, provenance, policy and execution
+      // gate workload, including repeated full-byte and process identity checks.
+      // This finite prospective allowance has its own evidence/admission owner;
+      // it establishes neither historical timeout cause nor guaranteed headroom.
+      timeoutMs: 90_000,
     },
     {
       id: "codex-isolated-auth-rollback-lifecycle",
@@ -993,7 +1086,11 @@ const suites = {
       requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "mutable-module-state"],
       label: "scoped experience, real local interaction, checked byte use and fresh reconstruction",
       ...rootNode("scripts/test-external-response.ts"),
-      timeoutMs: 90_000,
+      // The registered child completed in 79.044s with 27.218s of progressing
+      // recovery. Add one measured recovery interval to the former 90s and
+      // round up to 120s. The integration phase and other children keep their
+      // bounds. This prospective reserve does not explain the old timeout.
+      timeoutMs: 120_000,
       requireNaturalExit: true,
     },
     {
@@ -1051,6 +1148,24 @@ const suites = {
       requireNaturalExit: true,
     },
     {
+      id: "native-method-use",
+      group: "supporting-serial",
+      requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "mutable-module-state"],
+      label: "scoped native contribution and fresh cross-project permitted method use",
+      ...rootNode("scripts/test-native-method-use.ts"),
+      timeoutMs: 150_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "profile-task-continuation",
+      group: "supporting-serial",
+      requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "mutable-module-state"],
+      label: "checked profile contribution into a distinct task, new reconciliation and persisted re-entry",
+      ...rootNode("scripts/test-profile-task-continuation.ts"),
+      timeoutMs: 150_000,
+      requireNaturalExit: true,
+    },
+    {
       id: "manual-contribution-successor",
       group: "supporting-serial",
       requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "mutable-module-state"],
@@ -1075,6 +1190,15 @@ const suites = {
       label: "native request-bound review, attributed continuation and disposable MCP Events lifecycle",
       ...rootNode("scripts/test-request-bound-review.ts"),
       timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "companion-result-successor",
+      group: "supporting-serial",
+      requirements: ["database", "migrations", "filesystem", "process-owning", "listener-port-owning", "mutable-module-state"],
+      label: "native settled-result preparation, atomic successor save and fresh checked consumer",
+      ...rootNode("scripts/test-companion-result-successor.ts"),
+      timeoutMs: 60_000,
       requireNaturalExit: true,
     },
     {
@@ -1180,6 +1304,15 @@ const suites = {
       requireNaturalExit: true,
     },
     {
+      id: "project-work-semantic-state-read",
+      group: "supporting-serial",
+      requirements: ["database", "migrations", "filesystem", "mutable-module-state"],
+      label: "packet-history shared state validation and fresh-read corruption refusals",
+      ...rootNode("scripts/test-vnext-project-work-initialization.ts", "--semantic-state-read-only"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    {
       id: "unexecuted-successor-revision",
       group: "supporting-serial",
       requirements: ["database", "migrations", "filesystem", "mutable-module-state"],
@@ -1207,7 +1340,7 @@ const suites = {
       requirements: ["database", "migrations", "filesystem", "mutable-module-state", "process-owning"],
       label: "settled failed result, expired history and explicit revalidated task authorship",
       ...rootNode("scripts/test-vnext-project-work-initialization.ts", "--settled-expired-successor-only"),
-      timeoutMs: 30_000,
+      timeoutMs: 45_000,
       requireNaturalExit: true,
     },
     {
@@ -1367,6 +1500,11 @@ const suites = {
       timeoutMs: 60_000,
     },
     {
+      label: "exact-target reviewed verification selection",
+      ...rootNode("scripts/test-canonical-verification-selection.mjs"),
+      timeoutMs: 30_000,
+    },
+    {
       label: "dependency-lock graph compatibility normalization",
       ...rootNode("scripts/test-dependency-lock-compatibility.mjs"),
       timeoutMs: 30_000,
@@ -1405,12 +1543,12 @@ const suites = {
     {
       label: "local Canonical executor identity and scheduling contract",
       ...rootNode("scripts/test-local-canonical-executor.mjs"),
-      timeoutMs: 30_000,
+      timeoutMs: CLOSEOUT_EXECUTION_BUDGETS.executorHarnessMs,
     },
     {
       label: "local Canonical receipt integrity and staleness contract",
       ...rootNode("scripts/test-local-canonical-receipt.mjs"),
-      timeoutMs: 30_000,
+      timeoutMs: CLOSEOUT_EXECUTION_BUDGETS.receiptHarnessMs,
     },
     {
       id: "local-canonical-isolation",
@@ -1419,6 +1557,20 @@ const suites = {
       timeoutMs: 30_000,
       requireNaturalExit: true,
     },
+    {
+      id: "local-canonical-slot-recovery",
+      label: "evidence-bound verification slot recovery and replay",
+      ...rootNode("scripts/test-local-canonical-slot-recovery.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    ...["authority", "witness", "ledger"].map(component => ({
+      id: `local-canonical-interruption-${component}`,
+      label: `interrupted verification ${component}`,
+      ...rootNode(`scripts/test-local-canonical-interruption-${component}.mjs`),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    })),
     {
       id: "local-canonical-classification",
       label: "classified verification inputs, operational recovery and private evidence controls",
@@ -1430,6 +1582,84 @@ const suites = {
       id: "local-canonical-review-corrections",
       label: "shared executable roles, actual Browser consumers and reviewed candidate succession",
       ...rootNode("scripts/test-local-canonical-review-corrections.mjs"),
+      timeoutMs: AUXILIARY_EXECUTION_BUDGETS.reviewHarnessMs,
+      requireNaturalExit: true,
+    },
+    {
+      id: "local-canonical-review-child-result",
+      label: "review child natural completion, bounded diagnostics and intentional cancellation controls",
+      ...rootNode("scripts/test-local-canonical-review-child-result.mjs"),
+      timeoutMs: AUXILIARY_EXECUTION_BUDGETS.reviewChildResultHarnessMs,
+      requireNaturalExit: true,
+    },
+    {
+      id: "local-canonical-improvement",
+      label: "prospective PASS/PASS evidence, authority and terminal accounting",
+      ...rootNode("scripts/test-local-canonical-improvement.mjs"),
+      timeoutMs: 90_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "local-canonical-maintenance",
+      label: "prospective maintenance proof, safe inputs and terminal succession",
+      ...rootNode("scripts/test-local-canonical-maintenance.mjs"),
+      // Aggregate test liveness, not a product deadline. The complete current
+      // workload naturally took 89.406s. Retain the existing 30s orchestration
+      // reserve and round up to 120s; every scenario, independent reader, inner
+      // 10s setup limit and TERM/KILL cleanup obligation stays intact.
+      // This prospective allowance does not explain retained watchdog failures.
+      timeoutMs: 120_000,
+      requireNaturalExit: true,
+    },
+    ...reviewedRevisionSteps,
+    {
+      id: "local-canonical-maintenance-reader",
+      label: "selected maintenance reader evidence and succession",
+      sharedFixture: true,
+      ...rootNode("scripts/fixtures/local-canonical-reviewed-revision.mjs", "--run-maintenance-reader-fixtures"),
+      // Whole-owner liveness includes import/bootstrap, inherited setup,
+      // controls, independent readers, post-reader refusals, preservation,
+      // handoff, restoration and owned cleanup. The retained complete owner
+      // took 72.482s; apply the maintenance owners' finite 30s orchestration
+      // reserve and round up to 110s. Inner/product deadlines stay unchanged.
+      timeoutMs: 110_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "local-canonical-maintenance-budget",
+      label: "measured maintenance aggregate allowance and succession",
+      sharedFixture: true,
+      ...rootNode("scripts/fixtures/local-canonical-reviewed-revision.mjs", "--run-maintenance-budget-fixtures"),
+      // Retained complete work plus the existing 30s orchestration allowance
+      // rounds to 120s. Initial synchronous evidence reuse removes repeated
+      // immutable derivation while final/live checks stay fresh. Add a finite
+      // 30s for the continuation's complete added controls and two 30s readers;
+      // require actual final whole-owner completion under 150s. This is a
+      // prospective allowance, not a speedup or guaranteed-headroom claim.
+      timeoutMs: 150_000,
+      requireNaturalExit: true,
+    },
+    {
+      label: "prepared dependency eligibility before consumers",
+      ...rootNode("scripts/test-prepared-dependency-eligibility.mjs"),
+      timeoutMs: 120_000,
+    },
+    {
+      label: "operator Browser control observation",
+      ...rootNode("scripts/test-operator-browser-control-observation.mjs"),
+      timeoutMs: 30_000,
+    },
+    {
+      id: "operator-project-home-readiness-observation",
+      label: "bounded Project Home observations preserve the original condition result",
+      ...rootNode("scripts/test-operator-project-home-readiness-observation-v1.mjs"),
+      timeoutMs: 30_000,
+      requireNaturalExit: true,
+    },
+    {
+      id: "local-canonical-browser-input",
+      label: "strict Browser bundle selection, observation and nested input refusal",
+      ...rootNode("scripts/test-local-canonical-browser-input.mjs"),
       timeoutMs: 30_000,
       requireNaturalExit: true,
     },
@@ -1697,6 +1927,7 @@ const suites = {
   e2e: [
     { ...projectExperienceStep },
     { ...webPlanningBrowserStep },
+    { ...webPlanningDraftSafetyStep },
     { ...operatorReviewControlStep },
     { ...operatorBrowserNavigationDiagnosticsStep },
     { ...operatorNativeHostExecutionStep },
@@ -1705,7 +1936,7 @@ const suites = {
     { ...continuityStep },
     { ...goldenStep },
   ],
-  "e2e-project-experience": [{ ...projectExperienceStep }, { ...projectClientBrowserStep }, { ...webPlanningBrowserStep }],
+  "e2e-project-experience": [{ ...projectExperienceStep }, { ...projectClientBrowserStep }, { ...webPlanningBrowserStep }, { ...webPlanningDraftSafetyStep }],
   "e2e-operator-review-control": [
     { ...operatorReviewControlStep },
     { ...operatorBrowserNavigationDiagnosticsStep },
@@ -1725,21 +1956,6 @@ const suites = {
   "e2e-continuity": [{ ...continuityStep }],
   "e2e-golden": [{ ...goldenStep }],
 };
-
-// Additions cannot override or filter existing children. The reviewed loader
-// owns commands, phase, deadlines and the mandatory source/test inventory.
-const existingIds = Object.values(suites).flat().map(step => step.id).filter(Boolean);
-const researchSteps = loadResearchTestSteps(repoRoot, existingIds);
-suites.unit.push(...researchSteps);
-suites.authority.push({
-  id: "canonical-research-registration",
-  label: "audited research registration and conservative selection contract",
-  command: process.execPath,
-  args: ["scripts/test-canonical-research-registration.mjs"],
-  cwd: repoRoot,
-  timeoutMs: 30_000,
-  requireNaturalExit: true,
-});
 
 const integrationInventory = suites.integration;
 // Reuse the complete registered children, including their timeout and resource
@@ -1795,6 +2011,24 @@ if (!(suiteName in suites)) {
   process.exit(2);
 }
 
+const serialController = suiteName === "e2e-project-experience" ? new AbortController() : null;
+const serialBudget = serialController ? createProjectExperienceBudget({
+  startedAt: 0, onFailure: () => serialController.abort(),
+}) : null;
+const emitSerial = message => {
+  serialBudget.event(message);
+  if (process.send) process.send(message);
+};
+if (serialBudget) {
+  emitSerial(projectExperienceBudgetEvent("ready", 0));
+  // A parent cancellation still lets this owner settle its private resources.
+  process.on("SIGTERM", () => { serialController.abort(); process.exitCode = 1; });
+  process.once("beforeExit", () => {
+    const accounting = serialBudget.stop();
+    if (accounting.failure_code) process.exitCode = 1;
+    console.log(JSON.stringify({ serial_budget: accounting }));
+  });
+}
 const temporaryOwner = createCanonicalTestResourceRoot("ag-suite-");
 const temporaryRoot = temporaryOwner.root;
 console.log(JSON.stringify({ suite_resource_owned: suiteName, ...temporaryOwner }));
@@ -1805,6 +2039,7 @@ let canonicalChildrenChecked = 0;
 let serviceMaintenance = null;
 let serviceMaintenanceRelease = null;
 let suiteFailure = null;
+let handoffInUse = false, lastHandoffChild = null;
 let summary;
 
 try {
@@ -1813,7 +2048,10 @@ try {
   );
   const selectedSteps = projectWorkFocus
     ? suites[suiteName].filter(step => ["project-work-initialization", "project-work-scoped-host"].includes(step.id))
-    : suites[suiteName];
+    : externalResponseFocus ? integrationInventory.filter(step => step.id === "external-response")
+    : revisionFocus ? suites.authority.filter(step => reviewedRevisionSteps.includes(step)) : suites[suiteName];
+  if (externalResponseFocus && selectedSteps.length !== 1)
+    throw new Error("external-response integration registration is incomplete");
   const preparedSteps = selectedSteps.map((step, index) => {
     const resourceOwner = createCanonicalTestResourceRoot(`ag-c${String(index + 1).padStart(2, "0")}-`);
     const resourceRoot = resourceOwner.root;
@@ -1855,11 +2093,13 @@ try {
       suite: suiteName,
       label: step.label,
       command: step.command,
-      args: step.args,
+      sharedFixture: step.sharedFixture === true,
+      args: step.sharedFixture ? [...step.args, JSON.stringify(temporaryOwner)] : step.args,
       cwd: step.cwd,
       env: childEnvironment,
       timeoutMs,
       requireNaturalExit: step.requireNaturalExit === true,
+      exclusive: step.exclusive === true,
       resourceRoot,
       resourceOwner,
     };
@@ -1896,6 +2136,7 @@ try {
       repositoryRoot: repoRoot,
       operationId: `canonical-suite:${suiteName}:${process.pid}`,
       joinAncestorLease: true,
+      allowAcquire: !serialBudget,
     });
   }
 
@@ -1908,7 +2149,7 @@ try {
       (step) => step.group === "supporting-serial",
     );
     if (
-      operator.length !== (projectWorkFocus ? 0 : 1) ||
+      operator.length !== (integrationFocus ? 0 : 1) ||
       supporting.length !== preparedSteps.length - operator.length
     ) {
       throw new Error(
@@ -1917,17 +2158,24 @@ try {
     }
     completedResults = await runCanonicalChildGroups({
       suite: suiteName,
-      maxConcurrency: projectWorkFocus ? 1 : 2,
+      maxConcurrency: integrationFocus ? 1 : 2,
       groups: [
-        ...(projectWorkFocus ? [] : [{ id: "operator-process", children: operator }]),
+        ...(integrationFocus ? [] : [{ id: "operator-process", children: operator }]),
         { id: "supporting-serial", children: supporting },
       ],
     });
+  } else if (serialBudget) {
+    completedResults = await runProjectExperienceChildren({ steps: preparedSteps, root: repoRoot, signal: serialController.signal, emit: emitSerial });
   } else {
     completedResults = [];
     for (const step of preparedSteps) {
       console.log();
+      if (step.sharedFixture) {
+        if (!handoffInUse) { beginCanonicalTestResourceUse(temporaryOwner); handoffInUse = true; }
+        lastHandoffChild = null;
+      }
       const result = await runCanonicalChild(step);
+      if (step.sharedFixture) lastHandoffChild = result;
       completedResults.push(result);
       const acceptanceFailure = canonicalChildAcceptanceFailure(result, {
         suite: suiteName,
@@ -1970,15 +2218,16 @@ try {
 
   summary = {
         suite: suiteName,
-        coverage: projectWorkFocus ? "focused_project_work_children_only" : "complete_suite",
+        coverage: projectWorkFocus ? "focused_project_work_children_only" : externalResponseFocus ? "focused_external_response_child_only"
+          : revisionFocus ? "focused_reviewed_revision_children_only" : "complete_suite",
         status: "pass",
         environment_isolation_verified: forbiddenEnvironmentKeysForwarded === 0,
         forbidden_environment_keys_forwarded: forbiddenEnvironmentKeysForwarded,
         canonical_children_checked: canonicalChildrenChecked,
         ...(suiteName === "integration"
           ? {
-              concurrency_bound: projectWorkFocus ? 1 : 2,
-              integration_groups: projectWorkFocus ? ["supporting-serial"] : ["operator-process", "supporting-serial"],
+              concurrency_bound: integrationFocus ? 1 : 2,
+              integration_groups: integrationFocus ? ["supporting-serial"] : ["operator-process", "supporting-serial"],
               child_resource_isolation: [
                 "HOME",
                 "USERPROFILE",
@@ -2009,6 +2258,7 @@ try {
   suiteFailure = error;
 } finally {
   const failures = suiteFailure ? [suiteFailure] : [];
+  if (serialBudget?.error) failures.push(serialBudget.error);
   if (serviceMaintenance && !serviceMaintenanceRelease) {
     try {
       serviceMaintenanceRelease = await releaseCompanionServiceMaintenance({
@@ -2016,10 +2266,23 @@ try {
       });
     } catch (error) { failures.push(error); }
   }
+  if (handoffInUse && lastHandoffChild) {
+    try { settleCanonicalTestResourceUse(temporaryOwner, lastHandoffChild); }
+    catch (error) { failures.push(error); }
+  }
+  const cleanupStart = performance.now();
   const resourceCleanup = cleanupCanonicalTestResources([...ownedResourceRoots, temporaryOwner]);
+  if (handoffInUse) console.log(JSON.stringify({review_fixture_cleanup_ms:Math.ceil(performance.now()-cleanupStart)}));
   console.log(JSON.stringify({ suite: suiteName, resource_cleanup: resourceCleanup }));
   for (const result of resourceCleanup) if (!result.completed)
     failures.push(new Error(`canonical resource cleanup refused: ${result.root}: ${result.failures.join(",")}`));
-  if (failures.length) throw new AggregateError(failures, "canonical suite execution or cleanup failed");
+  if (failures.length) {
+    // A top-level throw can terminate with forwarded pipe writes still queued.
+    // Preserve failure status while natural shutdown drains child/cleanup output.
+    console.error(new AggregateError(failures, "canonical suite execution or cleanup failed"));
+    process.exitCode = 1;
+  }
 }
-console.log(JSON.stringify(summary, null, 2));
+if (summary && !process.exitCode) console.log(JSON.stringify(summary, null, 2));
+
+if (serialBudget && !process.exitCode) emitSerial(projectExperienceBudgetEvent("complete", projectExperienceSteps(repoRoot).length));

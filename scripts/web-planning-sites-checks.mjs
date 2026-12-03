@@ -19,19 +19,47 @@ const sqlParts=text=>text.split('--> statement-breakpoint').map(s=>s.trim());
 async function migrationParity(folder,generated) {
   const journal=await json(path.join(folder,'meta/_journal.json'));
   assert.equal(journal.dialect,'sqlite');
-  assert.deepEqual(journal.entries.map(e=>[e.idx,e.tag,e.breakpoints]),[[0,'0000_web_planning',true],[1,'0001_schema_version',true],[2,'0002_revision_files',true],[3,'0003_cumulative_history',true]]);
+  assert.deepEqual(journal.entries.map(e=>[e.idx,e.tag,e.breakpoints]),[[0,'0000_web_planning',true],[1,'0001_schema_version',true],[2,'0002_revision_files',true],[3,'0003_cumulative_history',true],[4,'0004_complete_exchange_files',true],[5,'0005_return_destination',true],[6,'0006_request_participation',true],[7,'0007_independent_projects',true],[8,'0008_work_continuation',true],[9,'0009_public_requests',true],[10,'0010_request_applications',true],[11,'0011_received_work',true],[12,'0012_read_only_sharing',true]]);
   assert(journal.entries.every((e,i)=>i===0||e.when>journal.entries[i-1].when));
-  const snapshots=await Promise.all(['0000','0001','0002','0003'].map(n=>json(path.join(folder,`meta/${n}_snapshot.json`))));
+  const snapshots=await Promise.all(['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012'].map(n=>json(path.join(folder,`meta/${n}_snapshot.json`))));
   assert.deepEqual(shape(snapshots[0]),shape(snapshots[1]),'historical snapshots changed');
-  assert.deepEqual(shape(snapshots[3]),shape(generated.snapshot),'Drizzle schema/snapshot drift');
-  assert.equal(snapshots[1].prevId,snapshots[0].id);assert.equal(snapshots[2].prevId,snapshots[1].id);assert.equal(snapshots[3].prevId,snapshots[2].id);
+  assert.deepEqual(shape(snapshots[12]),shape(generated.snapshot),'Drizzle schema/snapshot drift');
+  assert.equal(snapshots[12].prevId,snapshots[11].id);
+  assert.equal(snapshots[11].prevId,snapshots[10].id);
+  assert.equal(snapshots[10].prevId,snapshots[9].id);
+  assert.equal(snapshots[9].prevId,snapshots[8].id);
+  assert.equal(snapshots[8].prevId,snapshots[7].id);
+  assert.equal(snapshots[7].prevId,snapshots[6].id);
+  assert.equal(snapshots[6].prevId,snapshots[5].id);assert.equal(snapshots[5].prevId,snapshots[4].id);assert.equal(snapshots[4].prevId,snapshots[3].id);assert.equal(snapshots[1].prevId,snapshots[0].id);assert.equal(snapshots[2].prevId,snapshots[1].id);assert.equal(snapshots[3].prevId,snapshots[2].id);
   const initial=await readFile(path.join(folder,'0000_web_planning.sql'),'utf8');
   const oldStatements=await generateSQLiteMigration(await generateSQLiteDrizzleJson({}),snapshots[0]);
   assert.deepEqual(sqlParts(initial),oldStatements.map(s=>s.trim()),'historical Drizzle schema/SQL drift');
   const upgrade=await readFile(path.join(folder,'0002_revision_files.sql'),'utf8');
   const cumulative=await readFile(path.join(folder,'0003_cumulative_history.sql'),'utf8');
+  const files=await readFile(path.join(folder,'0004_complete_exchange_files.sql'),'utf8');
+  const uses=await readFile(path.join(folder,'0005_return_destination.sql'),'utf8');
+  const participation=await readFile(path.join(folder,'0006_request_participation.sql'),'utf8');
+  // Compare the replacement table's final semantic name; no constraint, column
+  // or index text is normalized away.
+  const projects=(await readFile(path.join(folder,'0007_independent_projects.sql'),'utf8')).replaceAll('__new_web_planning_workspace','web_planning_workspace');
+  const continuation=(await readFile(path.join(folder,'0008_work_continuation.sql'),'utf8')).replaceAll('__new_web_planning_schema','web_planning_schema');
+  const publications=await readFile(path.join(folder,'0009_public_requests.sql'),'utf8');
+  const applications=await readFile(path.join(folder,'0010_request_applications.sql'),'utf8');
+  const received=await readFile(path.join(folder,'0011_received_work.sql'),'utf8');
+  const sharing=(await readFile(path.join(folder,'0012_read_only_sharing.sql'),'utf8')).replaceAll('__new_web_planning_continuation','web_planning_continuation');
   for(const statement of generated.statements){
-    const owner=/^CREATE TABLE `web_planning_(revision|schema)`/.test(statement)?cumulative:/^CREATE TABLE `web_planning_file`/.test(statement)?upgrade:initial;
+    if(statement.startsWith('CREATE INDEX `web_planning_continuation_recipient`')){
+      assert.equal(received.trim(),statement.trim(),'Drizzle schema/SQL drift');
+    }
+    if(/^CREATE (TABLE|INDEX) `web_planning_continuation/.test(statement)){
+      assert(sharing.includes(statement.trim()),'Drizzle schema/SQL drift');
+      continue;
+    }
+    if (/^CREATE (?:TABLE|(?:UNIQUE )?INDEX) `web_planning_(?:intake_|request_application)/.test(statement)) {
+      assert(applications.includes(statement.trim()),'Drizzle schema/SQL drift');
+      continue;
+    }
+    const owner=/^CREATE (TABLE|INDEX) `web_planning_public_request/.test(statement)?publications:/^CREATE (TABLE|INDEX) `web_planning_schema/.test(statement)?continuation:/^CREATE (TABLE|(?:UNIQUE )?INDEX) `web_planning_workspace/.test(statement)||statement.startsWith('CREATE UNIQUE INDEX `web_planning_participation_identity`')?projects:/^CREATE (TABLE|INDEX) `web_planning_participation/.test(statement)?participation:statement.startsWith('CREATE INDEX `web_planning_return_destination`')?uses:/^CREATE TABLE `web_planning_revision`/.test(statement)?cumulative:/^CREATE TABLE `web_planning_(file|file_part)`/.test(statement)?files:initial;
     assert(owner.includes(statement.trim()),'Drizzle schema/SQL drift');
   }
   assert.match(upgrade,/RAISE\(ABORT, 'file_history_count_exceeded'\)/);
@@ -58,8 +86,8 @@ export async function checkSitesArtifact(artifact,code) {
   const tree=(await readdir(artifact,{recursive:true,withFileTypes:true})).filter(e=>e.isFile())
     .map(e=>path.relative(artifact,path.join(e.parentPath,e.name))).sort();
   assert.deepEqual(tree,[
-    '.openai/drizzle/0000_web_planning.sql','.openai/drizzle/0001_schema_version.sql','.openai/drizzle/0002_revision_files.sql','.openai/drizzle/0003_cumulative_history.sql',
-    '.openai/drizzle/meta/0000_snapshot.json','.openai/drizzle/meta/0001_snapshot.json', '.openai/drizzle/meta/0002_snapshot.json','.openai/drizzle/meta/0003_snapshot.json','.openai/drizzle/meta/_journal.json',
+    '.openai/drizzle/0000_web_planning.sql','.openai/drizzle/0001_schema_version.sql','.openai/drizzle/0002_revision_files.sql','.openai/drizzle/0003_cumulative_history.sql','.openai/drizzle/0004_complete_exchange_files.sql','.openai/drizzle/0005_return_destination.sql','.openai/drizzle/0006_request_participation.sql','.openai/drizzle/0007_independent_projects.sql','.openai/drizzle/0008_work_continuation.sql','.openai/drizzle/0009_public_requests.sql','.openai/drizzle/0010_request_applications.sql','.openai/drizzle/0011_received_work.sql','.openai/drizzle/0012_read_only_sharing.sql',
+    '.openai/drizzle/meta/0000_snapshot.json','.openai/drizzle/meta/0001_snapshot.json', '.openai/drizzle/meta/0002_snapshot.json','.openai/drizzle/meta/0003_snapshot.json','.openai/drizzle/meta/0004_snapshot.json','.openai/drizzle/meta/0005_snapshot.json','.openai/drizzle/meta/0006_snapshot.json','.openai/drizzle/meta/0007_snapshot.json','.openai/drizzle/meta/0008_snapshot.json','.openai/drizzle/meta/0009_snapshot.json','.openai/drizzle/meta/0010_snapshot.json','.openai/drizzle/meta/0011_snapshot.json','.openai/drizzle/meta/0012_snapshot.json','.openai/drizzle/meta/_journal.json',
     '.openai/hosting.json','server/.vite/manifest.json','server/index.js','server/wrangler.json',
   ]);
   assert.deepEqual(await json(path.join(artifact,'.openai/hosting.json')),{d1:'DB',r2:null});
@@ -132,14 +160,14 @@ export async function exerciseSitesBootstrap({start,artifact,code,runtimeConfig,
   }
   await server.db.prepare('DELETE FROM web_planning_schema').run();
   assert.equal((await request(server)).status,503);assert.equal(await count(server),0);
-  await server.db.prepare('INSERT INTO web_planning_schema(version) VALUES (3)').run();
+  await server.db.prepare('INSERT INTO web_planning_schema(version) VALUES (6)').run();
   const direct=await start('sites-direct-entry',options);
   assert.equal((await request(direct)).status,200);assert.equal(await count(direct),1);
   const responses=await Promise.all(Array.from({length:8},()=>request(server,undefined,navigation('cross-site'))));
   assert.deepEqual(responses.map(r=>r.status),Array(8).fill(200));assert.equal(await count(server),1);
   const expected={singleton:1,workspace_id:server.env.WORKSPACE_ID,project_id:server.env.PROJECT_ID,
     author_ref:server.env.AUTHOR_REF,owner_login_hash:hash(server.env.OWNER_EMAIL.toLowerCase())};
-  assert.deepEqual(await server.db.prepare('SELECT * FROM web_planning_workspace').first(),expected);
+  assert.deepEqual(await server.db.prepare('SELECT singleton,workspace_id,project_id,author_ref,owner_login_hash FROM web_planning_workspace').first(),expected);
   for(const site of ['none','same-origin','same-site','cross-site']) {
     assert.equal((await request(server,undefined,navigation(site))).status,200);assert.equal(await count(server),1);
   }
@@ -156,11 +184,14 @@ export async function exerciseSitesBootstrap({start,artifact,code,runtimeConfig,
   // Constraint tests execute the staged Drizzle material on real D1, including
   // boundaries otherwise masked by the application's validation/conditional SQL.
   const db=server.db;
-  assert.deepEqual((await db.prepare('SELECT version FROM web_planning_schema').all()).results,[{version:3}]);
-  assert.equal((await db.prepare('SELECT count(*) n FROM __drizzle_migrations').first()).n,4);
-  await assert.rejects(db.prepare('INSERT INTO web_planning_schema VALUES (3)').run());
+  assert.deepEqual((await db.prepare('SELECT version FROM web_planning_schema').all()).results,[{version:6}]);
+  const expectedMigrations=readMigrationFiles({migrationsFolder:options.migrationsFolder})
+    .map(({hash,folderMillis})=>({hash,created_at:folderMillis}));
+  const appliedMigrations=await db.prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at').all();
+  assert.deepEqual(appliedMigrations.results,expectedMigrations,'Applied D1 migrations must match the staged Sites journal and SQL');
+  await assert.rejects(db.prepare('INSERT INTO web_planning_schema VALUES (6)').run());
   await assert.rejects(db.prepare('INSERT INTO web_planning_schema VALUES (1)').run());
-  await assert.rejects(db.prepare('UPDATE web_planning_workspace SET singleton=2').run());
+  await assert.rejects(db.prepare('UPDATE web_planning_workspace SET singleton=0').run());
   const insert=(work,revision,requestKey,envelope='{}',workspace=expected.workspace_id)=>db.prepare(
     'INSERT INTO web_planning_revision VALUES (?,?,?,?,?,?,?,?)').bind(workspace,expected.project_id,work,revision,'fp',requestKey,'request-fp',envelope).run();
   for(const n of [0,1.5,9007199254740992])await assert.rejects(insert('constraint',n,'key'));

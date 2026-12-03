@@ -39,7 +39,7 @@ import {
   requestVNextOperatorStrategicAdvantageTransferV01,
   type VNextOperatorStrategicAdvantageTransferDependenciesV01,
 } from "@/lib/vnext/runtime/operator-pilot-strategic-advantage-transfer";
-import { readDefaultModelGatewayLocalCapabilityV01 } from "@/lib/vnext/model-gateway/model-gateway";
+import { readDefaultModelGatewayLocalCapabilityV01 } from "@/lib/vnext/model-gateway/local-capability";
 import { createCanonicalTestStrategicTransportDependenciesV01 } from "@/lib/vnext/model-gateway/canonical-test-strategic-transport";
 import {
   ProjectVerifyReconciliationReadErrorV01,
@@ -199,7 +199,7 @@ export function createVNextOperatorSemanticReviewHandlersV01(
           config,
           clock: options.clock,
         }),
-        work_initialization: readProjectWorkInitializationV01(db, config),
+        work_initialization: readProjectWorkInitializationV01(db, config, { include_result_basis: true }),
         inspector_href: createSharedInspectorHrefV01({
           target_kind: "project_coordination",
         }),

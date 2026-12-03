@@ -1,9 +1,14 @@
+import { selectBrowserPath, strictNetworkSandboxLaunch } from "./local-canonical-browser-input.mjs";
 // One disposable workspace, one ordinary browser profile, two independently
 // authenticated tabs. Production components and route handlers own all writes.
 import assert from "node:assert/strict";
+import { checkControlBoundaryContrast } from "./browser-control-contrast.mjs";
+import { nativePreparationBrowser, checkPreparationPreviewResponse, checkPreparationSaveResponse } from "./native-work-preparation-browser-checks.mjs";
 import { beginBrowserUse } from "./local-canonical-browser-identity.mjs";
+import { browserEvaluationDiagnostic } from "./browser-evaluation-diagnostic.mjs";
 import { checkAncillaryWorkDraftRecovery } from "./ancillary-work-draft-browser-checks";
 import { checkResultWorkDraftRecovery } from "./result-work-draft-browser-checks";
+import { withResultDraftCapture } from "./result-draft-capture-scheduler.mjs";
 import { checkWorkExpectationDraftRecovery } from "./work-expectation-draft-browser-checks";
 import { seedProjectTransition } from "./project-transition-fixture";
 import { createServer } from "node:http";
@@ -39,7 +44,11 @@ class CDP {
     this.ws.addEventListener("message", event => { const m = JSON.parse(String(event.data)); if (m.id) { const p = this.pending.get(m.id); if (p) { clearTimeout(p.timer); this.pending.delete(m.id); m.error ? p.no(new Error("browser_protocol_error")) : p.ok(m.result); } } else this.handlers.forEach(f => f(m)); });
   }
   send(method: string, params: object = {}): Promise<any> { return new Promise((ok, no) => { const id = ++this.next, timer = setTimeout(() => { this.pending.delete(id); no(new Error(`browser_timeout:${method}`)); }, 10000); this.pending.set(id, { ok, no, timer }); this.ws.send(JSON.stringify({ id, method, params })); }); }
-  async eval(expression: string) { const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); assert.ok(!r.exceptionDetails, "browser_evaluation_failed"); return r.result.value; }
+  async eval(expression: string) {
+    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(`browser_evaluation_failed:${JSON.stringify(browserEvaluationDiagnostic(r.exceptionDetails))}`);
+    return r.result.value;
+  }
   close() { for (const p of this.pending.values()) { clearTimeout(p.timer); p.no(new Error("browser_closed")); } this.pending.clear(); this.ws.close(); }
 }
 async function until(fn: () => Promise<unknown>, label: string) { const end = performance.now() + 15000; while (performance.now() < end) { if (await fn()) return; await delay(50); } throw new Error(`browser_wait:${label}`); }
@@ -55,6 +64,7 @@ async function main(semanticOnly = false) {
   let holdA = false, reachedHold = false;
   let failNextSessionRequest = false, failedSessionRequests = 0;
   const held: { release?: () => void } = {};
+  let restoredReview: { status?: number; release: ReturnType<typeof Promise.withResolvers<void>> } | undefined;
   const transitionHeld: { project?: string; action?: string; reached: boolean; release?: () => void } = { reached: false };
   const releaseTransitionResponse = () => {
     const release = transitionHeld.release; assert.ok(release);
@@ -98,6 +108,10 @@ async function main(semanticOnly = false) {
                 : endpoint === "/api/vnext/projects" ? projectRoute : null;
       assert.ok(route, `unexpected_fixture_route:${endpoint}`);
       const response = await route(request), text = await response.text();
+      if (restoredReview && project === b.project_id && method === "GET" && endpoint === "/api/vnext/operator/semantic-review") {
+        restoredReview.status = response.status;
+        await restoredReview.release.promise;
+      }
       if (endpoint === "/api/vnext/operator/semantic-transition") {
         if (action === "apply" && response.status === 201) appliedTransitions.set(project!, JSON.parse(text));
         // Hold the actual response, including its Set-Cookie headers, after the
@@ -129,15 +143,15 @@ async function main(semanticOnly = false) {
     script = bundled.outputFiles.find(file => file.path.endsWith(".js"))!.text; css = bundled.outputFiles.find(file => file.path.endsWith(".css"))?.text ?? "";
     await new Promise<void>(ok => server.listen(0, "127.0.0.1", ok)); origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const profile = path.join(root, "chrome"), args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-domain-reliability", "--disable-extensions", "--disable-sync", "--metrics-recording-only", "--no-pings", "--password-store=basic", "--use-mock-keychain", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"];
-    const executable = [process.env.AUGNES_BROWSER_EXECUTABLE_PATH,
+    const executable = selectBrowserPath([process.env.AUGNES_BROWSER_EXECUTABLE_PATH,
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium",
       "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable",
-      "/usr/bin/chromium", "/usr/bin/chromium-browser"].find(candidate => candidate && existsSync(candidate));
+      "/usr/bin/chromium", "/usr/bin/chromium-browser"]);
     assert.ok(executable, "project_client_browser_executable_missing");
     const sandbox = '(version 1) (allow default) (deny network*) (allow network-inbound (local ip "localhost:*")) (allow network-outbound (remote ip "localhost:*")) (allow network-bind (local ip "localhost:*")) (allow network* (local unix-socket))';
     browserUse = beginBrowserUse(executable, { consumer: "project-client" });
-    chrome = registerOwnedChild(owned, spawn(process.platform === "darwin" ? "/usr/bin/sandbox-exec" : executable,
-      process.platform === "darwin" ? ["-p", sandbox, executable, ...args] : args,
+    chrome = registerOwnedChild(owned, spawn(...strictNetworkSandboxLaunch(process.platform === "darwin" ? "/usr/bin/sandbox-exec" : executable,
+      process.platform === "darwin" ? ["-p", sandbox, executable, ...args] : args, "project-client"),
       { detached: true, stdio: "ignore", env: { ...process.env, OPENAI_API_KEY: "" } }), { label: "project-client-browser" });
     let port = ""; await until(async () => { try { port = readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]!; return !!port; } catch { return false; } }, "chrome");
     const newTab = async (config: VNextLocalOperatorPilotConfigV01) => {
@@ -234,13 +248,22 @@ async function main(semanticOnly = false) {
       console.log(JSON.stringify({ same_profile_semantic_transition: "PASS", actual_UI_HTTP_flow: "preview, explicit review, confirm, explicit review, apply in A/B tabs", delayed_responses: "B preview after A preview; A confirmation after B confirmation", fresh_record_readback: "A/B gates, receipts, later packets and current lineage; fresh UI reentry", automatic_repreview_or_confirmation: 0 }));
       assert.equal(errors, 0, JSON.stringify(responseLog)); assert.equal(external, 0); assert.equal(guard.attempts.length, 0);
     } else {
+      const browser = (tab: CDP, config: VNextLocalOperatorPilotConfigV01) => ({ cdp: tab, evaluate: (expression: string) => tab.eval(expression),
+        waitForCondition: (expression: string, label: string) => until(() => tab.eval(expression), label), projectId: config.project_id });
       const tabA = await newTab(a); await authenticate(tabA, a);
       await until(() => tabA.eval("!!document.querySelector('#first-work-goal')"), "initial_A");
       await set(tabA, "#first-work-goal", "A first unfinished edit"); await set(tabA, "#first-work-success-criteria", "A result must remain A");
       const tabB = await newTab(b); await authenticate(tabB, b); await openSelection(tabB, b);
       await until(() => tabB.eval("!!document.querySelector('#first-work-goal')"), "initial_B");
       await set(tabB, "#first-work-goal", "B initial work"); await set(tabB, "#first-work-success-criteria", "B result must remain B");
-      await click(tabB, '[data-first-work-action="save"]'); await goalIs(tabB, "B initial work");
+      const nativeB = nativePreparationBrowser(browser(tabB, b));
+      await nativeB.hold('define_initial_project_work', 'malformed');
+      await click(tabB, '[data-first-work-action="save"]'); await nativeB.held();
+      assert.equal(current(b)!.task.goal, 'B initial work');
+      await nativeB.release();
+      await until(() => tabB.eval("!!document.querySelector('[data-work-draft-conflict]')"), 'malformed_initial_acknowledgement');
+      assert.equal(await tabB.eval("document.querySelector('#first-work-goal').value"), 'B initial work');
+      await clickText(tabB, 'Discard draft and view saved work'); await goalIs(tabB, "B initial work");
       assert.equal(await tabA.eval("document.querySelector('#first-work-goal').value"), "A first unfinished edit");
       await click(tabA, '[data-first-work-action="save"]'); await goalIs(tabA, "A first unfinished edit");
       assert.equal(current(a)!.task.goal, "A first unfinished edit"); assert.equal(current(b)!.task.goal, "B initial work");
@@ -252,6 +275,12 @@ async function main(semanticOnly = false) {
       await until(() => tabA.eval("!document.querySelector('[data-work-revision-action=save]').disabled"), "A_comparison");
       await openSelection(tabB, b); await clickText(tabB, "Revise work definition"); await set(tabB, "#work-revision-goal", "B independently revised");
       holdA = true; await click(tabA, '[data-work-revision-action="save"]'); await until(async () => reachedHold, "A_save_in_flight");
+      const nativeA = nativePreparationBrowser(browser(tabA, a));
+      for (const selector of ['#work-revision-goal', '#work-revision-success-criteria', '#work-revision-non-goals', '#selected-note-source', '#selected-note-text', '#selected-note-time', '#selected-note-kind', '#selected-note-provenance']) {
+        assert.equal(await tabA.eval(`document.querySelector(${JSON.stringify(selector)}).matches(':disabled')`), true, selector);
+      }
+      await nativeA.input('#work-revision-goal', 'Later text refused during the pending revision');
+      assert.equal(await tabA.eval("document.querySelector('#work-revision-goal').value"), 'A preserved revision');
       await click(tabB, '[data-work-revision-action="save"]'); await goalIs(tabB, "B independently revised");
       await openSelection(tabB, a); assert.ok(held.release); held.release(); delete held.release;
       await goalIs(tabA, "A preserved revision"); assert.equal(readSelectedWorkSources(current(a)!)[0]!.bounded_summary, "Retain A exception exactly; B never receives this selected note.");
@@ -268,13 +297,60 @@ async function main(semanticOnly = false) {
       await click(tabA, '[data-selected-source-action="compare"]');
       await click(tabA, '[data-work-revision-action="save"]'); await goalIs(tabA, "A draft retained across conflict");
       // Different-new-work preparation and save retain B even with A selected.
+      await clickText(tabB, "Revise work definition");
+      await tabB.eval("document.querySelector('[data-selected-work-sources]').open=true");
+      await set(tabB, '#selected-note-source', 'B source'); await set(tabB, '#selected-note-text', 'B own historical note');
+      await click(tabB, '[data-selected-source-action="add"]'); await click(tabB, '[data-selected-source-action="compare"]');
+      await click(tabB, '[data-work-revision-action="save"]'); await goalIs(tabB, 'B independently revised');
       const priorB = current(b)!.packet_id;
       await clickText(tabB, "Prepare a different task");
       await set(tabB, "#new-work-goal", "B different new work"); await set(tabB, "#new-work-success-criteria", "A history remains separate");
+      await checkControlBoundaryContrast((expression: string) => tabB.eval(expression), '#new-work-goal');
       await tabB.eval("document.querySelector('[data-selected-work-sources]').open=true");
+      await set(tabB, 'input[maxlength="500"]', 'B prior note does not support the different task');
+      // Keep the genuine comparison response pending. A real user cannot
+      // preview until this owner enables the action; a disabled click is lost.
+      await nativeB.hold('compare_selected_work_sources');
       await click(tabB, '[data-selected-source-action="compare"]');
-      await click(tabB, '[data-augnes-primary-action="preview-new-work"]');
+      await nativeB.held();
+      assert.equal(await tabB.eval("document.querySelector('[data-augnes-primary-action=preview-new-work]').disabled"), true);
+      await tabB.eval("void (window.__heldSourceComparison = window.__nativePreparationResponse)");
+      const previewBrowser = browser(tabB, b);
+      let comparisonPending = true, disabledPreviewClicks = 0, releasePoint: string | null = null;
+      const previewCheck = checkPreparationPreviewResponse({ ...previewBrowser,
+        waitForCondition: (expression: string, label: string) => {
+          if (expression.includes('preview-new-work') && expression.includes(':not(:disabled)')) releasePoint = 'wait_for_ready';
+          return previewBrowser.waitForCondition(expression, label);
+        },
+        cdp: { send: async (method: string, params: Record<string, unknown>) => {
+          if (comparisonPending && method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed' &&
+            await tabB.eval("document.querySelector('[data-augnes-primary-action=preview-new-work]').disabled")) disabledPreviewClicks++;
+          const result = await tabB.send(method, params);
+          if (comparisonPending && method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') releasePoint ??= 'disabled_click';
+          return result;
+        } },
+      }, 'different');
+      void previewCheck.catch(() => {}); // Preserve the original failure below without an unhandled rejection.
+      await until(async () => releasePoint !== null, 'preview driver observes pending source comparison');
+      console.log(JSON.stringify({ native_preparation_action_readiness: { genuine_comparison_held: true,
+        comparison_status: await tabB.eval('window.__heldSourceComparison.status'), release_point: releasePoint,
+        disabled_preview_clicks: disabledPreviewClicks, manufactured_response: false } }));
+      await tabB.eval("window.__heldSourceComparison.release(); delete window.__heldSourceComparison");
+      comparisonPending = false;
+      await previewCheck;
+      assert.equal(disabledPreviewClicks, 0, 'The driver waits for the ordinary preview action instead of losing a disabled click');
       await until(() => tabB.eval("!!document.querySelector('[data-new-work-preview]')"), "B_new_work_preview");
+      // Keyboard activation removes the clicked control while its composer stays
+      // mounted. Verify the real React handoff and retained draft before saving.
+      await tabB.eval("[...document.querySelectorAll('[data-new-work-preview] button')].find(b=>b.textContent==='Edit preparation').focus()");
+      await tabB.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await tabB.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await until(() => tabB.eval("!document.querySelector('[data-new-work-preview]')"), 'return_to_preparation');
+      console.log(JSON.stringify({different_task_focus: await tabB.eval("({active:document.activeElement.id,visible:document.activeElement.getClientRects().length>0,goal:document.querySelector('#new-work-goal').value})")}));
+      assert.equal(await tabB.eval("document.activeElement.id"), 'new-work-goal', 'H11 keyboard focus returns to the visible retained draft');
+      assert.equal(await tabB.eval("document.querySelector('#new-work-goal').value"), 'B different new work');
+      await click(tabB, '[data-augnes-primary-action="preview-new-work"]');
+      await until(() => tabB.eval("!!document.querySelector('[data-new-work-preview]')"), 'B_preview_after_edit');
       const newWorkConflict = await tabB.eval(`(async()=>{const h={'Augnes-Project-Id':${JSON.stringify(b.project_id)},'content-type':'application/json'};const r=await fetch('/api/vnext/operator/project-continuity',{headers:h});const w=(await r.json()).work_initialization;return(await fetch('/api/vnext/operator/project-continuity',{method:'POST',headers:h,body:JSON.stringify({action:'revise_pre_execution_project_work',workspace_id:w.workspace_id,project_id:w.project_id,expected_active_project_id:w.project_id,expected_active_selection_revision:w.active_selection_revision,expected_project_work_binding:w.project_work_binding,expected_current_packet_id:w.current_packet.packet_id,expected_current_packet_fingerprint:w.current_packet.packet_fingerprint,expected_current_lineage_kind:w.current_packet.lineage_kind,...w.current_work,goal:'B competing preparation'})})).status})()`);
       assert.equal(newWorkConflict, 201); await click(tabB, '[data-new-work-action="save"]');
       await until(() => tabB.eval("!!document.querySelector('[data-work-draft-conflict]')"), "new_work_conflict");
@@ -290,10 +366,32 @@ async function main(semanticOnly = false) {
       await until(() => tabB.eval("!!document.querySelector('#vnext-operator-bootstrap-token')"), "new_work_revoked");
       assert.equal(await tabB.eval("!!document.querySelector('#new-work-goal')"), false);
       assert.equal(current(b)!.task.goal, "B competing preparation");
+      // A matching login restores the draft before its current work binding has been read back.
+      const releaseRead = Promise.withResolvers<void>();
+      restoredReview = { release: releaseRead };
       await authenticate(tabB, b);
       await until(() => tabB.eval("!!document.querySelector('[data-new-work-preview]')"), "new_work_restored");
       assert.equal(await tabB.eval("document.querySelector('#new-work-goal').value"), "B different new work");
-      await click(tabB, '[data-new-work-action="save"]'); await goalIs(tabB, "B different new work");
+      await until(async () => restoredReview?.status === 200, "genuine restored project review");
+      assert.equal(await tabB.eval("document.querySelector('[data-new-work-action=save]').disabled"), true);
+      const beforeSave = responseLog.length;
+      const saveResponses = () => responseLog.slice(beforeSave)
+        .filter(row => row.project === b.project_id && row.action === "prepare_new_project_work").map(row => row.status);
+      await checkPreparationSaveResponse({
+        ...browser(tabB, b),
+        waitForCondition: (expression: string, label: string) => until(async () => {
+          const satisfied = await tabB.eval(expression);
+          // Let the real read return when the driver encounters a pending condition.
+          if (!satisfied && restoredReview) {
+            console.log(JSON.stringify({ restored_save_readiness: { review_status: restoredReview.status, waiting_for: label, save_responses: saveResponses() } }));
+            releaseRead.resolve();
+            restoredReview = undefined;
+          }
+          return satisfied;
+        }, label),
+      }, 'different');
+      await goalIs(tabB, "B different new work");
+      assert.deepEqual(saveResponses(), [201], "One genuine save commits the restored preview");
       assert.notEqual(current(b)!.packet_id, priorB);
       assert.equal((db.prepare("SELECT COUNT(*) AS n FROM vnext_core_records WHERE record_id=?").get(priorB) as { n: number }).n, 1, "The original B work remains in history");
       // Revocation hides the retained A draft; only matching renewed authority
@@ -327,19 +425,35 @@ async function main(semanticOnly = false) {
       assert.equal(await tabA.eval("document.querySelector('#work-revision-goal').value"), "A retained after reauthentication");
       assert.equal(await tabA.eval("document.body.textContent.includes('Retain A exception exactly')"), true);
       if (await tabA.eval("!!document.querySelector('[data-work-draft-action=rebase]')")) {
-        await click(tabA, '[data-work-draft-action="rebase"]'); await tabA.eval("document.querySelector('[data-selected-work-sources]').open=true"); await click(tabA, '[data-selected-source-action="compare"]');
+        await click(tabA, '[data-work-draft-action="rebase"]');
       }
+      assert.equal(await tabA.eval("document.querySelector('[data-work-revision-action=save]').disabled"), true,
+        'Matching reauthentication does not authorize the source comparison refused before access was restored');
+      await tabA.eval("document.querySelector('[data-selected-work-sources]').open=true");
+      await click(tabA, '[data-selected-source-action="compare"]');
       await click(tabA, '[data-work-revision-action="save"]'); await goalIs(tabA, "A retained after reauthentication");
+      // A lost genuine response follows a committed write, never a substitute
+      // successful payload. The retained editor cannot automatically replay it.
+      const beforeUnknown = (db.prepare("SELECT COUNT(*) AS n FROM vnext_core_records WHERE project_id=? AND record_kind='task_context_packet'").get(a.project_id) as { n: number }).n;
+      await clickText(tabA, 'Revise work definition'); await set(tabA, '#work-revision-goal', 'A committed despite response loss');
+      await nativeA.hold('revise_pre_execution_project_work', 'lost');
+      await click(tabA, '[data-work-revision-action="save"]'); await nativeA.held();
+      assert.equal(current(a)!.task.goal, 'A committed despite response loss');
+      await nativeA.release();
+      await until(() => tabA.eval("!!document.querySelector('[data-work-draft-conflict]')"), 'committed_response_loss_reconciled');
+      assert.equal(await tabA.eval("document.querySelector('#work-revision-goal').value"), 'A committed despite response loss');
+      assert.equal((db.prepare("SELECT COUNT(*) AS n FROM vnext_core_records WHERE project_id=? AND record_kind='task_context_packet'").get(a.project_id) as { n: number }).n, beforeUnknown + 1);
+      await clickText(tabA, 'Discard draft and view saved work'); await goalIs(tabA, 'A committed despite response loss');
       await openSelection(tabB, b);
       const freshA = await newTab(a), freshB = await newTab(b);
-      await goalIs(freshA, "A retained after reauthentication"); await goalIs(freshB, "B different new work");
+      await goalIs(freshA, "A committed despite response loss"); await goalIs(freshB, "B different new work");
       for (const width of [390, 768, 1440]) {
         await freshA.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
         assert.equal(await freshA.eval("document.documentElement.scrollWidth<=window.innerWidth+1"), true, `horizontal_overflow_${width}`);
       }
       assert.equal(readActiveProjectSelectionV01(db, workspace.workspace_id)!.project_id, b.project_id, "Opening an inactive A URL cannot switch the workspace selection");
       assert.equal(await freshB.eval("document.body.textContent.includes('Retain A exception exactly')"), false);
-      const resultDraftComponent = await checkResultWorkDraftRecovery(tabA);
+      const resultDraftComponent = await withResultDraftCapture(tabA, checkResultWorkDraftRecovery);
       const expectationDraftComponent = await checkWorkExpectationDraftRecovery(tabA);
       const ancillaryDraftComponent = await checkAncillaryWorkDraftRecovery(tabA);
       assert.equal(errors, 0, JSON.stringify(responseLog)); assert.equal(external, 0); assert.equal(guard.attempts.length, 0);
@@ -351,6 +465,7 @@ async function main(semanticOnly = false) {
     for (const tab of tabs) { try { console.error(await tab.eval("document.body.innerText.slice(-5000)")); } catch {} }
     throw error;
   } finally {
+    restoredReview?.release.resolve();
     held.release?.(); transitionHeld.release?.(); for (const tab of tabs) tab.close();
     if (chrome) await terminateOwnedProcessTree(chrome); browserUse?.finish();
     await closeTrackedServer(server); db.close(); guard.restore();

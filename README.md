@@ -1,13 +1,20 @@
-# Augnes
+<a id="augnes" name="augnes"></a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/augnes-white.png">
+  <img src="./docs/brand/augnes-indigo.png" width="280" alt="Augnes">
+</picture>
 
-*Long-horizon work continuity for people and AI agents.*
+# Resume long-running work across sessions and tools
 
-Augnes maintains the state, temporal lineage, evidence, perspectives,
-unresolved judgments, and next meaningful actions of long-horizon work, and
-projects the same product meaning into the host-native interfaces where the
-user is already working.
+Augnes keeps a project's history, sources, and open questions together for
+the people and AI agents working on it. When you return, you can see what
+changed, check the evidence behind an earlier judgment, and decide what to
+do next.
 
-Its broader aim is continuous, user-owned problem solving: later work should
+In the Software Change Check example, an installer reported success. Which
+profile actually changed? [Inspect the version checks and the handoff](skills/verify-software-change/examples/request-and-result.md#observed-result-and-handoff).
+
+Augnes's broader aim is continuous, user-owned problem solving: later work should
 be able to reuse, combine, revise or decline methods in light of checked
 outcomes and changed conditions. This is a product direction, **not** a claim
 that autonomous method learning has already shipped.
@@ -15,23 +22,50 @@ that autonomous method learning has already shipped.
 The product invariant is the continuity of meaning, not the replication of one
 interface. The product is continuous work, not a collection of surfaces.
 
-**Resume / Verify / Decide.**
+**Resume / Verify / Anticipate / Decide.**
+
+These are [product responsibilities](docs/vnext/01_AUGNES_VNEXT_MASTERPLAN.md#anticipate),
+not mandatory execution steps. Anticipate connects evidence and explicit
+assumptions to conditional futures, risks, opportunities and observations that
+could change a decision. This direction does not claim an autonomous forecasting
+engine, require a model call or change the existing approval boundaries.
 
 [Try a method without installing Augnes](#try-a-method-without-setup) ·
+[Software Change Check](docs/SOFTWARE_CHANGE_SKILL_DISTRIBUTION.md) ·
 [Why Augnes](#why-augnes) · [What works today](#what-works-today) · [Quickstart](#quickstart) ·
 [Product direction](#product-direction) ·
 [Authority](#repository-authority) ·
 [Verification](#canonical-verification)
 
+**Public research.** Read the results and try the examples without installing
+Augnes. [Research portfolio and participation guide](https://github.com/hynk-studio/augnes/issues/1632)
+
+- **Palmer penguin bill depth and body mass.** The pooled slope was negative,
+  and all six species-by-sex slopes were positive on the same 333 birds.
+  [Published result](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724) ·
+  [Data and independent reproduction](https://github.com/hynk-studio/augnes/issues/1633)
+- **CSV, OpenRefine, and EPUB.** Two CSV readers agreed on 5,848 field values.
+  You can report observations on [quoted CSV fields and line breaks](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7003942362),
+  [OpenRefine recipes with a missing column](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7044820529),
+  and [EPUB return links after an extended image description](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7053596616).
+- **Stories260K neuron predictions.** The designated description tied the
+  last-word baseline at 58/72 on 24 held-out prompts.
+  [Published result](https://github.com/hynk-studio/augnes/issues/1634#issuecomment-7006509035) ·
+  [Public predictor and replay instructions](https://github.com/hynk-studio/augnes/issues/1687#issuecomment-7006498660)
+
 ## Try a method without setup
 
-**Without installing Augnes does not mean zero prerequisites.** This small,
-optional workflow-cost calculator estimates **expected total work** for repeated
-attempts from supplied success probabilities and attempt, mandatory verification,
-repair and optional inspection costs. You still need to download and verify the
-files and have Python 3.9+ with permission to run them, or separately install
-the Codex Skill on a supported host. The calculator does **not** learn rates,
-guarantee deadlines or replace Augnes's local work-continuity runtime.
+You can read either worked result without an account, a coding agent, or Python.
+
+| Your question | Result you can inspect now | Use it on your own work |
+|---|---|---|
+| Did the update reach the intended installation? | In this [reproducible example](skills/verify-software-change/examples/request-and-result.md#installation-says-complete-but-updates-the-wrong-profile), the installer reported success. The requested profile stayed at 0.1 while the default profile changed to 0.2. | Follow [Software Change Check](skills/verify-software-change/SKILL.md) with a coding agent that can access your destination and its existing checks. The optional input snapshot helper needs Python 3.9+. |
+| Would inspecting each attempt reduce the total work? | In the [worked calculation](publications/workflow-cost-v1/README.md#interpret-the-result-and-choose-the-next-action), optional inspection reduces expected work from 36 to 17.25 units. Raising the inspection cost from 1 to 20 changes the estimate to 41. These figures follow from the example inputs. | Use the [standalone Python 3.9+ method](publications/workflow-cost-v1/README.md#download-and-check-before-execution) with your own costs and fixed success probabilities. Mandatory verification counts on both paths. |
+
+Keep the result privately or, if you have a shareable Software Change Check
+correction, [return it to the existing maintainer thread](docs/SOFTWARE_CHANGE_SKILL_DISTRIBUTION.md#return-a-result-or-correction).
+The [free Agensi listing](https://www.agensi.io/skills/augnes-software-change-check)
+offers a separate delivery option through an Agensi connection.
 
 **Public component preview:** [Augnes workflow-cost Skill/plugin 0.1.0](https://github.com/hynk-studio/augnes/releases/tag/augnes-workflow-cost-v0.1.0) is now available as a **Pre-release**. [Download the complete ZIP](https://github.com/hynk-studio/augnes/releases/download/augnes-workflow-cost-v0.1.0/augnes-workflow-cost-0.1.0.zip) · [Verify and load the Skill](docs/PUBLIC_ASSET_SKILL_USAGE.md). This is not a general Augnes application release, a universal plugin-directory listing or a stable cross-host compatibility claim.
 
@@ -39,7 +73,7 @@ It packages the unchanged **workflow-cost method 1.0.0** and a local Codex catal
 
 **No plugin required:** [Is optional inspection worth the work?](publications/workflow-cost-v1/README.md) is also a standalone Python 3.9+ method for agents permitted to execute code. Download its manifest and all four listed files, verify their identities, and run in your own harness. A [no-JavaScript HTML entry](publications/workflow-cost-v1/index.html) is available as static source material; that does not establish a separately hosted service. For simple tasks, direct calculation or non-use may be appropriate.
 
-**Using Augnes itself:** The local-first project/work continuity runtime, installed Companion, and repository Operator are separate from this public calculator component. See the [supported local Quickstart](#quickstart) and its platform and authority limits.
+**Using Augnes itself:** The local-first project/work continuity runtime, installed Companion, and repository Operator are separate from this public calculator component. Start with [public setup and first continuation](docs/CODEX_MCP_AUGNES_BRIDGE_USAGE_V0_1.md#public-setup-and-first-continuation), then the [local Quickstart](#quickstart) for the supported platform and operation details.
 
 ## Why Augnes
 
@@ -74,6 +108,16 @@ an unavailable folder or authenticate the original project again when required.
 Unsaved drafts remain in memory only: keep the tab open until saving or copying
 them. Supported running work remains observable and controllable in its project;
 starting work still requires its existing execution authority.
+
+Work-preparation fields pause while a preview or save is pending. Add an unfinished
+source note, or use **Clear unfinished note**, before saving. Pending source
+selection/comparison also pauses preview/save until the selection is compared.
+Supported Native navigation and browser reload/close ask before discarding meaningful unsaved
+preparation, including optional forecasts and result observations. Staying keeps the exact draft; leaving or explicitly discarding does
+not save it or cancel a pending write. Clean editors and confirmed saves need no
+extra prompt. If a response is lost or cannot confirm the save, read current work
+before deciding on another action: the write may already have committed. This is
+tab-local protection, not autosave or recovery after a crash or forced close.
 
 ## Use selected experience with a local service
 
@@ -159,6 +203,15 @@ Supported operation and detailed managed-run/platform qualifications are in
 
 ## Quickstart
 
+To run Augnes from a checkout, see [local source setup](#local-source-setup).
+
+**Experimental llama.cpp host connection:** prepare a private MCP configuration
+for an existing local Companion or a permitted hosted Web file task using the
+[llama.cpp connection guide](docs/LLAMA_CPP_CONNECTIONS.md). Setup does not
+install a model, log in, start work or establish real-model compatibility. The
+hosted route runs on the participant's own executor; it does not require control
+of the project owner's Mac.
+
 For explicit local verification of a selected workflow-cost 1.0.0 JSON report
 against an independently selected numeric basis, use the documented
 [fixed workflow-cost operator handler](docs/WORKFLOW_COST_FIXED_VERIFICATION_V1.md).
@@ -206,28 +259,54 @@ the actual outcome, reopening protected project review if the session is stale.
 This does not free space for decisions, grants or renewals. See the
 [history and recovery contract](docs/DATABASE_ACCESS_LIFECYCLE.md#accumulated-native-history-refusal-and-preservation-1439).
 
-The source checkout supports maintained even-numbered Node.js 22 and 24 lines
-with npm 10 or 11. Exact Local Canonical verification uses Node.js 24.18.0 and
-npm 11.16.0.
+Once ordinary direction history fills, open **Project direction → Review or
+change direction**. For a human-owned direction, the editor shows how many
+records are available after reserving room for outstanding role withdrawals.
+Use **Save next direction** to record a decision on the same project and keep
+its earlier decisions available. Pending work that cites the earlier direction
+can use **Prepare a source inspection** to select the new decision and its
+supporting files. That step uses one more record. Use a version that supports
+continued decisions to reopen or restore this history.
 
-On a supported macOS development host, install the exact checkout-bound local
-Companion service once:
+### Local source setup
+
+The source checkout supports patched Node.js `^22.23.4 || ^24.22.1`
+with npm 10 or 11. Node 22 is a source compatibility line; Companion requires
+Node 24.22.1 or later within Node 24. Exact Local Canonical verification uses
+Node.js 24.22.1 and npm 11.16.0.
+
+From the source checkout, install both dependency sets:
 
 ```bash
 npm install
 npm --prefix apps/augnes_apps install
+```
+
+**Foreground development (including Linux and Windows).** From the same
+checkout, run:
+
+```bash
+npm run dev
+```
+
+Keep that terminal open while using Augnes.
+
+**macOS Companion service.** On a supported macOS development host, install
+the exact checkout-bound local service once:
+
+```bash
 npm run augnes:service:install
 ```
 
 This explicit action installs a user-session LaunchAgent for this physical
-checkout, selects and pins one Node 24 binary, and starts the existing
+checkout, selects and pins one patched Node 24 binary, and starts the existing
 supervised UI/Core and bridge. It stores no secret in the service definition,
 survives the installing terminal, starts at login, and recovers unexpected
 runtime failure. It grants no repository execution, managed-run Resume,
 provider, semantic, external-effect, publication, or merge authority. Stop or
 remove it reversibly with `npm run augnes:service:stop` or
-`npm run augnes:service:uninstall`. Linux and Windows service installation are
-unsupported; their source development flow remains foreground-only.
+`npm run augnes:service:uninstall`. The supported Linux and Windows source
+development path is foreground-only.
 
 Normal startup prepares the application-owned local database and does not
 reset or seed operator data. Ordinary reads and writes then connect only to that
@@ -235,6 +314,20 @@ prepared store; missing or incompatible storage is refused without implicit
 creation or repair. See [database lifecycle ownership](docs/DATABASE_ACCESS_LIFECYCLE.md). `npm run augnes:service:status` returns bounded
 lifecycle state without exposing service paths, Node paths, PIDs, ports,
 tokens, manifests, or database paths.
+
+To find the running UI address, read runtime status from the application
+checkout (use another terminal for foreground development):
+
+```bash
+npm run augnes -- status
+```
+
+When the runtime is ready and verified, open the returned `effective_url` in
+your browser. The address is selected at startup; do not assume a fixed port.
+If no verified address is returned, check the foreground terminal's startup
+result or, for an installed service, run `npm run augnes:service:status` and
+follow its supported recovery action. Service lifecycle status alone does not
+return the UI address.
 
 <details>
 <summary>Companion lifecycle and recovery boundaries</summary>
@@ -277,7 +370,7 @@ Restore/update still require their separate explicit action and full target
 revalidation under the existing recovery lifecycle. Unknown/interrupted requests
 remain unresolved; do not send a replacement merely to hide a lost response.
 
-Open the URL and connect a local project. The primary path uses **Choose a
+In the opened UI, connect a local project. The primary path uses **Choose a
 folder**. If the native picker is unavailable, remains invisible, is cancelled,
 or does not return, **Enter the folder path instead** accepts one exact absolute
 path from the computer running Augnes. Both paths converge on the same review
@@ -503,6 +596,12 @@ active owner per durable topic:
 Implementation contracts, research, operator manuals, compatibility material,
 and historical records do not silently override those owners.
 
+For contributions, start with [AGENTS.md](AGENTS.md) and the owner relevant to
+the change. Task definition, implementation, independent review, and authorized
+merge are separate responsibilities for human and automated contributors.
+Contributors can use their preferred tools while following the repository's
+contribution and verification rules.
+
 RR0 was completed in
 [issue #69](https://github.com/hynk-studio/augnes-perspective-lab/issues/69)
 and [PR #70](https://github.com/hynk-studio/augnes-perspective-lab/pull/70).
@@ -522,30 +621,34 @@ verification rules. Current research status remains owned by `03`.
 
 ## Canonical repository migration
 
-`hynk-studio/augnes` is the canonical repository and
-`/Users/hynk/code/augnes` is the canonical macOS root. The complete
+`hynk-studio/augnes` is the canonical repository. The complete
 perspective-lab Git history through the migration point remains ancestry and
 historical provenance; historical Issue, PR, release, receipt, and research
 links stay bound to `hynk-studio/augnes-perspective-lab`.
 
-The local cutover is complete: the existing workspace/project identity,
-database, project-root binding, Companion, Codex operator plugin, and active
-RW1/RW1A artifacts now continue at the canonical root. [Augnes Issue
-#1130](https://github.com/hynk-studio/augnes/issues/1130) is the Current RW1B
-owner; perspective-lab Issue #268 is historical/migrated, not completed
-research. Completed perspective-lab artifacts remain readable only as isolated
-historical evidence. Neither the legacy repository/root nor historical
-readability grants current execution, Local Canonical, project, Companion,
-provider, or GitHub transport authority. No general multi-repository or
+The completed reference-installation cutover and retained research
+responsibilities are recorded in the
+[migration record](docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#canonical-repository-migration-and-local-cutover).
+Historical readability grants no current execution, Local Canonical, project,
+Companion, provider, or GitHub transport authority. The registered reference
+host remains governed by the
+[verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md); an ordinary
+development checkout does not become that host. No general multi-repository or
 configurable-root mode exists.
 
 ## Canonical verification
 
-GitHub is used for source control, pull requests, review, and history. This
-repository has no active GitHub Actions workflow; deciding verification is
-repository-owned Local Canonical execution.
+GitHub provides source control, pull requests, review and history.
+Use the accepted-base planner to identify the required checks. For every
+subsystem, verify changed behavior where its dependencies can be observed.
+Mac-independent work finishes with sufficient evidence from that environment.
+A registered Mac run requires a specific Mac-dependent observation.
+[Choosing the verification environment](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
 
-Use:
+With this policy on the accepted base, the bare `changed` and `full` commands
+below report the plan on Linux or the registered Mac. Exit 2 directs you to
+the applicable evidence before any phase executes. A registered Windows
+checkout runs its native sequence when the plan calls for it.
 
 ```bash
 npm run verify:local:quick
@@ -564,13 +667,21 @@ review the exact diff and use content-appropriate checks. Authority/contract doc
 and documentation dispositions use the bounded static checks and consumer review
 in the Local Canonical policy. Static checks do not qualify runtime behavior.
 
-`quick` is non-deciding developer feedback. `changed` runs the exact-SHA
-planner-selected lane. `full` deliberately runs the complete surface. Deciding
-verification requires the exact clean head, repository-required Node/npm
-versions, planner-selected scope, successful cleanup, and a validated local
-receipt.
+`quick` is non-deciding developer feedback. `changed` reports the exact-SHA
+planner-selected checks before Mac admission. On `verification-review` or `consumer-review`, it stops
+before execution and reports what needs review. Inspect `review_obligations`
+and carry forward the checks in `required_product_plan` when present.
+For a verifier change, use the accepted base to judge the exact candidate in
+the environment its behavior requires. `full` selects the complete workload.
+A Mac execution binds the exact clean head, repository-required Node/npm
+versions, selected scope, successful cleanup and original local receipt.
+For mixed work, receipt validation also exits 2 for a successful partial Mac
+run. The result identifies the covered checks and those still owed. Combine
+it with the original results for the remaining checks.
 
-The complete surface consists of:
+The following npm scripts exercise the product checks. The `test:e2e`
+aggregate includes the focused Browser journeys. The Full executor records
+each selected Browser phase once.
 
 - `npm run typecheck`
 - `npm run build`
@@ -593,6 +704,21 @@ See:
 
 - [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md)
 - [Evaluation and maturity](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md)
+
+## License
+
+Augnes adopts the [Mozilla Public License 2.0](LICENSE.md) (`MPL-2.0`) for
+all project-authored Augnes software, beginning with the first revision of
+the canonical `hynk-studio/augnes` `main` branch containing this notice.
+This includes the local runtime and Companion, Web application, adapters,
+plugins, build tools and tests. The same license covers project-authored
+software configuration, runnable examples and guides to installing, running
+and recovering Augnes.
+
+Third-party software and assets retain their own licenses, including the
+bundled [Inter font (SIL Open Font License 1.1)](app/fonts/Inter-OFL-1.1.txt).
+Users' work records, separately supplied datasets and model weights retain
+their own permissions.
 
 ## Historical note
 

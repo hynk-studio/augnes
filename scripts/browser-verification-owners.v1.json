@@ -502,6 +502,20 @@
             "download_and_atomic_erasure"
           ],
           "native_or_hosted_acceptance": false
+        },
+        {
+          "id": "web-planning-draft-safety",
+          "executable_source": "scripts/browser-validate-web-planning.mjs",
+          "canonical_suite": "e2e-project-experience",
+          "storage": "disposable Miniflare/workerd D1 and empty replacement stores",
+          "checks": [
+            "actual_draft_mutations_at_both_reconstruction_boundaries",
+            "erase_unknown_refusal_and_authoritative_reconciliation",
+            "file_specific_provenance_and_original_bytes",
+            "saved_scene_continuation_and_access_loss",
+            "bounded_rendered_accessibility_controls"
+          ],
+          "native_or_hosted_acceptance": false
         }
       ]
     },
@@ -1235,36 +1249,20 @@
       "exact_paths": [
         "package.json",
         "package-lock.json",
-        "scripts/operator-work-expectation-browser-actions-v1.mjs"
-      ],
-      "path_fragments": [
-        "browser-verification-owners",
-        "browser-e2e-timing",
-        "browser-supervisor",
-        "test-harness-process-lifecycle",
-        "canonical-child-runner",
-        "canonical-change-planner",
-        "run-canonical-test-suite",
-        "run-local-canonical-verification",
-        "local-canonical-receipt",
-        "browser-lifecycle",
-        "browser-fixture",
-        "result-contract",
-        "effect-ledger"
+        "scripts/canonical-child-runner.mjs",
+        "scripts/run-canonical-test-suite.mjs",
+        "scripts/test-harness-process-lifecycle.mjs"
       ]
     },
     "project_composition": {
-      "path_fragments": [
-        "project-work-initialization",
-        "project-continuity",
-        "direct-native-host-round-trip",
-        "structured-run-receipt-admission",
-        "episode-delta-proposal-admission"
+      "exact_paths": [
+        "lib/vnext/persistence/episode-delta-proposal-admission.ts",
+        "lib/vnext/persistence/structured-run-receipt-admission.ts",
+        "lib/vnext/runtime/direct-native-host-round-trip.ts",
+        "lib/vnext/runtime/operator-pilot-project-continuity.ts",
+        "lib/vnext/runtime/project-work-initialization.ts"
       ]
     },
-    "full_canonical": "all_permanent_browser_phases",
-    "unknown_or_ambiguous": "all_permanent_browser_phases",
-    "shared_or_cross_boundary": "golden_plus_all_affected_detailed_owners",
     "operator_work_expectation": {
       "exact_paths": [
         "scripts/browser-validate-operator-work-expectation-v1.mjs"

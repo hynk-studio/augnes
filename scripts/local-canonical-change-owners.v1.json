@@ -1,6 +1,7 @@
 {
   "schema": "augnes.local-canonical-change-owners.v1",
   "version": 1,
+  "environment_policy": "affected-dependency-v1",
   "targeted_phase_order": [
     "targeted-change-validator",
     "dependencies-root",
@@ -11,9 +12,13 @@
     "codex-companion-discovery",
     "augnes-operator-plugin-setup",
     "codex-user-hook-migration",
+    "web-recipient-typecheck",
+    "web-recipient-build",
+    "web-continuation-client",
     "authority",
     "integration",
     "operability",
+    "web-succession-browser",
     "e2e-project-experience",
     "e2e-operator-review-control",
     "e2e-operator-native-host-execution",
@@ -31,7 +36,6 @@
         "authority",
         "e2e-project-experience"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
           "scripts/browser-validate-project-experience-v1.mjs",
@@ -51,7 +55,6 @@
         "augnes-operator-plugin-setup",
         "codex-user-hook-migration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
           ".codex/hooks/augnes-reuse-intake-user-prompt-submit.mjs",
@@ -67,7 +70,6 @@
         "augnes-operator-plugin-setup",
         "codex-user-hook-migration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
           "plugins/augnes-operator/.codex-plugin/plugin.json",
@@ -82,14 +84,8 @@
         "typecheck",
         "integration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "exact_paths": [
-          "lib/vnext/native-host/codex-qualified-runtime-registry.v1.json",
-          "lib/vnext/native-host/codex-qualified-runtime-registry.ts",
-          "lib/vnext/native-host/codex-production-runtime.ts",
-          "lib/vnext/native-host/codex-app-server-adapter.ts",
-          "lib/vnext/native-host/codex-isolated-auth-projection.ts",
           "scripts/test-codex-qualified-runtime-registry.ts",
           "scripts/test-codex-production-runtime.ts"
         ]
@@ -101,13 +97,9 @@
         "typecheck",
         "integration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "exact_paths": [
-          "lib/vnext/native-host/codex-ordinary-runtime-candidate.ts",
-          "scripts/canary-codex-0-153-2-candidate.ts",
           "scripts/test-codex-ordinary-runtime-candidate.ts",
-          "lib/vnext/native-host/codex-rolling-stable-candidate.ts",
           "scripts/run-codex-rolling-stable-candidate.ts",
           "scripts/test-codex-rolling-stable-candidate.ts"
         ]
@@ -119,10 +111,17 @@
         "typecheck",
         "authority"
       ],
-      "deletion_policy": "full",
       "path_rules": {
-        "path_prefixes": [
-          "lib/temporal-interpretation/"
+        "literal_exact_paths": [
+          "lib/temporal-interpretation/admission.ts",
+          "lib/temporal-interpretation/context.ts",
+          "lib/temporal-interpretation/fixtures.ts",
+          "lib/temporal-interpretation/guardrails.ts",
+          "lib/temporal-interpretation/mock.ts",
+          "lib/temporal-interpretation/preview-contract.ts",
+          "lib/temporal-interpretation/preview-route-handler.ts",
+          "lib/temporal-interpretation/preview.ts",
+          "lib/temporal-interpretation/types.ts"
         ]
       }
     },
@@ -132,38 +131,19 @@
         "typecheck",
         "integration"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "exact_paths": [
-          "lib/vnext/native-host/codex-managed-runtime-store.ts",
-          "lib/vnext/native-host/codex-runtime-implementation-binding.ts",
           "scripts/test-codex-managed-runtime-store.ts"
-        ]
-      }
-    },
-    {
-      "id": "local-canonical-owner-contract-fixture",
-      "phase_ids": [
-        "unit"
-      ],
-      "deletion_policy": "targeted",
-      "path_rules": {
-        "path_prefixes": [
-          "fixtures/local-canonical-owner-contract/"
         ]
       }
     },
     {
       "id": "hypothesis-cache-study",
       "phase_ids": [
-        "typecheck",
-        "unit",
-        "authority"
+        "unit"
       ],
-      "deletion_policy": "full",
       "path_rules": {
         "literal_exact_paths": [
-          "scripts/canonical-research-tests.v1.json",
           "scripts/hypothesis-cache-study/README.md",
           "scripts/hypothesis-cache-study/check.mjs",
           "scripts/hypothesis-cache-study/environment.mjs",
@@ -173,6 +153,19 @@
           "scripts/hypothesis-cache-study/seed.cjs",
           "scripts/hypothesis-cache-study/study.mjs",
           "scripts/test-hypothesis-cache-study.mjs"
+        ]
+      }
+    },
+    {
+      "id": "operator-expectation-browser-actions",
+      "phase_ids": [
+        "authority",
+        "e2e-operator-native-host-execution",
+        "e2e-operator-work-expectation"
+      ],
+      "path_rules": {
+        "literal_exact_paths": [
+          "scripts/operator-work-expectation-browser-actions-v1.mjs"
         ]
       }
     }
@@ -195,8 +188,7 @@
       "e2e-operator-multi-candidate": "product-multi-candidate",
       "e2e-continuity": "product-continuity",
       "e2e-operator-work-expectation": "product-work-expectation"
-    },
-    "deletion_policy": "full"
+    }
   },
   "high_risk_owners": [
     {
@@ -206,6 +198,11 @@
         "exact_paths": [
           "scripts/browser-verification-owners.v1.json",
           "scripts/canonical-change-planner.mjs",
+          "scripts/canonical-verification-selection.mjs",
+          "scripts/verify-recipient-continuation-client.mjs",
+          "scripts/run-web-planning.mjs",
+          "scripts/build-web-planning.mjs",
+          "scripts/test-canonical-verification-selection.mjs",
           "scripts/codex-reuse-verification-ownership.mjs",
           "scripts/canonical-child-runner.mjs",
           "scripts/canonical-repository-identity.mjs",
@@ -216,11 +213,33 @@
           "scripts/local-canonical-checkout-ownership.mjs",
           "scripts/local-canonical-verification-context.mjs",
           "scripts/local-canonical-capacity.mjs",
+          "scripts/local-canonical-attempts.mjs",
+          "scripts/local-canonical-evidence-retention.mjs",
+          "scripts/local-canonical-slot-recovery.mjs",
+          "scripts/local-canonical-interruption-authority.mjs",
+          "scripts/local-canonical-interruption-witness.mjs",
+          "scripts/local-canonical-interruption-ledger.mjs",
+          "scripts/prepare-local-canonical-interruption.mjs",
+          "scripts/test-local-canonical-interruption-authority.mjs",
+          "scripts/test-local-canonical-interruption-witness.mjs",
+          "scripts/test-local-canonical-interruption-ledger.mjs",
+          "scripts/local-canonical-slots.mjs",
+          "scripts/test-local-canonical-slot-recovery.mjs",
           "scripts/local-canonical-isolated-resources.mjs",
           "scripts/local-canonical-historical-inputs.mjs",
           "scripts/test-local-canonical-isolation.mjs",
           "scripts/local-process-ownership.mjs",
           "scripts/local-canonical-receipt.mjs",
+          "scripts/local-canonical-review-export.mjs",
+          "scripts/local-canonical-maintenance.mjs",
+          "scripts/fixtures/local-canonical-maintenance.mjs",
+          "scripts/test-local-canonical-maintenance.mjs",
+          "scripts/local-canonical-serial-aggregate.mjs",
+          "scripts/project-experience-serial-budget.mjs",
+          "scripts/project-experience-connection.mjs",
+          "scripts/prepare-local-canonical-serial-aggregate.mjs",
+          "scripts/test-project-experience-serial-budget.mjs",
+          "scripts/fixtures/local-canonical-serial-aggregate.mjs",
           "scripts/run-canonical-test-suite.mjs",
           "scripts/run-local-canonical-verification.mjs",
           "scripts/test-browser-verification-owners.mjs",
@@ -229,9 +248,7 @@
           "scripts/test-local-canonical-receipt.mjs",
           "scripts/test-local-canonical-verification-contract.mjs",
           "scripts/test-harness-process-lifecycle.mjs",
-          "scripts/validate-canonical-docs-change.mjs",
-          "scripts/canonical-research-registration.mjs",
-          "scripts/test-canonical-research-registration.mjs"
+          "scripts/validate-canonical-docs-change.mjs"
         ]
       }
     },
@@ -251,6 +268,14 @@
           "package-runtime",
           "package-build",
           "distribution"
+        ],
+        "literal_exact_paths": [
+          "package.json",
+          "package-lock.json",
+          "apps/augnes_apps/package.json",
+          "apps/augnes_apps/package-lock.json",
+          "apps/web_planning/package.json",
+          "apps/web_planning/package-lock.json"
         ]
       }
     },
@@ -348,6 +373,26 @@
   ],
   "documentation_owners": [
     {
+      "id": "evidence-pack-documentation",
+      "paths": [
+        "docs/VERIFICATION_EVIDENCE_PACK.md"
+      ],
+      "checks": [],
+      "consumer_paths": [],
+      "reference_consumers": [
+        {
+          "targets": [
+            "docs/VERIFICATION_EVIDENCE_PACK.md"
+          ],
+          "blobs": {
+            "lib/evidence-pack.ts": "002fd8f10123b098e050e554214414e1eac41808"
+          },
+          "scope": "The evidence trace emits this exact document path as a source reference in source_refs. It does not read or interpret the Markdown bytes. Only in-place edits are admitted."
+        }
+      ],
+      "disposition": "full"
+    },
+    {
       "id": "repository-verification-documentation",
       "paths": [
         "AGENTS.md",
@@ -357,11 +402,12 @@
         "docs/REPOSITORY_REDUCTION_SCOPE.md",
         "docs/CANONICAL_BROWSER_VERIFICATION_OWNERSHIP_V1.md"
       ],
-      "checks": [
-        "verification-policy"
-      ],
+      "checks": [],
       "consumer_paths": [
         "scripts/test-local-canonical-verification-contract.mjs",
+        "scripts/run-local-canonical-verification.mjs",
+        "scripts/local-canonical-git-observation.mjs",
+        "scripts/local-canonical-fixture-budget-witness.mjs",
         "scripts/augnes-codex-doctor.mjs",
         "scripts/lib/codex-augnes-user-hook-installer-common.mjs",
         ".codex/hooks/augnes-reuse-intake-user-prompt-submit.mjs",
@@ -387,22 +433,110 @@
         "plugins/augnes-operator/skills/augnes-autonomy-contract/SKILL.md",
         "plugins/augnes-operator/skills/augnes-closeout-proof/SKILL.md",
         "plugins/augnes-operator/skills/augnes-codex-surface-ops/SKILL.md",
-        "plugins/augnes-operator/skills/augnes-guidebrief-handoff/SKILL.md"
+        "plugins/augnes-operator/skills/augnes-guidebrief-handoff/SKILL.md",
+        "apps/augnes_apps/README.md",
+        "apps/web_planning/README.md",
+        "plugins/augnes-workflow-cost/skills/stationary-retry-work/SKILL.md",
+        "plugins/augnes-workflow-cost/skills/stationary-retry-work/assets/workflow-cost-v1/README.md",
+        "plugins/augnes-workflow-cost/skills/stationary-retry-work/assets/workflow-cost-v1/exact_linear.py",
+        "plugins/augnes-workflow-cost/skills/stationary-retry-work/assets/workflow-cost-v1/index.html",
+        "plugins/augnes-workflow-cost/skills/stationary-retry-work/assets/workflow-cost-v1/manifest.json",
+        "plugins/augnes-workflow-cost/skills/stationary-retry-work/references/usage.md",
+        "plugins/augnes-workflow-cost/skills/stationary-retry-work/scripts/verify_material.py",
+        "publications/workflow-cost-v1/README.md",
+        "publications/workflow-cost-v1/exact_linear.py",
+        "publications/workflow-cost-v1/index.html",
+        "publications/workflow-cost-v1/manifest.json",
+        "scripts/browser-web-planning-reassessment-safety.mjs",
+        "scripts/browser-web-planning-reassessment.mjs",
+        "scripts/build-workflow-cost-publication.mjs",
+        "scripts/companion-work-revision-envelope-checks.ts",
+        "scripts/configure-review-connection.mjs",
+        "scripts/executable-reuse/README.md",
+        "scripts/executable-reuse/exact_linear.py",
+        "scripts/executable-reuse/test_public_consumer.py",
+        "scripts/fixtures/local-canonical-receipt-v3.mjs",
+        "scripts/software-compatibility-case/freeze-ready.json",
+        "scripts/software-compatibility-case/prepare-manifest.mjs",
+        "scripts/test-workflow-cost-plugin.mjs",
+        "scripts/test-workflow-cost-publication.mjs",
+        "scripts/web-planning-reassessment-checks.mjs"
+      ],
+      "reference_consumers": [
+        {
+          "path": "plugins/augnes-operator/INSTALL.md",
+          "targets": [
+            "README.md"
+          ],
+          "scope": "This installation guide links to the root README's local-source-setup anchor. The static validator checks the incoming link against the proposed tree."
+        },
+        {
+          "targets": [
+            "AGENTS.md",
+            ".github/LOCAL_CANONICAL_VERIFICATION.md"
+          ],
+          "blobs": {
+            "scripts/local-canonical-prospective-requalification.mjs": "f5c6d19b97fe4dea94fa6ac5dcc97070a10adc56"
+          },
+          "scope": "Source equivalence checks permitted Git paths, regular blobs and the exact patch. It fingerprints document bytes without interpreting their wording."
+        },
+        {
+          "targets": [
+            ".github/LOCAL_CANONICAL_VERIFICATION.md"
+          ],
+          "blobs": {
+            "scripts/local-canonical-attempts.mjs": "17584cc2acdf52295795f5d4118a2503a6ab3d17",
+            "scripts/local-canonical-companion-matrix-integration.mjs": "8abcf153244db4f3d17463a0b32302cf333fe3b1",
+            "scripts/local-canonical-failed-integration-fixture.mjs": "6a08d4b09cd0ad292d423d0f124be6c60c87ea90",
+            "scripts/local-canonical-fixture-validity-witness.mjs": "8543faa1b592bb266ae4b9a63cf07466c93547da",
+            "scripts/local-canonical-initial-preparation.mjs": "11a2838185087e03b49f2c6dd20699be3957419a",
+            "scripts/local-canonical-maintenance-reader-incident.mjs": "4a4b16978de60fed127d8a808794da6631e5cc63",
+            "scripts/local-canonical-whole-file-git.mjs": "2e3fb66986929535526ef6a7b9939a3ef76c0462"
+          },
+          "scope": "These admission readers compare allowed or forbidden paths, Git entries, patches and evidence for a particular revision. Those checks retain their exact inputs when that admission is used."
+        },
+        {
+          "targets": [
+            ".github/LOCAL_CANONICAL_VERIFICATION.md"
+          ],
+          "blobs": {
+            "scripts/fixtures/local-canonical-companion-matrix-integration.mjs": "00fa015e980591471e355576153ec34b6d70ff9d",
+            "scripts/fixtures/local-canonical-failed-integration-maintenance.mjs": "4e9fee31f61d9655241bfa242e746f35fabd18fe",
+            "scripts/fixtures/local-canonical-maintenance-reader.mjs": "03ffc75cc6a56dfa91b0db731502daeef039cfe4",
+            "scripts/fixtures/local-canonical-ordinary-watchdog-integration.mjs": "46e2dfcaf0e72877707e3ac2d0b31248cf675b89",
+            "scripts/test-local-canonical-initial-preparation.mjs": "3af99c9ce3234310474da5eb1a1e2e9ecfd07b3e"
+          },
+          "scope": "These fixtures use the policy filename for controlled Git or in-memory evidence and compare fixture content and identities."
+        },
+        {
+          "targets": [
+            "README.md"
+          ],
+          "blobs": {
+            "scripts/fixtures/local-canonical-fixture-budget.mjs": "e8afd433578eadad03d1f273ba68a55f04814702",
+            "scripts/prepare-llama-connection.mjs": "c61ef135bda673bed065221f34337e5a66568bef",
+            "scripts/test-prepare-llama-connection.mjs": "a42f4fd4647b237fe0a3afa0402459fd5432ec76",
+            "scripts/web-planning-need-request-checks.mjs": "521177dbd56252fe3f159fd236d47eb0d96284e5"
+          },
+          "scope": "These README names refer to controlled fixture commits, generated connection guides, or the nested Web planning contract used as integration input. Each of those artifacts retains its own checks."
+        }
       ],
       "disposition": "full",
-      "consumer_scope": "Policy contract, doctor file-presence checks, repository instruction marker readers, suggested-file context, and incidental names in disposable repository/CODEX_HOME/font fixtures. Only regular in-place changes are admitted; these readers do not grant deletion or semantic authority. Nested App instructions reference their own README and AGENTS heading. Operator skills delegate root-policy authority or show changed-file examples; wording/authority review remains required, with no new executable consumer."
+      "consumer_scope": "Documented interfaces, doctor file-presence checks, repository instruction marker readers, suggested-file context, and incidental names in disposable repository/CODEX_HOME/font fixtures. The executor hashes declared policy inputs for in-run preservation; git-observation lists allowed verification paths. Neither evaluates document prose. These source/input protections remain unchanged. Only regular in-place changes are admitted; these readers do not grant deletion or semantic authority. Nested App instructions reference their own README and AGENTS heading. Operator skills delegate root-policy authority or show changed-file examples; wording/authority review remains required. Additional README basename hits were traced to nested App links, workflow-cost release-local files and material verification, software-compatibility preparation records, research-registration names, synthetic receipt paths, and disposable Web/envelope fixtures. Those readers preserve their own exact artifact checks; they do not read the root README bytes. This registration does not admit new readers or changes to packaged material."
     },
     {
       "id": "active-authority-documentation",
       "paths": [
         "docs/vnext/00_AUGNES_VNEXT_DOCUMENT_INDEX.md",
         "docs/vnext/01_AUGNES_VNEXT_MASTERPLAN.md",
+        "docs/vnext/02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md",
         "docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md",
         "docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md"
       ],
       "checks": [],
       "consumer_paths": [
-        "fixtures/vnext/protocol/task-context-packet-v0-1.ts"
+        "fixtures/vnext/protocol/task-context-packet-v0-1.ts",
+        "scripts/local-canonical-git-observation.mjs"
       ],
       "reference_consumers": [
         {
@@ -411,9 +545,28 @@
             "docs/vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md"
           ],
           "scope": "Regular-file explanatory provenance link to the retained hosted-closeout anchor. The Web build and distributable payload do not consume this README; it is not an agent instruction owner. This edge does not classify README edits, other targets, executable readers, or dispositions as safe. Exact-tree incoming-reference validation and meaning review remain required."
+        },
+        {
+          "path": "apps/augnes_apps/README.md",
+          "targets": [
+            "docs/vnext/02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md"
+          ],
+          "scope": "Regular-file explanatory link to the architecture historical-compatibility-inputs anchor. It does not consume architecture prose as executable input. Exact-tree incoming-reference validation remains required; other targets, nested instructions, source readers and dispositions retain their existing classification."
         }
       ],
       "disposition": "full"
+    },
+    {
+      "id": "verification-input-documentation",
+      "paths": [
+        "docs/LOCAL_CANONICAL_INPUT_CONTRACT.md"
+      ],
+      "checks": [],
+      "consumer_paths": [
+        "scripts/local-canonical-git-observation.mjs"
+      ],
+      "disposition": "full",
+      "consumer_scope": "The Git observation module names this policy in its explicit verification-path set. It does not read or execute the document contents. Input preservation and correction admission still validate the actual source, resources and evidence; the document retains meaning and exact-tree reference review."
     },
     {
       "id": "explanatory-verification-history",
@@ -443,13 +596,11 @@
         "publications/workflow-cost-v1/manifest.json",
         "scripts/augnes-codex-doctor.mjs",
         "scripts/build-workflow-cost-publication.mjs",
-        "scripts/canonical-research-registration.mjs",
         "scripts/companion-work-revision-envelope-checks.ts",
         "scripts/executable-reuse/README.md",
         "scripts/executable-reuse/exact_linear.py",
         "scripts/executable-reuse/test_public_consumer.py",
         "scripts/test-c8-semantic-visual-contract.mjs",
-        "scripts/test-canonical-research-registration.mjs",
         "scripts/test-codex-repository-continuity.ts",
         "scripts/test-distributable-package.mjs",
         "scripts/test-local-canonical-verification-contract.mjs",

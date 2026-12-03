@@ -67,7 +67,7 @@ assert.match(
 );
 assert.match(
   productShell,
-  /<a className="product-brand" href="\/" aria-label="Augnes home">[\s\S]*<strong>Augnes<\/strong>/u,
+  /<a className="product-brand" href="\/" aria-label="Augnes workspace home">[\s\S]*<strong>Augnes<\/strong>/u,
 );
 assert.doesNotMatch(productShell, /product-brand-mark|<svg/u);
 assert.match(
@@ -149,18 +149,21 @@ assert.match(
 );
 assert.match(
   semanticReviewSurface,
-  /label: "Current project"[\s\S]*managementHref: "\/#project-settings"/u,
+  /href="\/#project-settings" data-workspace-project-management="true">Manage workspace default/u,
 );
+assert.doesNotMatch(semanticReviewSurface, /managementHref:/u);
 assert.match(projectSettingsLink, /Manage current project/u);
 assert.match(
   projectSettingsLink,
   /window\.dispatchEvent\(new Event\(PROJECT_SETTINGS_ACTIVATION_EVENT\)\)/u,
 );
 assert.doesNotMatch(projectSettingsLink, /preventDefault/u);
-assert.match(
-  blankState,
-  /window\.addEventListener\([\s\S]*PROJECT_SETTINGS_ACTIVATION_EVENT[\s\S]*openAndFocusProjectSettings/u,
+// Execute the actual effect and link contract; callback spelling/order is not
+// the wiring contract. A failed imported control must stop this owner too.
+const { assertProjectSettingsReturnFocus } = await import(
+  "./test-project-settings-return-focus.mjs"
 );
+assertProjectSettingsReturnFocus();
 assert.match(blankState, /ownerId=\{/u);
 assert.match(blankState, /\? "project-settings"/u);
 assert.match(blankState, /aria-label="Open GuideBrief"/u);

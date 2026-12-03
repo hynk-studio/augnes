@@ -1,3 +1,4 @@
+import { downloadBrowserFiles } from './web-planning-cdp.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -5,6 +6,37 @@ import { canonicalBytes } from '../apps/web_planning/src/capacity.ts';
 import { validateExport } from '../apps/web_planning/src/contract.ts';
 import { fixtureScope } from './web-planning-local-runtime.mjs';
 import { capacityDefinition, capacityNotes, subsequentObservation, revisedCapacityNote, essentialNotes } from './web-planning-capacity-fixture.mjs';
+
+// The existing real Browser owner holds one normal advisory request. Its
+// release must succeed before the harness destroys that document; no save is
+// made and the ordinary strict interception-error accounting remains active.
+export async function browserNavigationCapacity({c,click,set,wait,navigate,origin,checks}) {
+ const before=await c.eval("api('/api/works')");
+ await click(c,'new-work');await set(c,'goal','Navigation with a pending capacity read');await set(c,'criteria','Preserve the request lifecycle');
+ await wait(()=>c.eval("!capacityInFlight&&['fits','blocked','unavailable'].includes($('draft-capacity').dataset.state)"),'navigation initial capacity');
+ c.holdCapacity=true;await click(c,'check-capacity');await wait(()=>!!c.heldCapacity,'navigation held capacity');
+ assert.equal(await c.eval('capacityInFlight'),true);
+ await browserNavigateWithCapacity({c,wait,navigate,label:'visible editor with in-flight read'});
+ await navigate(c,origin+'/');await wait(()=>c.eval("$('list-state').textContent!=='Reading saved work…'"),'navigation fresh entry');
+ assert.deepEqual(await c.eval("api('/api/works')"),before);
+ checks.push('harness navigation settles a held real capacity read, binds the destination document and saves nothing');
+}
+
+export async function browserNavigateWithCapacity({c,wait,navigate,label}) {
+ const events=[];let releaseError;
+ const release=(async()=>{
+   try{await new Promise(resolve=>setTimeout(resolve,250));await wait(()=>!!c.heldCapacity,'navigation scheduled capacity');
+     await c.send('Fetch.continueRequest',{requestId:c.heldCapacity.requestId});events.push('capacity released');}
+   catch(error){releaseError=error;}finally{c.heldCapacity=null;}
+ })();
+ const navigation=navigate(c,'about:blank').then(()=>events.push('navigation complete'));
+ const outcomes=await Promise.allSettled([navigation,release]);
+ console.log(JSON.stringify({navigation_capacity_browser:{label,events,release_error:releaseError?.message??null,real_browser:true,navigation_saved:false}}));
+ if(releaseError)throw releaseError;
+ for(const result of outcomes)if(result.status==='rejected')throw result.reason;
+ assert.deepEqual(events,['capacity released','navigation complete']);
+ assert.equal(await c.eval('location.href'),'about:blank');
+}
 
 export async function browserCapacityJourney({a,click,set,settled,saved,wait,navigate,origin,downloads,requests,responses,checks}) {
  // Submit with keyboard activation so Chrome's native constraint validation runs.
@@ -98,8 +130,8 @@ export async function browserCapacityJourney({a,click,set,settled,saved,wait,nav
  await navigate(a,origin+'/');await wait(()=>a.eval("$('work-list').children.length>0"),'capacity reopen list');
  await a.eval(`[...$('work-list').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(capacityDefinition.goal)}).click()`);await saved(a,2);await capacity('fits');
  await click(a,'saved-context');await settled(a);assert.match(await a.eval("$('context-view').innerText"),/mean waits are 2.5/);
- await mkdir(downloads,{recursive:true});await a.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});await a.eval("$('history-tools').open=true");await click(a,'export');
- await wait(async()=> (await readdir(downloads)).some(p=>p.endsWith('.json')),'capacity export download');
+ await mkdir(downloads,{recursive:true});await a.eval("$('history-tools').open=true");await downloadBrowserFiles(a,downloads,['planning-work.json'],wait,()=>click(a,'export'),'capacity export download');
+ assert((await readdir(downloads)).some(p=>p.endsWith('.json')));
  const exported=JSON.parse(await readFile(path.join(downloads,(await readdir(downloads)).find(p=>p.endsWith('.json'))),'utf8'));
  assert.equal(exported.revisions[0].work_id,id);assert.deepEqual(validateExport(fixtureScope,exported),exported.revisions);assert.equal(exported.revisions.length,2);assert.deepEqual(exported.revisions[0],before.revisions[0]);
  const head=exported.revisions[1],adapted=head.relations.materials.find(m=>m.kind==='adapted');assert.equal(adapted.from.fingerprint,first.fingerprint);assert.equal(adapted.dependencies.length,3);

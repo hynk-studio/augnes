@@ -16,6 +16,7 @@ import { CODEX_REPOSITORY_WORK_REVISION_VERSION_V01, type RepositoryWorkRevision
 import type { RevisePreExecutionProjectWorkRequestV01 } from "@/types/vnext/project-work-revision";
 import { resolveCodexRepositoryProjectV01, type CodexRepositoryContinuityDependenciesV01 } from "./codex-repository-continuity";
 import { projectSelectedWorkSourcesV01 } from "./codex-repository-work-sources";
+import { beginRepositoryWorkTransaction } from "./repository-work-transaction";
 import { defineInitialProjectWorkInsideTransactionV01, readProjectWorkInitializationV01 } from "@/lib/vnext/runtime/project-work-initialization";
 import { CODEX_REPOSITORY_INITIAL_WORK_VERSION_V01, type RepositoryInitialWorkProjectionV01 } from "@/types/vnext/codex-repository-work-revision";
 
@@ -73,8 +74,7 @@ export async function reviseCodexRepositoryWorkV01(
   const input = parseRepositoryWorkRevisionInputV01(value);
   if (input.intent === "initial_work") refuse("invalid_revision_input", 400);
   if (!channel.key || !channel.instance_id || !channel.generation_id || !channel.repository_fingerprint) refuse("companion_unavailable", 503);
-  if (db.inTransaction) refuse("work_revision_transaction_conflict");
-  db.exec(input.action === "save" ? "BEGIN IMMEDIATE" : "BEGIN");
+  await beginRepositoryWorkTransaction(db, input.action === "save", () => refuse("work_revision_transaction_conflict"));
   let stale = false;
   try {
     const resolution = await resolveCodexRepositoryProjectV01(db, input, dependencies);
@@ -200,8 +200,7 @@ export async function initializeCodexRepositoryWorkV01(
   const input = parseRepositoryWorkRevisionInputV01(value);
   if (input.intent !== "initial_work") refuse("invalid_revision_input", 400);
   if (!channel.key || !channel.instance_id || !channel.generation_id || !channel.repository_fingerprint) refuse("companion_unavailable", 503);
-  if (db.inTransaction) refuse("work_revision_transaction_conflict");
-  db.exec(input.action === "save" ? "BEGIN IMMEDIATE" : "BEGIN");
+  await beginRepositoryWorkTransaction(db, input.action === "save", () => refuse("work_revision_transaction_conflict"));
   try {
     const resolution = await resolveCodexRepositoryProjectV01(db, input, dependencies);
     if (resolution.status !== "resolved_exact") refuse("repository_unresolved");

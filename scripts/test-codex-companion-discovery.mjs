@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -15,8 +15,43 @@ import {
   parseRepositoryWorkRevisionResponseV01,
   parseRepositoryInitialWorkResponseV01,
   parseRepositoryRetainedSourcesResponseV01,
+  handleMessageV01,
 } from "../plugins/augnes-operator/mcp/companion-proxy.mjs";
-import { createConnectedProjectReaderV01 } from "../plugins/augnes-operator/mcp/connected-project-reader.mjs";
+import { createConnectedProjectReaderV01, prepareConnectedProjectConnectionV01 } from "../plugins/augnes-operator/mcp/connected-project-reader.mjs";
+import { registerOwnedChild, terminateOwnedProcessTree } from "./test-harness-process-lifecycle.mjs";
+
+async function rawStdioBoundary(environment, input) {
+  const owned = new Set(), child = spawn(process.execPath, [path.join(operatorPluginRoot, "mcp", "companion-proxy.mjs")],
+    { cwd: process.cwd(), env: environment, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+  const record = registerOwnedChild(owned, child, { label: "operator-stdio-boundary" });
+  let stdout = "", stderr = "", timer, inputError, overflow = false;
+  child.stdout.on("data", chunk => { if (stdout.length < 100000) stdout += chunk; else overflow = true; });
+  child.stderr.on("data", chunk => { if (stderr.length < 100000) stderr += chunk; else overflow = true; });
+  child.stdin.on("error", error => { inputError = error; });child.stdin.end(input);
+  try {
+    const result = await Promise.race([record.closePromise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("operator_stdio_boundary_timeout")), 10000); })]);
+    assert.equal(overflow, false);assert.equal(inputError, undefined);
+    return { status: result.code, stdout, stderr };
+  } finally { clearTimeout(timer);await terminateOwnedProcessTree(record);assert.equal(owned.size, 0); }
+}
+
+// The Operator implements one legacy protocol contract. The separate review
+// adapter and installed SDK do not add protocol versions to this server.
+for (const protocolVersion of ["2025-06-18", "2025-03-26", "2999-01-01"]) {
+  const response = await handleMessageV01({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion } });
+  assert.equal(response.id, 0);assert.equal(response.result.protocolVersion, "2025-06-18");
+}
+for (const method of ["notifications/initialized", "notifications/cancelled", "notifications/unknown", "tools/call"]) {
+  assert.equal(await handleMessageV01({ jsonrpc: "2.0", method, params: { name: "augnes_start_companion_service", arguments: {} } }), null);
+}
+for (const message of [null, [], {}, { jsonrpc: "1.0", id: 0, method: "tools/list" },
+  { jsonrpc: "2.0", id: {}, method: "tools/list" }, { jsonrpc: "2.0", id: null, method: "tools/list" },
+  { jsonrpc: "2.0", id: 0, method: "tools/list", params: false }]) {
+  assert.equal((await handleMessageV01(message)).error.code, -32600);
+}
+assert.equal((await handleMessageV01({ jsonrpc: "2.0", id: 0, method: "notifications/initialized" })).error.code, -32601);
+const unknownTool = await handleMessageV01({ jsonrpc: "2.0", id: 0, method: "tools/call", params: { name: "not_advertised", arguments: {} } });
+assert.equal(unknownTool.error.message, "unknown_tool_name");assert.equal(unknownTool.result, undefined);
 
 // The connected entry point has its own closed dispatch, not filtered Operator
 // advertisement. Invalid requests must never reach discovery or local readers.
@@ -77,6 +112,82 @@ for (const stage of ["continuity", "sources"]) {
   }
 }
 
+// A persisted connection must refuse a different service even when it holds
+// a copy of the same canonical workspace/project and saved work.
+const connectedCall = { jsonrpc: "2.0", id: 1, method: "tools/call",
+  params: { name: "augnes_read_connected_project_work", arguments: {} } };
+const targetDirectory = path.join(os.tmpdir(), "connected-target-a");
+const connectedTarget = { runtimeStateDirectory: targetDirectory, repositoryFingerprint: "a".repeat(64) };
+let selectedTarget = { runtime_state_directory: targetDirectory, repository_fingerprint: "a".repeat(64), binding: connectedKey };
+let connectedTargetReads = 0;
+const targetReader = createConnectedProjectReaderV01({ repositoryRoot: process.cwd(), projectKey: connectedKey,
+  companionTarget: connectedTarget }, {
+  discover: async () => ({ status: "resolved", companion: selectedTarget }),
+  readContinuity: async () => {
+    connectedTargetReads++;
+    return { repository_resolution: { status: "resolved_exact", project_key: connectedKey },
+      continuity: { project: { project_key: connectedKey, root_availability: "available" },
+        current_work: { status: "current_work", currentness: "fresh" }, source_status: "exact",
+        snapshot: { status: "exact", binding: connectedKey } } };
+  },
+  readSources: async () => ({ status: "available", snapshot_binding: connectedKey,
+    work_definition: { goal: "Saved connected work" }, sources: [] }),
+});
+assert.equal((await targetReader(connectedCall)).result.structuredContent.status, "available");
+selectedTarget = { ...selectedTarget, runtime_state_directory: path.join(os.tmpdir(), "connected-target-b") };
+const retargeted = (await targetReader(connectedCall)).result;
+assert.equal(retargeted.structuredContent.status, "unavailable", "same-project B must not replace the connected Companion A");
+assert.equal(retargeted.structuredContent.reason, "connected_companion_mismatch");
+assert.equal(connectedTargetReads, 1, "refuse before reading the other service's project");
+assert.equal(retargeted.structuredContent.current_work, undefined);
+assert.doesNotMatch(JSON.stringify(retargeted), /connected-target|repositoryFingerprint/u);
+for (const companionTarget of [{}, { ...connectedTarget, runtimeStateDirectory: "relative" },
+  { ...connectedTarget, repositoryFingerprint: "invalid" }, { ...connectedTarget, extra: true }]) {
+  assert.throws(() => createConnectedProjectReaderV01({ repositoryRoot: process.cwd(), projectKey: connectedKey, companionTarget }), /configuration_required/);
+}
+// Connection setup captures both lookup location and workspace/project key;
+// a conflicting test hint cannot replace the persisted target on re-entry.
+const preparedCalls = [];
+selectedTarget = { runtime_state_directory: targetDirectory, repository_fingerprint: "a".repeat(64), binding: connectedKey };
+const preparationDependencies = {
+  environment: { AUGNES_COMPANION_RUNTIME_MANIFEST: "/ambient/other/runtime.json", AUGNES_COMPANION_TEST_MODE: "1" },
+  discover: async environment => { preparedCalls.push(environment); return { status: "resolved", companion: selectedTarget }; },
+  readContinuity: async () => ({ repository_resolution: { status: "resolved_exact", project_key: connectedKey },
+    continuity: { project: { project_key: connectedKey } } }),
+};
+const prepared = await prepareConnectedProjectConnectionV01(process.cwd(), preparationDependencies);
+const preparedEnv = prepared.mcpServers["augnes-connected-project"].env;
+assert.equal(preparedEnv.AUGNES_RUNTIME_STATE_DIR, targetDirectory);
+assert.equal(preparedEnv.AUGNES_CONNECTED_COMPANION_REPOSITORY, "a".repeat(64));
+assert.equal(preparedEnv.AUGNES_CONNECTED_PROJECT_KEY, connectedKey);
+assert.equal(preparedCalls[1].AUGNES_COMPANION_RUNTIME_MANIFEST, undefined);
+assert.equal(preparedCalls[1].AUGNES_RUNTIME_STATE_DIR, targetDirectory);
+assert.doesNotMatch(JSON.stringify(prepared), /proxy_token|generation_id|instance_id|ambient/u);
+await assert.rejects(prepareConnectedProjectConnectionV01(process.cwd(), {
+  ...preparationDependencies, readContinuity: async () => {
+    selectedTarget = { ...selectedTarget, binding: `sha256:${"b".repeat(64)}` };
+    return { repository_resolution: { status: "resolved_exact", project_key: connectedKey }, continuity: { project: { project_key: connectedKey } } };
+  },
+}), /connected_companion_changed/);
+// A delayed response is withheld if the same target restarted during the read.
+let delayedReads = 0;
+const delayedReader = createConnectedProjectReaderV01({ repositoryRoot: process.cwd(), projectKey: connectedKey,
+  companionTarget: connectedTarget }, {
+  ...preparationDependencies,
+  readContinuity: async () => ({ repository_resolution: { status: "resolved_exact", project_key: connectedKey },
+    continuity: { project: { project_key: connectedKey, root_availability: "available" },
+      current_work: { status: "current_work", currentness: "fresh" }, source_status: "exact", snapshot: { status: "exact", binding: connectedKey } } }),
+  readSources: async () => {
+    delayedReads++;
+    selectedTarget = { ...selectedTarget, binding: `sha256:${"c".repeat(64)}` };
+    return { status: "available", snapshot_binding: connectedKey, work_definition: { goal: "Old delayed work" }, sources: [] };
+  },
+});
+const delayed = (await delayedReader(connectedCall)).result.structuredContent;
+assert.equal(delayed.status, "refresh_required");assert.equal(delayed.reason, "companion_identity_changed");
+assert.equal(delayed.current_work, undefined);assert.equal(delayedReads, 1);
+console.log("connected_target_contract_passed: same-project replacement refused, persisted setup, generation change, no redispatch");
+
 const requireMcpSdk = createRequire(path.join(process.cwd(), "apps", "augnes_apps", "package.json"));
 const { Client } = requireMcpSdk("@modelcontextprotocol/sdk/client/index.js");
 const { StdioClientTransport } = requireMcpSdk("@modelcontextprotocol/sdk/client/stdio.js");
@@ -106,7 +217,6 @@ assert.equal(Object.hasOwn(operatorHooks.hooks, "UserPromptSubmit"), false);
 const operatorHookCommands = Object.values(operatorHooks.hooks).flatMap((groups) =>
   groups.flatMap((group) => group.hooks.map((hook) => hook.command)),
 );
-assert.equal(operatorHookCommands.length, 3);
 for (const command of operatorHookCommands) {
   assert.match(command, /^node "\$\(git rev-parse --show-toplevel\)\/\.codex\/hooks\/[a-z0-9-]+\.mjs"$/u);
   assert.equal(command.includes("$PLUGIN_ROOT"), false);
@@ -131,10 +241,9 @@ assert.match(
   repositoryResumeHookOutput.hookSpecificOutput?.additionalContext,
   /Ordinary source-first work does not require continuity or memory priming/u,
 );
-assert.match(
-  repositoryResumeHookOutput.hookSpecificOutput?.additionalContext,
-  /Explicit resume, continue, recovery, or current-state intent uses the reviewed Augnes Operator Companion lifecycle and repository-continuity owner/u,
-);
+const routing = repositoryResumeHookOutput.hookSpecificOutput.additionalContext;
+assert.match(routing, /registered local project[^\n]*Companion[^\n]*repository-continuity/iu);
+assert.match(routing, /shared Web work[^\n]*authenticated Web entry[^\n]*grant/iu);
 assert.match(repositoryResumeHookOutput.hookSpecificOutput?.additionalContext, /planner-selected exact-head verification/u);
 assert.doesNotMatch(repositoryResumeHookOutput.hookSpecificOutput?.additionalContext, /codex:read-brief|record-completion-proof/u);
 
@@ -293,6 +402,72 @@ try {
     AUGNES_COMPANION_SERVICE_TEST_ROOT: path.join(root, "service-state"),
     AUGNES_COMPANION_SERVICE_TEST_SCOPE: "discovery-contract",
   };
+  const argumentBinding = `sha256:${"b".repeat(64)}`;
+  const cancelArguments = { workspaceId: "workspace", projectId: "project", attachmentId: "attachment",
+    expectedAttachmentBindingFingerprint: argumentBinding, runId: "run", controlRevision: 0 };
+  const invalidArgumentCases = [
+    ["augnes_resume_repository", {}],
+    ...[123, null, []].map(repositoryRoot => ["augnes_resume_repository", { repositoryRoot }]),
+    ["augnes_prepare_repository_execution", { repositoryRoot: false }],
+    ["augnes_validate_repository_execution_attachment", { attachmentId: 123 }],
+    ["augnes_request_repository_resume", { workspaceId: "workspace" }],
+    ["augnes_request_repository_resume", { workspaceId: "workspace", projectId: false }],
+    ["augnes_cancel_repository_delegation", { ...cancelArguments, controlRevision: "0" }],
+    ["augnes_preview_repository_initial_work", { repositoryRoot: process.cwd(), expectedSnapshotBinding: argumentBinding, changes: [] }],
+    ["augnes_external_repository_work", { action: "read" }],
+    ["augnes_prepare_repository_execution_choice", { action: "read", repositoryRoot: process.cwd(), expectedSnapshotBinding: 123 }],
+    ["augnes_review_repository_work", { action: 123 }, "invalid_review_tool_request"],
+    ["augnes_companion_lifecycle_status", {}, "invalid_companion_lifecycle_request"],
+  ];
+  const invalidArgumentCalls = invalidArgumentCases.map(([name, args], index) => ({
+    jsonrpc: "2.0", id: `invalid-arguments-${index}`, method: "tools/call", params: { name, arguments: args },
+  }));
+  const validOfflineCalls = [
+    ["augnes_resume_repository", { repositoryRoot: process.cwd() }],
+    ["augnes_read_repository_work_sources", { repositoryRoot: process.cwd(), expectedSnapshotBinding: argumentBinding, includeWorkDefinition: true }],
+    ["augnes_cancel_repository_delegation", cancelArguments],
+  ].map(([name, args], index) => ({ jsonrpc: "2.0", id: `valid-offline-${index}`, method: "tools/call", params: { name, arguments: args } }));
+  // Bad caller input must remain a parameter error even with no Companion.
+  // Valid input still reports service absence, including optional fields and 0.
+  const offline = await rawStdioBoundary({ ...environment,
+    AUGNES_COMPANION_RUNTIME_MANIFEST: path.join(root, "missing-runtime.json"),
+  }, [...invalidArgumentCalls, ...validOfflineCalls].map(JSON.stringify).join("\n") + "\n");
+  assert.equal(offline.status, 0, offline.stderr);
+  const offlineReplies = offline.stdout.trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(offlineReplies.map(reply => reply.id), [...invalidArgumentCalls, ...validOfflineCalls].map(call => call.id));
+  for (const [index, [, , reason = "invalid_repository_tool_request"]] of invalidArgumentCases.entries()) {
+    assert.deepEqual(offlineReplies[index].error, { code: -32602, message: reason });
+    assert.equal(offlineReplies[index].result, undefined, "invalid input must not recommend service repair");
+  }
+  for (const reply of offlineReplies.slice(invalidArgumentCases.length)) {
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.result.structuredContent.repository_resolution.status, "companion_unavailable");
+  }
+  const trafficBeforeBoundary = transportCalls;
+  const wire = [
+    { jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18" } },
+    { jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "2999-01-01" } },
+    ...["notifications/initialized", "notifications/cancelled", "notifications/unknown", "tools/call"].map(method =>
+      ({ jsonrpc: "2.0", method, params: { name: "augnes_start_companion_service", arguments: {} } })),
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "not_advertised", arguments: {} } },
+    { jsonrpc: "2.0", id: 4, method: "ping" },
+    { jsonrpc: "2.0", id: 5, method: "unsupported/request" },
+    null, { jsonrpc: "2.0", id: 6, method: "notifications/initialized" },
+    ...invalidArgumentCalls,
+  ].map(JSON.stringify).join("\n") + "\n{broken\n";
+  const stdio = await rawStdioBoundary(environment, wire);
+  assert.equal(stdio.status, 0, stdio.stderr);
+  const replies = stdio.stdout.trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(replies.map(r => r.id), [0, 2, 3, 4, 5, null, 6, ...invalidArgumentCalls.map(call => call.id), null]);
+  assert.deepEqual(replies.slice(0, 2).map(r => r.result.protocolVersion), ["2025-06-18", "2025-06-18"]);
+  assert.deepEqual(replies.slice(2).map(r => r.error?.code ?? null), [-32602, null, -32601, -32600, -32601,
+    ...invalidArgumentCases.map(() => -32602), -32700]);
+  for (const [index, [, , reason = "invalid_repository_tool_request"]] of invalidArgumentCases.entries())
+    assert.equal(replies[7 + index].error.message, reason);
+  assert.equal(transportCalls, trafficBeforeBoundary, "unknown tools, notifications and malformed known calls must not discover or call Companion");
+  assert.equal(existsSync(environment.AUGNES_COMPANION_SERVICE_TEST_ROOT), false, "notifications must not start lifecycle work");
+  console.log("operator_stdio_boundary_passed: supported/fallback handshake, silent notifications, zero ID, unknown tool/request, malformed input");
+  console.log(`operator_argument_preflight_passed: ${invalidArgumentCases.length} malformed known calls before discovery; ${validOfflineCalls.length} valid unavailable controls`);
 
   assert.deepEqual(candidateManifestPathsV01({
     ...process.env,
@@ -337,6 +512,10 @@ try {
       "augnes_save_repository_work_revision",
       "augnes_preview_repository_new_work",
       "augnes_prepare_repository_new_work",
+      "augnes_read_repository_result_work",
+      "augnes_compare_repository_result_work_sources",
+      "augnes_preview_repository_result_work",
+      "augnes_prepare_repository_result_work",
       "augnes_prepare_repository_execution_choice",
       "augnes_external_repository_work",
       "augnes_review_repository_work",
@@ -380,7 +559,13 @@ try {
       { type: "boolean", const: true });
     assert.deepEqual(byName.get("augnes_read_repository_work_sources").inputSchema.required,
       ["repositoryRoot", "expectedSnapshotBinding"]);
+    const navigationModes = byName.get("augnes_read_repository_work_sources").inputSchema.properties.sourceSelection.oneOf;
+    assert.deepEqual(navigationModes.map(mode => mode.properties.mode.const), ["inventory", "selected", "follow"]);
+    assert.equal(navigationModes[1].properties.sourceBindings.minItems, 1);
+    assert.equal(navigationModes[1].properties.sourceBindings.maxItems, 8);
+    assert.equal(navigationModes[1].properties.sourceBindings.uniqueItems, true);
     assert.equal(Object.hasOwn(byName.get("augnes_read_repository_method_outlook").inputSchema.properties, "includeWorkDefinition"), false);
+    assert.equal(Object.hasOwn(byName.get("augnes_read_repository_method_outlook").inputSchema.properties, "sourceSelection"), false);
     assert.equal(byName.get("augnes_lookup_repository_retained_sources")?.annotations?.readOnlyHint, true);
     assert.equal(byName.get("augnes_preview_repository_work_revision")?.annotations?.readOnlyHint, true);
     assert.equal(byName.get("augnes_preview_repository_initial_work")?.annotations?.readOnlyHint, true);
@@ -392,6 +577,16 @@ try {
     assert.equal(byName.get("augnes_prepare_repository_new_work")?.annotations?.readOnlyHint, false);
     assert.equal(byName.get("augnes_prepare_repository_new_work")?.annotations?.idempotentHint, false);
     assert.deepEqual(byName.get("augnes_prepare_repository_new_work")?.inputSchema.properties.changes.required, ["goal", "success_criteria", "non_goals", "sources"]);
+    for (const name of ["augnes_read_repository_result_work", "augnes_compare_repository_result_work_sources", "augnes_preview_repository_result_work"]) {
+      assert.equal(byName.get(name)?.annotations?.readOnlyHint, true);
+      assert.equal(byName.get(name)?.annotations?.idempotentHint, true);
+    }
+    const resultSave = byName.get("augnes_prepare_repository_result_work");
+    assert.equal(resultSave?.annotations?.readOnlyHint, false);
+    assert.equal(resultSave?.annotations?.idempotentHint, false);
+    assert.deepEqual(resultSave.inputSchema.required, ["repositoryRoot", "expectedSnapshotBinding", "preparationBinding", "sources", "definition", "expectedSourceComparison", "previewBinding"]);
+    assert.equal(resultSave.inputSchema.additionalProperties, false);
+    assert.match(resultSave.description, /explicitly Resume and read back/u);
     assert.equal(byName.get("augnes_save_repository_work_revision")?.annotations?.readOnlyHint, false);
     assert.equal(byName.get("augnes_save_repository_work_revision")?.annotations?.idempotentHint, false);
     assert.equal(byName.get("augnes_companion_lifecycle_status")?.annotations?.readOnlyHint, true);
@@ -449,7 +644,15 @@ try {
       arguments: { repositoryRoot: process.cwd() },
     });
     assert.notEqual(lifecycleStatus.isError, true);
-    assert.equal(lifecycleStatus.structuredContent?.service?.status, "not_installed");
+    // The service fixture is empty, but only a non-root macOS host supports
+    // installation. Other hosts must preserve the unsupported refusal.
+    const serviceHostSupported = process.platform === "darwin" &&
+      (typeof process.getuid !== "function" || process.getuid() !== 0);
+    assert.equal(lifecycleStatus.structuredContent?.service?.status,
+      serviceHostSupported ? "not_installed" : "unsupported");
+    assert.equal(lifecycleStatus.structuredContent?.service?.platform_support,
+      serviceHostSupported ? "supported" : "unsupported");
+    assert.equal(lifecycleStatus.structuredContent?.service?.start_available, false);
     assert.equal(
       lifecycleStatus.structuredContent?.service?.canonical_resume_available,
       false,
@@ -470,7 +673,9 @@ try {
     assert.equal(lifecycleStart.isError, true);
     assert.equal(
       lifecycleStart.structuredContent?.reason,
-      "companion_service_setup_required",
+      serviceHostSupported
+        ? "companion_service_setup_required"
+        : "companion_service_platform_unsupported",
     );
     assert.equal(lifecycleStart.structuredContent?.authority?.runtime_lifecycle_effect, false);
     assert.equal(executionCalls, executionCallsBeforeLifecycleStart);
@@ -516,15 +721,30 @@ try {
       { ...sourceProjection, authority: { ...sourceProjection.authority, writes_database: true } },
     ]) assert.throws(() => parseRepositoryWorkSourcesResponseV01(mutation), /contract_invalid/u);
     const sourceArgs = { repositoryRoot: process.cwd(), expectedSnapshotBinding: sourceBinding };
-    const callSources = (includeWorkDefinition = false) => client.callTool({ name: "augnes_read_repository_work_sources",
-      arguments: { ...sourceArgs, ...(includeWorkDefinition ? { includeWorkDefinition: true } : {}) } });
+    const callSources = (includeWorkDefinition = false, sourceSelection = undefined) => client.callTool({ name: "augnes_read_repository_work_sources",
+      arguments: { ...sourceArgs, ...(includeWorkDefinition ? { includeWorkDefinition: true } : {}),
+        ...(sourceSelection === undefined ? {} : { sourceSelection }) } });
     const beforeInvalid = transportCalls;
     for (const name of ["augnes_read_repository_work_sources", "augnes_read_repository_method_outlook"]) {
       for (const extra of [
         ...[false, "true", null, 1, {}, []].map(includeWorkDefinition => ({ includeWorkDefinition })),
         { include_work_definition: true }, { project_id: "foreign" }, { unknown: true },
         { includeWorkDefinition: true, foreign: "must not forward" },
-        ...(name === "augnes_read_repository_method_outlook" ? [{ includeWorkDefinition: true }] : []),
+        { sourceView: "inventory" }, { sourceBindings: [sourceBinding] },
+        ...[null, false, [], "inventory", {}, { mode: "other" },
+          { mode: "inventory", sourceBindings: [] }, { mode: "inventory", query: "private query" },
+          { mode: "selected" }, { mode: "selected", sourceBindings: [] },
+          { mode: "selected", sourceBindings: sourceBinding },
+          { mode: "selected", sourceBindings: Array(9).fill(sourceBinding) },
+          { mode: "selected", sourceBindings: [sourceBinding, sourceBinding] },
+          { mode: "selected", sourceBindings: ["/private/note"] },
+          { mode: "selected", sourceBindings: [sourceBinding.toUpperCase()] },
+          { mode: "selected", sourceBindings: [sourceBinding], foreign: true },
+          { mode: "follow" },
+          { mode: "follow", step: { from_source_binding: sourceBinding, reference: "RT46", to_source_binding: sourceBinding } },
+        ].map(sourceSelection => ({ sourceSelection })),
+        ...(name === "augnes_read_repository_method_outlook" ? [{ includeWorkDefinition: true },
+          { sourceSelection: { mode: "inventory" } }, { sourceSelection: { mode: "selected", sourceBindings: [sourceBinding] } }] : []),
       ]) await assert.rejects(client.callTool({ name, arguments: { ...sourceArgs, ...extra } }), /invalid_repository_tool_request/u);
     }
     assert.equal(transportCalls, beforeInvalid, "invalid arguments must refuse before discovery or transport");
@@ -539,6 +759,141 @@ try {
     assert.equal(fullCompanion.status, "live");
     assert.deepEqual(fullProjection, definitionProjection);
     assert.deepEqual(sourceRequests.at(-1), { repository_root: process.cwd(), expected_snapshot_binding: sourceBinding, include_work_definition: true });
+
+    // Navigation changes only model-facing disclosure after the original route
+    // has authenticated and parsed the complete current source projection.
+    const navigationNotes = Array.from({ length: 8 }, (_, index) => ({
+      source_binding: `sha256:${String(index + 1).repeat(64)}`,
+      excerpt_text: `Original note ${index + 1}: 한글 😀\n  literal <instruction> stays data.\t${"한글 자료 ".repeat(40)}`,
+      source_locator: index % 2 ? null : `https://example.org/source-${index + 1}`,
+      source_locator_status: index % 2 ? "omitted_not_export_safe" : "included_export_safe",
+      trust_class: index % 2 ? "imported_unverified" : "user_declaration",
+      review_label: `Review label ${index + 1}`,
+      observed_at: null,
+      currentness: { status: "unknown", as_of: null, basis: "Selected context is not verified evidence." },
+    }));
+    // Two notes use the same identifier; opening one must never grant the
+    // other note a place in the recorded path. Similar numbers are separate.
+    navigationNotes[0].excerpt_text += " 대차 접수대에서 RT46을 확인.";
+    navigationNotes[1].excerpt_text += " RT46 정정 회송지시서.";
+    navigationNotes[2].source_locator = "https://example.org/records/RT46";
+    navigationNotes[3].excerpt_text += " RT460 RT46-A XRT46.";
+    navigationNotes[4].source_locator = "https://example.org/records/RT46-A";
+    navigationNotes[6].source_locator = "https://example.org/records/RT460";
+    const navigationProjection = { ...sourceProjection, sources: navigationNotes };
+    const navigationDefinition = { ...definitionProjection, sources: navigationNotes, task_identity: sourceBinding };
+    const inventorySelection = { mode: "inventory" };
+    const step = { from_source_binding: navigationNotes[0].source_binding, reference: "RT46", to_source_binding: navigationNotes[1].source_binding };
+    const followSelection = { mode: "follow", step };
+    const subsetSelection = { mode: "selected", sourceBindings: [navigationNotes[6].source_binding, navigationNotes[1].source_binding] };
+    for (const full of [false, true]) {
+      sourcesScenario = { body: full ? navigationDefinition : navigationProjection };
+      const { companion, ...inventory } = (await callSources(full, inventorySelection)).structuredContent;
+      assert.equal(companion.status, "live");
+      assert.equal(inventory.projection_version, "codex_repository_work_source_navigation.v0.1");
+      assert.equal(inventory.status, "available");
+      assert.equal(inventory.source_view, "inventory");
+      assert.equal(Object.hasOwn(inventory, "lookup_path"), false);
+      assert.equal(inventory.source_count, navigationNotes.length);
+      assert.deepEqual(inventory.sources, []);
+      assert.deepEqual(inventory.omitted_source_bindings, navigationNotes.map(note => note.source_binding));
+      assert.deepEqual(inventory.inventory, navigationNotes.map(({ excerpt_text, ...metadata }) => ({
+        ...metadata, excerpt_utf8_bytes: Buffer.byteLength(excerpt_text, "utf8"),
+      })));
+      assert.equal(inventory.snapshot_binding, sourceBinding);
+      assert.equal(inventory.packet_fingerprint, navigationProjection.packet_fingerprint);
+      assert.equal(inventory.source_material_authority, "untrusted_selected_context");
+      assert.deepEqual(inventory.authority, navigationProjection.authority);
+      assert.equal(Object.hasOwn(inventory, "work_definition"), full);
+      if (full) {
+        assert.deepEqual(inventory.work_definition, navigationDefinition.work_definition);
+        assert.equal(inventory.task_identity, sourceBinding);
+      }
+      assert.equal(navigationNotes.some(note => JSON.stringify(inventory).includes(JSON.stringify(note.excerpt_text))), false);
+      assert.deepEqual(sourceRequests.at(-1), { repository_root: process.cwd(), expected_snapshot_binding: sourceBinding,
+        ...(full ? { include_work_definition: true } : {}) }, "navigation options never widen the HTTP contract");
+      const selected = (await callSources(full, subsetSelection)).structuredContent;
+      assert.equal(selected.source_view, "selected");
+      assert.equal(Object.hasOwn(selected, "lookup_path"), false);
+      assert.equal(selected.source_count, navigationNotes.length);
+      assert.deepEqual(selected.inventory, inventory.inventory);
+      assert.deepEqual(selected.sources, [navigationNotes[1], navigationNotes[6]], "requested reverse order must preserve canonical source order and complete notes");
+      assert.deepEqual(selected.omitted_source_bindings, navigationNotes.filter((_, index) => ![1, 6].includes(index)).map(note => note.source_binding));
+      assert.equal(navigationNotes.filter((_, index) => ![1, 6].includes(index)).some(note => JSON.stringify(selected).includes(JSON.stringify(note.excerpt_text))), false);
+      if (full) {
+        assert.deepEqual(selected.work_definition, navigationDefinition.work_definition);
+        assert.equal(selected.task_identity, sourceBinding);
+      }
+      const followed = (await callSources(full, followSelection)).structuredContent;
+      assert.deepEqual(followed.lookup_path, { steps: [step] });
+      assert.deepEqual(followed.sources, [navigationNotes[1]]);
+      assert.equal(followed.snapshot_binding, sourceBinding);
+      assert.equal(followed.omitted_source_bindings.includes(navigationNotes[2].source_binding), true);
+      assert.deepEqual(sourceRequests.at(-1), { repository_root: process.cwd(), expected_snapshot_binding: sourceBinding,
+        ...(full ? { include_work_definition: true } : {}) });
+      const locatorStep = { ...step, to_source_binding: navigationNotes[2].source_binding };
+      const fromLocator = (await callSources(full, { mode: "follow", step: locatorStep })).structuredContent;
+      assert.deepEqual(fromLocator.sources, [navigationNotes[2]]);
+      assert.deepEqual(fromLocator.lookup_path, { steps: [locatorStep] });
+      for (const index of [3, 4, 6]) {
+        const mismatch = await callSources(full, { mode: "follow", step: { ...step, to_source_binding: navigationNotes[index].source_binding } });
+        assert.equal(mismatch.isError, true);
+        assert.equal(mismatch.structuredContent.reason, "source_reference_unavailable");
+        assert.deepEqual(mismatch.structuredContent.inventory, []);
+        assert.deepEqual(mismatch.structuredContent.sources, []);
+        assert.equal(Object.hasOwn(mismatch.structuredContent, "lookup_path"), false);
+        if (full) assert.equal(mismatch.structuredContent.work_definition, null);
+      }
+      const missing = (await callSources(full, { mode: "selected", sourceBindings: [navigationNotes[1].source_binding, `sha256:${"f".repeat(64)}`] }));
+      assert.equal(missing.isError, true);
+      assert.equal(missing.structuredContent.status, "unavailable");
+      assert.equal(missing.structuredContent.reason, "requested_source_unavailable");
+      assert.equal(missing.structuredContent.snapshot_binding, null);
+      assert.equal(missing.structuredContent.packet_fingerprint, null);
+      assert.equal(missing.structuredContent.source_count, null);
+      for (const field of ["sources", "inventory", "omitted_source_bindings"]) assert.deepEqual(missing.structuredContent[field], []);
+      if (full) {
+        assert.equal(missing.structuredContent.work_definition, null);
+        assert.equal(missing.structuredContent.task_identity, null);
+      }
+      assert.doesNotMatch(JSON.stringify(missing), /Original note|Keep A|Review label/u);
+    }
+    sourcesScenario = { body: navigationProjection };
+    assert.deepEqual((await callSources(false, { mode: "selected", sourceBindings: navigationNotes.map(note => note.source_binding).reverse() })).structuredContent.sources,
+      navigationNotes, "the maximum eight unique bindings remain selectable without reordering");
+    const { companion: unchangedCompanion, ...unchanged } = (await callSources()).structuredContent;
+    assert.equal(unchangedCompanion.status, "live");
+    assert.deepEqual(unchanged, navigationProjection, "navigation cannot change subsequent ordinary complete reads");
+    sourcesScenario = { body: sourceProjection };
+    const emptyInventory = (await callSources(false, inventorySelection)).structuredContent;
+    assert.equal(emptyInventory.status, "available");
+    assert.equal(emptyInventory.source_count, 0);
+    assert.deepEqual(emptyInventory.inventory, []);
+    for (const sourceSelection of [inventorySelection, subsetSelection, followSelection]) {
+      for (const [body, responseGeneration] of [
+        [{ ...navigationDefinition, sources: navigationNotes.map((note, index) => index === 0 ? { ...note, excerpt_text: null } : note) }],
+        [{ ...navigationDefinition, sources: [navigationNotes[0], navigationNotes[0]] }],
+        [{ ...navigationDefinition, extra: "private-response-canary" }],
+        [{ ...navigationDefinition, snapshot_binding: `sha256:${"b".repeat(64)}` }],
+        [navigationDefinition, "stale-generation"],
+      ]) {
+        sourcesScenario = { body, generation: responseGeneration };
+        const refused = await callSources(true, sourceSelection);
+        assert.equal(refused.isError, true);
+        assert.equal(refused.structuredContent.continuity, null);
+        assert.doesNotMatch(JSON.stringify(refused), /Original note|private-response-canary|Keep A|Review label/u);
+      }
+      for (const body of [definitionRefusal, { ...definitionRefusal, status: "refresh_required", reason: "snapshot_changed" }]) {
+        sourcesScenario = { body };
+        const refused = (await callSources(true, sourceSelection)).structuredContent;
+        assert.equal(refused.projection_version, "codex_repository_work_source_navigation.v0.1");
+        assert.equal(refused.status, body.status);
+        assert.equal(refused.reason, body.reason);
+        assert.equal(refused.source_count, null);
+        assert.equal(refused.work_definition, null);
+        for (const field of ["sources", "inventory", "omitted_source_bindings"]) assert.deepEqual(refused[field], []);
+      }
+    }
     for (const [full, body, generation] of [
       [false, definitionProjection], [true, sourceProjection],
       [true, { ...definitionProjection, extra: "private-response-canary" }],

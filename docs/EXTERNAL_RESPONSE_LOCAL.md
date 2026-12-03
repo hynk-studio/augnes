@@ -73,8 +73,8 @@ resolve the old incarnation's unknown effects as absent.
 
 The configuration authorizes only enumerated roots and keys, explicit share
 pairs, the `aggregate` operation, one exact local destination/incarnation and
-listed input content hashes. The example uses a ten-minute lifetime. Each HTTP
-attempt, including a query, consumes one call before egress; sends also consume
+listed input content hashes. The example uses a ten-minute lifetime. Each legacy HTTP
+attempt, including an envelope-authorized query, consumes one call before egress; sends also consume
 input bytes. The limits apply across projects using that workspace/envelope.
 The adapter accepts at most 64 calls, three amendments per work, one MiB sent,
 ten seconds per call, 64 KiB per complete material and eight MiB of workspace
@@ -87,10 +87,137 @@ or a tool argument can mint.
 The current file is checked at discovery, reads, writes and effect boundaries.
 Withdrawing a share denies new metadata/byte reads. It cannot recall bytes already
 copied into another legitimate scope. Removing configuration or a project denies
-new access; removing or changing an envelope blocks effects. Recovery suspends
+new access; removing or changing an envelope blocks its effects. The separately
+authorized original-receipt path below does not restore that envelope. Recovery suspends
 restored envelopes even if an old configuration file remains. Re-enabling an old
 journal grant is unsupported; preserve reconciliation obligations and obtain a
 separate operator decision, never edit counters or deserialize ownership tokens.
+
+### Explicit receipt observation after send expiry or exhaustion (#1597)
+
+Keep the original envelope, credential, endpoint, incarnation, project admission
+and all other send fields unchanged. After an actual send, an operator may add
+this optional property to that envelope in its private configuration:
+
+```text
+receipt_observations: [{
+  work_ref: <original work SHA-256 reference>,
+  attempt_ref: <original issued attempt SHA-256 reference>,
+  expires_at: <finite UTC ISO timestamp>,
+  max_queries: 2
+}]
+```
+
+Read the saved work to obtain the exact references; do not reconstruct or replace
+the request. Each entry authorizes only the supported original-receipt query for
+that work and attempt. Its references bind project, input and terms through the
+immutable original records. It cannot authorize a never-issued attempt. There
+are at most 32 entries per envelope and 1–16 queries per entry, also subject to
+the existing history limits. No permission ID or session label resets usage.
+Adding this property preserves the original send binding and legacy counters.
+
+Ordinary `read` (including each `work_refs` entry) exposes
+`receipt_confirmation`: eligibility, refusal reason, and available lifetime and
+remaining allowance. Reads make no counterpart request and consume nothing.
+Use the existing `act` with `mode:"reconcile"`, original `work_ref`, latest
+`expected_head` and a stable operation key. It appends the permission snapshot
+before contact; timeout, lost reply and failed commit remain consumed queries.
+Exact replay reads that reservation without contacting the processor. A changed
+key cannot recover an allowance. The first snapshot fixes its expiry and ceiling;
+changing either later refuses. Removing permission refuses further observation;
+restoring its identical configuration preserves prior consumption.
+
+Explicit permission takes precedence for its exact attempt. Once reserved it
+cannot fall back to legacy call allowance after withdrawal. Without it, legacy
+reconciliation still requires an unexpired envelope and remaining shared calls.
+Expired or exhausted legacy authority continues to refuse. Relevant envelope,
+credential/project or input changes and restored suspension refuse even with
+an observation entry; unrelated valid configuration edits do not. Local reads
+remain possible when the reader's own project access remains configured.
+
+Observation never renews send/amendment authority or the original deadline.
+Absence does not authorize another POST. Actually read and independently check
+returned bytes; a late result needs deliberate `reconsider` before `check` and
+`use`, and output material must depend on that checked result. Closed work stays
+closed and cannot check/use a recovered return. The owned processor's GET reads
+its original receipt; this is not a claim that arbitrary GET requests are free
+or harmless, nor support for cancellation, settlement or post-withdrawal cleanup.
+
+No database schema migration is needed. New `sent.receipt_observation` payloads
+are additive journal facts, validated on recovery and suspended with their
+original envelope. Older recovery validators refuse these new payloads. Do not
+run an older writer on such a store: retain the complete current backup/evidence
+and use a pre-increment backup if rolling the runtime back. Old configurations,
+record hashes, legacy counters and recovery suspension retain their meaning.
+
+### Original receipt after execution-binding withdrawal (#1610)
+
+New preparations retain only a nonsecret `receipt_owner` (the exact loopback
+endpoint and live counterpart incarnation) on the immutable work. The work and
+issued attempt bind project, original input/terms and material basis. The real
+POST passes that identity to the owned processor, which retains it with its
+receipt. No execution secret or private configuration is copied into history.
+A prepared attempt without a send is ineligible. Legacy work without this
+original evidence stays readable but cannot acquire this new capability;
+there is no metadata backfill or inference from a replacement envelope.
+
+After actual receipt retention, the operator can explicitly call the owned
+processor's `grantReceipt({request_ref, expires_at, max_queries})`. This returns
+a newly generated receipt-only secret and the original receipt identity.
+It requires a future UTC expiry, 1–16 queries and an existing original receipt;
+it does not send work. Put that return, plus `timeout_ms` (50–10000), in the
+optional top-level `receipt_permissions` array of the same private configuration:
+
+```text
+receipt_permissions: [{
+  receipt: {
+    endpoint, instance, project_key, work_ref, attempt_ref,
+    input_ref, terms_ref, material_basis
+  },
+  expires_at, max_queries, secret: <new receipt-only credential>, timeout_ms: 1000
+}]
+```
+
+Keep the reader's exact `projects` admission configured. The original sending
+envelope may be absent; neither its old secret nor an envelope with the old name
+is needed or accepted as original-owner evidence. At most 32 permissions are
+accepted. This setup is an explicit operator/counterpart action, never a tool
+argument, timeout response or automatic reaction to missing authority.
+Local removal alone proves neither remote secret revocation nor cancellation.
+
+Use the existing `read` and `act(mode:"reconcile")` entries. A read exposes
+`receipt_confirmation.authority:"separate_receipt_permission"` when eligible,
+or its refusal reason while retaining unresolved work. It contacts nothing and
+consumes nothing. The ordinary report consumer returns `unresolved` when this
+read refuses confirmation. Current root/project and authenticated runtime access
+are still required, including rechecks before contact and response commit.
+The counterpart accepts the new credential only for GET of the exact original
+request and identity, with its own finite expiry/query limit; POST, another
+request, changed identity and a new incarnation refuse.
+
+Both observation routes use the existing attempt's `receipt_observation`
+reservations. The first reservation fixes the expiry and ceiling across routes,
+processes, credential rotation and configuration relocation. Matching permission
+can spend only the remainder. Withdrawal, failure, timeout or failed commit never
+refunds it; no fallback to legacy envelope calls is available after reservation.
+In-flight credential/permission changes refuse, even if the replacement would
+otherwise allow another later query. Restored envelope suspension blocks this
+route as well. Returned bytes retain the ordinary deliberate late-result
+`reconsider`, independent `check` and output-dependent `use` requirements.
+Closed work stays closed. Absence cannot restore send/amendment authority.
+
+This is an additive journal/configuration representation without a schema
+migration. Existing hashes and legacy behavior are preserved, including exact
+preparation replay without backfilling an old work. Older configuration readers
+reject `receipt_permissions`; older recovery validators reject
+`work.receipt_owner`. Live downgrade on a store containing these records is
+unsupported. Preserve its complete newer backup and use a pre-increment backup
+with an older runtime; deleting evidence or copying configuration cannot make a
+restored snapshot live. General cleanup, cancellation, settlement and arbitrary
+provider credential schemes remain unsupported.
+New preparations also require the updated owned counterpart: its previous strict
+POST reader rejects the additive `receipt_identity`. Existing legacy work keeps
+its original request shape. Source rollback does not restore counterpart state.
 
 ## Ordinary workflow
 
@@ -176,6 +303,11 @@ priority even when the native purpose or basis has changed; the successor first
 queries its receipt, then stops for deliberate applicability review. Multiple
 unresolved entries require an explicit work choice rather than another effect.
 A fresh process is a reconstruction test, not an independent agent.
+
+When a successor's report changes population, follow the
+[report handoff guidance](CODEX_MCP_AUGNES_BRIDGE_USAGE_V0_1.md#handing-off-a-report).
+The separate [capacity audit example](../scripts/companion-experience-use.md#inputs-and-output-contracts)
+exposes the selected attempts in `rows[].event_id` for this comparison.
 
 Run the registered integration under the repository's admitted development
 resource owners and supported toolchain:

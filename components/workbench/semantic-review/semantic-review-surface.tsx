@@ -3,8 +3,11 @@
 import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
 
 import type { WorkComposerDraft } from "./work-composer-draft";
+import { useWorkPreparationDeparture, useWorkPreparationLifetime } from "./work-preparation-departure";
 import { readWorkExpectationDraft, workExpectationScopeKey } from "./work-expectation-draft";
 import { ProjectClientScopeProvider, useProjectClientFetch, useProjectClientScope } from "./project-client-scope";
+import { RetainedReviewLookupPanel } from "./retained-review-lookup";
+import { REVIEW_LOOKUP_NOTE_MARKER } from "@/types/vnext/review-lookup";
 
 import { useRouter } from "next/navigation";
 import {
@@ -21,6 +24,8 @@ import {
 } from "@/components/workbench/ai-workplane/ai-workplane-shell";
 import { useProjectGuideBriefV02 } from "@/components/guide/use-project-guide-brief-v0-2";
 import { ProductShell } from "@/components/product-shell";
+import { projectClientHref } from "@/lib/vnext/project-client-href";
+import { createRunResultReviewHrefV01 } from "@/lib/vnext/ai-workplane-review-href";
 import { DelegatedWorkPanel } from "@/components/delegated-work/delegated-work-panel";
 import { useDelegatedCodexWorkV01 } from "@/components/delegated-work/use-delegated-codex-work-v0-1";
 import { projectExperienceTestObserverV1 } from "@/components/delegated-work/project-experience-test-observer";
@@ -135,6 +140,12 @@ function ScopedSemanticReviewSurface({
   const [revisionEditorBinding, setRevisionEditorBinding] =
     useState<WorkRevisionEditorBindingV01 | null>(null);
   const [workRevisionBusy, setWorkRevisionBusy] = useState(false);
+  const isMounted = useWorkPreparationLifetime();
+  const currentEditors = useRef({ initialEditor, revisionEditorBinding });
+  currentEditors.current = { initialEditor, revisionEditorBinding };
+  const confirmPreparationDeparture = useWorkPreparationDeparture(() => [
+    initialEditor?.draft, revisionEditorBinding?.draft, ...expectationDrafts.current.values(),
+  ]);
   const revisionButtonRef = useRef<HTMLButtonElement>(null);
   const operatorMutationInFlight = useRef(false);
   const lastGuideSyncKey = useRef<string | null>(null);
@@ -216,7 +227,8 @@ function ScopedSemanticReviewSurface({
     }
   }, [proposalId, updateSessionState, fetch]);
 
-  const checkSession = useCallback(async () => {
+  const checkSession = useCallback(async (isCurrent: () => boolean) => {
+    if (!isCurrent()) return;
     updateSessionState({ status: "checking", session: null, error_code: null });
     setPrivateView(null);
     setPrivateError(null);
@@ -227,6 +239,7 @@ function ScopedSemanticReviewSurface({
         credentials: "same-origin",
       });
       const body = (await response.json()) as SessionCheckResponseV01;
+      if (!isCurrent()) return;
       if (response.status === 404) {
         updateSessionState({
           status: "disabled",
@@ -252,6 +265,7 @@ function ScopedSemanticReviewSurface({
       });
       await loadPrivateView();
     } catch {
+      if (!isCurrent()) return;
       updateSessionState({
         status: "locked",
         session: null,
@@ -261,7 +275,11 @@ function ScopedSemanticReviewSurface({
   }, [loadPrivateView, updateSessionState, fetch]);
 
   useEffect(() => {
-    void checkSession();
+    let active = true;
+    // Let a synchronously disposed/replayed effect retire before issuing its
+    // read. A later disposal also prevents its body/error from adopting state.
+    queueMicrotask(() => { if (active) void checkSession(() => active); });
+    return () => { active = false; };
   }, [checkSession]);
 
   async function recordDecision(request: SemanticReviewDecisionRequestV01) {
@@ -367,6 +385,7 @@ function ScopedSemanticReviewSurface({
           ? "Existing clarified change reused."
           : "A clarified change is ready for separate review. The original suggestion is unchanged.",
       );
+      if (!confirmPreparationDeparture()) return;
       router.push(semanticReviewProposalHref(body.proposal_id) + (projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""));
       router.refresh();
     } catch {
@@ -422,6 +441,7 @@ function ScopedSemanticReviewSurface({
             ? "Existing strategic review reused; no duplicate was created."
             : "Strategic implications are ready as a separate suggested change. The source suggestion is unchanged.",
         );
+        if (!confirmPreparationDeparture()) return;
         router.push(semanticReviewProposalHref(body.proposal_id) + (projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""));
         router.refresh();
         return;
@@ -502,6 +522,7 @@ function ScopedSemanticReviewSurface({
   async function saveFirstWork(
     definition: ProjectWorkDefinitionV01,
   ): Promise<void> {
+    const ownsEditor = () => isMounted() && currentEditors.current.initialEditor === initialEditor;
     const initialization = initialEditor?.initialization ?? null;
     if (
       sessionState.status !== "authenticated" ||
@@ -540,17 +561,21 @@ function ScopedSemanticReviewSurface({
         }),
       });
       const body = (await response.json()) as FirstWorkMutationResponseV01;
+      if (!ownsEditor()) return;
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
           locked(publicErrorCode(body.error_code));
           return;
         }
         await loadPrivateView({ announceLoading: false, preserveFeedback: true });
+        if (!ownsEditor()) return;
         setPrivateError(firstWorkErrorCopyV01(body.error_code) + " Your draft is retained below.");
         return;
       }
-      if (body.status !== "inserted" && body.status !== "exact_replay") {
+      if ((body.status !== "inserted" && body.status !== "exact_replay") ||
+        body.execution_started !== false || body.run_created !== false) {
         await loadPrivateView({ announceLoading: false, preserveFeedback: true });
+        if (!ownsEditor()) return;
         setPrivateError("First work could not be confirmed. Your draft is retained. Review current work before retrying.");
         return;
       }
@@ -564,13 +589,15 @@ function ScopedSemanticReviewSurface({
       await loadPrivateView({ announceLoading: false });
       await guideState.refresh();
       await delegatedState.refresh();
-      router.refresh();
+      if (isMounted()) router.refresh();
     } catch {
+      if (!ownsEditor()) return;
       await loadPrivateView({ announceLoading: false, preserveFeedback: true });
+      if (!ownsEditor()) return;
       setPrivateError("The save response could not be confirmed. Your draft is retained. Review current work before retrying; a save may have committed.");
     } finally {
       operatorMutationInFlight.current = false;
-      setFirstWorkBusy(false);
+      if (isMounted()) setFirstWorkBusy(false);
     }
   }
 
@@ -588,6 +615,7 @@ function ScopedSemanticReviewSurface({
       initialization,
     });
     const submittedBinding = revisionEditorBinding;
+    const ownsEditor = () => isMounted() && currentEditors.current.revisionEditorBinding === submittedBinding;
     if (
       sessionState.status !== "authenticated" ||
       !initialization ||
@@ -628,9 +656,14 @@ function ScopedSemanticReviewSurface({
         }),
       });
       const body = (await response.json()) as FirstWorkMutationResponseV01;
+      if (!ownsEditor()) return;
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
           locked(publicErrorCode(body.error_code));
+          return;
+        }
+        if (body.error_code === "project_direction_history_bound") {
+          setPrivateError("There is no room to record this edit against the selected project direction. Your draft is still open. You can reopen the last saved revision.");
           return;
         }
         const conflictCopy = workRevisionErrorCopyV01(body.error_code);
@@ -639,6 +672,7 @@ function ScopedSemanticReviewSurface({
           await guideState.refresh();
           await delegatedState.refresh();
         }
+        if (!ownsEditor()) return;
         setPrivateError(conflictCopy + " Your draft is retained. Review current work before retrying.");
         return;
       }
@@ -648,6 +682,7 @@ function ScopedSemanticReviewSurface({
         body.run_created !== false
       ) {
         await loadPrivateView({ announceLoading: false, preserveFeedback: true });
+        if (!ownsEditor()) return;
         setPrivateError(
           "The revision response could not prove that execution remained stopped. Your draft is retained. Review current work before continuing.",
         );
@@ -658,15 +693,17 @@ function ScopedSemanticReviewSurface({
       await loadPrivateView({ announceLoading: false });
       await guideState.refresh();
       await delegatedState.refresh();
-      router.refresh();
+      if (isMounted()) router.refresh();
     } catch {
+      if (!ownsEditor()) return;
       await loadPrivateView({ announceLoading: false, preserveFeedback: true });
+      if (!ownsEditor()) return;
       setPrivateError(
         "The save response could not be confirmed. Your draft is retained. Review current work before retrying; a save may have committed.",
       );
     } finally {
       operatorMutationInFlight.current = false;
-      setWorkRevisionBusy(false);
+      if (isMounted()) setWorkRevisionBusy(false);
     }
   }
 
@@ -901,7 +938,7 @@ function ScopedSemanticReviewSurface({
   );
   const projectHref = privateView
     ? `/projects/${encodeURIComponent(privateView.value.project.project_id)}`
-    : "/";
+    : projectClientHref("/", projectId);
 
   useEffect(() => {
     if (!initialEditorCompleted.current && !initialEditor && authenticatedSession && firstWorkOwnsFocus && firstWorkInitialization) {
@@ -923,13 +960,14 @@ function ScopedSemanticReviewSurface({
   return (
     <ProductShell
       primaryZone="ai-workplane"
+      projectId={projectId}
       projectContext={homeView.project_name
         ? {
-          label: "Current project",
+          label: guideState.guide?.identity.project_context === "current" ? "Current project" : "Viewed project",
           name: homeView.project_name,
-          managementHref: "/#project-settings",
         }
         : null}
+      railSupport={<a href="/#project-settings" data-workspace-project-management="true">Manage workspace default</a>}
     >
       <CurrentWorkWebMcp
         initialization={exactReviewAvailable && !loadingPrivateView ? firstWorkInitialization : null}
@@ -986,15 +1024,18 @@ function ScopedSemanticReviewSurface({
                 draft={revisionEditorBinding.draft} disabled={!revisionDraftCurrent}
                 initialization={revisionEditorBinding.initialization} onCancel={cancelWorkRevision}
                 onRefused={async (status, errorCode) => {
+                  if (!isMounted() || currentEditors.current.revisionEditorBinding !== revisionEditorBinding) return;
                   if (status === 401 || status === 403) { locked(publicErrorCode(errorCode)); return; }
                   await loadPrivateView({ announceLoading: false, preserveFeedback: true });
                   await guideState.refresh();
                 }}
                 onCommitted={async () => {
+                  if (!isMounted() || currentEditors.current.revisionEditorBinding !== revisionEditorBinding) return;
                   setRevisionEditorBinding(null);
                   setDecisionStatus("Different task prepared. Prior work was not marked complete; nothing has started.");
                   await loadPrivateView({ announceLoading: false });
-                  await guideState.refresh(); await delegatedState.refresh(); router.refresh();
+                  await guideState.refresh(); await delegatedState.refresh();
+                  if (isMounted()) router.refresh();
                 }} /> : <FirstWorkComposer
                 key={workRevisionEditorBindingKeyV01(revisionEditorBinding)}
                 draft={revisionEditorBinding.draft}
@@ -1031,7 +1072,10 @@ function ScopedSemanticReviewSurface({
                   key={`${authenticatedSession?.session_id}:${firstWorkInitialization.project_id}:${firstWorkInitialization.current_packet?.packet_fingerprint}`}
                   definition={firstWorkInitialization.current_work}
                   selectedSources={firstWorkInitialization.selected_source_context}
+                  packetFingerprint={firstWorkInitialization.current_packet?.packet_fingerprint} onAccessRefused={locked}
                   previousPreparation={firstWorkInitialization.previous_preparation}
+                  projectId={firstWorkInitialization.project_id}
+                  resultBasis={firstWorkInitialization.prepared_from_result}
                   onPrepareNew={() => { if (currentRevisionEditorBinding) { setNewTaskMode(true); setRevisionEditorBinding(currentRevisionEditorBinding); setPrivateError(null); setDecisionStatus(null); } }}
                   snapshotExport={<HostedSnapshotExport initialization={firstWorkInitialization}
                     disabled={loadingPrivateView || !privateReadGuard.current.matchesProject(firstWorkInitialization)} />}
@@ -1098,7 +1142,7 @@ function ScopedSemanticReviewSurface({
             <p className={styles.copy}>{guideConsistency.message}</p>
             <a
               className={styles.button}
-              href="/"
+              href={projectClientHref("/", projectId)}
               data-ai-workplane-primary-action="open-blank-state"
               data-augnes-primary-action="open-blank-state"
             >
@@ -1233,8 +1277,10 @@ function workRevisionEditorBindingKeyV01(
 
 function CurrentWorkDefinitionPanel({
   previousPreparation, onPrepareNew,
+  projectId, resultBasis,
   definition,
   selectedSources,
+  packetFingerprint, onAccessRefused,
   snapshotExport,
   isUnstarted,
   revisionAvailable,
@@ -1243,9 +1289,13 @@ function CurrentWorkDefinitionPanel({
   onRevise,
 }: {
   previousPreparation: ProjectWorkInitializationV01["previous_preparation"];
+  projectId: string;
+  resultBasis: ProjectWorkInitializationV01["prepared_from_result"];
   onPrepareNew: () => void;
   definition: ProjectWorkDefinitionV01;
   selectedSources: ProjectWorkInitializationV01["selected_source_context"];
+  packetFingerprint?: string;
+  onAccessRefused: (code?: string) => void;
   snapshotExport: React.ReactNode;
   isUnstarted: boolean;
   revisionAvailable: boolean;
@@ -1294,6 +1344,30 @@ function CurrentWorkDefinitionPanel({
       </div>
       <details className={styles.disclosure} data-current-work-sources="read-only">
         <summary>Current selected source notes ({selectedSources?.length ?? 0})</summary>
+        {resultBasis && (
+          <div className={styles.materialCard} data-current-work-result-basis>
+            <strong>Result used to prepare this work</strong>
+            <p>
+              <a href={projectClientHref(createRunResultReviewHrefV01(resultBasis.receipt_id), projectId)}>
+                {resultBasis.goal}
+              </a>
+            </p>
+            <p>
+              Receipt execution {resultBasis.execution_status} · Receipt verification {resultBasis.verification_status.replaceAll("_", " ")}
+              {" · Recorded "}<time dateTime={resultBasis.recorded_at}>{resultBasis.recorded_at}</time>
+            </p>
+            {resultBasis.omitted_sources.length > 0 && (
+              <>
+                <p>Sources left out when this work was prepared on <time dateTime={resultBasis.prepared_at}>{resultBasis.prepared_at}</time></p>
+                <ul>
+                  {resultBasis.omitted_sources.map(note => (
+                    <li key={note.source_binding}><strong>{note.source}</strong> — {note.reason}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
         <p className={styles.muted}>
           Saved selected excerpts for this work. Selection does not verify or
           accept their claims or authorize execution. Original source availability
@@ -1312,6 +1386,12 @@ function CurrentWorkDefinitionPanel({
               <p className={styles.muted}>Source time: <time dateTime={entry.external_ref.observed_at}>{entry.external_ref.observed_at}</time></p>
             ) : null}
             <p style={{ whiteSpace: "pre-wrap" }} data-current-work-source-text>{entry.bounded_summary}</p>
+            {packetFingerprint && entry.source_ref && entry.trust_class === "imported_unverified" &&
+              /^note_ref:augnes-review:[a-f0-9]{64}$/u.test(entry.compatibility_source_ref?.external_id ?? "") &&
+              entry.bounded_summary?.endsWith(`\n${REVIEW_LOOKUP_NOTE_MARKER}`) && (
+              <RetainedReviewLookupPanel projectId={projectId} packetFingerprint={packetFingerprint}
+                sourceBinding={entry.source_ref} selectedSources={selectedSources} onAccessRefused={onAccessRefused} />
+            )}
           </article>
         )) : <p className={styles.muted}>No source notes are selected in this current work.</p>}
       </details>

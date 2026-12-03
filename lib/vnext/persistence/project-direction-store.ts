@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { createHash } from "node:crypto";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../protocol-primitives";
 import { parseDirectionContent, parseDirectionPrincipal, directionObject, directionRef, directionTime, directionText, directionInteger, directionArray, DIRECTION_VERSION, type DirectionBinding, type DirectionDecision, type DirectionEntry, type DirectionGrant, type DirectionRecord, type DirectionView, type DirectionProposal } from "../project-direction";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
@@ -10,8 +11,8 @@ import type { DirectionRevocation } from "../project-direction";
 
 export type DirectionScope = { workspace_id: string; project_id: string };
 const ORDINARY_HISTORY_LIMIT = 512;
-// At most 512 grants can have been admitted. Each can add one withdrawal after
-// ordinary admission closes; revocations never free an ordinary slot.
+// All grants come from the ordinary budget. Keep one unused row for the
+// first withdrawal of each outstanding grant, including suspended grants.
 const COMPLETE_HISTORY_LIMIT = 2 * ORDINARY_HISTORY_LIMIT;
 const nullableRef = (value: unknown) => value === null ? null : directionRef(value);
 function validateParent(value: unknown) {
@@ -33,10 +34,16 @@ function validateRecord(value: unknown): asserts value is DirectionRecord {
   };
   directionCheck(Object.hasOwn(fields, r.kind), "record_kind_invalid");
   if (r.kind === "decision" && Object.hasOwn(r, "creation")) fields.decision.push("creation");
+  if (r.kind === "decision" && Object.hasOwn(r, "prior_history_ref")) fields.decision.push("prior_history_ref");
   if (r.kind === "binding" && Object.hasOwn(r, "basis")) fields.binding.push("basis");
   directionObject(r, ["version", "kind", "workspace_id", "project_id", "at", ...fields[r.kind]]);
   if (r.kind === "decision") {
-    directionInteger(r.revision, 1, 512); nullableRef(r.previous); if (r.created_by) parseDirectionPrincipal(r.created_by);
+    directionInteger(r.revision, 1, r.prior_history_ref === undefined ? ORDINARY_HISTORY_LIMIT : COMPLETE_HISTORY_LIMIT);
+    if (r.prior_history_ref !== undefined) {
+      directionRef(r.prior_history_ref);
+      directionCheck(r.principal?.kind === "human" && r.authority_ref === null, "continuation_owner_required");
+    }
+    nullableRef(r.previous); if (r.created_by) parseDirectionPrincipal(r.created_by);
     parseDirectionPrincipal(r.principal); nullableRef(r.authority_ref); validateParent(r.parent); parseDirectionContent(r.content);
     directionCheck((r.principal.kind === "agent") === (r.authority_ref !== null), "decision_authority_invalid");
     directionCheck(["active", "paused"].includes(r.status), "status_invalid"); directionText(r.reason); nullableRef(r.proposal_ref);
@@ -92,6 +99,9 @@ function decode(row: Row): DirectionEntry {
 export function readDirectionRecords(db: Database.Database, scope: DirectionScope, at = new Date().toISOString()): DirectionEntry[] {
   if (!hasStore(db)) return [];
   directionTime(at);
+  return readCompleteDirectionHistory(db, scope).records.filter(entry => entry.value.at <= at);
+}
+function readCompleteDirectionHistory(db: Database.Database, scope: DirectionScope) {
   const observed = db.prepare(`WITH direction_history AS MATERIALIZED (
     SELECT * FROM vnext_project_direction_records WHERE workspace_id=? AND project_id=?
     ORDER BY ordinal LIMIT ${COMPLETE_HISTORY_LIMIT + 1}
@@ -107,9 +117,38 @@ export function readDirectionRecords(db: Database.Database, scope: DirectionScop
   directionCheck(rows.length <= COMPLETE_HISTORY_LIMIT, "history_bound");
   const entries = rows.map(row => ({ ordinal: row.ordinal, entry: decode(row) }));
   const grants = new Map<string, DirectionEntry<DirectionGrant>>(), revoked = new Set<string>();
+  const proposals = new Map<string, DirectionProposal>();
+  const continuedDecisions = new Set<string>();
+  // Fixed-width content references bind bodies, scopes and order. Copying the
+  // streaming hash checks every continuation prefix in one pass.
+  const prefix = rows.length >= ORDINARY_HISTORY_LIMIT ? createHash("sha256").update("augnes.direction-history.v1\0") : null;
+  let lastDecision: DirectionEntry<DirectionDecision> | null = null;
+  let latestAt = "";
   for (const [index, { entry }] of [...entries].sort((a, b) => a.ordinal - b.ordinal).entries()) {
     const r = entry.value;
-    if (index >= ORDINARY_HISTORY_LIMIT) directionCheck(r.kind === "revocation" && !revoked.has(r.grant_ref), "history_bound");
+    if (r.kind === "decision" && r.prior_history_ref !== undefined) {
+      directionCheck(index >= ORDINARY_HISTORY_LIMIT && prefix && r.prior_history_ref === "sha256:" + prefix.copy().digest("hex"), "continuation_prefix_invalid");
+      directionCheck(r.previous === (lastDecision?.ref ?? null) && r.revision === (lastDecision?.value.revision ?? 0) + 1 && r.at > latestAt &&
+        canonical(r.created_by) === canonical(lastDecision?.value.created_by ?? null) &&
+        canonical(r.creation ?? null) === canonical(lastDecision?.value.creation ?? null) &&
+        canonical(r.parent) === canonical(lastDecision?.value.parent ?? null) &&
+        (!lastDecision || canonical(r.principal) === canonical(lastDecision.value.principal)), "continuation_lineage_invalid");
+      if (r.proposal_ref) {
+        const proposal = proposals.get(r.proposal_ref);
+        directionCheck(proposal && proposal.basis_ref === r.previous && canonical(proposal.content) === canonical(r.content), "proposal_changed");
+      }
+      continuedDecisions.add(entry.ref);
+    }
+    if (index >= ORDINARY_HISTORY_LIMIT) {
+      if (r.kind === "revocation") directionCheck(!revoked.has(r.grant_ref), "history_bound");
+      else {
+        directionCheck(r.kind === "decision" && r.prior_history_ref !== undefined || r.kind === "binding" && r.basis === "selected_direction" &&
+          continuedDecisions.has(r.direction_ref) && r.at >= latestAt, "history_bound");
+        directionCheck(index + 1 + grants.size - revoked.size <= COMPLETE_HISTORY_LIMIT, "history_bound");
+      }
+    }
+    if (r.kind === "decision" && (!lastDecision || r.at > lastDecision.value.at)) lastDecision = entry as DirectionEntry<DirectionDecision>;
+    if (r.kind === "proposal") proposals.set(entry.ref, r);
     if (r.kind === "grant") grants.set(entry.ref, entry as DirectionEntry<DirectionGrant>);
     if (r.kind === "revocation") {
       const grant = grants.get(r.grant_ref);
@@ -118,8 +157,11 @@ export function readDirectionRecords(db: Database.Database, scope: DirectionScop
       // retain their original bytes and meaning, but cannot enable overflow.
       revoked.add(r.grant_ref);
     }
+    prefix?.update(entry.ref);
+    if (r.at > latestAt) latestAt = r.at;
   }
-  return entries.filter(({ entry }) => entry.value.at <= at).map(({ entry }) => entry);
+  return { records: entries.map(({ entry }) => entry), historyRef: prefix ? "sha256:" + prefix.digest("hex") : null,
+    continuationSlots: COMPLETE_HISTORY_LIMIT - rows.length - (grants.size - revoked.size) };
 }
 export function readDirectionRecord(db: Database.Database, scope: DirectionScope, reference: string): DirectionEntry {
   const row = db.prepare("SELECT * FROM vnext_project_direction_records WHERE workspace_id=? AND project_id=? AND ref=?").get(scope.workspace_id, scope.project_id, reference) as Row | undefined;
@@ -130,16 +172,34 @@ export function appendDirectionRecord<T extends DirectionRecord>(db: Database.Da
   directionCheck(db.inTransaction, "transaction_required");
   validateRecord(value);
   const count = db.prepare("SELECT COUNT(*) AS count FROM vnext_project_direction_records WHERE workspace_id=? AND project_id=?").get(value.workspace_id, value.project_id) as { count: number };
-  directionCheck(count.count < ORDINARY_HISTORY_LIMIT, "history_bound");
+  directionCheck(count.count < ORDINARY_HISTORY_LIMIT && !(value.kind === "decision" && value.prior_history_ref !== undefined), "history_bound");
   return insertDirectionRecord(db, value);
+}
+function appendContinuationRecord<T extends DirectionDecision | DirectionBinding>(db: Database.Database, value: T): DirectionEntry<T> {
+  directionCheck(db.inTransaction, "transaction_required");
+  const history = readCompleteDirectionHistory(db, value);
+  directionCheck(history.historyRef !== null && history.continuationSlots > 0, "history_bound");
+  const latestAt = history.records[history.records.length - 1]!.value.at;
+  if (value.kind === "decision") {
+    directionCheck(value.at > latestAt, "decision_time_conflict");
+    value = { ...value, prior_history_ref: history.historyRef };
+  } else {
+    const selectedRef = value.direction_ref;
+    directionCheck(value.at >= latestAt && value.basis === "selected_direction" && history.records.some(entry =>
+      entry.ref === selectedRef && entry.value.kind === "decision" && entry.value.prior_history_ref !== undefined), "binding_conflict");
+  }
+  validateRecord(value);
+  return insertDirectionRecord(db, value);
+}
+export function appendOwnerContinuationDecision(db: Database.Database, value: DirectionDecision) {
+  return appendContinuationRecord(db, value);
 }
 function insertDirectionRecord<T extends DirectionRecord>(db: Database.Database, value: T): DirectionEntry<T> {
   const reference = hash(canonical(value));
   db.prepare("INSERT INTO vnext_project_direction_records(workspace_id,project_id,kind,ref,recorded_at,body_json) VALUES (?,?,?,?,?,?)").run(value.workspace_id,value.project_id,value.kind,reference,value.at,canonical(value));
   return { ref: reference, value };
 }
-/** Only withdrawal can exceed ordinary admission. No grants, renewal or binding
- * callers use this owner. Issuer checks and complete observation precede dedupe. */
+/** Withdrawal has its own reserved capacity. Issuer checks and complete observation precede dedupe. */
 export function revokeDirectionGrant(db: Database.Database, value: DirectionRevocation): DirectionEntry<DirectionRevocation> {
   directionCheck(db.inTransaction, "transaction_required");
   validateRecord(value);
@@ -157,7 +217,10 @@ export function revokeDirectionGrant(db: Database.Database, value: DirectionRevo
   return insertDirectionRecord(db, value);
 }
 export function effectiveDirection(db: Database.Database, scope: DirectionScope, at: string): DirectionEntry<DirectionDecision> | null {
-  const history = readDirectionRecords(db, scope, at).filter((r): r is DirectionEntry<DirectionDecision> => r.value.kind === "decision");
+  return effectiveFromRecords(readDirectionRecords(db, scope, at));
+}
+function effectiveFromRecords(records: DirectionEntry[]): DirectionEntry<DirectionDecision> | null {
+  const history = records.filter((r): r is DirectionEntry<DirectionDecision> => r.value.kind === "decision");
   let prior: DirectionEntry<DirectionDecision> | null = null;
   for (const entry of history) {
     directionCheck(entry.value.previous === (prior?.ref ?? null) && entry.value.revision === (prior?.value.revision ?? 0) + 1 &&
@@ -167,11 +230,14 @@ export function effectiveDirection(db: Database.Database, scope: DirectionScope,
   return prior;
 }
 export function grantAvailable(db: Database.Database, scope: DirectionScope, reference: string, at: string): boolean {
+  return grantAvailableInSnapshot(db, null, scope, reference, at);
+}
+function grantAvailableInSnapshot(db: Database.Database, reader: DirectionReader | null, scope: DirectionScope, reference: string, at: string): boolean {
   try {
-    const record = readDirectionRecord(db, scope, reference);
+    const record = reader ? reader.record(scope, reference) : readDirectionRecord(db, scope, reference);
     if (record.value.kind !== "grant" || record.value.at > at || record.value.expires_at <= at) return false;
     const credential = db.prepare("SELECT suspended,token_hash FROM vnext_project_direction_credentials WHERE grant_ref=?").get(reference) as { suspended: number; token_hash: string | null } | undefined;
-    return !!credential && !credential.suspended && !!credential.token_hash && !readDirectionRecords(db, scope, at).some(r => r.value.kind === "revocation" && r.value.grant_ref === reference);
+    return !!credential && !credential.suspended && !!credential.token_hash && !(reader ? reader.records(scope, at) : readDirectionRecords(db, scope, at)).some(r => r.value.kind === "revocation" && r.value.grant_ref === reference);
   } catch { return false; }
 }
 export function findDirectionGrant(db: Database.Database, workspaceId: string, reference: string): DirectionEntry<DirectionGrant> {
@@ -179,38 +245,93 @@ export function findDirectionGrant(db: Database.Database, workspaceId: string, r
   directionCheck(row, "grant_missing", 403);
   return decode(row) as DirectionEntry<DirectionGrant>;
 }
+/** A reader belongs only to one synchronous, read-only invocation. It is never
+ * exported, passed to a writer, retained by a request, or shared across handles.
+ * SQLite, rather than JavaScript synchrony, supplies the coherent snapshot. */
+function inDirectionReadSnapshot<T>(db: Database.Database, read: (reader: DirectionReader) => T): T {
+  const run = () => read(new DirectionReader(db));
+  return db.inTransaction ? run() : db.transaction(run)();
+}
+class DirectionReader {
+  private readonly histories = new Map<string, DirectionEntry[]>();
+  private readonly effectiveAt = new Map<string, DirectionEntry<DirectionDecision> | null>();
+  private readonly sources = new Map<string, DirectionEntry>();
+  private readonly grants = new Map<string, DirectionEntry<DirectionGrant>>();
+  constructor(private readonly db: Database.Database) {}
+  private scopeKey(scope: DirectionScope) { return JSON.stringify([scope.workspace_id, scope.project_id]); }
+  records(scope: DirectionScope, at: string): DirectionEntry[] {
+    if (!hasStore(this.db)) return [];
+    directionTime(at);
+    const key = this.scopeKey(scope);
+    let history = this.histories.get(key);
+    if (!history) {
+      // Validate every original row and overflow relation before any cutoff.
+      history = readCompleteDirectionHistory(this.db, scope).records;
+      this.histories.set(key, history);
+      for (const entry of history) {
+        this.sources.set(JSON.stringify([key, entry.ref]), entry);
+        if (entry.value.kind === "grant") this.grants.set(JSON.stringify([scope.workspace_id, entry.ref]), entry as DirectionEntry<DirectionGrant>);
+      }
+    }
+    return history.filter(entry => entry.value.at <= at);
+  }
+  record(scope: DirectionScope, reference: string): DirectionEntry {
+    const key = JSON.stringify([this.scopeKey(scope), reference]);
+    let entry = this.sources.get(key);
+    if (!entry) { entry = readDirectionRecord(this.db, scope, reference); this.sources.set(key, entry); }
+    return entry;
+  }
+  grant(workspaceId: string, reference: string): DirectionEntry<DirectionGrant> {
+    const key = JSON.stringify([workspaceId, reference]);
+    let entry = this.grants.get(key);
+    if (!entry) { entry = findDirectionGrant(this.db, workspaceId, reference); this.grants.set(key, entry); }
+    return entry;
+  }
+  effective(scope: DirectionScope, at: string): DirectionEntry<DirectionDecision> | null {
+    const key = JSON.stringify([this.scopeKey(scope), at]);
+    // Decision chains are cutoff-specific. Future chain errors must not reject
+    // an otherwise valid historical read; complete row validation is separate.
+    if (!this.effectiveAt.has(key)) this.effectiveAt.set(key, effectiveFromRecords(this.records(scope, at)));
+    return this.effectiveAt.get(key)!;
+  }
+}
 export function directionCurrent(db: Database.Database, current: DirectionEntry<DirectionDecision>, at: string, visited = new Set<string>()): { parent_current: boolean; authority_current: boolean } {
+  return inDirectionReadSnapshot(db, reader => directionCurrentInSnapshot(db, reader, current, at, visited));
+}
+function directionCurrentInSnapshot(db: Database.Database, reader: DirectionReader, current: DirectionEntry<DirectionDecision>, at: string, visited = new Set<string>()): { parent_current: boolean; authority_current: boolean } {
   const d = current.value;
   directionCheck(!visited.has(d.project_id) && visited.size < 8, "parent_cycle");
   visited.add(d.project_id);
   let parentCurrent = true;
   if (d.parent) {
-    const p = effectiveDirection(db, { ...d, project_id: d.parent.project_id }, at);
+    const p = reader.effective({ ...d, project_id: d.parent.project_id }, at);
     parentCurrent = !!p && p.ref === d.parent.direction_ref && p.value.status === "active";
-    if (p) { const inherited = directionCurrent(db, p, at, visited); parentCurrent &&= inherited.parent_current && inherited.authority_current; }
-    const grant = findDirectionGrant(db, d.workspace_id, d.parent.delegation_ref);
-    parentCurrent &&= grantAvailable(db, grant.value, grant.ref, at);
+    if (p) { const inherited = directionCurrentInSnapshot(db, reader, p, at, visited); parentCurrent &&= inherited.parent_current && inherited.authority_current; }
+    const grant = reader.grant(d.workspace_id, d.parent.delegation_ref);
+    parentCurrent &&= grantAvailableInSnapshot(db, reader, grant.value, grant.ref, at);
   }
-  const authority = d.authority_ref ? findDirectionGrant(db, d.workspace_id, d.authority_ref) : null;
-  return { parent_current: parentCurrent, authority_current: !authority || grantAvailable(db, authority.value, authority.ref, at) };
+  const authority = d.authority_ref ? reader.grant(d.workspace_id, d.authority_ref) : null;
+  return { parent_current: parentCurrent, authority_current: !authority || grantAvailableInSnapshot(db, reader, authority.value, authority.ref, at) };
 }
 export function bindPacketDirection(db: Database.Database, packet: TaskContextPacketV01) {
   const direction = consumedPacketDirection(db, packet);
   if (!direction) return;
   const existing = packetDirectionBinding(db, packet);
   if (existing) { directionCheck(existing.value.direction_ref === direction.ref, "binding_conflict"); return; }
-  appendDirectionRecord(db, { version: DIRECTION_VERSION, kind: "binding", workspace_id: packet.workspace_id, project_id: packet.project_id,
-    at: packet.generated_at, packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint, direction_ref: direction.ref, basis: "selected_direction" });
+  const binding: DirectionBinding = { version: DIRECTION_VERSION, kind: "binding", workspace_id: packet.workspace_id, project_id: packet.project_id,
+    at: packet.generated_at, packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint, direction_ref: direction.ref, basis: "selected_direction" };
+  if (direction.value.prior_history_ref !== undefined) appendContinuationRecord(db, binding);
+  else appendDirectionRecord(db, binding);
 }
 /** Resolve the direction the packet actually selected. A sidecar never proves
  * reconsideration. An agenda, when present, must point to this exact projection. */
-function consumedPacketDirection(db: Database.Database, packet: TaskContextPacketV01): DirectionEntry<DirectionDecision> | null {
+function consumedPacketDirection(db: Database.Database, packet: TaskContextPacketV01, reader?: DirectionReader): DirectionEntry<DirectionDecision> | null {
   try {
     const sources = readSelectedWorkSources(packet);
     const selected = sources.filter(e => selectedDirectionProfile(e)?.version === DIRECTION_SOURCE);
     if (selected.length !== 1) return null;
     const ref = directionRef(selectedDirectionProfile(selected[0]!).revision_ref);
-    const direction = readDirectionRecord(db, packet, ref);
+    const direction = reader ? reader.record(packet, ref) : readDirectionRecord(db, packet, ref);
     if (direction.value.kind !== "decision" || direction.value.at > packet.generated_at) return null;
     const projection = directionSource(direction as DirectionEntry<DirectionDecision>);
     if (canonical(selected[0]) !== canonical(projection)) return null;
@@ -224,7 +345,10 @@ export function assertExpectedPacketDirection(db: Database.Database, scope: Dire
   directionCheck((effectiveDirection(db, scope, at)?.ref ?? null) === expected, "stale_revision");
 }
 export function packetDirectionBinding(db: Database.Database, packet: TaskContextPacketV01): DirectionEntry<DirectionBinding> | null {
-  const bindings = readDirectionRecords(db, packet, packet.generated_at).filter((r): r is DirectionEntry<DirectionBinding> => r.value.kind === "binding" && r.value.packet_id === packet.packet_id);
+  return packetDirectionBindingFromRecords(packet, readDirectionRecords(db, packet, packet.generated_at));
+}
+function packetDirectionBindingFromRecords(packet: TaskContextPacketV01, records: DirectionEntry[]): DirectionEntry<DirectionBinding> | null {
+  const bindings = records.filter((r): r is DirectionEntry<DirectionBinding> => r.value.kind === "binding" && r.value.packet_id === packet.packet_id);
   directionCheck(bindings.length <= 1 && (!bindings[0] || bindings[0].value.packet_fingerprint === packet.integrity.fingerprint), "packet_binding_invalid");
   return bindings[0] ?? null;
 }
@@ -232,85 +356,99 @@ export function assertPacketDirectionCurrent(db: Database.Database, packet: Task
   directionCheck(readPacketDirectionInterpretation(db, packet, at).status !== "historical", "reconsideration_required");
 }
 export function readPacketDirectionInterpretation(db: Database.Database, packet: TaskContextPacketV01, at: string): PacketDirectionInterpretation {
-  const current = effectiveDirection(db, packet, at);
-  const consumed = consumedPacketDirection(db, packet);
+  return inDirectionReadSnapshot(db, reader => readPacketDirectionInSnapshot(db, reader, packet, at));
+}
+function readPacketDirectionInSnapshot(db: Database.Database, reader: DirectionReader, packet: TaskContextPacketV01, at: string): PacketDirectionInterpretation {
+  const current = reader.effective(packet, at);
+  const consumed = consumedPacketDirection(db, packet, reader);
   if (!current) return { status: packet.selected_context?.some(e => selectedDirectionProfile(e)?.version === DIRECTION_SOURCE) ? "historical" : "unconfigured", direction_ref: consumed?.ref ?? null, effective_ref: null };
-  const binding = packetDirectionBinding(db, packet);
-  const state = directionCurrent(db, current, at);
+  const binding = packetDirectionBindingFromRecords(packet, reader.records(packet, packet.generated_at));
+  const state = directionCurrentInSnapshot(db, reader, current, at);
   const active = packet.generated_at <= at && consumed?.ref === current.ref && binding?.value.direction_ref === consumed.ref &&
     state.parent_current && state.authority_current && current.value.status === "active";
   return { status: active ? "current" : "historical", direction_ref: consumed?.ref ?? null, effective_ref: current.ref };
 }
 export function readProjectDirection(db: Database.Database, scope: DirectionScope, at: string): DirectionView {
-  const records = readDirectionRecords(db, scope, at);
-  const effective = effectiveDirection(db, scope, at);
-  const state = effective ? directionCurrent(db, effective, at) : { parent_current: true, authority_current: true };
+  return inDirectionReadSnapshot(db, reader => readProjectDirectionInSnapshot(db, reader, scope, at));
+}
+function readProjectDirectionInSnapshot(db: Database.Database, reader: DirectionReader, scope: DirectionScope, at: string): DirectionView {
+  const records = reader.records(scope, at);
+  const effective = reader.effective(scope, at);
+  const state = effective ? directionCurrentInSnapshot(db, reader, effective, at) : { parent_current: true, authority_current: true };
   const history = records.filter((r): r is DirectionEntry<DirectionDecision> => r.value.kind === "decision");
   const applied = new Set(history.flatMap(r => r.value.proposal_ref ?? []));
   const proposals = records.filter((r): r is DirectionEntry<DirectionProposal> => ["proposal", "return"].includes(r.value.kind) && !applied.has(r.ref));
   const packets = db.prepare("SELECT payload_json FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='task_context_packet' AND created_at<=? ORDER BY created_at DESC LIMIT 1").all(scope.workspace_id, scope.project_id, at) as Array<{ payload_json: string }>;
   const pending = packets.map(row => {
     const packet = JSON.parse(row.payload_json) as TaskContextPacketV01;
-    const interpretation = readPacketDirectionInterpretation(db, packet, at);
+    const interpretation = readPacketDirectionInSnapshot(db, reader, packet, at);
     const admitted = !!db.prepare("SELECT 1 FROM autonomy_runs WHERE scope=? AND json_extract(metadata_json, '$.packet_id')=? AND created_at<=? LIMIT 1").get(scope.project_id, packet.packet_id, at);
     return { packet_id: packet.packet_id, direction_ref: interpretation.direction_ref, interpretation: interpretation.status, admitted,
       needs_reconsideration: !admitted && interpretation.status === "historical" };
   });
+  let workspaceProjects: Array<{ project_id: string }> | undefined;
   const grants = records.filter((r): r is DirectionEntry<DirectionGrant> => r.value.kind === "grant").map(record => {
-    const projects = (db.prepare("SELECT DISTINCT project_id FROM vnext_project_direction_records WHERE workspace_id=? AND kind='decision' AND recorded_at<=?").all(scope.workspace_id, at) as Array<{ project_id: string }>).flatMap(p => {
-      const direction = effectiveDirection(db, { ...scope, ...p }, at);
+    const projects = (workspaceProjects ??= db.prepare("SELECT DISTINCT project_id FROM vnext_project_direction_records WHERE workspace_id=? AND kind='decision' AND recorded_at<=?").all(scope.workspace_id, at) as Array<{ project_id: string }>).flatMap(p => {
+      const direction = reader.effective({ ...scope, ...p }, at);
       if (direction?.value.authority_ref !== record.ref) return [];
       const identity = db.prepare("SELECT display_name FROM vnext_project_identities WHERE workspace_id=? AND project_id=?").get(scope.workspace_id, p.project_id) as { display_name: string } | undefined;
       return [{ ...p, display_name: identity?.display_name ?? "Delegated project", direction_ref: direction.ref }];
     });
     const revocation = records.find((r): r is DirectionEntry<DirectionRevocation> => r.value.kind === "revocation" && r.value.grant_ref === record.ref) ?? null;
-    return { record, available: grantAvailable(db, scope, record.ref, at), revocation, projects };
+    return { record, available: grantAvailableInSnapshot(db, reader, scope, record.ref, at), revocation, projects };
   });
-  return { effective, history, proposals, grants, ...state, pending_work: pending,
+  // No reader or shared cached object escapes. Keep the effective projection
+  // independent of the mutable history returned to the caller.
+  return { effective: structuredClone(effective), history: structuredClone(history), proposals: structuredClone(proposals), grants: structuredClone(grants), ...state, pending_work: pending,
+    ...(records.length >= ORDINARY_HISTORY_LIMIT && effective?.value.principal.kind !== "agent"
+      ? { continuation_slots: COMPLETE_HISTORY_LIMIT - records.length - grants.filter(grant => !grant.revocation).length } : {}),
     accepted_goal_relationship: "working_direction_only_review_accepted_goals_separately", execution_authority_granted: false };
 }
 
 /** Recovery reads every immutable row, including historical grants and bindings. */
 export function validateProjectDirectionHistory(db: Database.Database) {
+  return inDirectionReadSnapshot(db, reader => validateProjectDirectionHistoryInSnapshot(db, reader));
+}
+function validateProjectDirectionHistoryInSnapshot(db: Database.Database, reader: DirectionReader) {
   if (!hasStore(db)) return;
   const scopes = db.prepare("SELECT DISTINCT workspace_id,project_id FROM vnext_project_direction_records").all() as DirectionScope[];
   for (const scope of scopes) {
-    const records = readDirectionRecords(db, scope, "9999-12-31T23:59:59.999Z");
-    effectiveDirection(db, scope, "9999-12-31T23:59:59.999Z");
+    const records = reader.records(scope, "9999-12-31T23:59:59.999Z");
+    reader.effective(scope, "9999-12-31T23:59:59.999Z");
     for (const r of records) {
       if (r.value.kind === "binding") {
-        const d = readDirectionRecord(db, scope, r.value.direction_ref);
+        const d = reader.record(scope, r.value.direction_ref);
         directionCheck(d.value.kind === "decision" && d.value.at <= r.value.at, "binding_history_invalid");
         const packet = db.prepare("SELECT fingerprint,payload_json FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_id=? AND record_kind='task_context_packet'").get(scope.workspace_id,scope.project_id,r.value.packet_id) as { fingerprint: string; payload_json: string } | undefined;
         directionCheck(packet?.fingerprint === r.value.packet_fingerprint && JSON.parse(packet.payload_json).generated_at === r.value.at, "binding_packet_missing");
         // Keep earlier draft sidecars intact as history; current admission still
         // resolves consumed sources. New sidecars assert only the selected basis.
-        directionCheck(r.value.basis === "selected_direction" ? consumedPacketDirection(db, JSON.parse(packet.payload_json))?.ref === d.ref
-          : effectiveDirection(db, scope, r.value.at)?.ref === d.ref, "binding_history_invalid");
+        directionCheck(r.value.basis === "selected_direction" ? consumedPacketDirection(db, JSON.parse(packet.payload_json), reader)?.ref === d.ref
+          : reader.effective(scope, r.value.at)?.ref === d.ref, "binding_history_invalid");
       }
       if (r.value.kind === "revocation") {
-        const grant = findDirectionGrant(db, scope.workspace_id, r.value.grant_ref);
+        const grant = reader.grant(scope.workspace_id, r.value.grant_ref);
         directionCheck(grant.value.project_id === scope.project_id && grant.value.at <= r.value.at && canonical(grant.value.issuer) === canonical(r.value.principal), "revocation_history_invalid");
       }
       if (r.value.kind === "proposal" || r.value.kind === "return") {
-        const p = r.value, grant = findDirectionGrant(db, scope.workspace_id, p.authority_ref);
+        const p = r.value, grant = reader.grant(scope.workspace_id, p.authority_ref);
         directionCheck(grant.value.at <= p.at && grant.value.expires_at > p.at && canonical(grant.value.principal) === canonical(p.principal), "proposal_authority_invalid");
-        if (p.basis_ref) { const basis = readDirectionRecord(db, scope, p.basis_ref); directionCheck(basis.value.kind === "decision" && basis.value.at <= p.at, "proposal_basis_invalid"); }
+        if (p.basis_ref) { const basis = reader.record(scope, p.basis_ref); directionCheck(basis.value.kind === "decision" && basis.value.at <= p.at, "proposal_basis_invalid"); }
         if (p.child_result) {
-          const c = p.child_result, child = readDirectionRecord(db, { ...scope, project_id: c.project_id }, c.direction_ref);
+          const c = p.child_result, child = reader.record({ ...scope, project_id: c.project_id }, c.direction_ref);
           directionCheck(child.value.kind === "decision" && child.value.at <= p.at && child.value.authority_ref === grant.ref && child.value.parent?.project_id === scope.project_id && child.value.parent.direction_ref === p.basis_ref, "return_lineage_invalid");
           if (c.receipt_id) {
             const receipt = db.prepare("SELECT fingerprint,created_at FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='run_receipt' AND record_id=?").get(scope.workspace_id, c.project_id, c.receipt_id) as { fingerprint: string; created_at: string } | undefined;
             directionCheck(receipt?.fingerprint === c.receipt_fingerprint && receipt.created_at <= p.at, "return_receipt_invalid");
           }
-        } else directionCheck(grant.value.project_ids.includes(scope.project_id) || effectiveDirection(db, scope, p.at)?.value.authority_ref === grant.ref || grant.value.continuations.some(c => c.project_id === scope.project_id && c.expected_ref === p.basis_ref), "proposal_scope_invalid");
+        } else directionCheck(grant.value.project_ids.includes(scope.project_id) || reader.effective(scope, p.at)?.value.authority_ref === grant.ref || grant.value.continuations.some(c => c.project_id === scope.project_id && c.expected_ref === p.basis_ref), "proposal_scope_invalid");
       }
       if (r.value.kind === "decision" && r.value.parent) {
         const d = r.value, parent = d.parent!;
-        const source = effectiveDirection(db, { ...scope, project_id: parent.project_id }, d.at);
+        const source = reader.effective({ ...scope, project_id: parent.project_id }, d.at);
         directionCheck(source?.ref === parent.direction_ref && source.value.status === "active" && parent.project_id !== scope.project_id, "parent_history_invalid");
-        directionCurrent(db, r as DirectionEntry<DirectionDecision>, d.at); // cycle detection, including historical ancestors
-        const delegation = findDirectionGrant(db, scope.workspace_id, parent.delegation_ref);
+        directionCurrentInSnapshot(db, reader, r as DirectionEntry<DirectionDecision>, d.at); // cycle detection, including historical ancestors
+        const delegation = reader.grant(scope.workspace_id, parent.delegation_ref);
         const selected = { project_id: parent.project_id, direction_ref: parent.direction_ref, why: parent.why, contribution: parent.contribution, return_question: parent.return_question };
         directionCheck(delegation.value.creation_slots.some(s => canonical(s.parent) === canonical(selected)) || delegation.value.continuations.some(c => c.project_id === scope.project_id && canonical(c.parent) === canonical(selected)), "parent_delegation_invalid");
       }
@@ -320,21 +458,21 @@ export function validateProjectDirectionHistory(db: Database.Database) {
         const credential = db.prepare("SELECT sequence,token_hash,suspended FROM vnext_project_direction_credentials WHERE grant_ref=?").get(r.ref) as { sequence: number; token_hash: string | null; suspended: number } | undefined;
         directionCheck(credential && credential.sequence === uses.count && uses.count <= grant.max_mutations && (credential.suspended === 1 ? credential.token_hash === null : typeof credential.token_hash === "string" && /^sha256:[a-f0-9]{64}$/u.test(credential.token_hash)), "grant_accounting_invalid");
         for (const c of grant.continuations) {
-          const source = readDirectionRecord(db, { ...scope, project_id: c.project_id }, c.expected_ref);
+          const source = reader.record({ ...scope, project_id: c.project_id }, c.expected_ref);
           directionCheck(source.value.kind === "decision" && source.value.at < grant.at && canonical(source.value.principal) === canonical(grant.principal) && source.value.authority_ref, "renewal_history_invalid");
-          const old = findDirectionGrant(db, scope.workspace_id, source.value.authority_ref);
+          const old = reader.grant(scope.workspace_id, source.value.authority_ref);
           directionCheck(old.value.project_id === scope.project_id && canonical(old.value.issuer) === canonical(grant.issuer), "renewal_issuer_invalid");
         }
       }
       if ((r.value.kind === "decision" && r.value.authority_ref) || r.value.kind === "proposal" || r.value.kind === "return") {
-        const grant = findDirectionGrant(db, scope.workspace_id, r.value.authority_ref!);
-        directionCheck(!readDirectionRecords(db, grant.value, r.value.at).some(row => row.value.kind === "revocation" && row.value.grant_ref === grant.ref), "revoked_history_invalid");
+        const grant = reader.grant(scope.workspace_id, r.value.authority_ref!);
+        directionCheck(!reader.records(grant.value, r.value.at).some(row => row.value.kind === "revocation" && row.value.grant_ref === grant.ref), "revoked_history_invalid");
       }
       if (r.value.kind === "decision" && r.value.authority_ref) {
-        const grant = findDirectionGrant(db, scope.workspace_id, r.value.authority_ref);
+        const grant = reader.grant(scope.workspace_id, r.value.authority_ref);
         directionCheck(grant.value.at <= r.value.at && grant.value.expires_at > r.value.at && canonical(grant.value.principal) === canonical(r.value.principal) && grant.value.allowed_directions.some(c => canonical(c) === canonical((r.value as DirectionDecision).content)), "decision_authority_history_invalid");
         const d = r.value;
-        const prior = d.previous ? readDirectionRecord(db, scope, d.previous) : null;
+        const prior = d.previous ? reader.record(scope, d.previous) : null;
         if (!d.previous) {
           const c = d.creation;
           directionCheck(c, "creation_attribution_missing");

@@ -8,38 +8,35 @@ verification principles. Product doctrine, Core/protocol meaning,
 implementation status, and evaluation belong to their active owners;
 temporary program history belongs to supporting historical records.
 
-- ChatGPT and the user own the goal, scope, invariants, authority, non-goals,
-  and deciding-evidence requirements. ChatGPT and the user also own
-  post-implementation audit and evidence review.
-- Codex owns current-source inspection, implementation search, file, function,
-  and test choice, implementation, verification, and Draft pull-request
-  creation.
-- Issues and pull requests constrain outcomes and invariants. They do not force
-  stale preselected mechanisms unless a current compatibility or authority
-  boundary fixes the mechanism.
-- Codex does not claim user judgments, repository approval, or merge authority.
+- The task owner sets the outcome and grants the scope and resources it needs.
+  Contributors choose methods and checks within that scope and may revise them
+  as evidence changes. Honor explicit limits and existing contracts.
+- Implementation, review and a passing check each carry only their assigned
+  authority. A user decision or a merge requires its own authorization.
+
+These responsibilities apply to human and automated contributors. Versioned
+repository contracts remain the reference for development and review.
 
 ## Repository and workspace identity
 
-- The sole current repository is `hynk-studio/augnes`. The actual Mac
-  installed runtime and Local Canonical host remain rooted at
-  `/Users/hynk/code/augnes`. Verification-only linked worktrees on that Mac require
-  explicit admission under the Local Canonical policy; they do not change
-  installed-production identity or grant adoption authority.
-- Explicitly user-authorized isolated Codex Cloud checkouts of this repository
-  may inspect source, implement changes, run focused development tests, and
-  create branches, commits, pushes, and Draft pull requests within task scope.
-  Resolve the authorized checkout root rather than requiring the Mac root for
-  that development work. Cloud feedback is not actual Mac integration evidence
-  or a Mac Local Canonical receipt; checkout access grants no additional
+- The sole current repository is `hynk-studio/augnes`. The registered reference
+  installation and the deciding environments for each scope are defined by the
+  [Local Canonical policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
+  On the registered Mac, a linked worktree used for Canonical execution needs
+  explicit admission. Admission grants verification access only. The
+  registered checkout retains its installed-production identity.
+- Use the checkout authorized for the task. Isolated development, including
+  authorized Codex Cloud work, may inspect source, implement changes, run
+  focused development tests, and create branches, commits, pushes, and Draft
+  pull requests within scope. A qualified checkout can supply deciding evidence
+  for the behavior it actually exercises. Checkout access grants no additional
   production, provider, deployment, or merge authority.
-- `hynk-studio/augnes-perspective-lab` and
-  `/Users/hynk/code/augnes-temp` are historical provenance and rollback
-  material only. They grant no current development, project, execution,
-  verification, provider, or GitHub-write authority.
-- Before repository work and again before deciding verification, resolve the
-  exact repository root, origin, branch, `HEAD`, base, and clean/dirty
-  worktree state. Stop on a mismatch.
+- Historical repositories and retired workspaces, including
+  `hynk-studio/augnes-perspective-lab`, remain provenance and rollback material
+  only. They grant no current development, project, execution, verification,
+  provider, or GitHub-write authority.
+- Work against the intended repository and revision. Resolve a mismatch before
+  editing that checkout or relying on its evidence.
 - Preserve unrelated user work. Do not reset, stash, discard, overwrite, or
   relocate it to make a task or verification pass.
 - New development, issues, pull requests, and verification target only the
@@ -87,44 +84,49 @@ compatibility, or runtime behavior.
   explicitly authorized replacement proves parity and rollback.
 - Independent source-first audit, review, verification, investigation, and
   claim checking do not automatically require continuity priming.
-- Explicit resume, continue, recovery, or current-state intent uses the
+- Resuming a registered local repository uses the
   repository-owned [current-continuity contract](docs/CODEX_CURRENT_CONTINUITY_V0_1.md)
-  and [Companion tooling](docs/CODEX_MCP_AUGNES_BRIDGE_USAGE_V0_1.md). Those
-  active owners define the exact lifecycle and tool mechanics; do not duplicate
-  them here.
+  and [Companion tooling](docs/CODEX_MCP_AUGNES_BRIDGE_USAGE_V0_1.md).
+  For a specified Web project or shared Web work, use its authenticated Web
+  entry and the signed-in participant's permitted role. A handoff can use both
+  routes in sequence; an unavailable source stays unavailable on its own route.
 
 ### Joint method improvement
 
-For a method change or a claim of improved quality, capability, cost, latency,
-reliability, or user burden, connect: observed loss or improvement opportunity
-→ hypothesis → allowed change surface and resource boundary → development
-iteration → observed behavioral/result change → next decision. An approved new
-capability or simpler path can justify improvement without inventing a defect;
-vague possibility alone cannot expand scope. Scale this to the task, without a
-research form for ordinary fixes or documentation or universal search counts.
+Contributors may change the method within the task's scope and budget. When
+claiming an improvement, compare the relevant behavior, cost or user outcome
+and explain what the observation supports. For a formal usefulness evaluation,
+use the [method-improvement evidence guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence).
 
-- ChatGPT refines the target, separates observation from interpretation, offers
-  falsifiable or discriminable hypotheses and expected behavior, interprets
-  returned evidence, and recommends the next concrete direction with a reason
-  to continue or stop. It distinguishes implementation failure, method failure,
-  insufficient observation, and negative evidence; pass/fail alone is not enough.
-- Codex diagnoses current source and the actual execution path, challenges a
-  contradicted cause or layer, and chooses files, functions, tests, and methods
-  from that evidence. It may propose a simpler approach, find the requirement
-  already satisfied, or conclude that observation or no implementation is
-  justified. Within approved scope and budget it implements the smallest
-  sufficient change, runs focused checks, revises when observations warrant it,
-  and explains why the change should affect the target behavior.
-- These are model-neutral roles, not permanent model or subscription choices.
-  Method exploration never expands goal, authority, tools, data, provider use,
-  cost ceilings, or external effects. A failure alone need not stop a supported
-  bounded attempt; lack of evidence for further investment forbids indefinite
-  iteration. A next evidence-based decision is required, not another patch.
-- Keep development iteration, exact-source correctness verification, and fixed
-  usefulness evaluation distinct. Read the
-  [method-improvement evidence guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence)
-  for comparisons, exposure, burden, and next-decision reporting; existing
-  verification, provenance, and deciding-run refusal rules still apply.
+### Task delegation and execution accounting
+
+Delegate the goal, allowed effects and cumulative budget. Contributors choose
+methods, repair task-owned setup, test and open a Draft PR within that scope.
+A different method, candidate, delegate or round carries the same consumption.
+Count outstanding reservations once. Preserve exact grants, explicit limits and
+stop instructions. A timeout leaves the outcome unknown. For an interrupted
+run, preserve the reservation and fence the old writer before spending any
+remaining authority. Contributors decide whether another run can change the
+acceptance decision within that delegation. Seek a new decision when the work
+would exceed its scope or an explicit limit.
+
+### Bounded completion and problem response
+
+Hold the affected action when evidence, authority or budget is missing. Continue
+independent work within scope. Add a check when its answer could change the
+decision. A shared verification change needs a recurring cost, a material
+integrity defect or an unreliable required check. Count the work of diagnosis,
+repair, verification and review in that judgment.
+
+### Practical review and closure
+
+Review the exact change, the observed result and its material effects. Use the
+existing PR to share evidence across contributors. The task determines who
+reviews it. An additional reviewer, sign-off or repeat run needs a question the
+existing evidence leaves open. For a blocker, give its evidence, consequence
+and resolution condition. Revisit accepted evidence when a change affects it.
+Close review when the objective and applicable contracts are satisfied.
+Acceptance and authority to merge remain separate.
 
 ## Durable technical principles
 
@@ -165,32 +167,52 @@ research form for ordinary fixes or documentation or universal search counts.
 ## Verification
 
 - Run focused checks owned by the changed behavior or documentation contract.
-  Report exact commands and results, plus concrete reasons for skipped checks.
+  Report the result and any coverage gap that could change acceptance.
 - Ordinary explanatory documentation needs exact diff review and appropriate
   content checks, not Local Canonical execution or a receipt. Authority/contracts and
   dispositions follow the documentation responsibilities in the policy below.
+- Do not make explanatory wording, heading style, or PR-template length a test
+  contract. Test executable behavior and actual machine-consumed interfaces;
+  review document meaning directly. A documentation link alone does not require
+  runtime verification or tests of unrelated implementation.
 - For changes requiring deciding pull-request verification, ask the Local
   Canonical planner for the final exact head and follow the
   [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
-- Deciding evidence binds the exact clean repository, origin, base, head,
-  environment, selected plan, and completed cleanup. It does not transfer to a
-  different source head or environment.
+- Exempt every Mac-independent change from registered Mac verification. Close
+  with sufficient evidence for the exact target in the applicable environment.
+  Before requesting Mac time, identify the affected dependency, the observation
+  that needs it and the relevant checks. For a mixed PR, reuse portable results
+  and verify just the Mac-dependent behavior there. Resolve uncertain
+  dependencies in source review. Full specifies the workload, not the host.
+- For a `verification-review` plan, including changes to the selector, choose
+  evidence for the affected verifier behavior using the accepted base and the exact candidate. Use the reference
+  host when the conclusion depends on its process, filesystem or installed
+  state. Record the result in the PR. An explicit task or grant can prescribe
+  a broader workload.
+- A plan of `operating-policy-only` calls for the standalone document validator.
+  For runtime changes, you may [propose registered checks for the risk in the diff](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-checks-for-a-reviewed-change).
+- Keep each original result bound to the revision, environment and checks it
+  actually exercised. Show how it covers the exact candidate when reusing it.
+  An admitted Canonical run also binds the clean checkout, origin, base, head,
+  plan and completed cleanup in its receipt.
 - Repository-owned process tests must use bounded lifecycle and cleanup owners
   and leave no owned process, port, database, runtime-state, or temporary-file
   residue.
-- Do not retry a failed exact-head deciding run merely to obtain a pass. A
-  source change creates a new verification target; when deciding execution is
-  applicable, it requires a new deciding run. The Local Canonical policy permits
-  at most one linked recovery invocation for a frozen candidate only after a
-  substantiated infrastructure cause has been corrected and verified. Product
-  failures, unknown timeouts, safety violations and cosmetic commits do not
-  reset or acquire that allowance.
+- Do not retry a failed exact-head deciding run merely to obtain a pass. After
+  a source change, check which observations still apply to the new target and
+  run the checks needed to establish the missing evidence. An applicable Mac
+  deciding run requires its own exact-head receipt. The Local Canonical policy permits
+  a linked recovery for a settled infrastructure failure with a demonstrated
+  remedy. Preserve product failures and explicit grant limits.
+- Repeated focused checks can diagnose intermittent behavior within the task
+  budget. Retain the outcome of every run and report the series together.
+  An admitted run interrupted before its terminal receipt remains spent with
+  an unknown outcome. The [interrupted-attempt procedure](.github/LOCAL_CANONICAL_VERIFICATION.md#interrupted-attempts-without-a-terminal-receipt)
+  can admit another run under the original task delegation after the old execution is fenced.
 
 ## Pull requests
 
-Use the user-authorized branch, stage only intended files, and keep the pull
-request Draft unless the user explicitly authorizes otherwise. Report the
-changed files, user/workflow and authority impact, data/Core/execution/
-compatibility impact, focused checks, planner-selected exact-head verification
-when applicable (otherwise state why it is not applicable),
-skipped checks, and unresolved risks. Never merge or enable auto-merge.
+Use the authorized branch and stage the intended changes. Open a Draft PR with
+the outcome and the evidence for accepting it. Include material effects or
+unresolved questions relevant to that decision. Ready, merge and auto-merge
+require explicit authorization.

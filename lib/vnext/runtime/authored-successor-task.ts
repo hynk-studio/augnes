@@ -9,11 +9,11 @@ import { PROSPECTIVE_INPUT, SELECTED_SOURCE_INSPECTION } from "../prospective-ag
 import { SELECTED_SOURCE_RESULT } from "../native-host/selected-source-inspection-adapter";
 import { isOrdinarySuccessorRevisionV01, inspectOrdinarySuccessorRevisionV01, ordinarySuccessorRevisionMaterialV01, ordinarySuccessorRevisionIdempotencyKeyV01 } from "./authored-successor-revision";
 import { RETRY_INSPECTION_OUTLOOK_V02, retryInspectionOutlookVersion, retryInspectionProjectionItemsV01, retryInspectionResultContextV01, type RetryInspectionOutlookVersion } from "../retry-inspection-outlook";
-import { AUTHORED_SUCCESSOR_TASK_V01, AUTHORED_SUCCESSOR_REVALIDATION_V01, AUTHORED_SUCCESSOR_CONTEXT_V01, DURABLE_AUTHORED_WORK_V01 } from "@/types/vnext/project-work-initialization";
+import { AUTHORED_SUCCESSOR_TASK_V01, AUTHORED_SUCCESSOR_REVALIDATION_V01, AUTHORED_SUCCESSOR_CONTEXT_V01, DURABLE_AUTHORED_WORK_V01, type ProjectWorkInitializationV01 } from "@/types/vnext/project-work-initialization";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, normalizeNativeSelectedWorkSources, SelectedWorkSourceError } from "@/lib/intake/selected-work-source-comparison";
 import { REVIEWED_OUTCOME_SOURCE_V01, type SelectedWorkSourceSelection, type ReviewedOutcomeSourceRefV01 } from "@/types/vnext/project-work-revision";
 import { assertReviewedOutcomeSelectionV01, readReviewedOutcomeReuseV01 } from "@/lib/vnext/persistence/reviewed-outcome-source";
-import { reviewedOutcomeSourceRef, readSelectedWorkSources } from "@/lib/intake/selected-work-source-comparison";
+import { reviewedOutcomeSourceRef, readSelectedWorkSources, selectedWorkSourceInput } from "@/lib/intake/selected-work-source-comparison";
 import { VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01 } from "./persisted-semantic-context-compiler";
 import type Database from "better-sqlite3";
 import { VNEXT_OPERATOR_PILOT_LATER_PACKET_TTL_MS_V01 } from "./operator-pilot-semantic-transition";
@@ -39,7 +39,7 @@ import { buildTaskStartGuideBriefCodexProjectionV02 } from "@/lib/vnext/guide-br
 import { fingerprintNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
 import { createCodexScopedTaskV01, inspectCodexScopedTaskSourceV01 } from "@/lib/vnext/native-host/codex-scoped-task";
 import { readProjectWorkInitializationV01 } from "./project-work-initialization";
-import { normalizeInitialProjectWorkDefinitionV01 } from "./initial-project-work-context";
+import { normalizeInitialProjectWorkDefinitionV01, workDefinitionNonGoalGaps } from "./initial-project-work-context";
 import { STATELESS_WORK } from "../stateless-work";
 
 const ACTION = "define_authored_successor_task";
@@ -77,13 +77,18 @@ export function readResultWorkPreparationV01(db: Database.Database, input: {
     expected_project_work_binding: initialization.project_work_binding!,
     expected_active_selection_revision: initialization.active_selection_revision, expected_root_fingerprint: roots[0]!.source_ref!,
   };
+  const reviewed_outcome = readReviewedOutcomeReuseV01(db, { ...input.config, packet: r.packet, receipt: r.receipt, assessment: r.criterion_assessment });
+  return { initialization, binding, result_source: buildResultWorkSourceV01(r), reviewed_outcome };
+}
+
+export function buildResultWorkSourceV01(r: ReturnType<typeof readProjectRunResultSourceBindingV01>) {
+  if (!r.packet) return null;
   // The receipt records a report, not verification of the report's prose.
   // Whole-note limits apply; a long report is never silently truncated.
-  let result_source = null;
   try {
     let preparationReport: { version?: string; agenda_ref?: string; observations?: unknown[] } | null = null;
     try { preparationReport = JSON.parse(r.receipt.result_summary.summary); } catch { /* Ordinary prose report. */ }
-    result_source = buildSelectedWorkSourceEntry(r.packet, {
+    return buildSelectedWorkSourceEntry(r.packet, {
       source: `${r.receipt.receipt_id} ${r.receipt.integrity.fingerprint}`, observed_at: r.receipt.recorded_at,
       provenance: "imported_unverified", label: "Unclassified / needs review",
       text: isSettledInspectionResult(r) && preparationReport?.version === SELECTED_SOURCE_RESULT
@@ -94,9 +99,8 @@ export function readResultWorkPreparationV01(db: Database.Database, input: {
   } catch (error) {
     if (!(error instanceof SelectedWorkSourceError)) throw error;
     // The reviewer can select a bounded attributed excerpt instead.
+    return null;
   }
-  const reviewed_outcome = readReviewedOutcomeReuseV01(db, { ...input.config, packet: r.packet, receipt: r.receipt, assessment: r.criterion_assessment });
-  return { initialization, binding, result_source, reviewed_outcome };
 }
 
 export function compareResultWorkSourcesV01(db: Database.Database, input: {
@@ -126,6 +130,7 @@ export function compareResultWorkSourcesV01(db: Database.Database, input: {
 export function previewResultWorkV01(db: Database.Database, input: {
   config: VNextLocalOperatorPilotConfigV01; session_id: string; binding: ResultWorkBindingV01; definition: unknown;
   selected_sources: DefineAuthoredSuccessorTaskRequestV01["selected_sources"]; clock?: VNextLocalRuntimeClockV01;
+  include_compiled_packet?: true;
 }) {
   const before = readResultWorkPreparationV01(db, { ...input, receipt_id: input.binding.expected_latest_receipt_id });
   check(equal(projectBoundRequestIdentityV01(before.binding), projectBoundRequestIdentityV01(input.binding)) && input.selected_sources, "preparation_changed");
@@ -154,7 +159,8 @@ export function previewResultWorkV01(db: Database.Database, input: {
   materialFrom(built.packet);
   return { request, before: before.initialization.current_work, after: d,
     sources_before: before.initialization.selected_source_context ?? [], sources_after: request.selected_sources!.selected_source_context,
-    omitted_sources: request.selected_sources!.omitted_sources, writes: 0 as const };
+    omitted_sources: request.selected_sources!.omitted_sources, writes: 0 as const,
+    ...(input.include_compiled_packet ? { compiled_packet: built.packet } : {}) };
 }
 export interface DefineAuthoredSuccessorTaskRequestV01 {
   action: typeof ACTION;
@@ -181,6 +187,7 @@ interface SourceMaterial {
 }
 export interface AuthoredSuccessorPacketLineageV01 {
   lineage_kind: "authored_successor_task";
+  prepared_from_result?: ProjectWorkInitializationV01["prepared_from_result"];
   packet: TaskContextPacketV01;
   prior_packet: { packet_id: string; packet_fingerprint: string };
   inherited_context_current: boolean;
@@ -233,16 +240,26 @@ function source(db: Database.Database, config: VNextLocalOperatorPilotConfigV01,
     check(equal(priorDefinition.materials, request.definition.materials) &&
       equal(priorDefinition.approved_instruction_hashes, request.definition.approved_instruction_hashes), "reviewed_inputs_changed");
   }
+  let omittedSources: NonNullable<ProjectWorkInitializationV01["prepared_from_result"]>["omitted_sources"] = [];
   if (request.selected_sources) {
     const selection = request.selected_sources;
     const comparison = compareSelectedWorkSources(r.packet, selection.selected_source_context);
     check(comparison.fingerprint === selection.expected_source_comparison, "source_comparison_changed");
     check(equal([...selection.omitted_sources.map(row => row.source_binding)].sort(),
       comparison.unselected_previous.map(row => row.source_ref!).sort()), "source_omissions_invalid");
+    omittedSources = selection.omitted_sources.map(row => {
+      const note = comparison.unselected_previous.find(entry => entry.source_ref === row.source_binding)!;
+      const name = selectedWorkSourceInput(note).source;
+      switch (note.compatibility_source_ref?.ref_type) {
+        case "reviewed_outcome_expectation": return { ...row, source: `Historical forecast (${name})` };
+        case "reviewed_outcome_report": return { ...row, source: `Reviewed outcome report (${name})` };
+        default: return { ...row, source: name };
+      }
+    });
     assertReviewedOutcomeSelectionV01(db, { ...config, packet: r.packet, receipt: r.receipt, assessment: r.criterion_assessment,
       entries: comparison.entries, ...review });
   }
-  return { ...r, packet: r.packet, run: r.run };
+  return { ...r, packet: r.packet, run: r.run, omittedSources };
 }
 function assertNewLifetime(request: DefineAuthoredSuccessorTaskRequestV01, at: string, sessionExpiresAt?: string): void {
   if (!request.revalidation) return;
@@ -309,7 +326,7 @@ function buildUnchecked(input: { prior: TaskContextPacketV01; receipt: ReturnTyp
     selected_context: [...prior.selected_context.filter(e => e.entry_kind === "accepted_state_ref"), ...statelessMandatoryEntries(prior), ...entries, ...selected],
     excluded_context: prior.selected_context.filter(e => e.entry_kind !== "accepted_state_ref" && !statelessMandatoryEntries(prior).some(note => note.entry_id === e.entry_id) && !selected.some(note => note.entry_id === e.entry_id)).map(e => ({ entry_id: e.entry_id,
       source_ref: e.source_ref, external_ref: e.external_ref, why_excluded: material.request.selected_sources?.omitted_sources.find(row => row.source_binding === e.source_ref)?.reason ?? "Historical predecessor context; not an active successor instruction.", currentness: e.currentness })),
-    tensions: [], risks: [], gaps: [],
+    tensions: [], risks: [], gaps: workDefinitionNonGoalGaps(definition.stop_conditions, definitionRef),
     constraints: { required_checks: definition.checks.map(c => c.check_id).sort(), forbidden_actions: definition.stop_conditions,
       data_classification: prior.constraints.data_classification, context_budget: { max_selected_entries: 24, max_projection_items: 4,
         max_characters: 76_000, max_estimated_tokens: 19_000 } },
@@ -360,8 +377,11 @@ export async function defineAuthoredSuccessorTaskV01(db: Database.Database, inpu
       evaluated_at: at, require_active_project: true })).root_scope;
   check(root.root_fingerprint === request.expected_root_fingerprint, "root_changed");
   if (request.revalidation) {
-    assertRevalidatedHistoryCurrent(db, input.config, request, at);
+    // Reject a mismatched predecessor or reviewed input before reconstructing
+    // unrelated semantic history. This is preflight only: the transaction
+    // below still revalidates both source and currentness after filesystem I/O.
     source(db, input.config, request);
+    assertRevalidatedHistoryCurrent(db, input.config, request, at);
     check(equal(instructionFiles.map(f => f.sha256), request.definition.approved_instruction_hashes), "instruction_hashes_changed");
     const inventory = (role: "task_data" | "historical_material") => request.definition.materials.filter(m => m.role === role)
       .map(({ relative_path, sha256 }) => ({ relative_path, sha256 }));
@@ -375,51 +395,70 @@ export async function defineAuthoredSuccessorTaskV01(db: Database.Database, inpu
   db.exec("BEGIN IMMEDIATE");
   try {
     const auth = admitVNextLocalOperatorMutationInsideTransactionV01(db, input);
-    assertExpectedPacketDirection(db, input.config, expectedDirection, auth.action_observed_at);
-    const selection = readActiveProjectSelectionV01(db, input.config.workspace_id);
-    if (request.expected_project_work_binding !== undefined) check(request.expected_project_work_binding === readProjectWorkBindingV01(db, input.config), "project_binding_changed");
-    else check(selection?.project_id === input.config.project_id && selection.selection_revision === request.expected_active_selection_revision, "selection_changed");
-    if (request.revalidation || request.selected_sources) assertRevalidatedHistoryCurrent(db, input.config, request, auth.action_observed_at);
-    else {
-      const continuity = projectVNextOperatorPilotContinuityV01(db, { config: input.config, clock: { now: () => auth.action_observed_at } });
-      check(continuity.latest_compiled_packet?.packet_id === request.expected_current_packet_id &&
-        continuity.latest_compiled_packet.packet_fingerprint === request.expected_current_packet_fingerprint && continuity.packet_currentness === "fresh", "current_packet_changed");
-    }
-    assertNewLifetime(request, auth.action_observed_at, auth.session.expires_at);
-    const predecessor = source(db, input.config, request, { latest: true, selected_at: auth.action_observed_at });
-    // Authorship requires the live ledger's settled predecessor. A portable
-    // receipt alone can be read as history, but cannot authorize this writer.
-    check(predecessor.run, "local_predecessor_required");
-    check(listAutonomyRunLedgerRecords({ db, scope: input.config.project_id, limit: 1 })[0]?.run_id === predecessor.run.run_id, "latest_run_changed");
-    if (request.revalidation || request.selected_sources) {
-      if (request.selected_sources) {
-        if (predecessor.receipt.compatibility.source_contracts.includes(STATELESS_WORK)) assertStatelessUnsettledAdmission(db, input.config, predecessor.packet);
-        else check(!hasUnsettledAutonomyRunLedgerRecords({ db, scope: input.config.project_id }), "conflicting_run");
-      } else {
-        // Historical terminal count is not a conflict. Keep malformed or
-        // unresolved history conservative, including matches beyond a page.
-        check(!hasUnsettledAutonomyRunLedgerRecords({ db, scope: input.config.project_id }), "conflicting_run");
-      }
-      check(predecessor.run.finished_at !== null && predecessor.run.finished_at === predecessor.receipt.finished_at &&
-        predecessor.run.metadata.pending_approval == null &&
-        predecessor.run.metadata.run_receipt_id === predecessor.receipt.receipt_id &&
-        predecessor.run.metadata.run_receipt_fingerprint === predecessor.receipt.integrity.fingerprint &&
-        predecessor.run.metadata.root_physical_identity_fingerprint === fingerprintNativeHostPhysicalRootIdentityV01(root.physical_root_identity), "local_predecessor_binding");
-    }
-    check(Date.parse(auth.action_observed_at) > Date.parse(predecessor.packet.generated_at) &&
-      Date.parse(auth.action_observed_at) >= Date.parse(predecessor.receipt.recorded_at), "authorship_time");
-    const built = build({ prior: predecessor.packet, receipt: predecessor.receipt, operator_id: input.config.operator_id,
-      at: auth.action_observed_at, material: { request, ...(request.selected_sources ? { work_lifetime: DURABLE_AUTHORED_WORK_V01 } : {}),
-        source_root_ref: root.root_scope_ref, physical_root_fingerprint: fingerprintNativeHostPhysicalRootIdentityV01(root.physical_root_identity), session_id: auth.session.session_id } });
-    const validation = validateTaskContextPacketV01(built.packet, { evaluated_at: auth.action_observed_at });
-    check(validation.status === "valid", "packet_invalid");
-    const write = insertVNextCoreRecordV01(db, { record_kind: "task_context_packet", record_id: built.packet.packet_id,
-      workspace_id: input.config.workspace_id, project_id: input.config.project_id, fingerprint: built.packet.integrity.fingerprint,
-      idempotency_key: digest({ action: ACTION, prior: predecessor.packet.integrity.fingerprint, request }), payload: built.packet, created_at: built.packet.generated_at });
-    check(inspectAuthoredSuccessorPacketV01(db, { config: input.config, packet: built.packet }).projection_current, "compiled_packet_stale");
+    const result = defineAuthoredSuccessorTaskInsideTransactionV01(db, {
+      config: input.config, request, root, admission: auth, expected_direction_ref: expectedDirection,
+    });
     db.exec("COMMIT");
-    return { status: write.status, packet: built.packet, session_admission: auth, execution_authority_granted: false as const, semantic_transition_created: false as const };
+    return { ...result, session_admission: auth };
   } catch (error) { if (db.inTransaction) db.exec("ROLLBACK"); throw error; }
+}
+
+/** Canonical append-only write shared by authenticated Browser and Companion
+ * ingress. The caller owns its transaction, real admission and inspected root;
+ * no credential, preview or transport assertion is accepted from a request. */
+export function defineAuthoredSuccessorTaskInsideTransactionV01(db: Database.Database, input: {
+  config: VNextLocalOperatorPilotConfigV01; request: unknown;
+  root: Awaited<ReturnType<typeof inspectPersistedHostProjectRootV01>>;
+  admission: { session: { session_id: string; expires_at: string }; action_observed_at: string };
+  expected_direction_ref: string | null;
+}) {
+  check(db.inTransaction, "transaction_required");
+  const request = parseRequest(input.request), root = input.root, auth = input.admission;
+  const expectedDirection = input.expected_direction_ref;
+  check(root.root_fingerprint === request.expected_root_fingerprint, "root_changed");
+  assertExpectedPacketDirection(db, input.config, expectedDirection, auth.action_observed_at);
+  const selection = readActiveProjectSelectionV01(db, input.config.workspace_id);
+  if (request.expected_project_work_binding !== undefined) check(request.expected_project_work_binding === readProjectWorkBindingV01(db, input.config), "project_binding_changed");
+  else check(selection?.project_id === input.config.project_id && selection.selection_revision === request.expected_active_selection_revision, "selection_changed");
+  if (request.revalidation || request.selected_sources) assertRevalidatedHistoryCurrent(db, input.config, request, auth.action_observed_at);
+  else {
+    const continuity = projectVNextOperatorPilotContinuityV01(db, { config: input.config, clock: { now: () => auth.action_observed_at } });
+    check(continuity.latest_compiled_packet?.packet_id === request.expected_current_packet_id &&
+      continuity.latest_compiled_packet.packet_fingerprint === request.expected_current_packet_fingerprint && continuity.packet_currentness === "fresh", "current_packet_changed");
+  }
+  assertNewLifetime(request, auth.action_observed_at, auth.session.expires_at);
+  const predecessor = source(db, input.config, request, { latest: true, selected_at: auth.action_observed_at });
+  // Authorship requires the live ledger's settled predecessor. A portable
+  // receipt alone can be read as history, but cannot authorize this writer.
+  check(predecessor.run, "local_predecessor_required");
+  check(listAutonomyRunLedgerRecords({ db, scope: input.config.project_id, limit: 1 })[0]?.run_id === predecessor.run.run_id, "latest_run_changed");
+  if (request.revalidation || request.selected_sources) {
+    if (request.selected_sources) {
+      if (predecessor.receipt.compatibility.source_contracts.includes(STATELESS_WORK)) assertStatelessUnsettledAdmission(db, input.config, predecessor.packet);
+      else check(!hasUnsettledAutonomyRunLedgerRecords({ db, scope: input.config.project_id }), "conflicting_run");
+    } else {
+      // Historical terminal count is not a conflict. Keep malformed or
+      // unresolved history conservative, including matches beyond a page.
+      check(!hasUnsettledAutonomyRunLedgerRecords({ db, scope: input.config.project_id }), "conflicting_run");
+    }
+    check(predecessor.run.finished_at !== null && predecessor.run.finished_at === predecessor.receipt.finished_at &&
+      predecessor.run.metadata.pending_approval == null &&
+      predecessor.run.metadata.run_receipt_id === predecessor.receipt.receipt_id &&
+      predecessor.run.metadata.run_receipt_fingerprint === predecessor.receipt.integrity.fingerprint &&
+      predecessor.run.metadata.root_physical_identity_fingerprint === fingerprintNativeHostPhysicalRootIdentityV01(root.physical_root_identity), "local_predecessor_binding");
+  }
+  check(Date.parse(auth.action_observed_at) > Date.parse(predecessor.packet.generated_at) &&
+    Date.parse(auth.action_observed_at) >= Date.parse(predecessor.receipt.recorded_at), "authorship_time");
+  const built = build({ prior: predecessor.packet, receipt: predecessor.receipt, operator_id: input.config.operator_id,
+    at: auth.action_observed_at, material: { request, ...(request.selected_sources ? { work_lifetime: DURABLE_AUTHORED_WORK_V01 } : {}),
+      source_root_ref: root.root_scope_ref, physical_root_fingerprint: fingerprintNativeHostPhysicalRootIdentityV01(root.physical_root_identity), session_id: auth.session.session_id } });
+  const validation = validateTaskContextPacketV01(built.packet, { evaluated_at: auth.action_observed_at });
+  check(validation.status === "valid", "packet_invalid");
+  const write = insertVNextCoreRecordV01(db, { record_kind: "task_context_packet", record_id: built.packet.packet_id,
+    workspace_id: input.config.workspace_id, project_id: input.config.project_id, fingerprint: built.packet.integrity.fingerprint,
+    idempotency_key: digest({ action: ACTION, prior: predecessor.packet.integrity.fingerprint, request }), payload: built.packet, created_at: built.packet.generated_at });
+  check(inspectAuthoredSuccessorPacketV01(db, { config: input.config, packet: built.packet }).projection_current, "compiled_packet_stale");
+  return { status: write.status, packet: built.packet, execution_authority_granted: false as const, semantic_transition_created: false as const };
 }
 
 export function inspectAuthoredSuccessorPacketV01(db: Database.Database, input: {
@@ -453,6 +492,15 @@ export function inspectAuthoredSuccessorPacketV01(db: Database.Database, input: 
   const inheritedContextCurrent = lineage.lineage_kind === "authored_successor_task"
     ? lineage.inherited_context_current : lineage.projection_current;
   return { ...expected, lineage_kind: "authored_successor_task", prior_packet: { packet_id: prior.packet.packet_id, packet_fingerprint: prior.packet.integrity.fingerprint },
+    ...(material.request.selected_sources ? { prepared_from_result: {
+      goal: prior.packet.task.goal,
+      receipt_id: prior.receipt.receipt_id,
+      recorded_at: prior.receipt.recorded_at,
+      execution_status: prior.receipt.execution.status,
+      verification_status: prior.receipt.verification.status,
+      prepared_at: packet.generated_at,
+      omitted_sources: prior.omittedSources,
+    } } : {}),
     inherited_context_current: inheritedContextCurrent,
     projection_current: inheritedContextCurrent && !hasAuthoredSuccessorOfPacketV01(db, input.config, packet.packet_id), source_transition_receipt: null };
 }

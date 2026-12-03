@@ -342,12 +342,89 @@ source comparison. Unavailable authorization hides the draft until the same
 project/operator is authenticated again. Drafts are not persisted across closing
 or reloading a tab. Execution already in progress still forbids ordinary edits.
 
+Native work preparation (#1599) locks accepted definition, source-note and omission
+inputs during its pending preview/save. An acknowledgement applies only to the
+submitted editor and its owner; it cannot clear later accepted authorship, label
+it saved or authorize it with an older preview. Unfinished note fields must be
+added to the selection or explicitly cleared before preview/save. Disposed-editor
+responses cannot mutate or revoke access for a replacement editor/project.
+Starting a source selection or comparison invalidates the enclosing preparation's
+previous comparison immediately. Preview/save waits for the accepted selection
+and its explicit current comparison; an earlier save cannot overtake that input.
+
+Meaningful unsaved preparation is compared with its initial values in that same
+memory-only editor. Destructive Native document navigation and browser-supported
+reload/close use the browser's stay/leave dialog; client-router departures ask
+before replacing the editor. Staying retains the exact draft, including unfinished
+notes, selections and omission reasons. Clean/unchanged editors, same-document
+navigation, confirmed saves and explicit discard do not add redundant prompts.
+Leaving discards only local authorship: it neither saves nor cancels or rolls back
+a pending writer. Unknown/malformed save responses retain uncertainty and use
+existing current-state readers, with no automatic resubmission, replacement
+revision or execution. Fresh-basis/source comparison remains explicit.
+
+The lifetime remains workspace/project/operator-bound memory in one document.
+No draft browser storage, cookie, file, log, export, record or cross-tab channel is
+introduced. Access loss hides private material while a generic departure guard
+may still protect it. No durable autosave, crash recovery or browser-forced-exit
+guarantee follows; retained text grants no authority and changes no writer,
+project/root, packet, lineage, source, preview or execution-state enforcement.
+
 Existing interactive and policy-run controllers retain project/run targeting,
 physical-root, packet, grant and control-revision checks. Display selection is
 not execution permission and does not cancel another project's run. Opening an
 inactive project remains read-only and side-effect-free; its explicit protected
 work link authenticates that project without making it the default selection.
 This does not add an execution mode or qualify parallel source verification.
+
+### Parallel Companion target boundaries
+
+The target design preserves a simple single-service default while permitting
+optional, explicitly targeted parallel Companion services. This is a design
+requirement, not a claim of implemented multi-service support or a change to
+verification policy. Service topology remains an implementation choice.
+
+Installation/source identity, the existing workspace execution/storage boundary,
+live runtime instance/generation, and project/work/run identity have distinct
+lifetimes. A service's application checkout is not the work repository supplied
+by its client. These distinctions do not introduce Core records, required fields
+or endpoints, nor require one service or database per participant.
+
+Participants may read, explore and propose concurrently within a workspace,
+including contributions to the same canonical project. That project's accepted
+state remains governed by the existing proposal, authorized decision and Transition
+owners, with their applicable current-head, idempotency and conflict checks. A
+separate process, branch or copied database does not automatically acquire authority
+to advance the same accepted state. Parallel proposals do not require a global
+serial workflow; conflicting durable effects use the relevant writer.
+
+Lifecycle, maintenance and recovery coordination follow actual shared mutable
+resources and current ownership, including physical overlap through path aliases.
+Shared data/runtime or source/build/dependency resources and aggregate host
+capacity retain their applicable owners; a new process does not itself create
+authority or replenish an aggregate budget. Independent targets should remain usable when
+another target is unavailable, except where an affected shared dependency prevents
+the operation. Retained generations and completed recovery records remain
+history, not renewed credentials, grants or active ownership; unresolved current
+ownership cannot be dismissed as historical to permit an effect. History is
+preserved without becoming an indefinite global lock.
+
+The current [connected-project reader](../../apps/augnes_apps/README.md#opt-in-connection-to-one-native-project)
+can bind a prepared read-only connection to one target. Legacy two-value
+configurations retain singleton discovery.
+
+In a future supported multi-service mode, read, write, delegation and lifecycle
+routes must resolve their enrolled service and workspace before checking scoped
+uniqueness and identity, even when only one service is live. Each route still
+enforces its own credential, generation, liveness, project and authority checks.
+A connection can establish the binding once and revalidate it on use.
+
+Before activating a second production service in that mode, participating
+services and readers must enforce the binding and refuse unbound requests, or
+exclude unsupported client paths. Missing, ambiguous or unsupported selection refuses
+the affected operation without silently choosing another service, changing
+canonical scope or transferring credentials. Multi-service use does not downgrade
+to an implicit legacy fallback when only one runtime happens to remain live.
 
 ### 2.5 canonical project identity and mutable display label
 
@@ -839,10 +916,105 @@ and deadline, and is not accepted until the counterpart acknowledges exact terms
 A sent reservation commits before egress. A crash, timeout, lost response or
 failed response commit leaves an unresolved obligation. Query the same request
 receipt before repetition; only explicit absence from the same receipt owner
-permits retransmission. No local transaction claims exactly-once external
+removes that reconciliation prerequisite; retransmission still needs independent
+current send authority and every existing send condition. No local transaction claims exactly-once external
 execution. Late material retains original identity and requires deliberate
 current applicability review. Local closure retains unfinished reconciliation
 and neither confirms external cancellation nor revokes a credential.
+
+For the expiry/exhaustion increment (#1597), an operator may add
+`receipt_observations` to the **unchanged original envelope**. Each entry has
+exact `work_ref`, `attempt_ref`, finite `expires_at` and `max_queries` (1–16).
+The content-addressed work and attempt bind the original workspace/project,
+input, immutable terms and envelope binding; the latter still binds the exact
+endpoint, counterpart incarnation, credential and project admission. Only a
+previously sent attempt is eligible. A prepared attempt, tool argument, copied
+history, local closure or missing receipt cannot supply authority. Configuration
+must remain present and relevant bindings unchanged; only send expiry or its
+consumed allowance is bypassed for this specific receipt GET. Removal/rebinding,
+project/authentication loss, recovery suspension, expired/exhausted/withdrawn
+observation permission and changed original material refuse. Unrelated valid
+configuration edits do not revoke this exact binding. An otherwise authorized
+local reader retains the obligation and current confirmation eligibility/reason
+without egress or consumption.
+
+Each query atomically appends an ordinary `sent` reservation with its exact
+`receipt_observation` snapshot before egress. That append is its consumption,
+including timeout, lost reply, invalid response or failed response commit. The
+allowance is counted across all reservations for that original attempt, never by
+session, operation-key or authorization label. After its first reservation the
+permission's expiry and ceiling cannot be replaced to reset or enlarge usage.
+Withdrawal remains effective; re-presenting the identical permission retains
+all consumption. Exact operation replay makes no query, concurrent admission
+uses the existing stream CAS, and current project, envelope, suspension, input
+and observation bindings are checked again before egress and response commit.
+Expiry during a query leaves the reservation unresolved. These are bounded
+observations at the enforcing boundaries, not detection of transient changes
+between them or exactly-once remote execution.
+
+Legacy sends and envelope-authorized queries retain their original aggregate
+`calls`/`input_bytes` accounting. Separate observation reservations do not change
+those counters; their retained journal snapshots reconstruct their own usage.
+No schema migration or rewriting of old record identities is introduced. Offline
+recovery validates both forms and their original issued-attempt lineage, then
+suspends the same envelope owner, including observation. Historical snapshots
+never become live permission. A reader predating this increment rejects the new
+reservation payload during recovery; live downgrade of a store containing it
+is unsupported. Preserve the full backup and newer journal when rolling source
+back, and use a pre-increment backup for an older runtime.
+
+Observation cannot send, amend, replace work, change input/terms, renew the
+original deadline, reopen work or reset an allowance. An absent receipt is
+evidence only. Returned material retains its original identity/basis and existing
+late-result reconsideration/check/use requirements. Confirmation after local
+closure preserves closure and check/use refusal. The positive GET claim applies
+only to the supported owned receipt-query contract; GET is not generally free
+or effectless. Post-withdrawal cleanup, cancellation and settlement remain
+unsupported, separately authorized responsibilities.
+
+For prospective confirmation after execution-binding withdrawal (#1610), a new
+work additionally retains `receipt_owner:{endpoint,instance}` from its actual
+configured preparation. Its content address and the original issued attempt
+bind workspace/project, input, terms and native material basis. The production
+POST conveys that nonsecret composite identity to the exact loopback counterpart,
+which stores it with its real receipt. No execution secret is retained or
+reconstructed. Existing record hashes are unchanged; legacy work lacking the
+original owner is unsupported by this route, and preparation replay never
+backfills it. A prepared but never-issued attempt remains ineligible.
+
+An optional top-level private `receipt_permissions` entry carries the complete
+original `receipt` identity, a distinct receipt-only `secret`, finite
+`expires_at`, `max_queries` (1–16) and bounded `timeout_ms`. It must match
+the immutable work/attempt and currently admitted project exactly. It can
+authorize only the original receipt GET while the sending envelope is absent.
+The owned counterpart issues this credential only by explicit operator action
+after retaining the real request, and enforces its request/identity, method,
+expiry and finite query bound. A restarted counterpart, reused endpoint or
+replacement envelope cannot supply the original incarnation or credential.
+Local binding removal makes no claim of remote secret revocation or cancellation.
+
+Both legacy and separate observation permissions use the same original attempt's
+`sent.receipt_observation` ledger and first-reservation expiry/ceiling. Moving
+configuration, replacing a credential or changing routes neither resets nor
+enlarges consumption. An existing explicit reservation cannot fall back to legacy
+call allowance. Admission, egress and commit check the currently selected
+authority, original identity, input integrity, project/root, authentication and
+runtime admission; in-flight authority changes refuse and retain the consumed
+reservation. This route reuses the original retained envelope's suspension owner
+without needing its live execution configuration. Restored history/configuration
+does not become permission. New preparation metadata is recovery-validated;
+older validators/configuration readers refuse the additive representation.
+Live downgrade is unsupported: retain the complete newer backup and use a
+pre-increment backup for an older runtime. No Core kind or tool registry is added.
+New-work POSTs require the updated owned counterpart; its older strict reader
+rejects `receipt_identity`. Legacy work retains its original wire shape.
+
+Ordinary reads retain unresolved responsibility without contact or consumption
+when separate receipt authority is absent. Returned bytes enter the existing
+material/reconsider/check/use owners; closure, deadlines, execution withdrawal
+and remaining obligations preserve their meaning. This bounded receipt path
+does not grant sending, amendment, retransmission, replacement, reopening,
+cancellation or settlement.
 
 Checks and use are attributed consumer statements. The consumer must actually
 read bytes and independently verify identity, scope, correctness and limitations;
@@ -1045,6 +1217,32 @@ cannot rewrite the earlier request or return. Deliberate deselection retains
 the original under the existing history owner and is reported on read. Profile
 notes cannot count as downstream result material. Direct/asset/non-use and
 non-profile manual/configured-review workflows remain available unchanged.
+
+For a different registered project in the same workspace, the existing external
+`put_material`/`publish` and selected-source corpus owners provide a distinct
+explicit route. Share selected complete bytes to a configured target and recheck
+current access/binding before use; native task-local source bindings are not
+portable input to that project's writer. The consumer creates its own source
+notes and current judgment. [The #1595 example](../../examples/native-method-use/README.md)
+exercises this composition without adding semantics: restriction scope,
+commissioning, compensation and method applicability remain source-bound authored
+terms, not enforced policy or settlement. Withdrawal stops new shared reads,
+without recalling earlier copies or transferring authority.
+
+The #1532 same-project continuation composes these owners without a new contract.
+An eligible origin explicitly resolves and reselects the linked choice, complete
+profile, request, return, decision and selected feedback before the existing
+different-task writer keeps those exact source entries. `keep` preserves their
+bytes and provenance; no imported judgment is promoted to local authorship.
+Explicit omissions and the new purpose/inputs belong to that writer's ordinary
+preview/save. The recipient cannot retrieve origin-only deselected dependencies:
+retained lookup is scoped to its own task segment. Copied historical decisions
+retain the origin task binding and cannot count as current. A separate recipient
+assessment requires explicit reassessment and current downstream material; prior
+obligations remain historical unless deliberately adopted. Ordinary revision
+preserves recipient task identity, while all eight-note, per-note and aggregate
+limits remain intact. This composition does not use or broaden receipt-backed
+WorkHandoff eligibility, authenticate an actor or grant execution authority.
 
 Configured-review participation preparation checks the retained definition/support and horizon,
 resolves that project's currently permitted connection, and pins the existing
@@ -1509,18 +1707,24 @@ confirmation. Outside-policy content stays a proposal. Returned child receipts
 must exist in that child's scope; returned proposals are explicitly not findings.
 Neither becomes a parent decision or accepted fact automatically.
 
-The issuer can revoke access even at ordinary direction-history saturation
-(#1448). The first 512 immutable records retain their shared accounting. Only a
-first explicit issuer revocation of an existing grant can exceed that budget;
-each grant has one such withdrawal, with a finite 1,024-record complete-store bound.
-Every record is observed and validated before a historical timestamp projection;
-ordinary append, grants, renewal and bindings cannot use the exception. Original
-references, hashes, insertion order and attribution remain unchanged. Earlier
-legitimate duplicate revocations within the ordinary bound remain readable; a
-fresh duplicate request returns the original revocation while nonce replay fails.
-The original record format and schema remain in use. A pre-correction complete
-reader refuses an extended store, including authority and recovery admission,
-rather than silently omitting the withdrawal.
+The ordinary project direction budget covers the first 512 immutable records.
+The complete store admits up to 1,024 records and reserves a row for the
+issuer's first withdrawal of each outstanding grant (#1448). Within the
+unreserved space, a human owner may explicitly record the next working decision
+or select a continued decision as a task's basis. Agent permissions and ordinary
+grant issuance or renewal keep their existing limits.
+
+A continued decision retains its project, principal and predecessor. Its
+`prior_history_ref` is the SHA-256 of the UTF-8 domain
+`augnes.direction-history.v1`, one zero byte, and all preceding fixed-width
+`sha256:…` record references in ascending project insertion order. Its time
+must follow every record in that prefix. An adopted proposal must precede it
+in the same project and match both the prior decision and proposed content.
+Readers check the whole stored history, the reserved withdrawal capacity and
+all continuation fingerprints before projecting any time cutoff. A task's
+earlier basis is available for reconsideration until the task explicitly
+selects a new one. Older readers refuse a continued history. The SQLite schema
+and all preexisting record formats and references are preserved.
 
 Bearer mutations observe trusted current time after acquiring their immediate
 transaction and recheck authority there. Earlier prepared/authenticated requests
@@ -1530,6 +1734,17 @@ status. A committed withdrawal whose response read fails is explicitly reported
 as committed with unavailable readback, not rolled back; a fresh authorized read
 resolves an uncertain acknowledgement. See the detailed
 [accounting and recovery contract](../DATABASE_ACCESS_LIFECYCLE.md#accumulated-native-history-refusal-and-preservation-1439).
+
+Direction projection, packet interpretation, parent traversal and direction-history
+recovery reuse validated rows only inside their synchronous read invocation and
+SQLite snapshot. They retain caller-owned transactions and otherwise open a read
+transaction; human and agent GET authenticate and read in the same transaction.
+Complete row and overflow checks still precede historical filtering, while
+decision-chain checks use the requested inclusive cutoff. The private reader
+loads only histories required by the existing traversal and does not memoize its
+visited set. It is discarded before returning: another read, including withdrawal
+readback after commit, reads fresh state. No persisted checkpoint or cross-request
+cache is introduced, and the existing history limits remain unchanged.
 
 The issuer can also explicitly renew selected existing projects for
 the same logical role. Renewal ends the old capability, retains history, specifies
@@ -2253,6 +2468,17 @@ context retains its independent semantic lineage. Selection does not accept a
 judgment, apply a Transition or create a grant. The existing fresh source reader
 and native-host request consume the saved selection.
 
+The private Companion result-work ingress (#1561) connects these same owners
+to repository-bound read, compare, preview and explicit save. It resolves the
+latest local result and exact project/work/root bindings server-side from the
+Resume snapshot. Preparation and preview bindings identify material; they are
+not authentication. The existing runtime channel and Companion admission owner
+record actual Companion authorship in the same transaction as the canonical
+successor append. The Browser wrapper retains its separate authentication.
+Protected source locators remain projected through the existing disclosure owner.
+An uncertain save is reconciled by explicit Resume and definition/source readback;
+this path adds no replay acknowledgement, automatic retry or persistence ledger.
+
 This profile uses the normal task definition with no scoped file inventory or
 approved-instruction hashes. The older authored read-only profile still requires
 its exact scoped adapter and inventory; it cannot fall through to whole-root
@@ -2761,6 +2987,13 @@ GitHub merge event 조회
 - changed file을 requirement completion으로 자동 해석하지 않는다.
 - provider report와 직접 관찰을 같은 trust level로 두지 않는다.
 - receipt 기록은 semantic state commit이 아니다.
+
+The offline Pi file-patch profile records delivery of only the approved bytes
+to the isolated local worker. Pi reports the staged-file check. After the
+worker exits, Augnes compares its output with the approved input plus one LF
+and records a `checked_file_patch` observation. The patch can be recovered
+from the originating work's result. The project file itself stays read-only
+and the profile makes zero model calls.
 
 #### Operational residue to semantic assessment boundary
 
@@ -3421,6 +3654,21 @@ contradictions_for(claim)
 perspective_basis_at(project, t)
 ```
 
+For a continuity projection, distinguish the time a decision applied from the
+information available on the reading path at its cutoff. Evidence received
+later can establish a past decision without showing that an earlier reader
+could know it. The supported path, a source actually consulted, and the use
+made of it are distinct claims. Existing work, revision, source, review and
+effect records can supply those relationships.
+
+Resolve the question against the evidence and rules that could apply. When
+consistent interpretations disagree, keep the affected claim conditional.
+When none is consistent, the conflict supplies no factual conclusion or
+action authority on that basis. Independent work with its own adequate basis
+can proceed. An action permitted under uncertainty may still have an unknown
+outcome. A newer source revision or a matching digest alone establishes
+neither a change of meaning nor adoption by the receiving project.
+
 ### 7.3 bitemporal/tri-temporal posture
 
 초기 구현은 모든 aggregate를 완전한 temporal DB로 재작성하지 않아도 된다. 그러나 API와 event envelope는 시간 차원을 잃지 않아야 하며, projection은 과거 snapshot과 lineage를 재구성할 수 있어야 한다.
@@ -3669,6 +3917,12 @@ ModelInvocationEnvelope:
 ```
 
 Gateway는 호출 후 usage, cost, latency, failure와 fallback을 RunReceipt의 model subrecord로 반환한다.
+
+The [implementation ownership map](../../lib/vnext/model-gateway/README.md)
+separates common invocation enforcement and Responses transport from the closed
+purpose-specific codec composition. Existing public Gateway and adapter exports,
+synchronous projections, method identities and receipt meaning remain compatible;
+the internal composition seam grants no execution or semantic authority.
 
 첫 production shape은 하나의 bounded semantic-assessment capability에 required
 criterion-review와 optional strategic-advantage-transfer profile을 둔다. Core는 provider-neutral하고,
@@ -3965,6 +4219,269 @@ word overlap before stable identity. It exposes query interpretation and the sam
 whole-group/output bounds; literal query semantics are unchanged. Neither ranking,
 recency nor similarity declares applicability, supersession or absence beyond the
 selection. Unresolved statements/corrections remain consumer review material.
+
+### Project-scoped file requests and returns
+
+A receiving Web owner can separately judge a particular file occurrence in a
+return. A positive decision binds the original request basis, request, return,
+file position and manifest, observed source head, and the destination revision’s
+actual selected output. An unchanged copy retains the original bytes; an
+adaptation retains newly authored bytes. A recorded check is an attributed
+report, not verification. Deferral or non-use records reasons on the original
+without manufacturing downstream work. Source inspection and previews are
+read-only. The source view of use derives from committed destination revisions;
+unknown saves do not constitute use. A destination retains its own bytes and
+attribution when its source is unavailable. These are scoped Web revision
+semantics, not a new Core kind or execution grant.
+
+Within the existing private Web workspace, a file request binds the exact task
+revision, selected original bytes and author-attributed question. A return
+binds the request's immutable work/revision/fingerprint and retains the edited
+file, response and next action. A later save or task switch cannot substitute a
+different basis. Web revision history owns both events and their file bodies.
+A Web read, an attributed review, local use and an applied native decision have
+different writers and evidence. Local execution and the existing selected-source
+admission remain independently scoped. The [Web contract](../../apps/web_planning/README.md#ask-for-work-on-files-and-collect-the-return)
+owns wire formats, replay, retention, erasure and recovery.
+
+#### Consumer-current return reassessment (#1593)
+
+An existing positive returned-file use can acquire an independent current judgment
+in its consuming work. The author explicitly selects an exact saved evidence
+occurrence and reads it alongside the original use/request basis/output and current
+consumer context. Recency, names and similarity never establish correction or
+supersession. A missing original remains unavailable while the destination owns
+its saved history; unavailable selected evidence cannot authorize a fresh save.
+
+The consumer may retain, update/adapt, defer judgment or end current use, with
+reason, limits, current context and next action. An update changes actual output
+bytes or current context; judgment alone needs no new file. The current projection
+selects this use's latest judgment and distinguishes selected, ended and no-longer-
+selected output. Earlier bytes/decisions, unrelated useful material and other
+consumers remain independent. The original request owner's defer/decline contract
+is unchanged. No private destination context or new disposition enters participant
+feedback through this writer.
+
+A v0.9 record on the committing revision binds the existing use, prior current
+judgment, exact evidence/observed source head and resulting output selection.
+Browser and authenticated owner client share the existing scoped, CAS/atomic
+revision/file writer. Reads/previews are read-only; exact operation reconciliation
+precedes replacement after unknown saves, and late results cannot clear another
+operation's recovery body. Ordinary editor replacement locks consumer authoring
+through acknowledgement or exact unknown-save settlement, including failed
+resolution reads. Unsaved edited/prepared consumer decisions participate in the
+existing browser unload warning; this is not durable tab-session recovery.
+Access loss disposes the private view while non-DOM operation flags still settle;
+cleanup cannot replace the primary access denial or reactivate removed controls.
+Authoring stays locked while the exact reassessment body enters its durable
+journal. A late journal completion checks the current access/work/view lifetime
+before dispatch; its original bytes remain available only through explicit
+authenticated recovery.
+Earlier formats/exports, attribution, one-answer and
+restricted participant scope remain intact. Reconstruction preserves destination
+history without reactivating grants. These are Web consumer semantics, not global
+rejection, a dependency graph, native acceptance or execution authority. The
+[ordinary Web guide](../../apps/web_planning/README.md#reconsider-an-existing-returned-file-use-1593)
+owns bounded API/client use, compatibility and rollback.
+
+#### Request-scoped Web participation (#1589)
+
+An opt-in operational grant binds a separately verified ingress email to one
+immutable Web request, selected original file occurrences, disclosed brief and
+return conditions, observed save base and finite expiry. Possession of a link or
+setup is not authorization. Every participant operation rechecks identity,
+request/material/action scope and current access; the atomic return INSERT also
+checks grant expiry/revocation and the frozen base. Later revisions never
+substitute a newly selected basis. Stale writes refuse; permitted original reads
+remain historical. The existing exchange writer owns one-answer, idempotency,
+exact bytes and atomic persistence, independently of native stores.
+
+The Web storage author and contributor are distinct: new return revisions retain
+a grant ID, hashed normalized email reference and actual authentication class.
+Email control does not establish a named human, model identity or independent
+judgment. Deliberate downstream use retains the contributor attestation and
+exact source identities. New attributed returns/use and optional shared feedback
+use v0.8; earlier revision/export bytes remain unchanged.
+
+A return-use decision may include a deliberately shared explanation and next
+action. The participant projection derives disposition and these fields only
+from the authoritative committed decision, including a private destination's
+commit. It excludes destination identifiers/titles/files, private reasons,
+reported checks and unrelated notes; pagination must not disclose these either.
+Unshared or unavailable feedback is not rejection. Feedback reads write no
+readback, use or acceptance state. Revocation/expiry preserves committed history
+while stopping server access. Source erasure does not erase a separate
+destination's output and attribution. Exports omit access grants and credentials;
+supported reconstruction revokes any retained grants atomically and never
+reactivates them. Imported attribution is attestation, not renewed access or
+independent verification. The [Web operational contract](../../apps/web_planning/README.md#request-scoped-participants-and-shared-feedback-1589)
+owns activation, local recovery, ingress and rollback details.
+
+
+An authenticated original recipient may use a recovery-only entry after expiry,
+revocation or source erasure to download an existing browser-local pending return.
+This exposes no server request, file, feedback or save outcome, performs no write,
+and grants no renewed access. Unknown submission status remains unknown.
+
+#### Selectively published real-project requests (#1641)
+
+An optional operational publication binds an explicitly authored public summary
+to one saved Web request, the observed work head and an existing scoped recipient
+grant. The authenticated owning project supplies issuer attribution. Publication
+creation atomically checks ownership, exact request/current basis, live response
+authority and erasure. A retained publication UUID reconciles uncertain creation;
+identical replay returns the same publication, altered replay refuses, and a
+read-only absent observation neither creates nor cancels an effect.
+
+Anonymous HTML and JSON expose the same allowlisted public material and source
+reference, never a full work envelope, private file bytes or recipient identity.
+Publication is an authored claim, not verified truth or universal actor identity.
+Public reading and URL possession grant no participation, execution, contact,
+spending or commitment authority. The linked existing recipient path retains
+its own authentication, exact request-bound return and origin check/use/feedback.
+
+The disclosed snapshot never silently tracks newer private text. Current reads
+distinguish active, stale and answered requests; an answer is not checked use.
+Withdrawal, expiry, erased source or unavailable response authority removes the
+selected material from service. It does not recall outside copies. Operational
+records remain outside revision exports; reconstruction revokes the selected
+project's publications with its existing grants. No Core kind, accepted state,
+new work-revision format or native synchronization is introduced. The
+[Web public-request guide](../../apps/web_planning/README.md#selected-public-project-requests-1641)
+owns bounded APIs, activation, source retention and rollback.
+
+#### Applications to an existing public request
+
+An owner may open intake for a selected publication backed by an existing
+recipient grant. The optional intake descriptor points to a verified applicant
+entry. Application identity binds only an offer, its exact publication material
+and its own status. It confers no project membership or source disclosure.
+Each applicant has one durable record per publication. The owner controls
+intake with versioned operations and reviews offers within that publication.
+
+Approval freezes an individually selected disclosure in a new ordinary
+recipient grant. The decision and grant commit together while the publication,
+original grant, owner mapping, request, expected head, application expiry and
+answer state still permit it. The first committed answer consumes the one
+response opportunity shared by all grants for the request. The owner can
+pause intake while independently issued grants continue under their own
+expiry and revocation. Exact operation reconciliation never renews authority.
+
+Application and decision records belong to operational storage. Revision
+exports carry the authored work and file history. Reconstruction invalidates
+the selected project's actionable applications and revokes its grants while
+retaining decision history. The [participation application guide](../../apps/web_planning/README.md#apply-to-participate-in-a-public-request)
+defines the bounded cohort, reader and owner actions, and activation controls.
+
+#### Independent private Web projects (#1627)
+
+An explicitly enabled admitted-principal entry separates the installation's
+configured legacy owner from ownership of newly created private Web projects.
+Verified ingress identity and an admission list precede creation/selection;
+the default remains the legacy owner-only deployment. Each mapping retains its
+own stable author reference and immutable scope. The authenticated principal
+must own the selected project on every ordinary read/write. A page/client carries
+an explicit project selection, while CSRF, signed tickets and downloaded task
+setups bind the same scope; selection cannot retarget a pending operation.
+
+Project creation commits its mapping and an ordinary initial planning work in
+one transaction. Its purpose, source-attributed interpretation, unresolved work
+and next action use existing definition/selected-note owners. The mapping's
+continuation pointer opens that work's current revision; subsequent edits,
+history, source reuse, exports and uncertainty reconciliation remain ordinary
+Web operations. No parallel current-state record, new Core kind, accepted-state
+semantics or native synchronization is introduced. An erased continuation stays
+unavailable. Initial source labels are authored attribution, not proof that an
+external source was inspected or verified.
+
+Fresh sessions of the same currently admitted authenticated principal use the
+stored project author reference, never a new executor identity. Historical
+authors are not rewritten. A different principal's delegated succession remains
+outside this slice. W1 separately resolves the exact request grant and verified
+recipient to its source project; that grant, return or decline does not own the
+recipient's independent project lifecycle.
+
+Schema 5 preserves the existing mapping and every sealed revision/file byte
+while admitting multiple mappings. Reconstruction's atomic empty-store guard and
+retained-grant revocation are now selected-project scoped; populated unrelated
+projects neither prevent recovery nor lose data/access. Erasure tombstones still
+prevent resurrection. Exports retain their formats and exclude the operational
+directory and grants; recovery also needs the independently retained matching
+mapping/author. The [Web guide](../../apps/web_planning/README.md#independent-private-projects-opt-in)
+owns entry/API/client limits, quiesced migration, backup requirements and the
+non-destructive owner-only rollback posture. This is the first W2 entry slice,
+not whole-W2, delegated succession or independently hosted adoption acceptance.
+
+#### Cross-project Web contribution ownership (#1630)
+
+An active request grant resolves source project A independently of the
+recipient's selected project. B must be owned by the same authenticated
+recipient and distinct from A. Neither a caller-supplied project/work identifier
+nor a downloaded setup retargets that grant. The existing participant and
+exchange writer remains the authority for disclosure, expiry/revocation,
+immutable source basis, cumulative one-answer admission and exact replay.
+
+B may deliberately retain selected disclosed originals as its own ordinary work.
+The first v0.11 revision seals A's original project author/request, disclosure
+fingerprint, brief, conditions, expiry and selected file occurrences alongside
+exact copied bytes. This is historical provenance, not a live grant or evidence
+that the source is still available, current or accepted. The INSERT rechecks the
+active source grant and source existence. B's later authored revisions preserve
+the initial record while permitting its own judgment, material and next action.
+No source correction silently replaces previously retained material.
+
+B deliberately returns selected files from one exact current saved revision.
+The same atomic exchange writer rechecks A's frozen base and grant and B's source
+head; it retains project author/work/revision/file-selection attribution without
+copying private B notes, definitions or other files. These return/use records
+use v0.11 while older seals remain unchanged. The existing checked-use writer
+records A's reported checking, saved output/adaptation and disposition distinctly.
+Only deliberately shared disposition/explanation/next action enter feedback;
+private destination identifiers, titles, files, checks and reasoning do not.
+
+Unknown retention/return delivery must reconcile the original operation before
+replacement. Readback is not another write or allowance. B's independent work and
+already committed source/destination bytes survive non-use or grant expiry and
+revocation, which stop future source access. Exports/reconstruction preserve
+historical attribution but never recreate an operational grant. No new Core
+kind, native synchronization, execution authority, grant table or migration is
+introduced. The [Web contract](../../apps/web_planning/README.md#cross-project-contributions-1630)
+owns the ordinary browser/client surface, retained-file limits and rollback.
+
+#### Scoped Web work succession (#1628)
+
+The first successor role, `continue-work-v1`, delegates a bounded read/append
+surface for one existing work to a separately authenticated, already admitted
+principal. The immutable operational grant binds workspace, project, work,
+issuer, recipient, unresolved obligation, expiry and cumulative update limit.
+The owner explicitly discloses that work's full history and attachments, including
+recorded reference metadata. Related work IDs do not grant access to their source
+histories or files. Changing a browser, model or session cannot renew the grant.
+
+A successor reads the existing purpose, attributed sources, selected materials,
+prior updates and outstanding obligation, then records a report and next action.
+The new v0.10 envelope copies the prior definition, sources, relations and files
+exactly and adds `continuation` attribution. Project ownership and the stable
+project `author_ref` remain distinct from the executing `principal_ref`, issuer
+and grant ID. Neither earlier authorship nor earlier envelope bytes change.
+Reported findings remain claims; this grants no Core acceptance, native sync,
+model call, external effect, subdelegation, erasure or editing of selected work.
+
+Both Browser and agent/client writers use the same exact predecessor and request
+identity. Unknown delivery is reconciled by reading committed effects; another
+session must not infer failure or a renewed allowance. The INSERT atomically
+checks live grant scope, revocation, expiry and remaining updates, including when
+revocation races a previously admitted request. Reads recheck access before
+returning data. Revocation removes future disclosure/write rights, preserving
+committed contributions and obligations for authorized readers. Expiry or an
+exhausted update allowance is not a judgment that the work is complete.
+
+Operational schema 6 retains existing data bytes and adds only the grants. Full
+v0.10 work exports carry historical attribution but no live grants or credentials.
+Selected-project reconstruction revokes existing grants as part of the same
+transaction. Imported attribution is not live permission. The
+[Web guide](../../apps/web_planning/README.md#scoped-work-succession-1628) owns
+ordinary entry, bounded API/client operations and compatible rollback.
 
 ### 13.6 Explicit portable Web source admission (#1475)
 

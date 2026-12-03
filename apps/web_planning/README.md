@@ -1,13 +1,520 @@
 # Web Augnes planning workspace
 
-One configured owner keeps independent planning work, its attributed context and
-explicitly selected small files. Web work neither reads the installed Augnes
+By default, one configured owner keeps independent planning work, its attributed context and
+explicitly selected small files. An optional admitted-principal entry also supports
+private continuing projects, as described below. Web work neither reads the installed Augnes
 database nor creates native work, results or accepted state.
 
 An explicitly downloaded complete export can be admitted by the separate native
 [local selected-source handoff](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md). It
 requires selected current-revision text and an exact authorized native target;
 Web/native stores and Web reconstruction remain independent.
+
+To take one original file into later work, use [Download a saved file](#download-a-saved-file).
+
+## Start with your own email and resume shared work
+
+On a deployment with the verified-email home enabled, open the ordinary Web
+address and sign in using your own email. Your home initially shows **Shared
+with you** and an empty list. A project owner opens a saved work, chooses
+**Share this saved work**, enters your email, purpose and expiry, and chooses
+**Read only** or **Read and add updates** before confirming the disclosure. You
+can sign in for the first time after the owner shares. Refreshing home discovers
+the work by its current goal, obligation and stable work ID. Open it to read the
+saved history and attachments. With an update allowance you can append an
+attributed update and reopen it from home to read the saved revision. The owner
+can revoke the grant on the same screen. Reading continues after the last
+allowed update until expiry or revocation.
+
+`GET /api/shared-work` returns this verified recipient's active grants across
+the deployment workspace, with up to 20 items and an optional `next` cursor.
+Each item has `grant_id`, `work_id`, `goal` and `obligation`. Multiple grants
+on one work retain their respective limits. An erased work disappears.
+On the private entry, project authors also see their project chooser. The
+public recipient entry shows only work shared with the verified email.
+
+For local Codex, the same home works in the browser on either device. The
+command-line reader uses the recipient's own Access session and
+`AUGNES_WEB_ORIGIN`. Run `node apps/augnes_apps/scripts/file-exchange.mjs shared-work`,
+choose a returned grant, then run `node apps/augnes_apps/scripts/file-exchange.mjs shared-setup GRANT_ID received.json`.
+The new local file contains identifiers for the existing scoped continuation
+reader. Every open and update checks the current grant on the server.
+
+### Enable a public email entry on Cloudflare
+
+The two Workers use separate HTTPS origins and the same D1 workspace. The
+private Worker keeps its existing Cloudflare Access audience and admission
+policy. On the public Worker, even an admitted author's email has recipient
+permissions only. A new visitor chooses **Sign in with email** at the ordinary
+address, completes hosted AuthKit sign-in and returns to their shared-work home.
+An existing grant link returns to that work after sign-in.
+
+For an authorized, isolated hosted trial:
+
+1. Build the public Worker with `npm run web:build:recipient`. The generated
+   `dist-recipient/wrangler.json` names a distinct Worker, has a placeholder D1
+   ID and contains no live routes or secrets. Use the existing migration owner
+   through `0012_read_only_sharing.sql` for read-only grants. Point both trial
+   Workers at the same trial D1, owner and workspace/project/author mappings
+   and existing signing secret.
+   Each Worker has its own exact HTTPS `APP_ORIGIN`. Enable
+   `PROJECT_ENTRY_MODE=admitted-private-v1` and
+   `PUBLIC_SUCCESSION_MODE=verified-email-home-v1` on both. Set
+   `PUBLIC_RECIPIENT_ORIGIN` on the private Worker to the public origin to
+   generate share links there. Existing grants remain discoverable by email.
+2. In the trial WorkOS environment, allow public registration and **Magic Auth**
+   email codes with the default mail sender. Use the public-client PKCE flow,
+   enable only the intended sign-in method, and register the exact public URLs
+   `/auth/callback` for redirect and `/` for logout. Bind `WORKOS_CLIENT_ID`,
+   `WORKOS_ISSUER` (the exact HTTPS issuer for the environment's AuthKit user
+   access tokens), and a dedicated random `WORKOS_COOKIE_PASSWORD` of at least
+   32 characters on the public Worker. Leave `WORKOS_API_KEY` unset. Signing
+   keys come from the client's JWKS endpoint on the default WorkOS API.
+   The provider holds the email codes. The browser receives host-only, secure
+   HTTP-only cookies. Configure session expiry in AuthKit.
+   [WorkOS Magic Auth](https://workos.com/docs/authkit/magic-auth) ·
+   [AuthKit session integration](https://github.com/workos/authkit-session).
+3. Check the ordinary address with a recipient outside the operator allowlist,
+   their own mailbox and a fresh browser. Confirm code delivery, an empty first
+   home and re-entry after the provider session expires. Then share a synthetic
+   work, reopen it after a saved update, revoke the grant at the private entry,
+   and check home and the old link again. Local provider fixtures exercise the
+   application paths. Mail delivery, live enrollment and session settings need
+   a separately scoped hosted trial. The CLI currently uses its Access entry.
+
+## Independent private projects (opt-in)
+
+With `PROJECT_ENTRY_MODE=admitted-private-v1` and `PROJECT_ADMITTED_EMAILS` set to
+a JSON array of at most 100 verified-ingress email addresses, `/projects` (also
+the unselected `/` entry) lets each admitted sign-in create and select its own
+private projects. The configured owner remains admitted. Authentication still
+comes from the existing verified Sites or Cloudflare Access ingress; headers,
+project IDs, links and task setup files do not authenticate a caller. This is an
+invited-cohort mechanism, not anonymous signup, an identity registry or billing.
+Activation requires a separately authorized ingress/audience/configuration change;
+the checked-in default does not enable it or invite anyone.
+
+Creating a project requires a name, continuing purpose, a current judgment and
+its source attribution, unfinished work and the next meaningful action. The
+mapping and an ordinary initial planning work commit atomically. Purpose is its
+goal; the initial next action is its first success criterion. The selected notes
+retain the authored interpretation/source, open question and next check. Opening
+the project opens this work, and **Open project continuation** reopens its current
+head. Continue through the ordinary editor, source-selection/history, ticket,
+save and resolve operations. Standalone tasks within the project remain supported.
+There is no second mutable summary or dashboard truth. Retained interpretation is
+authored context, not verified source content, native Core accepted state, project
+completion or an execution grant. If this work is erased, its continuation is
+explicitly unavailable; a fresh session does not recreate it.
+
+`GET /api/projects` lists only the caller's projects, in bounded 20-item pages
+(`cursor` is the returned `next`). `POST /api/projects` uses an entry-page CSRF
+session and the exact fields `request_key`, `name`, `purpose`, `judgment`
+(`text`, `source`), `unfinished`, `next_action`. Retain the exact request and UUID
+key until acknowledged: identical replay returns the same project and first
+revision; altered replay refuses. An uncertain browser creation freezes its form
+for exact retry and offers list refresh; do not blindly create a replacement.
+
+`GET /?project=PROJECT_ID` selects an owned project. Every browser API call binds
+that page's fixed `X-Web-Planning-Project` header. The same header selects a project
+for authenticated clients; `/api/project` returns its name, scope, stable author
+reference and `continuation_work_id`, and `/api/project/continuation` reads the
+ordinary current work. Scope is reauthorized server-side on every operation,
+including files, search, history, exports, erasure and recovery. CSRF tokens and
+signed work tickets bind the exact project. Switching projects cannot retarget a
+prepared write. Entry, project and recipient CSRF cookies have separate scopes;
+opening another project or the project chooser does not invalidate a pending
+write in the original tab. Different tabs never imply shared write authority.
+
+Each project retains a randomly assigned stable author reference. A fresh browser
+or client using the same currently admitted authenticated principal can continue
+without rewriting prior authors. Email control does not identify a particular
+human, model or executor. A different principal's delegation uses the separately
+scoped succession path below. W1 requests still derive scope from their exact grant
+and authenticated recipient, independently of the recipient's own project.
+Grant IDs are globally unique for their existing unscoped request URLs; a second
+project cannot reuse an ID to make the original recipient's entry ambiguous.
+Declining a return cannot erase or govern its contributor's independent project.
+Removing entry admission stops own-project access; existing W1 access remains
+governed by its separate grant/expiry/revocation boundary.
+
+The ordinary local client exposes `openFileProjects(origin).list(cursor)`,
+`.create(exactRequest)` and `.open(projectId)`. `openFileProject(origin, projectId)`
+adds `.continuation()` to the existing scoped task/search operations. Downloaded
+task setups select their recorded project, never an ambient browser selection.
+The same existing Access session mechanism applies; credentials are not exported.
+
+```sh
+FILE_CLIENT=apps/augnes_apps/scripts/file-exchange.mjs
+node "$FILE_CLIENT" projects
+node "$FILE_CLIENT" create-project ./exact-project-request.json
+node "$FILE_CLIENT" continue-project PROJECT_ID ./continuing-task.json
+node "$FILE_CLIENT" ./continuing-task.json context
+```
+
+For project-level task discovery, set `AUGNES_WEB_PROJECT_ID` to a returned project
+ID; task-bound operations always use their exact setup. After reading the current
+continuation, the existing planning draft/ticket/save/resolve methods below record
+the later step. No special agent or scene-specific state path is needed.
+
+### Cross-project contributions (#1630)
+
+A request recipient who also owns an admitted private project can choose **Work
+in your own project** on the participant page. Choose a project, select shared
+originals, and supply your own work title and next step. **Keep selected originals
+in my project** creates an ordinary work with the exact selected bytes, original
+request identity, disclosed brief/conditions and historical attribution. The
+ordinary retained-work limits remain 8 files, 256 KiB each and 512 KiB total;
+larger originals remain readable through the existing request reader. This does
+not copy undisclosed request text, other files or either complete workspace.
+
+Open that work in its own project, edit or add files and save through the normal
+work editor. Back at the request, read **My saved contribution work**, select the
+exact saved revision's files, and explicitly confirm sharing their project author
+and work/revision identifiers. **Send selected saved results** returns only those
+files and your explanation/next action. The original request's one-answer limit
+still applies across browser and client sessions. A question or reframing is a
+valid return. The requester uses the existing checked-use editor to save use,
+adaptation, partial use, deferral or decline and deliberately shared feedback.
+B's ordinary work and next step remain independent of A's decision or access grant.
+
+Source operations resolve the exact stored request/grant and its owning project.
+The separate destination project must belong to the authenticated recipient;
+selected-project headers, editable setups and work IDs cannot transfer authority.
+Retention atomically rechecks the live disclosure grant and source existence.
+Return atomically checks that grant, A's frozen save base and B's exact current
+source revision. Source advances refuse a stale return; they do not substitute
+new material for the original disclosure. Subsequent reuse retains original
+conditions and attribution in history; current permission, corrections and
+source availability must be checked separately, never inferred from that copy.
+
+Both operations keep an exact browser recovery body in the existing per-operation
+journal before sending. A reload checks the pending operation before replacement;
+readback never writes. An absent result permits only the same eligible operation
+key/body, not a second contribution. A committed return can be reconciled even
+after B edits or erases its own source. Revoked/expired source access stops source
+reads and reconciliation; B's retained project work remains available under B's
+own authority. Existing local recovery downloads retain unknown drafts.
+
+The downloaded participant setup also exposes these methods through
+`openFileTask(setupPath).cooperation` in the ordinary supported local client:
+
+- `projects(cursor)` and `works(destination_project_id, cursor)` list only the
+  recipient's own projects and this request's retained contribution work.
+- `retain(input, resolve=false)` takes `destination_project_id`, `request_key`,
+  selected original `indices`, `title`, `next_action` and
+  `confirm: "retain-selected-request"`.
+- `returnSaved(input, resolve=false)` takes `destination_project_id`,
+  `request_key`, the request's frozen `expected`, exact B `source` WorkRef,
+  selected `indices`, `message`, `next_action` and
+  `confirm: "share-selected-results-and-attribution"`.
+
+Keep each exact input until acknowledged; call with `resolve=true` first after
+unknown delivery. The setup's source request is validated before these operations.
+Use the recipient's existing Access login and approved origin as for W1; browser
+Sites entry does not supply a headless Access session. The public App catalog and
+its read-only tool surface remain unchanged.
+
+These client methods and browser forms use `GET /api/participation/<grant>/projects`
+(with optional cursor) and POST subroutes `project-works`, `retain`,
+`retain-resolve`, `project-return`, `project-return-resolve`. POST includes the
+normal source `workspace_id`/`project_id`, recipient CSRF, and the explicit owned
+`destination_project_id`. `project-works` takes `cursor` (empty for the first
+page); other POST bodies additionally include the exact source `request` WorkRef.
+No operation derives source authority from the destination selection.
+
+New retained-request, project-attributed return and use records require v0.11
+(`web-planning/11`). Retention records its disclosure only in the first revision;
+later authored changes do not rewrite it. Returns and their use retain B's exact
+source attestation. Existing v0.1–v0.10 records and bytes remain unchanged. No
+migration, operational grant, dependency or native Core record is added. Full
+and readable exports retain historical provenance; supported empty-store recovery
+restores bytes without live grants. After v0.11 data exists, rollback needs a
+v0.11-compatible reader/writer. Deployment and production migration are separate
+authorized operations, not prerequisites fulfilled by a local fixture.
+
+Focused development: `node scripts/run-web-planning.mjs cooperation` and
+`node scripts/run-web-planning.mjs cooperation-browser`. The full existing Web
+and Browser owners also include these checks with their unchanged deadlines.
+Controlled local sign-ins and scripted judgments are not hosted adoption,
+independent review, comparative usefulness or evidence of market demand.
+
+### Use a permitted method for a different task (#1629)
+
+Reuse the independent-project and selected-contribution path above. The source
+owner deliberately discloses an ordinary method file and enough permitted
+conditions: inputs and outputs, applicability, known results and limits, and
+where to check corrections. Its terms must permit the destination's intended
+use and retention. A read grant does not itself settle those authored terms.
+Do not include credentials, private unselected material, budget allocations or
+live execution authority in the selection.
+
+Create or choose project B using B's own admitted sign-in. On the participant
+page, read the disclosed method and conditions, choose **Work in your own
+project**, select the necessary permitted originals, and enter B's own task
+and next step. Open the saved work in B. Use the ordinary editor to record B's
+applicability judgment, any explicitly assumed obligations, and its different
+purpose or consumer. Apply or adapt the method, save the actual output and
+reported checks, and retain the source's results as inherited evidence. Selecting
+a method does not establish useful work or independent corroboration.
+
+A fresh authorized executor opens B's work from its ordinary work list or saved
+task setup. **Saved context** includes the original retained disclosure even
+when later notes have changed. The supported agent client exposes that same
+historical basis through the existing authorized history reader:
+
+```js
+const { planning } = await openFileTask(destinationSetupPath);
+const current = await planning.current();
+const origin = await planning.retainedSource();
+// origin.retained is null only when the readable history has no retained request.
+// Otherwise it contains the exact saved revision and immutable disclosure.
+// Read the selected file bytes separately, then assess current applicability.
+```
+
+```sh
+node "$FILE_CLIENT" "$DESTINATION_TASK" retained-source
+```
+
+This explicit read does not fetch A or infer current access: `source_access` is
+`not_checked`. A missing or refused B history remains an error, never an empty
+selection. The browser's **Open the original request and shared feedback** link
+and the original participant client still check A's current grant. An unavailable,
+revoked or expired original is distinct from B's saved permitted material; it
+cannot be recreated from its locator. Changed conditions need a fresh authored
+judgment, including non-use where appropriate. B can continue from permitted
+saved bytes without silently accessing A. A different principal needs B's existing
+scoped succession grant; a fresh executor under the same admitted principal does
+not need another delegation.
+
+Only deliberate selected returns go back to A. Derivation neither makes B a
+subordinate nor transfers obligations, credentials, resource grants or authority.
+Existing same-project note adaptation, branches and incorporation retain their
+original meanings. No registry, universal method format, storage version or
+migration is added. The controlled method-use checks cover different-task output,
+fresh use and source-access termination; they do not establish hosted adoption,
+independent outside participation or economic benefit.
+
+### Need-driven request through the authenticated HTTP client (#1642)
+
+The ordinary file client connects an existing project's need to its scoped
+request, a separately authenticated participant's return, an explicit checked-use
+decision and fresh-session continuation. This is the existing HTTP **pull**
+transport: the recipient opens the permitted route and reads selected originals,
+then submits through the enforcing participant writer. It sends no invitation or
+unsolicited message. Public request publication remains with #1641/#1644; it is
+not required for this private route.
+
+Read `context` and relevant history first: purpose, source references, unfinished
+work, resources and current authority. Direct work, reuse, deferment and non-use
+remain valid. When an outside question is useful and disclosure is authorized,
+record its concise reason in the request message and select the exact files.
+`request` retains those original bytes without exposing them to a recipient yet.
+Use `scope REQUEST_VERSION SCOPE.json` to create the existing recipient grant:
+
+| JSON field | Meaning |
+| --- | --- |
+| `recipient` | The intended separately authenticated ingress email. A link or setup is not a credential. |
+| `brief` | Deliberately disclosed purpose, need, source/version labels and expected response; at most 500 characters. |
+| `next_action` | Return conditions, checking/use responsibility, remaining obligations and authority limits; nonempty, at most 500 characters. |
+| `indices` | Explicit original file positions to disclose, e.g. `[0]`. Unselected files and private project notes remain private. |
+| `expires` | Unix milliseconds, in the future and within 90 days. This grants one cumulative answer under the existing writer, with no execution or spending authority. |
+
+```bash
+node "$FILE_CLIENT" "$TASK" context
+node "$FILE_CLIENT" "$TASK" request "Check this source-bound question because ..." ./selected.md
+node "$FILE_CLIENT" "$TASK" scope 2 ./scope.json
+node "$FILE_CLIENT" "$TASK" check
+node "$FILE_CLIENT" "$TASK" request-context 2
+```
+
+The private existing task journal retains the exact operation before dispatch.
+Identical disclosure preparation uses a stable grant ID. An uncertain scope uses
+its original grant ID and body: `check` reads all pages
+of the existing owner grant list without creating anything. `retry` also checks
+first, and creates only the same eligible operation when absent. Failed reads
+stop the retry. A concurrent invocation cannot allocate another scope while
+that task's scope is pending. An absent operation with a changed source head or
+expired deadline stays unresolved for explicit review; `recover NEW_DIRECTORY`
+preserves its original `scope.json` before clearing the pending slot. Exchange
+`retry` likewise resolves the exact original request/return before repeating it.
+Keep the task setup and its private `.pending` directory across executor changes.
+Completion and recovery atomically move the current journal entry to a unique
+`claimed-...` locator before comparing its exact retained contents. They delete
+only a match. A late completion that encounters a different operation preserves
+it under that locator, rather than deleting the newer pending scope. Normal
+publication never reuses claimed names. A crash or read failure also leaves the
+claimed journal discoverable by `check`, `retry` and `recover`; when several
+operations remain, select the listed locator. This applies to scope and ordinary
+request/return retirement without changing their wire identities or writers.
+
+The returned link identifies the actual authenticated participant route.
+Creation establishes availability for permitted pull, not recipient delivery or
+reading: `delivery` stays `UNKNOWN` until a correlated response is recorded.
+Relaying a locator requires its own contact authority. The recipient uses its
+own existing Access login, obtains its setup from that route, reads the selected
+originals and uses the existing `return`/`check`/`retry` commands or the saved
+project contribution interface above. Clarifications, refusals, partial results
+and conditional offers can be returned as ordinary files and explanations;
+they are not native review replies, automatic commitments or new authority.
+
+`request-context VERSION` recovers the full current authored work, original
+request basis, request/response manifests and locators, recipient scopes and
+all use decisions saved for that request in this work. A recorded response
+updates the request's delivery status. Only the grant identified on a return
+can show `answered`. Other grants based on an earlier head show `stale`;
+revocation and expiry take precedence.
+
+For a fresh session, `latest_local_judgment` gives the most recently saved use
+or reassessment for this request, with its rationale, limits and next action.
+Its `use` points to the original decision and `revision` to the judgment being
+shown. It is `null` before a local judgment exists. `last_local_use` still
+selects the last original use decision. Original response bytes remain
+available through `get`/`read`.
+Use `inspect-return` and its continuation cursor for decisions in other
+destination works; the local decision list is not a global use inventory.
+Inspect actual bytes and conditions before `prepare-use`/`commit-use` or an
+explicit defer/decline on the original. Preserve unaccepted offers, outstanding
+promises and uncertainty in the judgment's limits and next action. Use the
+saved output for the next project action. A fresh session of the same authorized
+principal uses the original setup and current login; a different principal
+requires its separately scoped succession grant. Neither path renews authority.
+
+The existing `cooperation` focused owner exercises actual loopback HTTP/D1 and
+fresh CLI processes, including simultaneous scope publication, lost request,
+scope and return acknowledgements, partial checked use, an unaccepted conditional
+offer, revocation and moved-source recovery. Actors and judgments are controlled;
+the fixture operator relays the locator. This establishes mechanism behavior,
+not outside participation, independently hosted adoption or live delivery.
+No migration, new record kind, dispatcher, provider call or additional verification
+owner is introduced.
+
+### Scoped work succession (#1628)
+
+In admitted private project mode, open a saved work and choose **Share this saved
+work**. The owner deliberately shares that work's complete history,
+attached files and reference metadata with a named recipient. Private mode checks
+that the recipient is already admitted. The verified-email home also accepts a
+recipient who can verify their email at the public entrance. Choose a purpose or
+unresolved obligation and an expiry within 90 days. **Read only**
+(`read-work-v1`) permits reading the selected history and files from the first
+request. **Read and add updates** (`continue-work-v1`) also permits 1–20 saved
+reports and next actions. Both permissions cover only the selected work.
+The owner retains control of its purpose, material, erasure and delegation.
+Recipients cannot import work or initiate external execution through a grant.
+The server enforces both expiry and the cumulative update limit; a fresh session
+or model does not renew either. The owner can revoke the delegation in this page.
+Creating a new grant is an explicit new owner decision, not automatic succession.
+
+The recipient opens the work from the verified-email home or the returned
+`/continue/<grant-id>` link under their own
+admitted sign-in. Read the current purpose, sources, earlier updates and unresolved
+obligations before saving an update. Neither a link nor a downloaded setup is a
+credential. A lost save acknowledgement leaves an operation locator; use **Check
+the pending save** before preparing another update. Reconciliation reads existing
+effects and never resubmits. An absent snapshot keeps the same operation key for explicit re-preparation,
+and a late commit visible in the refreshed history settles the original save.
+The complete saved record for each revision remains inspectable, including
+non-goals, source status, relationships and earlier use/reassessment decisions.
+Expired/revoked access also stops reconciliation; the owner retains the complete
+history. A pending grant creation also retains
+only its operation key. Its read-only check either finds the existing grant or
+unlocks the form while retaining that same key; reloading requires another check.
+Checking never creates or renews access, and stores no recipient or private text.
+
+For focused development coverage, `node scripts/run-web-planning.mjs succession-browser`
+runs this journey through the existing Web Browser owner with its unchanged
+180-second deadline and cleanup. The default Browser inventory still includes it.
+
+`GET /api/work/<work-id>/continuation` lists owner grants (opaque ID cursor).
+Owner `POST .../create` takes `grant_id`, exact `expected`, `recipient`, `obligation`,
+`expires` (Unix milliseconds), `max_updates`, and
+`confirm: "share-this-work-history"`; `POST .../revoke` and the read-only
+`POST .../resolve` take `grant_id`.
+Set `max_updates` to 0 to issue read-only access. A positive allowance keeps its
+original role even after the recipient uses the last update. The read-only
+role returns HTTP 403 (`continuation_read_only`) on a save. Migration 0012
+preserves existing grants, consumed allowances and historical attribution.
+All writes include the selected `workspace_id`/`project_id` and normal CSRF.
+The recipient uses `GET /api/continuation/<grant-id>` for the complete one-work
+context and `GET .../setup` for its setup. `POST .../save` takes `request_key`,
+exact `expected`, `report` and `next_action`; `POST .../resolve` takes only
+`request_key`. Identity and issuer attribution come from authentication and the
+stored grant, never these inputs. Read/write refusal ends disclosure; an already
+admitted save must still satisfy the atomic SQL revocation/expiry/budget gate.
+
+For an ordinary supported agent client, import `openFileContinuation` from
+`apps/augnes_apps/scripts/web-file-client.mjs`, open the downloaded setup, then
+use `read()`, `save({request_key, expected, report, next_action})` and
+`resolve(request_key)`. Use the recipient's own existing Access login and the
+approved `AUGNES_WEB_ORIGIN`; do not copy the owner's session. `read()` must precede
+new work. Original expected bindings and request keys are needed to reconcile
+uncertain delivery; reading the fresh history does not create a new attempt grant.
+
+To open an attachment, choose its revision from `(await client.read()).history`.
+Call `client.readAttachment(revision, 'files', index)` for a saved file, or use
+`'exchange-files'` for an entry in that revision's `exchange.artifacts`. The index
+is zero-based within that list. The result contains the exact work/revision
+reference, kind, index, file metadata and verified `bytes` as a Node Buffer.
+Use that reference when reporting which source supported a judgment.
+
+Migration `0008_work_continuation.sql` advances schema 5 to 6 with writers
+quiesced and a full backup. It adds operational grants without modifying existing
+mapping, revision or file bytes. Old owner-only/schema-4 and admitted/schema-5
+paths remain supported by this worker; succession itself requires schema 6.
+A new attributed update uses revision/export v0.10 (`web-planning/10`). The stable
+project `author_ref` and every older envelope remain unchanged; the update's
+`continuation.principal_ref`, `issuer_ref`, `grant_id` and authentication class
+identify its actual sign-in and authorization source. This records an attributed
+report, not a model identity, verified result, acceptance or live execution grant.
+
+Complete JSON and readable exports retain these reports and obligations.
+For a returning local task, the owner can read the attributed update from Web
+history and cite its exact revision in the local decision. An ordinary file
+selected for Native import contains only its own bytes. See
+[Continue local work from a successor report](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md#continue-local-work-from-a-successor-report).
+Reconstruction preserves their exact bytes and revokes all current grants only
+in the restored project; portable attribution never recreates live authority.
+After a v0.10 record is written, retain a v0.10-compatible reader/writer for
+rollback. No downmigration or data deletion is supplied. Owner changes to the
+ordinary work remain separate. This first role does not permit rewriting the
+work definition or its selected methods/files; other roles remain future scope.
+
+### Project mapping migration and rollback
+
+Migration `0007_independent_projects.sql` advances the operational schema from 4
+to 5. Quiesce writers and retain a complete database backup before applying it
+through the existing transactional migration owner. It replaces only the singleton
+mapping table with multiple scoped mappings and nullable project-entry metadata;
+the legacy row retains its exact scope/author/login hash. Revision, request-key,
+file, erasure and W1 grant rows are not rewritten or resealed. The generated
+Drizzle snapshot follows the same schema; deferred foreign-key checks keep existing
+dependants enforced during replacement. A failed migration rolls back as a unit.
+
+The current worker can still read schema 4 in default owner-only mode; enabling
+project entry requires schema 5 or 6. Operational rollback disables project entry and
+uses the current worker's legacy owner-only path, retaining new projects in storage.
+Do not run an older schema-4 worker as a writer on schema 5, or downgrade/drop new
+project mappings. A full pre-migration backup restores the old installation only
+after separately preserving all later projects/exports and receiving authority
+for that replacement; no automatic downmigration is supplied.
+
+Existing complete-work exports keep their exact format/bytes and omit access
+grants, credentials and the operational project directory. Recovery requires the
+same independently retained project mapping/author identity in an authorized
+replacement database and `RECONSTRUCTION_MODE=quiesced-empty-store`. Only the
+selected project's revision/file/erasure rows must be empty. The atomic guard
+cannot resurrect erased work; reconstruction revokes only that project's retained
+W1 grants. Other projects may remain populated and their data/history/access are
+not inspected by this guard or revoked. Erasure remains deliberately work-scoped,
+not a project/account deletion operation. New project creation is not recovery and
+must not mint replacement identities for an old export.
+
+Focused fixture tests distinguish two controlled principals, a fresh ordinary
+client, a separate W1 contribution declined by its owner, current-work continuation,
+negative scope/ticket tests, scoped reconstruction/erasure and legacy export-byte
+parity. They do not establish hosted independent-user adoption, delegated succession,
+whole-W2 completion, comparative usefulness or Local Canonical acceptance.
 
 [#1351](https://github.com/hynk-studio/augnes/issues/1351) completed private
 branching/incorporation through merged #1353; [#1356](https://github.com/hynk-studio/augnes/issues/1356)
@@ -29,6 +536,846 @@ edits and no failed UI save. All five pre-existing works' actual complete export
 were byte-identical before/after. Sign-in and operator repairs, limited security
 observations and lack of general time-saving evidence remain. #1354's separate
 Sites rollout is deferred; its resources and evidence are untouched.
+
+## Find a task to continue
+
+In **Your work**, each saved title opens that exact task. Its version and save
+time describe the observed work. Expand the file counts to see which requests
+are awaiting a return, which files came back, and what the workspace author
+recorded on each request or return. For example, a poetry shortlist can still
+await permission for one translation after another poem has been returned.
+A next action belongs to its recorded version; a returned file does not mean
+that someone approved it or that the whole task is finished.
+
+**Refresh work list** reads the first page again without changing the editor or
+its save base. **More work** continues by task identity. Opening a request or
+return reads the selected task again and focuses its exact version; later replies
+can already be present. An unavailable list is labelled as such, and loss of
+access clears private content.
+
+The authenticated `GET /api/works` and the project client's `tasks` command
+provide the same additive `overview` per item. It counts unanswered requests,
+return versions and returned file entries. It includes the first two unanswered
+requests and the two most recent returns with their original requests, exact
+version references, stored author references, file descriptors and recorded
+text. The full exchange reader remains available for the selected task.
+Attribution is to the saved workspace author; there is no per-person read or
+notification state.
+
+On the existing scoped index, discovery seeks up to eleven task IDs and reads
+one bounded metadata observation for each of at most ten displayed works.
+It checks the seals of the head and exchange records that supply the displayed
+facts, prior revision links, scope, completeness, and stored file membership.
+Other historical planning rows supply metadata only. It does not reconstruct
+their notes or comparisons, load scene or attachment bodies, or write state.
+The ordinary task, download, history and recovery readers retain their full
+validation. No storage format, migration or new status record is required.
+
+
+## Use saved notes in your current work
+
+### Find work from a remembered phrase
+
+In **Your work → Find work by a phrase**, enter part of a saved goal/title or
+current selected note. Matching is literal and case-sensitive, including spaces
+and Unicode; surrounding query whitespace is trimmed. Queries accept up to
+256 UTF-8 bytes without control characters. Search does not inspect past-only
+text, source labels, attachments or unsaved drafts.
+
+Each result identifies its work, observed revision, fingerprint, save time and
+matching field or note reference. Goals and excerpts are abbreviated to 160
+Unicode codepoints; **Inspect matched revision/note** opens the complete saved
+notes through the existing history reader. Identical titles remain distinct.
+Inspection preserves the open editor and its save base. With an existing
+destination open, use the ordinary explicit note selection or adaptation
+controls. **Open current work** deliberately reopens that work with the existing
+unsaved-edit guard and current-head checks. If it advanced, inspection keeps the
+observed basis and explains the newer revision. Erasure makes that basis
+unavailable; a result never restores it or grants write authority.
+
+Each search request visits at most ten work IDs in index order and reads only
+their current sealed planning envelopes (at most 128 KiB each). It does not
+reconstruct prior planning revisions, exchange catalogues or file bodies.
+Responses are bounded to 96 KiB. **Continue search** visits the next unsearched
+IDs, even if the first page had no matches. The response distinguishes `more`
+from `exhausted`; a refused, incomplete or failed read is an error, never a
+completed no-match. An unreadable or oversized head refuses that whole page.
+The ordinary ten-item work list retains its own behavior and cost.
+
+This is an ordered traversal of heads observed on each request, not a project
+snapshot. Work created or changed behind the cursor needs a new search. A
+completed no-match applies to that traversal. Continuation binds the query and
+authenticated owner/selected project; it cannot be reused for another phrase or scope.
+Search and inspection create no work records, revisions, requests or returns.
+
+The authenticated project-owner client uses the same routes and can choose
+returned results without a browser setup or a guessed work ID:
+
+```sh
+FILE_CLIENT=apps/augnes_apps/scripts/file-exchange.mjs
+node "$FILE_CLIENT" search "remembered phrase"
+node "$FILE_CLIENT" search "remembered phrase" "RETURNED_NEXT"
+node "$FILE_CLIENT" inspect-match "RETURNED_SELECTION"
+node "$FILE_CLIENT" select-match "RETURNED_SELECTION" ./chosen-task.json
+node "$FILE_CLIENT" ./chosen-task.json context
+```
+
+`search` returns a `selection` for each hit. `inspect-match` returns its exact
+`observed` notes, current binding, matching references and `current`/`advanced`
+status; erased or unavailable bases refuse. `select-match` verifies that basis
+before creating a new private task setup. `context` explicitly reads the current
+save base; use the existing planning draft/ticket/save methods below to continue.
+The same methods are available as `openFileProject().search(query, cursor)` and
+`.inspectMatch(selection)`, and on a task client's `planning` object. The tokens
+are read locators, not authentication or permission to write. The task-bound
+file reviewer keeps its existing three tools and gains no project search.
+
+The HTTP routes are `GET /api/works/search?q=...&cursor=...` and
+`GET /api/works/match?selection=...`. Omit the cursor for a new search. Unknown
+or duplicate parameters refuse; selected-project authentication is required
+on every call. Ordinary exact-title `select` remains available; ambiguous
+titles now point to the deliberate search selection path.
+
+### Inspect and reuse selected notes
+
+Open the destination work. Under **History, export and erasure**, choose
+**Read history** for an earlier version of this work, or **Choose notes from
+another work** for an independent work in this private project. Choose a
+revision to see its whole notes, source descriptions, observation times,
+required notes and exact saved references. Each note says whether its text and
+attribution match the current draft. Only the chosen revision's notes are
+expanded; the history reader does not download attached file bodies. The picker
+starts at the version you chose from the list, even if the source has advanced.
+**Inspect recorded source note** follows one exact earlier relationship on demand,
+including from the latest saved version in a conflict comparison. Inspecting it
+leaves your draft and its base unchanged. If matching text comes from another
+occurrence, **Use this source occurrence** records the version you chose. A
+compatible note used only as a prerequisite keeps its own recorded source.
+
+When inspecting an earlier revision, each note shows whether the latest saved
+revision of that work still selects the exact note. Open **Recorded context
+changed** to see which requirements entered or left that note's context,
+including requirements several links below it, and which recorded origins changed.
+For example, a press timing estimate can keep its wording while a condition
+it relies on starts requiring a calibration check. To check a note copied into
+another work, choose **Inspect recorded source note** in its saved context.
+The comparison uses the two saved selections observed when history was opened.
+It checks recorded links within that work. Verifying an external source or
+deciding whether to use an earlier observation remains a separate step.
+
+Choose **Use unchanged note**, or **Write an adaptation** and enter your
+interpretation. The editor adds the chosen note and any required notes that
+are missing. It keeps the current goal, files and other draft edits. An exact
+note already in the selection is not duplicated or relabelled. To link a
+manually retyped draft note to history, remove that row and choose the saved
+note. If an existing selection has incompatible required context, review it
+before trying again. **Review changes before saving** and the capacity display
+show the proposal; **Save** appends against the reviewed current version.
+
+An unchanged copy retains its original text, source attribution, trust class
+and observation time. An adaptation is a new interpretation attributed to the
+current project's stored author. Neither choice renews the source or grants
+approval or execution authority. Both use the existing material `from` link
+to the chosen work, revision, fingerprint and note reference. The linked
+revision retains its own origin and earlier adaptation links. B owns its saved
+note text, attribution, represented conditions and references. Its export does
+not archive A’s unselected notes or its history. If A is erased, its original
+can no longer be inspected; B still opens, exports, restores and continues.
+No branch, file exchange, or native import is created by selecting notes. No new storage
+format or migration is needed. Capacity remains 12,000 bytes for normalized
+Web selected notes; relation, file and cumulative history limits are separate.
+
+### Recheck decisions after a source changes
+
+In a work with several decisions, keep a short note for each one you expect
+to revisit. Record the decision, when you checked it, the source work and exact
+note or file you used, and the condition that would make you reconsider.
+Include the cutoff and time zone for a dated approval. Keep a reference to the source work so
+a successor can find a later notice even if the original note is still there.
+
+For example, a team preparing a collection notice might keep these entries.
+
+| Decision in the draft | What to check | How to continue |
+| --- | --- | --- |
+| Offer counter pickup | Dispatch permits collection and either the North or South desk confirms. | If North withdraws, keep pickup on the strength of South's current confirmation and update the cited basis. A new dispatch hold reopens pickup even when both old confirmations are still readable. |
+| Include the route map | The map owner approved it until 10:00 UTC on April 12, with that instant excluded. | At 10:00, hold the map for renewal. The source can still be on the same revision. |
+| Use the approved caption | The caption editor's current wording and approval. | A desk change has no bearing on the caption. Reopen it when its own wording or approval changes. |
+
+Open the named source work with your current access. In the file client,
+`TASK.json context` reads its current save and `TASK.json history VERSION`
+opens the saved notes for a recorded revision. To verify and download an
+ordinary attachment, use `TASK.json get-saved VERSION NAME NEW_PATH`.
+For repeated checks, `tasks [CURSOR]` lists work IDs and revision fingerprints
+for the selected project. Follow any remaining
+pages or open the known work directly. A copy of one confirmation counts as
+that same observation. If a needed source cannot be read, retain its last
+confirmed reference and observation time in the receiving note. Mark the
+affected decision uncertain if the other available sources cannot settle it.
+
+In the receiving work, update the note whose decision or supporting basis
+changed, include the next action, and save. Reopen that work to read the new
+judgment. For a decision about an existing returned file, use
+[Reconsider current use](#reconsider-an-existing-returned-file-use-1593).
+
+### Read and prepare the same draft from a local client
+
+Use the existing [authenticated task setup](#connect-a-local-or-hosted-assistant).
+The task CLI's `context`, `history` and `history VERSION` commands read the
+current revision, revision list and exact saved contents. From a private project
+task, `check-note-source REVISION NOTE_NUMBER` checks a one-based note in a
+saved revision. For example, `check-note-source 2 1` checks the first note
+saved in revision 2. The equivalent client method is
+`planning.checkNoteSource(2, 1)`. If the note has a recorded origin link, the
+command follows that one link within the same project. Otherwise it uses the
+chosen revision of this work. The result identifies the selected
+note, exact source basis and observed head. It reports matching context,
+changed requirement or origin links, or the absence of that exact note from
+the latest selection. An unavailable source returns a read error.
+
+For a draft, use
+the task client's ordinary capacity, signed ticket, save and resolve methods:
+
+```js
+import { openFileTask } from './apps/augnes_apps/scripts/web-file-client.mjs';
+import { planningDraft, selectHistoricalNote } from './apps/augnes_apps/scripts/planning-notes.mjs';
+
+const { planning } = await openFileTask(setupPath);
+const current = await planning.current();
+const expected = { revision: current.revision, fingerprint: current.fingerprint };
+// planning.tasks(cursor) pages through the same authenticated project.
+const history = await planning.history(chosenWorkId); // omit the ID for this work
+const earlier = history.find(r => r.revision === chosenRevision && r.fingerprint === chosenFingerprint);
+if (!earlier) throw Error('Chosen revision unavailable');
+// Inspect earlier.sources and earlier.relations?.materials, including dependencies.
+const draft = selectHistoricalNote(planningDraft(current), current, earlier, chosenSourceRef);
+// Pass your new text as the last argument to adapt instead. Review any other
+// draft edits and the capacity result before preparing this exact request.
+const capacity = await planning.capacity(expected, draft);
+if (!capacity.fits) throw Error(JSON.stringify(capacity.issues));
+const pending = await planning.prepare(expected, draft);
+// Keep pending privately until acknowledged. After an uncertain response use
+// planning.resolve(pending); a retry uses the same pending request.
+const result = await planning.save(pending);
+```
+
+An earlier occurrence of a repeated note remains selectable by its exact
+revision. The server checks the immutable source in the authenticated project;
+a matching label or revision number from another work is not proof. The
+destination head must still match. A source advance leaves the chosen revision
+usable; erasure before a new save refuses the whole selection and its files.
+For a draft selecting another work, use a material-bound ticket. Keep the exact
+pending draft: its signed input and the saved destination revision can resolve
+a lost response even after the source disappears. Reading a failed history request as an empty list is unsupported.
+
+## Use a returned file in current or follow-on work
+
+Open a saved work, find its answered request and choose **Inspect return and
+decide** beside a particular file. Read or download the exact originals.
+Compare the planning revision on which the request was made with the conditions
+shown now. A return, a sender’s proposed next step and an owner’s reported
+checks do not by themselves mean that any material was used.
+
+Choose **Use unchanged bytes** or **Author an adaptation**, give the local
+output a free filename, and record why, limits and the next action. An adaptation
+is newly authored UTF-8 content, different from the original; unchanged use can
+retain opaque bytes. Preview the saved effect on the original, another listed
+work, or a new follow-on with an explicit goal, then save. Existing files and
+notes are retained; a same-name file is never silently substituted or replaced.
+**Defer** and **Do not use** instead preserve the reason and next action on the
+original without creating new work. Each judgment is a separate saved revision.
+Ordinary file limits still apply: eight names, 256 KiB per output, 512 KiB
+together and the existing per-work history quotas. A larger return can still be
+read/downloaded intact, or used as the basis of a smaller authored adaptation.
+
+The original item lists decisions on that exact returned file (ten per page).
+A destination’s **File requests and returns** also lists its recorded decisions
+and the output bytes at the revision where they were saved. **Inspect recorded
+return** follows the exact source. If it has been erased, the destination still
+owns its saved bytes and recorded identity; it cannot recreate a missing source.
+Reading history/export and quiesced recovery retain the destination independently.
+Reconstruction is an imported attestation, not a new verification of its origin.
+
+The authenticated owner CLI uses the same flow. Start with `tasks` / `select` or
+`search` / `select-match`. Use the version and filename from `list`. An observation
+and a pending file are new, private local files; preserve them until confirmed.
+
+```sh
+node "$FILE_CLIENT" "$TASK" list
+node "$FILE_CLIENT" "$TASK" inspect-return 6 seat-plan.md ./observed.json
+node "$FILE_CLIENT" "$TASK" read 6 seat-plan.md
+node "$FILE_CLIENT" "$TASK" prepare-use ./observed.json ./choice.json new ./pending.json "Pack seating kits"
+node "$FILE_CLIENT" "$TASK" commit-use ./pending.json
+node "$FILE_CLIENT" "$TASK" check-use ./pending.json
+```
+
+For an existing destination, replace `new` with `current` or a separately
+selected task setup and omit the new goal. A choice for the example is:
+
+```json
+{"decision":"adapted","name":"kit-order.md","text":"Pack six kits of four for 22 guests.","rationale":"The room now admits 24 including two staff.","limits":"Ground floor only","reported_check":"Compared with the venue update.","next_action":"Label six kits."}
+```
+
+Use `unchanged` without `text`, or `deferred` / `declined` with neither
+`name` nor `text`. Preview returns the actual destination and its base without
+saving work. Check after an ambiguous response; retry only the same pending
+file. In the browser use **Check return save**; after a reload an exact retry
+may require re-entering authored text. No file contents are stored in tab
+storage. A changed source head or destination requires fresh assessment.
+On a fresh destination setup, `list` shows the committed destination revision;
+`read-saved REV NAME` returns verified output bytes and text when decodable.
+`inspect-origin REV` and `read-origin REV` follow that recorded occurrence.
+Use `more-decisions VERSION NAME 'CURSOR_JSON'` with a returned `next` cursor.
+The owner task-bound reviewer tools remain unchanged; a participant setup adds the scoped feedback reader described below.
+
+The v0.7 revision stores `return_use` only on the committing revision. Its
+request basis, request, return, file position/manifest, reviewed source head,
+decision and output are covered by the normal revision seal. Source and target
+checks, destination bytes and revision commit in the existing transaction. The
+source view reads these committed revisions through the additive
+`0005_return_destination.sql` partial index; there is no second write or
+cross-work receipt to repair. Earlier v0.1–v0.6 envelopes and exports retain
+their existing bytes and compatibility; a history containing a judgment exports
+as v0.7 and uses the existing exchange reconstruction route. The migration adds
+only an index to schema 4. Apply it through the established migration owner
+before activating this version; neither migration nor activation happens here.
+
+## Reconsider an existing returned-file use (#1593)
+
+Open the consuming work and choose **Reconsider current use** beside its saved
+use. The original use, exact request basis/return, historical output and current
+consumer context remain visible together. **List evidence work**, select a saved
+revision/file (or a returned file), then **Read selected basis together**. Read or
+download its exact bytes. On a subsequent reassessment, the browser and file
+client distinguish the original return from the evidence used in the latest
+saved reassessment of that use. The comparison identifies the decision and
+source occurrence. Equal bytes may come from a different revision or file.
+A newer timestamp, filename or similarity does not
+establish correction, supersession or applicability. Missing origins are labelled
+unavailable; the consumer's own history and output remain readable. Unavailable
+selected evidence cannot supply a new save observation.
+
+Choose **Retain current use**, **Update output or context**, **Defer judgment** or
+**End current use**. Supply current context, a reason, limits and a next action or
+reconsideration condition. Reported checks are attribution, not verified success.
+An update may replace the output of this exact use with newly authored text, or
+leave both output fields blank and change only current context. A context-only
+update must actually change context. Retention and deferral keep the current
+output; ending removes only this use's currently selected output. Other files,
+notes, definitions, dependencies, original decisions and historical bytes remain.
+The original request owner's defer/decline still belongs to the original work.
+A consumer judgment neither changes other consumers nor publishes new feedback.
+
+**Preview current decision** is read-only. **Save current decision** appends one
+consumer revision and any new bytes atomically. Normal entry, **Saved context**
+and the task client's `list` show the latest judgment with `selected`, `ended`
+or `no_longer_selected` output status. An ordinary later edit that removes or
+replaces that output cannot leave it labelled current. Historical outputs remain
+explicitly historical. Continue from the chosen saved result using ordinary work
+editing; no successor or extra handoff record is required.
+
+An untouched reconsideration panel is temporarily read-only while an ordinary
+work change replaces the editor. If that save is unknown, use **Check save outcome** to
+reconcile it before authoring a consumer decision. A failed check retains the
+pending operation and the input lock. Edited or previewed consumer decisions
+participate in the browser's existing reload/close warning; cancel navigation to
+keep the draft. This warning is not durable tab-session recovery.
+
+Ordinary **Import** recognizes complete v0.9 standalone exports and direction
+bundles containing them, through the existing exchange/direction reconstruction
+routes and bounded file limit (25,000,000 bytes). Older formats retain their
+existing routes and limits. Restore requires the existing quiesced empty store;
+complete historical bytes and direction lineage are retained without reviving
+participation grants.
+
+The supported authenticated owner client uses the same enforcing writer. Select
+consumer and evidence task setups through the existing `tasks`/`select` or
+search path, with the approved origin and your existing supported login. A
+participant setup does not authorize private consumer reassessment.
+
+```sh
+node "$FILE_CLIENT" "$TASK" list
+node "$FILE_CLIENT" "$TASK" inspect-use 4
+node "$FILE_CLIENT" "$TASK" read-saved 4 route.md
+node "$FILE_CLIENT" ./evidence-task.json read-saved 2 README.md
+node "$FILE_CLIENT" "$TASK" inspect-use 4 ./evidence-task.json 2 README.md file ./observed-use.json
+node "$FILE_CLIENT" "$TASK" prepare-reassessment ./observed-use.json ./judgment.json ./pending-use.json
+node "$FILE_CLIENT" "$TASK" commit-reassessment ./pending-use.json
+node "$FILE_CLIENT" "$TASK" check-reassessment ./pending-use.json
+```
+
+Use `return` instead of `file` for an exact returned-file occurrence. A judgment
+such as `{"decision":"updated","context":"Recipient route chosen; activation still pending.","rationale":"The selected README now documents the supported recipient path.","limits":"No deployment authority","next_action":"Confirm the operational prerequisites."}`
+changes context without manufacturing a file. Add `name` and `text` for an actual
+output update. The module exposes `evidenceFile`, `inspectUse`,
+`prepareReassessment` and `sendReassessment` on `openFileTask`; `savedFile` reads
+and verifies any exact selected saved output. `list` is the current-use entry;
+`context` retains its existing exact current-revision response.
+
+After an unknown acknowledgement, **Check decision save** or `check-reassessment`
+reconciles that exact operation. Retry only its unchanged pending body. Browser
+recovery reuses the per-operation IndexedDB journal, scoped to the consuming
+project/work, and retains full private draft bytes until confirmed or explicitly
+released after a proven stale noncommit. Download them before release or loss of
+access. CLI observation/pending files are private, exclusively created files and
+are never overwritten or automatically deleted. Preserve and reconcile them before
+preparing a replacement. A late acknowledgement only clears its own exact browser
+operation. Previews and resolve calls change no work; a changed consumer or selected
+evidence head refuses stale saves. Exact committed replay still works when the
+original/evidence later becomes unavailable.
+
+Only a new reassessment revision uses `web_planning_revision.v0.9` and
+`web-planning/9`; a history containing one exports as `web_planning_export.v0.9`.
+The record seals the original use, preceding consumer judgment, explicitly selected
+evidence occurrence/manifest and observed head, reason/context/limits/next action,
+and output selection. Earlier v0.1–v0.8 revision and export bytes stay unchanged.
+No table, index, migration, grant, authentication adapter or Core record is added.
+Existing bounded history, selected-file quotas, CAS, transactions and reconstruction
+remain authoritative. Restore retains independent destination readability and
+revokes retained operational grants; it never renews source access.
+
+Before v0.9 records exist, the earlier binary can still read existing data.
+Afterwards keep a v0.9-compatible reader/writer for rollback or recover a complete
+quiesced export with compatible source; never strip the record or relabel history
+for an older binary. Direction-pair recovery retains its existing larger budget
+for these exchange-bearing histories. Existing participant activation still needs
+migration 0006, v0.8-or-later support, the participation mode and verified ingress
+under separate operational authority. Deploying this candidate is a separate act.
+
+Access loss clears the private view and reports the original access denial. It
+does not automatically resend a confirmed or uncertain operation. Reauthenticate
+explicitly to read the saved result or reconcile the exact pending operation.
+Reassessment fields stay locked while their durable journal write is pending;
+late completion cannot restore a cleared view or send a save. The journal's exact
+body remains available to the existing authenticated recovery controls.
+
+## Selected public project requests (#1641)
+
+This opt-in presentation gives an outside reader a real project's selected
+request and a supported response route. It is not a public copy of a private
+work, anonymous signup, an agent identity registry, or a new execution grant.
+Production activation requires separately authorized migration, configuration,
+public ingress and deliberately selected material; the checked-in default is off.
+
+On a schema-6 installation with migration `0009_public_requests.sql`, set
+`PUBLIC_REQUEST_MODE=selected-public-request-v1` only under that activation
+authority. Creating a publication also requires the existing
+`PARTICIPATION_MODE=verified-recipient-v1` and a current participant grant.
+In saved work, **Manage public requests** opens
+`/publications/<project-id>/<work-id>`. First create a request and an explicitly
+scoped participant grant in the existing file-request view. The publication
+form selects that grant and its exact request; all eight public text fields
+start blank. Review the project label, title, purpose, need, reason, selected
+evidence/uncertainty, expected return, and checking/use responsibility before
+confirming disclosure. Each field is required and bounded to 500 Unicode
+codepoints. Local/private paths, email addresses and known credential/raw-payload
+markers are refused as defense in depth, not a guarantee that prose is safe.
+Do not include private details merely because a detector permits them.
+
+The stable `/public-requests/<publication-id>` HTML and matching `.json` GET
+share one allowlisted projection. Both carry the frozen authored summary, exact
+request reference, public material fingerprint, publication/expiry times,
+authenticated project attribution, observed current status and actual response
+requirements. They do not include private history, source file bodies,
+recipient addresses, sessions or credentials. Public responses are no-store,
+have no private session cookie, render authored text inertly, and request
+noindex/nofollow; this slice is link-based public reading, not search promotion.
+The anonymous exception covers only these two exact GET paths, not private APIs.
+
+The linked `/participate/<grant-id>` still requires that separately authenticated
+designated recipient. Reading the public request or possessing its URL grants
+no submission, other-work access, external contact, spending, execution or
+commitment authority. The existing request-bound return, origin checks,
+use/adapt/defer/decline and deliberately shared participant feedback are unchanged.
+The owner can separately open [participation applications](#apply-to-participate-in-a-public-request) for this publication. The public
+project label and evidence are authored claims; issuer attribution is not
+independent verification of a human, agent, need or finding.
+
+Owner API operations use the ordinary selected-project header, project-bound
+CSRF and scope fields:
+
+- `GET /api/work/<work-id>/public-requests?cursor=<returned-next>` lists ten
+  owner-visible publications at a time.
+- `POST .../create` takes `workspace_id`, `project_id`, `publication_id`
+  (a retained UUID), exact `request` and `expected`, `grant_id`,
+  `summary={project,title,purpose,need,reason,evidence,expected_return,checking_use}`,
+  `expires` (Unix milliseconds), and `confirm:"publish-selected-request"`.
+  Expiry is at most 90 days and no later than the response grant. Authentication
+  supplies issuer attribution; callers cannot select it.
+- `POST .../resolve` and `POST .../revoke` take only those scope fields and
+  `publication_id`. Resolve is read-only and returns `created` or `unknown`;
+  absence at one read is not proof that an uncertain creation cannot commit.
+
+Retain the exact creation input and operation ID until acknowledged. The browser
+keeps only the ID across reloads, never recipient/private text. Unknown delivery
+locks publication until read-only reconciliation. Explicit re-preparation retains
+that same ID; changed replay refuses instead of publishing another version.
+An acknowledged creation clears the submitted text even if list refresh fails.
+The form warns before leaving an unsaved selection. Agents can use the same
+authenticated HTTP contract; no custom transport or owner credential sharing
+is required.
+
+Public text is immutable. Later source changes make a still-readable request
+`stale`; a committed response makes it `answered`, not automatically checked,
+used or successful. Neither status permits another response. Publication
+withdrawal/expiry, source erasure, or unavailable response authority serves only
+a minimal status tombstone, never the selected summary. Currentness is a
+point-in-time observation, not a reserved future right. To revise the public
+text, deliberately withdraw the old publication and select a new one.
+Withdrawal cannot recall copies already obtained. Disabling participation stops
+new publication/response eligibility but leaves owner list/resolve/revoke usable.
+Disabling public-request mode stops the entire optional surface.
+
+The new table is operational metadata, excluded from work exports. The existing
+schema-6 marker, all sealed revision/file bytes, and v0.10-compatible work
+readers/writers remain unchanged. Apply the migration with writers quiesced
+and a complete database backup through the existing migration owner; it adds
+only this optional table/index. No runtime DDL or destructive downmigration is
+provided. Roll back exposure by disabling the mode, retaining data and a
+compatible worker. Work erasure stops public serving; operational publication
+metadata and the authored summary remain retained like prior access records.
+Selected-project reconstruction revokes its retained publications in the same
+transaction as existing grants, never restoring live publication authority.
+
+Focused development commands:
+`node scripts/run-web-planning.mjs public-requests` uses the existing bounded
+D1 lifecycle; `node scripts/test-web-planning-publication-client.mjs` checks
+browser-client state deterministically without claiming a real browser run.
+The ordinary Web D1 suite invokes those same D1 and deterministic client checks.
+`node scripts/run-web-planning.mjs public-requests-browser` uses the existing
+Chrome lifecycle for selected publication, anonymous HTML/JSON, response-loss
+reconciliation and the same request's separate participant return, checked use,
+feedback, withdrawal and expiry. Run it alongside the existing Web browser suite;
+both retain their existing bounded lifecycle and deadlines.
+Record actual results and
+blocked checks on the candidate; source, controlled fixtures, hosted publication,
+invited response, independent participation and economic demand are different
+observations. This does not implement #1642's need-driven external transport.
+
+## Apply to participate in a public request
+
+A project owner can invite offers for one already-published request. In **Manage
+public requests**, review that publication's participation applications and open
+intake. Eligible readers then see a sign-in link on the public page. The matching
+JSON includes an optional `intake` descriptor with schema
+`augnes.public-request-intake.v1` and the same URL. The frozen summary,
+fingerprint and original recipient link keep their original meanings.
+
+A reader opens `/apply/<publication-id>`, signs in with their own supported
+identity, and submits a short offer. Bookmark that URL to check the decision
+from another session with the same identity. An applicant can read their own
+status. Private files and return access require a separate grant. The project
+owner and original designated recipient already have their respective routes.
+
+The owner can decline an offer or select individual source files, write a
+private brief and return conditions, and set a finite grant expiry. Approval
+issues a new ordinary grant for that applicant. It neither reserves the work
+nor promises payment. The request accepts one answer across its recipients.
+The recipient can use the existing file return or separately authorized
+saved-project return, check previously submitted work, and read the feedback
+the owner deliberately shares. A fresh session or status check cannot extend
+a grant. After expiry, revocation or erasure, the historical decision can
+remain visible while the grant link and private material are unavailable.
+
+For a small owner-reviewed cohort, each publication accepts 25 applications
+over its lifetime, with one offer per verified principal. The owner reads ten
+per page. An offer is limited to 500 Unicode code points and expires after
+seven days or at publication expiry, whichever comes first. One principal can
+have five undecided, unexpired offers on live requests in the workspace.
+Pausing intake keeps its undecided offers in that limit so reopening cannot
+overfill it. Closing intake stops new applications and approvals. The owner can
+still decline, and previously issued grants retain their own terms. A decision
+on a changed or answered request cannot silently move to a new revision.
+
+**Authenticated API**
+
+- `GET /api/applications/<publication-id>` returns availability and the caller's
+  application, including a usable grant URL after approval. `POST .../apply`
+  takes `operation_id`, the observed `publication_fingerprint` and `offer`.
+  The entry page issues an application CSRF token bound to the principal,
+  workspace, publication and apply operation.
+- `GET /api/work/<work-id>/public-requests/<publication-id>/applications`
+  lists the owner queue, current intake version and next cursor. Owner writes
+  use the ordinary project scope and owner CSRF. `POST .../intake` takes
+  `enabled`, `expected_version` and `operation_id`.
+- `POST .../decide` takes `application_id`, `operation_id` and `decision`.
+  Approval (`approve`) also takes `indices`, `brief`, `next_action` and
+  `expires` (Unix milliseconds, within the ordinary 90-day grant limit).
+  Decline (`decline`) needs no disclosure. `POST .../resolve` takes the two
+  IDs and reads the outcome of that exact decision.
+
+After a lost acknowledgement, read the applicant status or use the owner
+decision resolver. An absent operation is still unknown at that observation.
+An explicit retry uses the original ID and exact input. Duplicate requests
+cannot create a second grant. The database commits an approval and its grant
+together.
+
+Operational activation requires the optional `0010_request_applications.sql`
+migration, the two existing publication and recipient modes, and
+`REQUEST_APPLICATION_MODE=verified-applicant-v1`. Configure ingress so
+eligible applicants can authenticate to the private application routes without
+joining the project. Only the two existing public projection GET routes should
+be anonymous. Turning off the application mode removes application entry and
+review. Ordinary recipient grants still have their own controls. Applications
+and permissions stay out of work exports. Keep public and participation access
+disabled during a whole-database restoration until retained grants, approvals
+and intake settings have been reconciled.
+
+## Request-scoped participants and shared feedback (#1589)
+
+The optional participant path gives a separately authenticated recipient one
+exact request, selected original files and an owner-written brief. Ordinary
+project access remains private to its owner. This is a client of the Web store, not native
+workspace access or Web/native synchronization.
+
+After operational activation, open an existing file request and expand
+**Participant access for this request**. Enter the recipient's email, select
+which original files to disclose, edit the brief and return conditions, and
+choose a finite duration (1–90 days). **Create participant link** saves the exact
+selection; it does not contact anyone. The link is not a bearer credential.
+The recipient signs in through the configured verified ingress using their own
+identity. The owner can revisit these records and choose **End access**.
+
+The participant page shows only that brief and those files. **Read** uses the
+existing exact byte-position reader; downloads verify the recorded size and
+SHA-256. Small Markdown/text files support the existing unique-passage edit,
+including BOM and line-ending preservation. Alternatively upload returned files
+or write `review.md`. Sending retains a private local recovery copy in IndexedDB
+until the response is confirmed. Each pending operation keeps its own exact body;
+another tab cannot overwrite it or clear it with a different acknowledgement or
+release. The pending-return selector also exposes other retained operations for
+this request. Existing grant-keyed recovery copies remain readable. A reload
+resolves the selected submission before offering an exact retry. Keep a recovery
+download when access may end. When access expires, is revoked,
+or the source is erased, the same authenticated recipient can reopen a recovery-only
+page to download an existing local pending draft. It reveals no server material or
+save outcome and does not restore access. Disabling participation altogether also
+disables this route; preserve recovery copies before an operational shutdown. A stale
+unrecorded draft can be exported before releasing it; a failed read or unknown
+acknowledgement is never permission to submit a replacement.
+
+The original work receives the return through its ordinary request list. Use
+**Inspect return and decide** to compare actual returned bytes with current
+conditions, then use unchanged bytes, author an adaptation, defer or decline
+through the existing workflow. For a participant return, the decision editor
+also offers **Share this saved disposition and the following feedback**. Write
+the explanation and next action intended for the participant there. Preview
+shows exactly what will be shared; the ordinary save commits the output,
+decision and disclosure together. Private rationale, checks, limits, destination
+identity/title, selected notes and output files are not copied into feedback.
+No separate approval step or second feedback write is needed.
+
+A fresh participant session can reopen the same permitted request and read its
+own return and explicitly shared committed decisions, including decisions saved
+in another private work. The feedback cursor conceals destination identifiers.
+No feedback means no shared committed decision is available, not rejection.
+Feedback reading changes no use, readback, acceptance or execution state.
+
+### Participant CLI and agent connection
+
+Download **participant setup** from the participant page. Pin its origin using
+`AUGNES_WEB_ORIGIN` and use the recipient's own existing `cloudflared access`
+login. The setup contains scope and request identifiers, never credentials.
+The CLI does not start login or borrow an owner's session. Sites email ingress
+supports browser entry; this first local-client transport requires Cloudflare
+Access. A headless agent needs an independently provisioned supported recipient
+login; this task adds no service-token identity mapping.
+
+```sh
+export AUGNES_WEB_ORIGIN=https://your-approved-origin.example
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json list
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json read 2 notice.md
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json get 2 notice.md ./original.md
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json return 2 "Corrected arrival details" "Confirm the room" ./notice.md
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json check
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json feedback
+```
+
+The normal CLI journal preserves exact pending files after a refusal or unknown
+response. Use `check`, then `retry` for the same submission, or
+`recover NEW_DIRECTORY` after a confirmed stale noncommit. Access loss leaves
+the journal intact; it cannot prove noncommit or authorize a new answer.
+A permitted owner can reconcile the original request key in committed history.
+The opt-in `file-review-stdio.mjs` accepts this same setup, retains its three
+file tools and adds `read_participant_feedback`. Participant text returns also
+retain private `.review-pending.<body-hash>.json` files alongside the setup.
+Each immutable file belongs to one exact operation, so a delayed acknowledgement
+from another SDK call or process cannot clear its bytes. Existing single
+`.review-pending.json` records remain readable and clear only when their original
+arguments reconcile as saved. Reuse those arguments with `check_only: true`;
+changed arguments cannot replace an unknown submission. Preserve the recovery file when a stale/refused return needs human
+reconciliation. The public App catalog and the owner task setup remain unchanged.
+
+### Authorization, data and activation
+
+`PARTICIPATION_MODE=verified-recipient-v1` is required and absent by default.
+The owner explicitly authorizes a normalized verified email for one grant.
+The production Cloudflare adapter still requires matching `ctx.access.aud`
+and `getIdentity().email`; the Sites adapter still requires its verified-private
+header overwrite/no-bypass contract. An arbitrary email header is not identity.
+The ingress audience must separately admit the intended recipient before use.
+Identifiers, setup editing and hidden tool menus grant no server access.
+Origin/fetch-metadata checks, same-origin CSRF and private/no-store responses
+remain enforced. Participant CSRF seals bind the authenticated recipient too.
+
+Migration `0006_request_participation.sql` adds an operational grant table and
+index without changing schema 4 or previous migration bytes. The grant freezes
+request identity, observed save base, selected file occurrences, brief, recipient
+and expiry. Later work revisions do not retarget disclosure: original reads
+remain historical; a new return against a changed save base refuses. The
+existing one-answer, exact replay, file quotas, digest validation and atomic
+revision/file writer remain authoritative. Its INSERT additionally checks the
+grant, recipient, disclosure fingerprint, expiry and revocation in SQL.
+
+Storage `author_ref` still denotes the Web owner. A participant return separately
+records grant ID, a hashed normalized email reference and whether its identity
+came from verified ingress or the explicitly local fixture. That credential
+establishes control of an admitted email identity, not a named human, model,
+agent operator or independent reviewer. Return use retains this contributor
+attestation even in another work. Only these new attributed records and their
+shared-feedback decisions use revision/export v0.8. Existing v0.1–v0.7 bytes and
+seals are unchanged. Imported attribution remains an attestation.
+
+Expiry/revocation stops server reads, writes and feedback without deleting
+committed history. Erasing the source makes its participant material unavailable;
+a separate saved destination retains its own bytes and contributor/source
+attribution. Erasing a destination removes its available feedback; absence is
+not rewritten as a rejection. Work exports contain no grant table, recipient
+login, token, cookie or server secret. Supported empty-store reconstruction
+atomically revokes that project's retained grants and never imports new ones. Restoring an
+entire infrastructure/database backup is a separate operational procedure: keep
+participation disabled and retire restored grants before enabling it.
+
+Activation requires the additive migration through the existing migration owner,
+a version supporting v0.8, a verified ingress/audience for the intended recipient,
+and explicit deployment/audience authority. No live audience, sharing policy,
+invitation or deployment is changed by this implementation. Disabling the mode
+stops participant entry immediately. Before v0.8 data exists, the additive table
+is compatible with the earlier owner-only binary on schema 4; afterwards retain
+a compatible reader for rollback/recovery rather than rewriting or dropping
+history. Schema 5 additionally follows the project-mapping rollback contract above.
+
+## Ask for work on files and collect the return
+
+Open your private project, select a task by title, or choose **New work** and save
+its title and success criterion. Under **File requests and returns**, choose
+**Request work on files**, select original files, describe the work and send.
+The request shows its version, filenames and next action. A recipient with access
+to that task can download those versions and choose **Return edited files**.
+Include what changed and what remains to do. Reopen the task to find the original
+and return together, including same-name files. A later task or ordinary save
+does not retarget a pending request. The configured project can have a friendly
+`PROJECT_NAME` in default owner-only mode. The optional project entry above
+instead lets an admitted principal select its own named project. An assistant
+can work within that same authenticated project scope.
+
+Choose **Read text** beside a Markdown, text, log, JSON (`.json`), patch
+(`.patch`) or JavaScript module (`.mjs`) file. Logs, JSON, patches, modules
+and larger text documents open in pages. The reader shows the original text,
+even with no MIME type; it does not format JSON, apply patches or run code.
+Enter an original **byte** position or find a literal phrase from that
+position. Each page identifies its exact version, digest and half-open byte
+range, total bytes, and whether another page follows. A search miss means no
+match from that offset. A final page can still be partial inspection. Pages
+contain at most 8,192 bytes and end on a UTF-8 character boundary, even on very
+long lines. Search is case-sensitive (up to 256 UTF-8 bytes). A position inside
+a character is refused. BOM, line endings and terminal escapes remain inert;
+malformed UTF-8 or non-text data is refused. Complete downloads always remain
+available to an authorized reader, including opaque ZIPs.
+
+For one unanswered small Markdown or text file (up to 32 KiB), **Edit this
+text** replaces one unique passage and returns a new version with the original
+filename. For a large or multi-file request, **Return edited files** also lets
+you write a short review as `review.md` (32 KiB) or attach selected files.
+Describe what changed and the next action. The original remains available at
+its own revision.
+
+The writer verifies the supplied length and SHA-256 against each uploaded body.
+Each request or return appends one revision to this work. A return names the
+exact original request and its whole selected file set. A second answer refuses.
+File requests leave ordinary authored files, notes, branches and reviews in
+place. File types, when supplied, are descriptive. Downloads are inert bytes.
+Saved, downloaded, reviewed and applied are separate observations.
+
+Before sending, the request text and chosen files stay in the tab. When the
+browser shows a warning on refresh or exit, choose to stay to keep editing.
+Closing the tab or losing the browser process can discard an unsent draft.
+If sending fails, the form keeps its inputs. On an unknown outcome choose
+**Check file save**, then retry the exact request only if absent. After reopening
+the same tab, the task reconciles the pending request against server history.
+Only form metadata is held in tab storage. Reselect local files if the request
+was never received. A changed task requires reading the latest requests before
+resubmitting. Expired access requires sign-in. After erasure, delayed writes
+refuse. **Complete work** exports and reconstructs exchange history and bytes
+in the existing quiesced empty replacement store. **Readable history** includes
+the messages, basis and next action. Older readers refuse the v0.5 exchange
+revision/export. Existing works without exchanges retain their original formats.
+
+An exchange accepts 1–8 distinct filenames, up to **6 MiB per file and 7 MiB
+together**. Empty files are allowed. A work with exchanges retains **16 unique
+digests / 8 MiB** across all its ordinary and exchanged files; identical bytes
+are counted once. Ordinary file selections retain their 256 KiB per file and
+512 KiB selection budgets, and an ordinary-only work retains its 1 MiB history
+budget. Planning notes and cumulative revision budgets are separate.
+
+The save/resolve JSON is limited to 10,000,000 bytes. Each file is verified
+before the existing atomic head check and write. Files over 256 KiB occupy
+aligned 192 KiB slices in D1, all committed with the manifest in one transaction.
+There are no pending server chunks to reserve or expire. A broken request has
+no completed prefix. On an uncertain response, check the original request;
+do not send a replacement. Work erasure removes the scoped files and their
+slices. Every text read verifies the full retained file's digest and UTF-8,
+then returns only the specified page; this is bounded by the per-file limit.
+
+### Connect a local or hosted assistant
+
+The browser follows ordinary private sign-in. For a terminal client serving the
+same authorized owner, download **Connect an assistant to this task → Download
+task setup** once. Keep that file in a private directory. The operator pins
+`AUGNES_WEB_ORIGIN` to the intended private HTTPS project and signs in to its
+existing Cloudflare Access application with `cloudflared access login` when
+needed. The client reads the cached application token through `cloudflared
+access token`; each operation rechecks the actual Web principal. The setup file
+contains scope and an origin, never credentials. Select another task deliberately
+by downloading its own setup. A fresh client uses the setup and the private
+session to discover the permitted requests and versions.
+
+From a checkout with the supported Node and dependencies, examples below use
+`FILE_CLIENT=apps/augnes_apps/scripts/file-exchange.mjs` and `TASK` as the path
+to the downloaded setup. Normal browser users do not need a checkout.
+
+```sh
+node "$FILE_CLIENT" tasks
+node "$FILE_CLIENT" select "Autumn event plan" "$TASK"
+node "$FILE_CLIENT" "$TASK" list
+node "$FILE_CLIENT" "$TASK" request "Check the venue capacity" "행사 계획.md"
+node "$FILE_CLIENT" "$TASK" get 2 "행사 계획.md" ./original.md
+node "$FILE_CLIENT" "$TASK" return 2 "Updated table count" "Confirm the entrance layout" ./edited.md
+node "$FILE_CLIENT" "$TASK" get 3 edited.md ./returned.md
+```
+
+The owner can use `tasks` and `select` to bind by exact task title instead of transferring a browser setup. For duplicate titles or a remembered note, use `search`, `inspect-match` and `select-match` as described above. The reviewer sees only the configured task. Use listed version numbers and filenames. Downloads create a new explicit path.
+Sends keep an owner-only pending request beside the setup until confirmed.
+The CLI checks the 500-character limit for the message and return next action
+before keeping a pending request. If an older client kept text that the server
+refuses, `check` identifies the invalid draft. Use `recover NEW_DIRECTORY` to
+preserve the original text, request key, version and files before editing it.
+Recovery does not send a request or return.
+After a lost acknowledgement, `check` reads that same request and `retry`
+resends it unchanged. For an unrecorded request whose task moved on, `check` preserves the message and files.
+Use `recover NEW_DIRECTORY` to save its request as `request.json` and its original
+bytes under `files/`; this does not send anything. Review the current task before a
+new send. In the browser, reopening restores the text and asks you to review the
+latest requests and reselect the files. A permanently refused input remains available
+in the pending directory.
+Keep the original files while working and remove the refused pending file only
+after checking the outcome and correcting the inputs.
+
+The optional [private file-review adapter](../augnes_apps/README.md#private-web-file-review)
+uses the same Web history and authentication. The separate Native handoff still
+admits explicitly selected ordinary current-revision material. Downloading a
+return or applying it locally is an explicit later action. Actual activation of
+a reviewed Web release, authentication from another device and a live ChatGPT
+file round trip are separately evidenced operations.
 
 ## Story & Worldbuilding — Increment A (#1455)
 
@@ -419,6 +1766,32 @@ now support the direct branch and selective incorporation path below. The C
 scene-direction flow continues to own reserved notebook inheritance and fictional
 adoption; generic file choices cannot bypass it. File-free behavior is unchanged.
 
+### Download a saved file
+
+For the current revision, reopen the work in its private project, choose **Saved
+context**, then **Download** beside the file. For an earlier revision, the
+[authenticated task client](#connect-a-local-or-hosted-assistant) can list its
+ordinary file selection and write one original to a new path. For example, if
+revision 2 lists `report.pdf`, use:
+
+```sh
+node "$FILE_CLIENT" "$TASK" history
+node "$FILE_CLIENT" "$TASK" list-saved 2
+node "$FILE_CLIENT" "$TASK" get-saved 2 report.pdf ./report-rev2.pdf
+```
+
+The list includes names, roles, byte counts and SHA-256 digests. The download
+checks the bytes against that revision and returns its work ID, revision
+fingerprint and file metadata. The output path must be new. Use
+`history 2` to read the selected notes and conditions for that revision. When
+carrying the file into another project, open that project explicitly and select
+the downloaded file and any source, attribution or use conditions you may carry.
+If the file came from an earlier contribution and your requirements have
+changed, [reopen its use decision](#reconsider-an-existing-returned-file-use-1593)
+to compare the earlier basis with the evidence for your next action.
+For a file shared through a participant request, use the existing scoped
+[`list` and `get` commands](#participant-cli-and-agent-connection).
+
 ### Ordinary file branches and deliberate replacement (#1517)
 
 1. Save an ordinary work with its selected notes and files. No note is required
@@ -518,14 +1891,21 @@ access capability; normal owner/origin gates apply and responses are private,
 no-store, nosniff, attachment/octet-stream with safe UTF-8 names.
 
 [Current D1 limits](https://developers.cloudflare.com/d1/platform/limits/) allow
-2,000,000 bytes per BLOB/row and 100 bound parameters per statement. Each body
-row stays below 263 KiB; the largest body INSERT uses 59 parameters for 16
-bodies. Export reads at most 1 MiB of bodies; base64 is at most 1,398,144 bytes
-including per-body padding. The original conservative 32-revision envelope
-bound plus file descriptors/packaging was 2,691,682 bytes, below 3 MB. The current
-complete-history byte budget and chunked reconstruction above preserve both
-transport limits and the 50-query Free per-invocation ceiling. These are bounded design/local checks, not measured
-hosted latency, load or remaining provider allowance.
+2,000,000 bytes per row/value and 100 bound parameters per statement.
+Ordinary BLOBs remain unchanged. Each large body slice is at most 262,144
+base64 characters; batched inserts bind at most 59 parameters per statement.
+Legacy file reconstruction retains its 3,000,000-byte route. Complete extended
+work exports use `web_planning_export.v0.6` / `web-planning/6` when an
+exchange exceeds the old per-selection limits or the work exceeds the old byte
+budget. Individual extended exchange envelopes use v0.6; earlier versions
+keep their seals. The complete export packages all bytes, once per digest.
+The private import control chooses the bounded quiesced replacement route:
+13,000,000 bytes for one extended work; 25,000,000 for an extended direction
+pair (still subject to the existing combined history and query budgets).
+Readable HTML identifies large originals and does not inline or claim to have
+inspected their text. Older readers and Native do not import v0.6. Schema 4
+requires the matching Worker; do not roll back a migrated store with an old
+binary. These are finite local integration bounds, not hosted load measurements.
 
 `web_planning_export.v0.3` / `web-planning/3` carries all original revisions and
 one byte-bearing base64 entry per distinct digest referenced anywhere in history.
@@ -716,8 +2096,18 @@ npm run web:test
 npm run web:test:browser
 ```
 
-The Sites build dependencies require Node 22.13+ or 24; deciding verification
-still requires the repository's exact Node 24.18.0/npm 11.16.0 toolchain.
+The prepared Linux checkout and registered verification profiles use Node
+24.22.1 and npm 11.16.0. A Web PR can finish with Linux evidence covering its
+affected Worker, D1 and browser behavior. Use the actual hosted service for
+claims about AuthKit email delivery, live sessions or production bindings.
+[Choosing the verification environment](../../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
+
+The web source compatibility range is `^22.23.4 || ^24.22.1`. Its three
+Miniflare paths use scoped overrides for sharp 0.35.5 and Undici 7.30.1.
+The inspected stable parent releases still pin affected Undici, so this keeps
+the existing Vite/Miniflare/Wrangler/workerd versions instead of introducing
+unrelated parent or major changes. Verify all nested paths after installation;
+Node's bundled HTTP client is a separate runtime dependency.
 
 `web:dev` prints a loopback `/_local/login` URL. Enter the **synthetic workspace**,
 create work, add attributed notes, Save, and reopen **Saved context**. From a
@@ -739,11 +2129,9 @@ server/index.js
 server/wrangler.json
 server/.vite/manifest.json
 .openai/hosting.json
-.openai/drizzle/0000_web_planning.sql
-.openai/drizzle/0001_schema_version.sql
-.openai/drizzle/0002_revision_files.sql
-.openai/drizzle/0003_cumulative_history.sql
-.openai/drizzle/meta/{_journal,0000_snapshot,0001_snapshot,0002_snapshot,0003_snapshot}.json
+.openai/drizzle/*.sql                 # shipped 0000 through 0010
+.openai/drizzle/meta/_journal.json
+.openai/drizzle/meta/*_snapshot.json   # matching snapshots 0000 through 0010
 ```
 
 The deployment entry is `src/worker.ts`, an ESM Worker `fetch(request, env)`.
@@ -762,10 +2150,11 @@ Cloudflare's workerd/D1 local runtime. esbuild remains the local synthetic-ingre
 bundler; TypeScript and Chrome/CDP ownership are reused. The locked Sites/Vite
 build and Drizzle tools below are development dependencies in the same isolated
 app package. Its dependency graph is isolated from the root and existing Apps
-graphs; historical package fixtures retain their exact original inputs. The
-Canonical dependency owner cleanly installs all three locked trees and binds
-the web lock in its receipt before tests. Local loading refuses a fallback to
-root/global Miniflare. The new runtime's locked transitive dependencies include
+graphs; historical package fixtures retain their exact original inputs.
+Executing the complete Full workload installs all three locked trees and
+records the web lock in its receipt. A scoped Mac run prepares the trees its
+selected checks use. Local loading refuses a fallback to root/global Miniflare.
+The new runtime's locked transitive dependencies include
 sharp, workerd and their platform packages. No remote bindings, deploy commands
 or provider credentials are used by these entry points.
 
@@ -777,11 +2166,15 @@ They use disposable synthetic fixtures and do not attest to model reasoning.
 
 The direct entry `src/cloudflare-worker.ts` shares the existing handler, UI,
 store and envelope. It requires Cloudflare's platform `ctx.access`, an exact
-64-hex `ACCESS_AUDIENCE`, and `getIdentity().email` matching `OWNER_EMAIL`.
+64-hex `ACCESS_AUDIENCE`, and a verified `getIdentity().email`. The handler then
+enforces the default `OWNER_EMAIL` boundary, or the explicitly enabled
+project-admission/ownership and separately scoped W1 grant boundaries.
 Missing context, audience mismatch or identity failure refuses before D1 access.
 No request header, Sites mode, fixture cookie or JWT fallback authenticates this
-entry. Only the configured owner entering `GET /` can initialize an empty,
-migrated store; existing mappings and nonempty unmapped stores cannot rebind.
+entry. Only the configured owner at its ordinary entry can initialize the
+reserved legacy mapping in an empty migrated scope; existing mappings and
+nonempty unmapped scopes cannot rebind. New project mappings use the explicit
+admitted-principal creation operation, not first-visitor bootstrap.
 
 The app pins **Wrangler 4.126.0**, whose locked runtime is **Miniflare
 5.20260825.0-alpha / workerd 1.20260825.1**. Its published local Access
@@ -797,7 +2190,9 @@ npm run web:build:cloudflare
 ```
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
-`wrangler.json`, and `migrations/{0000_web_planning,0001_schema_version,0002_revision_files,0003_cumulative_history}.sql`.
+`wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
+(currently 0000 through 0010). The artifact's complete migration inventory is not
+an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
 IDs, secrets, asset router or preview URL. Builds replace this generated folder;
@@ -830,11 +2225,15 @@ from those retained records; do not create resources or repeat initial setup.
 1. **Bind the later approval.** Record the exact approved commit/tree, locked
    inputs, direct Worker artifact hash and compatible reader/writer/recovery
    versions. Current main and a historical receipt are not deployment approval.
-   Readers must support schema 3, retained v0.1/v0.2/v0.3 envelopes and complete
-   histories within current budgets, plus any retained story/scene formats.
-   A binary that merely accepts the schema marker is not sufficient compatibility
-   evidence for those later file semantics. Retain the preceding artifact and
-   its actual compatibility limits privately.
+   Current ordinary readers accept schema 4, 5 or 6 and require file-part storage
+   and the positive revision constraint. Admitted project entry requires schema
+   5 or 6; scoped succession requires 6. Public requests additionally require
+   0009's table and explicit activation. Application intake requires 0010 and
+   its own activation settings. Readers must also support every retained
+   envelope/file/story format and complete history within current budgets:
+   contribution records require v0.11 support even though the schema remains 6.
+   Accepting a marker alone does not prove compatibility. Retain the preceding
+   artifact and its actual compatibility limits privately.
 2. **Bind the existing target and build separately.** Reconcile the retained
    account, Worker, active deployment/version and traffic, D1 binding/identity,
    Access application/audience/policy, protected origin and preview restrictions.
@@ -850,11 +2249,16 @@ from those retained records; do not create resources or repeat initial setup.
    refresh credentials, rotate secrets or change configuration during preparation.
 3. **Select the migration path from actual state.** Read the schema, table SQL
    and established ledger using the bounded observations below. Current
-   `src/access.ts` requires exactly one version-3 row and the revision constraint;
-   schema-2 code plus 0002 is historical. Use the matrix below. Compare the
-   ledger with the approved artifact's unchanged SQL, then review only genuinely
-   pending 0002/0003 in order. Do not replay initialization, rewrite ledger rows,
-   reset markers or mix direct Wrangler and Sites Drizzle histories.
+   `src/access.ts` requires exactly one supported marker row, the revision
+   constraint and file-part table; feature-specific tables/indexes must also match
+   the chosen configuration. Use the matrix below and compare the actual ordered
+   ledger/table definitions with the exact artifact's SQL. Schema 3 needs 0004
+   before the current reader can serve it; project entry and succession need the
+   later path through 0007 and 0008. Review only genuinely pending files in order,
+   including 0009 and 0010 when present in the approved migration directory. Do not
+   replay initialization, rewrite ledger rows, reset markers or mix direct
+   Wrangler and Sites Drizzle histories. A retained observation is historical;
+   unavailable live access leaves the current pending set unconfirmed.
 4. **Quiesce and preserve before incompatible effects.** The existing operator
    must specify and confirm the separately approved method of stopping all
    browser/agent writers for the migration and code-switch window, settle
@@ -873,13 +2277,22 @@ from those retained records; do not create resources or repeat initial setup.
    is the mutation owner, only after separate approval and verification that its
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
-   placeholder. Schema 1 progresses through 0002 then 0003; schema 2 through
-   0003; compatible schema 3 needs no migration. Each migration settles through
-   that owner; do not assume a multi-file upgrade and deployment are one atomic
-   operation. While writers remain quiesced, read back the ledger, sole schema
-   marker and table constraints, then use the existing deployment owner for the
-   exact approved artifact. Preserve Access, traffic restrictions, bindings,
-   mapping, secrets and existing work. Unexpected pending SQL or state stops here.
+   placeholder. For a coherent schema-3 ledger through 0003, the current
+   artifact's pending set runs from 0004 through 0010. Migration 0004 advances to schema 4;
+   0005 adds the return-destination index; 0006 adds participant grants; 0007
+   preserves the legacy mapping while advancing to schema 5; 0008 adds succession
+   and advances to schema 6. Migrations 0009 and 0010 add publication and
+   private application records at the same marker. Later coherent ledgers need only their missing suffix.
+   The CLI applies all pending files in its resolved directory, including 0009
+   and 0010 even when public exposure and applications are disabled. Use the
+   approved migration inventory. Each migration settles through that owner; the multi-file upgrade
+   and deployment are not one atomic operation. While writers remain quiesced,
+   read back the ledger, sole marker, table/index/foreign-key definitions and
+   preserved data, then activate the exact approved artifact. Retain private
+   configuration and optional modes unless their changes are separately approved.
+   Project admission also needs the intended principal admitted by Access;
+   public mode alone cannot bypass an edge policy protecting the whole origin.
+   Unexpected pending SQL or state stops here.
 6. **Resolve uncertainty before retrying or reopening writes.** Retain the
    original command/result and timestamp. Read actual deployment/version/traffic
    and D1 ledger/schema/table state; an interrupted command may have completed.
@@ -888,40 +2301,54 @@ from those retained records; do not create resources or repeat initial setup.
    migrations or deploy again to manufacture certainty. With compatible code
    active, compare all pre-existing complete exports/bindings and verify the
    private configuration before a separately approved return of writers.
-7. **Recover compatibly if needed.** If schema 3 is intact, use a reviewed
-   schema-3-compatible artifact or roll forward with a reviewed correction.
-   Schema-1/2 code cannot read an upgraded database, even below 33 revisions.
-   If database recovery is required, retain the failed state and use only the
-   separately approved provider recovery owner/checkpoint, then pair the recovered
-   database with compatible code and verify the complete baseline before traffic
-   resumes. Do not assume that an old code deployment also restores data. Never
-   truncate history, delete files or reset the marker to simulate compatibility.
+7. **Recover compatibly if needed.** After upgrade, retain a reviewed worker
+   compatible with the actual schema, mappings and every stored format, or roll
+   forward with a reviewed correction. Historical schema-3 code cannot read
+   schema 4/5/6. On schema 5/6, disabling project entry retains newer projects but
+   removes their ordinary entry; it is not a data downgrade. Disable optional
+   participation/public exposure only through separately approved configuration
+   changes. After v0.10 succession or v0.11 contribution writes, a rollback reader
+   must understand those records too. If database recovery is required, preserve
+   the failed state and all later work before any separately approved replacement,
+   use the existing provider recovery owner/checkpoint, and pair the recovered
+   database with compatible code. Keep intake, participation and publication
+   disabled until the restored application decisions, grant bindings, revocations
+   and current source state have been reconciled. Verify the complete baseline
+   before traffic resumes. Old-code deployment does not restore data; never
+   truncate history, drop newer mappings or reset the marker for compatibility.
 
 Complete work exports preserve authored history and file bodies; they are not a
-whole-database backup of every work, owner mapping, migration ledger and erased-ID
-guard. The existing `handler.ts` / `store.ts` reconstruction owner requires
-`RECONSTRUCTION_MODE=quiesced-empty-store`, matching scope and an entirely empty
-destination (including no erased IDs/files). It imports one work or the supported
-story pair atomically. It cannot restore multiple independent exports by appending
-them successively to one populated store or recover the target's deletion ledger.
+whole-database backup of every project mapping, operational grant, publication,
+application, intake setting, migration ledger and erased-ID guard. The existing `handler.ts` / `store.ts`
+reconstruction owner requires `RECONSTRUCTION_MODE=quiesced-empty-store`, matching
+scope, the independently retained mapping/author identity and an empty selected
+workspace/project (including no erased IDs/files). Other projects may remain
+populated. It imports one work or the supported story pair atomically and revokes
+that project's retained grants and publications. Migration 0010 marks pending
+applications for those publications inactive in the same transaction. Approved
+and declined decisions retain their history. It cannot append successive independent
+exports into that now-populated project or recover its deletion/operational ledger.
 Use it only for a separately approved replacement recovery within that scope;
 do not clear the existing target, provision a replacement or enable reconstruction
 as part of this preparation. Provider recovery availability remains an input to
 review, not a capability demonstrated by local reconstruction tests.
 
-### Existing-target compatibility matrix
+### Existing-target compatibility matrix for the schema-3 baseline
 
-These are source-supported conditional paths, not observations of the live D1.
-"Coherent ledger" means the retained migration owner, ordered applied filenames
-and actual tables/constraints agree with the shipped SQL and retained records.
-The last known deployed source does not determine today's database schema.
+The historical heading/anchor is retained; this matrix now follows the current
+schema-4/5/6 readers. These are conditional paths, not live D1 observations.
+"Coherent ledger" means the established migration owner, ordered applied filenames
+and actual tables/constraints agree with unchanged shipped SQL. The last known
+source or schema marker alone does not establish today's pending set.
 
-| Observed existing state | Later transition to current schema-3 code |
+| Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
-| Schema 1 with a coherent established ledger | Review genuinely pending shipped `0002_revision_files.sql`, then `0003_cumulative_history.sql`, through that same owner, with writers quiesced and recovery retained. Do not replay 0000/0001. |
-| Schema 2 with a coherent ledger | Review only pending `0003_cumulative_history.sql` through the established owner. Preserve file bodies and all prior history. |
-| Compatible schema 3: one marker row, required positive safe-integer revision constraint, expected tables/quotas and coherent ledger | Do not infer that another migration is necessary. Review code/readers and preservation; leave the migration history intact. |
-| Marker-only schema 3, inconsistent/mixed ledgers, missing/duplicate markers, unexpected tables or unknown state | Preserve evidence and stop for diagnosis. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
+| Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Review pending `0004_complete_exchange_files.sql`, `0005_return_destination.sql`, `0006_request_participation.sql`, `0007_independent_projects.sql`, `0008_work_continuation.sql`, then `0009_public_requests.sql`, `0010_request_applications.sql`, `0011_received_work.sql` and `0012_read_only_sharing.sql` when included. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0012 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary current owner-only code is compatible. Select only missing files from 0005 onward; admitted projects additionally need 0007, succession needs 0008, public requests need 0009, private applications need 0010, the verified-email home needs 0011 plus the applicable modes and authenticated ingress, and issuing read-only grants needs 0012. |
+| Schema 5 with a coherent ledger through 0007 | Ordinary/admitted-project entry is compatible. Review pending 0008 for schema-6 succession and the included suffix through 0012. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0012 | Preserve existing history. The full directory adds the missing suffix through 0012. An already applied migration needs no replay. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
 
@@ -929,8 +2356,9 @@ For a later private target observation, use already authorized provider metadata
 reads and explicit SQL `SELECT` through the established query owner. First inspect
 `sqlite_master` for table/index/trigger definitions and ledger presence, then read
 `web_planning_schema` and the existing ledger in order. Compare the actual
-`web_planning_revision` SQL with shipped 0003, not only the marker. For the direct
-owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
+`web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
+publication/application tables, indexes and invalidation triggers with 0004–0010 as applicable.
+For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.
 For example, these are SQL reads for the already authorized direct query owner,
@@ -1055,11 +2483,14 @@ remain unchanged. The later direct-host #1351 journey was accepted in #1356; thi
 | --- | --- |
 | `DB` | Sites-provisioned D1 binding; never the local canonical SQLite database. |
 | `APP_ORIGIN` | Exact HTTPS browser/Worker origin, without trailing slash. No inferred Host trust. |
-| `OWNER_EMAIL` | Deliberately configured owner login, checked server-side; never first visitor. |
-| `WORKSPACE_ID`, `PROJECT_ID`, `AUTHOR_REF` | Three stable, newly generated UUID v4 values for this independent web workspace. Keep them across code versions and reconstruction. They are not Sites IDs or native Augnes IDs. |
+| `OWNER_EMAIL` | Deliberately configured legacy owner login, checked server-side; never first visitor. Also admitted when optional project entry is enabled. |
+| `WORKSPACE_ID`, `PROJECT_ID`, `AUTHOR_REF` | Three stable UUID v4 values for the installation and its legacy private project/author. Keep them across code versions and reconstruction. New project/author IDs live in their mappings without replacing these values. None are Sites IDs or native Augnes IDs. |
 | `REQUEST_SECRET` | Random server-only secret of at least 32 characters for scope-bound save/CSRF seals. Store through the separately authorized Sites secret owner, never in Git or prompts. Rotation invalidates outstanding seals and needs deliberate outcome reconciliation. |
 | `SITES_INGRESS_MODE` | Leave unset until hosted trust checks pass. `verified-private-sites` enables the documented identity adapter; it is an operator assertion, not cryptographic verification or authentication by itself. |
-| `RECONSTRUCTION_MODE` | Normally unset. `quiesced-empty-store` admits an explicitly requested reconstruction into an entirely empty store, only after the old writer is quiesced. |
+| `RECONSTRUCTION_MODE` | Normally unset. `quiesced-empty-store` admits an explicitly requested reconstruction into the selected empty project scope, only after the old writer is quiesced. Other projects remain independent. |
+| `PROJECT_ENTRY_MODE` | Normally unset (legacy owner-only). `admitted-private-v1` enables private project entry on schema 5 or 6. It does not alter the hosted audience. |
+| `PROJECT_ADMITTED_EMAILS` | JSON array of up to 100 verified-ingress emails allowed to create/select their own projects when entry is enabled. It grants no access to another owner's project. |
+| `PUBLIC_SUCCESSION_MODE` | `verified-email-home-v1` enables the shared-work home for verified emails with project entry and migration 0011. Unset deployments retain the private admitted-recipient route. |
 
 Before real data, independently verify owner-private audience, authenticated
 identity forwarding, missing/duplicate/wrong identity refusal, overwrite of
@@ -1070,11 +2501,12 @@ sessions establish application authorization only. They do not qualify this
 platform boundary. Workspace admins/editors remain a platform trust boundary.
 
 Normal top-level entry may follow Sites sign-in or an external link. Only a
-query-free `GET /` with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`
-is exempt from the cross-site/same-site Fetch Metadata refusal. Exact
+supported entry navigation (`GET /`, exact `/?project=UUID`, enabled `/projects`,
+or exact `/participate/UUID`) with `Sec-Fetch-Mode: navigate` and
+`Sec-Fetch-Dest: document` is exempt from the cross-site/same-site Fetch Metadata refusal. Exact
 `Request.url` origin and any present `Origin` must still match `APP_ORIGIN`;
-owner, ingress, schema and mapping checks still apply. The exception includes
-only the existing configured-owner bootstrap, never arbitrary first-visitor
+identity, ingress, schema and applicable admission/mapping/grant checks still apply.
+The exception admits only ordinary entry, never arbitrary first-visitor
 ownership. API reads, exports, context reads, subresources, frames and mutations
 receive no exception; writes retain exact Origin, signed CSRF and request bindings.
 See the [Fetch Metadata destination contract](https://w3c.github.io/webappsec-fetch-metadata/#sec-fetch-dest-header)
@@ -1096,11 +2528,17 @@ not actual Sites identity forwarding or browser-level `ERR_BLOCKED_BY_CLIENT`.
 Sites consumes `.openai/drizzle/**` from the build. The same journal and SQL run
 through Drizzle's D1 migrator in the disposable real local D1 tests; snapshot
 regeneration and negative drift controls prevent schema/SQL divergence. Version,
-JSON, revision bounds, scoped foreign keys and both uniqueness constraints are
+JSON, revision bounds, scoped foreign keys and uniqueness constraints are
 also exercised directly in D1. The original two migrations remain unchanged.
 #1351 used schema 1 with only a JSON-envelope extension; #1372's file implementation
-added 0002/schema 2, and #1397 subsequently added 0003/schema 3. Current code
-requires the latter. The local compatibility test owners cover nonempty
+added 0002/schema 2, and #1397 added 0003/schema 3. The complete-originals
+Worker requires at least 0004/schema 4; project entry requires 0007/schema 5,
+and scoped work succession requires 0008/schema 6. Optional publication (0009)
+and participation application (0010) each add operational state at schema 6.
+The 0004 migration copies the old file headers and
+BLOBs, retains every revision, and adds scoped parts with cascading erasure.
+Apply it only through the established migration owner in a separately approved
+transition after a fresh backup. The local compatibility test owners cover nonempty
 old-writer upgrades without resealing historical bytes; their presence is not
 a new execution result. No live hosted migration or native schema change is
 performed by this documentation preparation.
@@ -1163,8 +2601,9 @@ list read; it does not resubmit the saved request. Access denial still clears
 private material. Change summaries compare trimmed, deduplicated/sorted definition
 meaning, including empty lists; raw input remains subject to server validation.
 
-All private HTML/assets/list/work/history/export and mutation paths authorize
-owner and configured scope. Writes and exact-context reads also require same
+The ordinary workspace HTML/assets/list/work/history/export and mutation paths
+authorize the owner and selected scope. The separate participant routes above
+authorize only the exact recipient/request/material/action grant. Writes and exact-context reads also require same
 origin and a signed, owner-bound CSRF cookie/header. No wildcard CORS, private
 cache, raw-error logging, remote source fetch, inference or active note HTML.
 Source locators are inert text. Saved context performs a new primary read against
@@ -1174,7 +2613,7 @@ cannot be revoked retroactively. Sign-out and bfcache return discard/reload it.
 
 Export includes the complete chain, format/schema/compatibility markers, original
 scope, fingerprints, observations and recorded times, excluding login/secret/seals.
-Reconstruction validates everything before an atomic D1 batch into an empty store;
+Reconstruction validates everything before an atomic D1 batch into an empty project scope;
 unknown versions, missing parents, altered entries and partial import failures
 refuse/roll back. Hashes detect inconsistent content, not independent authorship
 or a malicious party recomputing every hash. Imported authorship remains an

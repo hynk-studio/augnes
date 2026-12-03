@@ -26,6 +26,14 @@ this implementation does not install it or activate a reviewer.
    for preparation, waiting, execution, coordination, integration and switching.
    Say `unknown` where unobserved. Labels describe arrangements; there is no
    mandatory four-mode enum or implication that roles equal executors.
+
+   Check the source directly when doing so takes little effort. If a contributor
+   already has a finding that changes someone else's next step, share it with
+   that person before they start the affected work. Include the source and what
+   the finding applies to. While waiting for a finding, start with work that
+   will be useful under any outcome. Work that depends on the finding can start
+   early when the cost of waiting outweighs the expected cost of rework.
+
 3. Review the returned ordinary revision preview and explicitly save it with the
    existing work-revision tools. Preparation itself writes nothing. Read fresh
    work after saving. A direct or existing-asset choice can now complete under
@@ -34,10 +42,24 @@ this implementation does not install it or activate a reviewer.
 4. For configured review, the chosen option needs a currently configured
    `review_connection` for `action: participate`. Supply the actual consumer's `purpose`, `question`,
    `success`, `checks`, `dependency_order`, `material_refs` and `recheck` conditions.
-   Select whole excerpts whose bytes suffice for that bounded review. Inspect the
-   returned material and request arguments, then explicitly use the existing
-   `augnes_review_repository_work` request action. The reviewer uses
-   `augnes_read_review_request` before `augnes_reply_to_review`. No Events activation
+   Use `material_refs` to name the whole excerpts needed to answer the question.
+   Before sending, check what this recipient can read. Even if the request names
+   one excerpt, `augnes_read_review_request` returns the question, the work
+   definition and every selected note in the current packet, including the saved
+   choice. For a numbered reference inside that material, use the
+   [explicit source follow](#following-a-reference-in-a-review) to keep the
+   lookup separate from the sources the reviewer cites.
+
+   If that scope exceeds what the recipient needs or is permitted to see,
+   narrow the source selection through ordinary revision and prepare a fresh
+   choice and request on the revised work. To keep the work definition or other
+   selected notes private, choose the
+   [manual contribution route](#manual-contribution-without-a-configured-reviewer-1511),
+   select only the permitted excerpts, and inspect `delivery` before relaying it.
+
+   Inspect the prepared material and request arguments before using the `request`
+   action of `augnes_review_repository_work` to send a configured request. The
+   reviewer reads that request before using `augnes_reply_to_review`. No Events activation
    is needed for this supported explicit-call path. Configured access alone is
    neither delivery nor observed competence.
 5. Read back the exact returned response. Deliberately use, partly use, retain,
@@ -62,6 +84,39 @@ one linked assessment form a loop. Ordinary source revision, retained lookup and
 explicit reselection can compose another loop while preserving earlier packets.
 The optional preparation below connects one next arrangement to its assessed
 predecessor without a separate manually authored continuity note.
+
+### Following a reference in a review
+
+After `augnes_read_review_request` returns the original notes, the reviewer can
+open a specific destination through a number found in an origin note. Call the
+same tool with `request_ref`, its `read_binding` and a `follow_source` step
+like the one below.
+
+```json
+{
+  "from_source_binding": "<dispatch register binding>",
+  "reference": "RT46",
+  "to_source_binding": "<corrected instruction binding>"
+}
+```
+
+The read returns the chosen whole note and a `lookup_witness` for the observed
+step. To continue from that destination, supply the returned witness as
+`previous_witness` on the next follow. In `augnes_reply_to_review`, `source_refs`
+names the sources the reviewer cites. The reviewer session automatically
+attaches the observed paths ending at those citations. A reviewer can choose
+specific paths, or carry an issued path to a fresh session, by passing
+`lookup_witnesses`. An explicit empty list selects citations alone. The client
+can hold eight paths per read for eight pending reviews. At capacity a follow
+returns `lookup_retention: "explicit_witness_required"` with its witness.
+Only the reply stores the paths. Direct citations and the observed steps are separate fields
+in the saved response. The lookup establishes which note was opened. Assessing
+whether the instruction applies remains part of the review.
+
+When the origin retains the reply through ordinary preview and save, the
+successor can expand its lookup paths in **Current work definition → Current
+selected source notes**. Each step gives the original source identities and
+the number followed.
 
 ## Manual contribution without a configured reviewer (#1511)
 
@@ -235,8 +290,95 @@ node --import tsx scripts/test-operating-profile-contribution.ts /absolute/new/o
 ```
 
 Direct work, existing assets, non-use, configured review and manual requests
-without a profile keep their existing paths. Same-task ordinary re-entry is the
-continuation boundary; cross-project WorkHandoff eligibility is unchanged.
+without a profile keep their existing paths. The original #1523 exercise proves
+same-task re-entry. The distinct-task composition below adds a different outcome
+using the existing writers; cross-project WorkHandoff eligibility is unchanged.
+
+## Continue a checked contribution in a different task (#1532)
+
+For an eligible unexecuted ordinary task in the same project, the existing
+source-revision and new-work tools can already carry the exact selected cycle.
+No additional transfer store, protocol or runtime wrapper is needed. The missing
+demonstration was an already checked profile contribution informing an actual
+different purpose and new artifact, followed by saved re-entry.
+
+1. Resume and read the origin's execution choice. Deliberately select the one
+   request, original return, decision and feedback to reuse. While still in the
+   origin, resolve their exact content-addressed note locators and pinned full
+   OperatingProfile with `augnes_lookup_repository_retained_sources`. Inspect
+   each complete result, including its original source binding and selection.
+   Use only those explicit references; a no-match or truncated lookup cannot
+   establish a complete dependency set.
+2. Preview/save an ordinary source revision with the exact `retained_source_refs`
+   for any deselected dependencies. Keep the linked execution-choice note too.
+   Review capacity explicitly: the six notes are choice, profile, request,
+   original, decision and feedback. Original requested excerpts and checked
+   result excerpts are already embedded unchanged in request and decision.
+   If needed, explicitly deselect those duplicate selected excerpts while
+   retaining unrelated origin notes. Preserve every old packet. If a necessary
+   dependency is unavailable or the complete selection exceeds current bounds,
+   stop this transfer and explicitly correct or reselect while access exists.
+3. Call `augnes_preview_repository_new_work` with the fresh Resume binding, a
+   genuinely different `goal`, `success_criteria`, `non_goals`, and `sources`:
+   `keep` the exact six source bindings, `add` the new task's permitted input
+   and a bounded lineage/omissions note, and provide `omitted_sources` with a
+   reason for each selected origin source not carried forward. The lineage note
+   records origin purpose/task/packet, exact historical decision/feedback refs,
+   omissions and unavailable dependencies. Review the preview, then explicitly
+   call `augnes_prepare_repository_new_work` with its `previewBinding`.
+   `keep` preserves source bytes, revision and trust; do not re-author an old
+   judgment as current or relabel imported material to satisfy a parser.
+4. A fresh process Resumes the recipient and reads ordinary work sources plus
+   execution choice. The recipient has its own task identity and purpose.
+   Its inherited decision remains `different_task` / `reassessment_required`.
+   The new-task writer does not finish the origin or adopt its obligations.
+   Retained lookup now covers only the recipient's task segment. It cannot
+   fetch an origin-only deselected note; importing a bare pointer is insufficient.
+5. Evaluate the exact prior material against the new inputs. Keep valid findings,
+   reconsider affected conclusions, and state which unfinished obligation this
+   task adopts. Save the actual new report through ordinary preview/save.
+   Explicitly deselect the historical decision/feedback to retain them in the
+   recipient's history before preparing a separate `assess` with `reassessment`.
+   Name the prior decision in the retained lineage, and preserve non-use reasons.
+   Save and read back the new decision and feedback. Historical judgments remain
+   available through their exact retained locators; they are not overwritten.
+6. Reopen through Resume and the same ordinary readers. Recover the stable
+   recipient task, full profile/step, original return, exact historical judgment,
+   current input/report, new use decision and remaining work. Changed current
+   input requires another deliberate assessment, not a silently refreshed label.
+
+Eight selected notes, 2,000 Unicode characters per note and the native aggregate
+byte budget still apply. The demonstrated recipient first selects all six
+historical notes plus lineage and new input (eight). It then explicitly retains
+completed historical dependencies in its **own** history to make room for the
+report and current decision. A decision also embeds selected downstream bytes:
+the case keeps its complete report selected and names it by fingerprint in a
+separate complete calculation note. That bounded calculation is the decision's
+explicit result material, not a truncation of the original contribution.
+
+```sh
+node --import tsx scripts/test-profile-task-continuation.ts
+# New absolute output directory preserves the synthetic originals and reports:
+node --import tsx scripts/test-profile-task-continuation.ts /absolute/new/output
+```
+
+The exposed controlled case starts with the #1523 manifest comparison, declined
+disabling advice and unresolved identity/approval. A separate reconciliation task
+receives four new events and identity/change records. Its new report accounts for
+280 bytes: 200 reconciled within the supplied approval window, 50 with approval
+unresolved and 30 with actor identity unresolved. Supplied identity records remain
+unverified declarations. No disabling or remediation obligation is adopted.
+Independent fixed expectations check every output row and total; another process
+reopens the byte-identical saved report. The receiver never reads producer private
+artifacts or a stored answer. Supported revision/reselection, dependency faults,
+capacity, project/task scope, stale basis and atomic save controls remain separate.
+
+This establishes controlled same-project cross-task continuation and fresh-process
+reconstruction. Actual model understanding and independent participation are
+NOT_RUN; comparative usefulness is NOT_EVALUATED and full W2 is NOT_ESTABLISHED.
+It adds no model trial, receipt, capability grant or installed adoption. The
+completed-stateless-observation and receipt-lineage requirements of WorkHandoff
+v0.1 remain unchanged; that contract is not an ordinary-note transfer route.
 
 ## One result-informed next arrangement (#1498)
 

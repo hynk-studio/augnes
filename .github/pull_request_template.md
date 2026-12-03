@@ -1,39 +1,14 @@
-# Summary / outcome
+## Outcome
 
-- What changed, and what outcome does this PR produce?
-- For material method changes or improvement claims only: target/opportunity → working hypothesis → observed behavioral/result change; burden/cost limits; next decision/uncertainty (including no-change). Distinguish development, correctness, and usefulness evidence.
-
-## Scope / changed responsibilities
-
-- Changed responsibilities and files:
-- Responsibilities intentionally preserved or delegated:
-- User, data, runtime, Core/protocol, and compatibility impact:
-
-## Authority / non-goals
-
-- Authority impact:
-- Non-goals and actions not taken:
-
-Call out semantic, execution, external-effect, publication and merge authority changes.
-A shorter description must preserve meaningful authority, safety, data and compatibility effects.
+Describe the change and its material effects on users, data, compatibility or
+authority. Include the comparison behind a claimed improvement when relevant.
 
 ## Verification
 
-- Focused checks and results:
-- Local Canonical planner result, when applicable:
-- Deciding exact-head command and result, when applicable:
-- Receipt path/fingerprint; execution/coverage, validity, safety and current-main applicability:
-- Attempt family and any substantiated infrastructure repair/recovery:
+Give the exact candidate, required checks and original results from the
+environments that exercised them. For a registered Mac check, name the
+dependency and what was observed. For a Canonical run, identify its validated
+receipt and the checks it covers. Link other evidence for the remaining
+checks or describe the gap and what would resolve it.
 
-Use the [verification policy](https://github.com/hynk-studio/augnes/blob/main/.github/LOCAL_CANONICAL_VERIFICATION.md) for applicability.
-Ordinary prose may state “not applicable”; no invented planner result or receipt.
-
-Include exact environment, Browser/App/MCP/runtime, migration, security,
-publication, or structured-evidence details only when the PR actually uses or
-changes those surfaces. Local evidence is review material, not hosted
-reproduction, approval, publication authority, or merge authority.
-
-## Skipped checks / remaining risks
-
-- Skipped checks with concrete reasons:
-- Remaining risks, limitations, or follow-up work:
+[Verification policy](https://github.com/hynk-studio/augnes/blob/main/.github/LOCAL_CANONICAL_VERIFICATION.md) · [Review principles](https://github.com/hynk-studio/augnes/blob/main/AGENTS.md#practical-review-and-closure)

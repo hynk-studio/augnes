@@ -29,6 +29,69 @@
       "when": 1791158400000,
       "tag": "0003_cumulative_history",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1793721087714,
+      "tag": "0004_complete_exchange_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1793865990631,
+      "tag": "0005_return_destination",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1794000000000,
+      "tag": "0006_request_participation",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1794405032359,
+      "tag": "0007_independent_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1794438872137,
+      "tag": "0008_work_continuation",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1794484800000,
+      "tag": "0009_public_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795039834666,
+      "tag": "0010_request_applications",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795339013491,
+      "tag": "0011_received_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795381068719,
+      "tag": "0012_read_only_sharing",
+      "breakpoints": true
     }
   ]
 }

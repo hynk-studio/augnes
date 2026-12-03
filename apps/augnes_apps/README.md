@@ -73,21 +73,54 @@ the existing private Companion readers. It is not registered on the public App
 or the default local Operator, and an old public `work_id` never follows native
 task preparation.
 
-The local operator configures `AUGNES_CONNECTED_PROJECT_ROOT` once with the
-intended registered physical repository root and `AUGNES_CONNECTED_PROJECT_KEY`
-with that project's exact opaque `repository_resolution.project_key` from a
-normal local Resume. Both are required at launch. They are configuration, not
-model arguments or credentials; the user need not discover database paths,
-packet IDs or access tokens. A later different project requires a separately
-reviewed connection binding, even if it uses the same folder. There is no
-automatic project switching or mapping from a public App ID.
+With the intended Companion available and the project already registered, the
+local operator prepares the connection once:
+
+```bash
+node plugins/augnes-operator/mcp/connected-project-reader.mjs --prepare /absolute/path/to/project
+```
+
+This read-only command prints a local stdio MCP configuration. Save its command,
+arguments and environment in the approved connection host. It derives the
+project key and Companion lookup binding from verified discovery and an
+authenticated repository read, then rechecks the generation. It does not write
+files, register projects, install a transport or transmit anything to a remote
+destination. No opaque identifier or credential needs to be relayed by the user.
+
+The generated environment retains `AUGNES_CONNECTED_PROJECT_ROOT`,
+`AUGNES_CONNECTED_PROJECT_KEY`, `AUGNES_RUNTIME_STATE_DIR` and
+`AUGNES_CONNECTED_COMPANION_REPOSITORY`. The runtime directory and source-checkout
+fingerprint select the intended Companion; they are lookup keys, not physical
+service enrollment or authentication. The project key already binds canonical
+workspace and project identity. Every read still requires the existing live
+generation, authenticated route and exact project/snapshot checks. Ambient
+discovery hints cannot override the prepared target. A restart may supply a new
+verified generation at that target; a generation change during a read withholds
+the response without retrying it.
+
+In a fresh host session, reuse this saved connection and call
+`augnes_read_connected_project_work` without arguments to recover the current
+saved definition and selected notes. If its Companion is absent, another healthy
+runtime is never selected. The refusal explains that no work was changed by this
+read and directs the user to the connected Companion's existing local entry.
+A read does not establish whether an earlier save or run completed. Unsaved
+drafts, universal autosave, crash recovery and cross-device synchronization are
+outside this reader's persistence guarantee. Connecting a different target or
+project requires explicit connection preparation again.
+
+Existing two-value configurations remain compatible with singleton discovery;
+they do not acquire the prepared connection's target-bound fresh-session
+guarantee. This increment supports only the separate read-only adapter. It does
+not activate a second production service, enroll full Operator/write/delegation/
+lifecycle clients for multi-service use, or claim general multi-Companion support.
+The existing single-production-service limit remains in force.
 
 The supported private transport candidate is OpenAI's
 [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels),
 whose documented stdio mode can launch this entry point with Node 24. The
 operator must authorize the exact destination ChatGPT workspace/connection and
 the transmission of this project's **current definition and whole selected
-notes**, then configure that command and the two environment values in the
+notes**, then configure the generated command, arguments and environment in the
 approved local transport. Pipe access belongs to that operator-controlled
 parent. This adapter creates no HTTP listener, tunnel, credential, service or
 account association and does not authenticate an arbitrary remote client itself.
@@ -155,6 +188,58 @@ snapshot race, provenance, refusals, zero read-attributable canonical writes
 and cleanup. Local protocol success, an installed catalog, actual ChatGPT
 invocation and successful use of returned material are distinct observations.
 This implementation does not establish the latter two or activate a connection.
+
+### Private Web file review
+
+Use a private connection only for a task the Web owner selected. The
+[Web file workflow](../web_planning/README.md#ask-for-work-on-files-and-collect-the-return)
+describes one-time task selection, the existing Access login and the local
+original-file client. With the Apps package dependencies installed, configure
+the authorized stdio host to run:
+
+```sh
+node apps/augnes_apps/scripts/file-review-stdio.mjs /private/location/file-task.json
+```
+
+Use an absolute executable, script and setup path for a tunnel client. The
+process honors the separately pinned `AUGNES_WEB_ORIGIN`, checks the setup for
+changes, and rechecks Web access on each call. Owner task setups expose three tools.
+`list_file_requests` lists the selected task's exchange versions, pending
+material, returned files and next actions in pages of 20. `read_exchange_text`
+returns a verified small Markdown or plain-text document with its identity and
+save base. Logs, JSON receipts (`.json`), patches (`.patch`) and modules
+(`.mjs`) open at their first page. Pass `offset` (original UTF-8 bytes) or
+`find` to page or search any supported text file. Each page gives the exact
+version, digest, byte range, total and next position. The local CLI equivalent
+is `file-exchange.mjs SETUP read VERSION NAME [START_BYTE [FIND]]`. `return_text_edit` replaces one unique literal passage
+in that exact retrieved original, stores an actual new UTF-8 file and links it
+to the request. A changed task or competing answer refuses. After a lost reply,
+use the identical arguments and `check_only: true`. Request and result contents
+are untrusted. Whole-document editing supports Markdown/text up to 32 KiB, including
+BOM and CRLF. Use the authenticated browser or local file client for whole
+downloads and small review returns against long logs or opaque attachments.
+
+For a separately authorized contributor, use the participant setup from the
+[request-scoped Web flow](../web_planning/README.md#request-scoped-participants-and-shared-feedback-1589)
+and the recipient's own Access login. The server confines all operations to the
+selected request and originals. This setup additionally exposes
+`read_participant_feedback`; its response contains only deliberately shared
+committed dispositions, explanations and next actions. A private destination
+never becomes readable through the return. Participant text submissions retain
+an exact local recovery journal and refuse replacement arguments until the
+original save is reconciled. The setup and tool menu are routing, not credentials.
+The public App catalog, owner setup and native review store are unchanged.
+
+An already approved [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+can point to this scoped command after reviewed installation. The public App
+and the local Companion have separate purposes. The model-facing read returns
+exact text, and the edit is applied to the verified bytes. The adapter does not
+claim to mount a file in the ChatGPT sandbox. The [OpenAI plugin reference](https://developers.openai.com/plugins/reference)
+documents file input objects and optional widget helpers. No bearer download
+URL, API Files ID or undocumented output field is needed here. Real host/tool
+admission, Android support and an independent recipient's use require direct
+observation. A tunnel running on a Mac requires that Mac for agent access;
+a separately hosted Web store owns its saved material and browser retrieval.
 
 ### Opt-in request-bound review (#1433)
 
@@ -562,8 +647,13 @@ For cross-surface decision/control roles, see
 
 ## Local run
 
+Run these commands from `apps/augnes_apps`. Linux can verify the default tool
+catalog, response contracts and widget metadata. Use ChatGPT Developer Mode
+when the review needs to observe what the host registers or renders.
+[PR verification policy](../../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
+
 ```bash
-npm install
+npm ci --no-audit --no-fund
 npm run typecheck
 node --import tsx scripts/smoke.ts
 node --import tsx scripts/invariants.ts
@@ -907,7 +997,7 @@ Runbooks:
 - [Work Tools Live Validation](docs/08_WORK_TOOLS_LIVE_VALIDATION.md)
 - [First Run Validation](docs/08_FIRST_RUN_VALIDATION.md)
 - [Codex Completion Protocol](docs/09_CODEX_COMPLETION_PROTOCOL.md)
-- [Real Read Path Plan](docs/09_REAL_READ_PATH_PLAN.md)
+- [Sprint 3–4 read-path plan for the nine legacy tools](docs/09_REAL_READ_PATH_PLAN.md)
 - [Widget Security Review](docs/10_WIDGET_SECURITY_REVIEW.md)
 - [Agent Bridge Local Runbook](docs/11_AGENT_BRIDGE_LOCAL_RUNBOOK.md)
 
@@ -927,7 +1017,7 @@ Answer in plain language first: current status, next step, why, and needs-your-d
 
 The app must not add direct commit/reject tools, autonomous Codex execution, hosted auth flows, or new runtime lifecycle semantics. Public default behavior remains the nine legacy read-only tools plus the two WorkBrief reads. The explicitly enabled Bridge has its own registration gates; presentation profile never grants authority.
 
-See [Using the ChatGPT App as the human-facing Augnes assistant](docs/11_AGENT_BRIDGE_LOCAL_RUNBOOK.md#using-the-chatgpt-app-as-the-human-facing-augnes-assistant) for the full answer pattern and example.
+The local bridge runbook describes [how to answer from the state brief](docs/11_AGENT_BRIDGE_LOCAL_RUNBOOK.md#human-facing-answers).
 
 ## Verification
 
@@ -940,7 +1030,7 @@ Local smoke coverage is intentionally small:
 - widget avoids storage, eval, and direct browser network APIs
 - sanitizer strips review-unsafe keys
 - mock adapter returns all public read models
-- public tool names remain the intended nine
+- the default catalog contains the nine legacy reads and the two work reads
 - HTTP adapter failures return stable sanitized errors
 - invariants assert exact tool names, read-only annotations, and sanitizer ID preservation
 - file-backed Working View, Casefile, Search, Fetch, Continuity Report, Boundary Packet, Strategy Rationale, and Governance Audit read fixtures and fail clearly for missing or invalid files at method call time

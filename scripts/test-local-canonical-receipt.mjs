@@ -1,6 +1,17 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { ATTEMPT_CONTRACT, hasRetiredQualificationMarker, supportsSourceCorrection, beginAttempt, finishAttempt, readSourceCorrectionProof, reconstructAttemptTip, inspectAttemptRecords } from "./local-canonical-attempts.mjs";
+import { acquireCheckoutVerificationOwnership, releaseCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
+import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "./canonical-test-environment.mjs";
+import { createPrivateReviewExport, inspectPrivateReviewExport } from "./local-canonical-review-export.mjs";
+import { digest, freezeInputContract } from "./local-canonical-inputs.mjs";
+import { beginBrowserUse } from "./local-canonical-browser-identity.mjs";
+import { RECIPIENT_CHECK_IDS, selectionDigest } from "./canonical-verification-selection.mjs";
+import { buildPhasePlan } from "./run-local-canonical-verification.mjs";
+
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 
 import {
@@ -14,6 +25,7 @@ import {
 } from "./local-canonical-receipt.mjs";
 
 import { baseReceipt, validContext, policyPhaseIds } from "./fixtures/local-canonical-receipt-v3.mjs";
+import { INTEGRATION_BASE_CONTRACT } from "./local-canonical-integration-base.mjs";
 
 assert.equal(
   canonicalSerialize({ z: 1, a: { d: 2, c: 3 } }),
@@ -41,6 +53,10 @@ assert.deepEqual(inspectReceiptForDecision(finalized, validContext), {
   dimensions: { execution: "complete_pass", historical_integrity: "intact", evidence_validity: "valid_in_recorded_context", safety: "legacy_recorded_scope", current_merge_applicability: "matches_observed_context" },
 });
 assert.deepEqual(finalized.integration_base, baseReceipt.integration_base);
+const mixedBaseContract = structuredClone(baseReceipt);
+mixedBaseContract.integration_base.contract = INTEGRATION_BASE_CONTRACT;
+assert(inspectReceiptForDecision(finalizeReceipt(mixedBaseContract), validContext).issues.includes("receipt_integration_base_provenance_invalid"),
+  "historical v3 receipts cannot acquire declared-base v2 semantics");
 for (const mutate of [
   (value) => { value.requested_base_sha = "9".repeat(40); },
   (value) => { value.tested_head_sha = "9".repeat(40); },
@@ -78,6 +94,7 @@ for (const [current, issue] of [
   [{ ...validContext.currentIntegrationBase, status: "refused", observation: null }, "receipt_current_integration_base_unavailable"],
   [{ ...validContext.currentIntegrationBase, observation: { ...validContext.currentIntegrationBase.observation, sha: "9".repeat(40) } }, "receipt_stale_integration_base"],
   [{ ...validContext.currentIntegrationBase, base_is_ancestor_of_head: false }, "receipt_current_integration_base_invalid"],
+  [{ ...validContext.currentIntegrationBase, contract: INTEGRATION_BASE_CONTRACT }, "receipt_current_integration_base_invalid"],
   [{ ...validContext.currentIntegrationBase, checked_at: "2026-07-23T00:00:00.000Z" }, "receipt_current_integration_base_invalid"],
 ]) {
   assert(inspectReceiptForDecision(finalized, { ...validContext, currentIntegrationBase: current }).issues.includes(issue));
@@ -103,10 +120,6 @@ operatingPolicyReceipt.dependencies.policy =
   "operating_policy_only_no_dependency_install";
 const operatingPolicyPhaseIds = [
   "operating-policy-validator",
-  "operating-policy-planner-contract",
-  "operating-policy-executor-contract",
-  "operating-policy-receipt-contract",
-  "operating-policy-verification-contract",
 ];
 operatingPolicyReceipt.phases = operatingPolicyPhaseIds.map((id) => ({
   ...structuredClone(baseReceipt.phases[0]),
@@ -229,6 +242,20 @@ const reuseContext = {
   expectedPhaseIds: reuseReceipt.evidence.planner_targeted_phase_ids,
 };
 assert.equal(inspectReceiptForDecision(finalizeReceipt(reuseReceipt), reuseContext).valid_deciding_evidence, true);
+// Old receipts keep all three installs. A current pure reuse owner needs root
+// and Apps. Removing Apps is invalid even with a self-consistent phase list.
+const scopedReuse = structuredClone(reuseReceipt);
+scopedReuse.dependencies.policy = "owner_targeted_clean_npm_ci_for_selected_checks";
+scopedReuse.phases = scopedReuse.phases.filter(phase => phase.id !== "dependencies-web-planning");
+for (const missing of [null, "dependencies-nested"]) {
+  const sample = structuredClone(scopedReuse);
+  sample.phases = sample.phases.filter(phase => phase.id !== missing);
+  const ids = sample.phases.map(phase => phase.id);
+  sample.evidence.planner_targeted_phase_ids = ids;
+  const result = inspectReceiptForDecision(finalizeReceipt(sample), { ...reuseContext, expectedTargetedPhaseIds: ids, expectedPhaseIds: ids });
+  assert.equal(result.valid_deciding_evidence, missing === null);
+  if (missing) assert(result.issues.includes("receipt_targeted_dependency_provenance_invalid"));
+}
 for (const mutate of [
   (r) => r.phases.pop(),
   (r) => r.phases.push(structuredClone(r.phases.at(-1))),
@@ -353,6 +380,115 @@ for (const [label, mutate, issue] of [
   mutate(candidate, context);
   const result = inspectReceiptForDecision(finalizeReceipt(candidate), context);
   assert.equal(result.valid_deciding_evidence, false, label); assert(result.issues.includes(issue), `${label}: ${result.issues}`);
+}
+// A fully passing synthetic v4 receipt for the new workload, then independent
+// stock against missing, stale, mislabelled and interrupted evidence.
+{
+  const receipt = structuredClone(targetedReceipt);
+  receipt.receipt_version = 4;
+  const tree = receipt.repository.tree_sha = "7".repeat(40);
+  const base = receipt.repository.base_sha, head = receipt.repository.head_sha;
+  const selection = { schema: "augnes.verification-selection.v1", base, head, tree,
+    checks: ["web-succession-browser"], reason: "Verify the recipient draft." };
+  const ids = [...targetedPhaseIds.slice(0, 4), ...RECIPIENT_CHECK_IDS];
+  const definitions = buildPhasePlan({ mode: "changed", selectedPlan: "owner-targeted", baseSha: base, headSha: head,
+    targetedPhaseIds: ids, selection });
+  const ownerIds = ["reviewed-recipient-presentation"];
+  Object.assign(receipt.evidence, { verification_selection: selection, planner_targeted_phase_ids: ids,
+    planner_owner_ids: ownerIds, planner_browser_phase_ids: ["web-succession-browser"] });
+  const resourcesOwner = createCanonicalTestResourceRoot("ag-resource-test-");
+  try {
+    const file = path.join(resourcesOwner.root, "fixture-browser");
+    writeFileSync(file, "fixture browser observation\n", { mode: 0o700 });
+    const use = beginBrowserUse(file, { consumer: "web-planning", env: {}, emit() {} });
+    use.version("Fixture/1.0"); use.version("Fixture/1.0", "cdp");
+    const observation = use.finish();
+    receipt.phases = definitions.map(def => ({ ...structuredClone(baseReceipt.phases[0]), id: def.id,
+      command: def.display, cwd_scope: def.cwdScope, exclusive: def.exclusive, browser: def.browser,
+      base_sha: def.base_sha, head_sha: def.head_sha, environment_fingerprint: "a".repeat(64),
+      browser_use: def.browser ? [observation] : [], cleanup: { completed: true, remaining_owned_processes: 0,
+        termination_reason: "natural_exit", exit_observed: true, streams_closed: true, listener_residue_count: def.browser ? 0 : null } }));
+    const resources = ["codex-preferences", "user-instructions", "auth-location", "git-config", "node-executable", "browser-executable"]
+      .map(id => ({ id, file, classification: "execution", ...(id === "browser-executable" ? { readOnlyExecutable: true } : {}) }));
+    const inputs = freezeInputContract({ pathKind: "canonical-conservative-v1", resources, binding: {
+      head, tree, executor_fingerprint: receipt.executor.source_fingerprint, selection_sha256: selectionDigest(selection),
+      phase_inventory: digest(definitions), phase_environment_fingerprints: ids.map(id => ({ id, fingerprint: "a".repeat(64) })) } });
+    inputs.check(); receipt.inputs = inputs.snapshot();
+    receipt.attempt = { contract: ATTEMPT_CONTRACT, number: 1, attempt_id: receipt.run.id, head, tree,
+      contract_fingerprint: receipt.inputs.fingerprint, selection_sha256: selectionDigest(selection),
+      prior_attempt_id: null, recovery: null, budget: { initial: 1, recovery: 1 } };
+    receipt.outcome = { disposition: "completed_success", execution: "complete_pass", validity: "valid_within_observed_scope", safety: "preserved_within_observed_scope" };
+    const context = { ...targetedContext, expectedPhaseIds: ids, expectedTargetedPhaseIds: ids, expectedOwnerIds: ownerIds,
+      expectedDefinitions: definitions, expectedSelection: selection, currentAttemptRecordsValid: true, currentInputStateValid: true };
+    const inspect = value => inspectReceiptForDecision(finalizeReceipt(value), context);
+    assert.deepEqual(inspect(receipt).issues, []);
+    for (const mutate of [
+      r => { delete r.evidence.verification_selection; }, r => { r.evidence.verification_selection.reason += " altered"; },
+      r => { r.inputs.binding.phase_inventory = "a".repeat(64); }, r => { r.phases.pop(); },
+      r => { r.phases.at(-1).browser_use = []; }, r => { r.phases.at(-1).browser = false; },
+      r => { r.phases.at(-1).command = "npm test"; }, r => { r.phases.at(-1).cleanup.streams_closed = false; },
+      r => { r.evidence.planner_browser_phase_ids = []; }, r => { r.phases.at(-1).status = "not_run"; },
+    ]) {
+      const copy = structuredClone(receipt); mutate(copy);
+      assert.equal(inspect(copy).valid_deciding_evidence, false);
+    }
+    // A scoped receipt binds the commands actually run and keeps every
+    // remaining obligation in the planner. Neither receipt mode can upgrade it.
+    for (const mode of ["changed", "full"]) {
+      const full = mode === "full";
+      const sample = structuredClone(receipt);
+      const check = full ? "dependencies-root" : "web-continuation-client";
+      const plan = full ? buildPhasePlan({ mode, selectedPlan: "full-canonical", baseSha: base, headSha: head }) : definitions;
+      const observed = plan.filter(def => def.id === check || def.id === "targeted-change-validator");
+      const requirement = { changed_path: full ? "package-lock.json" : "apps/web_planning/src/continuation-client.js.txt",
+        observation: full ? "Observe the Darwin native package installation" : "Check the installed client integration on macOS",
+        checks: [check] };
+      const browserIds = plan.filter(def => def.browser).map(def => def.id);
+      Object.assign(sample.evidence, { mode, selected_plan: full ? "full-canonical" : "owner-targeted", mac_scope_only: true,
+        mac_requirement: requirement, deciding: false, transferable: false, planner_browser_phase_ids: browserIds,
+        planner_targeted_phase_ids: full ? [] : ids });
+      if (full) delete sample.evidence.verification_selection;
+      sample.dependencies.policy = "mac_scoped_clean_npm_ci_for_selected_checks";
+      sample.dependencies.installed_trees = full ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required";
+      sample.phases = observed.map(def => structuredClone(receipt.phases.find(row => row.id === def.id)));
+      const binding = { ...receipt.inputs.binding, mac_requirement_sha256: digest(requirement),
+        phase_inventory: digest(observed), phase_environment_fingerprints: observed.map(def => ({ id: def.id, fingerprint: "a".repeat(64) })) };
+      if (full) delete binding.selection_sha256;
+      const scopedInputs = freezeInputContract({ pathKind: "canonical-conservative-v1", resources, binding });
+      scopedInputs.check();
+      sample.inputs = scopedInputs.snapshot();
+      sample.attempt.contract_fingerprint = sample.inputs.fingerprint;
+      sample.attempt.mac_scope_sha256 = digest({ requirement: binding.mac_requirement_sha256,
+        phase_ids: observed.map(def => def.id) });
+      if (full) sample.attempt.selection_sha256 = null;
+      const other = plan.filter(def => def.id !== "targeted-change-validator" && !def.id.startsWith("dependencies-") && def.id !== check).map(def => def.id);
+      const expectedMacRoute = { status: "use_focused_mac_evidence", mac_requirement: requirement, other_checks: other };
+      const scopeContext = { ...context, expectedMacRoute, expectedBrowserPhaseIds: browserIds,
+        expectedSelection: full ? null : selection, expectedSelectedPlan: sample.evidence.selected_plan,
+        expectedTargetedPhaseIds: sample.evidence.planner_targeted_phase_ids,
+        expectedDefinitions: observed, expectedPhaseIds: observed.map(def => def.id) };
+      const read = (value, options = scopeContext) => inspectReceiptForDecision(finalizeReceipt(value), options);
+      const result = read(sample);
+      assert.deepEqual(result.issues, []);
+      assert.equal(result.valid_scoped_evidence, true);
+      assert.equal(result.valid_deciding_evidence, false);
+      assert.deepEqual(result.observed_checks, [check]);
+      assert.deepEqual(result.other_checks, other);
+      assert.equal(result.dimensions.current_merge_applicability, "requires_other_evidence");
+      for (const mutate of [value => { delete value.evidence.mac_scope_only; },
+        value => { value.evidence.deciding = value.evidence.transferable = true; },
+        value => { value.evidence.mac_requirement.observation += " altered"; },
+        value => { value.phases.at(-1).command = "npm test"; }, value => { value.phases.pop(); },
+        value => { value.capacity_ownership.released = false; }]) {
+        const copy = structuredClone(sample);
+        mutate(copy);
+        const rejected = read(copy);
+        assert.equal(rejected.valid_deciding_evidence, false);
+        assert.notEqual(rejected.valid_scoped_evidence, true);
+      }
+      assert.equal(read(sample, { ...scopeContext, expectedMacRoute: null }).valid_scoped_evidence, false);
+    }
+  } finally { assert(cleanupCanonicalTestResources([resourcesOwner])[0].completed); }
 }
 assert.deepEqual(
   inspectReceiptForDecision(finalizedTargetedReceipt, targetedContext),
@@ -814,6 +950,177 @@ assert(
   ).issues.includes("receipt_source_identity_invalid"),
 );
 
+
+// A retired route is data, not a legacy admission capability. These small
+// controls replace the removed issue-specific proof/replay fixture families.
+const completedSourceKinds = ["browser_input_replacement", "observer_repair", "corrected_timeout", "condition_requalification", "guide_cancellation_correction"];
+const completedSourceMarkers = ["browser_replacement", "browser_authority", "input_replacement_consumed", "browser_input_path", "browser_input_sha256", "observer_authority", "observer_repair_consumed", "timeout_authority", "corrected_timeout_consumed",
+  "condition_authority", "condition_requalification_consumed", "guide_authority", "guide_correction_consumed"];
+const retiredProofs = [
+  ...["spent-acquisition-reviewed-workload-v1", "spent-terminal-git-successor-workload-v1", false, null].flatMap(reviewed_workload =>
+    [undefined, "augnes.local-canonical-source-correction.v1", "augnes.local-canonical-source-correction.v2", "augnes.local-canonical-source-correction.v7"].map(schema =>
+      ({ schema, kind: "reviewed_revision", commission: { reviewed_workload } }))),
+  ...["augnes.local-canonical-browser-replacement.v1", "augnes.local-canonical-browser-authorization.v1"].map(contract =>
+    ({ schema: "augnes.local-canonical-source-correction.v2", kind: "source_revision", contract })),
+  ...[3, 4, 5, 6].flatMap(version => [undefined, "wrong", "source_revision", "reviewed_revision"].map(kind =>
+    ({ schema: `augnes.local-canonical-source-correction.v${version}`, kind }))),
+  ...completedSourceKinds.flatMap(kind => [undefined, "augnes.local-canonical-source-correction.v1", "augnes.local-canonical-source-correction.v7"].map(schema => ({ schema, kind }))),
+  ...completedSourceMarkers.flatMap(key => [false, null, {}].map(value =>
+    ({ schema: "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision", [key]: value }))),
+  { schema: "augnes.local-canonical-source-correction.v7", kind: "companion_readiness_timeout" },
+  { schema: "augnes.local-canonical-closeout.v1", kind: "issue_1559_closeout" },
+  { schema: "augnes.local-canonical-closeout-continuation.v1", kind: "issue_1559_scope_fixture_preparation_correction" },
+  { schema: "augnes.local-canonical-source-correction.v2", kind: "issue_1559_closeout" },
+  { schema: "augnes.local-canonical-source-correction.v2", kind: "source_revision", closeout_consumed: false },
+  { schema: "augnes.local-canonical-source-correction.v2", kind: "source_revision", companion_timeout_consumed: false },
+  { schema: "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision", companion_timeout_authority: {} },
+  { schema: "augnes.local-canonical-closeout.v1", kind: "reviewed_revision" },
+  ...["augnes.local-canonical-operating-profile-succession.v1", "augnes.local-canonical-successor-budget-succession.v1"].flatMap(schema =>
+    [undefined, "wrong", "reviewed_revision", "source_revision"].map(kind => ({ schema, kind }))),
+  ...["operating_profile_efficiency", "settled_successor_budget"].flatMap(kind =>
+    [undefined, "augnes.local-canonical-source-correction.v1", "augnes.local-canonical-source-correction.v7"].map(schema => ({ schema, kind }))),
+  ...["profile_authority", "operating_profile_consumed", "budget_authority", "successor_budget_consumed"].flatMap(key =>
+    [false, null, {}].map(value => ({ schema: "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision", [key]: value }))),
+];
+for (const value of [null, undefined, {}, [], 0, "", { schema: "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision" }])
+  assert.equal(hasRetiredQualificationMarker(value), false);
+for (const proof of retiredProofs) {
+  assert(hasRetiredQualificationMarker(proof));
+  assert.equal(supportsSourceCorrection(proof), false);
+  assert(hasRetiredQualificationMarker({ source_correction: proof }));
+  for (const receiptVersion of [3, 4, 5]) {
+    const receipt = finalizeReceipt({ ...structuredClone(baseReceipt), receipt_version: receiptVersion, attempt: { source_correction: proof } });
+    const original = JSON.stringify(receipt);
+    const inspection = inspectReceiptForDecision(receipt, validContext);
+    assert.equal(inspection.valid_deciding_evidence, false);
+    assert(inspection.issues.includes("receipt_qualification_route_retired"));
+    assert.equal(verifyReceiptIntegrity(receipt), true);
+    assert.throws(() => createPrivateReviewExport(receipt), /review_export_retired_route_use_historical_revision/);
+    assert.equal(JSON.stringify(receipt), original, "retirement preserves original bytes and outcome");
+    assert.equal(inspectAttemptRecords({ anchorRoot: "/not-read", receipt }), false);
+  }
+}
+// Version 5 is retired even without its old attempt/proof, and hidden
+// binding markers cannot enter through a downgraded receipt/export schema.
+for (const marker of [{ receipt_version: 5 },
+  ...["browser_input", "browser_guard"].flatMap(key => [false, null].map(value => ({ [key]: value }))),
+  { inputs: { binding: { browser_input: false } } }, { inputs: { resources: [{ browserBundle: null }] } },
+  { inputs: { resources: [{ id: "browser-binding" }] } },
+  { attempt: { recovery: { observer_authority: false } } },
+  ...[{ contract: "augnes.local-canonical-browser-use.v3" }, { browser_input_fingerprint: null }].map(use =>
+    ({ phases: baseReceipt.phases.map((phase, index) => index ? phase : { ...phase, browser_use: [use] }) }))]) {
+  const receipt = finalizeReceipt({ ...structuredClone(baseReceipt), ...marker });
+  const before = JSON.stringify(receipt);
+  assert(inspectReceiptForDecision(receipt, validContext).issues.includes("receipt_qualification_route_retired"));
+  assert.throws(() => createPrivateReviewExport(receipt), /review_export_retired_route_use_historical_revision/);
+  assert.equal(inspectAttemptRecords({ anchorRoot: "/not-read", receipt }), false);
+  assert.equal(JSON.stringify(receipt), before);
+}
+assert.equal(inspectReceiptForDecision(finalized, validContext).valid_deciding_evidence, true,
+  "ordinary legacy evidence still uses its existing rules");
+const ordinaryExport = createPrivateReviewExport(finalized);
+assert.equal(inspectPrivateReviewExport(ordinaryExport).structurally_valid, true);
+const markedExport = structuredClone(ordinaryExport);
+markedExport.attempt = { source_correction: retiredProofs[0] };
+delete markedExport.export_fingerprint;
+markedExport.export_fingerprint = digest(canonicalSerialize(markedExport));
+assert.equal(inspectPrivateReviewExport(markedExport).structurally_valid, false,
+  "rehashed retired export cannot pass a generic structural fallback");
+
+const retirementResource = createCanonicalTestResourceRoot("ag-resource-test-");
+const retirementRoot = retirementResource.root;
+let retirementOwner;
+try {
+  retirementOwner = acquireCheckoutVerificationOwnership({ repositoryRoot: retirementRoot });
+  const artifact = path.join(retirementRoot, ".augnes-local-verification");
+  const file = path.join(artifact, "retired-proof.json");
+  for (const proof of retiredProofs) {
+    writeFileSync(file, JSON.stringify(proof), { mode: 0o600 });
+    const original = readFileSync(file);
+    assert.throws(() => readSourceCorrectionProof(file, retirementRoot), error => error.code === "qualification_route_retired");
+    assert.throws(() => beginAttempt({ anchorRoot: retirementRoot, repositoryRoot: retirementRoot,
+      checkoutOwner: retirementOwner, branch: "synthetic-retired", head: "a".repeat(40), tree: "b".repeat(40),
+      runId: "synthetic-retired", contractFingerprint: "c".repeat(64), sourceCorrection: proof,
+    }), error => error.code === "qualification_route_retired");
+    assert.deepEqual(readFileSync(file), original);
+    assert(!existsSync(path.join(artifact, "families")), "refusal cannot create or reserve a family");
+  }
+  for (const key of ["browserReplacement", "browserAuthorization", "browserLive", "observerAuthorization", "timeoutAuthorization", "conditionAuthorization", "guideAuthorization"]) for (const value of [false, null]) {
+    assert.throws(() => beginAttempt({ anchorRoot: retirementRoot, repositoryRoot: retirementRoot,
+      checkoutOwner: retirementOwner, branch: "synthetic-retired", head: "a".repeat(40), tree: "b".repeat(40),
+      runId: "synthetic-retired", contractFingerprint: "c".repeat(64), [key]: value,
+    }), { code: "qualification_route_retired" });
+    assert(!existsSync(path.join(artifact, "families")), "retired options cannot create a family");
+  }
+  const branch = "synthetic-retired", family = digest([ATTEMPT_CONTRACT, "hynk-studio/augnes", branch]);
+  const familyRoot = path.join(artifact, "families", family);
+  mkdirSync(familyRoot, { recursive: true, mode: 0o700 });
+  const attemptFile = path.join(familyRoot, "attempt-1.json"), edgeFile = path.join(familyRoot, "correction-successor.json");
+  const plain = { contract: ATTEMPT_CONTRACT, branch, family_id: family, number: 1, attempt_id: "synthetic-original", source_correction: null };
+  for (const marker of [...retiredProofs.map(source_correction => ({ source_correction })),
+    ...["closeout_consumed", "companion_timeout_consumed", "profile_authority", "operating_profile_consumed", "budget_authority", "successor_budget_consumed", ...completedSourceMarkers].map(key => ({ [key]: false }))]) {
+    writeFileSync(attemptFile, JSON.stringify({ ...plain, ...marker }), { mode: 0o600 });
+    const original = readFileSync(attemptFile);
+    assert.throws(() => reconstructAttemptTip({ anchorRoot: retirementRoot, branch }), error => error.code === "qualification_route_retired");
+    assert.deepEqual(readFileSync(attemptFile), original);
+    assert.deepEqual(readdirSync(familyRoot), ["attempt-1.json"]);
+  }
+  writeFileSync(attemptFile, JSON.stringify(plain), { mode: 0o600 });
+  writeFileSync(path.join(familyRoot, "completion-1.json"), "{}", { mode: 0o600 });
+  for (const kind of ["issue_1559_closeout", "companion_readiness_timeout", "operating_profile_efficiency", "settled_successor_budget", ...completedSourceKinds]) {
+    writeFileSync(edgeFile, JSON.stringify({ kind }), { mode: 0o600 });
+    const original = readFileSync(edgeFile);
+    assert.throws(() => reconstructAttemptTip({ anchorRoot: retirementRoot, branch }), error => error.code === "qualification_route_retired");
+    assert.deepEqual(readFileSync(edgeFile), original, "consumed historical edges are never reset");
+  }
+  const retiredEdge = readFileSync(edgeFile), retiredAttempt = readFileSync(attemptFile);
+  const ordinaryBranch = "unrelated-live-branch";
+  const ordinary = beginAttempt({ anchorRoot: retirementRoot, repositoryRoot: retirementRoot, checkoutOwner: retirementOwner,
+    branch: ordinaryBranch, head: "a".repeat(40), tree: "b".repeat(40), runId: "unrelated-live", contractFingerprint: "c".repeat(64) });
+  finishAttempt(ordinary, { receiptFingerprint: "d".repeat(64), disposition: "completed_success", cleanupComplete: true });
+  assert.equal(reconstructAttemptTip({ anchorRoot: retirementRoot, branch: ordinaryBranch }).attempt_id, ordinary.attempt_id);
+  assert.deepEqual(readFileSync(edgeFile), retiredEdge);
+  assert.deepEqual(readFileSync(attemptFile), retiredAttempt);
+  assert.throws(() => reconstructAttemptTip({ anchorRoot: retirementRoot, branch }), /qualification_route_retired/);
+
+  // Removing retired markers or renaming a kind is not an evidence/authority
+  // validator. reviewed_revision goes to its complete owner, never legacy.
+  for (const proof of [
+    { schema: "augnes.local-canonical-source-correction.v7", kind: "reviewed_revision" },
+    { schema: "augnes.local-canonical-source-correction.v7", kind: "unknown" },
+    { schema: "augnes.local-canonical-source-correction.v7" },
+    { schema: "augnes.local-canonical-source-correction.v2", kind: "reviewed_revision" },
+  ]) {
+    assert.equal(hasRetiredQualificationMarker(proof), false);
+    writeFileSync(file, JSON.stringify(proof), { mode: 0o600 });
+    assert.throws(() => readSourceCorrectionProof(file, retirementRoot));
+    const legacy = finalizeReceipt({ ...structuredClone(baseReceipt), attempt: { source_correction: proof } });
+    assert(inspectReceiptForDecision(legacy, validContext).issues.includes("receipt_source_correction_invalid"));
+    assert.throws(() => createPrivateReviewExport(legacy));
+    const malformedExport = structuredClone(ordinaryExport);
+    malformedExport.attempt = { source_correction: proof };
+    delete malformedExport.export_fingerprint;
+    malformedExport.export_fingerprint = digest(canonicalSerialize(malformedExport));
+    assert.equal(inspectPrivateReviewExport(malformedExport).structurally_valid, false);
+    if (!supportsSourceCorrection(proof)) {
+      const proposal = { ...proof, branch: ordinaryBranch, head: "e".repeat(40), tree: "f".repeat(40),
+        prior_family_id: ordinary.family_id, prior_number: 1, prior_attempt_id: ordinary.attempt_id,
+        prior_receipt_fingerprint: "d".repeat(64) };
+      writeFileSync(file, JSON.stringify(proposal), { mode: 0o600 });
+      assert.throws(() => beginAttempt({ anchorRoot: retirementRoot, repositoryRoot: retirementRoot, checkoutOwner: retirementOwner,
+        branch: ordinaryBranch, head: proposal.head, tree: proposal.tree, runId: "disguised", contractFingerprint: "c".repeat(64),
+        sourceCorrection: { ...proposal, local_relative_path: ".augnes-local-verification/retired-proof.json" } }),
+      /source_correction_proof_invalid|candidate_review_missing/);
+      assert(!existsSync(path.join(artifact, "families", ordinary.family_id, "correction-successor.json")));
+    }
+    assert.deepEqual(readFileSync(edgeFile), retiredEdge);
+  }
+} finally {
+  if (retirementOwner) releaseCheckoutVerificationOwnership(retirementOwner, retirementRoot);
+  assert(cleanupCanonicalTestResources([retirementResource])[0].completed);
+  assert(!existsSync(retirementRoot));
+}
+
 console.log(
   JSON.stringify(
     {
@@ -823,6 +1130,7 @@ console.log(
       content_integrity_verified: true,
       integration_base_provenance_bound_and_reobserved: true,
       historical_receipts_not_upgraded: true,
+      retired_qualification_routes_refused_without_mutation: true,
       checkout_ownership_and_phase_lifetime_validated: true,
       required_fields_verified: true,
       private_material_excluded: true,
@@ -838,6 +1146,7 @@ console.log(
       documentation_feedback_cannot_be_deciding: true,
       quick_dirty_explicitly_non_deciding: true,
       canonical_node_mismatch_refused: true,
+      scoped_mac_receipt_preserves_other_obligations: true,
     },
     null,
     2,

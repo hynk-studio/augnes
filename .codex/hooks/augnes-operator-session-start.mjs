@@ -4,8 +4,10 @@ const reminder = [
   "Augnes operator guardrails:",
   "- Read AGENTS.md and task-relevant Augnes docs before editing.",
   "- Ordinary source-first work does not require continuity or memory priming.",
-  "- Explicit resume, continue, recovery, or current-state intent uses the reviewed Augnes Operator Companion lifecycle and repository-continuity owner; preserve unavailable or ambiguous results without fallback reconstruction.",
-  "- Preserve the exact repository root, unrelated user work, concrete skipped reasons, and planner-selected exact-head verification.",
+  "- Resume a registered local project through the reviewed Augnes Operator Companion lifecycle and repository-continuity owner. Preserve unavailable or ambiguous results.",
+  "- Resume explicitly shared Web work through its authenticated Web entry and current grant. Use the local route separately when updating the original local task.",
+  "- Preserve the exact repository root, unrelated user work, and planner-selected exact-head verification. Use the environment that can observe each affected dependency and reuse applicable original results.",
+  "- Exempt Mac-independent checks from registered Mac verification. For a mixed PR, request only the observations that need the Mac. Ordinary prose needs content review and applicable static checks.",
   "- Codex may implement and open a Draft PR, but never claim approval or merge authority.",
 ].join("\n");
 
