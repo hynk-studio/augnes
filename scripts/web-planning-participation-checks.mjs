@@ -208,8 +208,23 @@ if(String(args[0]).endsWith('/resolve')){
     assert((await host.callTool({name:'read_exchange_text',arguments:{version:2,filename:'budget-private.txt'}})).isError);
     const read=await call('read_exchange_text',{version:2,filename:'notice.md'});
     const edit={version:2,filename:'notice.md',source_digest:read.file.digest,save_base:read.save_base,find:'north entrance',replacement:'east ramp',review:'Corrected accessible entrance.',next_action:'Confirm the arrival time.'};
+    const wrongDigest=await host.callTool({name:'return_text_edit',arguments:{...edit,source_digest:read.basis.fingerprint}});
+    assert(wrongDigest.isError);
+    const firstCheck=await call('return_text_edit',{...edit,check_only:true});
+    assert.equal(firstCheck.outcome,'unknown');
+    assert.equal(firstCheck.retry_allowed,true);
+    assert(!Object.hasOwn(firstCheck,'recovery_file'),'an initial lookup has no recovery journal');
+    assert.equal(firstCheck.operation,'check');
+    assert.equal(typeof firstCheck.message,'string');
+    assert.equal((await journals()).length,0);
+    assert.equal((await req(route(s.base,'exchanges'))).items.filter(item=>item.kind==='return').length,0);
     const sent=await call('return_text_edit',edit);assert.equal(sent.item.contributor.grant_id,s.grant.id);
-    assert.equal((await call('return_text_edit',{...edit,check_only:true})).item.ref.fingerprint,sent.item.ref.fingerprint);
+    assert.equal(sent.operation,'submit');
+    assert.equal(sent.outcome,'saved');
+    const confirmed=await call('return_text_edit',{...edit,check_only:true});
+    assert.equal(confirmed.operation,'check');
+    assert.equal(confirmed.outcome,'saved');
+    assert.equal(confirmed.item.ref.fingerprint,sent.item.ref.fingerprint);
     assert.equal((await journals()).length,0);
     const inspected=await req(route(s.base,'inspect-return'),{returned:sent.item.ref,index:0,after:null});
     const choice=await prepareReturnDraft(req,inspected.selection,{decision:'deferred',rationale:'PRIVATE_PENDING_CONFIRMATION',next_action:'PRIVATE_CHECK_BOOKING',participant_feedback:{explanation:'The entrance correction is useful; the arrival time still needs confirmation.',next_action:'Please wait for confirmation.'}},{saved:(await req(route(s.base))).saved});
@@ -239,7 +254,11 @@ if(String(args[0]).endsWith('/resolve')){
       assert(!checkA?.isError,checkA?.content[0]?.text);assert(Date.now()<bothDeadline,'retained A did not reach resolve');await delay(10);
     }
     const checkB=await peer.client.callTool({name:'return_text_edit',arguments:{...edit,replacement:'west ramp',check_only:true}});
-    assert(!checkB.isError,checkB.content[0].text);assert.equal(JSON.parse(checkB.content[0].text).outcome,'unknown');
+    assert(!checkB.isError,checkB.content[0].text);
+    const unresolved=JSON.parse(checkB.content[0].text);
+    assert.equal(unresolved.outcome,'unknown');
+    assert.equal(unresolved.retry_allowed,false);
+    assert.equal(unresolved.recovery_file,pending.path);
     const retryB=await peer.client.callTool({name:'return_text_edit',arguments:{...edit,replacement:'west ramp'}});
     assert(retryB.isError);assert.match(retryB.content[0].text,/refresh_required/);
     assert.equal((await journals()).length,2,'both unresolved records stay intact before A acknowledgement');
