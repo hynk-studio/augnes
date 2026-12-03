@@ -520,6 +520,8 @@ const suites = {
     {
       label: "machine-owned Companion service and public lifecycle contract",
       ...rootNode("scripts/test-companion-service-contract.mjs"),
+      command: process.platform === "darwin"
+        ? process.env.AUGNES_CANONICAL_COMPANION_NODE ?? process.execPath : process.execPath,
       timeoutMs: 30_000,
     },
     ...(process.platform === "darwin" ? [

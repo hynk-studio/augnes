@@ -48,6 +48,7 @@ import {
   planCanonicalChange,
 } from "./canonical-change-planner.mjs";
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
+import { preflightRuntimeOutputObserver } from "./local-canonical-companion-observer.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
@@ -111,6 +112,7 @@ const repositoryRoot = path.resolve(
   "..",
 );
 const nestedAppRoot = path.join(repositoryRoot, "apps", "augnes_apps");
+const executorNode = realpathSync(process.execPath);
 const webPlanningRoot = path.join(repositoryRoot, "apps", "web_planning");
 const artifactRoot = path.join(repositoryRoot, LOCAL_ARTIFACT_DIRECTORY);
 const receiptRoot = path.join(artifactRoot, "receipts");
@@ -211,6 +213,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-stock-verifier-witness.mjs",
   "scripts/local-canonical-stock-verifier-output.mjs",
   "scripts/local-canonical-companion-matrix-integration.mjs",
+  "scripts/local-canonical-companion-observer.mjs",
 ]);
 const RECEIPT_RETENTION = 20;
 const LOG_RUN_RETENTION = 5;
@@ -815,6 +818,24 @@ export async function executeLocalCanonicalVerification({
   let generatedNextPresentAfterExecutionCleanup = nextState.present_before;
   let generatedNextPresentAfter = nextState.present_before;
   let generatedWindowsHelperPresentAfter = null;
+
+  // The complete unit suite owns the Darwin observer. Use the routed Mac
+  // inventory here, before capacity, checkout ownership, maintenance or attempts.
+  if (!executionFailure && !signal.aborted && process.platform === "darwin" &&
+      phaseDefinitions.some(phase => phase.id === "unit")) {
+    try {
+      await preflightRuntimeOutputObserver({ cwd: repositoryRoot, signal, nodeExecutable: executorNode });
+    } catch (error) {
+      executionFailure = true;
+      executionReason = safeErrorCode(error);
+      preflightIssues.push(executionReason);
+      if (executionReason === "observer_probe_cleanup_failed") {
+        checkoutConsumersSettled = false;
+        recordCleanupFailure(executionReason);
+      }
+      console.error(`[local-canonical] Companion observer preflight: ${error.message}`);
+    }
+  }
 
   try {
     if (!executionFailure) {
@@ -2358,6 +2379,9 @@ export function phaseEnvironment({ phase, isolatedResources, browserExecutablePa
   } : buildLocalPhaseEnvironment(process.env, {
     browserExecutablePath,
   });
+  // npm test can put another node_modules/.bin/node ahead of the executor.
+  if (process.platform === "darwin" && phase?.id === "unit")
+    environment.AUGNES_CANONICAL_COMPANION_NODE = executorNode;
   if (runtimeInputs) Object.assign(environment, canonicalRuntimeInputEnvironment({
     AUGNES_CANONICAL_NODE_HEADERS: path.join(path.dirname(path.dirname(realpathSync(process.execPath))), "include", "node"),
     AUGNES_CANONICAL_NODE_HEADERS_FINGERPRINT: digest(runtimeInputs.headers.observation),
