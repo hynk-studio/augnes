@@ -24,3 +24,19 @@ later benefit comparison, give the ordinary-tool baseline the same accessible
 source, tests, inputs and resource limits, and count preparation, execution,
 verification, repair and human explanation burden. Internal reuse may justify
 keeping the candidate even when external demand is unknown.
+
+## Optional change summary
+
+When existing records cover the same named checks before and after a change,
+you can lead with the changes that matter to the request. Name the two revisions
+or installation states and the behavior in scope. Pair results only when the
+expectation, checker, relevant inputs and runtime are comparable. Link each side
+to its original output or identify its file and row in a text-only handoff.
+
+Distinguish new failures, recoveries, continuing failures and continuing passes.
+When many checks share an outcome, group them by an existing feature name if it
+helps the reader find the checks they need. Keep every original row accessible.
+List one-sided, missing, skipped, blocked or incomparable observations with the
+reason where known. Only comparable pairs count toward a change. Use the
+original checks and the request's acceptance criteria for the overall result.
+See the [two profile version checks](../examples/request-and-result.md#profile-version-changes).

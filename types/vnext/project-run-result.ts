@@ -137,7 +137,37 @@ export type ProjectRunResultProposalReadbackV01 =
       failure_recording_error_code: null;
     };
 
+export interface ProjectRunCheckObservationV01 {
+  status: RunReceiptCheckResultV01["status"] | "skipped" | "missing";
+  basis: RunReceiptCheckResultV01["basis"] | null;
+  detail: string | null;
+}
+
+export interface ProjectRunCheckComparisonV01 {
+  before: ProjectRunCheckComparisonSourceV01;
+  after: ProjectRunCheckComparisonSourceV01;
+  basis: {
+    status: "matched" | "not_comparable";
+    reason: string;
+    target: string | null;
+  };
+  rows: Array<{
+    check_id: string;
+    before: ProjectRunCheckObservationV01;
+    after: ProjectRunCheckObservationV01;
+    group: "new_failure" | "recovered" | "persistent_failure" | "still_passing" | "unobserved" | "not_comparable";
+  }>;
+}
+
+interface ProjectRunCheckComparisonSourceV01 {
+  receipt_id: string;
+  receipt_fingerprint: string;
+  inspector_href: string;
+  source_digest: string | null;
+}
+
 export interface ProjectRunResultDetailV01 {
+  check_comparison?: ProjectRunCheckComparisonV01;
   expectation?: WorkExpectationComparison | null;
   expectation_unavailable?: boolean;
   expectation_project_work_binding?: string | null;

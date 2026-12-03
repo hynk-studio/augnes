@@ -2,6 +2,7 @@ import { projectClientHref } from "@/lib/vnext/project-client-href";
 import { readProjectWorkBindingV01 } from "./project-work-binding";
 import { readActiveProjectSelectionV01 } from "@/lib/vnext/persistence/project-lifecycle-registry";
 import { readWorkExpectationComparison } from "@/lib/vnext/persistence/work-expectation-store";
+import { readWorkflowCostCheckComparison } from "./workflow-cost-check-comparison";
 import type Database from "better-sqlite3";
 
 import {
@@ -133,6 +134,8 @@ export function readProjectRunResultDetailV01(
   const binding = readProjectRunResultSourceBindingV01(db, input);
   const { receipt, packet, criterion_assessment: criterionAssessment } = binding;
   const summary = projectReceiptSummaryV01(receipt);
+  const comparison = readWorkflowCostCheckComparison(binding, receipt_id =>
+    readProjectRunResultSourceBindingV01(db, { ...input, receipt_id }), receiptInspectorHref);
   let expectation: ProjectRunResultDetailV01["expectation"] = null;
   let expectationUnavailable = false;
   try {
@@ -226,6 +229,7 @@ export function readProjectRunResultDetailV01(
     actions: projectActionsV01(receipt),
     checks: receipt.checks,
     skipped_checks: receipt.skipped_checks,
+    ...(comparison ? { check_comparison: comparison } : {}),
     blockers: receipt.blockers,
     warnings: receipt.warnings,
     gaps: receipt.gaps,
@@ -698,6 +702,12 @@ function projectCurrentRunV01(
   };
 }
 
+function receiptInspectorHref(receipt: RunReceiptV01) {
+  return projectClientHref(createSharedInspectorHrefV01({
+    target_kind: "run_receipt", record_id: receipt.receipt_id, expected_fingerprint: receipt.integrity.fingerprint,
+  }), receipt.project_id);
+}
+
 function projectReceiptSummaryV01(
   receipt: RunReceiptV01,
 ): ProjectRunResultSummaryV01 {
@@ -736,11 +746,7 @@ function projectReceiptSummaryV01(
     trust_label: trustLabel,
     review_attention: reviewAttentionV01(receipt),
     review_href: `${createRunResultReviewHrefV01(receipt.receipt_id)}?project_id=${encodeURIComponent(receipt.project_id)}`,
-    inspector_href: projectClientHref(createSharedInspectorHrefV01({
-      target_kind: "run_receipt",
-      record_id: receipt.receipt_id,
-      expected_fingerprint: receipt.integrity.fingerprint,
-    }), receipt.project_id),
+    inspector_href: receiptInspectorHref(receipt),
     mode: runModeV01(
       receipt.execution_environment.runtime_labels.find((label) =>
         ["interactive", "policy_triggered"].includes(label),

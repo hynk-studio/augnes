@@ -84,6 +84,14 @@ The fixed checklist is server owned; the report cannot supply or remove checks.
 Selection and execution separately re-read the same two files. Duplicate
 delivery also checks the selected bytes before returning a historical receipt.
 
+When a successor explicitly refers to the preceding verification result, the
+result page offers **Compare checks with the previous result**. The existing
+result readback exposes the same rows in `result.check_comparison`, with links
+to both original receipts. A corrected report can show a recovery when the
+recorded verifier, criteria, numeric input, physical root, target path and
+runtime match. A changed input or missing historical runtime leaves the two
+observations available as incomparable. Each receipt retains its own assessment.
+
 The verifier independently computes, using exact reduced rational arithmetic:
 
 ```text

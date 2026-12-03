@@ -1332,6 +1332,28 @@
   border-bottom: 1px solid var(--panel-border);
 }
 
+.checkComparisonTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.86rem;
+}
+
+.checkComparisonTable th,
+.checkComparisonTable td {
+  padding: 6px 8px;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.checkComparisonTable th:first-child { width: 52%; }
+.checkComparisonTable th[scope="row"] { font-weight: 500; }
+.checkComparisonTable th[scope="rowgroup"] {
+  border-top: 1px solid var(--panel-border);
+  color: var(--accent-strong);
+}
+
 .handoffFallback,
 .handoffPreview {
   width: 100%;
