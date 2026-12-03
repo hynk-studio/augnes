@@ -20,17 +20,17 @@ repository contracts remain the reference for development and review.
 ## Repository and workspace identity
 
 - The sole current repository is `hynk-studio/augnes`. The registered reference
-  installation and deciding verification host are defined by the
+  installation and the deciding environments for each scope are defined by the
   [Local Canonical policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
-  Verification-only linked worktrees require explicit admission under that
-  policy; they do not change installed-production identity or grant adoption
-  authority.
+  On the registered Mac, a linked worktree used for Canonical execution needs
+  explicit admission. Admission grants verification access only. The
+  registered checkout retains its installed-production identity.
 - Use the checkout authorized for the task. Isolated development, including
   authorized Codex Cloud work, may inspect source, implement changes, run
   focused development tests, and create branches, commits, pushes, and Draft
-  pull requests within scope. Development feedback is not actual reference-host
-  integration evidence or a Local Canonical receipt; checkout access grants no
-  additional production, provider, deployment, or merge authority.
+  pull requests within scope. A qualified checkout can supply deciding evidence
+  for the behavior it actually exercises. Checkout access grants no additional
+  production, provider, deployment, or merge authority.
 - Historical repositories and retired workspaces, including
   `hynk-studio/augnes-perspective-lab`, remain provenance and rollback material
   only. They grant no current development, project, execution, verification,
@@ -178,6 +178,12 @@ Acceptance and authority to merge remain separate.
 - For changes requiring deciding pull-request verification, ask the Local
   Canonical planner for the final exact head and follow the
   [Local Canonical verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md).
+- Exempt every Mac-independent change from registered Mac verification. Close
+  with sufficient evidence for the exact target in the applicable environment.
+  Before requesting Mac time, identify the affected dependency, the observation
+  that needs it and the relevant checks. For a mixed PR, reuse portable results
+  and verify just the Mac-dependent behavior there. Resolve uncertain
+  dependencies in source review. Full specifies the workload, not the host.
 - For a `verification-review` plan, including changes to the selector, choose
   evidence for the affected verifier behavior using the accepted base and the exact candidate. Use the reference
   host when the conclusion depends on its process, filesystem or installed
@@ -185,15 +191,17 @@ Acceptance and authority to merge remain separate.
   a broader workload.
 - A plan of `operating-policy-only` calls for the standalone document validator.
   For runtime changes, you may [propose registered checks for the risk in the diff](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-checks-for-a-reviewed-change).
-- Deciding evidence binds the exact clean repository, origin, base, head,
-  environment, selected plan, and completed cleanup. It does not transfer to a
-  different source head or environment.
+- Keep each original result bound to the revision, environment and checks it
+  actually exercised. Show how it covers the exact candidate when reusing it.
+  An admitted Canonical run also binds the clean checkout, origin, base, head,
+  plan and completed cleanup in its receipt.
 - Repository-owned process tests must use bounded lifecycle and cleanup owners
   and leave no owned process, port, database, runtime-state, or temporary-file
   residue.
-- Do not retry a failed exact-head deciding run merely to obtain a pass. A
-  source change creates a new verification target; when deciding execution is
-  applicable, it requires a new deciding run. The Local Canonical policy permits
+- Do not retry a failed exact-head deciding run merely to obtain a pass. After
+  a source change, check which observations still apply to the new target and
+  run the checks needed to establish the missing evidence. An applicable Mac
+  deciding run requires its own exact-head receipt. The Local Canonical policy permits
   a linked recovery for a settled infrastructure failure with a demonstrated
   remedy. Preserve product failures and explicit grant limits.
 - Repeated focused checks can diagnose intermittent behavior within the task

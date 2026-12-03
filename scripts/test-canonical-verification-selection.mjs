@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { planCanonicalChange, PERMANENT_BROWSER_PHASE_IDS } from "./canonical-change-planner.mjs";
 import { GUIDE_BRIEF_COMPONENT_TEST, RECIPIENT_CHECK_IDS } from "./canonical-verification-selection.mjs";
-import { buildPhasePlan, resolveVerificationPlan } from "./run-local-canonical-verification.mjs";
+import { buildPhasePlan, resolveVerificationPlan, routeRegisteredMac } from "./run-local-canonical-verification.mjs";
 import { validateCanonicalOwnerTargetedChange } from "./validate-canonical-docs-change.mjs";
 
 const cwd = mkdtempSync(path.join(tmpdir(), "ag-selection-"));
@@ -140,7 +140,39 @@ try {
   assert.equal(plan(docs).plan, "documentation-only");
   assert.throws(() => plan(docs, review(docs, ["unit"])), { code: "invalid_verification_selection" });
   assert.deepEqual(resolveVerificationPlan({ cwd, mode: "full", baseSha, headSha }).planner_browser_phase_ids, PERMANENT_BROWSER_PHASE_IDS);
-  console.log("PASS exact-target selection, mandatory coverage, protected source, suite containment, static and Full compatibility");
+  checkRegisteredWindowsRouting();
+  console.log("PASS exact-target selection, mandatory coverage, protected source, suite containment, static, Full and registered Windows routing");
 } finally {
   rmSync(cwd, { recursive: true, force: true });
+}
+
+function checkRegisteredWindowsRouting() {
+  const file = "lib/vnext/native-host/windows-project-root-identity.ts";
+  const manifest = "scripts/local-canonical-change-owners.v1.json";
+  const baseSha = commit({ [manifest]: readFileSync(new URL("../" + manifest, import.meta.url)), [file]: "export const identity = 1;\n" });
+  const headSha = commit({ [file]: "export const identity = 2;\n" });
+  const target = { cwd, baseSha, headSha };
+  const initial = resolveVerificationPlan({ ...target, mode: "full" });
+  const selection = { schema: "augnes.verification-selection.v1", base: baseSha, head: headSha,
+    tree: git("rev-parse", headSha + "^{tree}"), checks: ["unit"], reason: "Exercise Windows physical root identity",
+    resolved_review_obligations: initial.review_obligations };
+  const reviewed = ["changed", "full"].map(mode => ({ mode, plan: resolveVerificationPlan({ ...target, mode, selection }) }));
+  // Exercise the production dispatch and Windows inventory without starting a native helper.
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+  try {
+    Object.defineProperty(process, "platform", { ...descriptor, value: "win32" });
+    assert.equal(routeRegisteredMac({ ...target, mode: "full", plan: initial }).status, "review_required");
+    for (const invocation of reviewed) {
+      assert.equal(routeRegisteredMac({ ...target, ...invocation }), null, "continue into registered Windows admission");
+      assert.throws(() => routeRegisteredMac({ ...target, ...invocation, requirement: {
+        changed_path: file, observation: "Observe Darwin file identity", checks: ["unit"],
+      } }), { code: "mac_observation_requires_darwin" });
+    }
+    const full = buildPhasePlan({ ...target, mode: "full", selectedPlan: reviewed[1].plan.selected_plan });
+    const helper = full.find(phase => phase.id === "native-windows-identity");
+    assert.equal(helper?.display, "npm run build:native:windows-identity");
+    assert(full.indexOf(helper) < full.findIndex(phase => phase.id === "unit"));
+  } finally {
+    Object.defineProperty(process, "platform", descriptor);
+  }
 }

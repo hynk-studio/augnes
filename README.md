@@ -1,13 +1,20 @@
-# Augnes
+<a id="augnes" name="augnes"></a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/augnes-white.png">
+  <img src="./docs/brand/augnes-indigo.png" width="280" alt="Augnes">
+</picture>
 
-*Long-horizon work continuity for people and AI agents.*
+# Resume long-running work across sessions and tools
 
-Augnes maintains the state, temporal lineage, evidence, perspectives,
-unresolved judgments, and next meaningful actions of long-horizon work, and
-projects the same product meaning into the host-native interfaces where the
-user is already working.
+Augnes keeps a project's history, sources, and open questions together for
+the people and AI agents working on it. When you return, you can see what
+changed, check the evidence behind an earlier judgment, and decide what to
+do next.
 
-Its broader aim is continuous, user-owned problem solving: later work should
+In the Software Change Check example, an installer reported success. Which
+profile actually changed? [Inspect the version checks and the handoff](skills/verify-software-change/examples/request-and-result.md#observed-result-and-handoff).
+
+Augnes's broader aim is continuous, user-owned problem solving: later work should
 be able to reuse, combine, revise or decline methods in light of checked
 outcomes and changed conditions. This is a product direction, **not** a claim
 that autonomous method learning has already shipped.
@@ -632,10 +639,16 @@ configurable-root mode exists.
 ## Canonical verification
 
 GitHub provides source control, pull requests, review and history.
-Product changes use repository-owned Local Canonical verification. Changes
-confined to verifier tooling can use focused evidence under PR review.
+Use the accepted-base planner to identify the required checks. For every
+subsystem, verify changed behavior where its dependencies can be observed.
+Mac-independent work finishes with sufficient evidence from that environment.
+A registered Mac run requires a specific Mac-dependent observation.
+[Choosing the verification environment](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
 
-Use:
+With this policy on the accepted base, the bare `changed` and `full` commands
+below report the plan on Linux or the registered Mac. Exit 2 directs you to
+the applicable evidence before any phase executes. A registered Windows
+checkout runs its native sequence when the plan calls for it.
 
 ```bash
 npm run verify:local:quick
@@ -654,17 +667,21 @@ review the exact diff and use content-appropriate checks. Authority/contract doc
 and documentation dispositions use the bounded static checks and consumer review
 in the Local Canonical policy. Static checks do not qualify runtime behavior.
 
-`quick` is non-deciding developer feedback. `changed` runs the exact-SHA
-planner-selected lane. On `verification-review` or `consumer-review`, it stops
+`quick` is non-deciding developer feedback. `changed` reports the exact-SHA
+planner-selected checks before Mac admission. On `verification-review` or `consumer-review`, it stops
 before execution and reports what needs review. Inspect `review_obligations`
 and carry forward the checks in `required_product_plan` when present.
 For a verifier change, use the accepted base to judge the exact candidate in
-the environment its behavior requires. `full` runs the complete surface. Canonical
-verification requires the exact clean head, repository-required Node/npm
-versions, planner-selected scope, successful cleanup, and a validated local
-receipt.
+the environment its behavior requires. `full` selects the complete workload.
+A Mac execution binds the exact clean head, repository-required Node/npm
+versions, selected scope, successful cleanup and original local receipt.
+For mixed work, receipt validation also exits 2 for a successful partial Mac
+run. The result identifies the covered checks and those still owed. Combine
+it with the original results for the remaining checks.
 
-The complete surface consists of:
+The following npm scripts exercise the product checks. The `test:e2e`
+aggregate includes the focused Browser journeys. The Full executor records
+each selected Browser phase once.
 
 - `npm run typecheck`
 - `npm run build`

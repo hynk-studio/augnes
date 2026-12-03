@@ -69,6 +69,7 @@ import {
   assertStockReceiptSupported,
   assertRuntimeInputSelection,
   executeLocalCanonicalVerification,
+  phaseEnvironment,
   computeExecutorSourceFingerprint,
 } from "./run-local-canonical-verification.mjs";
 import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "./canonical-test-environment.mjs";
@@ -81,6 +82,7 @@ import {
 } from "./local-canonical-checkout-ownership.mjs";
 import { admitIntegrationBase, LEGACY_INTEGRATION_BASE_CONTRACT } from "./local-canonical-integration-base.mjs";
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
+import { preflightRuntimeOutputObserver } from "./local-canonical-companion-observer.mjs";
 import { finalizeReceipt, verifyReceiptIntegrity } from "./local-canonical-receipt.mjs";
 
 import { createIsolatedInvocationResources, isolatedInvocationEnvironment, cleanupIsolatedInvocationResources } from "./local-canonical-isolated-resources.mjs";
@@ -175,6 +177,70 @@ const executorSource = readFileSync(
   path.join(repositoryRoot, "scripts", "run-local-canonical-verification.mjs"),
   "utf8",
 );
+
+// The fixture compiler is Darwin-specific. Exercise its exact invocation and
+// resource ownership with a portable child that writes a disposable output.
+{
+  const toolchain = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-observer-input-")));
+  try {
+    const nodeExecutable = path.join(toolchain, "bin", process.platform === "win32" ? "node.exe" : "node");
+    mkdirSync(path.dirname(nodeExecutable)); writeFileSync(nodeExecutable, "");
+    const headers = path.join(toolchain, "include", "node");
+    const outputs = [];
+    let compilerExit = 0;
+    const input = { cwd: repositoryRoot, nodeExecutable,
+      runChild: options => {
+        const output = options.args.at(-1);
+        outputs.push(output);
+        assert.equal(options.command, "/usr/bin/clang");
+        assert.deepEqual(options.args, ["-Wall", "-Werror", "-bundle", "-undefined", "dynamic_lookup", "-I", headers,
+          "scripts/fixtures/runtime-output-descriptor-observer.c", "-o", path.join(options.resourceOwner.root, "output-descriptor-observer.node")]);
+        assert.equal(options.timeoutMs, 5000);
+        assert.equal(options.cwd, repositoryRoot);
+        return runCanonicalChild({ ...options, log() {}, command: process.execPath, args: ["-e",
+          "require('node:fs').writeFileSync(process.argv[1], 'fixture'); process.exitCode = Number(process.argv[2])",
+          output, String(compilerExit)] });
+      } };
+    await assert.rejects(preflightRuntimeOutputObserver(input), error =>
+      hasCode("observer_probe_headers_invalid")(error) && error.message.includes(nodeExecutable) && error.message.includes(headers));
+    mkdirSync(headers, { recursive: true });
+    const versionFile = path.join(headers, "node_version.h");
+    const version = process.versions.node.split(".").map((n, i) => `#define NODE_${["MAJOR", "MINOR", "PATCH"][i]}_VERSION ${n}`).join("\n");
+    writeFileSync(versionFile, version);
+    await assert.rejects(preflightRuntimeOutputObserver(input), hasCode("observer_probe_headers_invalid"));
+    writeFileSync(path.join(headers, "node_api.h"), "");
+    writeFileSync(versionFile, version.replace(/MAJOR_VERSION \d+/u, "MAJOR_VERSION 0"));
+    await assert.rejects(preflightRuntimeOutputObserver(input), hasCode("observer_probe_headers_invalid"));
+    assert.equal(outputs.length, 0);
+    writeFileSync(versionFile, version);
+    await preflightRuntimeOutputObserver(input);
+    compilerExit = 1;
+    await assert.rejects(preflightRuntimeOutputObserver(input), hasCode("canonical_child_failed"));
+    assert.equal(outputs.length, 2);
+    assert(outputs.every(output => !existsSync(path.dirname(output))), "success and compiler refusal both remove their temporary root");
+  } finally { rmSync(toolchain, { recursive: true, force: true }); }
+}
+
+// Only the admitted Darwin Unit receives this binding; npm's ambient
+// environment and callers that request a phase-independent environment do not.
+{
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  const key = "AUGNES_CANONICAL_COMPANION_NODE";
+  const ambientNode = process.env[key];
+  try {
+    process.env[key] = "/unselected/node";
+    for (const simulated of ["darwin", "linux", "win32"]) {
+      Object.defineProperty(process, "platform", { ...platform, value: simulated });
+      assert.equal(phaseEnvironment({ phase: { id: "unit" } })[key], simulated === "darwin" ? realpathSync(process.execPath) : undefined);
+      assert.equal(phaseEnvironment({ phase: { id: "operability" } })[key], undefined);
+      assert.equal(phaseEnvironment({})[key], undefined);
+    }
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    if (ambientNode === undefined) delete process.env[key];
+    else process.env[key] = ambientNode;
+  }
+}
 
 // A new production witness must affect the real default executor fingerprint,
 // not only the clean Git identity recorded by its own preparation observer.
@@ -490,9 +556,10 @@ assert.deepEqual(operatingPolicyPhases[0].args,
   ["scripts/validate-canonical-docs-change.mjs", "--base", baseSha, "--head", headSha, "--plan", "operating-policy-only"]);
 const decisionExpression = executorSource.slice(executorSource.indexOf("  const deciding ="), executorSource.indexOf("  const finishedMs ="));
 assert.ok(decisionExpression.includes("plan.selected_plan"));
-const evaluateDecision = new Function("plan", "mode", "passing", "nodePolicy", "identityBefore", "identityAfter", `${decisionExpression} return deciding;`);
+const evaluateDecision = new Function("plan", "mode", "passing", "nodePolicy", "identityBefore", "identityAfter", "macScopeOnly", `${decisionExpression} return deciding;`);
 for (const [selected_plan, expected] of [["documentation-only", false], ["operating-policy-only", true], ["owner-targeted", true], ["full-canonical", true]]) {
   assert.equal(evaluateDecision({ selected_plan }, "changed", true, {canonical_match: true}, {worktree_dirty: false}, {worktree_dirty: false}), expected);
+  assert.equal(evaluateDecision({ selected_plan }, "changed", true, {canonical_match: true}, {worktree_dirty: false}, {worktree_dirty: false}, true), false);
 }
 
 const ownerTargetedPlan = resolveVerificationPlan({
@@ -1027,7 +1094,8 @@ assert.ok(ownedBlockStart > 0 && capacityReleaseIndex > ownedBlockStart && owned
   "the fixture must include slot release before checking the service restoration result");
 const ownedBlock = executorSource.slice(ownedBlockStart, ownedBlockEnd);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"].flatMap(graph => ["missing", "invalid", "ready"].map(state => `${prefix}historical_${graph}_${state}`))), "wrong_npm","checkout_busy","capacity_busy","acquisition_failure","owned_failure","unsettled_failure","success","absent_success","stopped_success","quick_success","isolated_success","isolated_unsettled","isolated_observation_invalid","pre_lock_state_race","maintenance_state_race","revision_authority_refused","revision_changed_after_authority","revision_partial_workload_refused","revision_runtime_success","revision_settlement_success","revision_settlement_unsafe","revision_browser_preservation_refused","revision_dependencies_observation_failure","isolated_observer_settled","isolated_observer_cleanup_failed","isolated_observer_unknown",]) {
+for (const scenario of ["native_probe_refused", "native_probe_ready", "native_probe_unsettled",
+  ...["", "isolated_"].flatMap(prefix => ["r8a", "durable"].flatMap(graph => ["missing", "invalid", "ready"].map(state => `${prefix}historical_${graph}_${state}`))), "wrong_npm","checkout_busy","capacity_busy","acquisition_failure","owned_failure","unsettled_failure","success","absent_success","stopped_success","quick_success","isolated_success","isolated_unsettled","isolated_observation_invalid","pre_lock_state_race","maintenance_state_race","revision_authority_refused","revision_changed_after_authority","revision_partial_workload_refused","revision_runtime_success","revision_settlement_success","revision_settlement_unsafe","revision_browser_preservation_refused","revision_dependencies_observation_failure","isolated_observer_settled","isolated_observer_cleanup_failed","isolated_observer_unknown",]) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-canonical-ownership-")));
   let competingOwner = null;
   let privateResource = null;
@@ -1045,6 +1113,8 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
     const diagnosticBeforeLock = { next: existsSync(next), windows: existsSync(windows) };
     const calls = { acquire: 0, release: 0, phases: 0, remove: 0, checkoutAcquire: 0, checkoutRelease: 0, logPrepare: 0, prune: 0 };
     const scenarioErrors = [];
+    const nativeProbe = scenario.startsWith("native_probe_");
+    let probeCalls = 0, capacityCalls = 0;
     const historical = scenario.includes("historical_");
     const historicalRefusal = historical && !scenario.endsWith("_ready");
     const historicalGraph = scenario.includes("_r8a_") ? "r8a" : "durable";
@@ -1090,6 +1160,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
       return {};
     };
     const context = {
+      macRoute: null, executorNode: process.execPath,
       checkoutContext: isolated ? "isolated-worktree" : "canonical", verificationContext: {}, signal: { aborted: false },
       controller: new AbortController(), taskAdmission: null, recoveryProofPath: null, interruptionProof: null, sourceCorrectionProofPath: null, baseSha: "0".repeat(40), headSha: "a".repeat(40), executorFingerprint: "b".repeat(64), identityBefore: { branch: "fixture" },
       isMaintenance, isImprovement, isReviewedIntegration, isReviewedRevision, isBrowserRevision, isGitObservationRevision, isInventoryBoundRevision, isSerialAggregateRevision, isOrdinaryInitialPreparationRevision, digest, REVIEWED_REVISION_PHASES,
@@ -1137,9 +1208,16 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
       plan: { selected_plan: quick ? "quick-feedback" : "full-canonical" }, OWNER_TARGETED_PLAN: "owner-targeted",
       preflightIssues, phaseDefinitions: historical ? [{ id: historicalGraph === "r8a" ? "unit" : "integration" }] : revisionLane && scenario !== "revision_partial_workload_refused" ? REVIEWED_REVISION_PHASES.map(id => ({id})) : observerFailure ? [{ id: "synthetic" }, { id: "must_not_start" }] : [{ id: "synthetic" }], phaseReceipts: (historical ? [historicalGraph === "r8a" ? "unit" : "integration"] : revisionRuntime ? REVIEWED_REVISION_PHASES : observerFailure ? ["synthetic", "must_not_start"] : ["synthetic"]).map(id => ({id,status:"not_run"})),
       repositoryRoot: root, runLogRoot, runId: "synthetic", mode: revisionLane ? "full" : "changed", hostResult: {},
-      process: { platform: scenario === "capacity_busy" ? "darwin" : "win32", arch: "x64" }, generatedWindowsHelperRoot: windows,
+      process: { platform: nativeProbe || scenario === "capacity_busy" ? "darwin" : "win32", arch: "x64" }, generatedWindowsHelperRoot: windows,
       host: {},
+      preflightRuntimeOutputObserver: async () => {
+        probeCalls++;
+        assert.equal(capacityCalls, 0);
+        if (scenario === "native_probe_refused") throw Object.assign(new Error(), { code: "observer_probe_headers_invalid" });
+        if (scenario === "native_probe_unsettled") throw Object.assign(new Error(), { code: "observer_probe_cleanup_failed" });
+      },
       acquireVerificationCapacity: () => {
+        capacityCalls++;
         assert.equal(calls.checkoutAcquire, 0, "capacity refusal cannot publish a checkout owner that disrupts other lanes");
         throw Object.assign(new Error(), { code: "verification_capacity_busy" });
       },
@@ -1227,7 +1305,22 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
           cleanup: { completed: !unsettled, exit_observed: true, streams_closed: !unsettled, remaining_owned_processes: unsettled ? null : 0 } };
       },
     };
-    const result = await new AsyncFunction(...Object.keys(context), ownedBlock + "\nreturn { nextState, windowsHelperState, sharedGeneratedStateOwned, cleanupComplete, cleanupReason, cleanupErrors, executionReason, executionFailure, checkoutOwnership, serviceLifecycleBefore, serviceLifecycleAfter, serviceLifecycleRestored, generatedWindowsHelperPresentAfter }; ")(...Object.values(context));
+    if (nativeProbe) {
+      context.phaseDefinitions = [{ id: "unit" }];
+      context.phaseReceipts = [{ id: "unit", status: "not_run" }];
+    }
+    const result = await new AsyncFunction(...Object.keys(context), ownedBlock + "\nreturn { nextState, windowsHelperState, sharedGeneratedStateOwned, checkoutConsumersSettled, cleanupComplete, cleanupReason, cleanupErrors, executionReason, executionFailure, checkoutOwnership, serviceLifecycleBefore, serviceLifecycleAfter, serviceLifecycleRestored, generatedWindowsHelperPresentAfter }; ")(...Object.values(context));
+    assert.equal(probeCalls, nativeProbe ? 1 : 0);
+    if (nativeProbe) {
+      const ready = scenario === "native_probe_ready";
+      const settled = scenario !== "native_probe_unsettled";
+      assert.equal(capacityCalls, ready ? 1 : 0, "only a successful probe may try the occupied Mac slot");
+      assert.deepEqual(preflightIssues, ready ? [] : [settled ? "observer_probe_headers_invalid" : "observer_probe_cleanup_failed"]);
+      assert.equal(result.executionReason, ready ? "verification_capacity_busy" : preflightIssues[0]);
+      assert.equal(result.cleanupComplete, settled);
+      assert.equal(result.checkoutConsumersSettled, settled);
+      assert.equal(attemptClaims, 0);
+    }
     if (scenario === "success" || scenario === "isolated_success") {
       assert.equal(result.serviceLifecycleRestored, true, scenario);
     }
@@ -1238,7 +1331,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
       assert.equal(result.executionFailure, true); assert.equal(result.cleanupComplete, true);
       assert.equal(privateResource, null, "refusal precedes isolated resource creation");
     }
-    if (historicalRefusal || ["wrong_npm", "checkout_busy", "capacity_busy", "acquisition_failure", "isolated_observation_invalid"].includes(scenario)) {
+    if (nativeProbe || historicalRefusal || ["wrong_npm", "checkout_busy", "capacity_busy", "acquisition_failure", "isolated_observation_invalid"].includes(scenario)) {
       assert.equal(result.serviceLifecycleRestored, false, scenario);
       assert.equal(calls.phases, 0); assert.equal(calls.remove, 0); assert.equal(calls.release, 0);
       assert.equal(result.sharedGeneratedStateOwned, false);
@@ -1328,7 +1421,7 @@ for (const scenario of [...["", "isolated_"].flatMap(prefix => ["r8a", "durable"
       }
       if (unsettled) assert.equal(result.checkoutOwnership.failure_code, "checkout_owner_consumers_unsettled");
     }
-    const acquired = !["wrong_npm", "checkout_busy", "capacity_busy"].includes(scenario);
+    const acquired = !nativeProbe && !["wrong_npm", "checkout_busy", "capacity_busy"].includes(scenario);
     assert.equal(calls.checkoutRelease, acquired ? 1 : 0);
     assert.equal(calls.prune, acquired ? 1 : 0, "a refused/non-owner invocation never prunes artifacts");
     assert.equal(result.checkoutOwnership.released, acquired && !unsettled);

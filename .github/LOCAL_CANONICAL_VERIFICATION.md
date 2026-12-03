@@ -8,9 +8,15 @@ GitHub Actions execution is intentionally absent. No pull request, push,
 schedule, dispatch, reusable workflow, status fabrication, or other repository
 event may start or impersonate verification compute.
 
-For product executable, data, enforced authority, packaging, or other product
-runtime changes, the deciding surface is one completed local run for
-the exact proposed head on the authorized shared Mac. Pure documentation-only
+For every change, the accepted-base plan determines what must be verified.
+The affected production behavior and its dependencies determine where to verify it.
+When the required observations can be made elsewhere, contributors must exempt
+the change from registered Mac verification. Close PR verification with adequate
+exact-target evidence from the applicable environment. This rule applies to
+every subsystem, including executable, data, authority, dependency and packaging
+changes. See [Choosing the verification environment](#choosing-the-verification-environment).
+
+Pure documentation-only
 changes are exempt from Local Canonical deciding execution and receipt
 requirements after source/consumer review establishes their explanatory
 responsibility. Markdown extensions alone do not establish that responsibility.
@@ -29,7 +35,7 @@ trees before treating a script as verification-only. Use the registered host for
 sockets, installed services or shared resources. A product Full run is
 appropriate when a product effect or an existing grant requires its coverage.
 
-The receipt preserves the established evidence vocabulary:
+The registered Mac receipt preserves the established evidence vocabulary:
 
 - exact repository identity
 - exact base SHA
@@ -46,41 +52,41 @@ The receipt preserves the established evidence vocabulary:
 - cleanup and remaining-process result
 - final pass or failure
 
-This is a shared local host and does not provide independent hosted reproduction.
+A registered Mac observation describes that shared local host.
 GitHub remains source control, pull-request, review, and history infrastructure only.
 
 Explicitly user-authorized isolated Codex Cloud checkouts may inspect source,
 implement changes, run focused development tests and static documentation
 checks, and create branches, commits, pushes, and Draft pull requests within
-task scope. These can establish portable verifier behavior. Claims about the actual Mac
-installation require observation there. The actual Mac installed runtime and Local
-Canonical host remain rooted at `/Users/hynk/code/augnes`. The default executor
-still requires that fixed checkout. Explicitly admitted linked worktrees on the
-same authorized Mac may use the verification-only entry below. This does not
-change installed-production identity or grant installation/adoption authority.
+task scope. An authorized cloud checkout may also supply deciding evidence
+for the behavior it can exercise. Claims about the actual Mac installation
+require observation there. The installed runtime and the default Mac execution
+context use `/Users/hynk/code/augnes`. A registered worktree on that Mac can
+qualify for verification only. The registered Windows host uses its own
+authorized checkout. Inspecting a workload on Linux needs neither checkout.
 
 ## Repository-owned entry points
 
-Use the stable executor commands for behavior-affecting changes. The
-documentation validator remains available as optional feedback for ordinary
-prose. Authority/contracts and dispositions use the relevant static checks
-below; none require a Local Canonical receipt:
+Quick runs feedback in an admitted checkout. To inspect Changed or Full for
+an ordinary PR, set `PR` to its number and `BASE` and `HEAD` to the exact
+40-character commit SHAs. With the dependency policy on the accepted base,
+Changed and Full report the routing decision on Linux and macOS. On registered
+Windows, a resolved product workload proceeds to native execution.
 
 ```bash
 npm run verify:local:quick
-npm run verify:local:changed -- \
-  --pull-request <number> \
-  --base <exact-40-character-base-sha> \
-  --head <exact-40-character-head-sha>
-npm run verify:local:full -- \
-  --pull-request <number> \
-  --base <exact-40-character-base-sha> \
-  --head <exact-40-character-head-sha>
+npm run verify:local:changed -- --pull-request "$PR" --base "$BASE" --head "$HEAD"
+npm run verify:local:full -- --pull-request "$PR" --base "$BASE" --head "$HEAD"
 ```
 
-The executor first requires the authorized verification context and exact authorized
-`origin`. The default context retains the exact fixed local root. It verifies that base and head are lowercase 40-character commit
-identities available locally. `changed` and `full` additionally require:
+Routing precedes Mac admission. For a Mac-dependent check, supply the changed
+path, observation and check IDs described in [Choosing the verification environment](#choosing-the-verification-environment).
+Authority or contract changes and documentation dispositions use the applicable
+static checks. Ordinary prose may use the documentation validator as feedback.
+
+A successful Changed or Full execution on a registered host requires its
+authorized checkout context and exact `origin`, locally available lowercase
+base and head commit SHAs, and the following:
 
 - the explicitly requested base is an ancestor of the distinct exact requested head;
 - current `HEAD` equals the requested head;
@@ -88,8 +94,8 @@ identities available locally. `changed` and `full` additionally require:
 - the current host satisfies the Canonical platform and resource policy;
 - the exact Canonical Node version is active through both the running process
   and `PATH`;
-- every selected phase completes successfully with finite duration, complete
-  cleanup, and zero remaining owned processes.
+- every phase in the admitted execution scope completes in finite time with
+  successful cleanup and zero remaining owned processes.
 
 It never silently tests another commit. It never stashes, resets, cleans,
 discards, or moves user source changes.
@@ -117,16 +123,22 @@ last read, and the later merge-time TOCTOU boundary remains unclosed here.
 
 ## Isolated verification on the authorized Mac
 
-Create a task-owned Git worktree registered to `/Users/hynk/code/augnes` from
-the intended candidate, then invoke its own executor from that checkout:
+For an approved Mac observation, create a task-owned Git worktree registered
+to `/Users/hynk/code/augnes` from the intended candidate. Set `MAC_PATH` to
+the exact changed path, `MAC_OBSERVATION` to what the Mac must demonstrate
+and `MAC_CHECKS` to the comma-separated registered check IDs that exercise it.
+Run the worktree's own executor:
 
 ```bash
-npm run verify:local:changed -- --pull-request <number> --checkout-context isolated-worktree \
-  --base <exact-40-character-base-sha> --head <exact-40-character-head-sha>
+npm run verify:local:changed -- --pull-request "$PR" --checkout-context isolated-worktree \
+  --base "$BASE" --head "$HEAD" --mac-dependency "$MAC_PATH" \
+  --mac-observation "$MAC_OBSERVATION" --mac-checks "$MAC_CHECKS"
 ```
 
-The same explicit context option is supported by Quick, Full and receipt
-validation. There is no caller-supplied canonical anchor or arbitrary path
+If the planner reports review obligations, inspect them and pass the exact
+resolution with `--selection "$SELECTION"` when the review establishes product
+checks. The same explicit checkout context is supported by Quick, Full and
+receipt validation. There is no caller-supplied canonical anchor or arbitrary path
 qualification. Admission resolves the physical checkout, exact origin, common
 Git directory, registered worktree entry and backlink to the authorized Mac
 checkout. Nested roots, path aliases, unregistered clones and non-Mac isolated
@@ -192,7 +204,7 @@ owner artifact to gain capacity.
 
 ## Node and platform policy
 
-Exact deciding evidence uses Node.js 24.22.1 on macOS arm64. `.node-version`
+The Mac deciding profile uses Node.js 24.22.1 on macOS arm64. `.node-version`
 is the single repository version marker. The supported source-compatibility
 range is the maintained even LTS lines `^22.23.4 || ^24.22.1`, with npm 10 or
 11. Compatibility does not equal Canonical identity:
@@ -204,9 +216,9 @@ range is the maintained even LTS lines `^22.23.4 || ^24.22.1`, with npm 10 or
   run as non-deciding feedback; changed and full fail before long phases.
 
 The policy does not install a version manager, switch the system runtime,
-invoke Homebrew, or modify global settings. Linux and Windows remain separate
-compatibility surfaces rather than substitutes for the current local Canonical
-host.
+invoke Homebrew, or modify global settings. For reproducible common-code checks, the prepared Linux x64 configuration
+uses the same Node/npm pins. Record the actual runtime and any dependency
+versions material to the claim in other environments.
 
 The compatibility evaluator enforces each line's security floor; it does not
 accept every release in those majors. Companion selects only Node 24.22.1 or
@@ -216,6 +228,113 @@ the minimum Node 24 bundles 7.30.1, while the minimum Node 22 bundles 6.29.1.
 The deciding npm baseline remains exactly 11.16.0 and is checked independently
 of Node. Task-owned binaries may be selected through PATH; global replacement
 and installed Companion adoption require separate authority.
+
+When the selected Mac workload includes the Unit suite's Companion output observer,
+the executor checks the active Node and its matching sibling `include/node`, then
+compiles the candidate observer into a disposable directory with the fixture's
+Clang arguments and five-second limit. Unit launches that Companion child with
+the same physical Node even if npm adds another Node to its script PATH.
+Preparation happens before taking a Mac slot, reserving an attempt or starting
+service maintenance. For a missing or mismatched
+header tree, prepare the matching Node distribution at the path reported by the
+executor. With valid headers, inspect any compiler diagnostic against the candidate.
+The probe supplies no phase coverage. The selected Unit suite still builds and
+exercises the observer itself.
+
+### Choosing the verification environment
+
+Start with the accepted diff, its consumers and the applicable check inventory.
+Use the existing PR to identify what each material change must demonstrate.
+Reuse original evidence for the exact target. For portable work a reproducible
+Linux checkout is the usual choice. Windows filesystem behavior needs the
+applicable Windows filesystem. The registered Windows x64 executor runs its
+ordinary Changed or Full command on that host, including the native helper
+when selected. Hosted authentication or revocation needs the
+actual service integration. A package or lockfile edit needs macOS coverage
+only if a changed native ABI, installation path, platform-specific dependency
+or other material behavior calls for it. A new module or file needs no
+enrollment in a platform-exemption list.
+
+The PR can finish once its review obligations and required coverage are met.
+Use the original observed result, exact revision, actual environment and
+what the check exercised. A product floor or explicit Full commission still
+requires its coverage. For mixed changes, combine evidence by affected
+behavior and reuse common results. Inspect conditional children and skips.
+A green Linux suite cannot establish a Darwin-only path. Conversely, a suite
+which bundles an unrelated Darwin check does not make the common behavior
+Mac-dependent. Account for the required applicable children and identify any
+platform-specific case excluded and why. Retain a real assertion failure or a
+missing applicable observation as an open item. Investigate an uncertain
+dependency before scheduling the affected work.
+
+An optional recorder runs one existing Node or npm test in a separate clean
+candidate checkout. Run its entry from the accepted base, with both commits
+available and their tracked files fully materialized and visible to Git.
+Use a receipt path outside both checkouts and take the fingerprint
+from the original execution. For example:
+
+```bash
+node scripts/local-canonical-portable-check.mjs run BASE HEAD CANDIDATE scripts/test-bounded-file-signal.mjs RECEIPT
+node scripts/local-canonical-portable-check.mjs validate BASE HEAD scripts/test-bounded-file-signal.mjs RECEIPT RUN_FINGERPRINT
+```
+
+The record binds one command, target, observed host, exit, output digests and
+cleanup. Review its actual assertions and skips. Existing original logs,
+validated receipts and observations on other applicable hosts can close the
+same obligations without rerunning a command to create this record. The
+overall PR decision belongs in its existing review.
+
+For an accepted base with `environment_policy: affected-dependency-v1`,
+`changed` and explicit `full` return the required coverage before taking Mac
+ownership. In a Linux checkout or on the Mac, exit 2 with
+`use_applicable_environment_evidence` directs the
+contributor to that evidence. `use_static_evidence` directs documentation to
+its validator. `review_required` carries unresolved source questions.
+These routes execute zero Mac phases and consume zero Mac attempts.
+
+Request a Mac execution only for an observation that genuinely requires macOS
+or that installation. Identify the affected file (either side of the exact
+diff), the dependency and observable consequence, and the registered phase
+IDs that can demonstrate it. The corresponding install phase can establish
+whether a Darwin install of a changed lockfile or manifest completes. If the
+claim is that an optional native module is present and usable, observe the
+module loading or exercising its native behavior as well. For example, a
+change to the Companion service can require inspection of its consumers.
+Record that review in the PR and set `SELECTION` to its exact-target file
+selecting `operability`. That phase exercises Darwin LaunchAgent recovery
+using a task-owned service:
+
+```bash
+npm run verify:local:changed -- --pull-request "$PR" --base "$BASE" --head "$HEAD" \
+  --selection "$SELECTION" --mac-dependency scripts/augnes-companion-service.mjs \
+  --mac-observation "Observe launchd restoring the test service after its manager exits" \
+  --mac-checks operability
+```
+
+When the change includes verification tooling and a separate product
+workload identified by the planner or by source review, inspect both the
+tooling and its consumers. Record the
+evidence in the PR and pass the exact-target `--selection` resolving the
+reported obligations. Changed retains its minimum product coverage. Explicit
+Full retains the complete workload.
+
+Use comma-separated IDs for a Mac observation that requires multiple checks.
+For mixed work the same command in Linux reports `use_focused_mac_evidence`
+and the remaining checks. On the admitted Mac it runs the named checks and
+their prerequisites under the existing checkout, capacity, service and attempt
+controls. Successful execution exits 0 for the work performed. Its receipt
+binds the Mac observation and actual phase inventory. A separate receipt
+validation exits 2 with `valid_scoped_evidence: true`, `observed_checks` and
+`other_checks` for a valid partial result. Combine that result with the other
+observations in the PR. If a narrower existing test already establishes the needed behavior
+within its normal resource controls, its original result can be reused.
+A whole Mac run requires a dependency that covers its full workload.
+
+Apply this rule to new assignments on adoption. Existing receipts, consumed
+attempts and already authorized in-flight commissions retain their original
+target, budget and reader. A base predating adoption keeps its historical
+executor behavior. Its ability to start an old Mac command does not justify
+a new commission.
 
 ## Mode selection
 
@@ -301,9 +420,8 @@ anchors, private-path additions, and the documented commands and instruction
 marker with actual consumers. Document meaning remains a review responsibility.
 Do not require the repository-wide verification-code contract or unrelated
 runtime tests for this static document edit. These checks need neither dependency
-installation nor canonical-machine availability. If the optional Local Canonical
-operating-policy executor is explicitly invoked, it runs only this document
-validator. Its receipt describes static document feedback, not product runtime
+installation nor canonical-machine availability. An older, explicitly commissioned Local Canonical
+operating-policy execution runs only this document validator. Its receipt describes static document feedback, not product runtime
 qualification. Tests of the planner, executor, receipt, and verification code
 remain in their own behavioral verification owners.
 
@@ -351,7 +469,10 @@ acceptance, and nominate the smallest registered checks that exercise it. Use
 the ordinary planner with no proposal when it already covers the change.
 For an optional proposal, preview the result with
 `node scripts/canonical-change-planner.mjs --event pull_request --base BASE --head HEAD --selection FILE`.
-The same file is an optional input to `npm run verify:local:changed -- --base BASE --head HEAD --selection FILE`.
+Changed accepts the proposal with `--selection FILE`. On a base with the
+dependency policy, explicit Full also accepts `--selection FILE` when it
+resolves the exact reported review obligations. Full retains the complete
+workload.
 Keep the file outside the checkout. Its UTF-8 JSON has six required fields and
 an optional exact consumer-review binding described below.
 
@@ -390,7 +511,13 @@ or proof that inspection occurred. It cannot waive verifier review, missing
 accepted inputs, or any registered product floor. The executor and receipt
 reader both recompute coverage. Changes confined to the registered recipient
 tests may use an ordinary proposal for their four checks.
-An explicit Full still includes all seven permanent Browser phases.
+The required workload for explicit Full includes all seven permanent Browser phases.
+
+The selection reader accepts up to 4,096 bytes for the entire UTF-8 JSON
+file, including the complete list of resolved obligations. If the list
+exceeds that limit, record the review and the applicable original results
+directly in the PR. If an existing commission requires a Canonical run
+through that selection, report the limit and the outstanding check.
 
 The original receipt binds the normalized proposal, executable phase
 definitions and observed rows to the frozen inputs. A fresh validator derives
@@ -451,8 +578,16 @@ permission to run another plan.
 
 ### Full
 
-`full` invokes the exact planner for recorded context and deliberately selects
-`full-canonical` even if the planner reports a narrower plan. It runs:
+`full` selects the complete workload even if Changed would select fewer
+checks. The exact planner still identifies any source review needed before
+execution. Under the accepted dependency policy on Linux or macOS, the
+command without a Mac requirement reports the route. A mixed change can
+require Full coverage across environments while the Mac executes only its
+named checks and their prerequisites.
+
+The complete Full inventory uses the following commands. On registered Windows
+it also builds the native identity helper with `npm run build:native:windows-identity`
+after the installs and before typecheck.
 
 ```bash
 npm ci --no-audit --no-fund
@@ -464,11 +599,13 @@ npm test
 npm run test:authority
 npm run test:integration
 npm run test:operability
-npm run test:e2e:project-experience
-npm run test:e2e:operator-execution
-npm run test:e2e:continuity
-npm run test:e2e:golden
-npm run test:e2e
+node scripts/run-canonical-test-suite.mjs e2e-project-experience
+node scripts/run-canonical-test-suite.mjs e2e-operator-review-control
+node scripts/run-canonical-test-suite.mjs e2e-operator-native-host-execution
+node scripts/run-canonical-test-suite.mjs e2e-operator-work-expectation
+node scripts/run-canonical-test-suite.mjs e2e-operator-multi-candidate
+node scripts/run-canonical-test-suite.mjs e2e-continuity
+node scripts/run-canonical-test-suite.mjs e2e-golden
 ```
 
 The executor represents each nested install by running npm with that app as its
@@ -482,8 +619,7 @@ Explicitly registered shared product boundaries retain their Full obligation.
 Path fragments identify a review question about the affected responsibility.
 For changes to the planner, owner
 manifests, executor, receipt, evidence projection or their integrity contracts,
-apply the accepted-base Changed rules above. An explicit Full request selects
-the complete workload.
+apply the accepted-base Changed rules above.
 
 Focused integration and operability commands remain available:
 
@@ -516,7 +652,8 @@ runtime-generated route-cache files are not excluded from integrity validation.
 
 ### Historical package dependency preparation
 
-Before a package handoff or a Full containing operability, run
+Before a package handoff that uses the R8A fixture, or a registered execution
+that includes Unit or Operability, run
 `npm run prepare:historical-package-dependencies` in the task-owned checkout
 under the exact Canonical Node/npm. This separate, bounded preparation installs
 the merged #1118 root and Apps dependencies from four byte-pinned Git source
@@ -527,8 +664,9 @@ HOME and children are disposable. A temporary npm configuration records exact
 approvals for the historical install-script packages; historical source and
 locks are never edited.
 
-Full also includes the distinct durable-work predecessor `d9b6b56`. Prepare its
-exact root graph with `npm run prepare:historical-work-dependencies` under the
+Integration uses the distinct durable-work predecessor `d9b6b56`. For an
+execution that includes Integration, prepare its exact root graph with
+`npm run prepare:historical-work-dependencies` under the
 same Canonical Node/npm. Its two original source hashes and original tree are
 fixed separately in `.augnes-local-verification/fixtures/durable-work-dependencies/`.
 This is neither the R8A graph nor a current dependency superset. The historical
@@ -603,17 +741,20 @@ random-suffixed receipt/log names, including failed acquisitions.
 Quick treats installed dependencies as feedback inputs only. Documentation-only
 changes require no Local Canonical execution. Operating-policy-only changed
 execution does not consult or replace installed dependencies.
-Full Canonical replaces the root, Apps and web-planning installed trees through
-sequential `npm ci` operations against their committed lockfiles. Targeted
-checks take the union of their required trees. The reuse family needs root and
-Apps. Standalone Web typecheck and build need root and Web. The deterministic
+Executing the complete Full workload replaces the root, Apps and web-planning
+installed trees through sequential `npm ci` operations against their committed
+lockfiles. A Mac running a subset prepares the trees required by the named
+checks. Targeted checks take the union of their required trees. The reuse
+family needs root and Apps. Standalone Web typecheck and build need root and Web. The deterministic
 client check uses Node built-ins and tracked source and needs no install. The shared suites and Browser retain all three. The clean preparation phases precede every
 dependency-consuming targeted owner, are recorded in the fixed planner phase
 inventory, and must pass for the receipt to be deciding. A stale, foreign,
 locally polluted, reused, incomplete, reordered, or unattested installed tree
-is not deciding input. Package, build, distribution, dependency, or lockfile
-responsibility remains `full-canonical`; clean targeted preparation does not
-make those responsibilities narrow.
+is not deciding input. The planner's explicitly registered package, build
+and distribution inputs, including the root, Apps and web-planning manifests
+and lockfiles, retain their Full workload. A Darwin-specific installation can be observed with
+the install phase for the changed project. The remaining checks still need
+evidence in their applicable environments.
 
 Canonical-checkout npm download-cache reuse is permitted to avoid unnecessary transfer;
 isolated invocations use private disposable caches. Neither caches nor pre-existing
@@ -765,13 +906,14 @@ it. No background service or global sleep setting is created.
 
 ## Local receipts and logs
 
-Every mode writes a JSON receipt under:
+The executor writes its JSON receipt at run finalization under:
 
 ```text
 .augnes-local-verification/receipts/
 ```
 
-Detailed phase logs remain local under:
+Planning and review routes return their decision before opening a receipt or
+phase log. Detailed logs from executed phases remain local under:
 
 ```text
 .augnes-local-verification/logs/
@@ -809,8 +951,11 @@ The public-safe receipt includes:
 - repository identity, exact origin, base/head, branch or detached state, and
   clean/dirty state before and after;
 - selected mode, planner event/result, selected plan, responsibility owners,
-  targeted and Browser phase inventories, and deciding/transferability state;
-- macOS version/build, architecture, Node/npm policy and actual versions;
+  targeted and Browser phase inventories, and deciding/transferability state.
+  A scoped Mac receipt also identifies the Mac requirement and records the
+  phases it actually executed.
+- operating system and version, macOS build on Darwin, architecture, and
+  required and observed Node/npm versions.
 - a random local pseudonymous machine fingerprint stored independently of
   hostname, username, serial number, hardware UUID, or account path; isolated
   contexts use the authorized anchor's machine identity, not a newly invented host;
@@ -1171,8 +1316,16 @@ For an isolated receipt, include `--checkout-context isolated-worktree` and run
 validation from its original admitted checkout. Copying a receipt to another lane
 cannot qualify that lane, even when source commits match.
 
-Validation exits nonzero unless the receipt is currently valid deciding
-evidence. It rejects or marks non-deciding a receipt when:
+Read the exit status together with the validator's JSON result.
+
+| Exit | What the original receipt establishes |
+| --- | --- |
+| 0 | `valid_deciding_evidence: true` for the complete workload selected for this target. |
+| 2 | `valid_scoped_evidence: true` for the Mac checks in `observed_checks`. The checks in `other_checks` still need evidence. |
+| 1 | Neither result qualifies. Inspect the reported issues. Quick or dirty-tree feedback cannot qualify as deciding evidence. |
+
+The fresh validator checks the receipt against its expected execution scope.
+Reasons a receipt fails to qualify include the following:
 
 - current `HEAD`, origin, branch/detached state, worktree cleanliness, or environment identity differs;
 - current declared base-to-head ancestry cannot be established; for retained
@@ -1192,15 +1345,15 @@ evidence. It rejects or marks non-deciding a receipt when:
 - any lockfile fingerprint differs;
 - executor source fingerprint or selected plan differs;
 - content integrity or required fields are invalid;
-- a selected phase is missing, skipped, failed, timed out, non-finite, or has
-  incomplete cleanup or remaining owned processes;
+- a phase required for this receipt's execution scope is missing, skipped,
+  failed, timed out, non-finite, or has incomplete cleanup or remaining owned processes;
 - the final result is not pass;
-- the canonical Node policy does not match;
-- the receipt is quick/dirty/non-transferable.
+- the Canonical Node policy does not match.
 
-When deciding execution is required, a later commit requires a new exact-head
-receipt. Earlier receipts never transfer to another head. Ordinary documentation
-and bounded static documentation checks require no receipt; an optional
+Each registered Mac receipt qualifies its recorded head and scope. If a later
+commit requires a registered Mac result for that head, apply the dependency
+rule to its exact change. Ordinary documentation and bounded static
+documentation checks require no receipt. An optional
 `documentation-only` executor receipt is always non-deciding.
 
 ## Pull-request evidence
@@ -1208,8 +1361,8 @@ and bounded static documentation checks require no receipt; an optional
 Use the existing PR to identify the exact target, the checks and environment
 used, their results, and any material gap. A canonical run already records its
 phase inventory, timing, cleanup and environment. Reference its validated
-receipt instead of transcribing it. A documentation or verifier-only review
-can cite the actual checks directly. Reuse prior observations within their
+receipt instead of transcribing it. Other reviews can cite their applicable
+checks and original results directly. Reuse prior observations within their
 scope. Independent review can examine the same evidence.
 
 The PR body is review material, not a machine-published status. Local Canonical

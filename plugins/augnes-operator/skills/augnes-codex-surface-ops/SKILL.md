@@ -56,7 +56,7 @@ When steering Augnes work:
 - apply the newest user instruction first
 - keep the original forbidden-file and authority boundaries active
 - name any previous assumption that changed
-- rerun affected checks or report why a check is skipped
+- reuse applicable results and run the checks needed for the corrected scope
 
 Steer must not broaden a docs-only task into runtime, API, schema, MCP/App,
 hook, publication, proof/evidence, Sites deployment, or Project Constellation
@@ -109,7 +109,11 @@ accept.
 For PR-centered workflow:
 
 - keep changed files within the allowed set
-- verify exact commands requested by the task
+- honor the task's required checks and use the accepted-base planner to
+  identify the coverage for the exact candidate
+- use original results from the environments that can observe each change.
+  Exempt Mac-independent checks and request only the observations that need
+  the registered Mac
 - preserve unrelated worktree changes
 - report review findings, skipped checks, and authority risks clearly
 
@@ -130,33 +134,19 @@ For Augnes:
 - do not widen access, permissions, or remote host exposure as part of an
   Augnes docs/skill PR
 
-## Skipped Reason Policy
+## Missing verification
 
-Every skipped check or skipped surface must include a concrete reason. Do not
-write only `N/A`, `skipped`, or `not needed`.
-
-Preferred examples:
-
-- `browser/computer-use skipped: docs/metadata/skill/smoke/package-pointer only`
-- `proof-only closeout skipped: no runtime/work ID context for this PR`
-- `remote verification skipped: no SSH host in scope`
-- `Sites skipped: no Sites task or deployment scope`
-- `MCP/App skipped: no MCP/App tool change in scope`
+If an applicable check was skipped or failed, say what remains unverified,
+why, and what evidence would settle it. For example, a local Worker test can
+establish grant handling while delivery of a real sign-in email needs a hosted
+observation.
 
 ## Final Report Requirements
 
-For Augnes PR work, final reports and PR bodies should include:
-
-- summary
-- files changed
-- authority boundary statement
-- verification commands and results
-- browser/computer-use skipped reason when skipped
-- proof-only closeout status or skipped reason
-- blockers and risks
-- assumptions
-- questions requiring user or PM judgment
-- next suggested goal
+Record the change, exact target, checks, actual environments, original results
+and any gap affecting acceptance. Identify reused evidence and the behavior
+it covers. Report proof recording when the task includes it. The Augnes
+checkout defines the [verification policy](https://github.com/hynk-studio/augnes/blob/main/.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment).
 
 Never report a check as passed unless it actually ran. Never claim merge
 authority. ChatGPT reviews; the user decides merge.

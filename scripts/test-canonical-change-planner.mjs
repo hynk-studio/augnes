@@ -36,7 +36,7 @@ import {
   validateCanonicalOperatingPolicyChange,
   validateCanonicalOwnerTargetedChange,
 } from "./validate-canonical-docs-change.mjs";
-import { buildPhasePlan, resolveVerificationPlan } from "./run-local-canonical-verification.mjs";
+import { buildPhasePlan, macScopedPhaseDefinitions, resolveVerificationPlan, routeRegisteredMac } from "./run-local-canonical-verification.mjs";
 import { createCanonicalRevisionReader, parseCanonicalBlobBatch } from "./canonical-revision-reader.mjs";
 
 const temporaryRoot = mkdtempSync(path.join(tmpdir(), "ag-planner-"));
@@ -90,6 +90,7 @@ try {
     };
   }
   runDocumentationScopeCases();
+  runEnvironmentRoutingCases();
   runAuditedDocumentationReaderCases();
   runSameNameMarkdownConsumerCases();
   runContinuationDocumentationCases();
@@ -658,6 +659,25 @@ try {
     assert.deepEqual(mixed.required_product_plan.targeted_phase_ids,
       ["targeted-change-validator", "dependencies-root", "dependencies-nested", ...CODEX_REUSE_PHASE_IDS]);
     assert(mixed.review_obligations.includes("review_verifier_behavior:" + verifier));
+    function reviewedProduct(target, obligations, overrides = {}) {
+      return planCanonicalChange({ ...target, selection: {
+        schema: "augnes.verification-selection.v1", base: target.baseSha, head: target.headSha,
+        tree: git(repo.cwd, ["rev-parse", target.headSha + "^{tree}"]).trim(),
+        checks: ["operability"], reason: "Reviewed the verifier and the affected product consumers.",
+        resolved_review_obligations: obligations, ...overrides,
+      } });
+    }
+    const mixedTarget = { ...query(), baseSha: mixedBase };
+    const acceptedMixed = reviewedProduct(mixedTarget, mixed.review_obligations);
+    assert.equal(acceptedMixed.plan, "owner-targeted");
+    assert(mixed.required_product_plan.targeted_phase_ids.every(id => acceptedMixed.targeted_phase_ids.includes(id)));
+    assert(acceptedMixed.targeted_phase_ids.includes("operability"));
+    assert.deepEqual(acceptedMixed.verification_selection.resolved_review_obligations, mixed.review_obligations);
+    assert.throws(() => reviewedProduct(mixedTarget, mixed.review_obligations, { tree: mixedBase }),
+      { code: "invalid_verification_selection" });
+    assert.throws(() => reviewedProduct(mixedTarget, ["irrelevant consumer"]),
+      { code: "invalid_verification_selection" });
+    results.push("reviewed-verifier-keeps-independent-registered-product-floor");
     results.push("mixed-verifier-and-product-keep-separate-obligations");
     const plannerPath = "scripts/canonical-change-planner.mjs";
     const acceptedPlanner = readFileSync(path.join(repo.cwd, plannerPath), "utf8");
@@ -669,6 +689,8 @@ try {
     const external = planCanonicalChange({ ...query(), baseSha: selectorBase });
     assert.equal(external.plan, "verification-review");
     assert.equal(external.reason, "review_from_frozen_base");
+    assert.throws(() => reviewedProduct({ ...query(), baseSha: selectorBase }, external.review_obligations),
+      { code: "invalid_verification_selection" }, "a sole verifier cannot confer a product workload on itself");
     const baseCheckout = path.join(temporaryRoot, "accepted-selector-checkout");
     git(repo.cwd, ["worktree", "add", "--detach", baseCheckout, selectorBase]);
     const trustedCli = spawnSync(process.execPath, [plannerPath, "--event", "pull_request",
@@ -681,6 +703,12 @@ try {
     const storage = planCanonicalChange({ ...query(), baseSha: selectorBase });
     assert.equal(storage.required_product_plan.plan, "full-canonical");
     assert(storage.review_obligations.includes("inspect_browser_consumers:lib/db.ts"));
+    const storageTarget = { ...query(), baseSha: selectorBase };
+    const acceptedStorage = reviewedProduct(storageTarget, storage.review_obligations);
+    assert.equal(acceptedStorage.plan, "full-canonical");
+    assert.deepEqual(acceptedStorage.browser_phase_ids, storage.required_product_plan.browser_phase_ids);
+    assert.throws(() => reviewedProduct(storageTarget, storage.review_obligations.filter(id => !id.startsWith("review_verifier_behavior:"))),
+      { code: "invalid_verification_selection" }, "the source review must include the changed verifier");
     repo.write(plannerPath, acceptedPlanner);
     repo.write("lib/db.ts", "export const product = true;\n");
     commitAll(repo.cwd, "include product storage");
@@ -702,6 +730,78 @@ try {
     commitAll(repo.cwd, "edit only the shared verification module");
     assert.equal(planCanonicalChange({ ...query(), baseSha: sharedBase }).required_product_plan.plan, "full-canonical");
     results.push("verifier-review-from-accepted-base-and-mixed-product-full");
+
+    // A registered check chosen for a reviewed service must still be runnable
+    // if an independent verifier changes in the same PR.
+    const service = "scripts/augnes-companion-service.mjs";
+    const recipientTest = "scripts/test-web-planning-continuation-client.mjs";
+    const guide = "docs/dependency-selection-example.md";
+    const runtimeDocument = "docs/delegated.md";
+    const productReader = "scripts/reader.mjs";
+    const verifierReader = "scripts/local-canonical-guide-check.mjs";
+    git(repo.cwd, ["checkout", "--quiet", "--detach", mixedBase]);
+    repo.write(service, "export const installedService = 1;\n");
+    repo.write(recipientTest, "export const example = 1;\n");
+    repo.write(guide, "# Dependency selection example\n");
+    repo.write(runtimeDocument, "# Service contract\n");
+    repo.write(productReader, `import { readFileSync } from "node:fs";\nexport const contract = readFileSync("${runtimeDocument}", "utf8");\n`);
+    repo.write(verifierReader, `import { readFileSync } from "node:fs";\nexport const example = readFileSync("${guide}", "utf8");\n`);
+    commitAll(repo.cwd, "accepted independent service and guide");
+    const serviceBase = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    repo.write(verifier, "export const version = 13;\n");
+    repo.write(service, "export const installedService = 2;\n");
+    commitAll(repo.cwd, "update the service and verification tooling");
+    const serviceTarget = { ...query(), baseSha: serviceBase };
+    const serviceReview = planCanonicalChange(serviceTarget);
+    assert.equal(serviceReview.required_product_plan, undefined);
+    assert.equal(serviceReview.review_obligations.length, 2);
+    const serviceProduct = reviewedProduct(serviceTarget, serviceReview.review_obligations);
+    assert.deepEqual(serviceProduct.targeted_phase_ids, targetedPhaseIds("operability"));
+    assert.deepEqual(serviceProduct.verification_selection.resolved_review_obligations, serviceReview.review_obligations);
+    assert.throws(() => reviewedProduct(serviceTarget, serviceReview.review_obligations.slice(1)),
+      { code: "invalid_verification_selection" });
+    repo.write(recipientTest, "export const example = 2;\n");
+    commitAll(repo.cwd, "add a check with an independently reviewable registry selection");
+    const recipientTarget = { ...query(), baseSha: serviceBase };
+    const combinedReview = planCanonicalChange(recipientTarget);
+    assert(combinedReview.review_obligations.includes("select_registered_recipient_checks:" + recipientTest));
+    const combinedProduct = reviewedProduct(recipientTarget, combinedReview.review_obligations);
+    assert(combinedProduct.targeted_phase_ids.includes("operability"));
+    assert(combinedProduct.targeted_phase_ids.includes("web-succession-browser"));
+    git(repo.cwd, ["restore", "--source", serviceBase, "--", service, recipientTest]);
+    repo.write(guide, "# Dependency selection example\n\nClarified the example.\n");
+    commitAll(repo.cwd, "only verifier and explanatory documentation differ");
+    const guideTarget = { ...query(), baseSha: serviceBase };
+    const guideReview = planCanonicalChange(guideTarget);
+    assert(guideReview.review_obligations.includes(`inspect_document_consumer:${guide}:${verifierReader}`));
+    assert.throws(() => reviewedProduct(guideTarget, guideReview.review_obligations),
+      { code: "invalid_verification_selection" });
+    git(repo.cwd, ["restore", "--source", serviceBase, "--", guide]);
+    repo.write(runtimeDocument, "# Service contract\n\nUpdated runtime input.\n");
+    commitAll(repo.cwd, "change a consumed Markdown input and the independent verifier");
+    const documentTarget = { ...query(), baseSha: serviceBase };
+    const documentReview = planCanonicalChange(documentTarget);
+    assert(documentReview.review_obligations.includes(`inspect_document_consumer:${runtimeDocument}:${productReader}`));
+    const documentProduct = reviewedProduct(documentTarget, documentReview.review_obligations);
+    assert.deepEqual(documentProduct.targeted_phase_ids, targetedPhaseIds("operability"));
+
+    const manifestPath = "scripts/local-canonical-change-owners.v1.json";
+    const adoptedManifest = readFileSync(path.join(repo.cwd, manifestPath), "utf8");
+    const oldManifest = JSON.parse(adoptedManifest);
+    delete oldManifest.environment_policy;
+    repo.write(manifestPath, JSON.stringify(oldManifest));
+    commitAll(repo.cwd, "base predating the host policy");
+    const legacyBase = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+    repo.write(manifestPath, adoptedManifest);
+    repo.write(verifier, "export const version = 14;\n");
+    repo.write(service, "export const installedService = 3;\n");
+    commitAll(repo.cwd, "propose the policy and service changes together");
+    const adoptionTarget = { ...query(), baseSha: legacyBase };
+    const priorPolicy = planCanonicalChange(adoptionTarget);
+    assert.equal(priorPolicy.environment_policy, undefined);
+    assert.throws(() => reviewedProduct(adoptionTarget, priorPolicy.review_obligations),
+      { code: "invalid_verification_selection" });
+    results.push("verifier-with-reviewed-service-documents-and-pre-adoption");
   }
   for (const relativePath of [
     "scripts/local-canonical-integration-base.mjs",
@@ -937,6 +1037,102 @@ try {
   );
 } finally {
   rmSync(temporaryRoot, { recursive: true, force: true });
+}
+
+function runEnvironmentRoutingCases() {
+  const repo = createRepository("dependency-environment");
+  const common = "lib/temporal-interpretation/context.ts";
+  const service = "scripts/augnes-companion-service.mjs";
+  const packageFile = "apps/web_planning/package-lock.json";
+  const manifest = "scripts/local-canonical-change-owners.v1.json";
+  repo.write(packageFile, '{"name":"web-planning","lockfileVersion":3,"packages":{}}\n');
+  repo.write(common, "export const limit = 4;\n");
+  repo.write(service, 'export const job = "service";\n');
+  commitAll(repo.cwd, "portable and installed consumers");
+  const beforePolicy = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  repo.write(manifest, readFileSync(new URL("./local-canonical-change-owners.v1.json", import.meta.url), "utf8"));
+  commitAll(repo.cwd, "accepted routing policy");
+  const baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  const adoption = planCanonicalChange({ cwd: repo.cwd, eventName: "pull_request", baseSha: beforePolicy, headSha: baseSha });
+  assert.equal(adoption.environment_policy, undefined, "the candidate cannot activate its own rule");
+  const decision = (mode, headSha, selection = null, requirement = null) => {
+    const plan = resolveVerificationPlan({ mode, baseSha, headSha, selection, cwd: repo.cwd });
+    return routeRegisteredMac({ mode, plan, baseSha, headSha, requirement, cwd: repo.cwd, platform: "darwin" });
+  };
+  const scoped = (mode, headSha, selection, requirement) => {
+    const plan = resolveVerificationPlan({ mode, baseSha, headSha, selection, cwd: repo.cwd });
+    const definitions = buildPhasePlan({ mode, selectedPlan: plan.selected_plan, baseSha, headSha, selection: plan.verification_selection,
+      browserPhaseIds: plan.planner_browser_phase_ids, targetedPhaseIds: plan.planner_targeted_phase_ids });
+    return macScopedPhaseDefinitions(definitions, requirement).map(row => row.id);
+  };
+  const need = { changed_path: service, observation: "Observe the installed launchd job recover after exit", checks: ["operability"] };
+  repo.write(common, "export const limit = 8;\n");
+  commitAll(repo.cwd, "common logic change");
+  const portable = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  for (const mode of ["changed", "full"]) {
+    const routed = decision(mode, portable);
+    assert.equal(routed.status, "use_applicable_environment_evidence");
+    assert.equal(routed.valid_deciding_evidence, false);
+    assert.deepEqual(routed.executed_phases, []);
+    assert(routed.required_phases.includes("authority"));
+    assert.throws(() => decision(mode, portable, null, need), { code: "invalid_mac_dependency" });
+  }
+  repo.write(service, 'export const job = "changed-service";\n');
+  commitAll(repo.cwd, "also changes the installed service");
+  const mixed = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  const unresolved = decision("full", mixed, null, need);
+  assert.equal(unresolved.status, "review_required");
+  assert(unresolved.review_obligations.some(reason => reason.includes(service)));
+  const selection = { schema: "augnes.verification-selection.v1", base: baseSha, head: mixed,
+    tree: git(repo.cwd, ["rev-parse", "HEAD^{tree}"]).trim(), reason: "Exercise service recovery and the common interpretation checks",
+    checks: ["operability"], resolved_review_obligations: unresolved.review_obligations };
+  const focused = decision("changed", mixed, selection, need);
+  assert.equal(focused.status, "use_focused_mac_evidence");
+  assert.deepEqual(focused.mac_requirement, need);
+  assert.deepEqual(focused.other_checks, ["typecheck", "authority"]);
+  assert.deepEqual(focused.executed_phases, []);
+  assert.equal(focused.mac_scope_only, true);
+  assert.deepEqual(scoped("changed", mixed, selection, focused.mac_requirement),
+    ["targeted-change-validator", ...OWNER_TARGETED_DEPENDENCY_PHASE_IDS, "operability"]);
+  const reviewedFull = decision("full", mixed, selection, need);
+  assert.equal(reviewedFull.status, "use_focused_mac_evidence");
+  assert.equal(reviewedFull.selected_plan, "full-canonical");
+  assert(PERMANENT_BROWSER_PHASE_IDS.every(id => reviewedFull.other_checks.includes(id)));
+  assert.deepEqual(scoped("full", mixed, selection, reviewedFull.mac_requirement), [...OWNER_TARGETED_DEPENDENCY_PHASE_IDS, "operability"]);
+  const browser = { ...need, checks: ["e2e-continuity"] };
+  assert.deepEqual(scoped("full", mixed, selection, decision("full", mixed, selection, browser).mac_requirement),
+    [...OWNER_TARGETED_DEPENDENCY_PHASE_IDS, "e2e-continuity"]);
+  for (const checks of [[], ["*"], ["dependencies-root"], ["operability", "operability"]]) {
+    assert.throws(() => decision("changed", mixed, selection, { ...need, checks }), { code: "invalid_mac_dependency" });
+  }
+  // An actually Mac-only changed scope passes to the existing Mac admission gates.
+  repo.write(common, "export const limit = 4;\n");
+  commitAll(repo.cwd, "only the service differs from the accepted base");
+  const native = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  const nativeReview = decision("changed", native);
+  const nativeSelection = { ...selection, head: native, tree: git(repo.cwd, ["rev-parse", "HEAD^{tree}"]).trim(),
+    resolved_review_obligations: nativeReview.review_obligations };
+  assert.deepEqual(decision("changed", native, nativeSelection, need), { mac_requirement: need });
+  assert.equal(decision("changed", native, nativeSelection).status, "use_applicable_environment_evidence");
+  git(repo.cwd, ["checkout", "--quiet", "--detach", baseSha]);
+  repo.write(packageFile, JSON.stringify({ name: "web-planning", lockfileVersion: 3,
+    packages: { "node_modules/native-fixture": { version: "1.0.0", optional: true, os: ["darwin"] } } }));
+  commitAll(repo.cwd, "Darwin-specific optional dependency in web planning");
+  const packageHead = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  const installOnly = { changed_path: packageFile, observation: "Observe installation of the Darwin optional dependency",
+    checks: ["dependencies-web-planning"] };
+  const packageReview = decision("full", packageHead);
+  const packageSelection = packageReview.status === "review_required" ? { ...selection, head:packageHead,
+    tree:git(repo.cwd, ["rev-parse","HEAD^{tree}"]).trim(), resolved_review_obligations:packageReview.review_obligations,
+    reason:"Review the native dependency install and its registered package checks" } : null;
+  const installRoute = decision("full", packageHead, packageSelection, installOnly);
+  assert.equal(installRoute.mac_scope_only, true);
+  assert.deepEqual(scoped("full", packageHead, packageSelection, installRoute.mac_requirement), ["dependencies-web-planning"]);
+  assert(installRoute.other_checks.includes("build"));
+  for (const id of ["dependencies-root", "targeted-change-validator"]) {
+    assert.throws(() => decision("full", packageHead, packageSelection, { ...installOnly, checks: [id] }), { code: "invalid_mac_dependency" });
+  }
+  results.push("dependency-based-portable-native-mixed-full-and-legacy-routes");
 }
 
 function runDocumentationScopeCases() {

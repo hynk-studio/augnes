@@ -36,6 +36,7 @@ import {
   waitForOwnedProcessExit,
 } from "./test-harness-process-lifecycle.mjs";
 import { buildCanonicalChildEnvironment } from "./canonical-test-environment.mjs";
+import { runtimeOutputObserverCompiler } from "./local-canonical-companion-observer.mjs";
 import { collectFixtureCliResult, fixtureInstallFailureDiagnostic, fixtureProcessIdentity,
   observeFixtureLaunchJob, readFixtureJson, readFixtureManagerObservation, runCompanionFixtureScenario,
 } from "./companion-service-fixture-observation.mjs";
@@ -3048,11 +3049,10 @@ async function assertSupervisorOutputTransport() {
     mkdirSync(outputEnvironment.TMPDIR, { recursive: true, mode: 0o700 });
     const observerPath = path.join(outputRoot, "output-descriptor-observer.node");
     if (process.platform === "darwin") {
-      const compiled = spawnSync("/usr/bin/clang", [
-        "-Wall", "-Werror", "-bundle", "-undefined", "dynamic_lookup",
-        "-I", path.resolve(path.dirname(process.execPath), "../include/node"),
-        "scripts/fixtures/runtime-output-descriptor-observer.c", "-o", observerPath,
-      ], { cwd: repositoryRoot, encoding: "utf8", timeout: 5000 });
+      const compiler = runtimeOutputObserverCompiler(process.execPath, observerPath);
+      const compiled = spawnSync(compiler.command, compiler.args, {
+        cwd: repositoryRoot, encoding: "utf8", timeout: compiler.timeoutMs,
+      });
       assert.equal(compiled.status, 0, compiled.stderr);
     }
     for (const scenario of [

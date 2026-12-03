@@ -157,6 +157,8 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     expectedPhaseIds = null,
     expectedSelection = null,
     expectedDefinitions = null,
+    expectedMacRoute = null,
+    expectedBrowserPhaseIds = null,
     expectedOwnerIds = null,
     expectedTargetedPhaseIds = null,
     currentIntegrationBase = null,
@@ -255,6 +257,21 @@ export function inspectReceiptForDecision(receipt, options = {}) {
   }
   const mode = receipt?.evidence?.mode;
   const selectedPlan = receipt?.evidence?.selected_plan;
+  const evidence = receipt?.evidence ?? {};
+  const scoped = evidence.mac_scope_only === true;
+  const expectedScope = expectedMacRoute?.status === "use_focused_mac_evidence";
+  if (expectedMacRoute || Object.hasOwn(evidence, "mac_requirement") || Object.hasOwn(evidence, "mac_scope_only") ||
+      receipt?.inputs?.binding?.mac_requirement_sha256 !== undefined) {
+    const requirement = expectedMacRoute?.mac_requirement;
+    if (!requirement || (expectedMacRoute.status && !expectedScope) || scoped !== expectedScope ||
+        Object.hasOwn(evidence, "mac_scope_only") !== expectedScope ||
+        receipt?.receipt_version !== 4 || !["changed", "full"].includes(mode) ||
+        receipt?.environment?.operating_system !== "macOS" || receipt.environment.architecture !== "arm64" ||
+        digest(evidence.mac_requirement ?? null) !== digest(requirement) ||
+        receipt.inputs?.binding?.mac_requirement_sha256 !== digest(requirement)) {
+      issues.push("receipt_mac_dependency_invalid");
+    }
+  }
   const context = receipt?.verification_context;
   const isolated = context?.kind === "isolated-worktree";
   if (context?.contract !== VERIFICATION_CONTEXT_CONTRACT ||
@@ -432,7 +449,7 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     issues.push("receipt_phase_inventory_mismatch");
   }
   if (
-    selectedPlan === "owner-targeted" &&
+    selectedPlan === "owner-targeted" && !scoped &&
     JSON.stringify(phases.map((phase) => phase?.id ?? null)) !==
       JSON.stringify(plannerTargetedPhaseIds)
   ) {
@@ -442,11 +459,12 @@ export function inspectReceiptForDecision(receipt, options = {}) {
   const frozenSelection = receipt?.inputs?.binding?.selection_sha256;
   const recipientRows = phases.filter(phase => RECIPIENT_CHECK_IDS.includes(phase?.id));
   if (selection || frozenSelection || expectedSelection || recipientRows.length) {
-    if (mode !== "changed" || receipt?.receipt_version !== 4 || !selection || !expectedSelection ||
+    const reviewedFull = mode === "full" && selectedPlan === "full-canonical" && expectedSelection?.resolved_review_obligations?.length;
+    if ((mode !== "changed" && !reviewedFull) || receipt?.receipt_version !== 4 || !selection || !expectedSelection ||
         digest(selection) !== digest(expectedSelection) || frozenSelection !== selectionDigest(expectedSelection) ||
         !Array.isArray(expectedDefinitions) || receipt.inputs?.binding?.phase_inventory !== digest(expectedDefinitions) ||
         digest(receipt.evidence.planner_browser_phase_ids ?? null) !==
-          digest(expectedDefinitions?.filter(row => row.browser).map(row => row.id) ?? null) ||
+          digest(scoped ? expectedBrowserPhaseIds : expectedDefinitions?.filter(row => row.browser).map(row => row.id) ?? null) ||
         phases.length !== expectedDefinitions?.length ||
         phases.some((row, index) => row?.command !== expectedDefinitions?.[index]?.display)) {
       issues.push("receipt_verification_selection_mismatch");
@@ -459,7 +477,25 @@ export function inspectReceiptForDecision(receipt, options = {}) {
           phase.cleanup?.streams_closed !== true) issues.push("receipt_recipient_check_execution_invalid");
     }
   }
-  if (selectedPlan === "owner-targeted") {
+  if (scoped) {
+    // The stock reader reconstructs the full plan and the Mac portion from the
+    // accepted revisions. Verify the actual commands, setup and recorded inputs.
+    const prepared = expectedDefinitions?.some(phase => phase.id.startsWith("dependencies-"));
+    if (!expectedScope || !expectedDefinitions?.length || phases.length !== expectedDefinitions.length ||
+        receipt.inputs?.binding?.phase_inventory !== digest(expectedDefinitions) ||
+        digest(evidence.planner_browser_phase_ids ?? null) !== digest(expectedBrowserPhaseIds) ||
+        receipt.dependencies?.policy !== "mac_scoped_clean_npm_ci_for_selected_checks" ||
+        receipt.dependencies?.installed_trees !== (prepared ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required") ||
+        receipt.dependencies?.download_cache !== (isolated ? "invocation_private_cache_not_authoritative" : "npm_cache_reuse_permitted_not_authoritative") ||
+        phases.some((row, index) => {
+          const def = expectedDefinitions[index];
+          return row?.id !== def.id || row.command !== def.display || row.cwd_scope !== def.cwdScope ||
+            row.exclusive !== def.exclusive || row.browser !== def.browser ||
+            row.cleanup?.termination_reason !== "natural_exit" || row.cleanup?.exit_observed !== true ||
+            row.cleanup?.streams_closed !== true;
+        })) issues.push("receipt_mac_scope_inventory_invalid");
+  }
+  if (selectedPlan === "owner-targeted" && !scoped) {
     const reusePhases = phases.filter((phase) => CODEX_REUSE_PHASE_IDS.includes(phase?.id));
     const requiresReuseChecks = Array.isArray(plannerOwnerIds) &&
       plannerOwnerIds.some((id) => CODEX_REUSE_OWNER_IDS.includes(id));
@@ -579,8 +615,8 @@ export function inspectReceiptForDecision(receipt, options = {}) {
     issues.push("receipt_canonical_node_mismatch");
   }
   if (
-    receipt?.evidence?.deciding !== true ||
-    receipt?.evidence?.transferable !== true
+    evidence.deciding !== !scoped ||
+    evidence.transferable !== !scoped
   ) {
     issues.push("receipt_non_deciding");
   }
@@ -696,15 +732,18 @@ export function inspectReceiptForDecision(receipt, options = {}) {
       applicabilityCodes.add(code);
   const currentAuthorityCodes=new Set(["receipt_integration_current_authorization_unverified","receipt_improvement_current_authorization_unverified","receipt_maintenance_current_authorization_unverified"]);
   return {
-    valid_deciding_evidence: issues.length === 0,
-    status: issues.length === 0 ? "valid" : "non_deciding_or_stale",
+    valid_deciding_evidence: !scoped && issues.length === 0,
+    ...(scoped ? { valid_scoped_evidence: issues.length === 0,
+      ...(issues.length === 0 ? { observed_checks: expectedMacRoute.mac_requirement.checks,
+        other_checks: expectedMacRoute.other_checks } : {}) } : {}),
+    status: issues.length ? "non_deciding_or_stale" : scoped ? "valid_for_mac_scope" : "valid",
     issues: [...new Set(issues)].sort(),
     dimensions: {
       execution: phases.every(p => p?.status === "pass" && p?.exit_status === 0 && !p?.timed_out) && phases.length > 0 ? "complete_pass" : "incomplete_or_failed",
       historical_integrity: verifyReceiptIntegrity(receipt) ? "intact" : "invalid",
       evidence_validity: issues.filter(code => !applicabilityCodes.has(code) && !currentAuthorityCodes.has(code)).length === 0 ? "valid_in_recorded_context" : "invalid_or_incomplete",
       safety: [4, 5].includes(receipt?.receipt_version) ? receipt?.outcome?.safety ?? "unknown" : "legacy_recorded_scope",
-      current_merge_applicability: issues.some(code => applicabilityCodes.has(code)) ? "blocked" :
+      current_merge_applicability: issues.some(code => applicabilityCodes.has(code)) ? "blocked" : scoped ? "requires_other_evidence" :
         receipt?.integration_base?.contract === INTEGRATION_BASE_CONTRACT && !currentIntegrationBase?.observation
           ? "current_main_unobserved" :
           receipt?.integration_base?.contract === INTEGRATION_BASE_CONTRACT &&
