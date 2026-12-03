@@ -250,12 +250,17 @@ assert.equal(hostNames.size, names.length);
 for (const name of names) assert(`augnes_${name}`.length <= 64,
   `llama's prefixed tool name exceeds the hosted-model limit: augnes_${name}`);
 
-const profile = JSON.parse(readFileSync(new URL("../examples/llama-cpp/local-work-ui.json", import.meta.url), "utf8"));
-assert.deepEqual(Object.keys(profile), ["systemMessage"], "the optional Web UI example only sets the system message");
-assert.equal(typeof profile.systemMessage, "string");
-const mentionedTools = profile.systemMessage.match(/\baugnes_\w+\b/gu) ?? [];
-assert(mentionedTools.length > 0, "the example must name a discoverable tool");
-for (const name of mentionedTools) assert(hostNames.has(name), `Web UI example refers to an unknown tool: ${name}`);
+for (const file of ["local-work-ui.json", "local-read-ui.json"]) {
+  const profile = JSON.parse(readFileSync(new URL(`../examples/llama-cpp/${file}`, import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(profile), ["systemMessage"], "the optional Web UI example only sets the system message");
+  assert.equal(typeof profile.systemMessage, "string");
+  const mentionedTools = profile.systemMessage.match(/\baugnes_\w+\b/gu) ?? [];
+  assert(mentionedTools.length > 0, "the example must name a discoverable tool");
+  for (const name of mentionedTools) assert(hostNames.has(name), `Web UI example refers to an unknown tool: ${name}`);
+  if (file === "local-read-ui.json") {
+    assert.deepEqual([...new Set(mentionedTools)].sort(), ["augnes_augnes_read_repository_work_sources", "augnes_augnes_resume_repository"]);
+  }
+}
 
 for (const name of ["augnes_resume_repository", "augnes_read_repository_work_sources",
   "augnes_preview_repository_initial_work", "augnes_define_repository_initial_work",

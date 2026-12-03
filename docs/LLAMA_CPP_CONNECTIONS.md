@@ -180,6 +180,15 @@ Preview a different edit before saving it. After Save, Resume and read back the
 revised work. A continuity save records the edit. Execution and result acceptance
 have their own evidence.
 
+For a new chat that needs to read the saved work and its notes, launch the host
+with `--ui-config-file examples/llama-cpp/local-read-ui.json` and select Resume
+and Read work sources in the UI. The reader copies the snapshot from Resume
+and sets `includeWorkDefinition` to true. Omit `sourceSelection` when the user
+asks what all selected notes say. That read returns the note texts and their
+attributions. For a requested subset, open the corresponding inventory bindings.
+Allow enough model output for a complete tool call. A truncated JSON argument
+can prevent a subsequent read from reaching the server.
+
 For Web work, list the permitted file requests, read one exact small document,
 and check its `file.digest` and current `save_base`. Within the agreed task,
 return a unique literal edit with those exact values, then read the returned
