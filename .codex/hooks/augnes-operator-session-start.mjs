@@ -6,8 +6,8 @@ const reminder = [
   "- Ordinary source-first work does not require continuity or memory priming.",
   "- Resume a registered local project through the reviewed Augnes Operator Companion lifecycle and repository-continuity owner. Preserve unavailable or ambiguous results.",
   "- Resume explicitly shared Web work through its authenticated Web entry and current grant. Use the local route separately when updating the original local task.",
-  "- Preserve the exact repository root, unrelated user work, concrete skipped reasons, and planner-selected exact-head verification.",
-  "- Ordinary prose needs content review, not Local Canonical execution or a receipt. Documentation links and wording alone do not require unrelated runtime suites; follow the documentation responsibilities in the verification policy.",
+  "- Preserve the exact repository root, unrelated user work, and planner-selected exact-head verification. Use the environment that can observe each affected dependency and reuse applicable original results.",
+  "- Exempt Mac-independent checks from registered Mac verification. For a mixed PR, request only the observations that need the Mac. Ordinary prose needs content review and applicable static checks.",
   "- Codex may implement and open a Draft PR, but never claim approval or merge authority.",
 ].join("\n");
 

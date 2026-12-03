@@ -85,11 +85,12 @@ This must be rechecked after moving to a stable deployment URL and after refresh
 - `public`: concise, directory-safe, user-facing
 - `chrono_lab`: detailed, developer/lab-facing
 
-Both profiles use the same nine read-only tools and the same adapter behavior.
+With the default public tool surface, both profiles use the same eleven read-only
+tools and the same adapter behavior.
 
 ## Review Checks
 
-`npm run smoke` checks:
+Run `node --import tsx scripts/smoke.ts` in `apps/augnes_apps` to check:
 
 - widget URI remains the expected versioned URI
 - profile badge remains present
@@ -99,11 +100,14 @@ Both profiles use the same nine read-only tools and the same adapter behavior.
 - widget resource declares narrow SDK-native CSP
 - widget resource declares OpenAI-compatible CSP metadata
 
-The public tool list remains exactly nine tools, all read-only, non-destructive, and closed-world.
+All tools in the [public app profile](../AGENTS.md#public-app-profile) are
+read-only and non-destructive. The nine legacy reads set `openWorldHint` to
+`false`. The two state-runtime work reads set it to `true`.
 
 ## Manual Verification Checklist
 
-Use this checklist after widget URI changes, profile changes, or deployment changes:
+Use this checklist to confirm how ChatGPT renders a changed widget URI or
+profile, or applies CSP to a deployment.
 
 - Create a fresh Developer Mode app or new draft after widget URI changes.
 - Verify `/healthz` reports the intended `profile`.
