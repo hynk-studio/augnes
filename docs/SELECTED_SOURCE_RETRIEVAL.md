@@ -118,9 +118,13 @@ and declaration fit are distinct from enforced access and live compatibility.
 
 Default literal matching spans each group's title, conditions, assessment, corrections and
 textual material. Locators are not searched. Ordering is stable exact identity,
-not relevance optimization. Text/plain, text/markdown, text/javascript and
-application/json are searched; binary bytes are delivered if another part
-matches. Invalid UTF-8 in declared searchable material refuses. A bounded miss
+not relevance optimization. Both query modes search UTF-8 bodies labeled
+`text/plain`, `text/markdown`, `text/javascript` or `application/json`.
+Media type names are case-insensitive and may include parameters such as
+`charset=UTF-8`. A malformed media type or a repeated charset leaves the
+body out of matching. Material with another declared encoding or media type
+is delivered in full when its group matches elsewhere. Invalid UTF-8 in
+searchable material refuses the query. A bounded miss
 or omission is not global absence. Missing/inaccessible selected context refuses
 the whole inspection, even if the affected group would not match.
 
