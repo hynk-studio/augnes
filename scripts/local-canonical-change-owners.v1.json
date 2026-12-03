@@ -1,6 +1,7 @@
 {
   "schema": "augnes.local-canonical-change-owners.v1",
   "version": 1,
+  "environment_policy": "affected-dependency-v1",
   "targeted_phase_order": [
     "targeted-change-validator",
     "dependencies-root",

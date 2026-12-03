@@ -41,13 +41,14 @@ import { BROWSER_IDENTITY_PREFIX, validPhaseBrowserUse, browserConsumersForPhase
 import { fileURLToPath } from "node:url";
 
 import {
-  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN,
+  OWNER_TARGETED_PLAN, VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN, DEPENDENCY_ENVIRONMENT_POLICY,
   OWNER_TARGETED_DEPENDENCY_PHASE_IDS,
   PERMANENT_BROWSER_PHASE_IDS,
   TARGETED_PHASE_ORDER,
   planCanonicalChange,
 } from "./canonical-change-planner.mjs";
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
+import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { admitIntegrationBase } from "./local-canonical-integration-base.mjs";
@@ -381,7 +382,7 @@ export function resolveVerificationPlan({
   selection = null,
 }) {
   if (selection !== null) {
-    if (mode !== "changed") throw new Error("verification selection requires changed mode");
+    if (!["changed", "full"].includes(mode)) throw new Error("verification selection requires changed or full mode");
     assertPublicSafeReceipt(selection);
   }
   if (mode === "quick") {
@@ -404,8 +405,13 @@ export function resolveVerificationPlan({
     headSha,
     cwd, selection,
   });
+  if (mode === "full" && selection && (result.environment_policy !== DEPENDENCY_ENVIRONMENT_POLICY ||
+      !result.verification_selection?.resolved_review_obligations?.length)) {
+    throw new Error("Full accepts a resolved consumer review under the accepted dependency policy");
+  }
   return {
     ...(result.verification_selection ? { verification_selection: result.verification_selection } : {}),
+    ...(result.environment_policy ? { environment_policy: result.environment_policy } : {}),
     planner_event: result.event,
     planner_status: "pass",
     planner_plan: result.plan,
@@ -415,7 +421,6 @@ export function resolveVerificationPlan({
         ? "full_mode_explicitly_expands_narrow_plan"
         : result.reason,
     ...(result.required_product_plan ? { required_product_plan: result.required_product_plan } : {}),
-    ...(mode === "changed" && result.optional_review ? { optional_review: result.optional_review } : {}),
     ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
     planner_change_count: result.change_count,
     planner_changed_paths: result.changed_paths,
@@ -509,6 +514,49 @@ export function computeExecutorSourceFingerprint(
   return hash.digest("hex");
 }
 
+// Workload selection and host selection are separate. Only new execution uses
+// this decision; stock receipt reading and pre-adoption delegations keep theirs.
+export function routeRegisteredMac({ mode, plan, baseSha, headSha, requirement = null, cwd = repositoryRoot }) {
+  if (plan?.environment_policy !== DEPENDENCY_ENVIRONMENT_POLICY) {
+    if (requirement) throw new Error("Mac dependency routing requires an admitted base with the dependency policy");
+    return null;
+  }
+  const route = { environment_policy: plan.environment_policy, selected_plan: plan.selected_plan,
+    base: baseSha, head: headSha, valid_deciding_evidence: false, executed_phases: [] };
+  if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(plan.planner_plan)) {
+    return { ...route, status: "review_required", review_obligations: plan.review_obligations,
+      ...(plan.required_product_plan ? { required_product_plan: plan.required_product_plan } : {}) };
+  }
+  const phases = buildPhasePlan({ mode, selectedPlan: plan.selected_plan, baseSha, headSha,
+    targetedPhaseIds: plan.planner_targeted_phase_ids, browserPhaseIds: plan.planner_browser_phase_ids,
+    selection: plan.verification_selection }).map(phase => phase.id);
+  const required = { ...route, required_phases: phases };
+  if (["documentation-only", "operating-policy-only"].includes(plan.selected_plan)) {
+    return { ...required, status: "use_static_evidence" };
+  }
+  if (!requirement) return { ...required, status: "use_applicable_environment_evidence" };
+  const { changed_path: file, observation, checks } = requirement;
+  const invalid = () => Object.assign(new Error("identify the exact changed path, Mac observation and applicable behavioral checks"),
+    { code: "invalid_mac_dependency" });
+  if (typeof file !== "string" || !file || file.length > 4096 || file.split("/").some(part => !part || part === "." || part === "..") ||
+      /[\u0000-\u001f\u007f]/u.test(file) || typeof observation !== "string" || !observation.trim() ||
+      observation.length > 640 || /[\u0000-\u001f\u007f]/u.test(observation) ||
+      !Array.isArray(checks) || !checks.length || new Set(checks).size !== checks.length) throw invalid();
+  // Inspect both complete trees. The planner's bounded path summary can omit
+  // a legitimate changed consumer, including the old side of a rename.
+  const reader = createCanonicalRevisionReader(cwd);
+  const old = reader.tree(baseSha).get(file), proposed = reader.tree(headSha).get(file);
+  if ((old?.type === "tree" || proposed?.type === "tree") ||
+      (old?.oid === proposed?.oid && old?.mode === proposed?.mode)) throw invalid();
+  const behavioral = phases.filter(id => id !== "targeted-change-validator" && !OWNER_TARGETED_DEPENDENCY_PHASE_IDS.includes(id));
+  if (checks.some(id => !behavioral.includes(id))) throw invalid();
+  const mac = { changed_path: file, observation: observation.trim(), checks: behavioral.filter(id => checks.includes(id)) };
+  assertPublicSafeReceipt(mac);
+  const other = behavioral.filter(id => !checks.includes(id));
+  if (other.length) return { ...required, status: "use_focused_mac_evidence", mac_requirement: mac, other_checks: other };
+  return { mac_requirement: mac }; // The review tied the entire named workload to the Mac observation.
+}
+
 export async function executeLocalCanonicalVerification({
   mode,
   baseSha: requestedBaseSha = null,
@@ -524,6 +572,7 @@ export async function executeLocalCanonicalVerification({
   predecessorRoot = null,
   selection = null,
   sourceCorrectionProofPath = null,
+  macRequirement = null,
   ...retiredOptions
 }) {
   if (Object.hasOwn(retiredOptions, "browserReplacementProofPath")) throw Object.assign(new Error("qualification_route_retired"), { code: "qualification_route_retired" });
@@ -537,11 +586,16 @@ export async function executeLocalCanonicalVerification({
   const declared = mode === "quick" ? null : await admitAndResolveVerificationPlan({
     mode, baseSha: requestedBaseSha, headSha: requestedHeadSha, selection,
   });
+  const macRoute = routeRegisteredMac({ mode, plan: declared?.plan, baseSha: requestedBaseSha, headSha: requestedHeadSha,
+    requirement: macRequirement });
+  if (macRoute?.status) {
+    console.log(JSON.stringify(macRoute));
+    return { exitCode: 2, ...macRoute };
+  }
   if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(declared?.plan.selected_plan)) {
     const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
       ...(declared.plan.required_product_plan ? { required_product_plan: declared.plan.required_product_plan } : {}),
       ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
-      ...(declared.plan.optional_review ? { optional_review: declared.plan.optional_review } : {}),
       status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
     console.log(JSON.stringify(result));
     return { exitCode: 2, ...result };
@@ -1230,6 +1284,7 @@ export async function executeLocalCanonicalVerification({
       planner_browser_phase_ids: plan.planner_browser_phase_ids ?? [],
       selected_plan: plan.selected_plan,
       deciding,
+      ...(macRoute?.mac_requirement ? { mac_requirement: macRoute.mac_requirement } : {}),
       transferable: deciding,
       worktree_policy: worktreePolicy.reason,
     },
@@ -1627,29 +1682,18 @@ export async function validateReceiptAgainstCurrentRepository(relativeReceiptPat
   let expectedOwnerIds = [];
   let expectedTargetedPhaseIds = [];
   let expectedBrowserPhaseIds = [...PERMANENT_BROWSER_PHASE_IDS];
-  if (receipt?.evidence?.mode === "full") {
-    const fullPlan = resolveVerificationPlan({
-      mode: "full",
-      baseSha: receipt?.repository?.base_sha,
-      headSha: receipt?.repository?.head_sha,
-    });
-    expectedSelectedPlan = "full-canonical";
-    expectedOwnerIds = fullPlan.planner_owner_ids ?? [];
-    expectedTargetedPhaseIds = fullPlan.planner_targeted_phase_ids ?? [];
-    expectedBrowserPhaseIds = fullPlan.planner_browser_phase_ids;
-  } else if (receipt?.evidence?.mode === "changed") {
-    const changedPlan = resolveVerificationPlan({
-      mode: "changed",
+  if (["full", "changed"].includes(receipt?.evidence?.mode)) {
+    const plan = resolveVerificationPlan({
+      mode: receipt.evidence.mode,
       selection: receipt.evidence.verification_selection ?? null,
       baseSha: receipt?.repository?.base_sha,
       headSha: receipt?.repository?.head_sha,
     });
-    expectedSelection = changedPlan.verification_selection ?? null;
-    expectedSelectedPlan = changedPlan.selected_plan;
-    expectedOwnerIds = changedPlan.planner_owner_ids ?? [];
-    expectedTargetedPhaseIds =
-      changedPlan.planner_targeted_phase_ids ?? [];
-    expectedBrowserPhaseIds = changedPlan.planner_browser_phase_ids;
+    expectedSelection = plan.verification_selection ?? null;
+    expectedSelectedPlan = plan.selected_plan;
+    expectedOwnerIds = plan.planner_owner_ids ?? [];
+    expectedTargetedPhaseIds = plan.planner_targeted_phase_ids ?? [];
+    expectedBrowserPhaseIds = plan.planner_browser_phase_ids;
   } else if (receipt?.evidence?.mode === "quick") {
     expectedSelectedPlan = "quick-feedback";
   }
@@ -2550,8 +2594,11 @@ function parseCli(argv) {
   }
   const allowed =
     mode === "validate" ? new Set(["receipt", "checkout-context"]) : new Set(["base", "head", "checkout-context", "recovery-proof", "source-correction-proof"]);
-  if (mode === "changed") allowed.add("selection");
   if (["changed", "full"].includes(mode)) {
+    allowed.add("selection");
+    allowed.add("mac-dependency");
+    allowed.add("mac-observation");
+    allowed.add("mac-checks");
     allowed.add("interruption-successor");
     allowed.add("interruption-grant");
     allowed.add("maximum-total-attempts");
@@ -2589,6 +2636,9 @@ function parseCli(argv) {
     receipt: options.get("receipt") ?? null,
     checkoutContext: options.get("checkout-context") ?? "canonical",
     selection: options.has("selection") ? readVerificationSelection(options.get("selection")) : null,
+    macRequirement: ["mac-dependency", "mac-observation", "mac-checks"].some(key => options.has(key))
+      ? { changed_path: options.get("mac-dependency"), observation: options.get("mac-observation"),
+        checks: options.get("mac-checks")?.split(",") } : null,
     recoveryProofPath: options.get("recovery-proof") ?? null,
     interruptionProofPath: options.get("interruption-successor") ?? null,
     interruptionGrantId: options.get("interruption-grant") ?? null,

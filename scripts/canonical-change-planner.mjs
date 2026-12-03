@@ -39,9 +39,7 @@ export const PERMANENT_BROWSER_PHASE_IDS = Object.freeze([
 ]);
 export const VERIFIER_REVIEW_PLAN = "verification-review";
 export const CONSUMER_REVIEW_PLAN = "consumer-review";
-export const LLAMA_ADAPTER = "scripts/llama-companion-stdio.mjs";
-export const LLAMA_ADAPTER_TEST = "scripts/test-llama-companion-stdio.mjs";
-const adapterOutputPaths = new Set([LLAMA_ADAPTER, LLAMA_ADAPTER_TEST, "docs/LLAMA_CPP_CONNECTIONS.md"]);
+export const DEPENDENCY_ENVIRONMENT_POLICY = "affected-dependency-v1";
 export const OWNER_TARGETED_PLAN = "owner-targeted";
 export const OWNER_TARGETED_DEPENDENCY_PHASE_IDS = TARGETED_DEPENDENCIES;
 export const TARGETED_PHASE_ORDER = Object.freeze([
@@ -154,17 +152,18 @@ export function planCanonicalChange({
     const requested = review.checks.map(id => id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
     browserPhaseIds = PERMANENT_BROWSER_PHASE_IDS.filter(id => browserPhaseIds.includes(id) || requested.includes(id));
   }
+  // A new routing policy cannot grant itself authority or change an older commission.
+  const manifest = "scripts/local-canonical-change-owners.v1.json";
+  const environmentPolicy = reader.tree(baseSha).get(manifest)?.mode === "100644"
+    ? JSON.parse(reader.read(baseSha, manifest)).environment_policy : undefined;
+  if (environmentPolicy !== undefined && environmentPolicy !== DEPENDENCY_ENVIRONMENT_POLICY) {
+    throw new Error("unknown accepted verification environment policy");
+  }
   return boundedSummary({
     schema_version: 2,
     event: eventName,
     plan: selectedPlan,
-    // A routing hint only. The accepted Linux verifier inspects both programs,
-    // the exact review obligations and the original proxy/stdio fixtures.
-    ...(pending === CONSUMER_REVIEW_PLAN && !productPlan && !unavailable.size &&
-      changes.some(change => change.newPath === LLAMA_ADAPTER) && changes.every(change =>
-        change.status === "M" && change.oldPath === change.newPath && adapterOutputPaths.has(change.newPath) &&
-        change.oldMode === "100644" && change.newMode === "100644")
-      ? { optional_review: "linux-x64-llama-adapter-output" } : {}),
+    ...(environmentPolicy ? { environment_policy: environmentPolicy } : {}),
     ...(review ? { verification_selection: review } : {}),
     reason: reviewedConsumers ? "consumer_review_resolved_with_registered_checks"
       : pending === CONSUMER_REVIEW_PLAN ? "resolve_consumers_before_selecting_checks"

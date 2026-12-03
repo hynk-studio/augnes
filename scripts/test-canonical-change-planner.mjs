@@ -36,7 +36,7 @@ import {
   validateCanonicalOperatingPolicyChange,
   validateCanonicalOwnerTargetedChange,
 } from "./validate-canonical-docs-change.mjs";
-import { buildPhasePlan, resolveVerificationPlan } from "./run-local-canonical-verification.mjs";
+import { buildPhasePlan, resolveVerificationPlan, routeRegisteredMac } from "./run-local-canonical-verification.mjs";
 import { createCanonicalRevisionReader, parseCanonicalBlobBatch } from "./canonical-revision-reader.mjs";
 
 const temporaryRoot = mkdtempSync(path.join(tmpdir(), "ag-planner-"));
@@ -90,21 +90,10 @@ try {
     };
   }
   runDocumentationScopeCases();
+  runEnvironmentRoutingCases();
   runAuditedDocumentationReaderCases();
   runSameNameMarkdownConsumerCases();
   runContinuationDocumentationCases();
-  for (const withService of [false, true]) {
-    runPlanCase(withService ? "llama-output-with-service" : "llama-output-review", "consumer-review", repo => {
-      const adapter = "scripts/llama-companion-stdio.mjs";
-      const service = "scripts/augnes-companion-service.mjs";
-      repo.write(adapter, "// old projection\n");
-      repo.write(service, "// existing service\n");
-      commitAll(repo.cwd, "existing adapter and service");
-      repo.baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
-      repo.write(adapter, "// new projection\n");
-      if (withService) repo.write(service, "// changed installation\n");
-    }, { optionalReview: withService ? undefined : "linux-x64-llama-adapter-output" });
-  }
   runPlanCase("README-only", "operating-policy-only", ({ write }) => {
     write("README.md", "# Updated\n");
   });
@@ -951,6 +940,69 @@ try {
   rmSync(temporaryRoot, { recursive: true, force: true });
 }
 
+function runEnvironmentRoutingCases() {
+  const repo = createRepository("dependency-environment");
+  const common = "lib/temporal-interpretation/context.ts";
+  const service = "scripts/augnes-companion-service.mjs";
+  const manifest = "scripts/local-canonical-change-owners.v1.json";
+  repo.write(common, "export const limit = 4;\n");
+  repo.write(service, 'export const job = "service";\n');
+  commitAll(repo.cwd, "portable and installed consumers");
+  const beforePolicy = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  repo.write(manifest, readFileSync(new URL("./local-canonical-change-owners.v1.json", import.meta.url), "utf8"));
+  commitAll(repo.cwd, "accepted routing policy");
+  const baseSha = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  const adoption = planCanonicalChange({ cwd: repo.cwd, eventName: "pull_request", baseSha: beforePolicy, headSha: baseSha });
+  assert.equal(adoption.environment_policy, undefined, "the candidate cannot activate its own rule");
+  const decision = (mode, headSha, selection = null, requirement = null) => {
+    const plan = resolveVerificationPlan({ mode, baseSha, headSha, selection, cwd: repo.cwd });
+    return routeRegisteredMac({ mode, plan, baseSha, headSha, requirement, cwd: repo.cwd });
+  };
+  const need = { changed_path: service, observation: "Observe the installed launchd job recover after exit", checks: ["operability"] };
+  repo.write(common, "export const limit = 8;\n");
+  commitAll(repo.cwd, "common logic change");
+  const portable = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  for (const mode of ["changed", "full"]) {
+    const routed = decision(mode, portable);
+    assert.equal(routed.status, "use_applicable_environment_evidence");
+    assert.equal(routed.valid_deciding_evidence, false);
+    assert.deepEqual(routed.executed_phases, []);
+    assert(routed.required_phases.includes("authority"));
+    assert.throws(() => decision(mode, portable, null, need), { code: "invalid_mac_dependency" });
+  }
+  repo.write(service, 'export const job = "changed-service";\n');
+  commitAll(repo.cwd, "also changes the installed service");
+  const mixed = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  const unresolved = decision("full", mixed, null, need);
+  assert.equal(unresolved.status, "review_required");
+  assert(unresolved.review_obligations.some(reason => reason.includes(service)));
+  const selection = { schema: "augnes.verification-selection.v1", base: baseSha, head: mixed,
+    tree: git(repo.cwd, ["rev-parse", "HEAD^{tree}"]).trim(), reason: "Exercise service recovery and the common interpretation checks",
+    checks: ["operability"], resolved_review_obligations: unresolved.review_obligations };
+  const focused = decision("changed", mixed, selection, need);
+  assert.equal(focused.status, "use_focused_mac_evidence");
+  assert.deepEqual(focused.mac_requirement, need);
+  assert.deepEqual(focused.other_checks, ["typecheck", "authority"]);
+  assert.deepEqual(focused.executed_phases, []);
+  const reviewedFull = decision("full", mixed, selection, need);
+  assert.equal(reviewedFull.status, "use_focused_mac_evidence");
+  assert.equal(reviewedFull.selected_plan, "full-canonical");
+  assert(PERMANENT_BROWSER_PHASE_IDS.every(id => reviewedFull.other_checks.includes(id)));
+  for (const checks of [[], ["*"], ["dependencies-root"], ["operability", "operability"]]) {
+    assert.throws(() => decision("changed", mixed, selection, { ...need, checks }), { code: "invalid_mac_dependency" });
+  }
+  // An actually Mac-only changed scope passes to the existing Mac admission gates.
+  repo.write(common, "export const limit = 4;\n");
+  commitAll(repo.cwd, "only the service differs from the accepted base");
+  const native = git(repo.cwd, ["rev-parse", "HEAD"]).trim();
+  const nativeReview = decision("changed", native);
+  const nativeSelection = { ...selection, head: native, tree: git(repo.cwd, ["rev-parse", "HEAD^{tree}"]).trim(),
+    resolved_review_obligations: nativeReview.review_obligations };
+  assert.deepEqual(decision("changed", native, nativeSelection, need), { mac_requirement: need });
+  assert.equal(decision("changed", native, nativeSelection).status, "use_applicable_environment_evidence");
+  results.push("dependency-based-portable-native-mixed-full-and-legacy-routes");
+}
+
 function runDocumentationScopeCases() {
   for (const eventName of ["pull_request", "push"]) {
     const repo = createRepository(`linked-prose-${eventName}`, false);
@@ -1077,7 +1129,6 @@ function runPlanCase(name, expectedPlan, mutate, expected = {}) {
     recordComparison(name, query, plan);
   }
   assert.equal(plan.plan, expectedPlan, name);
-  assert.equal(plan.optional_review, expected.optionalReview, name);
   if (expectedPlan === "consumer-review") {
     assert(plan.review_obligations.length > 0, name);
     assert.deepEqual(plan.browser_phase_ids, [], name);
