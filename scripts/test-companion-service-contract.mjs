@@ -73,6 +73,7 @@ import {
 } from "../plugins/augnes-operator/mcp/companion-service-core.mjs";
 
 const repositoryRoot = process.cwd();
+const supportsInstalledService = process.platform === "darwin";
 async function assertFixtureScenarioSettlement() {
   const events = [];
   let clock = 0, releaseCleanup, cleanupStarted;
@@ -318,8 +319,9 @@ async function assertServiceLifecycle() {
       ...options,
       testRepositoryPhysicalIdentityOverride: physicalIdentityOverride,
     }),
-    (error) => error?.code ===
-      "companion_service_test_physical_identity_override_refused",
+    (error) => error?.code === (supportsInstalledService
+      ? "companion_service_test_physical_identity_override_refused"
+      : "companion_service_platform_unsupported"),
   );
   const otherScope = resolveCompanionServiceLayout({
     ...options,
@@ -332,7 +334,8 @@ async function assertServiceLifecycle() {
   assert.notEqual(layout.service_label, otherScope.service_label);
 
   const absent = await inspectCompanionService(options);
-  assert.equal(absent.status, "not_installed");
+  const expectedStatus = supportsInstalledService ? "not_installed" : "unsupported";
+  assert.equal(absent.status, expectedStatus);
   const publicAbsent = publicCompanionServiceProjection(absent);
   assert.equal(publicAbsent.start_available, false);
   assert.equal(publicAbsent.canonical_resume_available, false);
@@ -360,7 +363,9 @@ async function assertServiceLifecycle() {
   assert.equal(unsupported.status, "unsupported");
   await assert.rejects(
     startCompanionService(options),
-    (error) => error?.code === "companion_service_setup_required",
+    (error) => error?.code === (supportsInstalledService
+      ? "companion_service_setup_required"
+      : "companion_service_platform_unsupported"),
   );
   const maintenance = await acquireCompanionServiceMaintenance({
     ...options,
@@ -368,7 +373,7 @@ async function assertServiceLifecycle() {
     allowAcquire: false,
   });
   assert.equal(maintenance.acquired, false);
-  assert.equal(maintenance.before.status, "not_installed");
+  assert.equal(maintenance.before.status, expectedStatus);
 
   const authority = lifecycleAuthority(true);
   assert.equal(authority.runtime_lifecycle_effect, true);
@@ -385,13 +390,41 @@ async function assertServiceLifecycle() {
     const candidate = path.join(root, `node-${version}`);
     writeFileSync(candidate, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
     assert.equal(selectSupportedNode24Binary({ candidates: [candidate], environment: {} }).path, node.path);
-    await assert.rejects(installCompanionService({ ...options, nodePath: candidate }),
-      error => error?.code === "companion_service_node24_required");
+    if (supportsInstalledService) {
+      await assert.rejects(installCompanionService({ ...options, nodePath: candidate }),
+        error => error?.code === "companion_service_node24_required");
+    }
   }
   const floorCandidate = path.join(root, "node-security-floor");
   writeFileSync(floorCandidate, "#!/bin/sh\nprintf '%s\\n' 'v24.22.1'\n", { mode: 0o700 });
   assert.equal(selectSupportedNode24Binary({ candidates: [floorCandidate], environment: {} }).path, floorCandidate);
 
+  const installedLifecycle = supportsInstalledService
+    ? await assertInstalledLifecycle(node)
+    : { installed_lifecycle: "unsupported" };
+  await assertServiceSourceAndProjections(layout, node);
+  return {
+    status: "pass",
+    contract: COMPANION_SERVICE_CONTRACT,
+    desired_state_contract: COMPANION_SERVICE_DESIRED_STATE_CONTRACT,
+    deterministic_checkout_label: true,
+    node24_exact_binary_binding: true,
+    ...installedLifecycle,
+    public_projection_private_fields: 0,
+    arbitrary_command_or_label_inputs: 0,
+    manager_node_module_imports: 0,
+    stale_decommission_helper_isolated_from_user_site: true,
+    supervisor_failure_origins_bounded: true,
+    supervisor_failure_exit_observation_bounded: true,
+    supervisor_failure_attempt_tail_isolated: true,
+    supervisor_failure_raw_output_persisted: false,
+    supervisor_failure_public_projection_fields: 0,
+    lifecycle_authority_flags_false: true,
+    real_provider_calls: 0,
+  };
+}
+
+async function assertInstalledLifecycle(node) {
   await families.checkpoint("install-rollback");
   let loaded = false;
   const launchAgentDirectory = path.join(home, "Library", "LaunchAgents");
@@ -859,6 +892,29 @@ async function assertServiceLifecycle() {
   assert.equal(serviceMaterialFingerprint(serviceA.layout), foreignBefore);
   assert.equal(serviceB.desiredState.desired_state, "stopped");
 
+  return {
+    install_failure_exact_rollback: true,
+    durable_stop_loaded_projection: true,
+    desired_state_missing_malformed_and_foreign_refused: true,
+    stopped_maintenance_noop: true,
+    stale_source_exact_stopped_maintenance_noop: true,
+    stale_node_binding_maintenance_refused: true,
+    stale_source_running_loaded_runtime_and_residue_refused: true,
+    stale_source_missing_and_historical_manager_state_noop: true,
+    stale_source_live_and_conflicting_ownership_refused: true,
+    stale_source_manager_lock_classified_without_mutation: true,
+    stale_source_maintenance_requires_exact_none: true,
+    stale_source_public_projection_unchanged: true,
+    desired_state_exact_uninstall_cleanup: true,
+    stale_checkout_decommission_cases: staleDecommission,
+    production_singleton_foreign_install_and_start_refused: true,
+    production_singleton_zero_foreign_mutation: true,
+    test_scoped_service_singleton_exempt: true,
+    existing_launch_agent_directory_mode_preserved: true,
+  };
+}
+
+async function assertServiceSourceAndProjections(layout, node) {
   const coreSource = readFileSync(
     path.join(repositoryRoot, "plugins", "augnes-operator", "mcp", "companion-service-core.mjs"),
     "utf8",
@@ -1029,43 +1085,6 @@ async function assertServiceLifecycle() {
       .includes("supervisor_failure_provenance"),
     false,
   );
-
-  return {
-    status: "pass",
-    contract: COMPANION_SERVICE_CONTRACT,
-    desired_state_contract: COMPANION_SERVICE_DESIRED_STATE_CONTRACT,
-    deterministic_checkout_label: true,
-    node24_exact_binary_binding: true,
-    install_failure_exact_rollback: true,
-    durable_stop_loaded_projection: true,
-    desired_state_missing_malformed_and_foreign_refused: true,
-    stopped_maintenance_noop: true,
-    stale_source_exact_stopped_maintenance_noop: true,
-    stale_node_binding_maintenance_refused: true,
-    stale_source_running_loaded_runtime_and_residue_refused: true,
-    stale_source_missing_and_historical_manager_state_noop: true,
-    stale_source_live_and_conflicting_ownership_refused: true,
-    stale_source_manager_lock_classified_without_mutation: true,
-    stale_source_maintenance_requires_exact_none: true,
-    stale_source_public_projection_unchanged: true,
-    desired_state_exact_uninstall_cleanup: true,
-    stale_checkout_decommission_cases: staleDecommission,
-    production_singleton_foreign_install_and_start_refused: true,
-    production_singleton_zero_foreign_mutation: true,
-    test_scoped_service_singleton_exempt: true,
-    existing_launch_agent_directory_mode_preserved: true,
-    public_projection_private_fields: 0,
-    arbitrary_command_or_label_inputs: 0,
-    manager_node_module_imports: 0,
-    stale_decommission_helper_isolated_from_user_site: true,
-    supervisor_failure_origins_bounded: true,
-    supervisor_failure_exit_observation_bounded: true,
-    supervisor_failure_attempt_tail_isolated: true,
-    supervisor_failure_raw_output_persisted: false,
-    supervisor_failure_public_projection_fields: 0,
-    lifecycle_authority_flags_false: true,
-    real_provider_calls: 0,
-  };
 }
 
 function createFixtureNodeVersionReuse(file, run) {
@@ -3285,6 +3304,14 @@ async function assertPreservationObservation() {
     saveManager();
     const stable = await read();
     assertPublicSafeReceipt(stable);
+    if (!supportsInstalledService) {
+      // Even a populated fixture must respect the real host's service boundary.
+      assert.equal(stable.state.status, "unsupported");
+      assert.equal(stable.state.preservation_valid, false);
+      assert.equal(stable.diagnostics.reason, "companion_service_platform_unsupported");
+      assert.equal(requests, 0);
+      return;
+    }
     assert.equal(stable.state.status, "live");
     assert.equal(stable.state.preservation_valid, true, JSON.stringify(stable));
     assert.equal(requests, 4);
