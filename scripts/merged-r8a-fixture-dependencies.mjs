@@ -62,10 +62,40 @@ function bins(value, name) {
     return [key, clean];
   }));
 }
-function onPlatform(record) {
-  const permits = (list, value) => !list || (!list.includes(`!${value}`) &&
-    (!list.some(item => !item.startsWith("!")) || list.includes(value)));
-  return permits(record.os, process.platform) && permits(record.cpu, process.arch);
+function installedLibc() {
+  if (process.platform !== "linux") return null;
+  // Use the same local sources as npm 11's platform check. A readable but
+  // unrecognized ldd leaves the family unknown in npm.
+  try {
+    const ldd = readFileSync("/usr/bin/ldd", "utf8");
+    if (ldd.includes("musl")) return "musl";
+    return ldd.includes("GNU C Library") ? "glibc" : null;
+  } catch {
+    if (!process.report?.getReport) return null;
+    const previous = process.report.excludeNetwork;
+    try {
+      process.report.excludeNetwork = true;
+      const { header, sharedObjects } = process.report.getReport();
+      if (header?.glibcVersionRuntime) return "glibc";
+      const musl = sharedObjects?.some(file => file.includes("libc.musl-") || file.includes("ld-musl-"));
+      return musl ? "musl" : null;
+    } finally {
+      process.report.excludeNetwork = previous;
+    }
+  }
+}
+export function historicalPackageMatchesPlatform(record, { os, arch, libc }) {
+  function permits(requirement, value) {
+    if (!requirement) return true;
+    const list = Array.isArray(requirement) ? requirement : [requirement];
+    if (list.length === 1 && list[0] === "any") return true;
+    return !list.includes(`!${value}`) && (!list.some(item => !item.startsWith("!")) || list.includes(value));
+  }
+  if (!permits(record.os, os) || !permits(record.cpu, arch)) return false;
+  if (!record.libc) return true;
+  if (os !== "linux") return false;
+  assert(libc === "glibc" || libc === "musl", "cannot identify the Linux libc for a locked optional dependency");
+  return permits(record.libc, libc);
 }
 function resolutionCandidates(owner, name) {
   assert(/^(?:@[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]+$/u.test(name), "unsafe dependency name");
@@ -141,6 +171,7 @@ function inspectInstalled(projectRoot, lock) {
   }
   // Resolve each edge from its actual Node package location. Optional packages
   // under an uninstalled platform-specific parent need not be materialized.
+  const platform = { os: process.platform, arch: process.arch, libc: installedLibc() };
   for (const owner of ["", ...installed]) {
     const record = lock.packages[owner];
     for (const field of ["dependencies", "optionalDependencies", "peerDependencies", ...(owner === "" ? ["devDependencies"] : [])]) {
@@ -150,9 +181,9 @@ function inspectInstalled(projectRoot, lock) {
         const optionalPeer = field === "peerDependencies" && record.peerDependenciesMeta?.[name]?.optional;
         if (!lockedPath && optionalPeer) continue;
         assert(lockedPath, "locked dependency resolution missing");
-        if (field === "optionalDependencies" && !onPlatform(lock.packages[lockedPath])) continue;
+        if (field === "optionalDependencies" && !historicalPackageMatchesPlatform(lock.packages[lockedPath], platform)) continue;
         if (optionalPeer && !hidden.packages[lockedPath]) continue;
-        assert(hidden.packages[lockedPath], "installed dependency resolution missing");
+        assert(hidden.packages[lockedPath], `installed dependency resolution missing: ${lockedPath}`);
         assert.equal(candidates.find(candidate => existsSync(path.join(projectRoot, candidate))), lockedPath, "installed dependency resolution shadowed");
       }
     }

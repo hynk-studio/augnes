@@ -5,7 +5,8 @@ import fs, { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { materializeMergedR8ADependencies, materializeExactHistoricalRootDependencies, planMergedR8ADependencyView, R8A_CURRENT_ONLY_PARSER, snapshotMergedR8ACurrentInputs } from "./merged-r8a-fixture-dependencies.mjs";
+import { historicalPackageMatchesPlatform, historicalRootInstalledIdentity, materializeMergedR8ADependencies,
+  materializeExactHistoricalRootDependencies, planMergedR8ADependencyView, R8A_CURRENT_ONLY_PARSER, snapshotMergedR8ACurrentInputs } from "./merged-r8a-fixture-dependencies.mjs";
 
 import {
   ROOT_DEPENDENCY_BEARING_FIELDS,
@@ -112,6 +113,19 @@ assert.deepEqual(ROOT_DEPENDENCY_BEARING_FIELDS, [
   "workspaces",
 ]);
 
+const nativePackage = { os: ["linux"], cpu: ["x64"], libc: ["glibc"] };
+const gnu = { os: "linux", arch: "x64", libc: "glibc" };
+const musl = { ...gnu, libc: "musl" };
+for (const host of [gnu, musl]) {
+  assert.equal(historicalPackageMatchesPlatform(nativePackage, host), host === gnu);
+  assert.equal(historicalPackageMatchesPlatform({ ...nativePackage, libc: ["musl"] }, host), host === musl);
+}
+assert.throws(() => historicalPackageMatchesPlatform(nativePackage, { ...gnu, libc: null }), /cannot identify the Linux libc/u);
+assert.equal(historicalPackageMatchesPlatform(nativePackage, { ...gnu, arch: "arm64", libc: null }), false);
+for (const os of ["darwin", "win32"]) {
+  assert.equal(historicalPackageMatchesPlatform(nativePackage, { os, arch: "x64", libc: null }), false);
+}
+
 const materializationCases = testHistoricalMaterialization();
 
 console.log(
@@ -212,10 +226,10 @@ function testHistoricalMaterialization() {
       "node_modules/leaf": { version: "1.0.0", resolved: "https://example.invalid/leaf.tgz", integrity: "sha512-leaf" } } });
   const addParser = lock => { lock.packages[""].dependencies["smol-toml"] = "1.8.0"; lock.packages["node_modules/smol-toml"] = structuredClone(R8A_CURRENT_ONLY_PARSER); };
   const json = (file, value) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, `${JSON.stringify(value)}\n`); };
-  function installed(root, lock) {
+  function installed(root, lock, omitted = []) {
     json(path.join(root, "package-lock.json"), lock);
     json(path.join(root, "package.json"), lock.packages[""]);
-    const records = Object.entries(lock.packages).filter(([p]) => p);
+    const records = Object.entries(lock.packages).filter(([p]) => p && !omitted.includes(p));
     json(path.join(root, "node_modules/.package-lock.json"), { ...lock, packages: Object.fromEntries(records) });
     for (const [p, record] of records) {
       const name = p.split("/").at(-1);
@@ -243,6 +257,19 @@ function testHistoricalMaterialization() {
   }
   function mutate(file, update) { const value = JSON.parse(readFileSync(file)); update(value); json(file, value); }
   try {
+    const lock = simpleLock("native-optionals");
+    lock.packages[""].optionalDependencies = { "native-host": "1.0.0", "foreign-abi": "1.0.0" };
+    lock.packages["node_modules/native-host"] = { version: "1.0.0", optional: true, os: [process.platform],
+      cpu: [process.arch], ...(process.platform === "linux" ? { libc: ["glibc", "musl"] } : {}) };
+    lock.packages["node_modules/foreign-abi"] = { version: "1.0.0", optional: true, os: ["linux"],
+      cpu: [process.arch], libc: ["!glibc", "!musl"] };
+    const valid = path.join(parent, "matching-native");
+    installed(valid, lock, ["node_modules/foreign-abi"]);
+    assert.equal(historicalRootInstalledIdentity(valid)[0].packages, 3);
+    const missing = path.join(parent, "missing-native");
+    installed(missing, lock, ["node_modules/foreign-abi", "node_modules/native-host"]);
+    assert.throws(() => historicalRootInstalledIdentity(missing), /installed dependency resolution missing: node_modules\/native-host/u);
+
     const durable = fixture(false), durablePrepared = fixture(false).currentRoot;
     const bin = "node_modules/.bin/base";
     const sourceBin = path.join(durablePrepared, bin);
