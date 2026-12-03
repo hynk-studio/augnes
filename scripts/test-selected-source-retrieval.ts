@@ -253,7 +253,12 @@ async function main() {
     fixtures.push({ ref, media, term, base64: body.toString('base64') });
   }
   const mediaGroup = await publishMaterials(prior, successor, 'media-types', fixtures.map(f => f.ref), 'Media types', 'media-prior');
-  const mediaCorpus = await corpus(successor, [mediaGroup]);
+  const ambiguous = ['text/plain; charset = iso-8859-1', 'text/plain; charset=', 'text/plain; charset=utf-8; charset=iso-8859-1'];
+  const latin1Refs = [];
+  for (const [i, media] of ambiguous.entries())
+    latin1Refs.push(await put(prior, `latin1-${i}.txt`, Buffer.from([0xe9]), 'selected-material.v1', media));
+  const latin1Group = await publishMaterials(prior, successor, 'ambiguous-media', latin1Refs, 'Media types', 'media-prior');
+  const mediaCorpus = await corpus(successor, [mediaGroup, latin1Group]);
   const mediaBinding = (await op(successor, 'inspect_corpus', { corpus_ref: mediaCorpus })).corpus_binding;
   for (const query_mode of ['literal', 'question']) {
     for (const f of fixtures) {
@@ -273,7 +278,7 @@ async function main() {
   const invalidUtf8 = await publishMaterials(prior, successor, 'invalid-utf8', [invalidRef], 'Media types', 'media-prior');
   const invalidCorpus = await corpus(successor, [invalidUtf8]);
   await refuses(() => query(successor, invalidCorpus, '은하수'), /selected_source_text_invalid/);
-  checks.push('body-only MIME matches preserve stored bytes and metadata across both query modes; binary and other charsets stay opaque; invalid UTF-8 refuses');
+  checks.push('body-only MIME matches preserve bytes and metadata in both query modes; opaque or ambiguous encodings leave other sources searchable; invalid UTF-8 refuses');
 
   const backup = path.join(owner.root, 'backup.db'); await db.backup(backup);
   const restored = new Database(backup); validateExternalStore(restored); restored.close();
