@@ -107,6 +107,7 @@ try {
   mkdirSync(path.join(fixtureRoot, "plugins/augnes-operator/mcp"), { recursive: true });
   mkdirSync(path.join(fixtureRoot, "apps/augnes_apps/scripts"), { recursive: true });
   copyFileSync(path.join(sourceRoot, "scripts/prepare-llama-connection.mjs"), script);
+  copyFileSync(path.join(sourceRoot, "scripts/llama-revision-field.mjs"), path.join(fixtureRoot, "scripts/llama-revision-field.mjs"));
   copyFileSync(path.join(sourceRoot, "plugins/augnes-operator/mcp/node-runtime-policy.mjs"), path.join(fixtureRoot, "plugins/augnes-operator/mcp/node-runtime-policy.mjs"));
   const adapterBody = `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'unexpected'); throw Error('adapter executed');\n`;
   const localAdapter = path.join(fixtureRoot, "scripts/llama-companion-stdio.mjs");
@@ -132,11 +133,29 @@ try {
   ]);
   count += 1;
 
+  const scopedOutput = path.join(root, "scoped output");
+  const localArgs = ["--mode", "local", "--project-root", project, "--output", scopedOutput];
+  for (const field of ["goal", "success_criteria", "non_goals", "sources"]) {
+    assert.equal(parseConnectionOptions([...localArgs, "--revision-field", field]).revisionField, field);
+  }
+  for (const tail of [["--revision-field"], ["--revision-field", ""], ["--revision-field", "all"],
+    ["--revision-field", "goal", "--revision-field", "sources"]]) {
+    assert.equal((await run([...localArgs, ...tail], 1)).reason, "invalid_arguments");
+    assert.equal(existsSync(scopedOutput), false);
+  }
+  assert.equal((await run([...localArgs, "--revision-field", "success_criteria"])).status, "prepared_not_connected");
+  inspectOutput(scopedOutput, { mcpServers: { augnes: {
+    command: realpathSync(process.execPath), args: [localAdapter, "--revision-field", "success_criteria"], cwd: fixtureRoot,
+  } } });
+  count += 1;
+
   const input = setup("task space 'quote' $literal.json", {
     token: secret, command: "untrusted-command", args: ["untrusted-arg"], env: { TOKEN: secret },
   });
   const original = readFileSync(input);
   const webOutput = path.join(root, "web output");
+  assert.equal((await run([...webArgs(input, webOutput), "--revision-field", "goal"], 1)).reason, "invalid_arguments");
+  assert.equal(existsSync(webOutput), false);
   assert.equal((await run(webArgs(path.relative(root, input), webOutput))).status, "prepared_not_connected");
   inspectOutput(webOutput, { mcpServers: { augnes: {
     command: realpathSync(process.execPath), args: [webAdapter, input], cwd: fixtureRoot,

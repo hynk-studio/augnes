@@ -50,8 +50,17 @@ retain the same user and any deliberate `AUGNES_RUNTIME_STATE_DIR` or XDG runtim
 settings used by the installed Companion; do not copy its private credential
 files into the configuration.
 
+For a change to a single field, add `--revision-field success_criteria` to
+the local preparation command. The supported choices are `goal`,
+`success_criteria`, `non_goals` and `sources`. The existing work-revision
+Preview and Save then require exactly that field inside `changes`. A call
+including another field is refused before it reaches Companion. The other
+tools retain their usual reach. In the native Web UI select Resume, the
+work-source read, work-revision Preview and work-revision Save for this task,
+and approve the matching Save with **Allow once**.
+
 The opt-in `scripts/llama-companion-stdio.mjs` adapter calls the existing proxy
-once per request and appends its already-returned `structuredContent` as JSON
+once per accepted request and appends its already-returned `structuredContent` as JSON
 text. A successful work-revision preview also names the submitted change fields
 and shows the single binding to add to the original arguments for Save.
 It does not discover new information, bypass validation, alter arguments,
@@ -136,13 +145,49 @@ Use the exact returned `continuity.snapshot.binding` to read selected sources
 and, when useful, the full work definition. Check that the tool text actually
 contains those fields and source content. If there is no work yet, use the
 existing initial-work preview/define flow only within the user's requested task.
+
+For an existing local project, the optional [Web UI system message](../examples/llama-cpp/local-work-ui.json)
+asks the model to Resume before it proposes an edit. From the Augnes checkout,
+add the following option when you launch a dedicated local llama.cpp Web UI.
+
+```text
+--ui-config-file examples/llama-cpp/local-work-ui.json
+```
+
+llama.cpp v1.0.0 applies this default on a browser's first visit to that host.
+In a previously used browser, inspect **Settings → General → System Message** and
+add the example's `systemMessage` text to any instructions you want to keep.
+Start a fresh chat, select the tools for the task, and name the project folder
+and the change you want. For an edit to an existing list, the profile asks the
+model to read `work_definition` with `includeWorkDefinition: true`. For current
+work, an exact Resume supplies a copyable set of read arguments containing
+the project folder and the returned snapshot binding. This read preserves
+entries that can look identical in the compact Resume display.
+On an unscoped connection or one scoped to `success_criteria`, this inventory
+read returns the full definition and also shows the saved
+success criteria in a Preview argument example. For an edit limited to those
+criteria, apply the requested change to the array and submit that Preview.
+To review each Save, turn off **Always allow** for Save in **Settings → Tools**.
+Compare the Preview with your request and the Save arguments with the Preview
+before choosing **Allow once**.
+
 For an authorized revision, keep the Preview call's original arguments. Inspect
 the full before/after views, then copy those arguments and add `previewBinding`
-from the returned `preview_binding` for Save. If the edit changed only
-`success_criteria`, leave `non_goals` and `sources` out of `changes`.
+from the returned `preview_binding` for Save. A Preview of `success_criteria`
+alone shows the complete Save arguments with the criteria in their original
+submission order. The stored view can display those criteria in a different order.
 Preview a different edit before saving it. After Save, Resume and read back the
 revised work. A continuity save records the edit. Execution and result acceptance
 have their own evidence.
+
+For a new chat that needs to read the saved work and its notes, launch the host
+with `--ui-config-file examples/llama-cpp/local-read-ui.json` and select Resume
+and Read work sources in the UI. The reader copies the snapshot from Resume
+and sets `includeWorkDefinition` to true. Omit `sourceSelection` when the user
+asks what all selected notes say. That read returns the note texts and their
+attributions. For a requested subset, open the corresponding inventory bindings.
+Allow enough model output for a complete tool call. A truncated JSON argument
+can prevent a subsequent read from reaching the server.
 
 For Web work, list the permitted file requests, read one exact small document,
 and check its `file.digest` and current `save_base`. Within the agreed task,
