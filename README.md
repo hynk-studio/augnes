@@ -1,13 +1,20 @@
-# Augnes
+<a id="augnes" name="augnes"></a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/augnes-white.png">
+  <img src="./docs/brand/augnes-indigo.png" width="280" alt="Augnes">
+</picture>
 
-*Long-horizon work continuity for people and AI agents.*
+# Resume long-running work across sessions and tools
 
-Augnes maintains the state, temporal lineage, evidence, perspectives,
-unresolved judgments, and next meaningful actions of long-horizon work, and
-projects the same product meaning into the host-native interfaces where the
-user is already working.
+Augnes keeps a project's history, sources, and open questions together for
+the people and AI agents working on it. When you return, you can see what
+changed, check the evidence behind an earlier judgment, and decide what to
+do next.
 
-Its broader aim is continuous, user-owned problem solving: later work should
+In the Software Change Check example, an installer reported success. Which
+profile actually changed? [Inspect the version checks and the handoff](skills/verify-software-change/examples/request-and-result.md#observed-result-and-handoff).
+
+Augnes's broader aim is continuous, user-owned problem solving: later work should
 be able to reuse, combine, revise or decline methods in light of checked
 outcomes and changed conditions. This is a product direction, **not** a claim
 that autonomous method learning has already shipped.
