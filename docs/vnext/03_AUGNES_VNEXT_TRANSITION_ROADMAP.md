@@ -2710,6 +2710,22 @@ consolidated result. Comparative
 usefulness is NOT_EVALUATED; product integration is NOT_ESTABLISHED. No second
 arm, new Core/learning engine, #1527 launch or #1523 ownership change is implied.
 
+### Completed contained observation — Partial methods and source-impact test selection (#1527)
+
+In [the #1527 study](https://github.com/hynk-studio/augnes/issues/1527), the first
+worker connected file comparison, Python syntax inspection and reporting helpers
+to trace the effects of source changes. A fresh worker received the first worker's
+complete permitted files and adapted its code to select regression tests for
+different changes. It selected no tests for a documentation-only change and two
+tests (`combined` and `legacy`, total cost 7) for the release case.
+
+Independent review checked the release selection against all 64 test subsets.
+Replaying the second worker's unchanged procedure in a fresh process reproduced
+its original JSON and Markdown byte for byte. The bounded capability was retained.
+Comparative usefulness remains NOT_EVALUATED and normal product integration
+remains NOT_ESTABLISHED. [Study fixtures](../../scripts/change-impact-study/README.md)
+and [independent review](https://github.com/hynk-studio/augnes/pull/1533#pullrequestreview-5638201246).
+
 ### Completed comparison — Missing measurements and successor use (#1668)
 
 In the [three-stage synthetic comparison](https://github.com/hynk-studio/augnes/issues/1668#issuecomment-6959802157),

@@ -620,6 +620,16 @@ const suites = {
       label: "permanent Browser verification owner manifest contract",
       ...rootNode("scripts/test-browser-verification-owners.mjs"),
     },
+    {
+      id: "change-impact-study",
+      label: "partial source methods, independent impact witnesses and successor test selection (zero model)",
+      requirements: ["filesystem", "immutable-fixture-input"],
+      command: "python3",
+      args: ["-E", "-s", "-B", "scripts/change-impact-study/test_case.py"],
+      cwd: repoRoot,
+      timeoutMs: 10_000,
+      requireNaturalExit: true,
+    },
   ],
   integration: [
     {
