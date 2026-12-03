@@ -305,15 +305,14 @@ export function scanForbiddenProtocolMaterialV01(
   const isExternalRef = value.ref_version === EXTERNAL_REF_VERSION_V01;
   for (const [key, child] of Object.entries(value)) {
     const childPath = `${path}.${key}`;
+    const normalizedKey = normalizeProtocolFieldNameV01(key);
     if (
       !(child === false && options.allowed_false_invariant_fields?.has(key)) &&
-      (isForbiddenRawMaterialFieldV01(key) ||
-        options.additional_forbidden_raw_field_pattern?.test(
-          normalizeProtocolFieldNameV01(key),
-        ))
+      (isForbiddenRawMaterialFieldV01(normalizedKey) ||
+        options.additional_forbidden_raw_field_pattern?.test(normalizedKey))
     ) {
       sink.error(
-        forbiddenRawMaterialFieldCodeV01(key),
+        forbiddenRawMaterialFieldCodeV01(normalizedKey),
         childPath,
         "Raw transcript, prompt, hidden reasoning, credential, or secret fields are forbidden.",
         true,
@@ -323,10 +322,8 @@ export function scanForbiddenProtocolMaterialV01(
       !insideExternalRef &&
       !isExternalRef &&
       !options.allowed_canonical_identity_paths?.has(childPath) &&
-      (isProviderSpecificCoreFieldV01(key) ||
-        options.additional_provider_identity_pattern?.test(
-          normalizeProtocolFieldNameV01(key),
-        ))
+      (isProviderSpecificCoreFieldV01(normalizedKey) ||
+        options.additional_provider_identity_pattern?.test(normalizedKey))
     ) {
       sink.error(
         "provider_specific_core_field",
@@ -417,8 +414,7 @@ function externalRefIdentityKeyV01(
   return [scope, refType, externalId].join("|");
 }
 
-function isForbiddenRawMaterialFieldV01(key: string): boolean {
-  const normalized = normalizeProtocolFieldNameV01(key);
+function isForbiddenRawMaterialFieldV01(normalized: string): boolean {
   return (
     /^(raw_)?(transcript|chat_history|conversation|conversation_history|conversation_messages|prompt|prompt_text|raw_prompt|reasoning|thinking|thoughts|cot|hidden_reasoning|chain_of_thought|reasoning_trace|private_key|api_key|access_token|refresh_token|token|password|credentials|secret|secret_value|secret_payload)$/.test(
       normalized,
@@ -429,8 +425,7 @@ function isForbiddenRawMaterialFieldV01(key: string): boolean {
   );
 }
 
-function forbiddenRawMaterialFieldCodeV01(key: string): string {
-  const normalized = normalizeProtocolFieldNameV01(key);
+function forbiddenRawMaterialFieldCodeV01(normalized: string): string {
   if (/transcript|conversation/.test(normalized)) {
     return "raw_transcript_shaped_field";
   }
@@ -449,8 +444,7 @@ function forbiddenRawMaterialFieldCodeV01(key: string): string {
   return "secret_shaped_field";
 }
 
-function isProviderSpecificCoreFieldV01(key: string): boolean {
-  const normalized = normalizeProtocolFieldNameV01(key);
+function isProviderSpecificCoreFieldV01(normalized: string): boolean {
   return (
     /^(open_?ai|chat_?gpt|codex)(?:_.+)?$/.test(normalized) ||
     /^(provider|host|model)$/.test(normalized) ||
@@ -461,6 +455,7 @@ function isProviderSpecificCoreFieldV01(key: string): boolean {
 }
 
 function normalizeProtocolFieldNameV01(value: string): string {
+  if (!/[^a-z0-9_]/u.test(value)) return value;
   return value
     .trim()
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
