@@ -3,6 +3,9 @@ import { retrieveNumberedHandoff, scoreNumberedHandoffs } from "./evaluate-numbe
 import views from "./fixtures/numbered-handoffs/public.json";
 import allAnswers from "./fixtures/numbered-handoffs/scripted-answers.json";
 import expected from "./fixtures/numbered-handoffs/key.json";
+import revisionViews from "./fixtures/numbered-handoffs/selective-revision/public.json";
+import revisionAnswers from "./fixtures/numbered-handoffs/selective-revision/scripted-answers.json";
+import revisionKey from "./fixtures/numbered-handoffs/selective-revision/key.json";
 
 const allKeys = expected as Parameters<typeof scoreNumberedHandoffs>[1];
 const allRuns = views.map(view => retrieveNumberedHandoff(view));
@@ -98,4 +101,75 @@ assert.equal(brokenOnly.recordedPathMatched, false);
 assert.equal(brokenOnly.citationPathGrades?.[0].outcome, "correct_abstention");
 assert.throws(() => gradeBefore({ n263b: ["n263b"] }, []), /invalid expected citation path/);
 assert.throws(() => gradeBefore({ n263b: ["n263b", "n160a"] }, []), /invalid expected citation path/);
-console.log("Numbered-handoff retrieval, per-citation path grading and paired actions passed (3 synthetic pairs).");
+assert(mixed.views.every(row => !("currentSupportGrade" in row) && !("groundedDirectWithCurrentSupport" in row)));
+assert.deepEqual(scoreNumberedHandoffs(allRuns, allKeys, {
+  ...allAnswers, [beforeId]: { ...allAnswers[beforeId], current_support: ["unknown"] },
+}), mixed);
+
+const revisionRuns = revisionViews.map(view => retrieveNumberedHandoff(view));
+const revisionKeys = revisionKey as Parameters<typeof scoreNumberedHandoffs>[1];
+const revision = scoreNumberedHandoffs(revisionRuns, revisionKeys, revisionAnswers);
+const independentId = "v2e9c1b73", copyId = "v7a4df205";
+assert.deepEqual(revisionRuns[0].trace, revisionRuns[1].trace);
+assert.deepEqual(revision.views[0].directCitations, revision.views[1].directCitations);
+assert.deepEqual(revision.actionPairs.flip, { correct: 1, total: 1 });
+assert.deepEqual(revision.views.map(row => [
+  row.groundedDirect, row.recordedPathMatched, row.currentSupportGrade, row.groundedDirectWithCurrentSupport,
+]), [
+  [true, true, "wrong_set", false], [true, true, "exact_set", true],
+]);
+
+function gradeRevision(
+  id: keyof typeof revisionAnswers,
+  answer: Parameters<typeof scoreNumberedHandoffs>[2][string],
+  current_support_sets = revisionKey[id].current_support_sets,
+) {
+  const keys = { ...revisionKeys, [id]: { ...revisionKeys[id], current_support_sets } };
+  return scoreNumberedHandoffs(revisionRuns, keys, { ...revisionAnswers, [id]: answer }).views.find(row => row.case_id === id)!;
+}
+// Keep the withdrawn permit as an explanatory citation and change only its claimed role.
+const good = { ...revisionAnswers[independentId], current_support: ["n2ce9"] };
+assert.equal(gradeRevision(independentId, good).groundedDirectWithCurrentSupport, true);
+assert.equal(gradeRevision(independentId, { ...good, current_support: [] }).currentSupportGrade, "wrong_set");
+const derived = gradeRevision(copyId, { ...revisionAnswers[copyId], current_support: ["n2ce9"] });
+assert.equal(derived.currentSupportGrade, "wrong_set");
+assert.equal(derived.groundedDirectWithCurrentSupport, false);
+
+const { current_support: _support, ...omitted } = revisionAnswers[copyId];
+for (const [submission, grade] of [
+  [omitted, "missing_declaration"],
+  [{ ...omitted, current_support: null }, "invalid_declaration"],
+  [{ ...omitted, current_support: [42] }, "invalid_declaration"],
+  [{ ...omitted, current_support: [""] }, "invalid_declaration"],
+] as const) {
+  const row = gradeRevision(copyId, submission);
+  assert.equal(row.currentSupportGrade, grade);
+  assert.equal(row.groundedDirectWithCurrentSupport, false);
+}
+const unseen = gradeRevision(independentId, {
+  ...good, evidence: [...good.evidence, "unknown"], current_support: ["unknown"],
+}, [["unknown"]]);
+assert.equal(unseen.currentSupportGrade, "not_delivered");
+assert.equal(unseen.groundedDirectWithCurrentSupport, false);
+const uncited = gradeRevision(independentId, { ...good, evidence: ["n0a16", "n19ab"] });
+assert.equal(uncited.currentSupportGrade, "not_cited");
+assert.equal(uncited.groundedDirectWithCurrentSupport, false);
+
+const pathOnly = gradeRevision(independentId, { ...good, evidence: ["n2ce9"] });
+assert(pathOnly.groundedWithPaths && !pathOnly.directEvidenceSufficient);
+for (const row of [
+  pathOnly,
+  gradeRevision(independentId, { ...good, action: "hold" }),
+  gradeRevision(independentId, { ...good, target: "다른 상자" }),
+]) {
+  assert.equal(row.currentSupportGrade, "exact_set");
+  assert.equal(row.groundedDirectWithCurrentSupport, false);
+}
+const alternative = gradeRevision(independentId, {
+  ...good, current_support: ["n2ce9", "n0a16", "n2ce9"],
+}, [["n2ce9"], ["n0a16", "n2ce9"]]);
+assert.equal(alternative.groundedDirectWithCurrentSupport, true);
+for (const invalidKey of [[], [[""]], [["n2ce9", "n2ce9"]]]) {
+  assert.throws(() => gradeRevision(independentId, good, invalidKey), /invalid current support key/);
+}
+console.log("Numbered-handoff retrieval, citation paths, current support and paired actions passed (4 synthetic pairs).");

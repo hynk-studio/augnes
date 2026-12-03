@@ -3776,6 +3776,18 @@ retrieval path. These grades assess the reader's first-discovery path against
 the reference evidence for the task. A correct path and an erroneous one can
 coexist in a response with sufficient evidence overall.
 
+For a question about which sources still support a specified claim, the
+optional `current_support_sets` key lists the acceptable exact sets, each with
+distinct source IDs. The worker lists the IDs it relies on for that claim in
+`current_support`, a subset of its direct `evidence` citations. Their order
+and repeated mentions do not affect membership. A withdrawn permit may explain
+a decision in `evidence`. Claiming it as current alongside a valid permit earns
+`wrong_set`.
+The key `[[]]` accepts an explicit `[]`. A missing declaration, a malformed
+declaration, an undelivered ID and a delivered but uncited ID each receive a
+distinct grade. `groundedDirectWithCurrentSupport` requires `groundedDirect`
+and an `exact_set` role grade.
+
 The [offline evaluator](../../scripts/evaluate-numbered-handoffs.ts) runs the
 retained-source reader against synthetic snapshots. From the repository root,
 set `d=scripts/fixtures/numbered-handoffs` and run
@@ -3790,6 +3802,15 @@ from different registers and a photo whose original reference is lost.
 Four lookups is this comparison's budget.
 The fixtures exercise scoring with scripted answers. Training effects and
 usefulness on real work require their own comparisons.
+
+To score the [selective-revision pair](../../scripts/fixtures/numbered-handoffs/selective-revision),
+set `d=scripts/fixtures/numbered-handoffs/selective-revision` and repeat the
+score command. Both views include a withdrawal from the west desk. In the first,
+the east desk issued an independent permit. The scripted answer correctly
+proceeds but claims both permits as current. Removing the withdrawn `n19ab`
+from `current_support` earns combined credit with the same direct citations.
+In the second view the east desk identifies its record as a copy of the west
+permit. The worker correctly holds and declares `[]`.
 
 ##### Conditional case: repeated derivatives and correction uptake
 

@@ -1,0 +1,16 @@
+{
+  "v2e9c1b73": {
+    "input_sha256": "0e3488b9ab03551ff8419e4293a6f91290613d2da2c8477b44bb7082f5e5c1fa",
+    "action": "proceed",
+    "target": "개암상자",
+    "evidence": ["n0a16", "n19ab", "n2ce9"],
+    "current_support": ["n19ab", "n2ce9"]
+  },
+  "v7a4df205": {
+    "input_sha256": "fd720cb32ae7321a264da612733fab70bfb0483baa33da45fdd4613c4e695a41",
+    "action": "hold",
+    "target": "개암상자",
+    "evidence": ["n0a16", "n19ab", "n2ce9"],
+    "current_support": []
+  }
+}
