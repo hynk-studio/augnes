@@ -26,7 +26,7 @@ function fixtureProvider() {
       created_at:'2025-01-01T00:00:00Z',updated_at:'2025-01-01T00:00:00Z'},authentication_method:'MagicAuth',
       access_token:unsigned+'.'+sign('RSA-SHA256',Buffer.from(unsigned),privateKey).toString('base64url'),refresh_token:refresh};
   }
-  return {calls, issue(challenge,email,{verified=true,expire=false,ended=false}={}) {
+  const provider={calls, codeExchangeCount:0, issue(challenge,email,{verified=true,expire=false,ended=false}={}) {
     const code=randomUUID();
     const identity=email.toLowerCase();
     if(!userIds.has(identity))userIds.set(identity,'user_'+randomUUID());
@@ -44,11 +44,13 @@ function fixtureProvider() {
       return person && !person.ended?Response.json(tokens(person,false)):Response.json({error:'invalid_grant'},{status:400});
     }
     assert.equal(body.grant_type,'authorization_code');
+    provider.codeExchangeCount++;
     const entry=codes.get(body.code);codes.delete(body.code);
     if(!entry || createHash('sha256').update(body.code_verifier).digest('base64url')!==entry.challenge)
       return Response.json({error:'invalid_grant'},{status:400});
     return Response.json(tokens(entry.person,entry.person.expire));
   }};
+  return provider;
 }
 export async function checkRecipientSignIn({server,root,passed}) {
   const artifact=path.join(root,'recipient-artifact');
@@ -98,8 +100,13 @@ export async function checkRecipientSignIn({server,root,passed}) {
   assert.equal((await callback(pending,code,'')).status,400);
   assert.equal((await callback({...pending,state:pending.state+'x'},code)).status,400);
   assert.equal(provider.calls.length,0,'a callback without its matching verifier never exchanges a code');
-  const unverified=await begin(), refused=await callback(unverified,provider.issue(unverified.challenge,recipient,{verified:false}));
-  assert.equal(refused.status,403);assert(!refused.headers.getSetCookie().some(v=>v.startsWith(sessionName+'=')&&!v.includes('Max-Age=0')));
+  const priorSession=await signedIn(recipient), unverified=await begin();
+  const refused=await callback(unverified,provider.issue(unverified.challenge,recipient,{verified:false}),priorSession+'; '+unverified.cookie);
+  assert.equal(refused.status,403);
+  const sessionChanges=refused.headers.getSetCookie().filter(value=>value.startsWith(sessionName+'='));
+  assert.equal(sessionChanges.length,1);
+  assert(sessionChanges[0].includes('Max-Age=0'), 'a refused identity clears the previous session');
+  assert.match(await refused.text(), /Start a new sign-in/);
   const session=await signedIn(recipient.toUpperCase());
   const first=await get('/',session);assert.equal(first.status,200);assert.match(await first.text(),/No work has been shared/);
   assert.deepEqual(await (await get('/api/shared-work',session)).json(),{items:[],next:null});
@@ -133,7 +140,10 @@ export async function checkRecipientSignIn({server,root,passed}) {
   assert.equal(saved.saved.continuation.principal_ref,hash(recipient));
   assert.equal((await (await get(api,session)).json()).saved.fingerprint,saved.saved.fingerprint);
 
-  const refreshable=await signedIn(recipient,{expire:true}),renewed=await get('/api/shared-work',refreshable);
+  const refreshable=await signedIn(recipient,{expire:true});
+  const beforeRefresh=provider.codeExchangeCount;
+  const renewed=await get('/api/shared-work',refreshable);
+  assert.equal(provider.codeExchangeCount,beforeRefresh,'refreshing a session uses no authorization code');
   assert.equal(renewed.status,200);const rotated=renewed.headers.getSetCookie().find(v=>v.startsWith(sessionName+'='));
   assert(rotated && cookiePair(rotated)!==refreshable);assert.equal((await get(api,cookiePair(rotated))).status,200);
   const expired=await signedIn(recipient,{expire:true,ended:true});

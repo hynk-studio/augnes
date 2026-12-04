@@ -60,16 +60,20 @@ function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   return betaEnabled(env) && (value==='/file-requests' || uuidAfter('/file-requests?cursor=') ||
     uuidAfter('/participate/') || uuidAfter('/?project='));
 }
-function form(title:string,action:string,button:string,status=200) {
+function form(title:string,action:string,button:string,failureStatus?:400|403) {
+  const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
+  // A retry needs its Origin header. Keep the callback query out of recovery requests.
+  const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
-    title+' · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main><h1>'+title+'</h1><form method="post" action="'+action+'"><button>'+button+'</button></form></main></body></html>',
-    {status,headers:{...headers,'Referrer-Policy':'same-origin','Content-Type':'text/html; charset=utf-8'}});
+    title+' · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main><h1>'+title+'</h1>'+
+    homeLink+'<form method="post" action="'+action+'"><button>'+button+'</button></form></main></body></html>',
+    {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8'}});
 }
-function signin(path:string,env:RecipientEnvironment,status=200) {
+function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
+  if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
   const heading=path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
-  return form(status===200?heading:'Sign-in could not be completed',
-    path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',status);
+  return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email');
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);
