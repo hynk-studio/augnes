@@ -168,14 +168,19 @@ export function judgeAgenda(input: AgendaInput, at: string, result: Observation[
   const deadlineMissed = !!agenda.deadline && Date.parse(agenda.deadline) < Date.parse(at);
   const unavailable = needed.some(i => observation(i.key)?.availability === "channel_unavailable");
   const unsettled = needed.some(i => !observation(i.key) || ["not_yet_observed", "conflicting"].includes(observation(i.key)!.availability));
-  const supported = methods.filter(m => m.status === "supported");
-  const allWithdrawn = methods.length > 0 && methods.every(m => m.status === "withdrawn");
+  const remaining = methods.filter(m => m.status !== "withdrawn");
+  const supported = remaining.filter(m => m.status === "supported");
+  const allWithdrawn = methods.length > 0 && remaining.length === 0;
   const incompatible = new Set(supported.map(m => m.action)).size > 1;
+  // A channel used only by withdrawn methods still closes scheduled observation.
+  // It cannot disqualify an already supported alternative.
+  const supportedFallback = remaining.length < methods.length && supported.length > 0 &&
+    supported.length === remaining.length && !unsettled && !incompatible;
   const preparationReported = input.has_preparation_report || eligibleResult.length > 0;
   let action: ProspectiveJudgment["action"] = "defer";
   let next = "Wait for a meaningful observation; a due check does not establish event occurrence.";
   if (expired) { action = "withdraw"; next = "Withdraw the expired or unsupported agenda; preserve its original dates and history."; }
-  else if (unavailable && (agenda.exploratory || !allWithdrawn)) next = "Observation channel unavailable. Select an allowed alternative or stop; do not keep polling this channel.";
+  else if (unavailable && (agenda.exploratory || !(allWithdrawn || supportedFallback))) next = "Observation channel unavailable. Select an allowed alternative or stop; do not keep polling this channel.";
   else if (incompatible || methods.some(m => m.status === "conflicting")) next = "Retain conflicting evidence and request a discriminating observation; do not average incompatible actions.";
   else if (supported.length && !unsettled) { action = "retain"; next = supported[0]!.action; }
   else if (allWithdrawn) { action = "withdraw"; next = "Essential premises failed; withdraw the affected methods without inventing a replacement."; }

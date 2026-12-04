@@ -15,6 +15,7 @@ import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-w
 import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/route";
 import { readProspectiveAuthorization, type ProspectiveAuthorizationRequest, type ProspectiveAuthorization } from "../lib/vnext/persistence/prospective-authorization";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
+import { buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";
 import { PROSPECTIVE_INPUT, readAgendaInput, judgeAgenda, prospectiveGuidance, type Agenda, type ConditionalMethod, type Observation } from "../lib/vnext/prospective-agenda";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../lib/vnext/protocol-primitives";
 import { ProspectiveReentryHost, prospectiveHostFingerprint } from "../lib/vnext/runtime/prospective-reentry";
@@ -48,6 +49,7 @@ const agenda: Agenda = {
 };
 const method: ConditionalMethod = { profile: PROSPECTIVE_INPUT, kind: "method", id: "recommend", action: "Prepare the release recommendation for user review.",
   context: {}, premises: { compatible: true, recoverable: true }, support_refs: [directionRef], conflict_refs: [] };
+const fallback: ConditionalMethod = { ...method, id: "document_failure", action: "Document the compatibility failure for review.", premises: { compatible: false } };
 const notes = (a = agenda, m = method) => [direction, note(a, "derived_interpretation"), note(m, "derived_interpretation")];
 const entries = (a = agenda, m = method) => notes(a, m).map(n => buildSelectedWorkSourceEntry(scope, n));
 const observation = (key: string, value: boolean, ms = 11_000): Observation => ({ key, value, availability: value ? "observed" : "checked_absent", source_ref: hash(key), observed_at: at(ms), reason: "constructed_observation" });
@@ -92,6 +94,18 @@ function pure() {
   const alternate = { ...method, id: "alternate", premises: { recoverable: true } };
   const undecided = judgeAgenda({ ...input, methods: [method, alternate] }, at(11_000), mixed);
   assert.deepEqual([undecided.action, ...undecided.methods.map(m => m.status)], ["defer", "withdrawn", "missing"]);
+  const alternatives = { ...input, methods: [method, fallback] };
+  for (const methods of [alternatives.methods, [fallback, method]]) {
+    const selected = judgeAgenda({ ...alternatives, methods }, at(11_000), mixed);
+    assert.deepEqual([selected.action, selected.next_action, selected.next_recheck_at], ["retain", fallback.action, null]);
+  }
+  const shared = { ...fallback, premises: { compatible: false, recoverable: true } };
+  assert.equal(judgeAgenda({ ...input, methods: [method, shared] }, at(11_000), mixed).action, "defer");
+  assert.equal(judgeAgenda({ ...alternatives, agenda: { ...agenda, exploratory: true } }, at(11_000), mixed).action, "defer");
+  assert.equal(judgeAgenda(alternatives, at(11_000), [...mixed, one[0]!]).action, "defer", "The fallback cannot use a disputed failure");
+  const pending = judgeAgenda(alternatives, at(11_000), [absent]);
+  assert.equal(pending.action, "defer", "A pending second check has no reported outcome");
+  assert.deepEqual(judgeAgenda(alternatives, at(11_000), [absent, { ...unavailable, observed_at: at(11_001) }]), pending);
   assert.equal(judgeAgenda({ ...input, methods: [method, { ...alternate, premises: { compatible: true } }] }, at(11_000), mixed).action, "withdraw");
   assert.equal(judgeAgenda({ ...input, agenda: { ...agenda, exploratory: true } }, at(11_000), mixed).action, "defer");
   assert.deepEqual(judgeAgenda(input, at(11_000), [{ ...absent, observed_at: at(11_001) }, unavailable]),
@@ -154,7 +168,8 @@ async function testHost(hostCase: "disqualified" | "standard") {
     const selectedAgenda = hostCase === "disqualified"
       ? { ...agenda, inspections: [{ ...agenda.inspections[0]!, contains: "approved" }, agenda.inspections[1]!] }
       : agenda;
-    const comparison = compareSelectedWorkSources(initial.packet, entries(selectedAgenda));
+    const selectedNotes = entries(selectedAgenda);
+    const comparison = compareSelectedWorkSources(initial.packet, selectedNotes);
     current = at(3);
     const revised = revisePreExecutionProjectWorkV01(db, { config, credential: credentialFromCookie(), clock: { now }, request: {
       action: "revise_pre_execution_project_work", ...scope, expected_active_project_id: scope.project_id, expected_active_selection_revision: active.selection_revision,
@@ -173,14 +188,27 @@ async function testHost(hostCase: "disqualified" | "standard") {
       expected_active_selection_revision: active.selection_revision, expected_control_revision: control?.revision ?? null }, { now });
     writeFileSync(path.join(projectRoot, "compatibility.txt"), contents[0]!);
     writeFileSync(path.join(projectRoot, "recovery.txt"), contents[1]!);
+
+    function previewResultReview(receiptId: string, sources = selectedNotes) {
+      assert(db);
+      const prepared = readResultWorkPreparationV01(db, { config, receipt_id: receiptId, clock: { now } });
+      assert(prepared.result_source);
+      const selected = [...sources, prepared.result_source];
+      const resultComparison = compareResultWorkSourcesV01(db, { config, binding: prepared.binding, notes: selected.map(selectedWorkSourceInput), clock: { now } });
+      return previewResultWorkV01(db, { config, session_id: credentialFromCookie().session_id, binding: prepared.binding, clock: { now },
+        definition: { goal: "Review the source-bound release recommendation", success_criteria: ["Keep judgment separate from release authority"], non_goals: ["Do not publish or deploy"] },
+        selected_sources: { selected_source_context: resultComparison.entries, expected_source_comparison: resultComparison.fingerprint, omitted_sources: [] },
+        include_compiled_packet: true });
+    }
     if (hostCase === "disqualified") {
       const preparation = { host_fingerprint: prospectiveHostFingerprint(), agenda_ref: input.source_ref };
       const request = prospectiveAuthorizationPreview(db, { config, ...preparation, at: current });
       const authorized = authorizeProspectiveInspection(db, { config, credential, clock: { now }, ...preparation, request });
       cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${authorized.session_admission.cookie_value}`;
       host = new ProspectiveReentryHost({ config, agenda_ref: input.source_ref, now });
-      host.cycle.queueCurrentTask({ config, credential: credentialFromCookie(), clock: { now },
+      const armed = host.cycle.queueCurrentTask({ config, credential: credentialFromCookie(), clock: { now },
         preparation: { ...preparation, authorization_ref: { grant_id: authorized.grant.grant_id, grant_fingerprint: authorized.grant.grant_fingerprint } } });
+      cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${armed.session_admission.cookie_value}`;
       rmSync(path.join(projectRoot, "recovery.txt"));
       current = at(10_100);
       const { state } = await host.runFor(3_000, new AbortController().signal);
@@ -197,7 +225,34 @@ async function testHost(hostCase: "disqualified" | "standard") {
       const outcome = { action: judgment.action, phase: state.phase, next_wake_at: state.next_wake_at, active_agendas: activeAgendas };
       assert.deepEqual(outcome, { action: "withdraw", phase: "stopped", next_wake_at: null, active_agendas: 0 });
       assert.deepEqual(await host.wake(), { status: "stopped", state });
-      console.log(JSON.stringify({ disqualified_agenda: outcome, observations: judgment.observations.map(o => o.availability) }));
+      // Change only what the alternative requires. Both follow-up packets cite the same inspection receipt.
+      const executionRecords = () => listVNextCoreRecordsV01(db!, { ...scope, record_kinds: ["capability_grant", "run_receipt"], limit: 128 });
+      const beforeReview = executionRecords();
+      current = at(11_000);
+      const withFallback = (alternative: ConditionalMethod) => [...selectedNotes, buildSelectedWorkSourceEntry(scope, note(alternative, "derived_interpretation"))];
+      const shared = previewResultReview(state.receipt_id, withFallback({ ...fallback, premises: { ...fallback.premises, recoverable: true } }));
+      assert(shared.compiled_packet && shared.writes === 0);
+      const sharedReview = judgeAgenda(readAgendaInput(readSelectedWorkSources(shared.compiled_packet), current)!, current);
+      const sharedGuide = buildTaskStartGuideBriefCodexProjectionV02({ packet: shared.compiled_packet, project_name: null, evaluated_at: current });
+      assert.deepEqual([sharedReview.action, sharedReview.next_recheck_at], ["defer", null]);
+      assert.match(sharedGuide.suggested_next_action!, /channel unavailable/);
+      const independent = previewResultReview(state.receipt_id, withFallback(fallback));
+      const { packet: successor } = await defineAuthoredSuccessorTaskV01(db, { config, credential: credentialFromCookie(), request: independent.request, clock: { now } });
+      assert.equal(successor.capability_grant, null);
+      const review = judgeAgenda(readAgendaInput(readSelectedWorkSources(successor), current)!, current);
+      const guide = buildTaskStartGuideBriefCodexProjectionV02({ packet: successor, project_name: null, evaluated_at: current });
+      assert.deepEqual(Object.fromEntries(review.methods.map(m => [m.id, m.status])), { [method.id]: "withdrawn", [fallback.id]: "supported" });
+      assert.deepEqual(review.observations, sharedReview.observations);
+      assert.deepEqual(review.observations.map(o => [o.key, o.availability]), judgment.observations.map(o => [o.key, o.availability]));
+      assert.deepEqual({ action: review.action, next: review.next_action, guide: guide.suggested_next_action?.startsWith(fallback.action), wake: review.next_recheck_at },
+        { action: "retain", next: fallback.action, guide: true, wake: null });
+      assert.equal(review.authority, "recommendation_only");
+      assert.deepEqual(guide.required_checks, successor.constraints.required_checks);
+      assert.equal(guide.can_execute_codex, false);
+      assert.deepEqual(executionRecords(), beforeReview);
+      assert.deepEqual(host.read(), state);
+      console.log(JSON.stringify({ disqualified_agenda: outcome, observations: judgment.observations.map(o => o.availability),
+        shared_fallback: sharedReview.action, selected_fallback: review.action, guide: guide.suggested_next_action, added_grants_or_receipts: 0 }));
       return;
     }
     const environment = { NODE_ENV: "test" as const, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
@@ -401,19 +456,12 @@ async function testHost(hostCase: "disqualified" | "standard") {
     // The ordinary result writer carries the structured, attributed observation
     // into the ordinary authenticated successor writer and its fresh GuideBrief.
     current = at(21_000);
-    const prepared = readResultWorkPreparationV01(db, { config, receipt_id: settled.receipt_id, clock: { now } });
-    assert(prepared.result_source);
-    const selected = [...entries(), prepared.result_source];
-    const resultComparison = compareResultWorkSourcesV01(db, { config, binding: prepared.binding, notes: selected.map(selectedWorkSourceInput), clock: { now } });
-    const preview = previewResultWorkV01(db, { config, session_id: credential.session_id, binding: prepared.binding, clock: { now },
-      definition: { goal: "Review the source-bound release recommendation", success_criteria: ["Keep judgment separate from release authority"], non_goals: ["Do not publish or deploy"] },
-      selected_sources: { selected_source_context: resultComparison.entries, expected_source_comparison: resultComparison.fingerprint,
-        omitted_sources: [] } });
-    const successor = await defineAuthoredSuccessorTaskV01(db, { config, credential, request: preview.request, clock: { now } });
-    const successorInput = readAgendaInput(readSelectedWorkSources(successor.packet), current)!;
+    const preview = previewResultReview(settled.receipt_id);
+    const { packet: successor } = await defineAuthoredSuccessorTaskV01(db, { config, credential, request: preview.request, clock: { now } });
+    const successorInput = readAgendaInput(readSelectedWorkSources(successor), current)!;
     assert.equal(judgeAgenda(successorInput, current).action, "retain");
-    assert.match(prospectiveGuidance(successor.packet, current)!, /release recommendation/);
-    assert.equal(successor.packet.capability_grant, null, "Result reuse grants no subsequent execution");
+    assert.match(prospectiveGuidance(successor, current)!, /release recommendation/);
+    assert.equal(successor.capability_grant, null, "Result reuse grants no subsequent execution");
     assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
     console.log(JSON.stringify({ prospective_reentry: "pass", production_path: "ordinary initial authoring -> selected-source revision with null grant -> authenticated authorization preview and opt-in -> authenticated arm -> durable due wake -> atomic grant/native admission -> two real file reads -> receipt -> result event -> retained judgment -> ordinary successor",
       fixture: "constructed_exposed", model_calls: 0, inspection_runs: 1, ordinary_model_use: "not_run_no_authorized_case", comparative_usefulness: "not_run" }));
