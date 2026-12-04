@@ -247,3 +247,92 @@ async function withDeadline(action, timeoutMs) {
     ]);
   } finally { clearTimeout(timer); }
 }
+
+// A mount may be canceled before Fetch.requestPaused. Keep Network's own
+// terminal observation for each recovery request, including that missing pause.
+export function createRecoveryReloadDiagnosticV1(origin) {
+  const limit = 16;
+  const requests = new Map();
+  let networkStarts = 0, fetchPauses = 0, omittedStarts = 0, omittedPauses = 0;
+  let unexpectedRequest = false;
+
+  function observe({ method, params = {} }) {
+    const start = method === "Network.requestWillBeSent";
+    const pause = method === "Fetch.requestPaused";
+    const id = pause ? params.networkId : params.requestId;
+    if (start || pause) {
+      const request = params.request;
+      let destination;
+      try { destination = new URL(request?.url); } catch { return; }
+      if (destination.pathname !== "/api/recovery") return;
+      if (start) networkStarts++;
+      else fetchPauses++;
+      if (destination.origin !== origin || !isRecoveryMountGetV1(request)) unexpectedRequest = true;
+      if (typeof id !== "string" || !id || (!requests.has(id) && requests.size >= limit)) {
+        if (start) omittedStarts++;
+        else omittedPauses++;
+        return;
+      }
+      if (!requests.has(id)) {
+        requests.set(id, {
+          // Network IDs from Chromium are numeric. Give other IDs a local
+          // alias so even a nonstandard transport cannot print an arbitrary ID.
+          request_id: /^\d{1,16}(?:\.\d{1,16})?$/u.test(id) ? id : `request-${requests.size + 1}`,
+          network_method: null, fetch_method: null, request_body_observed: false,
+          response_observed: false, response_status: null, loading_finished_observed: false,
+          loading_failed_observed: false, canceled: null, network_error: null,
+        });
+      }
+      const row = requests.get(id);
+      const publicMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"].includes(request.method)
+        ? request.method : "unknown";
+      if (start) row.network_method = publicMethod;
+      else row.fetch_method = publicMethod;
+      if (hasRecoveryRequestBody(request)) row.request_body_observed = true;
+      return;
+    }
+
+    const row = requests.get(id);
+    if (!row) return;
+    if (method === "Network.responseReceived") {
+      row.response_observed = true;
+      const status = params.response?.status;
+      row.response_status = Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
+    } else if (method === "Network.loadingFinished") {
+      row.loading_finished_observed = true;
+    } else if (method === "Network.loadingFailed") {
+      row.loading_failed_observed = true;
+      row.canceled = boolean(params.canceled);
+      row.network_error = params.errorText === "net::ERR_ABORTED" ? "net::ERR_ABORTED" : params.errorText ? "other" : null;
+    }
+  }
+
+  return {
+    observe,
+    snapshot(reads) {
+      const interceptedReads = [];
+      const rows = Array.from(requests, ([id, row]) => {
+        const read = reads.find(entry => entry.request_id === id);
+        if (read) interceptedReads.push({ request_id: row.request_id, fulfilled: read.fulfilled, finished: read.finished });
+        return {
+          ...row, network_request_observed: row.network_method !== null, fetch_pause_observed: row.fetch_method !== null,
+          fixture_fulfillment_observed: read?.fulfilled === true,
+        };
+      });
+      return {
+        request_count: networkStarts, fetch_pause_count: fetchPauses,
+        omitted_requests: omittedStarts, omitted_pauses: omittedPauses,
+        unexpected_request_observed: unexpectedRequest,
+        intercepted_read_count: reads.length, intercepted_reads: interceptedReads, requests: rows,
+      };
+    },
+  };
+}
+
+function hasRecoveryRequestBody(request) {
+  return request?.hasPostData === true || request?.postData != null || Boolean(request?.postDataEntries?.length);
+}
+
+export function isRecoveryMountGetV1(request) {
+  return request?.method === "GET" && !hasRecoveryRequestBody(request);
+}
