@@ -1,0 +1,66 @@
+import type { Environment } from './access';
+import { fail } from './contract';
+import type { Database } from './store';
+
+export type BetaEnrollment = {
+  status: 'available' | 'paused' | 'full' | 'enrolled';
+  projectId: string | null;
+};
+
+type BetaQuota = 'beta_work_limit' | 'beta_grant_limit';
+
+export function betaQuotaRefusal(error:unknown):BetaQuota|null {
+  // D1 can name the SQLite trigger in the error or in its nested cause.
+  for (let depth=0; error instanceof Error && depth<3; depth++, error=error.cause) {
+    const match=/^(?:D1_ERROR: )?(beta_work_limit|beta_grant_limit)(?:: SQLITE_CONSTRAINT.*)?$/.exec(error.message);
+    if (match) return match[1] as BetaQuota;
+  }
+  return null;
+}
+
+export function betaEnabled(env:Environment):boolean {
+  return env.PUBLIC_BETA_MODE === 'capped-email-v1';
+}
+
+export async function betaSchemaReady(db:Database):Promise<boolean> {
+  const ready=await db.prepare(`SELECT 1 AS ready WHERE (SELECT COUNT(*) FROM sqlite_master WHERE
+    (type='table' AND name='web_planning_beta_author') OR
+    (type='index' AND name='web_planning_beta_project' AND tbl_name='web_planning_beta_author') OR
+    (type='index' AND name='web_planning_participation_recipient' AND tbl_name='web_planning_participation') OR
+    (type='trigger' AND name='web_planning_beta_work_quota' AND tbl_name='web_planning_revision') OR
+    (type='trigger' AND name='web_planning_beta_grant_quota' AND tbl_name='web_planning_participation'))=5`).first();
+  return ready!==null;
+}
+
+function enrollmentLimit(env:Environment):number {
+  if (env.BETA_ENROLLMENT !== 'open' || typeof env.BETA_AUTHOR_LIMIT !== 'string' ||
+      !/^(?:[1-9][0-9]?|100)$/.test(env.BETA_AUTHOR_LIMIT)) return 0;
+  return Number(env.BETA_AUTHOR_LIMIT);
+}
+
+export async function betaEnrollment(env:Environment, db:Database, principalHash:string):Promise<BetaEnrollment> {
+  if (!betaEnabled(env)) fail('not_found',404);
+  const member=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
+    .bind(env.WORKSPACE_ID,principalHash).first<{project_id:string|null}>();
+  if (member) return {status:'enrolled',projectId:member.project_id};
+  const limit=enrollmentLimit(env);
+  if (!limit) return {status:'paused',projectId:null};
+  const seats=await db.prepare('SELECT count(*) AS enrolled FROM web_planning_beta_author WHERE workspace_id=?')
+    .bind(env.WORKSPACE_ID).first<{enrolled:number}>();
+  if (!seats) fail('beta_enrollment_unavailable',503);
+  return {status:seats.enrolled < limit ? 'available' : 'full',projectId:null};
+}
+
+export async function enrollBetaAuthor(env:Environment, db:Database, principalHash:string):Promise<BetaEnrollment> {
+  if (!betaEnabled(env)) fail('not_found',404);
+  const limit=enrollmentLimit(env);
+  if (limit) {
+    // Admission and the cap are one D1 statement, including for concurrent
+    // visitors. Retrying an already admitted subject spends no second seat.
+    await db.prepare(`INSERT INTO web_planning_beta_author (workspace_id,principal_hash)
+      SELECT ?,? WHERE (SELECT count(*) FROM web_planning_beta_author WHERE workspace_id=?) < ?
+      ON CONFLICT(workspace_id,principal_hash) DO NOTHING`)
+      .bind(env.WORKSPACE_ID,principalHash,env.WORKSPACE_ID,limit).run();
+  }
+  return betaEnrollment(env,db,principalHash);
+}

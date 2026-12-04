@@ -60,6 +60,8 @@ async function feedback(append=false){
   if(!append)$('feedback').replaceChildren();
   for(const f of result.feedback){
     const section=document.createElement('article');
+    section.dataset.fileIndex=String(f.file_index);
+    section.dataset.recordedAt=f.recorded_at;
     text(section,f.disposition+' · returned file '+(f.file_index+1)+' · '+f.recorded_at);
     text(section,f.explanation);
     text(section,'Next action shared by the request owner — '+f.next_action);
@@ -67,6 +69,19 @@ async function feedback(append=false){
   }
   if(!$('feedback').children.length)text($('feedback'),'The request owner has not shared a decision with you.');
   cursor=result.next;$('more').hidden=!cursor;
+  if(!cursor){
+    // Pages are ordered by work and revision. Compare the timestamps only
+    // after every shared entry has arrived, independently for each file.
+    const rows=$('feedback').querySelectorAll('article'),latest=new Map();
+    for(const row of rows){
+      const {fileIndex,recordedAt}=row.dataset;
+      if(!latest.has(fileIndex) || recordedAt>latest.get(fileIndex))latest.set(fileIndex,recordedAt);
+    }
+    for(const row of rows)if(row.dataset.recordedAt===latest.get(row.dataset.fileIndex)){
+      row.dataset.latestSharedFeedback='true';
+      const label=document.createElement('strong');label.textContent='Most recently recorded feedback shared with you for this file';row.prepend(label);
+    }
+  }
 }
 async function refresh(){
   state=await json('');accessLost=false;$('cooperation').hidden=!state.independent_projects;drawRetainFiles();

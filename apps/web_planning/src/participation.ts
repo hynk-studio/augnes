@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { Buffer } from 'node:buffer';
 import { binding, boundedText, canonical, exact, fail, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type Revision, type WorkRef } from './contract';
 import { login, type Access } from './access';
+import { betaEnabled, betaSchemaReady } from './beta-enrollment';
 import { exchangeView, type ExchangeFile } from './exchange';
 import { writeExchange } from './exchange-write';
 import { downloadFile, headsCurrent, readWork } from './store';
@@ -32,22 +33,43 @@ export async function participationAvailable(s:Access) {
   if(s.env.PARTICIPATION_MODE!=='verified-recipient-v1')fail('participation_disabled',403);
   if(!await s.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_participation'").first())fail('participation_migration_required',503);
 }
-function disclosure(g:Grant):Disclosure {
+export function participationDisclosure(g:Pick<Grant,'work_id'|'disclosure'|'disclosure_fingerprint'>):Disclosure {
   const d=JSON.parse(g.disclosure);exact(d,'request,expected,brief,next_action,files');
   if(hash(canonical(d))!==g.disclosure_fingerprint || d.request.work_id!==g.work_id)fail('participation_integrity',503);
   workRef(d.request);binding(d.expected);boundedText(d.brief,true);boundedText(d.next_action);
   if(!Array.isArray(d.files)||!d.files.length||d.files.length>8||new Set(d.files.map((f:any)=>f.index)).size!==d.files.length)fail('participation_integrity',503);
   return d as Disclosure;
 }
-function ownerView(s:Access,g:Grant) {
-  return {id:g.grant_id,recipient:g.recipient_login,disclosure:disclosure(g),expires:g.expires,revoked_at:g.revoked_at,
-    link:s.env.APP_ORIGIN+'/participate/'+g.grant_id};
+async function invitationOrigin(s:Access):Promise<string|null> {
+  if(!betaEnabled(s.env))return s.betaAuthor?null:s.env.APP_ORIGIN;
+  const ready=await betaSchemaReady(s.DB);
+  if(!s.betaAuthor){
+    // An author may also enter through private Access. The project's provenance
+    // determines where its invitation opens, including when an author revisits it.
+    if(!ready && !await s.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_author'").first())
+      return s.env.APP_ORIGIN;
+    const betaProject=await s.DB.prepare(`SELECT 1 FROM web_planning_beta_author b JOIN web_planning_workspace w
+      ON w.workspace_id=b.workspace_id AND w.project_id=b.project_id AND w.owner_login_hash=b.principal_hash
+      WHERE w.singleton<>1 AND b.workspace_id=? AND b.principal_hash=? AND b.project_id=?`)
+      .bind(s.workspace_id,s.principalHash,s.project_id).first();
+    if(!betaProject)return s.env.APP_ORIGIN;
+  }
+  if(!ready)return null;
+  const origin=s.env.PUBLIC_RECIPIENT_ORIGIN;
+  if(!origin || (s.betaAuthor && origin!==s.env.APP_ORIGIN))return null;
+  try {const url=new URL(origin);return url.protocol==='https:' && url.origin===origin?origin:null;}
+  catch {return null;}
+}
+function ownerView(origin:string|null,g:Grant) {
+  return {id:g.grant_id,recipient:g.recipient_login,disclosure:participationDisclosure(g),expires:g.expires,revoked_at:g.revoked_at,
+    link:origin?origin+'/participate/'+g.grant_id:null};
 }
 export async function listGrants(s:Access,id:string,cursor='') {
   await participationAvailable(s);
   if(cursor&&!UUID.test(cursor))fail('invalid_cursor');
   const {results}=await s.DB.prepare('SELECT * FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id>? ORDER BY grant_id LIMIT 11').bind(...scope(s),id,cursor).all<Grant>();
-  return {grants:results.slice(0,10).map(g=>ownerView(s,g)),next:results.length>10?results[9].grant_id:null};
+  const origin=await invitationOrigin(s);
+  return {grants:results.slice(0,10).map(g=>ownerView(origin,g)),next:results.length>10?results[9].grant_id:null};
 }
 export async function prepareGrantDisclosure(s:Access,ref:WorkRef,expected:Binding,input:Record<string,any>) {
   const chain=await readWork(s,ref.work_id),r=chain[ref.revision-1];
@@ -71,14 +93,16 @@ export async function createGrant(s:Access,id:string,input:Record<string,unknown
   await participationAvailable(s);
   exact(input,'workspace_id,project_id,grant_id,request,expected,recipient,brief,next_action,indices,expires');
   const ref=workRef(input.request),expected=binding(input.expected),recipient=login(input.recipient);
-  if(!UUID.test(String(input.grant_id))||ref.work_id!==id||!recipient||hash(recipient)===s.ownerHash)fail('invalid_participant');
+  if(!UUID.test(String(input.grant_id))||ref.work_id!==id||!recipient||(s.betaAuthor && recipient.length>254)||hash(recipient)===s.ownerHash)fail('invalid_participant');
+  const origin=await invitationOrigin(s);
+  if(!origin)fail('public_recipient_origin_unavailable',503);
   if(!Number.isSafeInteger(input.expires)||Number(input.expires)<=Date.now()||Number(input.expires)>Date.now()+90*86400000)fail('invalid_participation_expiry');
   const prepared=await prepareGrantDisclosure(s,ref,expected,input);
   const {encoded,fingerprint}=prepared,recipientHash=hash(recipient);
   const prior=await s.DB.prepare(`SELECT * FROM web_planning_participation WHERE ${where}`).bind(...scope(s),String(input.grant_id)).first<Grant>();
   if(prior){
     if(prior.disclosure!==encoded||prior.recipient_hash!==recipientHash||prior.expires!==input.expires)fail('altered_replay',409);
-    return ownerView(s,prior);
+    return ownerView(origin,prior);
   }
   await verifyGrantSelection(s,prepared);
   // Freeze precisely this observed work head. Creation never retargets a request.
@@ -92,7 +116,7 @@ export async function createGrant(s:Access,id:string,input:Record<string,unknown
   const saved=await s.DB.prepare(`SELECT * FROM web_planning_participation WHERE ${where}`).bind(...scope(s),String(input.grant_id)).first<Grant>();
   if(!saved)fail('refresh_required',409);
   if(saved.disclosure!==encoded||saved.recipient_hash!==recipientHash||saved.expires!==input.expires)fail('altered_replay',409);
-  return ownerView(s,saved);
+  return ownerView(origin,saved);
 }
 export async function revokeGrant(s:Access,id:string,input:Record<string,unknown>) {
   await participationAvailable(s);exact(input,'workspace_id,project_id,grant_id');
@@ -100,7 +124,7 @@ export async function revokeGrant(s:Access,id:string,input:Record<string,unknown
   await s.DB.prepare(`UPDATE web_planning_participation SET revoked_at=COALESCE(revoked_at,?) WHERE ${where} AND work_id=?`)
     .bind(new Date().toISOString(),...scope(s),String(input.grant_id),id).run();
   const g=await s.DB.prepare(`SELECT * FROM web_planning_participation WHERE ${where} AND work_id=?`).bind(...scope(s),String(input.grant_id),id).first<Grant>();
-  if(!g)fail('participation_unavailable',403);return ownerView(s,g);
+  if(!g)fail('participation_unavailable',403);return ownerView(await invitationOrigin(s),g);
 }
 export async function knownRecipient(s:Access,id:string) {
   await participationAvailable(s);
@@ -112,7 +136,7 @@ export async function knownRecipient(s:Access,id:string) {
 export async function activeGrant(s:Access,id:string) {
   const g=await knownRecipient(s,id);
   if(g.revoked_at!==null||g.expires<=Date.now())fail('participation_unavailable',403);
-  return {g,d:disclosure(g)};
+  return {g,d:participationDisclosure(g)};
 }
 export async function participantContext(s:Access,id:string) {
   const {g,d}=await activeGrant(s,id),chain=await readWork(s,g.work_id),r=chain[d.request.revision-1];
@@ -132,7 +156,7 @@ function participantItem(s:Access,c:ParticipantContext,r:Revision) {
       .map(({index,file})=>({...file,download:'/api/participation/'+c.g.grant_id+'/files/'+r.revision+'/'+r.fingerprint.slice(7)+'/'+index}))};
 }
 export function participantView(s:Access,c:ParticipantContext) {
-  return {independent_projects:s.env.PROJECT_ENTRY_MODE==='admitted-private-v1',workspace_id:s.workspace_id,project_id:s.project_id,work_id:c.g.work_id,task:c.d.brief,head:c.d.expected,
+  return {independent_projects:!s.publicParticipant && s.env.PROJECT_ENTRY_MODE==='admitted-private-v1',workspace_id:s.workspace_id,project_id:s.project_id,work_id:c.g.work_id,task:c.d.brief,head:c.d.expected,
     expires:c.g.expires,can_submit:c.canSubmit,attribution:(s.local?'A simulated local email principal controls this fixture grant.':'The verified ingress email controls this grant.')+' Human, agent and model authorship are not independently verified.',
     items:[participantItem(s,c,c.r),...(c.answer?[participantItem(s,c,c.answer)]:[])]};
 }

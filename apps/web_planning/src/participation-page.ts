@@ -2,11 +2,11 @@ import type { Access } from './access';
 export function participantPage(csrf:string,id:string,a:Access) {
   const root='/api/participation/'+id;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>Augnes · File request</title><link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
-<header><span class="wordmark">augnes / file request</span><a id="signout" href="${a.signout}">Sign out</a></header>
+<header>${a.publicParticipant?'<a class="wordmark" href="/">augnes / your work</a>':'<span class="wordmark">augnes / file request</span>'}<a id="signout" href="${a.signout}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Disposable local fixture · simulated separate email principal</p>':''}
 <main id="main"><h1>Contribute to this request</h1><p id="status" role="status">Reading the permitted request…</p>
 <section id="request"><h2>Selected originals and brief</h2><p id="brief"></p><p id="conditions"></p><p id="identity"></p><div id="files"></div></section>
-<details><summary>Use a local or agent client</summary><p>Use your own existing Cloudflare Access login for this origin. This setup grants no access by itself and contains no credential.</p><a href="${root}/setup" download>Download participant setup</a></details>
+${a.publicParticipant?'':`<details><summary>Use a local or agent client</summary><p>Use your own existing Cloudflare Access login for this origin. This setup grants no access by itself and contains no credential.</p><a href="${root}/setup" download>Download participant setup</a></details>`}
 <section id="cooperation" hidden><h2>Work in your own project</h2><p>Keep selected shared originals and their conditions in a project you own. Author your own purpose and judgments there. Where the disclosed terms permit reuse, a selected method can serve your different task. Returning selected saved files here is a separate choice. Your other work stays private.</p>
 <button id="load-projects" type="button">Choose my project</button><select id="own-project" aria-label="Your project"></select><button id="more-projects" type="button" hidden>More projects</button>
 <form id="retain-form"><fieldset id="retain-fields"><legend>Start your own work from selected material</legend><div id="retain-files"></div><p>Select the method together with its necessary conditions and permitted supporting material. Retained work supports up to 8 files, 256 KiB each and 512 KiB together. Larger originals remain available through the permitted request reader.</p>

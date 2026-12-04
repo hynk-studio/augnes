@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { webRoot } from './build-web-planning.mjs';
+import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
+import { fixtureScope, startLocal } from './web-planning-local-runtime.mjs';
+import { projectInput } from './web-planning-project-checks.mjs';
+import { betaEnrollment, enrollBetaAuthor } from '../apps/web_planning/src/beta-enrollment.ts';
+import { canonical, hash, headBinding } from '../apps/web_planning/src/contract.ts';
+import { writeExchange } from '../apps/web_planning/src/exchange-write.ts';
+import { digestBytes } from '../apps/web_planning/src/files.ts';
+import { activeGrant, createGrant, participantContext, participantWrite, revokeGrant } from '../apps/web_planning/src/participation.ts';
+import { createProject, listProjects } from '../apps/web_planning/src/projects.ts';
+import { downloadFile, readWork } from '../apps/web_planning/src/store.ts';
+
+const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
+if (!root) throw new Error('owned_test_root_required');
+const require = createRequire(path.join(webRoot, 'package.json'));
+const wrangler = path.join(path.dirname(require.resolve('wrangler/package.json')), 'bin/wrangler.js');
+const source = path.join(root, 'beta-source'), destination = path.join(root, 'beta-restored');
+const config = JSON.parse(await readFile(path.join(webRoot, 'wrangler.cloudflare.json'), 'utf8'));
+const migrations = path.join(webRoot, 'drizzle'), oldMigrations = path.join(root, 'through-0012');
+const beta = {PUBLIC_BETA_MODE:'capped-email-v1', BETA_AUTHOR_LIMIT:'2', BETA_ENROLLMENT:'open',
+  PROJECT_ENTRY_MODE:'admitted-private-v1', PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
+  PUBLIC_RECIPIENT_ORIGIN:'https://public.example.test', PARTICIPATION_MODE:'verified-recipient-v1'};
+const principalHash = hash('requester@example.test'), recipient = 'recipient@example.test';
+// D1 enforces foreign keys during import. Load saved revisions before file
+// bodies as the file-quota trigger also consults the revision format.
+const dataGroups = [
+  ['workspace'],
+  ['revision','erased','participation','continuation','public_request','beta_author'],
+  ['file','intake_event','request_application'],
+  ['file_part'],
+].map(group => group.map(name => 'web_planning_' + name));
+
+async function cli(folder, label, args) {
+  const child = await runCanonicalChild({ suite:'web-planning', label, command:process.execPath,
+    args:[wrangler,'d1',...args,'--local','--config',path.join(folder,'wrangler.json')], cwd:folder,
+    env:{...process.env, WRANGLER_SEND_METRICS:'false', WRANGLER_WRITE_LOGS:'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false'},
+    timeoutMs:30000 });
+  const failure = canonicalChildAcceptanceFailure(child,{requireNaturalExit:true});
+  if (failure) throw new Error(failure);
+}
+
+const flags = {direct:true, bindings:beta};
+function owner(server, project) {
+  return {...fixtureScope,...project, DB:server.db, env:server.env, principalHash, ownerHash:principalHash, projectEntry:true};
+}
+function identifiers(project) {
+  return {workspace_id:project.workspace_id,project_id:project.project_id};
+}
+function file(text) {
+  const bytes = Buffer.from(text);
+  return {name:'notice.txt', media_type:'text/plain', bytes:bytes.length, digest:digestBytes(bytes), data:bytes.toString('base64')};
+}
+async function issue(server, created, text) {
+  const scope = identifiers(created.project), access = owner(server, created.project);
+  const event = await writeExchange(access, created.saved.work_id, {...scope,kind:'request',basis:null,
+    expected:headBinding(created.saved),request_key:randomUUID(),message:'Review this notice.',next_action:'Return a correction.',files:[file(text)]},false);
+  const grant = await createGrant(access,created.saved.work_id,{...scope,grant_id:randomUUID(),request:event.item.ref,expected:event.head,
+    recipient,brief:'Review the selected notice.',next_action:'Return the correction.',indices:[0],expires:Date.now()+86400000});
+  return {scope, grant, event, work:created.saved.work_id};
+}
+async function snapshot(db) {
+  const rows = (await db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'web_planning_*' ORDER BY name").all()).results;
+  const digests = {};
+  for (const {name} of rows) {
+    assert.match(name,/^web_planning_[a-z_]+$/);
+    const contents = (await db.prepare('SELECT * FROM ' + name).all()).results;
+    digests[name] = hash(canonical(contents.map(row => canonical(row)).sort()));
+  }
+  return digests;
+}
+function guest(server, project) {
+  return {...owner(server,project),recipientHash:hash(recipient)};
+}
+async function revoke(server, project, issued) {
+  await revokeGrant(owner(server,project),issued.work,{...issued.scope,grant_id:issued.grant.id});
+}
+
+let server;
+async function stop() { if (server) { await server.close(); server = undefined; } }
+try {
+  await mkdir(oldMigrations);
+  const sql = (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort();
+  for (const name of sql.filter(name => name < '0013')) await copyFile(path.join(migrations,name),path.join(oldMigrations,name));
+  for (const folder of [source,destination]) {
+    await mkdir(folder);
+    await writeFile(path.join(folder,'wrangler.json'),JSON.stringify(config));
+  }
+  const sourceRuntime = path.join(source,'.wrangler'), restoredRuntime = path.join(destination,'.wrangler');
+  server = await startLocal({root:sourceRuntime,direct:true,bindings:{PARTICIPATION_MODE:'verified-recipient-v1'},migrationsFolder:oldMigrations});
+  const old = await createProject(owner(server),projectInput('A'));
+  const retired = await issue(server,old,'Original; legacy notice.');
+  await revoke(server,old.project,retired);
+  const before = await snapshot(server.db);
+  assert.equal(before.web_planning_beta_author,undefined);
+  await stop();
+
+  server = await startLocal({root:sourceRuntime,...flags});
+  const upgraded = await snapshot(server.db);
+  for (const [table,digest] of Object.entries(before)) assert.equal(upgraded[table],digest,table+' changed during migration');
+  assert.equal(upgraded.web_planning_beta_author,hash(canonical([])));
+  assert.equal((await enrollBetaAuthor(server.env,server.db,principalHash)).status,'enrolled');
+  const betaEntry = {...owner(server),betaAuthor:true};
+  const current = await createProject(betaEntry,projectInput('B'));
+  assert.deepEqual((await listProjects(betaEntry)).projects.map(p=>p.project_id),[current.project.project_id]);
+  const issued = await issue(server,current,'Beta original.');
+  const participant = guest(server,current.project);
+  const returned = await participantWrite(participant,await participantContext(participant,issued.grant.id),{
+    ...issued.scope,kind:'return',basis:issued.event.item.ref,expected:issued.event.head,request_key:randomUUID(),
+    message:'Corrected.',next_action:'Owner review.',files:[file('Beta return.\r\n')]},false);
+  assert.equal(returned.outcome,'saved');
+  const checkpoint = await snapshot(server.db);
+  assert.deepEqual(Object.keys(checkpoint).sort(),['web_planning_schema',...dataGroups.flat()].sort());
+  const sourceLedger = (await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results;
+  const schemaQuery = "SELECT type,name,sql FROM sqlite_schema WHERE name GLOB 'web_planning_*' ORDER BY type,name";
+  const sourceSchema = (await server.db.prepare(schemaQuery).all()).results;
+  await stop();
+
+  // Export one quiescent source. The destination has an independent provider
+  // ledger and exactly the reviewed application schema before importing data.
+  const dumps = dataGroups.map((_,index)=>path.join(root,'data-'+index+'.sql'));
+  for (const [index,tables] of dataGroups.entries())
+    await cli(source,'beta-export-'+index,['export','DB','--no-schema','--table',...tables,'--output',dumps[index]]);
+  // This revocation occurs after the recovery point. A restored target must
+  // remain isolated until the operator reconciles such later changes.
+  server = await startLocal({root:sourceRuntime,...flags,initialize:false});
+  await revoke(server,current.project,issued);
+  await stop();
+  server = await startLocal({root:restoredRuntime,...flags});
+  await stop();
+  for (const [index,dump] of dumps.entries())
+    await cli(destination,'beta-restore-'+index,['execute','DB','--file',dump]);
+  server = await startLocal({root:restoredRuntime,...flags,initialize:false,bindings:{...beta,BETA_ENROLLMENT:'paused'}});
+  assert.deepEqual(await snapshot(server.db),checkpoint);
+  assert.deepEqual((await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results,sourceLedger);
+  assert.deepEqual((await server.db.prepare(schemaQuery).all()).results,sourceSchema);
+  assert.deepEqual((await server.db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
+  assert.deepEqual((await server.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
+  assert.deepEqual(await betaEnrollment(server.env,server.db,principalHash),{status:'enrolled',projectId:current.project.project_id});
+  assert.equal((await enrollBetaAuthor(server.env,server.db,hash('new@example.test'))).status,'paused');
+  assert.deepEqual((await listProjects({...owner(server),betaAuthor:true})).projects,[current.project]);
+  await assert.rejects(activeGrant(guest(server,old.project),retired.grant.id),error=>error.code==='participation_unavailable');
+  const restoredGuest = guest(server,current.project);
+  const visible = await participantContext(restoredGuest,issued.grant.id);
+  assert.deepEqual(visible.answer.fingerprint,returned.item.ref.fingerprint);
+  assert.equal(Buffer.from((await downloadFile(restoredGuest,visible.r,0,true)).bytes).toString(),'Beta original.');
+  assert.equal(Buffer.from((await downloadFile(restoredGuest,visible.answer,0,true)).bytes).toString(),'Beta return.\r\n');
+  assert.equal((await readWork(owner(server,old.project),old.saved.work_id))[0].fingerprint,old.saved.fingerprint);
+  await revoke(server,current.project,issued);
+  await assert.rejects(activeGrant(restoredGuest,issued.grant.id),error=>error.code==='participation_unavailable');
+  console.log('Beta recovery passed: nonempty 0012 upgrade, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment and both pre- and post-checkpoint grant revocation.');
+} finally {
+  await stop();
+}

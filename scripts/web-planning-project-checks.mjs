@@ -8,6 +8,7 @@ import { planningDraft, prepareReturnDraft } from '../apps/augnes_apps/scripts/p
 import { openFileProjects, openFileProject, openFileTask } from '../apps/augnes_apps/scripts/web-file-client.mjs';
 import { fixtureScope, migrationPrefix } from './web-planning-local-runtime.mjs';
 import { webRoot } from './build-web-planning.mjs';
+import { checkBetaAuthorLimits } from './web-planning-beta-enrollment-checks.mjs';
 
 const contributor = 'independent-principal-b@example.test';
 export { session as projectSession, ok as projectOk, agentSession as projectAgentSession, bindings as projectBindings, input as projectInput };
@@ -74,6 +75,8 @@ const input = (actor) => ({ request_key: randomUUID(), name: actor + ' independe
 
 export async function checkIndependentProjects({ start, root, passed }) {
   const s = await start('independent-projects', { bindings: bindings() });
+  await checkBetaAuthorLimits(s.db,s.env,input('A'));
+  passed('public beta: atomic last-seat and one-project limits, explicit admission, paused members, private creation-key isolation and transactional rollback');
   const entryA = await session(s, 'A'), entryB = await session(s, 'B');
   const ia = input('A'), ib = input('B');
   const createdA = await ok(entryA, '/api/projects', ia);

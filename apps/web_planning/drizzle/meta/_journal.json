@@ -92,6 +92,13 @@
       "when": 1795381068719,
       "tag": "0012_read_only_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796357907537,
+      "tag": "0013_beta_authors",
+      "breakpoints": true
     }
   ]
 }

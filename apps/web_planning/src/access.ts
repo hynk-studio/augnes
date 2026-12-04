@@ -2,16 +2,19 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { binding, canonical, exact, fail, FINGERPRINT, hash, UUID, type Binding, type Scope } from "./contract";
 import { boundedDatabase, type Database, type Store } from "./store";
+import { betaEnabled, betaEnrollment } from "./beta-enrollment";
 export interface Environment {
   DB: Database; APP_ORIGIN: string; OWNER_EMAIL: string; WORKSPACE_ID: string;
   PROJECT_ID: string; PROJECT_NAME?: string; AUTHOR_REF: string; REQUEST_SECRET: string;
   SITES_INGRESS_MODE?: string; RECONSTRUCTION_MODE?: string; PARTICIPATION_MODE?: string;
   PROJECT_ENTRY_MODE?: string; PROJECT_ADMITTED_EMAILS?: string; PUBLIC_REQUEST_MODE?: string; REQUEST_APPLICATION_MODE?: string;
   PUBLIC_SUCCESSION_MODE?: string; PUBLIC_RECIPIENT_ORIGIN?: string;
+  PUBLIC_BETA_MODE?: string; BETA_ENROLLMENT?: string; BETA_AUTHOR_LIMIT?: string;
 }
 export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient" };
 export type Access = Store & { env: Environment; local: boolean; signout: string; recipientHash?: string;
-  principalHash: string; ownerHash?: string; projectEntry?: true; projectName?: string; continuationWork?: string | null; successorId?: string };
+  principalHash: string; ownerHash?: string; projectEntry?: true; projectName?: string; continuationWork?: string | null; successorId?: string;
+  betaAuthor?: true; publicParticipant?: true };
 export interface Ticket { kind: "save"; workspace_id: string; project_id: string; author_ref: string;
   work_id: string; request_key: string; expected: Binding; expires: number; payload_fingerprint?: string; draft_fingerprint?: string }
 const loginPattern = /^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/;
@@ -101,7 +104,9 @@ export function authorizeApplicant(request:Request,env:Environment,principal:Pri
 export function authorizeSharedHome(request:Request,env:Environment,principal:Principal) {
   if(!sharedHomeEnabled(env))fail('not_found',404);
   const url=new URL(request.url);
-  const entry=request.method==='GET' && !url.search && ['/', '/projects', '/shared-work'].includes(url.pathname);
+  const fileRequests=principal.ingress==='public-recipient' && betaEnabled(env) && url.pathname==='/file-requests'
+    && (!url.search || url.searchParams.size===1 && UUID.test(url.searchParams.get('cursor')??''));
+  const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests);
   const refuse=authenticateRequest(request,env,principal,entry);
   const email=login(principal.login);
   if(!email || email.length>254 || (!principal.localFixture&&!principal.ingress) || request.headers.has('x-web-planning-project'))fail('access_denied',403);
@@ -119,9 +124,21 @@ export async function authorize(request: Request, env: Environment, principal: P
   const entry=request.method==='GET' && ((url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
   const refuse:(reason:string,code:string,status:number)=>never=authenticateRequest(request,env,principal,Boolean(entry));
   const selection=selectedProject(request);
+  let publicAuthor = false;
   if(principal.ingress==='public-recipient'){
-    if(!successor || participant || projectEntry || !sharedHomeEnabled(env))refuse('recipient_scope','access_denied',403);
+    if(!sharedHomeEnabled(env))refuse('recipient_scope','access_denied',403);
     await requireSharedHomeSchema(env.DB);
+    if(successor){
+      if(participant || projectEntry)refuse('recipient_scope','access_denied',403);
+    }else if(participant){
+      if(!betaEnabled(env) || env.PARTICIPATION_MODE!=='verified-recipient-v1' || projectEntry)refuse('recipient_scope','access_denied',403);
+    }else{
+      if(!betaEnabled(env))refuse('recipient_scope','access_denied',403);
+      const member=await betaEnrollment(env,env.DB,hash(login(principal.login)!));
+      if(member.status!=='enrolled' || (!projectEntry && (!selection || selection!==member.projectId || selection===env.PROJECT_ID)))
+        refuse('project_scope','access_denied',403);
+      publicAuthor=true;
+    }
   }else if(participant){if(!principal.localFixture&&!principal.ingress)refuse('ingress_unverified','access_denied',403);if(env.PARTICIPATION_MODE!=='verified-recipient-v1')refuse('participation_disabled','access_denied',403);}
   else if(multi){
     if(!principal.localFixture&&!principal.ingress)refuse('ingress_unverified','access_denied',403);
@@ -134,7 +151,7 @@ export async function authorize(request: Request, env: Environment, principal: P
   const schema=await env.DB.prepare("SELECT version,(SELECT sql FROM sqlite_master WHERE name='web_planning_revision' AND type='table') AS revision_sql,EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_file_part' AND instr(sql,'web_planning_part_ordinal')>0) AS parts FROM web_planning_schema").all<{version:number;revision_sql:string;parts:number}>();
   if (schema.results.length!==1 || ![4,5,6].includes(schema.results[0].version) || multi&&![5,6].includes(schema.results[0].version) || schema.results[0].parts!==1 || !schema.results[0].revision_sql?.includes('web_planning_revision_positive')) refuse('schema','incompatible_schema',503);
   const common={DB:env.DB,historyRead:{rows:0,bytes:0},env,local:principal.localFixture===true,principalHash:hash(login(principal.login)!),
-    signout:signoutPath(principal)};
+    signout:signoutPath(principal),...(publicAuthor?{betaAuthor:true as const}:{})};
   if(projectEntry){
     if(!multi)refuse('entry_disabled','access_denied',403);
     return {...common,workspace_id:env.WORKSPACE_ID,project_id:env.PROJECT_ID,author_ref:env.AUTHOR_REF,projectEntry:true};
@@ -151,13 +168,17 @@ export async function authorize(request: Request, env: Environment, principal: P
   }
   if(participant){
     if(!UUID.test(participant))fail('participation_unavailable',403);
+    const publicGrant=principal.ingress==='public-recipient';
     const {results}=await env.DB.prepare(`SELECT w.* FROM web_planning_workspace w JOIN web_planning_participation g
-      ON g.workspace_id=w.workspace_id AND g.project_id=w.project_id WHERE g.grant_id=? AND g.recipient_hash=? LIMIT 2`)
+      ON g.workspace_id=w.workspace_id AND g.project_id=w.project_id WHERE g.grant_id=? AND g.recipient_hash=?
+      ${publicGrant?`AND w.singleton<>1 AND EXISTS (SELECT 1 FROM web_planning_beta_author b
+        WHERE b.workspace_id=w.workspace_id AND b.project_id=w.project_id AND b.principal_hash=w.owner_login_hash)`:''} LIMIT 2`)
       .bind(participant,common.principalHash).all<Record<string,any>>();
     if(results.length!==1 || results[0].workspace_id!==env.WORKSPACE_ID || !multi && results[0].project_id!==env.PROJECT_ID ||
       selection && selection!==results[0].project_id)fail('participation_unavailable',403);
     const row=results[0];
-    if(row.singleton!==1)return {...common,workspace_id:row.workspace_id,project_id:row.project_id,author_ref:row.author_ref,ownerHash:row.owner_login_hash,recipientHash:common.principalHash};
+    if(row.singleton!==1)return {...common,workspace_id:row.workspace_id,project_id:row.project_id,author_ref:row.author_ref,ownerHash:row.owner_login_hash,
+      recipientHash:common.principalHash,...(publicGrant?{publicParticipant:true as const}:{})};
   }
   if(multi && selection && selection!==env.PROJECT_ID){
     const row=await env.DB.prepare('SELECT * FROM web_planning_workspace WHERE workspace_id=? AND project_id=? AND owner_login_hash=?')
@@ -221,8 +242,13 @@ export function readTicket(access: Access, value: unknown, work_id: string, allo
   return t as Ticket;
 }
 const COOKIE="web_planning_csrf";
-type CsrfContext = Access | ApplicantAccess;
+type EnrollmentForm = { operation:'enroll'; env:Environment; principalHash:string; local:false };
+export function enrollmentForm(home:SharedHomeAccess):EnrollmentForm {
+  return {operation:'enroll',env:home.env,principalHash:home.principalHash,local:false};
+}
+type CsrfContext = Access | ApplicantAccess | EnrollmentForm;
 function csrfCookieName(access:CsrfContext):string {
+  if('operation' in access)return COOKIE+'_beta_enroll';
   if('publicationId' in access)return COOKIE+'_apply_'+access.publicationId;
   if(!projectEntryEnabled(access.env))return COOKIE;
   if(access.projectEntry)return COOKIE+'_account_'+access.principalHash.slice(7);
@@ -234,6 +260,7 @@ function cookie(access:CsrfContext,request:Request):string|null {
   return values.length===1? values[0].slice(name.length+1):null;
 }
 function csrfBinding(access:CsrfContext):Record<string,string> {
+  if('operation' in access)return {workspace_id:access.env.WORKSPACE_ID,account:access.principalHash,operation:'enroll'};
   if('publicationId' in access) return {workspace_id:access.env.WORKSPACE_ID,publication_id:access.publicationId,
     applicant:access.principalHash,operation:'apply'};
   return {...identity(access),...(access.recipientHash?{recipient:access.recipientHash}:{}),
@@ -251,9 +278,10 @@ function validateCsrf(access:CsrfContext,value:unknown) {
     !UUID.test(t.nonce) || !Number.isSafeInteger(t.expires) || t.expires<Date.now()) fail("csrf_required",403);
 }
 export function csrfCookie(access:CsrfContext,token:string) { return `${csrfCookieName(access)}=${token}; Path=/; HttpOnly; SameSite=Strict${access.local?"":"; Secure"}`; }
-export function requireCsrf(access:CsrfContext,request:Request) {
-  if(request.headers.get("origin")!==access.env.APP_ORIGIN || !cookie(access,request) || request.headers.get("x-csrf-token")!==cookie(access,request)) fail("csrf_required",403);
-  validateCsrf(access,cookie(access,request));
+export function requireCsrf(access:CsrfContext,request:Request,submitted=request.headers.get("x-csrf-token")) {
+  const value=cookie(access,request);
+  if(request.headers.get("origin")!==access.env.APP_ORIGIN || !value || submitted!==value) fail("csrf_required",403);
+  validateCsrf(access,value);
 }
 export function requireScope(access:Access,body:Record<string,any>) {
   if(body.workspace_id!==access.workspace_id || body.project_id!==access.project_id) fail("scope_denied",403);

@@ -11,10 +11,11 @@ const clientId='client_recipientfixture', publicOrigin='https://recipient.exampl
 const issuer='https://api.workos.com/';
 const sessionName='__Host-augnes-recipient';
 const cookiePair=header=>header.split(';')[0];
+export { clientId as fixtureClientId, issuer as fixtureIssuer, fixtureProvider };
 function fixtureProvider() {
   const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
   const jwk={...publicKey.export({format:'jwk'}),alg:'RS256',kid:'fixture',use:'sig'};
-  const codes=new Map(),refreshes=new Map(),calls=[];
+  const codes=new Map(),refreshes=new Map(),userIds=new Map(),calls=[];
   function tokens(person,expired) {
     const now=Math.floor(Date.now()/1000);
     const payload={iss:issuer,sub:person.id,sid:person.sid,auth_time:now-60,iat:now-60,exp:now+(expired?-20:300)};
@@ -27,7 +28,9 @@ function fixtureProvider() {
   }
   return {calls, issue(challenge,email,{verified=true,expire=false,ended=false}={}) {
     const code=randomUUID();
-    codes.set(code,{challenge,person:{email,verified,expire,ended,id:'user_'+randomUUID(),sid:'session_'+randomUUID()}});
+    const identity=email.toLowerCase();
+    if(!userIds.has(identity))userIds.set(identity,'user_'+randomUUID());
+    codes.set(code,{challenge,person:{email,verified,expire,ended,id:userIds.get(identity),sid:'session_'+randomUUID()}});
     return code;
   },async fetch(request) {
     const url=new URL(request.url);calls.push(request.method+' '+url.pathname);
