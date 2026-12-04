@@ -1825,6 +1825,26 @@ async function main() {
         })), "exact current saved text and metadata, without history or editor state");
         await clickSelector('[data-current-work-sources] > summary');
         assert.equal(await evaluateBoolean(`document.querySelector('[data-current-work-sources]').open === false && document.querySelector('[data-work-revision-composer], [data-selected-work-sources]') === null`), true);
+        const comparison = '[data-current-source-comparison]';
+        assert.equal(await evaluateBoolean(`document.querySelector(${JSON.stringify(comparison)}) !== null`), entries.length >= 2);
+        if (entries.length >= 2) {
+          await clickSelector(`${comparison} > summary`);
+          const chosen = entries.length === 2 ? entries : [entries.at(-1), entries[0]];
+          if (entries.length > 2) {
+            await waitForCondition(`document.querySelectorAll('[data-current-source-comparison] select').length === 2`, "choose two sources explicitly");
+            assert.equal(await evaluateBoolean(`document.querySelector('[data-current-source-comparison] [data-current-work-source-text]') === null`), true);
+            await setFormControlValue(`${comparison} select[aria-label="First source"]`, chosen[0].entry_id);
+            await setFormControlValue(`${comparison} select[aria-label="Second source"]`, chosen[1].entry_id);
+          }
+          await waitForCondition(`document.querySelectorAll('[data-current-source-comparison] [data-current-work-source-text]').length === 2`, "open both saved excerpts");
+          const compared = await evaluateJson(`[...document.querySelectorAll('[data-current-source-comparison] [data-current-work-source-text]')].map(text => ({
+            excerpt: text.textContent, binding: text.parentElement.querySelector('code').textContent,
+            observedAt: text.parentElement.querySelector('time')?.dateTime ?? null
+          }))`);
+          assert.deepEqual(compared, chosen.map(entry => ({ excerpt: entry.bounded_summary, binding: entry.source_ref, observedAt: entry.external_ref.observed_at ?? null })));
+          assert.equal(await evaluateBoolean(`document.querySelector('[data-current-source-comparison] script, [data-current-source-comparison] img') === null`), true);
+          await clickSelector(`${comparison} > summary`);
+        }
         assert.deepEqual(requests.slice(requestOffset).filter(request => request.method !== 'GET'), [], "disclosure and rereading issue no mutation-shaped requests");
         assert(beforeReading.equals(noteDatabase.serialize()), "reading and disclosure controls save nothing");
       }
@@ -5245,7 +5265,7 @@ async function validateProjectDirectionUI(accessDatabasePath, projectAlphaId) {
   try {
     await navigate(`${appOrigin}/projects/${encodeURIComponent(projectAlphaId)}`);
     await waitForCondition(`document.querySelector('[data-project-direction-hydrated="true"]') !== null`, "project direction surface");
-    await clickSelector('[data-project-direction] > details > summary');
+    await clickSelector('[data-direction-editor] > summary');
     await setFormControlValue('[aria-label="Desired outcome or open question"]', 'Which source observations would help this project?');
     await clickButtonByText('Save direction', '[data-project-direction]');
     await waitForCondition(`document.querySelector('[data-project-direction]')?.textContent.includes('Revision 1') === true`, "effective human direction");
@@ -5326,7 +5346,17 @@ async function validateProjectDirectionUI(accessDatabasePath, projectAlphaId) {
       await evaluateBoolean(`(() => { document.querySelectorAll('[data-project-direction] details').forEach(d => d.open = true); return true; })()`);
       assert.equal(await evaluateBoolean(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), true, `direction overflow at ${width}`);
     }
-    assert.equal(await evaluateBoolean(`/sha256:|action_nonce|session_secret|augnes-direction\\./.test(document.querySelector('[data-project-direction]').innerText)`), false);
+    const expandedDirection = await evaluateString(`document.querySelector('[data-project-direction]').innerText`);
+    assert.doesNotMatch(expandedDirection, /action_nonce|session_secret|augnes-direction\./u);
+    const directionRead = await browserFetchJson(`/api/vnext/operator/project-direction?project_id=${encodeURIComponent(projectAlphaId)}`);
+    assert.equal(directionRead.status, 200);
+    const direction = directionRead.body.state;
+    const pending = direction.pending_work.find(row => row.needs_reconsideration);
+    assert(pending, "the open comparison corresponds to pending work");
+    const expectedRefs = [direction.effective.ref, pending.direction_ref].filter(Boolean);
+    assert.deepEqual(new Set(expandedDirection.match(/sha256:[a-f0-9]{64}/gu)), new Set(expectedRefs));
+    await evaluateBoolean(`(() => { document.querySelectorAll('[data-direction-sources]').forEach(d => d.open = false); return true; })()`);
+    assert.doesNotMatch(await evaluateString(`document.querySelector('[data-project-direction]').innerText`), /sha256:/u);
     await validateSaturatedDirectionRevocationUI(directionDb, projectAlphaId);
     result.project_direction_ui = true;
     completeDetailedField("project_direction_ui");

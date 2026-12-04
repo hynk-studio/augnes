@@ -1,5 +1,6 @@
 import { isHistoricalProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import { readProjectDirection } from "../persistence/project-direction-store";
+import { pendingDirectionReview } from "../project-direction-reconsideration";
 import { iterateVNextCoreRecordsV01 } from "@/lib/vnext/persistence/durable-semantic-store";
 import type { ReviewDecisionV01 } from "@/types/vnext/review-decision";
 import Database from "better-sqlite3";
@@ -336,6 +337,9 @@ export async function readCodexCurrentContinuitySnapshotV01(
     result: result.public,
     review: review.public,
     source_unavailable: sourceUnavailable,
+    has_selected_sources: Boolean(workInitialization.selected_source_context?.length),
+    pending_direction_reason: work.snapshot_state.start_blocker_code === "project_direction_reconsideration_required"
+      ? work.public.start_blocker : null,
   });
   const projection: CodexCurrentContinuityV01 = {
     projection_version: CODEX_CURRENT_CONTINUITY_VERSION_V01,
@@ -476,8 +480,8 @@ function readCurrentWorkV01(
       ? "unavailable_or_ambiguous" as const
       : packetCurrentness;
   const direction = readProjectDirection(db, config, generatedAt);
-  const directionChanged = direction.pending_work.some(w => w.packet_id === packet?.packet_id && w.needs_reconsideration);
-  const startBlockerCode = directionChanged
+  const needsDirectionReview = direction.pending_work.some(w => w.packet_id === packet?.packet_id && w.needs_reconsideration);
+  const startBlockerCode = needsDirectionReview
     ? "project_direction_reconsideration_required"
     : !eligibility.is_active
     ? "project_inactive"
@@ -492,7 +496,8 @@ function readCurrentWorkV01(
             : currentness !== "fresh"
               ? "current_work_not_fresh"
               : null;
-  const startBlocker = startBlockerCopyV01(startBlockerCode);
+  const directionReview = needsDirectionReview && packet ? pendingDirectionReview(direction, packet.packet_id) : null;
+  const startBlocker = directionReview?.reason ?? startBlockerCopyV01(startBlockerCode);
   const revisionEligibility = initialization.revision_eligibility;
   return {
     public: {
@@ -1162,6 +1167,8 @@ export function chooseCodexCurrentContinuityNextActionV01(input: {
   result: CodexCurrentContinuityV01["latest_result"];
   review: CodexCurrentContinuityV01["review_continuity"];
   source_unavailable: boolean;
+  has_selected_sources?: boolean;
+  pending_direction_reason?: string | null;
 }): CodexCurrentContinuityV01["next_action"] {
   if (input.project_status === "inactive_project") return actionV01("make_project_active", "Make this project active", "Only the active project can own current managed work.", true);
   if (["no_workspace", "no_active_project"].includes(input.project_status)) return actionV01("choose_project", "Choose a project", "Current continuity begins with one explicitly active project.", true);
@@ -1178,8 +1185,13 @@ export function chooseCodexCurrentContinuityNextActionV01(input: {
   if (input.result.state === "result_present") return actionV01("review_result", "Review the result", "Execution completion is not result acceptance or a project Decision.", true);
   if (input.work.status === "no_current_work") return actionV01("define_work", "Define current work", "Defining work creates instructions but does not start execution.", true);
   if (["stale_current_work", "current_work_unavailable", "current_work_ambiguous"].includes(input.work.status)) return actionV01("revise_or_refresh_work", "Restore exact current work", "Start remains blocked until one fresh current packet is validated.", true);
+  if (input.pending_direction_reason) return actionV01("revise_or_refresh_work", "Reconsider pending work", input.pending_direction_reason, false);
   if (input.work.start_eligible) return actionV01("start_current_work", "Start current work", "Starting creates managed execution; this read does not start it.", true);
-  return actionV01("no_available_action", "No consequential action is available", "The current exact state does not expose another action.", false);
+  return actionV01("no_available_action",
+    input.has_selected_sources && input.work.currentness === "fresh"
+      ? "No run or review action is available. Inspect the saved source notes if needed"
+      : "No run or review action is available for this work",
+    input.work.start_blocker ?? "No further managed action is available in the current work record.", false);
 }
 
 function actionV01(
@@ -1567,7 +1579,7 @@ function startBlockerCopyV01(code: string | null): string | null {
       "The local managed-work configuration is unavailable for this project.",
     no_current_work: "Current work has not been defined.",
     current_work_not_exact: "Current work cannot be proven fresh.",
-    project_direction_reconsideration_required: "Project direction or delegation changed. Reconsider pending work before starting.",
+    project_direction_reconsideration_required: "Check the direction used to prepare this work before starting.",
     current_work_not_fresh: "Current work must be refreshed before it can start.",
   };
   return copy[code] ?? "Current work cannot start from this exact state.";

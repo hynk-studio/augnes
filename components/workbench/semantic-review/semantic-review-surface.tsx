@@ -7,6 +7,7 @@ import { useWorkPreparationDeparture, useWorkPreparationLifetime } from "./work-
 import { readWorkExpectationDraft, workExpectationScopeKey } from "./work-expectation-draft";
 import { ProjectClientScopeProvider, useProjectClientFetch, useProjectClientScope } from "./project-client-scope";
 import { RetainedReviewLookupPanel } from "./retained-review-lookup";
+import { CurrentWorkSourceComparison, CurrentWorkSourceExcerpt } from "./current-work-source-comparison";
 import { REVIEW_LOOKUP_NOTE_MARKER } from "@/types/vnext/review-lookup";
 
 import { useRouter } from "next/navigation";
@@ -1375,17 +1376,7 @@ function CurrentWorkDefinitionPanel({
         </p>
         {selectedSources?.length ? selectedSources.map((entry) => (
           <article key={entry.entry_id} className={styles.materialCard} data-current-work-source>
-            <strong>{entry.why_included}</strong>
-            <p style={{ whiteSpace: "pre-wrap" }} data-current-work-source-identity>
-              {entry.compatibility_source_ref?.external_id}
-            </p>
-            <p className={styles.muted} data-current-work-source-provenance>
-              {entry.trust_class.replaceAll("_", " ")}
-            </p>
-            {entry.external_ref?.observed_at ? (
-              <p className={styles.muted}>Source time: <time dateTime={entry.external_ref.observed_at}>{entry.external_ref.observed_at}</time></p>
-            ) : null}
-            <p style={{ whiteSpace: "pre-wrap" }} data-current-work-source-text>{entry.bounded_summary}</p>
+            <CurrentWorkSourceExcerpt note={entry} />
             {packetFingerprint && entry.source_ref && entry.trust_class === "imported_unverified" &&
               /^note_ref:augnes-review:[a-f0-9]{64}$/u.test(entry.compatibility_source_ref?.external_id ?? "") &&
               entry.bounded_summary?.endsWith(`\n${REVIEW_LOOKUP_NOTE_MARKER}`) && (
@@ -1395,6 +1386,7 @@ function CurrentWorkDefinitionPanel({
           </article>
         )) : <p className={styles.muted}>No source notes are selected in this current work.</p>}
       </details>
+      {selectedSources && <CurrentWorkSourceComparison notes={selectedSources} />}
       {previousPreparation ? <p data-previous-preparation>
         Prior preparation: {previousPreparation.goal}. It was not executed or marked complete. Its unresolved matters remain in its history.
       </p> : null}

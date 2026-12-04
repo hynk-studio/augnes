@@ -65,7 +65,7 @@ export function readDelegatedWorkProjectionV01(
       continuity.latest_compiled_packet != null;
     if (startEligible && packet) {
       try { assertPacketDirectionCurrent(db, packet, input.now?.() ?? new Date().toISOString()); }
-      catch { startEligible = false; startBlocker = "Project direction or delegation changed. Reconsider pending work before starting."; }
+      catch { startEligible = false; startBlocker = "Check the direction and delegation for this work before starting."; }
     }
     if (!startEligible && projectionRun == null && !startBlocker) {
       startBlocker =

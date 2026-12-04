@@ -962,6 +962,10 @@ export function BlankStateClient({
     (continuityMode === "all" || item.requires_human_attention) &&
     continuityItemMatchesV01(item, normalizedContinuityFilter);
   const highlightedVisible = itemMatchesCurrentFilters(view.highlighted_item);
+  const { human_attention: humanAttention, unresolved_user_judgment: userJudgment } = guide.coordinate;
+  const pendingHumanStep = activeContinuities && view.project_context === "current" && humanAttention.required
+    ? userJudgment ?? humanAttention.recommended_next_step
+    : null;
   const supportingRecord = guide.source_refs.find((ref) =>
     guide.primary_guidance.source_refs.includes(ref.ref_id) &&
     (ref.kind === "result" || ref.kind === "attention" || ref.kind === "change") && ref.href,
@@ -1053,9 +1057,13 @@ export function BlankStateClient({
                     </p>
                   ) : null}
                   <div className="continuities-current-situation-copy">
-                    <p className="blank-state-region-label">Current situation</p>
-                    <h2>{view.heading}</h2>
-                    <p className="blank-state-situation">{view.situation}</p>
+                    <p className="blank-state-region-label">{pendingHumanStep ? view.heading : "Current situation"}</p>
+                    <h2 data-project-human-attention={pendingHumanStep ? (userJudgment ? "judgment" : "action") : undefined}>
+                      {pendingHumanStep
+                        ? <span>{view.project_name} · {userJudgment ? "Your decision" : "Your next step"} · {pendingHumanStep}</span>
+                        : view.heading}
+                    </h2>
+                    {view.situation !== pendingHumanStep && <p className="blank-state-situation">{view.situation}</p>}
                   </div>
                   {view.material_note ? (
                     <p
@@ -1093,12 +1101,6 @@ export function BlankStateClient({
                             <span>
                               {view.why_this_is_next.inferred[0].caveats[0]}
                             </span>
-                          </p>
-                        ) : null}
-                        {view.why_this_is_next.needs_user_judgment[0] ? (
-                          <p>
-                            Waiting for your judgment:{" "}
-                            {view.why_this_is_next.needs_user_judgment[0]}
                           </p>
                         ) : null}
                         <button

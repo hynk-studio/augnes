@@ -25,7 +25,10 @@ import { ProspectiveReentryHost } from "../lib/vnext/runtime/prospective-reentry
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
 import { readResultWorkPreparationV01, compareResultWorkSourcesV01, previewResultWorkV01, defineAuthoredSuccessorTaskV01 } from "../lib/vnext/runtime/authored-successor-task";
 import { readAgendaInput, judgeAgenda } from "../lib/vnext/prospective-agenda";
-import { buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";
+import { buildProjectGuideBriefV02, buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";
+import { readBlankStateSourceV01 } from "../lib/vnext/blank-state/blank-state-source";
+import { readCodexRepositoryContinuityV01 } from "../lib/vnext/codex-repository-continuity/codex-repository-continuity";
+import { directionAccessChecks, pendingDirectionReview } from "../lib/vnext/project-direction-reconsideration";
 import { runDirectNativeHostRoundTripV01 } from "../lib/vnext/runtime/direct-native-host-round-trip";
 import { prepareDirectionAgenda } from "../lib/vnext/runtime/project-direction-preparation";
 import { DIRECTION_SOURCE, directionSource } from "../lib/vnext/project-direction-source";
@@ -83,6 +86,9 @@ async function main() {
     await call(human, humanUrl, decide(null, "Which preparation supports a release review?"), { cookie: "" }, 401);
     await call(human, humanUrl, decide(null, "Which preparation supports a release review?"), { origin: "https://foreign.example" }, 403);
     const first = await call(human, humanUrl, decide(null, "Which preparation supports a release review?"));
+    const initiallyUnbound = pendingDirectionReview(first.state, initial.packet.packet_id);
+    assert.equal(initiallyUnbound?.selected, undefined);
+    assert.match(initiallyUnbound!.reason, /direction used to prepare this work is unknown/i);
     assert.equal(first.state.effective.value.principal.kind, "human");
     assert.equal(first.state.effective.value.created_by, null, "Do not invent legacy project creation attribution");
     assert.throws(() => assertPacketDirectionCurrent(db, initial.packet, now()), /reconsideration_required/);
@@ -271,6 +277,11 @@ async function main() {
     const beforeBytes = canonical(packet);
     const beforeCutoff = now();
     const beforeState = readProjectDirection(db, scope, beforeCutoff);
+    assert.equal(pendingDirectionReview(beforeState), null);
+    const atExpiry = policy.record.value.expires_at;
+    const expiredChild = readProjectDirection(db, { ...scope, project_id: child.project_id }, atExpiry);
+    assert.equal(expiredChild.effective!.value.parent!.direction_ref, readProjectDirection(db, scope, atExpiry).effective!.ref);
+    assert.deepEqual(directionAccessChecks(expiredChild), ["Check the parent direction or delegation.", "Check the role's direction authority."]);
     const beforeJudgment = judgeAgenda(readAgendaInput(readSelectedWorkSources(packet), beforeCutoff)!, beforeCutoff);
     tick();
     const changedAt = now();
@@ -281,7 +292,24 @@ async function main() {
       assert.equal(effectiveDirection(db, scope, time)!.ref, time < changedAt ? firstRef : second.record.ref);
       assert.equal(readPacketDirectionInterpretation(db, packet, time).status, time < changedAt ? "current" : "historical");
     }
-    assert.equal(readProjectDirection(db, scope, now()).pending_work[0]!.needs_reconsideration, true);
+    const changedDirection = readProjectDirection(db, scope, now());
+    const pendingReview = pendingDirectionReview(changedDirection, factualRevision.packet.packet_id)!;
+    assert.equal(pendingReview.selected!.ref, firstRef);
+    assert.equal(pendingReview.current!.ref, second.record.ref);
+    assert.match(pendingReview.reason, /revision 1.*revision is 2/);
+    const source = await readBlankStateSourceV01(db, { route_mode: "viewed_project", requested_project_id: scope.project_id });
+    const guide = buildProjectGuideBriefV02({ generated_at: now(), source: { ...source, project_direction: changedDirection } });
+    const observation = guide.observed.find(row => row.statement === pendingReview.reason)!;
+    assert.deepEqual(new Set(observation.source_refs), new Set([factualRevision.packet.packet_id, firstRef, second.record.ref]));
+    assert(observation.source_refs.every(ref => guide.source_refs.some(sourceRef => sourceRef.ref_id === ref)));
+    assert.equal(guide.primary_guidance.reason, pendingReview.reason);
+    const resume = await readCodexRepositoryContinuityV01(db, { repository_root: projectRoot, generated_at: now() }, { read_operator_config: () => config });
+    assert.equal(resume.continuity!.current_work.start_eligible, false);
+    assert.equal(resume.continuity!.current_work.start_blocker, pendingReview.reason);
+    assert.equal(resume.continuity!.next_action.kind, "revise_or_refresh_work");
+    assert.equal(resume.next_meaningful_action.reason, pendingReview.reason);
+    assert(resume.current_situation.includes(factualRevision.packet.task.goal));
+    assert(resume.current_situation.includes(pendingReview.reason));
     assert.equal(readProjectDirection(db, { ...scope, project_id: child.project_id }, now()).parent_current, false);
     tick(); await agentCall(child.project_id, decide(child.record.ref, allowed[1]!.purpose), 409);
     assert.equal(canonical(readVNextCoreRecordV01(db, { ...scope, record_kind: "task_context_packet", record_id: packet.packet_id })!.payload), beforeBytes);
@@ -374,6 +402,7 @@ async function main() {
     cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${concurrentSession.cookie_value}`;
     tick(); const duringRun = await call(human, humanUrl, decide(second.record.ref, "Reconsider inspected evidence before release"));
     assert.equal(readProjectDirection(db, scope, now()).pending_work[0]!.admitted, true);
+    assert.equal(pendingDirectionReview(readProjectDirection(db, scope, now())), null);
     assert.equal(readProjectDirection(db, scope, now()).pending_work[0]!.needs_reconsideration, false, "Already admitted work keeps its original basis");
     const completed = await running; assert.equal(completed.inspection.state.phase, "settled");
     const settled = host.read()!; assert.equal(settled.phase, "settled"); assert.equal(settled.history.at(-1)!.judgment.action, "retain");

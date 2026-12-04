@@ -15,7 +15,7 @@ import { authenticateDirectionAgent, mutateAgentDirection, mutateHumanDirection 
 import { appendDirectionRecord, directionCurrent, effectiveDirection, grantAvailable, readProjectDirection, validateProjectDirectionHistory, type DirectionScope } from "../lib/vnext/persistence/project-direction-store";
 import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../lib/vnext/protocol-primitives";
-import type { DirectionDecision, DirectionEntry } from "../lib/vnext/project-direction";
+import { childReturnKind, type DirectionDecision, type DirectionEntry } from "../lib/vnext/project-direction";
 
 const content = { purpose: "Inspect the retained evidence for this bounded question", criteria: ["Preserve attributed findings"], constraints: ["No execution authority"] };
 const decide = (expected_ref: string | null) => ({ action: "decide", expected_ref, content, reason: "Reconsider the bounded direction", status: "active", proposal_ref: null });
@@ -157,6 +157,23 @@ export async function testDirectionHistoryReuse() {
     assert.equal(observations.future_chain!.current.error, "project_direction_history_invalid");
     for (const kind of ["foreign_tail", "malformed_tail", "missing_tail"]) { assert(observations[kind]!.early.error); assert.notEqual(observations[kind]!.recovery.status, "valid"); }
     const reference = readProjectDirection(db, scope, clock.now());
+    const ordinary = reference.proposals.find(p => p.value.kind === "proposal");
+    const returned = reference.proposals.find(p => p.value.kind === "return");
+    assert(ordinary && !Object.hasOwn(ordinary, "return_kind"));
+    assert(returned?.value.child_result);
+    assert.equal(returned.return_kind, "returned_proposal");
+    assert.equal(hash(canonical(returned.value)), returned.ref, "The derived category stays outside the hashed record");
+
+    // Exercise incomplete reader projections in memory. No receipt or malformed record is inserted.
+    const source = { ...returned.value.child_result, receipt_id: "receipt:fixture", receipt_fingerprint: hash("receipt bytes") };
+    const linked = { ...returned, value: { ...returned.value, child_result: source } };
+    assert.equal(childReturnKind(linked), "receipt_linked_result");
+    for (const field of ["project_id", "direction_ref", "receipt_id", "receipt_fingerprint"]) {
+      const incomplete = structuredClone(linked);
+      Reflect.deleteProperty(incomplete.value.child_result, field);
+      assert.equal(childReturnKind(incomplete), "source_unavailable");
+    }
+    assert.equal(childReturnKind({ ...returned, value: { ...returned.value, child_result: null } }), "source_unavailable");
     const measured = observeDirectionHistoryReads(db, () => readProjectDirection(db, scope, clock.now()));
     assert.deepEqual(measured.result, reference);
     assert.equal(measured.counts.full_history_reads, 3, "Issuer and two required child histories each decode once per projection");
