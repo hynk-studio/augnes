@@ -58,17 +58,33 @@ function drawFile(parent,file,original){
 async function feedback(append=false){
   const result=await json('/feedback'+(append&&cursor?'?cursor='+encodeURIComponent(cursor):''));
   if(!append)$('feedback').replaceChildren();
-  for(const f of result.feedback){const section=document.createElement('article');text(section,f.disposition+' · returned file '+(f.file_index+1)+' · '+f.recorded_at);text(section,f.explanation);text(section,'Next: '+f.next_action);$('feedback').append(section);}
-  if(!$('feedback').children.length)text($('feedback'),'No shared committed decision is available.');
+  for(const f of result.feedback){
+    const section=document.createElement('article');
+    text(section,f.disposition+' · returned file '+(f.file_index+1)+' · '+f.recorded_at);
+    text(section,f.explanation);
+    text(section,'Next action shared by the request owner — '+f.next_action);
+    $('feedback').append(section);
+  }
+  if(!$('feedback').children.length)text($('feedback'),'The request owner has not shared a decision with you.');
   cursor=result.next;$('more').hidden=!cursor;
 }
 async function refresh(){
   state=await json('');accessLost=false;$('cooperation').hidden=!state.independent_projects;drawRetainFiles();
-  const original=state.items[0];$('brief').textContent=original.message;$('conditions').textContent=original.next_action;
+  const original=state.items[0];
+  $('brief').textContent=original.message;
+  $('conditions').textContent='Return conditions from the request owner — '+original.next_action;
   $('identity').textContent='Request revision '+original.ref.revision+' · '+original.ref.fingerprint+' · Access ends '+new Date(state.expires).toLocaleString()+'. '+state.attribution;
   $('files').replaceChildren();for(const file of original.files)drawFile($('files'),file,true);
-  $('returned').replaceChildren();for(const item of state.items.slice(1)){text($('returned'),item.message);text($('returned'),'Next: '+item.next_action);for(const file of item.files)drawFile($('returned'),file,false);}
-  await feedback();status(state.can_submit?'Read the selected originals and send your return.':'The request is answered or its save basis changed. The disclosed originals remain the same.');
+  const returns=state.items.filter(item=>item.kind==='return');
+  $('returned').replaceChildren();
+  for(const item of returns){
+    text($('returned'),item.message);
+    text($('returned'),'Next action you suggested — '+item.next_action);
+    for(const file of item.files)drawFile($('returned'),file,false);
+  }
+  await feedback();
+  if(returns.length)status('Your return is saved. You can reopen its files and check for feedback below.');
+  else status(state.can_submit?'Read the selected originals and send your return.':'You can read the selected originals. This request no longer accepts a return.');
 }
 async function send(resolve){
   const body=pending;if(!body)return;
