@@ -20,6 +20,9 @@ import participantClient from "./participation-client.js.txt?raw";
 import projectsClient from './projects-client.js.txt?raw';
 import { projectEntryPage } from './project-entry';
 import { receivedWork, sharedHomePage, sharedSection } from './shared-work';
+import { betaEnabled, betaEnrollment, betaQuotaRefusal, betaSchemaReady, enrollBetaAuthor } from './beta-enrollment';
+import { betaFileRoute, betaProjectRoute, betaStartSection } from './beta-entry';
+import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
@@ -35,7 +38,7 @@ import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
 import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, LARGE_PAIR_REQUEST_BYTES, EXCHANGE_REQUEST_BYTES, historyFiles, selectedFiles, validateFileExport } from "./files";
-import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Environment, type Principal } from "./access";
+import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, enrollmentForm, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { append, completeExport, downloadFile, eraseWork, headBinding, headsCurrent, listWork, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
@@ -58,8 +61,7 @@ function html(value:string,extra:Record<string,string>={}) { return new Response
 // RFC 9110 media types allow case-insensitive type/subtype and token/quoted parameters.
 // Parameters, including charset, do not change JSON's strict UTF-8 decoding below.
 const JSON_CONTENT_TYPE=/^[\t ]*application\/json[\t ]*(?:;[\t ]*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+=(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"(?:[\t \x21\x23-\x5B\x5D-\x7E\x80-\xFF]|\\[\t \x21-\x7E\x80-\xFF])*")[\t ]*)?)*$/i;
-async function body(request:Request,limit=REQUEST_BYTES) {
-  if(!JSON_CONTENT_TYPE.test(request.headers.get("content-type")??"")) fail("json_required",415);
+async function requestText(request:Request,limit:number) {
   const reader=request.body?.getReader(); if(!reader) fail("invalid_body");
   const declared=request.headers.get("content-length");
   if(declared!==null && Number(declared)>limit){await reader.cancel();fail("request_too_large",413);}
@@ -70,8 +72,13 @@ async function body(request:Request,limit=REQUEST_BYTES) {
     pending+=decoder.decode(value,{stream:true});
     if(pending.length>=65536){parts.push(pending);pending="";}
     }
-    parts.push(pending+decoder.decode());return JSON.parse(parts.join(""));
+    parts.push(pending+decoder.decode());return parts.join("");
   } catch(e) { if(e instanceof Refusal)throw e; fail("invalid_body"); }
+}
+async function body(request:Request,limit=REQUEST_BYTES) {
+  if(!JSON_CONTENT_TYPE.test(request.headers.get("content-type")??"")) fail("json_required",415);
+  const text=await requestText(request,limit);
+  try {return JSON.parse(text);}catch{fail("invalid_body");}
 }
 function savedPlanning(r:Revision){
   return {definition:r.definition,sources:r.sources,relations:r.relations,...(r.files!==undefined?{files:r.files}:{})};
@@ -92,10 +99,30 @@ export async function handle(request:Request,env:Environment,principal:Principal
   try {
     const url=new URL(request.url), path=url.pathname;
     const successor=path.match(/^\/(continue|api\/continuation)\/([a-f0-9-]{36})(.*)$/);
+    const participant=path.match(/^\/(participate|api\/participation)\/([a-f0-9-]{36})(.*)$/);
     const publicHome=path==='/'&&!url.search&&!request.headers.has('x-web-planning-project') || path==='/projects';
     const receivedPage=path==='/shared-work' || path==='/api/shared-work';
     const sharedEntry=sharedHomeEnabled(env) && (publicHome||receivedPage||path==='/continuation.js'||path==='/style.css');
-    if(principal.ingress==='public-recipient' && !(sharedEntry || sharedHomeEnabled(env)&&successor&&UUID.test(successor[2])))fail('not_found',404);
+    const betaPath=publicHome || path==='/beta/enroll' || path==='/file-requests' || (participant && betaFileRoute(participant)) || betaProjectRoute(path);
+    const beta=principal.ingress==='public-recipient' && betaPath && sharedHomeEnabled(env) && betaEnabled(env)
+      && env.PARTICIPATION_MODE==='verified-recipient-v1' && await betaSchemaReady(env.DB);
+    const canIssueBetaLinks=env.PUBLIC_RECIPIENT_ORIGIN===env.APP_ORIGIN;
+    if(principal.ingress==='public-recipient' && !(sharedEntry || sharedHomeEnabled(env)&&successor&&UUID.test(successor[2])
+      || beta))fail('not_found',404);
+    if(beta && path==='/beta/enroll'){
+      if(request.method!=='POST')fail('method_not_allowed',405);
+      if(url.search)fail('scope_denied',403);
+      const home=authorizeSharedHome(request,env,principal);
+      if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')fail('invalid_form',415);
+      const form=new URLSearchParams(await requestText(request,4096));
+      if(form.size!==1 || !form.has('csrf'))fail('invalid_form');
+      requireCsrf(enrollmentForm(home),request,form.get('csrf'));
+      const state=canIssueBetaLinks?await enrollBetaAuthor(env,home.DB,home.principalHash):await betaEnrollment(env,home.DB,home.principalHash);
+      if(state.status==='enrolled')return new Response(null,{status:303,headers:{...headers,Location:'/projects'}});
+      const [files,shared]=await Promise.all([receivedFileRequests(home),receivedWork(home,'')]);
+      const section=betaStartSection(canIssueBetaLinks?state.status:'paused')+fileRequestSection(files)+sharedSection(shared,false);
+      return new Response(sharedHomePage(section,home.signout),{status:409,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+    }
     // Only the deliberately published projection is anonymous. Every private
     // operation still resolves the existing enforcing principal/project owner.
     const published=path.match(/^\/public-requests\/([a-f0-9-]{36})(\.json)?$/);
@@ -150,7 +177,6 @@ export async function handle(request:Request,env:Environment,principal:Principal
       }
       await activeContinuation(access);return result;
     }
-    const participant=path.match(/^\/(participate|api\/participation)\/([a-f0-9-]{36})(.*)$/);
     if(participant && UUID.test(participant[2])){
       const access=await authorize(request,env,principal,participant[2]),id=participant[2],suffix=participant[3];
       // Ended/erased grants can recover only a draft already in this browser.
@@ -217,17 +243,29 @@ export async function handle(request:Request,env:Environment,principal:Principal
       await activeGrant(access,id); // Readback/authorization loss never becomes an empty result.
       return result;
     }
-    if(sharedEntry){
+    if(sharedEntry || beta && path==='/file-requests'){
       const home=authorizeSharedHome(request,env,principal);
       if(request.method!=='GET')fail('method_not_allowed',405);
-      if(url.search && (!receivedPage || url.searchParams.getAll('cursor').length!==1 || [...url.searchParams.keys()].some(key=>key!=='cursor')))fail('invalid_cursor');
+      if(url.search && ((!receivedPage && path!=='/file-requests') || url.searchParams.size!==1 || !url.searchParams.has('cursor')))fail('invalid_cursor');
       if(path==='/continuation.js')return new Response(continuationClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       if(path==='/style.css')return new Response(style,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
       const cursor=url.searchParams.get('cursor')??'';
+      if(path==='/file-requests')return html(sharedHomePage(fileRequestSection(await receivedFileRequests(home,cursor)),home.signout));
       const shared=await receivedWork(home,cursor);
       if(path==='/api/shared-work')return json(shared);
-      const section=sharedSection(shared,!!cursor);
-      if(!publicHome || !home.mayManageProjects)return html(sharedHomePage(section,home.signout));
+      let section=sharedSection(shared,!!cursor);
+      if(!publicHome)return html(sharedHomePage(section,home.signout));
+      if(beta){
+        section=fileRequestSection(await receivedFileRequests(home))+section;
+        const state=await betaEnrollment(env,home.DB,home.principalHash);
+        if(state.status!=='enrolled'){
+          const form=enrollmentForm(home);
+          const status=canIssueBetaLinks?state.status:'paused';
+          const csrf=status==='available'?csrfToken(form,request):undefined;
+          return html(sharedHomePage(betaStartSection(status,csrf)+section,home.signout),
+            csrf?{'Set-Cookie':csrfCookie(form,csrf),'Referrer-Policy':'same-origin'}:{});
+        }
+      }else if(!home.mayManageProjects)return html(sharedHomePage(section,home.signout));
       const author=await authorize(request,env,principal,undefined,true),csrf=csrfToken(author,request);
       return html(projectEntryPage(csrf,author,section),{'Set-Cookie':csrfCookie(author,csrf)});
     }
@@ -539,6 +577,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
     if(saved.request_fingerprint!==fingerprint)fail("altered_replay",409);
     return json({outcome:"saved",saved,head:headBinding(chain.at(-1)),replayed:!!previousRequest});
   } catch(error) {
+    const quota=betaQuotaRefusal(error);
+    if(quota)return json({error:quota},409);
     // A failed/ambiguous storage operation is unavailable, never empty or proof of noncommit.
     return json({error:error instanceof Refusal?error.code:"storage_unavailable"},error instanceof Refusal?error.status:503);
   }

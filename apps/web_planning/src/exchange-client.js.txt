@@ -412,6 +412,7 @@ function restoreReturnMarker(id){
 }
 function drawReturnDecision(container,d,originLink=false,reconsider=true){
   const section=document.createElement('article');section.dataset.returnDecision=d.decision;
+  section.dataset.destinationWork=d.destination.work_id;
   showCurrentUse(section,d);
   returnText(section,'Historical use: saved '+d.decision+' · '+d.goal+' · '+returnRef(d.destination));
   returnText(section,'Return: '+returnRef(d.returned)+' · file '+(d.index+1)+': '+d.original.file.name+' · '+d.original.file.digest);
@@ -453,7 +454,8 @@ async function inspectReturned(ref,index){
   for(const file of view.request.files){returnText(box,'Requested file: '+file.name+' · '+file.digest);box.append(returnButton('Download requested '+file.name,()=>downloadExchangeFile(file)));addTextReader(box,file,null);}
   returnText(box,'Request based on: '+view.request_basis.definition.goal+' · '+returnRef(view.request_basis.ref)+' · '+[...view.request_basis.definition.success_criteria,...view.request_basis.definition.non_goals,...view.request_basis.notes].join(' / '));
   returnText(box,'Return: '+view.returned.message+' · '+returnRef(view.returned.ref)+' · Sender’s next action: '+view.returned.next_action);
-  returnText(box,'Current conditions: '+view.current.definition.goal+' · '+returnRef(view.current.ref)+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / '));
+  const currentLabel=document.querySelector('meta[name="beta-author"]')?'Current saved work, including earlier notes: ':'Current conditions: ';
+  returnText(box,currentLabel+view.current.definition.goal+' · '+returnRef(view.current.ref)+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / '));
   returnText(box,'Selected return file '+(index+1)+': '+file.name+' · '+file.bytes+' bytes · '+file.digest);
   box.append(returnButton('Download original return',()=>downloadExchangeFile(file)));addTextReader(box,file,null);
   returnText(box,'Selections allow 8 files, 256 KiB per file and 512 KiB together. Exact original reads and downloads stay available.');
@@ -467,6 +469,18 @@ function showReturnDecisions(view){
   const box=$('return-decisions');for(const d of view.decisions)drawReturnDecision(box,d);
   $('return-more').hidden=!view.next;
   if(!box.children.length&&!view.next)returnText(box,'No committed decision for this returned file.');
+  if(!view.next && document.querySelector('meta[name="beta-author"]')){
+    // The server orders decisions by destination work and revision. Other
+    // destinations may have independent uses of this same returned file.
+    const rows=Array.from(box.querySelectorAll('article[data-return-decision]'));
+    const latest=rows.filter(row=>row.dataset.destinationWork===view.current.ref.work_id).at(-1);
+    if(latest){
+      latest.dataset.latestOriginalWorkDecision='true';
+      const heading=document.createElement('strong');
+      heading.textContent='Latest recorded choice for this returned file in the original work';
+      latest.prepend(heading);
+    }
+  }
 }
 $('return-more').onclick=()=>run(async()=>{
   if(!returnView?.next)return;
@@ -537,16 +551,28 @@ $('return-commit').onclick=()=>run(async()=>{
   const {text,...choice}=p.body.return_choice;
   const marker={work_id:p.work_id,ticket:p.body.ticket,expected:p.expected,choice,goal:p.expected.revision===0?p.body.definition.goal:null};
   sessionStorage.setItem(returnKey(work),JSON.stringify(marker));returnMarker=marker;$('return-fields').disabled=true;$('return-commit').hidden=true;$('return-recovery').hidden=false;
-  try{await finishReturn(await api('/api/work/'+p.work_id+'/save',p.body));}
-  catch(err){if(!accessLost)$('return-status').textContent='Return save not confirmed. Check this exact save before preparing another.';throw err;}
+  await saveReturnDecision(p.work_id,p.body);
 });
+async function saveReturnDecision(id,body){
+  try{await finishReturn(await api('/api/work/'+id+'/save',body));}
+  catch(err){
+    if(err.message==='beta_work_limit'){
+      sessionStorage.removeItem(returnKey(work));returnMarker=returnPrepared=null;
+      $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;
+      $('return-status').textContent=messages.beta_work_limit+' Choose an existing destination.';
+      return;
+    }
+    if(!accessLost)$('return-status').textContent='Return save not confirmed. Check this exact save before preparing another.';
+    throw err;
+  }
+}
 $('return-resolve').onclick=()=>run(async()=>{if(returnMarker)await finishReturn(await api('/api/work/'+returnMarker.work_id+'/resolve',{ticket:returnMarker.ticket}));});
 $('return-retry').onclick=()=>run(async()=>{
   const m=returnMarker;if(!m||$('return-retry').hidden)return;
   let body=returnPrepared?.body;if(!body){const saved=m.expected.revision?(await api('/api/work/'+m.work_id)).saved:null;
     if(saved&&saved.fingerprint!==m.expected.fingerprint){status('The destination changed. Check this save again.');return;}
     const {returnDraft}=await import('/planning-notes.mjs');body={...returnDraft(m.choice.selection,{...m.choice,text:m.choice.decision==='adapted'?$('return-reenter').value:null},saved?{saved}:{goal:m.goal}),ticket:m.ticket};}
-  await finishReturn(await api('/api/work/'+m.work_id+'/save',body));
+  await saveReturnDecision(m.work_id,body);
 });
 $('return-abandon').onclick=()=>{if(busy||!returnMarker||$('return-abandon').hidden)return;sessionStorage.removeItem(returnKey(work));returnMarker=returnPrepared=null;
   $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;$('return-status').textContent='Unrecorded draft released. Inspect current conditions before preparing again.';};
@@ -564,18 +590,20 @@ function addGrantControls(article,item){
   const panel=document.createElement('div');details.append(panel);article.append(details);
   let loaded=false,pendingGrant=null;
   details.ontoggle=()=>{if(!details.open||loaded)return;loaded=true;
-    returnText(panel,'Choose exact originals and the brief to disclose. The recipient uses their own verified login. Access grants do not invite or contact anyone.');
+    const betaAuthor=!!document.querySelector('meta[name="beta-author"]');
+    returnText(panel,betaAuthor?'Select the files to share. Include any due date and participation terms in the return conditions. Send the saved link to the named recipient.':'Choose exact originals and the brief to disclose. The recipient uses their own verified login. Access grants do not invite or contact anyone.');
     const fields=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='Grant access';fields.append(legend);
     const field=(label,type,value='')=>{const l=document.createElement('label'),el=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')el.type=type;el.value=value;l.append(document.createTextNode(label),el);fields.append(l);return el;};
     const recipient=field('Recipient email','email'),brief=field('Brief to disclose','textarea',item.message),next=field('Return conditions to disclose','textarea',item.next_action);
     brief.maxLength=next.maxLength=500;
     const days=field('Access duration in days (1–90)','number','7');days.min='1';days.max='90';
-    const selections=item.files.map((f,index)=>{const l=document.createElement('label'),el=document.createElement('input');el.type='checkbox';el.checked=true;l.append(el,document.createTextNode(f.name+' · '+f.digest));fields.append(l);return {el,index};});
+    const selections=item.files.map((f,index)=>{const l=document.createElement('label'),el=document.createElement('input');el.type='checkbox';el.checked=!betaAuthor;l.append(el,document.createTextNode(f.name+' · '+f.digest));fields.append(l);return {el,index};});
     panel.append(fields);const records=document.createElement('div');panel.append(records);
     async function show(cursor=null){const {grants,next:more}=await api('/api/work/'+item.ref.work_id+'/participation'+(cursor?'?cursor='+cursor:''));if(!cursor)records.replaceChildren();
       for(const g of grants.filter(g=>g.disclosure.request.fingerprint===item.ref.fingerprint)){
         const row=document.createElement('article');returnText(row,g.recipient+' · '+(g.revoked_at?'Access ended':new Date(g.expires).toLocaleString()));
-        const link=document.createElement('a');link.href=g.link;link.textContent=g.link;row.append(link);
+        if(g.link){const link=document.createElement('a');link.href=g.link;link.textContent=g.link;row.append(link);}
+        else returnText(row,'The public file request address is unavailable.');
         returnText(row,'Disclosed brief: '+g.disclosure.brief+' · Return conditions: '+g.disclosure.next_action);
         for(const f of g.disclosure.files)returnText(row,f.original.file.name+' · '+f.original.file.digest);
         if(!g.revoked_at)row.append(returnButton('End access',async()=>{await api('/api/work/'+item.ref.work_id+'/participation/revoke',{grant_id:g.id});await show();}));
@@ -589,7 +617,7 @@ function addGrantControls(article,item){
           indices:selections.filter(v=>v.el.checked).map(v=>v.index),expires:Date.now()+Number(days.value)*86400000};}
       fields.disabled=true;
       try{await api('/api/work/'+item.ref.work_id+'/participation/create',pendingGrant);pendingGrant=null;await show();status('Participant link saved. No invitation was sent.');}
-      catch(e){if(e.status===422||['refresh_required','exchange_already_answered'].includes(e.message))pendingGrant=null;throw e;}
+      catch(e){if(e.status===422||['refresh_required','exchange_already_answered','beta_grant_limit'].includes(e.message))pendingGrant=null;throw e;}
       finally{fields.disabled=false;}
     }));
     panel.append(returnButton('Refresh access records',show));run(show);
