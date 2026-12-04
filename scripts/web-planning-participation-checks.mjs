@@ -212,9 +212,18 @@ if(String(args[0]).endsWith('/resolve')){
     assert.equal((await call('return_text_edit',{...edit,check_only:true})).item.ref.fingerprint,sent.item.ref.fingerprint);
     assert.equal((await journals()).length,0);
     const inspected=await req(route(s.base,'inspect-return'),{returned:sent.item.ref,index:0,after:null});
+    const returnedPage=await call('list_file_requests',{offset:1});
+    assert.deepEqual(returnedPage.items.map(item=>[item.ref.fingerprint,item.next_action,item.next_action_source]),
+      [[sent.item.ref.fingerprint,edit.next_action,'participant_suggestion']]);
+    assert.equal((await call('list_file_requests')).items[0].next_action_source,'request_owner_conditions');
+    const unshared=await call('read_participant_feedback');
+    assert.deepEqual(unshared.feedback,[]);
+    assert.equal(unshared.feedback_scope,'request_owner_decisions_shared_with_this_participant');
     const choice=await prepareReturnDraft(req,inspected.selection,{decision:'deferred',rationale:'PRIVATE_PENDING_CONFIRMATION',next_action:'PRIVATE_CHECK_BOOKING',participant_feedback:{explanation:'The entrance correction is useful; the arrival time still needs confirmation.',next_action:'Please wait for confirmation.'}},{saved:(await req(route(s.base))).saved});
     await req(route(choice,'save'),choice.body);
     const feedback=await call('read_participant_feedback');assert.equal(feedback.feedback[0].disposition,'deferred');assert(!JSON.stringify(feedback).includes('PRIVATE_'));
+    assert.equal(feedback.feedback_scope,unshared.feedback_scope);
+    assert.equal(feedback.feedback[0].next_action,choice.body.return_choice.participant_feedback.next_action);
     peer=await connect('concurrent-participant-client');await writeFile(path.join(dir,'arm'),'');
     const late=call('return_text_edit',{...edit,check_only:true});late.catch(()=>{});
     const deadline=Date.now()+10000;
