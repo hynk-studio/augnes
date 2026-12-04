@@ -146,6 +146,7 @@ export function judgeAgenda(input: AgendaInput, at: string, result: Observation[
     if (m.conflict_refs.length) status = "conflicting";
     else if (m.support_refs.some(ref => !input.source_refs.includes(ref))) status = "missing";
     for (const [k, expected] of Object.entries(m.premises)) {
+      if (status === "conflicting") break;
       const o = observation(k);
       if (o?.availability === "conflicting") status = "conflicting";
       else if (o?.value !== null && o?.value !== undefined && o.value !== expected) status = "withdrawn";
@@ -168,15 +169,16 @@ export function judgeAgenda(input: AgendaInput, at: string, result: Observation[
   const unavailable = needed.some(i => observation(i.key)?.availability === "channel_unavailable");
   const unsettled = needed.some(i => !observation(i.key) || ["not_yet_observed", "conflicting"].includes(observation(i.key)!.availability));
   const supported = methods.filter(m => m.status === "supported");
+  const allWithdrawn = methods.length > 0 && methods.every(m => m.status === "withdrawn");
   const incompatible = new Set(supported.map(m => m.action)).size > 1;
   const preparationReported = input.has_preparation_report || eligibleResult.length > 0;
   let action: ProspectiveJudgment["action"] = "defer";
   let next = "Wait for a meaningful observation; a due check does not establish event occurrence.";
   if (expired) { action = "withdraw"; next = "Withdraw the expired or unsupported agenda; preserve its original dates and history."; }
-  else if (unavailable) next = "Observation channel unavailable. Select an allowed alternative or stop; do not keep polling this channel.";
+  else if (unavailable && (agenda.exploratory || !allWithdrawn)) next = "Observation channel unavailable. Select an allowed alternative or stop; do not keep polling this channel.";
   else if (incompatible || methods.some(m => m.status === "conflicting")) next = "Retain conflicting evidence and request a discriminating observation; do not average incompatible actions.";
   else if (supported.length && !unsettled) { action = "retain"; next = supported[0]!.action; }
-  else if (methods.length && methods.every(m => m.status === "withdrawn")) { action = "withdraw"; next = "Essential premises failed; withdraw the affected methods without inventing a replacement."; }
+  else if (allWithdrawn) { action = "withdraw"; next = "Essential premises failed; withdraw the affected methods without inventing a replacement."; }
   else if (deadlineMissed && !preparationReported) next = "The declared deadline was missed. Retain it and obtain a revised direction before new preparation.";
   else if (needed.length && unsettled && !preparationReported && prepareAt && Date.parse(prepareAt) <= Date.parse(at)) { action = "prepare"; next = "Inspect the bounded complementary bundle before selecting an action; no individual-observation utility cutoff applies."; }
   else if (!prepareAt) next = "Preparation duration is unknown. Bound it before scheduling work.";

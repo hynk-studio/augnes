@@ -18,6 +18,7 @@ import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, readSelectedW
 import { PROSPECTIVE_INPUT, readAgendaInput, judgeAgenda, prospectiveGuidance, type Agenda, type ConditionalMethod, type Observation } from "../lib/vnext/prospective-agenda";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../lib/vnext/protocol-primitives";
 import { ProspectiveReentryHost, prospectiveHostFingerprint } from "../lib/vnext/runtime/prospective-reentry";
+import { authorizeProspectiveInspection, prospectiveAuthorizationPreview } from "../lib/vnext/runtime/prospective-authorization";
 import { readActiveProjectSelectionV01, selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import { mutateProjectControlV01, readProjectAutomationControlV01 } from "../lib/vnext/persistence/project-control-store";
 import { listVNextCoreRecordsV01, readVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
@@ -86,6 +87,22 @@ function pure() {
   const unavailable: Observation = { ...observation("recoverable", false), availability: "channel_unavailable", value: null };
   assert.equal(judgeAgenda(input, at(11_000), [one[0]!, unavailable]).action, "defer");
   assert.match(judgeAgenda(input, at(11_000), [one[0]!, unavailable]).next_action, /channel unavailable/);
+  const absent = observation("compatible", false);
+  const mixed = [absent, unavailable];
+  const alternate = { ...method, id: "alternate", premises: { recoverable: true } };
+  const undecided = judgeAgenda({ ...input, methods: [method, alternate] }, at(11_000), mixed);
+  assert.deepEqual([undecided.action, ...undecided.methods.map(m => m.status)], ["defer", "withdrawn", "missing"]);
+  assert.equal(judgeAgenda({ ...input, methods: [method, { ...alternate, premises: { compatible: true } }] }, at(11_000), mixed).action, "withdraw");
+  assert.equal(judgeAgenda({ ...input, agenda: { ...agenda, exploratory: true } }, at(11_000), mixed).action, "defer");
+  assert.deepEqual(judgeAgenda(input, at(11_000), [{ ...absent, observed_at: at(11_001) }, unavailable]),
+    judgeAgenda(input, at(11_000), [unavailable]));
+  const disputed = judgeAgenda({ ...input, methods: [{ ...method, conflict_refs: [directionRef] }] }, at(11_000), mixed);
+  assert.deepEqual([disputed.action, disputed.methods[0]!.status], ["defer", "conflicting"]);
+  const contradictions = [{ ...one[0]!, source_ref: hash("independent compatibility check") }, absent, observation("recoverable", false)];
+  for (const premises of [method.premises, { recoverable: true, compatible: true }]) {
+    const verdict = judgeAgenda({ ...input, methods: [{ ...method, premises }] }, at(11_000), contradictions);
+    assert.deepEqual([verdict.action, verdict.methods[0]!.status], ["defer", "conflicting"]);
+  }
   assert.equal(judgeAgenda(input, at(60_001), pair).action, "withdraw");
   assert.equal(judgeAgenda(input, at(20_000), pair).deadline_missed, true);
   assert.equal(judgeAgenda(input, at(20_000)).action, "defer", "A missed deadline never launches catch-up preparation");
@@ -107,8 +124,7 @@ function pure() {
   assert.equal(judgeAgenda({ ...history, observations: [...history.observations, observation("compatible", false, 11_000)] }, at(12_000)).methods[0]!.status, "conflicting", "A later cue cannot hide contradictory result evidence");
 }
 
-async function main() {
-  pure();
+async function testHost(hostCase: "disqualified" | "standard") {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-prospective-")));
   let host: ProspectiveReentryHost | null = null;
   let db: Database.Database | null = null;
@@ -135,7 +151,10 @@ async function main() {
       goal: "Prepare a source-grounded release recommendation", success_criteria: ["Inspect both selected prerequisites"], non_goals: ["Do not publish or deploy"] } });
     assert.equal(initial.packet.capability_grant, null);
     cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${initial.session_admission.cookie_value}`;
-    const comparison = compareSelectedWorkSources(initial.packet, entries());
+    const selectedAgenda = hostCase === "disqualified"
+      ? { ...agenda, inspections: [{ ...agenda.inspections[0]!, contains: "approved" }, agenda.inspections[1]!] }
+      : agenda;
+    const comparison = compareSelectedWorkSources(initial.packet, entries(selectedAgenda));
     current = at(3);
     const revised = revisePreExecutionProjectWorkV01(db, { config, credential: credentialFromCookie(), clock: { now }, request: {
       action: "revise_pre_execution_project_work", ...scope, expected_active_project_id: scope.project_id, expected_active_selection_revision: active.selection_revision,
@@ -154,6 +173,33 @@ async function main() {
       expected_active_selection_revision: active.selection_revision, expected_control_revision: control?.revision ?? null }, { now });
     writeFileSync(path.join(projectRoot, "compatibility.txt"), contents[0]!);
     writeFileSync(path.join(projectRoot, "recovery.txt"), contents[1]!);
+    if (hostCase === "disqualified") {
+      const preparation = { host_fingerprint: prospectiveHostFingerprint(), agenda_ref: input.source_ref };
+      const request = prospectiveAuthorizationPreview(db, { config, ...preparation, at: current });
+      const authorized = authorizeProspectiveInspection(db, { config, credential, clock: { now }, ...preparation, request });
+      cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${authorized.session_admission.cookie_value}`;
+      host = new ProspectiveReentryHost({ config, agenda_ref: input.source_ref, now });
+      host.cycle.queueCurrentTask({ config, credential: credentialFromCookie(), clock: { now },
+        preparation: { ...preparation, authorization_ref: { grant_id: authorized.grant.grant_id, grant_fingerprint: authorized.grant.grant_fingerprint } } });
+      rmSync(path.join(projectRoot, "recovery.txt"));
+      current = at(10_100);
+      const { state } = await host.runFor(3_000, new AbortController().signal);
+      assert(state?.receipt_id);
+      const { judgment, reason } = state.history.at(-1)!;
+      assert.equal(reason, "source_bound_result_reentry");
+      assert.deepEqual(judgment.observations.map(o => [o.key, o.availability, o.value, o.source_ref]), [
+        ["compatible", "checked_absent", false, agenda.inspections[0]!.digest],
+        ["recoverable", "channel_unavailable", null, agenda.inspections[1]!.digest],
+      ]);
+      assert.equal(judgment.methods[0]!.status, "withdrawn");
+      assert.equal(judgment.authority, "recommendation_only");
+      const activeAgendas = db.prepare("SELECT agenda_ref FROM vnext_prospective_reentry WHERE phase IN ('armed','claimed','settled')").all().length;
+      const outcome = { action: judgment.action, phase: state.phase, next_wake_at: state.next_wake_at, active_agendas: activeAgendas };
+      assert.deepEqual(outcome, { action: "withdraw", phase: "stopped", next_wake_at: null, active_agendas: 0 });
+      assert.deepEqual(await host.wake(), { status: "stopped", state });
+      console.log(JSON.stringify({ disqualified_agenda: outcome, observations: judgment.observations.map(o => o.availability) }));
+      return;
+    }
     const environment = { NODE_ENV: "test" as const, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
       AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: scope.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: scope.project_id,
       AUGNES_VNEXT_OPERATOR_ID: config.operator_id, AUGNES_DB_PATH: config.database_path };
@@ -372,5 +418,10 @@ async function main() {
     console.log(JSON.stringify({ prospective_reentry: "pass", production_path: "ordinary initial authoring -> selected-source revision with null grant -> authenticated authorization preview and opt-in -> authenticated arm -> durable due wake -> atomic grant/native admission -> two real file reads -> receipt -> result event -> retained judgment -> ordinary successor",
       fixture: "constructed_exposed", model_calls: 0, inspection_runs: 1, ordinary_model_use: "not_run_no_authorized_case", comparative_usefulness: "not_run" }));
   } finally { await host?.live.shutdown(); db?.close(); rmSync(root, { recursive: true, force: true }); }
+}
+async function main() {
+  pure();
+  await testHost("disqualified");
+  if (!process.argv.includes("--disqualified-only")) await testHost("standard");
 }
 void main().catch(error => { console.error(error); process.exitCode = 1; });
