@@ -103,7 +103,9 @@ import {
   unexpectedConsoleErrorsForExpectedRefusals,
 } from "./browser-expected-refusal-accounting.mjs";
 import { readContinuityOperationalStatus } from "./continuity-operational-status.mjs";
-import { createContinuityWaitDiagnostic, withContinuityWaitDiagnostic } from "./continuity-wait-diagnostic-v1.mjs";
+import {
+  createContinuityWaitDiagnostic, createRecoveryReloadDiagnosticV1, isRecoveryMountGetV1, withContinuityWaitDiagnostic,
+} from "./continuity-wait-diagnostic-v1.mjs";
 import {
   registerOwnedChild,
   settleOwnedProcessAfterExit,
@@ -2466,37 +2468,42 @@ async function main() {
       })()`);
       await waitForRequestQuiet();
       const requestStart = requests.length;
-      const reload = { body, reads: [] };
+      const reload = { body, reads: [], diagnostic: createRecoveryReloadDiagnosticV1(appOrigin) };
       assert.equal(interceptedRecoveryReload, null);
       interceptedRecoveryReload = reload;
       try {
         await navigate(`${appOrigin}/recovery`);
         await waitForCondition(expectedSelector, label);
         await waitForRequestQuiet();
+        const evidence = reload.diagnostic.snapshot(reload.reads);
         assertRecoveryReloadReadsV1({
+          unexpectedRequestObserved: evidence.unexpected_request_observed,
+          fetchPauseCount: evidence.fetch_pause_count,
           reads: reload.reads,
           requests: requests.slice(requestStart).filter(entry => entry.path === "/api/recovery"),
           responses,
           failures: failedRequests,
         });
-        console.log(JSON.stringify({ recovery_status_reload: { label, reads: reload.reads } }));
+        console.log(JSON.stringify({ recovery_status_reload: { label, reads: evidence.intercepted_reads } }));
       } catch (error) {
-        const recoveryRequests = requests.slice(requestStart).filter(entry => entry.path === "/api/recovery");
-        console.log(JSON.stringify({ recovery_status_wait_failure: {
+        result.recovery_status_wait_failure = {
           label,
           pending_interceptions: interceptedRecoveryResponses.length,
-          request_count: recoveryRequests.length,
-          omitted_requests: Math.max(0, recoveryRequests.length - 16),
-          requests: recoveryRequests.slice(0, 16),
-          intercepted_reads: reload.reads,
-          observation: await evaluateJson(`(() => ({
-            mode: document.querySelector('[data-recovery-mode]')?.getAttribute('data-recovery-mode') ?? null,
-            safety: document.querySelector('[data-recovery-safety-state]')?.getAttribute('data-recovery-safety-state') ?? null,
-            action: document.querySelector('[data-recovery-primary-action]')?.getAttribute('data-recovery-primary-action') ?? null,
-            heading: document.querySelector('[data-recovery-safety-state] h2')?.textContent?.trim() ?? null,
-            confirmation: document.querySelector('[data-recovery-action-confirmation]')?.getAttribute('data-recovery-action-confirmation') ?? null
-          }))()`).catch(() => null),
-        }}));
+          ...reload.diagnostic.snapshot(reload.reads),
+          observation: await evaluateJson(`(() => {
+            const state = (attribute, values) => {
+              const value = document.querySelector('[' + attribute + ']')?.getAttribute(attribute);
+              return values.includes(value) ? value : null;
+            };
+            return {
+              mode: state('data-recovery-mode', ['normal', 'recovery', 'unknown', 'checking']),
+              safety: state('data-recovery-safety-state', ['ready', 'attention', 'incompatible', 'unavailable']),
+              action: state('data-recovery-primary-action', ['check_again', 'create_backup', 'retry_update', 'restore_backup', 'none']),
+              confirmation: state('data-recovery-action-confirmation', ['confirmed', 'unverified', 'refresh_required'])
+            };
+          })()`).catch(() => null),
+        };
+        console.log(JSON.stringify({ recovery_status_wait_failure: result.recovery_status_wait_failure }));
         throw error;
       } finally {
         interceptedRecoveryReload = null;
@@ -3648,6 +3655,7 @@ function attachCdpObservers() {
         : null;
     observeExpectedRefusalCdpEvent(event, { rawConsoleIndex });
     importedProposalWaitDiagnostic?.observe(event, currentPhase);
+    interceptedRecoveryReload?.diagnostic.observe(event);
     if (event.method === "Fetch.requestPaused") {
       const url = String(event.params?.request?.url ?? "");
       const classification = classifyUrl(url);
@@ -3657,20 +3665,21 @@ function attachCdpObservers() {
           requestId: event.params.requestId,
           errorReason: "BlockedByClient",
         }).catch(() => undefined);
-      } else if (
-        interceptedRecoveryReload && classification.path === "/api/recovery" &&
-        event.params?.request?.method === "GET"
-      ) {
+      } else if (interceptedRecoveryReload && classification.path === "/api/recovery") {
+        if (!isRecoveryMountGetV1(event.params.request) || new URL(url).origin !== appOrigin) {
+          void cdp.send("Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" }).catch(() => undefined);
+          return;
+        }
         // One mount read, with at most the native development effect replay.
         // Both see the same scenario; a disposed read must not consume the
         // only fixture and let the current read fall through to real status.
         const reload = interceptedRecoveryReload;
-        const read = { request_id: event.params.networkId ?? null, fulfilled: false, finished: false };
-        reload.reads.push(read);
-        if (reload.reads.length > 2) {
+        if (reload.reads.length >= 2) {
           void cdp.send("Fetch.failRequest", { requestId: event.params.requestId, errorReason: "BlockedByClient" }).catch(() => undefined);
           return;
         }
+        const read = { request_id: event.params.networkId ?? null, fulfilled: false, finished: false };
+        reload.reads.push(read);
         void cdp.send("Fetch.fulfillRequest", {
           requestId: event.params.requestId, responseCode: 200,
           responseHeaders: [
@@ -4000,8 +4009,11 @@ async function evaluateJson(expression) {
   return await evaluate(expression);
 }
 
-function assertRecoveryReloadReadsV1({ reads, requests, responses, failures }) {
+function assertRecoveryReloadReadsV1({ reads, requests, responses, failures, fetchPauseCount, unexpectedRequestObserved }) {
+  assert.equal(unexpectedRequestObserved, false, "only bodyless same-origin recovery GETs may be observed on reload");
+  assert(requests.every(entry => entry.method === "GET" && entry.post_data == null), "recovery reload is read-only");
   assert(reads.length >= 1 && reads.length <= 2, "bounded recovery mount reads");
+  assert.equal(fetchPauseCount, reads.length, "every recovery Fetch pause must belong to a fixture read");
   assert.equal(requests.length, reads.length, "every recovery request belongs to this read fixture; no mutation");
   assert.equal(new Set(reads.map(read => read.request_id)).size, reads.length, "distinct recovery requests");
   for (const read of reads) {

@@ -246,6 +246,9 @@ for (const outcome of ['complete', 'body-failed', 'cleanup-during-body']) {
   const withoutProspectiveAdditions = text => projectClientAdaptations.reduce((result, [current, previous]) => result.replaceAll(current, previous),
     prospectiveAdditions.reduce((result, [addition, previous]) => result.replace(addition, previous), text));
   const expected = {
+    // The same non-mutating route matrix now runs after a supported-host
+    // journey or an observed unsupported declaration. Pin its extracted body.
+    checkRetiredRoutes: 'cfb8e4da486b4f375494851898b2e0748640b7b65183b32ec3b0261e5ebabc36',
     validateProjectArchiveV01: '3943ef92f3a879da142405086f6e84844f074d2370c175245b2a86d46ecf3028',
     validateSaturatedDirectionRevocationUI: 'b2e54b2f02862e8f3f04693d068fa9972ab1f5ecdc0eac4968fe97649361f019',
     validateSavedProjectDiscoveryV02: 'c9a79ea30f5485ad6322e712d267524a27e2d8a158693c1fbb81793f6897916d',
@@ -269,8 +272,25 @@ for (const outcome of ['complete', 'body-failed', 'cleanup-during-body']) {
     }
     ts.forEachChild(node, visit);
   }
-  visit(file); assert.equal(found.length, 8);
-  assert.equal(hash(phases), '1d76d884d3ee26e92769e3e66a22f25c77a639f8e6d77cab400ea8ed8a91d984');
+  visit(file); assert.equal(found.length, Object.keys(expected).length);
+  assert.equal(hash(phases), '1a8292271888695674f4960180ac1213c2f9c65bdecc49653afd4c10b671a53f');
+  const main = file.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'main');
+  const calls = main.body.statements.filter(ts.isExpressionStatement).map(node => node.expression)
+    .filter(ts.isAwaitExpression).map(node => node.expression).filter(ts.isCallExpression);
+  const phaseName = call => call?.arguments?.[0]?.text;
+  const retiredStep = calls.findIndex(call => call.expression.getText(file) === 'runRetiredRouteChecks');
+  assert.equal(currentSource.match(/\brunRetiredRouteChecks\s*\(/gu)?.length, 2);
+  assert.equal(phaseName(calls[retiredStep - 1]), 'rendered_state_responsive_matrix');
+  assert.equal(phaseName(calls[retiredStep + 1]), 'project_experience_global_boundaries');
+  const onboardingCatch = calls.find(call => ts.isPropertyAccessExpression(call.expression) &&
+    call.expression.name.text === 'catch' && phaseName(call.expression.expression) === 'project_onboarding_and_naming');
+  assert(onboardingCatch);
+  assert.deepEqual(tokens(onboardingCatch.arguments[0].body.getText(file)), tokens(`{
+    if (error !== nativeOnboardingUnavailable) throw error;
+    await runRetiredRouteChecks();
+    currentPhase = "project_onboarding_and_naming";
+    throw error;
+  }`));
   assert(source.includes('const DEFAULT_TIMEOUT_MS = 45_000;'));
   assert(source.includes('const REQUEST_QUIET_MS = 500;'));
   assert(source.includes('const ACCEPTANCE_BOUND_MS = 360_000;'));
