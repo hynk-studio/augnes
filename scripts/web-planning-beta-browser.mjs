@@ -116,6 +116,32 @@ async function decide(page, projectURL) {
   await ready(page, 'document.querySelector("#return-status")?.innerText.includes("Saved unchanged") && !busy', 'deliberate adoption and feedback save');
 }
 
+async function checkSignInRecovery(page, origin, projectURL, provider) {
+  const cancelled = new URL('/auth/callback?error=access_denied', origin).href;
+  const showFailure = () => page.send('Page.navigate', {url:cancelled});
+  const projectVisible = 'document.querySelector("#projects a")?.href === ' + JSON.stringify(projectURL);
+  const before = provider.codeExchangeCount;
+
+  await showFailure();
+  await click(page, 'main a[href="/"]');
+  await ready(page, projectVisible, 'existing session opens its own project from the recovery link');
+  const referrer = await page.eval('document.referrer');
+  assert(referrer === '' || referrer === origin + '/', 'the home link must omit the callback path and query');
+
+  await page.send('Network.deleteCookies', {name:'__Host-augnes-recipient', url:origin + '/'});
+  await showFailure();
+  await click(page, 'main a[href="/"]');
+  await ready(page, 'location.pathname === "/" && Boolean(document.querySelector(\'form[action="/auth/login"]\'))',
+    'home requires sign-in when the session is gone');
+  assert.equal(provider.codeExchangeCount, before, 'checking home must not exchange a code');
+
+  await showFailure();
+  await click(page, 'main form[method="post"][action="/auth/login"] button', 'Start a new sign-in');
+  await click(page, '#verified');
+  await ready(page, projectVisible, 'new sign-in from the failure screen restores the verified requester home');
+  assert.equal(provider.codeExchangeCount, before + 1);
+}
+
 const port = await availablePort(), origin = 'https://127.0.0.1:' + port;
 const provider = fixtureProvider();
 let server, browser;
@@ -181,8 +207,9 @@ try {
   assert.equal(returned.exchange.artifacts[0].file.digest, digest(corrected));
   assert.equal(adopted.return_use.output.digest, digest(corrected));
   assert.equal(adopted.return_use.returned.fingerprint, returned.fingerprint);
-  assert.deepEqual(Object.fromEntries(browser.actors), {[author]:2,[contributor]:2,[visitor]:1});
-  console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:5, accounts:3, requests:1, attributed_returns:1,
+  await checkSignInRecovery(aFresh, origin, projectURL, provider);
+  assert.deepEqual(Object.fromEntries(browser.actors), {[author]:3,[contributor]:2,[visitor]:1});
+  console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:6, accounts:3, requests:1, attributed_returns:1,
     saved_dispositions:1, lost_save_resolutions:1, original_bytes:Buffer.byteLength(original), returned_bytes:Buffer.byteLength(corrected),
     browser:browser.version, hosted_acceptance:false}}));
 } finally {
