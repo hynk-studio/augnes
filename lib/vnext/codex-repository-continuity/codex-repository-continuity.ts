@@ -246,7 +246,12 @@ function currentSituationV01(
   continuity: NonNullable<CodexRepositoryContinuityV01["continuity"]>,
 ): string {
   const project = continuity.project.display_name ?? "this Augnes project";
-  if (continuity.current_work.goal) return `${project}: ${continuity.current_work.goal}`;
+  const goal = continuity.current_work.goal;
+  if (continuity.next_action.kind === "revise_or_refresh_work" && continuity.current_work.status === "current_work") {
+    const prefix = goal ? `${project}: ${goal}\n` : `${project}: `;
+    return prefix + continuity.next_action.reason;
+  }
+  if (goal) return `${project}: ${goal}`;
   if (continuity.current_work.status === "no_current_work") {
     return `${project} is registered, but no current work is defined.`;
   }

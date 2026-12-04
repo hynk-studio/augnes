@@ -186,7 +186,16 @@ for (const outcome of ['complete', 'body-failed', 'cleanup-during-body']) {
     assert.throws(() => assertNativeSites(source.replace(addition, '')), 'Missing required Native regression refuses');
     assert.throws(() => assertNativeSites(source + addition), 'Duplicate Native regression refuses');
   }
+  // Bind the saved-source comparison immediately before the existing read-only
+  // assertion, so the other phase actions can retain their reviewed digest.
+  const comparisonStart = "        const comparison = '[data-current-source-comparison]';";
+  const comparisonEnd = '        assert.deepEqual(requests.slice(requestOffset).filter(request => request.method !== \'GET\'), [], "disclosure and rereading issue no mutation-shaped requests");';
+  assert.equal(source.split(comparisonStart).length, 2, 'one saved-source comparison');
+  assert.equal(source.split(comparisonEnd).length, 2, 'one saved-source read-only assertion');
+  const comparison = source.slice(source.indexOf(comparisonStart), source.indexOf(comparisonEnd));
+  assert.equal(hash(tokens(comparison)), '7cb0d725b6820cf04c72609543848d170dce6b854d238c57d64b67ee6a90fbf3', 'saved-source comparison before the read-only assertion');
   const prospectiveAdditions = [
+    [comparison, ''],
     ...nativePreparationAdditions,
     ["    if (unexpectedFailedRequests.length) console.log(JSON.stringify({ project_experience_failed_request_counts:\n      unexpectedFailedRequests.slice(0, 32).map(entry => ({ phase: entry.phase,\n        route: entry.path?.startsWith('/projects/') ? '/projects/:project' : entry.path,\n        error: entry.error_text, ...requestVerdicts.failureDetails(entry),\n        guide: entry.path === '/api/augnes/read/guide-brief' ? requestVerdicts.guideEffectReplayCancellation(entry) : undefined })) }));\n", ''],
     // #1545 records the failing assertion before bulky diagnostics. Strip only
@@ -252,9 +261,9 @@ for (const outcome of ['complete', 'body-failed', 'cleanup-during-body']) {
     validateProjectArchiveV01: '3943ef92f3a879da142405086f6e84844f074d2370c175245b2a86d46ecf3028',
     validateSaturatedDirectionRevocationUI: 'b2e54b2f02862e8f3f04693d068fa9972ab1f5ecdc0eac4968fe97649361f019',
     validateSavedProjectDiscoveryV02: 'c9a79ea30f5485ad6322e712d267524a27e2d8a158693c1fbb81793f6897916d',
-    // #1384 adds the reader/editor and unsaved-authorization refusal before
-    // unchanged responsive checks. Earlier actions/assertions/deadlines remain.
-    validateProjectDirectionUI: 'b9eb7a6c3271a9345f09ec0681353f17156a4ae7aaec1f02912169e725dcd1f2',
+    // The direction editor and bounded disclosure of saved references are
+    // included in the complete direction journey.
+    validateProjectDirectionUI: '1a362790e253df7a36a0b8a94660fac1ac558c982a45413a6a64b1f011d4cd44',
     runPhase: '547dcdc354d69e5288144b6a888c436e546102d509cdec352673c929ec0191d2',
     navigate: '2dbcba067b8c962ccb04e72155be6129be5f4e4a2447935621ac85208cfefddf',
     waitForRequestQuiet: 'b6fe49600739070ebf72e8048a26b605a7ff2a255c7d1ad86a9ee0c35c7c3c74',

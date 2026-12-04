@@ -922,6 +922,23 @@
   background: #fbfcfd;
 }
 
+.sourceComparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.sourceComparison select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.sourceComparison code {
+  overflow-wrap: anywhere;
+}
+
 .candidate {
   border-color: rgba(18, 112, 82, 0.2);
   background: #fbfefd;

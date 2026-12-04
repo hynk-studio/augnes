@@ -1538,7 +1538,16 @@ async function assertExactOwnerStatesV01(): Promise<void> {
       unavailableManagedStart.current_work.start_blocker,
       "Managed Start is unavailable on this platform.",
     );
-    assert.notEqual(unavailableManagedStart.next_action.kind, "start_current_work");
+    assert.equal(unavailableManagedStart.next_action.kind, "no_available_action");
+    assert.equal(unavailableManagedStart.next_action.reason, unavailableManagedStart.current_work.start_blocker);
+    const withNotes = chooseCodexCurrentContinuityNextActionV01({
+      project_status: unavailableManagedStart.project.status, work: unavailableManagedStart.current_work,
+      execution: unavailableManagedStart.managed_execution, result: unavailableManagedStart.latest_result,
+      review: unavailableManagedStart.review_continuity, source_unavailable: false, has_selected_sources: true,
+    });
+    assert.notEqual(withNotes.label, unavailableManagedStart.next_action.label);
+    assert.deepEqual({ ...withNotes, label: unavailableManagedStart.next_action.label }, unavailableManagedStart.next_action,
+      "Selected notes offer a read path with the same action kind, blocker and authority");
     assert.notEqual(
       unavailableManagedStart.snapshot.binding,
       afterInitial.snapshot.binding,

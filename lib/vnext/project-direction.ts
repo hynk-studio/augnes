@@ -49,12 +49,27 @@ export type DirectionRevocation = {
 };
 export type DirectionRecord = DirectionDecision | DirectionGrant | DirectionProposal | DirectionBinding | DirectionRevocation;
 export type DirectionEntry<T extends DirectionRecord = DirectionRecord> = { ref: string; value: T };
+export type ChildReturnKind = "returned_proposal" | "receipt_linked_result" | "source_unavailable";
+export type DirectionProposalView = DirectionEntry<DirectionProposal> & { return_kind?: ChildReturnKind };
+
+/** Interpret the source recorded by the parent; the child receipt itself is project-scoped. */
+export function childReturnKind({ ref, value }: DirectionEntry<DirectionProposal>): ChildReturnKind {
+  const child = value.child_result;
+  if (value.kind !== "return" || !isDirectionRef(ref) || !isDirectionRef(value.basis_ref) ||
+      !child || typeof child.project_id !== "string" || !child.project_id.trim() || !isDirectionRef(child.direction_ref)) {
+    return "source_unavailable";
+  }
+  if (child.receipt_id === null && child.receipt_fingerprint === null) return "returned_proposal";
+  if (typeof child.receipt_id === "string" && child.receipt_id.trim() && isDirectionRef(child.receipt_fingerprint)) return "receipt_linked_result";
+  return "source_unavailable";
+}
+
 export type DirectionView = {
   /** Shared by further owner decisions and task bindings once ordinary history is full. */
   continuation_slots?: number;
   effective: DirectionEntry<DirectionDecision> | null;
   history: DirectionEntry<DirectionDecision>[];
-  proposals: DirectionEntry<DirectionProposal>[];
+  proposals: DirectionProposalView[];
   grants: Array<{ record: DirectionEntry<DirectionGrant>; available: boolean; revocation: DirectionEntry<DirectionRevocation> | null; projects: Array<{ project_id: string; display_name: string; direction_ref: string }> }>;
   parent_current: boolean; authority_current: boolean;
   pending_work: Array<{ packet_id: string; direction_ref: string | null; interpretation: PacketDirectionInterpretation["status"]; admitted: boolean; needs_reconsideration: boolean }>;
@@ -72,8 +87,11 @@ export function directionText(value: unknown, max = 600): string {
   return value.trim();
 }
 export function directionRef(value: unknown): string {
-  if (typeof value !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(value)) throw new Error("project_direction_input_invalid");
+  if (!isDirectionRef(value)) throw new Error("project_direction_input_invalid");
   return value;
+}
+function isDirectionRef(value: unknown): value is string {
+  return typeof value === "string" && /^sha256:[a-f0-9]{64}$/u.test(value);
 }
 export function directionTime(value: unknown): string {
   if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) throw new Error("project_direction_input_invalid");

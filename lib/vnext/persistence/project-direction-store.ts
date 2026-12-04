@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../protocol-primitives";
-import { parseDirectionContent, parseDirectionPrincipal, directionObject, directionRef, directionTime, directionText, directionInteger, directionArray, DIRECTION_VERSION, type DirectionBinding, type DirectionDecision, type DirectionEntry, type DirectionGrant, type DirectionRecord, type DirectionView, type DirectionProposal } from "../project-direction";
+import { childReturnKind, parseDirectionContent, parseDirectionPrincipal, directionObject, directionRef, directionTime, directionText, directionInteger, directionArray, DIRECTION_VERSION, type DirectionBinding, type DirectionDecision, type DirectionEntry, type DirectionGrant, type DirectionRecord, type DirectionView, type DirectionProposal } from "../project-direction";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
 import type { PacketDirectionInterpretation } from "../project-direction";
 import { readSelectedWorkSources } from "@/lib/intake/selected-work-source-comparison";
@@ -377,7 +377,9 @@ function readProjectDirectionInSnapshot(db: Database.Database, reader: Direction
   const state = effective ? directionCurrentInSnapshot(db, reader, effective, at) : { parent_current: true, authority_current: true };
   const history = records.filter((r): r is DirectionEntry<DirectionDecision> => r.value.kind === "decision");
   const applied = new Set(history.flatMap(r => r.value.proposal_ref ?? []));
-  const proposals = records.filter((r): r is DirectionEntry<DirectionProposal> => ["proposal", "return"].includes(r.value.kind) && !applied.has(r.ref));
+  const proposals = records
+    .filter((r): r is DirectionEntry<DirectionProposal> => ["proposal", "return"].includes(r.value.kind) && !applied.has(r.ref))
+    .map(entry => entry.value.kind === "return" ? { ...entry, return_kind: childReturnKind(entry) } : entry);
   const packets = db.prepare("SELECT payload_json FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='task_context_packet' AND created_at<=? ORDER BY created_at DESC LIMIT 1").all(scope.workspace_id, scope.project_id, at) as Array<{ payload_json: string }>;
   const pending = packets.map(row => {
     const packet = JSON.parse(row.payload_json) as TaskContextPacketV01;

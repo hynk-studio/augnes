@@ -32,6 +32,7 @@ import {
 } from "@/types/vnext/guide-brief";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
 import type { PacketDirectionInterpretation } from "../project-direction";
+import { pendingDirectionReview } from "../project-direction-reconsideration";
 
 const WORKPLANE_HREF = "/workbench/semantic-review";
 
@@ -61,8 +62,9 @@ export function buildProjectGuideBriefV02(
   )?.active_selection_revision ?? null;
 
   const basis = selectedWorkSourceV02(source, decision);
-  const refs = buildSourceRefsV02(source, decision, projectName, basis);
-  const observed = buildObservedV02(source, decision, refs, basis);
+  const directionReview = pendingDirectionReview(source.project_direction);
+  const refs = buildSourceRefsV02(source, decision, projectName, basis, directionReview);
+  const observed = buildObservedV02(source, decision, refs, basis, directionReview);
   const inferred = buildInferredV02(decision, sourceStatus, basis, observed[0]);
   const primarySourceRefs = [basis.ref_id];
   const judgments = buildJudgmentsV02(decision, primarySourceRefs);
@@ -437,6 +439,7 @@ function buildSourceRefsV02(
   decision: BlankStateContinuityCompositionV01,
   projectName: string | null,
   basis: GuideBriefSourceRefV02,
+  review: ReturnType<typeof pendingDirectionReview>,
 ): GuideBriefSourceRefV02[] {
   const projection = source.projection;
   const values: GuideBriefSourceRefV02[] = [basis];
@@ -452,6 +455,11 @@ function buildSourceRefsV02(
       href: `/projects/${encodeURIComponent(projection.project_id)}`,
     });
     if (source.project_direction?.effective) add({ ref_id: source.project_direction.effective.ref, kind: "project_state", label: "Exact working direction revision", href: `/projects/${encodeURIComponent(projection.project_id)}` });
+    if (review) {
+      const href = `/projects/${encodeURIComponent(projection.project_id)}#project-direction`;
+      add({ ref_id: review.work.packet_id, kind: "task_context_packet", label: "Work prepared under review", href });
+      if (review.work.direction_ref) add({ ref_id: review.work.direction_ref, kind: "project_state", label: "Direction used to prepare the work", href });
+    }
     add({ ref_id: stableRefV02("project-state", projection.project_id), kind: "project_state", label: "Current project read model", href: "/" });
     if (projection.coordination.task_frame.goal) {
       add({ ref_id: stableRefV02("task", projection.coordination.task_frame.goal), kind: "task", label: "Current work goal", href: WORKPLANE_HREF });
@@ -481,6 +489,7 @@ function buildObservedV02(
   decision: BlankStateContinuityCompositionV01,
   refs: GuideBriefSourceRefV02[],
   basis: GuideBriefSourceRefV02,
+  review: ReturnType<typeof pendingDirectionReview>,
 ): GuideBriefObservedItemV02[] {
   const projection = source.projection;
   const result: GuideBriefObservedItemV02[] = [];
@@ -503,7 +512,10 @@ function buildObservedV02(
   }
   const direction = source.project_direction?.effective;
   if (direction) push(`Working direction (not accepted factual state): ${publicGuideBriefTextV02(direction.value.content.purpose)}`, [direction.ref]);
-  if (source.project_direction?.pending_work.some(w => w.needs_reconsideration)) push("Pending work needs reconsideration under the effective direction or delegation.", direction ? [direction.ref] : [projectRef]);
+  if (review) {
+    const sources = [review.work.packet_id, review.work.direction_ref, direction?.ref].filter((ref): ref is string => !!ref);
+    push(review.reason, sources);
+  }
   push(`${displayProjectNameV02(projection.project_summary.project.display_name)} is ${projection.project_summary.is_active ? "the current project" : "being viewed without changing the current project"}.`, [projectRef]);
   push(
     projection.project_summary.root_availability === "available"
