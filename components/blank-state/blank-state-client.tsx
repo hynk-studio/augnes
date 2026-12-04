@@ -963,7 +963,7 @@ export function BlankStateClient({
     continuityItemMatchesV01(item, normalizedContinuityFilter);
   const highlightedVisible = itemMatchesCurrentFilters(view.highlighted_item);
   const { human_attention: humanAttention, unresolved_user_judgment: userJudgment } = guide.coordinate;
-  const pendingHumanStep = activeContinuities && view.project_context === "current" && humanAttention.required
+  const pendingHumanStep = activeContinuities && guide.identity.project_context === "current" && humanAttention.required
     ? userJudgment ?? humanAttention.recommended_next_step
     : null;
   const supportingRecord = guide.source_refs.find((ref) =>
