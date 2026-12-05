@@ -110,6 +110,23 @@ export const publicRequest=sqliteTable('web_planning_public_request',{
   check('web_planning_public_request_material',sql`json_valid(${t.material})`),
 ]);
 
+// Only the independently authored directory entry is discoverable. A withdrawal
+// clears its display and search material while retaining its concurrency version.
+export const projectListing=sqliteTable('web_planning_project_listing',{
+  workspace_id:text('workspace_id').notNull(),project_id:text('project_id').notNull(),
+  listing_id:text('listing_id').notNull(),issuer_hash:text('issuer_hash').notNull(),issuer_ref:text('issuer_ref').notNull(),
+  revision:integer('revision').notNull(),listed_at:text('listed_at').notNull(),
+  material:text('material'),search_name:text('search_name'),search_text:text('search_text'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.project_id]}),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}).onDelete('cascade'),
+  unique('web_planning_listing_identity').on(t.listing_id),
+  index('web_planning_listing_recent').on(t.workspace_id,t.listed_at,t.listing_id).where(sql`${t.material} IS NOT NULL`),
+  check('web_planning_listing_revision',sql`typeof(${t.revision}) = 'integer' AND ${t.revision} BETWEEN 1 AND 9007199254740991`),
+  check('web_planning_listing_material',sql`(${t.material} IS NULL AND ${t.search_name} IS NULL AND ${t.search_text} IS NULL)
+    OR (${t.material} IS NOT NULL AND json_valid(${t.material}) AND ${t.search_name} IS NOT NULL AND ${t.search_text} IS NOT NULL)`),
+]);
+
 // Publication intake has its own operational history. The publication's frozen
 // material and the portable work envelope do not include these records.
 export const intakeEvent=sqliteTable('web_planning_intake_event',{

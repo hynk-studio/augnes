@@ -51,14 +51,17 @@ function containsLocalPath(value:string) {
   return [...value.matchAll(/(?:^|[\s("'`])[a-zA-Z]:/gu)].some(match=>
     !/^[A-Za-z]:[ \t]+[\p{L}\p{N}]/u.test(value.slice(match.index+match[0].length-2)));
 }
+export function requirePublishableText(text:string) {
+  if(containsLocalPath(text) || /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(text) ||
+    /\b(?:cookie|authorization|token|secret|account_id|session_id|OPENAI_API_KEY|GITHUB_TOKEN)\s*[:=]/iu.test(text) ||
+    detectPrivacyRedactionRuntimeGuardFindingsV01(text).some(f=>f.action!=='allowed')) fail('public_material_not_publishable');
+}
 function summary(value:unknown):PublicRequestSummary {
   exact(value,SUMMARY_KEYS);
   const result:Record<string,string>={};
   for(const key of SUMMARY_KEYS.split(',')) {
     const text=boundedText(value[key],true);
-    if(containsLocalPath(text) || /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(text) ||
-      /\b(?:cookie|authorization|token|secret|account_id|session_id|OPENAI_API_KEY|GITHUB_TOKEN)\s*[:=]/iu.test(text) ||
-      detectPrivacyRedactionRuntimeGuardFindingsV01(text).some(f=>f.action!=='allowed')) fail('public_material_not_publishable');
+    requirePublishableText(text);
     result[key]=text;
   }
   return result as unknown as PublicRequestSummary;
@@ -171,7 +174,7 @@ export async function revokePublicRequest(s:Access,id:string,input:Record<string
 }
 type PublicStatus='withdrawn'|'expired'|'source_unavailable'|'response_unavailable';
 function tombstone(id:string,status:PublicStatus) { return {schema:SCHEMA,id,status,available:false as const}; }
-export async function readPublicRequest(env:Environment,publicId:string) {
+export async function readPublicRequest(env:Environment,publicId:string,responseOrigin=env.APP_ORIGIN) {
   if(env.PUBLIC_REQUEST_MODE!==MODE || !UUID.test(publicId)) fail('public_request_unavailable',404);
   let origin:URL;
   try { origin=new URL(env.APP_ORIGIN); } catch { fail('workspace_not_configured',503); }
@@ -229,8 +232,8 @@ export async function readPublicRequest(env:Environment,publicId:string) {
     issuer:{author_ref:m.issuer_ref,authentication:m.authentication,
       boundary:'This request was published by the authenticated project principal. This is attribution, not independently verified real-world or agent identity.'},
     expires:p.expires,observed_at:new Date().toISOString(),
-    ...(status==='active'&&current.intake_open===1?{intake:{schema:'augnes.public-request-intake.v1',url:env.APP_ORIGIN+'/apply/'+publicId}}:{}),
-    reply:{url:env.APP_ORIGIN+'/participate/'+p.grant_id,can_submit:status==='active',
+    ...(status==='active'&&current.intake_open===1?{intake:{schema:'augnes.public-request-intake.v1',url:responseOrigin+'/apply/'+publicId}}:{}),
+    reply:{url:responseOrigin+'/participate/'+p.grant_id,can_submit:status==='active',
       requirements:'This link is for its designated authenticated recipient. Each recipient uses their own grant, and the request accepts one answer. Reading the public page grants no private access.'},
     boundary:'Owner-selected authored public summary, not independently verified findings or native accepted state. No spending, execution or new obligation is authorized. Withdrawal stops current service disclosure; it cannot recall copies already obtained.'};
 }

@@ -1,0 +1,84 @@
+import type { Environment } from './access';
+import { fail, Refusal, UUID } from './contract';
+import { style } from './page';
+import { directoryEnabled, directoryHasRequest, readDirectory } from './project-directory';
+import { directoryPage } from './project-directory-page';
+import { publicRequestResponse } from './public-request-page';
+import { readPublicRequest } from './public-requests';
+import { publicResearchPages, publicResearchStyle } from './public-research';
+import { boundedDatabase } from './store';
+
+export const browseDirectoryLink='<p><a href="/public-projects">Browse public projects</a></p>';
+
+const headers = {
+  'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow', 'X-Web-Planning-Response': '1',
+  'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+function readResponse(request:Request, value:string, type:string) {
+  return new Response(request.method==='HEAD' ? null : value, {headers:{...headers,'Content-Type':type}});
+}
+function readOnly() {
+  return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
+}
+
+export function researchResponse(request:Request, url:URL):Response|undefined {
+  if(url.search) return;
+  if(url.pathname==='/auth/style.css' && request.method==='GET')
+    return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
+  const page=publicResearchPages.get(url.pathname);
+  if(page) return request.method==='GET' || request.method==='HEAD'
+    ? readResponse(request,page,'text/html; charset=utf-8') : readOnly();
+}
+
+// The email Worker can serve the public brief. The existing authenticated
+// request ingress owns applicant eligibility, submissions and recipient grants.
+function requestOrigin(env:Environment):string|null {
+  const value=env.PUBLIC_PROJECT_REQUEST_ORIGIN;
+  if(!value || value===env.APP_ORIGIN) return null;
+  try {
+    const url=new URL(value);
+    return url.protocol==='https:' && url.origin===value ? value : null;
+  } catch { return null; }
+}
+
+export async function directoryResponse(
+  request:Request, env:Environment, url:URL, recipient:boolean,
+):Promise<Response|undefined> {
+  if(!directoryEnabled(env)) return;
+  const path=url.pathname;
+  const list=path==='/public-projects' || path==='/public-projects.json';
+  const css=path==='/public-projects/style.css';
+  const brief=recipient && path.match(/^\/public-requests\/([a-f0-9-]{36})(\.json)?$/);
+  if(!list && !css && !brief && (recipient || !(path.startsWith('/research/') || path==='/auth/style.css'))) return;
+  try {
+    if(url.origin!==env.APP_ORIGIN || (request.headers.has('origin') && request.headers.get('origin')!==env.APP_ORIGIN))
+      fail('scope_denied',403);
+    if(!list && !css && !brief) return researchResponse(request,url);
+    if(request.method!=='GET' && request.method!=='HEAD') return readOnly();
+    if(css && !url.search) return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
+    const responseOrigin=recipient ? requestOrigin(env) : env.APP_ORIGIN;
+    if(list) {
+      const settings=responseOrigin ? env : {...env,REQUEST_APPLICATION_MODE:undefined};
+      const result=await readDirectory(settings,url.searchParams);
+      return path.endsWith('.json')
+        ? readResponse(request,JSON.stringify(result),'application/json; charset=utf-8')
+        : readResponse(request,directoryPage(result,url.searchParams),'text/html; charset=utf-8');
+    }
+    if(brief && !url.search && responseOrigin && UUID.test(brief[1])) {
+      const dbEnv={...env,DB:boundedDatabase(env.DB)};
+      if(await directoryHasRequest(dbEnv,brief[1])) {
+        const view=await readPublicRequest(dbEnv,brief[1],responseOrigin);
+        if(view.available && view.intake && await directoryHasRequest(dbEnv,brief[1])) {
+          const response=publicRequestResponse(view,Boolean(brief[2]));
+          return request.method==='HEAD' ? new Response(null,{headers:response.headers}) : response;
+        }
+      }
+    }
+    fail('not_found',404);
+  } catch(e) {
+    return new Response(request.method==='HEAD' ? null : JSON.stringify({error:e instanceof Refusal ? e.code : 'storage_unavailable'}),
+      {status:e instanceof Refusal ? e.status : 503,headers:{...headers,'Content-Type':'application/json'}});
+  }
+}

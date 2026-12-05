@@ -24,6 +24,10 @@ import { betaEnabled, betaEnrollment, betaQuotaRefusal, betaSchemaReady, enrollB
 import { betaFileRoute, betaProjectRoute, betaStartSection } from './beta-entry';
 import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
+import { directoryEnabled, ownerListing, saveListing } from './project-directory';
+import { browseDirectoryLink, directoryResponse } from './project-directory-http';
+import { listingPage } from './project-directory-page';
+import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
 import { REASSESSMENT_EXPORT } from "./return-reassessment";
@@ -38,7 +42,7 @@ import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
 import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, LARGE_PAIR_REQUEST_BYTES, EXCHANGE_REQUEST_BYTES, historyFiles, selectedFiles, validateFileExport } from "./files";
-import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, enrollmentForm, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Environment, type Principal } from "./access";
+import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, enrollmentForm, listingProjectId, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { append, completeExport, downloadFile, eraseWork, headBinding, headsCurrent, listWork, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
@@ -84,6 +88,37 @@ async function body(request:Request,limit=REQUEST_BYTES) {
   const text=await requestText(request,limit);
   try {return JSON.parse(text);}catch{fail("invalid_body");}
 }
+
+async function manageListing(request:Request, access:Access, asPage:boolean):Promise<Response> {
+  if(new URL(request.url).search) fail('invalid_directory_query');
+  if(request.method!=='GET' && request.method!=='POST') fail('method_not_allowed',405);
+  if(!asPage) {
+    if(!request.headers.has('x-web-planning-project')) fail('scope_denied',403);
+    if(request.method==='GET') return json(await ownerListing(access));
+    requireCsrf(access,request);
+    return json(await saveListing(access,await body(request,32_768)));
+  }
+  const csrf=csrfToken(access,request);
+  const formHeaders={...headers,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin','Set-Cookie':csrfCookie(access,csrf)};
+  if(request.method==='GET')
+    return new Response(listingPage(access,csrf,await ownerListing(access)),{headers:formHeaders});
+  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')
+    fail('invalid_form',415);
+  const form=new URLSearchParams(await requestText(request,32_768));
+  requireCsrf(access,request,form.get('csrf'));
+  const input=listingSubmission(form,access.env);
+  try {
+    await saveListing(access,input);
+  } catch(e) {
+    if(!(e instanceof Refusal) || ![400,409,422].includes(e.status)) throw e;
+    const current=await ownerListing(access);
+    const conflict=e.status===409 || current.revision!==input.revision;
+    const feedback={kind:conflict?'conflict' as const:'validation' as const,message:listingErrorMessage(conflict?'listing_changed':e.code),
+      draft:input.listing??undefined};
+    return new Response(listingPage(access,csrf,current,feedback),{status:conflict?409:e.status,headers:formHeaders});
+  }
+  return new Response(null,{status:303,headers:{...headers,Location:'/project-listing/'+access.project_id}});
+}
 function savedPlanning(r:Revision){
   return {definition:r.definition,sources:r.sources,relations:r.relations,...(r.files!==undefined?{files:r.files}:{})};
 }
@@ -102,12 +137,19 @@ function checkReplayedOccurrences(saved: Revision,edits: any[]) {
 export async function handle(request:Request,env:Environment,principal:Principal):Promise<Response> {
   try {
     const url=new URL(request.url), path=url.pathname;
+    if(principal.ingress!=='public-recipient') {
+      const publicRead=await directoryResponse(request,env,url,false);
+      if(publicRead) return publicRead;
+    }
+    const listingPageId=listingProjectId(path);
+    const listingRoute=listingPageId!==null || path==='/api/project-listing';
+    if(listingRoute && !directoryEnabled(env)) fail('not_found',404);
     const successor=path.match(/^\/(continue|api\/continuation)\/([a-f0-9-]{36})(.*)$/);
     const participant=path.match(/^\/(participate|api\/participation)\/([a-f0-9-]{36})(.*)$/);
     const publicHome=path==='/'&&!url.search&&!request.headers.has('x-web-planning-project') || path==='/projects';
     const receivedPage=path==='/shared-work' || path==='/api/shared-work';
     const sharedEntry=sharedHomeEnabled(env) && (publicHome||receivedPage||path==='/continuation.js'||path==='/style.css');
-    const betaPath=publicHome || path==='/beta/enroll' || path==='/file-requests' || (participant && betaFileRoute(participant)) || betaProjectRoute(path);
+    const betaPath=publicHome || listingRoute || path==='/beta/enroll' || path==='/file-requests' || (participant && betaFileRoute(participant)) || betaProjectRoute(path);
     const beta=principal.ingress==='public-recipient' && betaPath && sharedHomeEnabled(env) && betaEnabled(env)
       && env.PARTICIPATION_MODE==='verified-recipient-v1' && await betaSchemaReady(env.DB);
     const canIssueBetaLinks=env.PUBLIC_RECIPIENT_ORIGIN===env.APP_ORIGIN;
@@ -259,6 +301,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/api/shared-work')return json(shared);
       let section=sharedSection(shared,!!cursor);
       if(!publicHome)return html(sharedHomePage(section,home.signout));
+      if(directoryEnabled(env))section=browseDirectoryLink+section;
       if(beta){
         section=fileRequestSection(await receivedFileRequests(home))+section;
         const state=await betaEnrollment(env,home.DB,home.principalHash);
@@ -278,7 +321,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     const access=await authorize(request,env,principal,undefined,accountEntry);
     if(accountEntry){
       if(request.method==='GET'&&!url.search&&(path==='/'||path==='/projects')){
-        const csrf=csrfToken(access,request);return html(projectEntryPage(csrf,access),{'Set-Cookie':csrfCookie(access,csrf)});
+        const csrf=csrfToken(access,request);return html(projectEntryPage(csrf,access,directoryEnabled(env)?browseDirectoryLink:''),{'Set-Cookie':csrfCookie(access,csrf)});
       }
       if(path==='/api/projects'){
         if(request.method==='GET'){
@@ -292,6 +335,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/publications.js'&&request.method==='GET'&&!url.search)return new Response(publicationsScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       if(path==='/projects.js'&&request.method==='GET'&&!url.search)return new Response(projectsClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
     }
+    if(listingRoute) return await manageListing(request,access,listingPageId!==null);
     const applications=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications(?:\/(intake|decide|resolve))?$/);
     if(applications && UUID.test(applications[1]) && UUID.test(applications[2])){
       const [,workId,pub,operation]=applications;
