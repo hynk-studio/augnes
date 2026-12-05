@@ -187,7 +187,7 @@ export async function reconstructWorks(s:Store,works:{chain:Revision[];bodies:Fi
   if(chunks.length>16)fail("reconstruction_budget_exceeded",422);
   // A CHECK-constrained assertion is the first statement in the same transaction.
   // Emptiness includes erased IDs: reconstruction cannot resurrect erased work.
-  const accessTables=await s.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('web_planning_continuation','web_planning_participation','web_planning_public_request')").all<{name:string}>();
+  const accessTables=await s.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('web_planning_continuation','web_planning_participation','web_planning_public_request','web_planning_project_listing')").all<{name:string}>();
   const availableTables=new Set(accessTables.results.map(row=>row.name));
   const continuations=availableTables.has('web_planning_continuation'),grants=availableTables.has('web_planning_participation'),publications=availableTables.has('web_planning_public_request');
   await s.DB.batch([
@@ -200,6 +200,9 @@ export async function reconstructWorks(s:Store,works:{chain:Revision[];bodies:Fi
     ...(grants?[s.DB.prepare("UPDATE web_planning_participation SET revoked_at=COALESCE(revoked_at,?) WHERE workspace_id=? AND project_id=?").bind(new Date().toISOString(),s.workspace_id,s.project_id)]:[]),
     ...(continuations?[s.DB.prepare("UPDATE web_planning_continuation SET revoked_at=COALESCE(revoked_at,?) WHERE workspace_id=? AND project_id=?").bind(new Date().toISOString(),s.workspace_id,s.project_id)]:[]),
     ...(publications?[s.DB.prepare("UPDATE web_planning_public_request SET revoked_at=COALESCE(revoked_at,?) WHERE workspace_id=? AND project_id=?").bind(new Date().toISOString(),s.workspace_id,s.project_id)]:[]),
+    ...(availableTables.has('web_planning_project_listing')?[s.DB.prepare(`UPDATE web_planning_project_listing
+      SET material=NULL,search_name=NULL,search_text=NULL,revision=revision+1
+      WHERE workspace_id=? AND project_id=? AND material IS NOT NULL`).bind(s.workspace_id,s.project_id)]:[]),
     ...chunks.map(rows => s.DB.prepare(`INSERT INTO web_planning_revision
       (workspace_id,project_id,work_id,revision,fingerprint,request_key,request_fingerprint,envelope)
       SELECT json_extract(value,'$.workspace_id'),json_extract(value,'$.project_id'),json_extract(value,'$.work_id'),

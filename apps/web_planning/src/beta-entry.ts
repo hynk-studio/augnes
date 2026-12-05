@@ -7,8 +7,8 @@ const projectRoutes = new Set([
   '/api/projects', '/api/project', '/api/project/continuation', '/api/works', '/api/works/search',
   '/api/works/match', '/api/drafts', '/api/capacity',
 ]);
-// Project-bound editor and file exchange. Deployment recovery, public listings and
-// work succession have their own authority and are not actions of a beta author.
+// Project-bound editor and file exchange. The optional project directory has
+// its own owner route. Deployment recovery and work succession stay separate.
 const workRoutes = new Set([
   '', 'ticket', 'save', 'resolve', 'erase', 'context', 'history', 'export', 'reading-export',
   'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return',

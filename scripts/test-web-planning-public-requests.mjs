@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { startLocal, fixtureScope, dispatchNavigation } from './web-planning-local-runtime.mjs';
 import { checkPublicRequests } from './web-planning-public-request-checks.mjs';
+import { checkProjectDirectory } from './test-web-planning-project-directory.mjs';
 import { checkPublicationClient } from './test-web-planning-publication-client.mjs';
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 if (!root) throw Error('owned_test_root_required');
@@ -31,9 +32,11 @@ async function newWork(c, definition, notes) {
   return { id: r.data.work_id, input: { ticket: r.data.ticket, definition, notes } };
 }
 const save = (c, w) => c.request('/api/work/' + w.id + '/save', w.input);
+const passed = name => { checks++; console.log(name); };
 try {
   await checkPublicationClient();
-  await checkPublicRequests({ start, client, newWork, save, passed: name => { checks++; console.log(name); } });
+  await checkPublicRequests({ start, client, newWork, save, passed });
+  await checkProjectDirectory({ root, passed });
   console.log(JSON.stringify({ public_request_checks: checks, hosted_publication: false, independent_participation: false, deciding_evidence: false }));
 } finally {
   for (const s of servers.reverse()) await s.close();

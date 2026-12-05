@@ -17,13 +17,14 @@ async function requireApplications(s:Context) {
     .first<{version:number;present:number}>();
   if(row?.version!==6 || row.present!==2) fail('application_migration_required',503);
 }
-function scopeValues(env:Environment) {
+export function publicationScopeValues(env:Environment) {
   return [env.WORKSPACE_ID,env.PROJECT_ID,env.AUTHOR_REF,hash(login(env.OWNER_EMAIL)!),Number(projectEntryEnabled(env))];
 }
 
 // These expressions run inside the same SQLite statement as each change. A
 // reader's earlier observation cannot authorize a grant once its basis moves.
-const publications = `WITH config(workspace,project,author,owner,multi) AS (VALUES (?,?,?,?,?)),
+export const publicationScope = 'WITH config(workspace,project,author,owner,multi) AS (VALUES (?,?,?,?,?))';
+export const publications = `${publicationScope},
 scoped AS NOT MATERIALIZED (
   SELECT p.* FROM web_planning_public_request p JOIN config c ON c.workspace=p.workspace_id
   JOIN web_planning_workspace w ON w.workspace_id=p.workspace_id AND w.project_id=p.project_id
@@ -51,8 +52,8 @@ accepting AS NOT MATERIALIZED (
   SELECT p.* FROM live p WHERE (SELECT enabled FROM web_planning_intake_event WHERE publication_id=p.publication_id ORDER BY version DESC LIMIT 1)=1
 )`;
 
-const capacity = `(SELECT COUNT(*) FROM web_planning_request_application t WHERE t.publication_id=p.publication_id)<${APPLICATION_LIMITS.perPublication}
-  AND (SELECT COUNT(*) FROM (SELECT 1 FROM web_planning_request_application t
+export const publicationHasCapacity = `(SELECT COUNT(*) FROM web_planning_request_application t WHERE t.publication_id=p.publication_id)<${APPLICATION_LIMITS.perPublication}`;
+const capacity = `${publicationHasCapacity} AND (SELECT COUNT(*) FROM (SELECT 1 FROM web_planning_request_application t
     WHERE t.applicant_hash=? AND t.decision IS NULL AND t.invalidated_at IS NULL AND t.expires>${now}
       AND EXISTS (SELECT 1 FROM live q WHERE q.publication_id=t.publication_id AND q.material_fingerprint=t.material_fingerprint)
     LIMIT ${APPLICATION_LIMITS.pendingPerPrincipal}))<${APPLICATION_LIMITS.pendingPerPrincipal}`;
@@ -93,7 +94,7 @@ async function readApplicant(s:ApplicantAccess) {
       SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient!=?
     ) AND a.application_id IS NULL AND ${capacity} AS available
     FROM scoped p LEFT JOIN web_planning_request_application a ON a.publication_id=p.publication_id AND a.applicant_hash=?
-    WHERE p.publication_id=?`).bind(...scopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,s.principalHash,s.publicationId)
+    WHERE p.publication_id=?`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,s.principalHash,s.publicationId)
     .first<ApplicationRow & {publication_fingerprint:string;available:number}>();
   if(!row) fail('application_unavailable',404);
   return row;
@@ -127,7 +128,7 @@ export async function submitApplication(s:ApplicantAccess,input:Input) {
     SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})
     FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient!=?
       AND ${capacity} ON CONFLICT DO NOTHING`)
-    .bind(...scopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),
+    .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash).run();
   const saved=await readApplicant(s);
   if(!saved.application_id)fail('application_unavailable',409);
@@ -166,7 +167,7 @@ export async function configureIntake(s:Access,workId:string,pub:string,input:In
     AND p.issuer_hash=? AND p.material_fingerprint=? AND
     COALESCE((SELECT MAX(version) FROM web_planning_intake_event WHERE publication_id=p.publication_id),0)=?
     ON CONFLICT DO NOTHING`)
-    .bind(...scopeValues(s.env),input.expected_version+1,op,Number(input.enabled),pub,s.project_id,workId,
+    .bind(...publicationScopeValues(s.env),input.expected_version+1,op,Number(input.enabled),pub,s.project_id,workId,
       s.principalHash,publication.row.material_fingerprint,input.expected_version).run();
   const saved=await byOperation();if(!saved)fail('intake_changed',409);
   return reconcile(saved);
@@ -179,7 +180,7 @@ export async function listApplications(s:Access,workId:string,pub:string,cursor:
   const {results}=await s.DB.prepare(`${publications} SELECT ${applicationColumns} FROM scoped p
     JOIN web_planning_request_application a ON a.publication_id=p.publication_id
     WHERE p.publication_id=? AND p.project_id=? AND p.work_id=? AND p.issuer_hash=? AND a.application_id>?
-    ORDER BY a.application_id LIMIT ?`).bind(...scopeValues(s.env),pub,s.project_id,workId,s.principalHash,cursor,APPLICATION_LIMITS.pageSize+1)
+    ORDER BY a.application_id LIMIT ?`).bind(...publicationScopeValues(s.env),pub,s.project_id,workId,s.principalHash,cursor,APPLICATION_LIMITS.pageSize+1)
     .all<ApplicationRow>();
   const page=results.slice(0,APPLICATION_LIMITS.pageSize);
   return {intake:intakeView(current),applications:page.map(row=>ownerView(s.env,row)),
@@ -189,7 +190,7 @@ async function ownerApplication(s:Access,workId:string,pub:string,id:string) {
   const row=await s.DB.prepare(`${publications} SELECT ${applicationColumns} FROM scoped p
     JOIN web_planning_request_application a ON a.publication_id=p.publication_id
     WHERE p.publication_id=? AND p.work_id=? AND p.project_id=? AND p.issuer_hash=? AND a.application_id=?`)
-    .bind(...scopeValues(s.env),pub,workId,s.project_id,s.principalHash,id).first<ApplicationRow>();
+    .bind(...publicationScopeValues(s.env),pub,workId,s.project_id,s.principalHash,id).first<ApplicationRow>();
   if(!row)fail('application_unavailable',404);
   return row;
 }
@@ -233,7 +234,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
       AND EXISTS(SELECT 1 FROM ${table} p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
         AND p.material_fingerprint=a.material_fingerprint AND p.material_fingerprint=? AND p.issuer_hash=?
         AND p.issuer_hash!=a.applicant_hash AND p.original_recipient!=a.applicant_hash)`)
-    .bind(...scopeValues(s.env),decision,op,digest,grantId,pub,id,prior.applicant_hash,prior.applicant_login,
+    .bind(...publicationScopeValues(s.env),decision,op,digest,grantId,pub,id,prior.applicant_hash,prior.applicant_login,
       approve?input.expires:prior.expires,op,workId,s.project_id,publication.row.material_fingerprint,s.principalHash);
   if(approve && prepared) {
     // Only this decision can install this freshly generated grant ID. A losing
