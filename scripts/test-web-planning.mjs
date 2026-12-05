@@ -42,15 +42,18 @@ import { checkSitesArtifact, exerciseSitesBootstrap } from './web-planning-sites
 import { checkCapacity } from './web-planning-capacity-checks.mjs';
 import { checkBranching } from './web-planning-branch-checks.mjs';
 import { checkCloudflarePlanning } from './web-planning-cloudflare-checks.mjs';
-import { runWebPlanningCheckGroup } from './web-planning-check-group.mjs';
+import { runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
 import { checkWebPlanningGroupLifecycle } from './test-web-planning-check-group.mjs';
+const selectedSegments=selectWebPlanningD1Segments(process.argv.slice(2));
 const root=process.env.AUGNES_CANONICAL_TEMP_ROOT;if(!root)throw new Error('owned_test_root_required');
+if(selectedSegments.includes('foundation')){
 console.log(JSON.stringify({web_planning_group_lifecycle:await checkWebPlanningGroupLifecycle()}));
 console.log(JSON.stringify({web_planning_browser_observation_contract:await checkWebPlanningBrowserObservation()}));
 console.log(JSON.stringify({web_planning_interception_diagnostics_contract:await checkWebPlanningInterceptionDiagnostics()}));
 console.log(JSON.stringify({web_planning_touch_transport_contract:await checkWebPlanningTouchTransport()}));
 console.log(JSON.stringify({web_planning_download_completion_contract:await checkWebPlanningDownloadCompletion()}));
 await checkContinuationClient();
+}
 let local;const open=[];let checks=0;
 function passed(name){checks++;console.log('web-planning: '+name);}
 const scope={workspace_id:fixtureScope.workspace_id,project_id:fixtureScope.project_id};
@@ -77,15 +80,19 @@ async function save(c,w){return c.request('/api/work/'+w.id+'/save',w.input);}
 async function edit(c,saved,goal){const t=await c.request('/api/work/'+saved.work_id+'/ticket',{expected:headBinding(saved)});assert.equal(t.status,200);return {id:saved.work_id,input:{ticket:t.data.ticket,definition:{...saved.definition,goal},notes:saved.sources.map(s=>({text:s.bounded_summary,source:s.compatibility_source_ref.external_id,observed_at:s.external_ref.observed_at??null,provenance:s.trust_class,label:s.why_included}))}};}
 async function start(name,options={}){const dir=path.join(root,name);await mkdir(dir,{recursive:true});const s=await startLocal({root:dir,...options});open.push(s);return s;}
 async function group(name,run){const before=checks;return runWebPlanningCheckGroup({name,open,run,checks:()=>checks-before});}
+const completedSegments=[];
+async function segment(name,run){if(selectedSegments.includes(name)){await run();completedSegments.push(name);}}
+// Each isolated segment retains the original build-leak sentinel environment.
+process.env.OWNER_EMAIL='web-planning-artifact-secret-sentinel';
+process.env.REQUEST_SECRET='web-planning-artifact-secret-sentinel';
 try {
+ await segment('foundation',async()=>{
  await group('core',async()=>{
  await checkPublicationClient();
  await checkProjectEntryClient();
  new Script(await readFile(path.join(webRoot,'src/client.js.txt'),'utf8'));
  new Script(await readFile(path.join(webRoot,'src/participation-client.js.txt'),'utf8'));
  const artifact=path.join(root,'artifact');
- process.env.OWNER_EMAIL='web-planning-artifact-secret-sentinel';
- process.env.REQUEST_SECRET='web-planning-artifact-secret-sentinel';
  await checkWebPlanningBuildInputs(artifact);
  const code=await readFile(path.join(artifact,'server/index.js'),'utf8');
  const runtimeConfig=await checkSitesArtifact(artifact,code);
@@ -227,6 +234,8 @@ try {
  await group('historical-incorporation',()=>checkHistoricalIncorporation({start,client,passed,root,open}));
  await group('branching',()=>checkBranching({start,client,newWork,save,edit,passed,open}));
  await group('files',()=>checkFiles({start,client,newWork,save,passed,root,open}));
+ });
+ await segment('returns',async()=>{
  await group('file-exchanges',()=>checkFileExchanges({start,client,newWork,save,root,passed}));
  await group('return-continuation',()=>checkReturnContinuation({start,client,newWork,save,passed}));
  await group('return-reassessment',()=>checkReturnReassessment({start,client,newWork,save,passed}));
@@ -238,6 +247,8 @@ try {
  await group('scope-journal',()=>checkScopeJournalRetirement({root,passed}));
  await group('independent-projects',()=>checkIndependentProjects({start,root,passed}));
  await group('continuation',()=>checkWorkContinuation({start,root,passed}));
+ });
+ await segment('recovery',async()=>{
  await group('large-exchanges',()=>checkLargeExchanges({start,client,newWork,save,passed}));
  await group('ordinary-files',()=>checkOrdinaryFiles({start,client,newWork,save,passed,open}));
  await group('story',()=>checkStoryWriting({start,client,newWork,save,passed}));
@@ -245,5 +256,7 @@ try {
  await group('directions',()=>checkDirections({start,client,newWork,save,passed}));
  await group('cloudflare',()=>checkCloudflarePlanning({root,start,client,newWork,save,edit,passed,open}));
  await group('cumulative-history',()=>checkCumulativeHistory({root,start,client,newWork,save,edit,passed,open}));
- console.log(JSON.stringify({web_planning_d1_checks:checks,storage:'Miniflare/workerd D1',hosted_acceptance:false}));
+ });
+ assert.deepEqual(completedSegments,selectedSegments);
+ console.log(JSON.stringify({web_planning_d1_checks:checks,segments:completedSegments,storage:'Miniflare/workerd D1',hosted_acceptance:false}));
 } finally {if(!open.length)console.log('web_planning_owned_runtime_cleanup_complete');}

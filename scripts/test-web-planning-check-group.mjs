@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { runWebPlanningCheckGroup } from './web-planning-check-group.mjs';
+import { runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
 
 export async function checkWebPlanningGroupLifecycle() {
+  const segments = ['foundation', 'returns', 'recovery'];
+  assert.deepEqual(selectWebPlanningD1Segments([]), segments);
+  for (const segment of segments) assert.deepEqual(selectWebPlanningD1Segments([segment]), [segment]);
+  for (const args of [['return'], [''], ['foundation', 'recovery']])
+    assert.throws(() => selectWebPlanningD1Segments(args), /one Web D1 segment/);
   const events = [], open = [], logs = [];
   const runtime = (name, failure) => ({ async close() {
     await new Promise(resolve => setImmediate(resolve));
@@ -65,7 +70,7 @@ export async function checkWebPlanningGroupLifecycle() {
   await assert.rejects(invoke(async () => assert.fail('must not start the next group')),
     /previous_group_not_settled/);
 
-  return { passed: true, controls: 6, async_cleanup: true, original_failure_preserved: true,
+  return { passed: true, controls: 9, complete_segment_selection: true, async_cleanup: true, original_failure_preserved: true,
     all_closes_attempted: true, unsettled_group_refused: true };
 }
 

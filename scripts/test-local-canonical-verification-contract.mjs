@@ -1016,7 +1016,9 @@ assert.equal(
 );
 
 const integrationChildren = [
-  "web-planning-d1",
+  "web-planning-d1-foundation",
+  "web-planning-d1-returns",
+  "web-planning-d1-recovery",
   "project-verify-material",
   "project-verify-lifecycle",
   "project-verify-production-lifecycle",
@@ -1155,7 +1157,6 @@ requireText(legacyReconstruction.block, "timeoutMs: 600_000", "legacy RC1 retain
 const selectionReconstruction = readCanonicalChildRegistration(integrationSource, "reconstruction-selection-conformance");
 for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 1_200_000', 'requireNaturalExit: true', '"--selection-profile"', '"process-owning"'])
   requireText(selectionReconstruction.block, fragment, "prospective RC1 has one bounded observation and recovery owner");
-const webPlanningRegistration = readCanonicalChildRegistration(integrationSource, "web-planning-d1");
 const profileContributionRegistration = readCanonicalChildRegistration(integrationSource, "operating-profile-contribution");
 for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 150_000', 'requireNaturalExit: true', '"database"', '"migrations"', '"filesystem"', '"process-owning"', '"listener-port-owning"', '"mutable-module-state"', '"scripts/test-operating-profile-contribution.ts"'])
   requireText(profileContributionRegistration.block, fragment, "profile contribution retains one bounded persistence and process owner");
@@ -1165,8 +1166,12 @@ for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 150_000', 'req
   requireText(nativeMethodRegistration.block, fragment, "cross-project method use retains bounded native owners and process settlement");
 for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 150_000', 'requireNaturalExit: true', '"database"', '"migrations"', '"filesystem"', '"process-owning"', '"listener-port-owning"', '"mutable-module-state"', '"scripts/test-profile-task-continuation.ts"'])
   requireText(profileContinuationRegistration.block, fragment, "cross-task continuation retains bounded ordinary writers and process ownership");
-for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 120_000', 'requireNaturalExit: true', '"scripts/test-web-planning.mjs"', '"backup-restore"'])
-  requireText(webPlanningRegistration.block, fragment, "web planning D1 retains one bounded storage and recovery owner");
+for (const segment of ['foundation', 'returns', 'recovery']) {
+  const registration = readCanonicalChildRegistration(integrationSource, 'web-planning-d1-' + segment);
+  for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 120_000', 'requireNaturalExit: true',
+    'exclusive: true', `"scripts/test-web-planning.mjs", "${segment}"`, '"backup-restore"'])
+    requireText(registration.block, fragment, "each web planning D1 segment retains a bounded storage and recovery owner");
+}
 for (const id of ["project-work-initialization", "project-work-expectation", "project-work-scoped-host"]) {
   const registration = readCanonicalChildRegistration(integrationSource, id);
   requireText(registration.block, `timeoutMs: 30_000`, `${id} deadline changed`);

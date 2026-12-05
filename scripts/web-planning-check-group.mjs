@@ -1,6 +1,14 @@
 // The aggregate keeps its existing order and shared on-disk fixtures. Only
 // runtimes owned by the completed group end here; the outer child owns the
 // overall deadline and final process-tree cleanup.
+export const WEB_PLANNING_D1_SEGMENTS = Object.freeze(['foundation', 'returns', 'recovery']);
+
+export function selectWebPlanningD1Segments(args) {
+  if (args.length > 1 || (args.length === 1 && !WEB_PLANNING_D1_SEGMENTS.includes(args[0])))
+    throw new Error('Use no argument or one Web D1 segment: ' + WEB_PLANNING_D1_SEGMENTS.join(', '));
+  return args.length ? [args[0]] : [...WEB_PLANNING_D1_SEGMENTS];
+}
+
 export async function runWebPlanningCheckGroup({ name, open, run, checks, log = console.log }) {
   if (open.length) throw new Error('web_planning_previous_group_not_settled');
   const started = performance.now();
