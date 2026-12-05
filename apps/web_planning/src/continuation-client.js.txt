@@ -15,7 +15,7 @@ function controls(){
   }
   $('refresh').disabled=busy;$('refresh').textContent=pending?'Read current work (pending save retained)':'Read current work';
 }
-async function api(path,body){
+async function scopedResponse(path,body){
   if(lost)throw Error('access_denied');
   const r=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'x-web-planning-project':scope.project_id,...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':meta('csrf-token')})},
@@ -28,7 +28,11 @@ async function api(path,body){
     if($('grants'))$('grants').replaceChildren();if($('limits'))$('limits').textContent='';
     throw Error('Access ended. Private content was cleared; a pending operation remains unresolved.');
   }
-  const value=await r.json();if(lost)throw Error('access_denied');if(!r.ok)throw Error(value.error??'storage_unavailable');return value;
+  if(!r.ok){const value=await r.json();throw Error(value.error??'storage_unavailable');}
+  return r;
+}
+async function api(path,body){
+  const value=await (await scopedResponse(path,body)).json();if(lost)throw Error('access_denied');return value;
 }
 function addText(parent,tag,text){
   const element=document.createElement(tag);
@@ -48,6 +52,15 @@ function recordLink(parent,revision){
 }
 function attachmentPath(kind,revision,index){
   return root+'/'+kind+'/'+revision.revision+'/'+revision.fingerprint.slice(7)+'/'+index;
+}
+function addSharedOriginalImage(parent, file, mediaType, download) {
+  const displayed = current;
+  addOriginalPngView(parent, { ...file, media_type: mediaType }, async () => {
+    const response = await scopedResponse(download);
+    const bytes = await verifiedOriginalBytes(file, await response.arrayBuffer());
+    if (!bytes) throw Error('file_content_integrity');
+    return bytes;
+  }, () => !lost && current === displayed, displayed.expires);
 }
 function sameFile(a,b){
   return a && b && a.name===b.name && a.digest===b.digest && a.bytes===b.bytes && a.role===b.role;
@@ -117,7 +130,9 @@ function showFileDecision(parent,revision,useRecord,history,head){
   const file=returned?source?.exchange?.artifacts[evidence.index]?.file:source?.files?.[evidence.index];
   if(source && source.work_id===evidence.ref.work_id && source.fingerprint===evidence.ref.fingerprint && sameFile(file,evidence.file)){
     const link=addText(parent,'a','Download evidence: '+file.name+' · Revision '+source.revision+' (untrusted attachment)');
-    link.href=attachmentPath(returned?'exchange-files':'files',source,evidence.index);
+    const download=attachmentPath(returned?'exchange-files':'files',source,evidence.index);
+    link.href=download;
+    addSharedOriginalImage(parent,file,returned?source.exchange.artifacts[evidence.index].media_type:null,download);
   }else{
     paragraph(parent,'Referenced evidence: '+evidence.file.name+' · Revision '+evidence.ref.revision+'. The original is outside this shared history.');
   }
@@ -228,7 +243,8 @@ function show(value){
     if(!manage)label.id='revision-'+r.revision;
     content.textContent=JSON.stringify(r,null,2);record.append(label,content);archive.append(record);
     if(!manage)for(const [kind,files] of [['files',r.files??[]],['exchange-files',r.exchange?.artifacts??[]]])for(const [index,item] of files.entries()){const f=item.file??item;
-      const a=addText(archive,'a','Revision '+r.revision+': '+f.name+' (untrusted attachment)');a.href=attachmentPath(kind,r,index);archive.append(document.createElement('br'));
+      const a=addText(archive,'a','Revision '+r.revision+': '+f.name+' (untrusted attachment)'),download=attachmentPath(kind,r,index);
+      a.href=download;addSharedOriginalImage(archive,f,item.media_type,download);archive.append(document.createElement('br'));
     }
   }
   controls();

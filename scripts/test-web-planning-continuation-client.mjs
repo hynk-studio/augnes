@@ -5,7 +5,9 @@ import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 
 export async function checkContinuationClient(){
-  const source=await readFile(new URL('../apps/web_planning/src/continuation-client.js.txt',import.meta.url),'utf8');
+  const scripts=['../apps/web_planning/src/continuation-client.js.txt','../apps/augnes_apps/scripts/exchange-image.cjs',
+    '../apps/web_planning/src/original-image.js.txt'];
+  const source=(await Promise.all(scripts.map(file=>readFile(new URL(file,import.meta.url),'utf8')))).join('\n');
   const head={revision:1,fingerprint:'sha256:'+'a'.repeat(64),definition:{goal:'Retain the venue conditions',success_criteria:['Confirm arrival']},sources:[],files:[]};
   async function client(manage,storage=new Map()){
     const elements=new Map(),posts=[],responses=[],events=new Map();let denied=false,reloads=0,readValue,readFailure;

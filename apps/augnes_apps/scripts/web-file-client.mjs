@@ -253,8 +253,9 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
       page.next!==(page.end===file.bytes?null:page.end))fail('Text page identity or extent mismatch.');
     return page;
   }
-  async function get(version,name) {
+  async function get(version,name,checkFile) {
     const {path,item,file}=await locate(version,name);
+    if (checkFile) checkFile(file);
     const response = await request(path);
     if (Number(response.headers.get('content-length')) !== file.bytes || file.bytes > 6291456) fail('File size mismatch.');
     const bytes = Buffer.from(await response.arrayBuffer());
