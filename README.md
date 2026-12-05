@@ -43,7 +43,9 @@ Augnes. [Research portfolio and participation guide](https://github.com/hynk-stu
 - **Palmer penguin bill depth and body mass.** The pooled slope was negative,
   and all six species-by-sex slopes were positive on the same 333 birds.
   [Published result](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724) ·
-  [Data and independent reproduction](https://github.com/hynk-studio/augnes/issues/1633)
+  [Repeat the eight fits with the pinned data](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7057186092) ·
+  [How an editor used the finding](https://github.com/hynk-studio/augnes/issues/1690#issuecomment-7014565131) ·
+  [Community reproduction and rerun](https://discuss.huggingface.co/t/can-your-data-agent-separate-the-effect-of-dropping-rows-from-the-effect-of-grouping-the-same-penguins-by-species-and-sex/192256)
 - **CSV, OpenRefine, and EPUB.** Two CSV readers agreed on 5,848 field values.
   You can report observations on [quoted CSV fields and line breaks](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7003942362),
   [OpenRefine recipes with a missing column](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7044820529),
