@@ -149,6 +149,14 @@ function ScopedSemanticReviewSurface({
     initialEditor?.draft, revisionEditorBinding?.draft, ...expectationDrafts.current.values(),
   ]);
   const revisionButtonRef = useRef<HTMLButtonElement>(null);
+  const currentWorkLinkFollowed = useRef(false);
+  const focusLinkedWorkHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    // The protected heading can appear after the browser has resolved the URL fragment.
+    if (!heading || currentWorkLinkFollowed.current || window.location.hash !== `#${heading.id}`) return;
+    currentWorkLinkFollowed.current = true;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start", behavior: "instant" });
+  }, []);
   const operatorMutationInFlight = useRef(false);
   const lastGuideSyncKey = useRef<string | null>(null);
   const lastTrustedResultRef = useRef<string | null>(null);
@@ -1072,6 +1080,7 @@ function ScopedSemanticReviewSurface({
               {firstWorkInitialization?.current_work ? (
                 <CurrentWorkDefinitionPanel
                   key={`${authenticatedSession?.session_id}:${firstWorkInitialization.project_id}:${firstWorkInitialization.current_packet?.packet_fingerprint}`}
+                  headingRef={focusLinkedWorkHeading}
                   definition={firstWorkInitialization.current_work}
                   decisionCriteria={firstWorkInitialization.decision_criteria}
                   selectedSources={firstWorkInitialization.selected_source_context}
@@ -1279,6 +1288,7 @@ function workRevisionEditorBindingKeyV01(
 }
 
 function CurrentWorkDefinitionPanel({
+  headingRef,
   previousPreparation, onPrepareNew,
   projectId, resultBasis,
   definition,
@@ -1292,6 +1302,7 @@ function CurrentWorkDefinitionPanel({
   revisionButtonRef,
   onRevise,
 }: {
+  headingRef: (heading: HTMLHeadingElement | null) => void;
   previousPreparation: ProjectWorkInitializationV01["previous_preparation"];
   projectId: string;
   resultBasis: ProjectWorkInitializationV01["prepared_from_result"];
@@ -1321,7 +1332,9 @@ function CurrentWorkDefinitionPanel({
         <p className={styles.kicker}>
           {isUnstarted ? "Unstarted work" : "Work definition"}
         </p>
-        <h2 id="current-work-definition-title">Current work definition</h2>
+        <h2 id="current-work-definition-title" className={styles.currentWorkHeading} ref={headingRef} tabIndex={-1}>
+          Current work definition
+        </h2>
       </div>
       <div className={styles.materialCard}>
         <strong>Goal</strong>

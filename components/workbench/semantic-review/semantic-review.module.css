@@ -289,6 +289,10 @@
   font-size: 1.15rem;
 }
 
+.currentWorkHeading {
+  scroll-margin-block-start: 1rem;
+}
+
 .panelHeader h3,
 .materialCard h3,
 .candidate h3 {
