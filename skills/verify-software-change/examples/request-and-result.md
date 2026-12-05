@@ -63,14 +63,28 @@ python3 -E -s -S -B received.py compare before.json after.json
 
 ### Observed result and handoff
 
+#### Profile version changes
+
+These two checks cover the requested profile versions in the local Linux x86_64
+fixture on Python 3.12.14. Each profile's status command ran before and after
+installation. The before column assesses the recorded baseline against the
+requested post-install version.
+
+| Version expectation | Before installation | After installation | Change |
+| --- | --- | --- | --- |
+| `default_profile` stays at 0.1 | [Met (0.1)](#default-before) | [Unmet (0.2)](#default-after) | New failure |
+| `selected_profile` reports candidate 0.2 | [Unmet (0.1)](#selected-before) | [Unmet (0.1)](#selected-after) | Target still unmet |
+
+#### Original check outputs
+
 | Check | Exit | Original stdout | Assessment |
 | --- | ---: | --- | --- |
-| Selected profile before | 0 | `{"version": "0.1", "ready": true}` | Baseline |
-| Other profile before | 0 | `{"version": "0.1", "ready": true}` | Baseline |
+| <a id="selected-before" name="selected-before"></a>Selected profile before | 0 | `{"version": "0.1", "ready": true}` | Baseline |
+| <a id="default-before" name="default-before"></a>Other profile before | 0 | `{"version": "0.1", "ready": true}` | Baseline |
 | Candidate directly | 0 | `{"version": "0.2", "ready": true}` | PASS |
 | Installer | 0 | `Install complete` | Completion only |
-| Requested profile after | 0 | `{"version": "0.1", "ready": true}` | FAIL: expected 0.2 |
-| Other profile after | 0 | `{"version": "0.2", "ready": true}` | FAIL: expected unchanged |
+| <a id="selected-after" name="selected-after"></a>Requested profile after | 0 | `{"version": "0.1", "ready": true}` | FAIL: expected 0.2 |
+| <a id="default-after" name="default-after"></a>Other profile after | 0 | `{"version": "0.2", "ready": true}` | FAIL: expected unchanged |
 
 Stderr was empty for every command. Both snapshot captures exited 0. Their
 comparison exited **1**, the helper's documented difference status, and returned:

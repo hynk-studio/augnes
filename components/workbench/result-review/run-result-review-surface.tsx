@@ -10,7 +10,7 @@ import {
   buildAIWorkplaneResultViewV01,
   compareAIWorkplaneGuideProjectV01,
 } from "@/lib/vnext/ai-workplane/ai-workplane-view";
-import type { ProjectRunResultDetailV01 } from "@/types/vnext/project-run-result";
+import type { ProjectRunCheckComparisonV01, ProjectRunResultDetailV01 } from "@/types/vnext/project-run-result";
 import type { ProjectGuideBriefV02 } from "@/types/vnext/guide-brief";
 import { SEMANTIC_VISUAL_PRIORITY } from "@/lib/vnext/semantic-visual/semantic-visual-contract";
 
@@ -167,6 +167,9 @@ export function RunResultReviewSurface({
                 {view.verification.blockers.map((item) => <li key={item}>{item}</li>)}
               </ul>
             ) : null}
+            {result.check_comparison && (
+              <ResultCheckComparison comparison={result.check_comparison} projectId={result.project_id} />
+            )}
           </section>
 
           <section
@@ -324,6 +327,57 @@ function ReviewableProposal({ result }: { result: ProjectRunResultDetailV01 }) {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{humanize(value)}</dd></div>;
+}
+
+const CHECK_GROUP_LABELS = {
+  new_failure: "New failures",
+  persistent_failure: "Still failing",
+  recovered: "Recovered",
+  unobserved: "Incomplete evidence",
+  not_comparable: "Not comparable",
+  still_passing: "Still passing",
+} as const;
+
+function ResultCheckComparison({ comparison, projectId }: {
+  comparison: ProjectRunCheckComparisonV01;
+  projectId: string;
+}) {
+  return (
+    <details className={styles.advancedDisclosure} data-result-check-comparison={comparison.basis.status}>
+      <summary>Compare checks with the previous result</summary>
+      <p className={styles.copy}>
+        {comparison.basis.target && <><code>{comparison.basis.target}</code>{" · "}</>}
+        {comparison.basis.reason}
+      </p>
+      <div className={styles.buttonRow}>
+        <a className={styles.linkButton} href={projectClientHref(comparison.before.inspector_href, projectId)}>
+          Open previous receipt
+        </a>
+        <a className={styles.linkButton} href={projectClientHref(comparison.after.inspector_href, projectId)}>
+          Open current receipt
+        </a>
+      </div>
+      <table className={styles.checkComparisonTable} aria-label="Previous and current check outcomes">
+        <thead><tr><th scope="col">Check</th><th scope="col">Previous</th><th scope="col">Current</th></tr></thead>
+        {Object.entries(CHECK_GROUP_LABELS).map(([group, label]) => {
+          const rows = comparison.rows.filter(row => row.group === group);
+          if (rows.length === 0) return null;
+          return (
+            <tbody key={group} data-check-change={group}>
+              <tr><th colSpan={3} scope="rowgroup">{label} ({rows.length})</th></tr>
+              {rows.map(row => (
+                <tr key={row.check_id}>
+                  <th scope="row">{humanize(row.check_id)}</th>
+                  <td>{row.before.status}{row.before.basis && row.before.basis !== "observed" && ` · ${row.before.basis}`}</td>
+                  <td>{row.after.status}{row.after.basis && row.after.basis !== "observed" && ` · ${row.after.basis}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          );
+        })}
+      </table>
+    </details>
+  );
 }
 
 function humanize(value: string): string {

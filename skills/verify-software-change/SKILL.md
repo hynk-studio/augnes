@@ -41,6 +41,8 @@ version change merely to create a demonstration.
 6. Write the requested result using the fields in the
    [handoff reference](references/handoff.md). Separate source inspection,
    deterministic/isolated execution, installed-host execution and user benefit.
+   When the same named checks have comparable results before and after the
+   change, you can lead with a [short change summary](references/handoff.md#optional-change-summary).
    Let a later worker identify the actual inputs, repeat a check, or refuse stale
    evidence. Preserve unresolved work and cleanup failures.
 

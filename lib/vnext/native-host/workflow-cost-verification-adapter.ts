@@ -4,13 +4,14 @@ import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { readSelectedWorkSources } from "@/lib/intake/selected-work-source-comparison";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../protocol-primitives";
-import { inspectNativeHostPhysicalRootIdentityV01 } from "./project-root-identity";
+import { fingerprintNativeHostPhysicalRootIdentityV01, inspectNativeHostPhysicalRootIdentityV01 } from "./project-root-identity";
 import { WORKFLOW_COST_VERIFIER_SOURCE } from "../workflow-cost-verifier-identity";
 import { WORKFLOW_COST_PROFILE, WORKFLOW_COST_VERIFIER, WORKFLOW_COST_ADAPTER, WORKFLOW_COST_CHECKS, WORKFLOW_COST_LIMITS,
   exactObject, normalizeWorkflowCostInputs, parseWorkflowCostJson, verifyWorkflowCostReport, workflowCostRequire as requireValue,
   WorkflowCostError, type WorkflowCostInputs } from "../workflow-cost-verifier";
 import type { NativeHostAdapterV01, NativeHostRootScopeV01, NativeHostResultV01 } from "@/types/vnext/native-host-adapter";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
+import type { ExternalRefV01 } from "@/types/vnext/external-ref";
 
 export { WORKFLOW_COST_ADAPTER };
 export const WORKFLOW_COST_SELECTION_SOURCE = "augnes:workflow-cost-verification-selection:v1";
@@ -23,6 +24,21 @@ export interface WorkflowCostSelection {
   basis: { path: string; digest: string; values: WorkflowCostInputs };
   report: { path: string; digest: string };
 }
+
+export const WORKFLOW_COST_CHECK_RUN_REF = "workflow_cost_check_run.v1";
+
+/** Bind the execution conditions observed by this verifier to exactly one checked selection. */
+export function workflowCostCheckRunFingerprint(
+  packet: TaskContextPacketV01, runId: string, selection: WorkflowCostSelection,
+  physicalRoot: string, runtime: string, predecessor: ExternalRefV01 | null,
+) {
+  return hash(canonical({
+    version: WORKFLOW_COST_CHECK_RUN_REF, workspace: packet.workspace_id, project: packet.project_id,
+    packet: packet.integrity.fingerprint, run: runId, selection, physical_root: physicalRoot, runtime,
+    predecessor: predecessor ? { id: predecessor.external_id, fingerprint: predecessor.source_ref } : null,
+  }));
+}
+
 export function workflowCostPath(value: unknown): string {
   requireValue(typeof value === "string" && value.length <= 160 && value.endsWith(".json") &&
     value.split("/").length <= 8 && value.split("/").every(part => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/u.test(part)), "workflow_cost_path_invalid");
@@ -127,6 +143,11 @@ export function createWorkflowCostVerificationAdapter(assertAdmission: () => Pro
         const finished = now(), binding = hash(canonical(selection));
         const hostRef = { ref_version: "external_ref.v0.1" as const, ref_type: "native_host_adapter", external_id: WORKFLOW_COST_ADAPTER,
           observed_at: finished, source_ref: WORKFLOW_COST_VERIFIER_SOURCE, compatibility_namespace: WORKFLOW_COST_PROFILE, trust_class: "direct_local_observation" as const };
+        const runtime = `node/${process.versions.node} v8/${process.versions.v8} ${process.platform}/${process.arch}`;
+        const checkRunRef = { ...hostRef, ref_type: WORKFLOW_COST_CHECK_RUN_REF, external_id: runtime,
+          source_ref: workflowCostCheckRunFingerprint(request.packet, request.run_id, selection,
+            fingerprintNativeHostPhysicalRootIdentityV01(request.root_scope.physical_root_identity), runtime,
+            "predecessor_receipt_ref" in request.packet_lineage ? request.packet_lineage.predecessor_receipt_ref : null) };
         const checks: Record<string, boolean> = { workflow_cost_source_binding: true, ...verified.checks, workflow_cost_read_only: true };
         const output: NativeHostResultV01 = { result_version: "native_host_result.v0.1", request_id: request.request_id, run_id: request.run_id,
           outcome: "completed", public_stop_reason: null, started_at: started, finished_at: finished, host_refs: [hostRef],
@@ -143,8 +164,12 @@ export function createWorkflowCostVerificationAdapter(assertAdmission: () => Pro
           uncertainty: ["Probabilities are stipulated; empirical support and stationary applicability remain unresolved. Arithmetic consistency establishes no deadline, causal benefit or semantic acceptance. Mandatory verification remains in both alternatives."],
           gaps: Object.entries(checks).filter(([, passed]) => !passed).map(([id]) => id),
           proposed_next_steps: ["Review the source-bound result and unresolved applicability before selecting a successor task."],
-          capability_coverage: [{ capability: WORKFLOW_COST_PROFILE, coverage: "enforced", source_ref: hostRef,
-            notes: ["Fixed trusted in-process verifier; two bounded data files; no subprocess, commands, file mutation, provider or network operations."] }],
+          capability_coverage: [
+            { capability: WORKFLOW_COST_PROFILE, coverage: "enforced", source_ref: hostRef,
+              notes: ["Fixed trusted in-process verifier; two bounded data files; no subprocess, commands, file mutation, provider or network operations."] },
+            { capability: WORKFLOW_COST_CHECK_RUN_REF, coverage: "observed", source_ref: checkRunRef,
+              notes: ["The in-process verifier recorded its runtime and the exact selection checked in this run."] },
+          ],
           adapter_extension: { extension_version: "workflow_cost_verification_extension.v1", adapter_kind: "workflow_cost_verification",
             bounded_metadata: { live_host_invoked: true, packet_delivery_initiated: true, local_read_only_operation: true, raw_provider_payload_included: false,
               selection_binding: binding, criteria_binding: WORKFLOW_COST_CRITERIA, verifier_source: WORKFLOW_COST_VERIFIER_SOURCE } } };

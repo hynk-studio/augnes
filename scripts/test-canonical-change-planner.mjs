@@ -43,6 +43,11 @@ const temporaryRoot = mkdtempSync(path.join(tmpdir(), "ag-planner-"));
 const results = [];
 const comparisons = [];
 const repositorySeeds = new Map();
+const plannerInputNames = [
+  "canonical-change-planner.mjs", "canonical-verification-selection.mjs", "canonical-revision-reader.mjs",
+  "codex-reuse-verification-ownership.mjs", "local-canonical-closeout-budgets.mjs",
+  "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json",
+];
 const projectExperienceVerificationPaths = [
   "scripts/browser-validate-project-experience-v1.mjs",
   "scripts/project-experience-browser-fixture-v1.ts",
@@ -83,10 +88,19 @@ try {
     const load = name => import(pathToFileURL(path.join(snapshotRoot, "scripts", name)).href);
     const planner = await load("canonical-change-planner.mjs");
     const executor = await load("run-local-canonical-verification.mjs");
+    const catalogPath = "scripts/test-canonical-change-planner.mjs";
+    const inputPaths = plannerInputNames.map(name => "scripts/" + name);
+    const [catalogBlob, ...inputBlobs] = git(sourceRoot, ["hash-object", "--no-filters", catalogPath, ...inputPaths]).trim().split("\n");
     comparison = {
       base: comparisonBase,
       plan: planner.planCanonicalChange,
       phases: executor.buildPhasePlan,
+      sources: {
+        before: { commit: comparisonBase },
+        after: { checkout_head: git(sourceRoot, ["rev-parse", "HEAD"]).trim(),
+          planner_inputs: Object.fromEntries(inputPaths.map((file, i) => [file, inputBlobs[i]])) },
+        shared_catalog: { path: catalogPath, blob: catalogBlob },
+      },
     };
   }
   runDocumentationScopeCases();
@@ -586,9 +600,7 @@ try {
   );
   {
     const repo = createRepository("verifier-review");
-    for (const name of ["canonical-change-planner.mjs", "canonical-verification-selection.mjs",
-      "canonical-revision-reader.mjs", "codex-reuse-verification-ownership.mjs",
-      "local-canonical-closeout-budgets.mjs", "browser-verification-owners.v1.json", "local-canonical-change-owners.v1.json"]) {
+    for (const name of plannerInputNames) {
       repo.write("scripts/" + name, readFileSync(new URL("./" + name, import.meta.url), "utf8"));
     }
     const verifier = "scripts/local-canonical-interruption-witness.mjs";
@@ -1021,22 +1033,28 @@ try {
   runCanonicalRevisionPathEncodingCases();
   runRepositoryIsolationCase();
 
+  printResult("pass");
+} catch (error) {
+  if (comparison?.markdown) printResult("fail");
+  throw error;
+} finally {
+  rmSync(temporaryRoot, { recursive: true, force: true });
+}
+
+function printResult(status) {
   console.log(
     JSON.stringify(
       {
         test: "canonical-change-planner",
-        status: "pass",
+        status,
         cases: results,
-        fail_closed: true,
-        documentation_validation: true,
-        ...(comparison ? { comparison_base: comparison.base, comparisons } : {}),
+        ...(status === "pass" ? { fail_closed: true, documentation_validation: true } : {}),
+        ...(comparison ? { comparison_base: comparison.base, comparisons, markdown_case_comparison: comparison.markdown } : {}),
       },
       null,
       2,
     ),
   );
-} finally {
-  rmSync(temporaryRoot, { recursive: true, force: true });
 }
 
 function runEnvironmentRoutingCases() {
@@ -1935,14 +1953,61 @@ function runSameNameMarkdownConsumerCases() {
   commitAll(value.cwd, "proposed guidance");
   const head = git(value.cwd, ["rev-parse", "HEAD"]).trim();
   for (const item of cases) item.dirty?.(value);
-  const actual = planCanonicalChange({ eventName: "pull_request", cwd: value.cwd, baseSha: base, headSha: head });
+  const query = { eventName: "pull_request", cwd: value.cwd, baseSha: base, headSha: head };
+  const actual = planCanonicalChange(query);
+  const observations = cases.map(item => ({ item, after: observeMarkdownCase(actual, item) }));
+  if (comparison) recordMarkdownComparison(query, observations, actual.plan);
   assert.equal(actual.plan, "consumer-review", "mixed safe and unresolved references require review");
-  for (const item of cases) {
-    assert.equal(actual.review_obligations.includes(`inspect_document_consumer:${item.web}:${item.consumer}`), !item.safe, item.name);
-    assert.equal(actual.documentation_responsibilities.some(entry =>
-      entry.paths.includes(item.web) && entry.responsibility === "ordinary"), !!item.safe, item.name);
+  for (const { item, after } of observations) {
+    assert.equal(after.review_obligation, !item.safe, item.name);
+    assert.equal(after.ordinary, !!item.safe, item.name);
     results.push(`same-name-markdown-${item.name}`);
   }
+}
+
+function observeMarkdownCase(plan, item) {
+  const obligations = plan?.review_obligations;
+  const responsibilities = plan?.documentation_responsibilities;
+  const strings = array => Array.isArray(array) && array.every(value => typeof value === "string");
+  const ordinary = Array.isArray(responsibilities) && responsibilities.every(entry => strings(entry?.paths) && typeof entry.responsibility === "string")
+    ? responsibilities.some(entry => entry.paths.includes(item.web) && entry.responsibility === "ordinary") : null;
+  const obligation = strings(obligations) ? obligations.includes(`inspect_document_consumer:${item.web}:${item.consumer}`) : null;
+  return { review_obligation: obligation, ordinary };
+}
+
+function recordMarkdownComparison(query, observations, candidatePlan) {
+  let baseline;
+  let baselineError;
+  try { baseline = comparison.plan(query); }
+  catch (error) { baselineError = String(error); }
+  const groups = { new_failure: [], persistent_failure: [], recovered: [], still_passing: [], not_comparable: [], unobserved: [] };
+  const rows = observations.map(({ item, after }) => {
+    const id = `same-name-markdown-${item.name}`;
+    const expected = { review_obligation: !item.safe, ordinary: !!item.safe };
+    const before = observeMarkdownCase(baseline, item);
+    // Historical planners can lack per-document obligations. A missing field
+    // supplies no negative observation, even when the overall plan is known.
+    const status = side => side.review_obligation === null || side.ordinary === null ? null
+      : side.review_obligation === expected.review_obligation && side.ordinary === expected.ordinary;
+    const previous = status(before);
+    const current = status(after);
+    let group = "not_comparable";
+    if (baselineError) group = "unobserved";
+    else if (previous !== null && current !== null) {
+      if (previous) group = current ? "still_passing" : "new_failure";
+      else group = current ? "recovered" : "persistent_failure";
+    }
+    groups[group].push(id);
+    return { id, target: item.web, consumer: item.consumer, expected, before, after };
+  });
+  const [baseTree, headTree] = git(query.cwd, ["rev-parse", `${query.baseSha}^{tree}`, `${query.headSha}^{tree}`]).trim().split("\n");
+  comparison.markdown = {
+    sources: comparison.sources,
+    fixture: { base: query.baseSha, head: query.headSha, base_tree: baseTree, head_tree: headTree,
+      event: query.eventName, platform: process.platform, node: process.version },
+    before_plan: baseline?.plan ?? null, after_plan: candidatePlan,
+    ...(baselineError ? { before_error: baselineError } : {}), groups, rows,
+  };
 }
 
 function runContinuationDocumentationCases() {
