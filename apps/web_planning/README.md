@@ -1367,9 +1367,17 @@ does not retarget a pending request. The configured project can have a friendly
 instead lets an admitted principal select its own named project. An assistant
 can work within that same authenticated project scope.
 
-Choose **Read text** beside a Markdown, text, log, JSON (`.json`), patch
-(`.patch`) or JavaScript module (`.mjs`) file. Logs, JSON, patches, modules
-and larger text documents open in pages. The reader shows the original text,
+Choose **View image** beside a saved PNG when a screenshot can answer the
+review question. The browser retrieves that file revision when you open it,
+checks its length and SHA-256 and displays its original pixels. The same
+control is available to a recipient who can already download that revision.
+Use **Close image** to return to the surrounding work. The preview supports
+static PNGs up to 6 MiB, 8,192 pixels per side and 8,388,608 pixels in total.
+
+Choose **Read text** beside a Markdown, text, log, JSON (`.json`), event trace
+(`.jsonl` or `.ndjson`), patch (`.patch`) or JavaScript module (`.mjs`) file.
+Logs, JSON, event traces, patches, modules and larger text documents open in
+pages. The reader shows the original text,
 even with no MIME type; it does not format JSON, apply patches or run code.
 Enter an original **byte** position or find a literal phrase from that
 position. Each page identifies its exact version, digest and half-open byte

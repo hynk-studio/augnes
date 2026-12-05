@@ -1,4 +1,4 @@
-import type { PacketDirectionInterpretation } from "./project-direction";
+import { parseDirectionPrincipal, type DirectionPrincipal, type PacketDirectionInterpretation } from "./project-direction";
 import { DIRECTION_SOURCE, selectedDirectionProfile } from "./project-direction-source";
 import { readSelectedWorkSources } from "@/lib/intake/selected-work-source-comparison";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash, parseStrictIsoTimestampV01 } from "./protocol-primitives";
@@ -29,7 +29,7 @@ export interface ConditionalMethod {
 type ObservationNote = { profile: typeof PROSPECTIVE_INPUT; kind: "observation"; key: string; availability: Availability; value: boolean | null };
 export interface AgendaInput {
   agenda: Agenda; source_ref: string; methods: ConditionalMethod[]; observations: Observation[];
-  source_refs: string[]; uncertainty: string[]; has_preparation_report: boolean;
+  method_refs: Record<string, string>; source_refs: string[]; uncertainty: string[]; has_preparation_report: boolean;
 }
 export interface ProspectiveJudgment {
   version: typeof PROSPECTIVE_JUDGMENT; judgment_id: string; information_cutoff: string;
@@ -39,6 +39,35 @@ export interface ProspectiveJudgment {
   observations: Observation[]; prepare_at: string | null; next_recheck_at: string | null;
   event_occurred: boolean | null; deadline_missed: boolean; source_refs: string[];
   uncertainty: string[]; authority: "recommendation_only";
+}
+
+/** Read-time explanation of the selected whole notes. Source refs resolve in
+ * this packet's selected_context. A declared support/conflict ref may be missing. */
+export interface ProspectiveDecisionCriteria {
+  decision: string;
+  information_cutoff: string;
+  agenda_ref: string;
+  agenda_support_refs: string[];
+  direction_ref: string;
+  direction_owner: DirectionPrincipal | null;
+  action: ProspectiveJudgment["action"];
+  next_action: string;
+  authority: ProspectiveJudgment["authority"];
+  condition_rule: "all_within_each_alternative";
+  methods: Array<ProspectiveJudgment["methods"][number] & {
+    source_ref: string;
+    support_refs: string[];
+    conflict_refs: string[];
+    conditions: Array<{
+      kind: "premise" | "context";
+      key: string;
+      expected: boolean;
+      inspection: Pick<Inspection, "path" | "contains"> | null;
+      availability: Availability;
+      value: boolean | null;
+      observation_refs: string[];
+    }>;
+  }>;
 }
 
 const text = (v: unknown, max = 400): v is string => typeof v === "string" && !!v.trim() && v.length <= max;
@@ -89,6 +118,7 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
   if (!direction || (direction.trust_class !== "user_declaration" && !projectedDirection) || !available(agenda.direction_ref)) throw new Error("prospective_direction_required");
   if (entry.external_ref?.observed_at && Date.parse(entry.external_ref.observed_at) > Date.parse(at)) throw new Error("prospective_future_agenda");
   const methods: ConditionalMethod[] = [];
+  const methodRefs: Record<string, string> = {};
   const observations: Observation[] = [];
   let hasPreparationReport = false;
   const uncertainty = ["Selected interpretation is a candidate, not accepted fact, a causal model or execution permission.", "Cost descriptions are declarations; unknown costs remain unknown. No calibrated utility or probability is inferred."];
@@ -97,6 +127,7 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
       if (e.external_ref?.observed_at && Date.parse(e.external_ref.observed_at) > Date.parse(at)) { uncertainty.push("A selected method is not yet available at this cutoff."); continue; }
       if (!exact(value, ["profile", "kind", "id", "action", "context", "premises", "support_refs", "conflict_refs"]) || !key(value.id) || !text(value.action) || !conditions(value.context) || !conditions(value.premises) || !refs(value.support_refs) || !refs(value.conflict_refs)) throw new Error("prospective_method_invalid");
       methods.push(value as unknown as ConditionalMethod);
+      methodRefs[value.id] = e.source_ref!;
     } else if (value.kind === "inspection_result") {
       if (!exact(value, ["profile", "kind", "agenda_ref", "receipt_id", "receipt_fingerprint", "observations"]) || !sha(value.agenda_ref) || !sha(value.receipt_fingerprint) || !text(value.receipt_id, 160) ||
         !Array.isArray(value.observations) || value.observations.length > 2 || !e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) > Date.parse(at)) throw new Error("prospective_result_note_invalid");
@@ -118,7 +149,25 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
   }
   if (methods.length > 2 || new Set(methods.map(m => m.id)).size !== methods.length) throw new Error("prospective_methods_bound");
   if (agenda.support_refs.some(ref => !available(ref))) uncertainty.push("Essential agenda support is missing at this cutoff.");
-  return { agenda, source_ref: entry.source_ref!, methods, observations, has_preparation_report: hasPreparationReport, source_refs: entries.filter(e => !e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) <= Date.parse(at)).map(e => e.source_ref!).filter(Boolean), uncertainty };
+  return { agenda, source_ref: entry.source_ref!, methods, method_refs: methodRefs, observations, has_preparation_report: hasPreparationReport, source_refs: entries.filter(e => !e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) <= Date.parse(at)).map(e => e.source_ref!).filter(Boolean), uncertainty };
+}
+
+function conditionEvidence(observations: Observation[], key: string, currentContext: boolean) {
+  const rows = observations.filter(o => o.key === key);
+  // Context can change. Only equally recent cues compete; all essential
+  // observations remain relevant even after a later cue.
+  if (!currentContext || !rows.length) return rows;
+  const latest = Math.max(...rows.map(o => Date.parse(o.observed_at)));
+  return rows.filter(o => Date.parse(o.observed_at) === latest);
+}
+
+function resolveObservation(rows: Observation[]): Observation | undefined {
+  if (!rows.length) return undefined;
+  const known = rows.filter(o => o.availability === "observed" || o.availability === "checked_absent");
+  if (rows.some(o => o.availability === "conflicting") || new Set(known.map(o => o.value)).size > 1) {
+    return { ...rows[0]!, availability: "conflicting", value: null };
+  }
+  return known[0] ?? rows.find(o => o.availability === "channel_unavailable") ?? rows[0];
 }
 
 /** Same assumptions drive historical explanation and prospective choice. Context
@@ -128,19 +177,7 @@ export function judgeAgenda(input: AgendaInput, at: string, result: Observation[
   const { agenda } = input;
   const eligibleResult = result.filter(o => Date.parse(o.observed_at) <= Date.parse(at));
   const observations = [...input.observations, ...eligibleResult].filter(o => Date.parse(o.observed_at) <= Date.parse(at));
-  const observation = (k: string, currentContext = false): Observation | undefined => {
-    let rows = observations.filter(o => o.key === k);
-    if (!rows.length) return undefined;
-    // A dated context cue can change without rewriting earlier experience.
-    // Same-time cue conflicts and all essential/result conflicts still stand.
-    if (currentContext) {
-      const latest = Math.max(...rows.map(o => Date.parse(o.observed_at)));
-      rows = rows.filter(o => Date.parse(o.observed_at) === latest);
-    }
-    const known = rows.filter(o => o.availability === "observed" || o.availability === "checked_absent");
-    if (rows.some(o => o.availability === "conflicting") || new Set(known.map(o => o.value)).size > 1) return { ...rows[0]!, availability: "conflicting", value: null };
-    return known[0] ?? rows.find(o => o.availability === "channel_unavailable") ?? rows[0];
-  };
+  const observation = (k: string, currentContext = false) => resolveObservation(conditionEvidence(observations, k, currentContext));
   const methods: ProspectiveJudgment["methods"] = input.methods.map(m => {
     let status: ProspectiveJudgment["methods"][number]["status"] = "supported";
     if (m.conflict_refs.length) status = "conflicting";
@@ -196,21 +233,68 @@ export function judgeAgenda(input: AgendaInput, at: string, result: Observation[
   return { ...material, judgment_id: hash(canonical({ ...material, information_cutoff: null })) };
 }
 
-export function prospectiveGuidance(packet: TaskContextPacketV01, at: string, direction?: PacketDirectionInterpretation): string | null {
+function decisionCriteria(input: AgendaInput, judgment: ProspectiveJudgment, entries: TaskContextPacketSelectedEntryV01[], direction?: PacketDirectionInterpretation): ProspectiveDecisionCriteria {
+  const selected = entries.find(entry => entry.source_ref === input.agenda.direction_ref);
+  const profile = selected && selectedDirectionProfile(selected);
+  const owner = direction?.status === "current" && profile?.version === DIRECTION_SOURCE &&
+    profile.revision_ref === direction.direction_ref && direction.direction_ref === direction.effective_ref
+    ? parseDirectionPrincipal(profile.principal) : null;
+  return {
+    decision: judgment.decision,
+    information_cutoff: judgment.information_cutoff,
+    agenda_ref: input.source_ref,
+    agenda_support_refs: input.agenda.support_refs,
+    direction_ref: input.agenda.direction_ref,
+    direction_owner: owner,
+    action: judgment.action,
+    next_action: judgment.next_action,
+    authority: judgment.authority,
+    condition_rule: "all_within_each_alternative",
+    methods: input.methods.map((method, index) => ({
+      ...judgment.methods[index]!,
+      source_ref: input.method_refs[method.id]!,
+      support_refs: method.support_refs,
+      conflict_refs: method.conflict_refs,
+      conditions: (["premise", "context"] as const).flatMap(kind =>
+        Object.entries(kind === "premise" ? method.premises : method.context).map(([key, expected]) => {
+          const evidence = conditionEvidence(judgment.observations, key, kind === "context");
+          const observed = resolveObservation(evidence);
+          const inspection = input.agenda.inspections.find(item => item.key === key);
+          return { kind, key, expected, inspection: inspection ? { path: inspection.path, contains: inspection.contains } : null,
+            availability: observed?.availability ?? "not_yet_observed", value: observed?.value ?? null,
+            observation_refs: [...new Set(evidence.map(item => item.source_ref))] };
+        })),
+    })),
+  };
+}
+
+export function hasProspectiveInput(packet: TaskContextPacketV01): boolean {
+  return packet.selected_context?.some(entry => selectedDirectionProfile(entry)?.profile === PROSPECTIVE_INPUT) ?? false;
+}
+
+export function readProspectiveHandoff(packet: TaskContextPacketV01, at: string, direction?: PacketDirectionInterpretation): {
+  guidance: string; decision_criteria?: ProspectiveDecisionCriteria;
+} | null {
   if (direction?.status === "historical" || !direction && packet.selected_context?.some(e => selectedDirectionProfile(e)?.version === DIRECTION_SOURCE)) {
-    return "Reconsider this work against the effective project direction before starting. Its retained direction and agenda are historical context, not the active recommendation. Earlier results, counterevidence and conditional methods remain available.";
+    return { guidance: "Reconsider this work against the effective project direction before starting. Its retained direction and agenda are historical context, not the active recommendation. Earlier results, counterevidence and conditional methods remain available." };
   }
   // Optional guidance must not replace the ordinary path when the packet has
   // no prospective input, including older/minimal projection packets.
-  if (!packet.selected_context?.some(entry => {
-    try { return JSON.parse(entry.bounded_summary ?? "null")?.profile === PROSPECTIVE_INPUT; } catch { return false; }
-  })) return null;
+  if (!hasProspectiveInput(packet)) return null;
   try {
-    const input = readAgendaInput(readSelectedWorkSources(packet), at);
-    return input ? `${judgeAgenda(input, at).next_action} Candidate interpretation of selected sources; Start/Resume authority is unchanged.` : null;
+    const entries = readSelectedWorkSources(packet);
+    const input = readAgendaInput(entries, at);
+    if (!input) return null;
+    const judgment = judgeAgenda(input, at);
+    return { guidance: `${judgment.next_action} Candidate interpretation of selected sources; Start/Resume authority is unchanged.`,
+      ...(input.methods.length ? { decision_criteria: decisionCriteria(input, judgment, entries, direction) } : {}) };
   } catch {
     // An optional candidate note cannot disable ordinary Start/Resume. The
     // explicit preparation queue still parses strictly and refuses this input.
-    return "Selected prospective input could not be interpreted. Repair its source or omit it; ordinary Start/Resume authority and required checks are unchanged.";
+    return { guidance: "Selected prospective input could not be interpreted. Repair its source or omit it; ordinary Start/Resume authority and required checks are unchanged." };
   }
+}
+
+export function prospectiveGuidance(packet: TaskContextPacketV01, at: string, direction?: PacketDirectionInterpretation): string | null {
+  return readProspectiveHandoff(packet, at, direction)?.guidance ?? null;
 }

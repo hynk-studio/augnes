@@ -867,6 +867,7 @@ export async function runDirectNativeHostRoundTripV01(
         packet: admitted.packet,
         project_name: registration?.project.display_name ?? null,
         evaluated_at: prevalidatedAt,
+        presealed_scope: Boolean(scopedBinding),
         direction: readPacketDirectionInterpretation(db, admitted.packet, prevalidatedAt),
       });
     } catch {

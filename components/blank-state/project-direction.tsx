@@ -240,6 +240,8 @@ export function ProjectDirection({ projectId, initial }: { projectId: string; in
       </div>)}
     </details>
     {message && <p role="status">{message}</p>}
-    <a href={projectClientHref("/workbench/semantic-review", projectId)}>Protected project review</a>
+    {state.pending_work.length > 0
+      ? <a href={projectClientHref("/workbench/semantic-review#current-work-definition-title", projectId)}>Review current work and its sources</a>
+      : <a href={projectClientHref("/workbench/semantic-review", projectId)}>Protected project review</a>}
   </section>;
 }

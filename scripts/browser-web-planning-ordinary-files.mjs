@@ -20,7 +20,16 @@ export async function browserOrdinaryFileJourney({a,debug,origin,page,click,set,
  const downloadDir=async(c,name)=>{const dir=path.join(folder,name);await mkdir(dir);return dir;};
  const downloaded=async(dir,name)=>{assert((await readdir(dir)).includes(name));return readFile(path.join(dir,name));};
  const viewports=[];
- const fit=async(c,stage)=>{for(const width of [390,768,1200]){await c.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<500});const dimensions=await c.eval('({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,inner:innerWidth})');viewports.push({stage,width,...dimensions});assert(dimensions.scroll<=width&&dimensions.client===width,JSON.stringify({stage,width,...dimensions}));}};
+ const fit=async(c,stage)=>{
+   for(const width of [390,768,1200]){
+     await c.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<500});
+     const dimensions=await c.eval('({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,inner:innerWidth})');
+     const observation={stage,width,...dimensions};
+     viewports.push(observation);
+     assert(dimensions.inner===width&&dimensions.client>0&&dimensions.client<=width&&
+       dimensions.scroll<=dimensions.client,JSON.stringify(observation));
+   }
+ };
  await ready(a);await click(a,'new-work');await set(a,'goal','Ordinary requirements and results');await set(a,'criteria','Preserve exact requirements and earlier results');
  await add(a,'The requirements remain necessary. These numerical values are synthetic, not a benchmark.');
  await picker(a,'#work-files',files.map(f=>path.join(folder,f.name)));await wait(()=>a.eval('selectedFiles.length===3'),'ordinary files selected');

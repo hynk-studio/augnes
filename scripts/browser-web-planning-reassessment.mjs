@@ -13,14 +13,15 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
     next:'Confirm supported login, deployment, migration and recipient ingress before sharing.'};
   const seed=await c.eval(`(async()=>{
     const m=${JSON.stringify(material)},ref=r=>({work_id:r.work_id,revision:r.revision,fingerprint:r.fingerprint});
-    const create=async(goal,text)=>{const d=await api('/api/drafts',{});const body={ticket:d.ticket,definition:{goal,success_criteria:['Prepare a permitted next step'],non_goals:['No deployment or invitations']},notes:[{text:'Preserve unrelated useful preparation.',source:'Constructed consumer context',observed_at:null,provenance:'user_declaration',label:'Next check'}],files:text?[{name:'README.md',role:'source',data:btoa(unescape(encodeURIComponent(text)))}]:[{name:'unrelated.txt',role:'source',data:btoa('KEEP UNRELATED')} ]};return (await api('/api/work/'+d.work_id+'/save',body)).saved;};
+    const create=async(goal,text,extra=[])=>{const d=await api('/api/drafts',{});const body={ticket:d.ticket,definition:{goal,success_criteria:['Prepare a permitted next step'],non_goals:['No deployment or invitations']},notes:[{text:'Preserve unrelated useful preparation.',source:'Constructed consumer context',observed_at:null,provenance:'user_declaration',label:'Next check'}],files:text?[{name:'README.md',role:'source',data:btoa(unescape(encodeURIComponent(text)))},...extra]:[{name:'unrelated.txt',role:'source',data:btoa('KEEP UNRELATED')} ]};return (await api('/api/work/'+d.work_id+'/save',body)).saved;};
     const source=await create(m.sourceGoal,null),files=[{name:'README.md',media_type:'text/markdown',data:btoa(unescape(encodeURIComponent(m.old))),bytes:new TextEncoder().encode(m.old).length,digest:await exchangeDigest(new TextEncoder().encode(m.old))}];
     const request=await api('/api/work/'+source.work_id+'/exchanges/save',{kind:'request',basis:null,expected:binding(source),request_key:crypto.randomUUID(),message:'Review this exact public source for the two preparation purposes.',next_action:'',files});
     const returned=await api('/api/work/'+source.work_id+'/exchanges/save',{kind:'return',basis:request.item.ref,expected:request.head,request_key:crypto.randomUUID(),message:'Selected source returned for explicit consumer judgment.',next_action:'Assess each consumer independently.',files});
     const view=await api('/api/work/'+source.work_id+'/inspect-return',{returned:returned.item.ref,index:0,after:null});
     const {prepareReturnDraft}=await import('/planning-notes.mjs');
     const consume=async(goal,text)=>{const dst=await create(goal,null),p=await prepareReturnDraft(api,view.selection,{decision:'adapted',name:'choice.md',text,rationale:'Newly authored controlled baseline from the exact earlier source.',limits:'Not a historical pre-merge judgment.',next_action:'Reconsider explicitly selected current evidence.'},{saved:dst});return (await api('/api/work/'+p.work_id+'/save',p.body)).saved;};
-    const a=await consume(m.aGoal,m.aOld),b=await consume(m.bGoal,m.bOld),e=await create(m.evidenceGoal,m.new),recovery=await consume('Recovery check: '+m.bGoal,m.bOld);
+    const diagram={name:'handoff.png',role:'source',data:'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4r8DA4PAfAAggAl9Kf+MjAAAAAElFTkSuQmCC'};
+    const a=await consume(m.aGoal,m.aOld),b=await consume(m.bGoal,m.bOld),e=await create(m.evidenceGoal,m.new,[diagram]),recovery=await consume('Recovery check: '+m.bGoal,m.bOld);
     await list();return {a,b,e,recovery,source,returned:returned.item};
   })()`);
   const select=async(page,id)=>{await page.eval(`openWork(${JSON.stringify(id)})`);await settled(page);await wait(()=>page.eval('saved?.work_id==='+JSON.stringify(id)),'consumer opened');};
@@ -29,8 +30,39 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
   await wait(()=>c.eval("!$('reassessment-panel').hidden"),'consumer inspector');
   const baseline=await c.eval("$('reassessment-basis').innerText");assert(baseline.includes(seed.a.fingerprint));assert(baseline.includes('Old request basis'));
   await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',seed.e.work_id);await click(c,'reassessment-files');await settled(c);
-  const pick=await c.eval("[...$('reassessment-evidence').options].find(o=>o.textContent.includes('README.md')).value");
-  await set(c,'reassessment-evidence',pick);await click(c,'reassessment-inspect');await settled(c);
+  const evidenceOption=name=>c.eval(`[...$('reassessment-evidence').options].find(o=>o.textContent.includes(${JSON.stringify(name)})).value`);
+  const imagePath='/api/work/'+seed.e.work_id+'/files/'+seed.e.revision+'/'+seed.e.fingerprint.slice(7)+'/1';
+  const imageReads=()=>c.eval(`performance.getEntriesByName(location.origin+${JSON.stringify(imagePath)}).length`);
+  await c.send('Page.bringToFront');
+  const imagePick=await evidenceOption('handoff.png'),pick=await evidenceOption('README.md');
+  await set(c,'reassessment-evidence',imagePick);await click(c,'reassessment-inspect');await settled(c);
+  assert((await c.eval("$('reassessment-selected').innerText")).includes(seed.e.files[1].digest));
+  assert.equal(await imageReads(),0,'selecting cross-work evidence only reads its descriptor');
+  await button(c,'View image: handoff.png','#reassessment-selected');
+  assert.deepEqual(await c.eval("[...$('reassessment-selected').querySelector('canvas[role=img]').getContext('2d').getImageData(0,0,2,1).data]"),[255,32,0,255,0,64,255,255]);
+  assert.equal(await imageReads(),1,'PNG bytes came from the selected evidence work and revision');
+  async function stepEvidence(key,expected){
+    await c.eval("$('reassessment-evidence').focus()");
+    for(const type of ['keyDown','keyUp'])await c.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:key==='ArrowUp'?38:40});
+    assert.equal(await c.eval("$('reassessment-evidence').value"),expected);
+  }
+  const cleared=()=>c.eval("!$('reassessment-selected').childElementCount && reassessmentView.selection===null");
+  // Hold each genuine response while the user selects the neighboring file.
+  // Neither pending metadata nor pending pixels may restore the old selection.
+  async function changeDuringRead(path,trigger){
+    const held=await barrier(c,path);
+    await trigger();await held.wait();
+    try {
+      await stepEvidence('ArrowUp',pick);
+      assert.equal(await cleared(),true,'changing the evidence clears its old content before another inspection');
+    } finally { await held.release(); }
+    assert.equal(await cleared(),true,'a late response cannot restore old evidence: '+path);
+  }
+  await changeDuringRead('/api/work/'+seed.a.work_id+'/inspect-use',()=>click(c,'reassessment-inspect'));
+  await stepEvidence('ArrowDown',imagePick);await click(c,'reassessment-inspect');await settled(c);
+  await changeDuringRead(imagePath,()=>c.eval("[...$('reassessment-selected').querySelectorAll('button')].find(b=>b.textContent==='View image: handoff.png').click()"));
+  assert.equal(await imageReads(),2);
+  await click(c,'reassessment-inspect');await settled(c);
   const noSave=await c.eval('saved');assert.equal(noSave.fingerprint,seed.a.fingerprint);
   await button(c,'Read text','#reassessment-selected');
   let selectedText=await c.eval("$('reassessment-selected').querySelector('pre').textContent");
@@ -50,7 +82,12 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
   const p=await c.eval('reassessmentPrepared');
   const lost=await barrier(c,'/reassessment-save');await click(c,'reassessment-save');await lost.wait();await lost.release('disconnect');
   assert.equal(await c.eval('reassessmentRows.length'),1);
-  await navigate(c,origin+'/');await select(c,seed.a.work_id);
+  // The genuine dropdown keystrokes activate Chrome's leave warning for this
+  // unresolved save. Accept only that warning during the deliberate re-entry.
+  const acceptReload=event=>{if(event.method==='Page.javascriptDialogOpening'&&event.params.type==='beforeunload')void c.send('Page.handleJavaScriptDialog',{accept:true});};
+  c.handlers.push(acceptReload);
+  try { await navigate(c,origin+'/'); } finally { c.handlers.splice(c.handlers.indexOf(acceptReload),1); }
+  await select(c,seed.a.work_id);
   assert.equal(await c.eval('reassessmentRows.length'),1,'fresh entry retains exact operation');
   await click(c,'reassessment-check');await settled(c);
   const savedA=await c.eval('saved');assert.equal(savedA.return_reassessment.decision,'updated');assert.equal(savedA.files[1].digest,p.payload.return_reassessment.output.digest);

@@ -52,9 +52,8 @@ function beginExchange(source, textEdit = null) {
 }
 async function readExchangeBytes(file) {
   const response = await request(file.download);
-  const bytes = new Uint8Array(await readPrivate(response,'arrayBuffer'));
-  const digest = await exchangeDigest(bytes);
-  if (bytes.length !== file.bytes || digest !== file.digest) {
+  const bytes = await verifiedOriginalBytes(file, await readPrivate(response,'arrayBuffer'));
+  if (!bytes) {
     status('Downloaded bytes do not match this version. Reopen the task before trying again.'); return;
   }
   if (!accessLost) return bytes;
@@ -66,9 +65,12 @@ async function downloadExchangeFile(file) {
   const link = document.createElement('a'); link.href = url; link.download = file.name; link.click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
-function addTextReader(container, file, source) {
+function addOriginalFileReader(container, file, source = null) {
+  if (!file.download) return;
+  const shownWork = work;
+  addOriginalPngView(container, file, () => readExchangeBytes(file), () => !accessLost && work === shownWork);
   if (!textFile(file.name)) {
-    if (/\.(?:log|json|patch|mjs)$/i.test(file.name)) addPagedReader(container,file);
+    if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file);
     return;
   }
   if (file.bytes > 32768) { addPagedReader(container,file); return; }
@@ -168,7 +170,7 @@ function drawExchanges(state) {
         link.textContent = file.name + ' · version ' + part.ref.revision + ' · ' + file.bytes + ' bytes';
         li.append(link); files.append(li);
         if(part.kind==='return')li.append(returnButton('Inspect return and decide',()=>inspectReturned(part.ref,part.files.indexOf(file))));
-        addTextReader(li, file, !reply && part === item && item.files.length === 1 ? item : null);
+        addOriginalFileReader(li, file, !reply && part === item && item.files.length === 1 ? item : null);
       }
       article.append(files);
       if (part.next_action) {
@@ -418,8 +420,10 @@ function drawReturnDecision(container,d,originLink=false,reconsider=true){
   returnText(section,'Return: '+returnRef(d.returned)+' · file '+(d.index+1)+': '+d.original.file.name+' · '+d.original.file.digest);
   returnText(section,'Reason: '+d.rationale+' · Limits: '+(d.limits||'none reported')+' · Reported checking: '+(d.reported_check||'none')+' · Next: '+d.next_action);
   if(d.output){const file={...d.output,download:d.download};returnText(section,'Saved output: '+file.name+' · '+file.bytes+' bytes · '+file.digest);
-    section.append(returnButton('Download saved output',()=>downloadExchangeFile(file)));
-    if(textFile(file.name)&&file.bytes<=32768)addTextReader(section,file,null);
+    if(file.download){
+      section.append(returnButton('Download saved output',()=>downloadExchangeFile(file)));
+      addOriginalFileReader(section, file);
+    } else returnText(section,'The original saved file is unavailable.');
   }
   if(originLink)section.append(returnButton('Inspect recorded return',()=>inspectReturned(d.returned,d.index)));
   if(reconsider&&d.output)section.append(returnButton('Reconsider current use',()=>beginReassessment(d.destination)));
@@ -451,13 +455,13 @@ async function inspectReturned(ref,index){
   $('return-feedback').hidden=!view.returned.contributor;
   const box=$('return-basis'),file=view.returned.files[index];
   returnText(box,'Request: '+view.request.message+' · '+returnRef(view.request.ref));
-  for(const file of view.request.files){returnText(box,'Requested file: '+file.name+' · '+file.digest);box.append(returnButton('Download requested '+file.name,()=>downloadExchangeFile(file)));addTextReader(box,file,null);}
+  for(const file of view.request.files){returnText(box,'Requested file: '+file.name+' · '+file.digest);box.append(returnButton('Download requested '+file.name,()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);}
   returnText(box,'Request based on: '+view.request_basis.definition.goal+' · '+returnRef(view.request_basis.ref)+' · '+[...view.request_basis.definition.success_criteria,...view.request_basis.definition.non_goals,...view.request_basis.notes].join(' / '));
   returnText(box,'Return: '+view.returned.message+' · '+returnRef(view.returned.ref)+' · Sender’s next action: '+view.returned.next_action);
   const currentLabel=document.querySelector('meta[name="beta-author"]')?'Current saved work, including earlier notes: ':'Current conditions: ';
   returnText(box,currentLabel+view.current.definition.goal+' · '+returnRef(view.current.ref)+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / '));
   returnText(box,'Selected return file '+(index+1)+': '+file.name+' · '+file.bytes+' bytes · '+file.digest);
-  box.append(returnButton('Download original return',()=>downloadExchangeFile(file)));addTextReader(box,file,null);
+  box.append(returnButton('Download original return',()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);
   returnText(box,'Selections allow 8 files, 256 KiB per file and 512 KiB together. Exact original reads and downloads stay available.');
   const large=file.bytes>262144;$('return-mode').options[0].disabled=large;
   if(large)returnText(box,'This original exceeds the 256 KiB selected-file limit. Read or download it in full; you can author a smaller adaptation.');

@@ -1,4 +1,4 @@
-import { prospectiveGuidance } from "../prospective-agenda";
+import { readProspectiveHandoff } from "../prospective-agenda";
 import { createHash } from "node:crypto";
 import { retryInspectionGuidanceV01 } from "../retry-inspection-outlook";
 
@@ -237,7 +237,7 @@ export function bindGuideBriefCodexProjectionToPacketV02(
   projection: GuideBriefCodexProjectionV02,
   packet: TaskContextPacketV01,
 ): GuideBriefCodexProjectionV02 {
-  return {
+  const bound: GuideBriefCodexProjectionV02 = {
     ...projection,
     workspace_id: packet.workspace_id,
     project_id: packet.project_id,
@@ -251,6 +251,11 @@ export function bindGuideBriefCodexProjectionToPacketV02(
       packet_fingerprint: packet.integrity.fingerprint,
     },
   };
+  if (projection.packet_binding?.packet_id !== packet.packet_id ||
+      projection.packet_binding?.packet_fingerprint !== packet.integrity.fingerprint) {
+    delete bound.decision_criteria;
+  }
+  return bound;
 }
 
 /**
@@ -264,9 +269,14 @@ export function buildTaskStartGuideBriefCodexProjectionV02(input: {
   project_name: string | null;
   evaluated_at?: string;
   direction?: PacketDirectionInterpretation;
+  /** A scoped feasibility task compares the exact prepared guide bytes at
+   * Start. Its original guidance still rechecks applicability at that time. */
+  presealed_scope?: boolean;
 }): GuideBriefCodexProjectionV02 {
   const { packet } = input;
-  const methodGuidance = prospectiveGuidance(packet, input.evaluated_at ?? packet.generated_at, input.direction) ?? retryInspectionGuidanceV01(packet, input.evaluated_at ?? packet.generated_at);
+  const evaluatedAt = input.evaluated_at ?? packet.generated_at;
+  const handoff = readProspectiveHandoff(packet, evaluatedAt, input.direction);
+  const methodGuidance = handoff?.guidance ?? retryInspectionGuidanceV01(packet, evaluatedAt);
   const unresolved = boundedListV02(
     (packet.current_projection?.items ?? [])
       .filter((item) => item.item_kind === "open_question")
@@ -294,7 +304,7 @@ export function buildTaskStartGuideBriefCodexProjectionV02(input: {
     ],
     GUIDE_BRIEF_LIMITS_V02.source_refs,
   );
-  return bindGuideBriefCodexProjectionToPacketV02(
+  const guide = bindGuideBriefCodexProjectionToPacketV02(
     {
       guide_version: GUIDE_BRIEF_VERSION_V02,
       projection_version: "guide_brief_codex_projection.v0.2",
@@ -335,6 +345,8 @@ export function buildTaskStartGuideBriefCodexProjectionV02(input: {
     },
     packet,
   );
+  if (!input.presealed_scope && handoff?.decision_criteria) guide.decision_criteria = handoff.decision_criteria;
+  return guide;
 }
 
 export function unavailableGuideBriefCodexProjectionV02(

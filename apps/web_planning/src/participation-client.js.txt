@@ -31,13 +31,15 @@ async function digest(bytes){return 'sha256:'+Array.from(new Uint8Array(await cr
 function download(bytes,name){const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function bytes(file){
   if(!file.download.startsWith(root+'/files/'))throw Error('scope_denied');
-  const data=new Uint8Array(await (await request(file.download.slice(root.length))).arrayBuffer());
-  if(data.length!==file.bytes||await digest(data)!==file.digest)throw Error('file_content_integrity');return data;
+  const data=await verifiedOriginalBytes(file,await (await request(file.download.slice(root.length))).arrayBuffer());
+  if(!data)throw Error('file_content_integrity');return data;
 }
 function drawFile(parent,file,original){
   const section=document.createElement('article');text(section,file.name+' · '+file.bytes+' bytes · '+file.digest);
   button(section,'Download '+file.name,async()=>download(await bytes(file),file.name));
-  if(/\.(txt|md|markdown|log|json|patch|mjs)$/i.test(file.name)){
+  const displayed = state;
+  addOriginalPngView(section, file, () => bytes(file), () => !accessLost && state === displayed, displayed.expires);
+  if(/\.(txt|md|markdown|log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)){
     const reader=document.createElement('div');section.append(reader);
     let next=0;const read=button(reader,'Read '+file.name,async()=>{
       const page=await json(file.download.slice(root.length)+'/text',{offset:next,find:''});
