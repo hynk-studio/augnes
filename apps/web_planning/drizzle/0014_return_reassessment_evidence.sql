@@ -1,0 +1,1 @@
+CREATE INDEX `web_planning_return_reassessment_evidence` ON `web_planning_revision` (`workspace_id`,`project_id`,envelope ->> '$.return_reassessment.evidence.ref.fingerprint',envelope ->> '$.return_reassessment.evidence.index',`work_id`,`revision`) WHERE (envelope ->> '$.return_reassessment.evidence.kind') = 'return';

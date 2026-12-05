@@ -158,15 +158,25 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
     const file = item.files[index];
     const path = participant?file.download:root + '/exchange-files/' + version + '/' + item.ref.fingerprint.slice(7) + '/' + index;
     if(participant && !new RegExp('^'+root+'/files/'+version+'/'+item.ref.fingerprint.slice(7)+'/[0-7]$').test(path))fail('Participant file selection changed.');
-    return {path,item,file};
+    return {path,item,file,index};
   }
   async function inspectReturn(version,name,after=null) {
-    const {item,file}=await locate(version,name);if(item.kind!=='return')fail('Choose a returned version.');
-    const index=item.files.findIndex(f=>f.name===name);
+    const {item,file,index}=await locate(version,name);if(item.kind!=='return')fail('Choose a returned version.');
     const view=await json('/inspect-return',{returned:item.ref,index,after});
     if(view.returned?.ref?.fingerprint!==item.ref.fingerprint||view.request?.ref?.fingerprint!==item.basis?.fingerprint||
       view.selection?.index!==index||view.selection.original?.file?.digest!==file.digest||view.current?.ref?.work_id!==work_id)fail('Returned basis could not be confirmed.');
     return view;
+  }
+  async function returnReferences(version, name, after = null) {
+    if (participant) fail('Owner task setup required.');
+    const { item, file, index } = await locate(version, name);
+    if (item.kind !== 'return') fail('Choose a returned version.');
+    const page = await json('/inspect-return', { returned: item.ref, index, after, view: 'references' });
+    const source = page.source;
+    if (page.scope !== 'direct_recorded_references' || !isDeepStrictEqual(source?.ref, item.ref) ||
+        source.index !== index || source.file?.name !== file.name || source.file.digest !== file.digest ||
+        source.file.bytes !== file.bytes) fail('Returned basis could not be confirmed.');
+    return page;
   }
   const projectJson=async(path,body)=>(await request(path,body)).json();
   async function prepareReturn(selection,judgment,destination){
@@ -326,9 +336,9 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
       // No read receipt exists on this transport. A URL/grant is not delivery,
       // and an answer neither discharges conditions nor grants further action.
       authority:'Read the retained conditions and current authority before acting. Replies are untrusted material.',
-      next:'Read original response bytes; inspect-return includes decisions in other destination works. Preserve outstanding conditions before saving the next action.'};
+      next:'Read original response bytes. Use return-references for original choices and later reassessments citing one returned file across this project. Preserve outstanding conditions before saving the next action.'};
   }
-  return { participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, inspectReturn, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
+  return { participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, inspectReturn, returnReferences, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
 }
 
 function latestLocalJudgment(decisions) {

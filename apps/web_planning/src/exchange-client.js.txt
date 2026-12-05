@@ -169,7 +169,11 @@ function drawExchanges(state) {
         link.onclick = event => { event.preventDefault(); run(() => downloadExchangeFile(file)); };
         link.textContent = file.name + ' · version ' + part.ref.revision + ' · ' + file.bytes + ' bytes';
         li.append(link); files.append(li);
-        if(part.kind==='return')li.append(returnButton('Inspect return and decide',()=>inspectReturned(part.ref,part.files.indexOf(file))));
+        if (part.kind === 'return') {
+          const index = part.files.indexOf(file);
+          li.append(returnButton('Inspect return and decide', () => inspectReturned(part.ref, index)));
+          addReturnReferences(li, part.ref, index, file);
+        }
         addOriginalFileReader(li, file, !reply && part === item && item.files.length === 1 ? item : null);
       }
       article.append(files);
@@ -399,6 +403,70 @@ const returnKey=id=>exchangeStoragePrefix+'return-use.'+id;
 const returnRef=r=>r.work_id+' · revision '+r.revision+' · '+r.fingerprint;
 function returnButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);return b;}
 function returnText(parent,text){const p=document.createElement('p');p.textContent=text;parent.append(p);}
+function addReturnReferences(container, returned, index, file) {
+  const panel = document.createElement('details'), summary = document.createElement('summary');
+  panel.className = 'return-references';
+  summary.textContent = 'Decisions citing this file';
+  panel.append(summary);
+  container.append(panel);
+  panel.ontoggle = () => {
+    if (!panel.open) return;
+    panel.ontoggle = null;
+    const table = document.createElement('table');
+    table.createCaption().textContent = file.name + ' · return revision ' + returned.revision;
+    const header = table.createTHead().insertRow();
+    for (const title of ['Work', 'Use of file', 'Recorded decision']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col'; cell.textContent = title; header.append(cell);
+    }
+    const rows = table.createTBody(), message = document.createElement('p'), more = document.createElement('button');
+    message.setAttribute('role', 'status');
+    more.type = 'button'; more.hidden = true; table.hidden = true;
+    panel.append(table, message, more);
+    let after = null;
+    async function readPage() {
+      more.disabled = true;
+      message.textContent = 'Reading recorded citations…';
+      try {
+        const page = await api('/api/work/' + returned.work_id + '/inspect-return', { returned, index, after, view: 'references' });
+        if (accessLost || !panel.isConnected) return;
+        const source = page.source;
+        if (page.scope !== 'direct_recorded_references' || source?.ref?.work_id !== returned.work_id ||
+            source.ref.revision !== returned.revision || source.ref.fingerprint !== returned.fingerprint ||
+            source.index !== index || source.file?.name !== file.name || source.file.bytes !== file.bytes ||
+            source.file.digest !== file.digest) throw Error('return_selection_unavailable');
+        for (const item of page.items) addReferenceRow(rows, item);
+        after = page.next;
+        const count = rows.rows.length;
+        table.hidden = count === 0;
+        message.textContent = count ? count + ' recorded ' + (count === 1 ? 'citation' : 'citations') + ' shown.' +
+          (after ? ' More are available.' : '') : 'No saved choice or reassessment directly cites this file version.';
+        more.textContent = 'More recorded citations'; more.hidden = !after;
+      } catch {
+        if (accessLost || !panel.isConnected) return;
+        rows.replaceChildren(); table.hidden = true; after = null;
+        message.textContent = 'Recorded citations are unavailable. You can still review other saved work in the project.';
+        more.textContent = 'Retry lookup'; more.hidden = false;
+      } finally { more.disabled = false; }
+    }
+    more.onclick = readPage;
+    void readPage();
+  };
+}
+function addReferenceRow(rows, item) {
+  const row = rows.insertRow();
+  row.insertCell().textContent = item.goal + ' · revision ' + item.destination.revision;
+  row.insertCell().textContent = item.kind === 'return_use' ? 'Original choice' : 'Reassessment evidence';
+  const detail = document.createElement('details'), choice = document.createElement('summary');
+  choice.textContent = item.decision;
+  detail.append(choice);
+  returnText(detail, 'Reason: ' + item.rationale);
+  if (item.limits) returnText(detail, 'Limits: ' + item.limits);
+  returnText(detail, 'Recorded next action: ' + item.next_action);
+  returnText(detail, 'Saved decision: ' + returnRef(item.destination));
+  if (item.use) detail.append(returnButton('Inspect current use', () => beginReassessment(item.use)));
+  row.insertCell().append(detail);
+}
 function resetReturnPanel(){
   returnView=returnPrepared=returnMarker=null;returnTargetCursor=null;returnEdited=false;if(!$('return-inspector'))return;
   $('return-retry').hidden=$('return-reenter-field').hidden=true;$('return-reenter').value='';
@@ -462,6 +530,7 @@ async function inspectReturned(ref,index){
   returnText(box,currentLabel+view.current.definition.goal+' · '+returnRef(view.current.ref)+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / '));
   returnText(box,'Selected return file '+(index+1)+': '+file.name+' · '+file.bytes+' bytes · '+file.digest);
   box.append(returnButton('Download original return',()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);
+  addReturnReferences(box, ref, index, file);
   returnText(box,'Selections allow 8 files, 256 KiB per file and 512 KiB together. Exact original reads and downloads stay available.');
   const large=file.bytes>262144;$('return-mode').options[0].disabled=large;
   if(large)returnText(box,'This original exceeds the 256 KiB selected-file limit. Read or download it in full; you can author a smaller adaptation.');
@@ -472,7 +541,7 @@ async function inspectReturned(ref,index){
 function showReturnDecisions(view){
   const box=$('return-decisions');for(const d of view.decisions)drawReturnDecision(box,d);
   $('return-more').hidden=!view.next;
-  if(!box.children.length&&!view.next)returnText(box,'No committed decision for this returned file.');
+  if(!box.children.length&&!view.next)returnText(box,'No original return choice recorded for this file.');
   if(!view.next && document.querySelector('meta[name="beta-author"]')){
     // The server orders decisions by destination work and revision. Other
     // destinations may have independent uses of this same returned file.
