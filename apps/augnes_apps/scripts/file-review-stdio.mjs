@@ -60,10 +60,12 @@ if (option === '--images') tool('read_exchange_image', 'Inspect a listed static 
     const source = { ref: item.ref, file: { name: file.name, bytes: file.bytes, digest: file.digest }, ...size };
     return { content: [{ type: 'text', text: JSON.stringify(source) }, { type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }] };
   });
-tool('return_text_edit', 'Return an edited file against a listed original. Replace one unique literal passage. After response loss, check the same arguments with check_only before retrying.',
-  { ...file, source_digest: identity, save_base: z.object({ revision: version, fingerprint: identity }),
+tool('return_text_edit', 'Return one unique literal edit to a listed original. Omit check_only to submit. After a lost response, check the same arguments before retrying. Only outcome "saved" confirms a return.',
+  { ...file, source_digest: identity.describe('Copy file.digest from the selected original file.'),
+    save_base: z.object({ revision: version, fingerprint: identity }).describe('Copy save_base from the full file read or head from the request list.'),
     find: z.string().min(1).max(32768), replacement: z.string().max(32768), review: z.string().min(1).max(500),
-    next_action: z.string().min(1).max(500), check_only: z.boolean().optional() }, false,
+    next_action: z.string().min(1).max(500),
+    check_only: z.boolean().optional().describe('Set true only to look up an earlier submission with the same arguments. A lookup sends no edit.') }, false,
   async (client, args) => {
     const { item, file, bytes } = await client.get(args.version, args.filename);
     if (item.kind !== 'request' || file.digest !== args.source_digest) throw new Error('Read the selected original and its exact digest first.');
@@ -108,7 +110,12 @@ tool('return_text_edit', 'Return an edited file against a listed original. Repla
     // until their exact operation is reconciled; new records never reuse that name.
     if(client.participant && result.outcome==='saved')for(const path of owned)
       await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e;});
-    return text({...result,...(client.participant&&result.outcome!=='saved'?{recovery_file:owned[0]??journal}:{} )});
+    const reply = { ...result, operation: args.check_only ? 'check' : 'submit' };
+    if (args.check_only && result.outcome === 'unknown') {
+      reply.message = 'This status check did not submit an edit. The server has not confirmed a saved return for these arguments.';
+    }
+    if (result.outcome !== 'saved' && owned.length) reply.recovery_file = owned[0];
+    return text(reply);
   });
 if(participantSetup)tool('read_participant_feedback', 'Read only deliberately shared committed decisions for the exact participant setup. No private destination or owner reasoning is returned.', {cursor:z.string().max(1200).optional()}, true,
   async(client,{cursor})=>text({ ...await client.feedback(cursor), feedback_scope:'request_owner_decisions_shared_with_this_participant' }));
