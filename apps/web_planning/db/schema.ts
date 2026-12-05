@@ -23,6 +23,18 @@ export const workspace=sqliteTable('web_planning_workspace',{
   index('web_planning_workspace_owner').on(t.owner_login_hash,t.project_id),
 ]);
 
+// Beta admission is operational state. Only the project created with this
+// seat is reachable from public requester sign-in, even for a legacy author.
+export const betaAuthor=sqliteTable('web_planning_beta_author',{
+  workspace_id:text('workspace_id').notNull(),
+  principal_hash:text('principal_hash').notNull(),
+  project_id:text('project_id'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.principal_hash]}),
+  unique('web_planning_beta_project').on(t.workspace_id,t.project_id),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+]);
+
 export const revision=sqliteTable('web_planning_revision',{
   workspace_id:text('workspace_id').notNull(),
   project_id:text('project_id').notNull(),
@@ -36,6 +48,8 @@ export const revision=sqliteTable('web_planning_revision',{
   primaryKey({columns:[t.workspace_id,t.project_id,t.work_id,t.revision]}),
   index('web_planning_return_destination').on(t.workspace_id,t.project_id,sql`envelope ->> '$.return_use.returned.fingerprint'`,sql`envelope ->> '$.return_use.index'`,t.work_id,t.revision)
     .where(sql`(envelope ->> '$.return_use.returned.fingerprint') IS NOT NULL`),
+  index('web_planning_return_reassessment_evidence').on(t.workspace_id,t.project_id,sql`envelope ->> '$.return_reassessment.evidence.ref.fingerprint'`,sql`envelope ->> '$.return_reassessment.evidence.index'`,t.work_id,t.revision)
+    .where(sql`(envelope ->> '$.return_reassessment.evidence.kind') = 'return'`),
   unique('web_planning_revision_request').on(t.workspace_id,t.project_id,t.request_key),
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
   check('web_planning_revision_positive',sql`typeof(${t.revision}) = 'integer' AND ${t.revision} BETWEEN 1 AND 9007199254740991`),
@@ -62,6 +76,7 @@ export const participation=sqliteTable('web_planning_participation',{
   primaryKey({columns:[t.workspace_id,t.project_id,t.grant_id]}),
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
   index('web_planning_participation_request').on(t.workspace_id,t.project_id,t.work_id),
+  index('web_planning_participation_recipient').on(t.workspace_id,t.recipient_hash,t.grant_id),
   unique('web_planning_participation_identity').on(t.grant_id),
   check('web_planning_participation_disclosure',sql`json_valid(${t.disclosure})`),
 ]);

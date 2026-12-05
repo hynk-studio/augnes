@@ -1,4 +1,5 @@
 import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
+import type { ProspectiveDecisionCriteria } from "@/lib/vnext/prospective-agenda";
 import type {
   BlankStateAttentionCategoryV01,
   BlankStateFocusV01,
@@ -193,6 +194,7 @@ export interface GuideBriefCodexProjectionV02 {
   unresolved_user_judgments: string[];
   important_risk_or_gap: string | null;
   suggested_next_action: string;
+  decision_criteria?: ProspectiveDecisionCriteria;
   human_attention: GuideBriefHumanAttentionV02;
   source_refs: string[];
   packet_binding: null | {

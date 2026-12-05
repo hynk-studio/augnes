@@ -1,4 +1,5 @@
 import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
+import type { ProspectiveDecisionCriteria } from "@/lib/vnext/prospective-agenda";
 import type { TaskContextPacketSelectedEntryV01, TaskContextPacketV01 } from "./task-context-packet";
 import type { ProjectWorkRevisionEligibilityV01 } from "./project-work-revision";
 import type { RunReceiptExecutionStatusV01, RunReceiptVerificationStatusV01 } from "./run-receipt";
@@ -73,6 +74,8 @@ export interface ProjectWorkInitializationV01 {
   active_selection_revision: ProjectSelectionRevision | null;
   current_work: ProjectWorkDefinitionV01 | null;
   selected_source_context?: TaskContextPacketSelectedEntryV01[];
+  /** Conditional methods from the authenticated work review at its read-time cutoff. */
+  decision_criteria?: ProspectiveDecisionCriteria;
   /** Reconstructed task boundary, including after ordinary revisions of the new task. */
   previous_preparation?: { goal: string; packet_fingerprint: string; marked_complete: false };
   /** Historical basis of the original result-linked preparation, even after same-task edits. */

@@ -183,4 +183,129 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   const spans=layouts.map(({width,height,span})=>width+'×'+height+' / '+span.toFixed(1)+' CSS px').join(', ');
   checks.push('From shared home at 390px: recorded file decision and conflicting recipient suggestion are distinct, exact evidence bytes and decision revision open, exhausted and read-only grants expose no update action. '+
     'Decision and full proposal fit together after scrolling: '+spans);
+  await checkPrivateOriginals({owner, participant:b, reader:fresh, ownerUrl, local, navigate, wait, settled, click, checks});
+}
+
+// Seed real saved files through the authenticated owner, then use three
+// independent Chrome contexts with their normal project or recipient credentials.
+async function checkPrivateOriginals({owner,participant,reader,ownerUrl,local,navigate,wait,settled,click,checks}){
+  const trace='{"event":"handoff","detail":"<b>literal</b>"}\n{"event":"resume","count":2}\n';
+  function file(name,media_type,bytes){
+    return {name,media_type,bytes:bytes.length,data:bytes.toString('base64'),digest:'sha256:'+createHash('sha256').update(bytes).digest('hex')};
+  }
+  function watch(tab){
+    const requests=[],reads=[],policies=[],original=/\/(?:files|exchange-files)\/\d+\/[a-f0-9]{64}\/\d+(?:\/text)?$/;
+    tab.handlers.push(event=>{
+      if(event.method==='Network.requestWillBeSent'){
+        const path=new URL(event.params.request.url).pathname;if(original.test(path))requests.push(path);
+      }
+      if(event.method==='Network.responseReceived'){
+        const {url,status}=event.params.response,path=new URL(url).pathname;
+        if(original.test(path))reads.push([path,status]);
+      }
+      if(event.method==='Log.entryAdded'&&/content.security.policy/i.test(event.params.entry.text))policies.push(event.params.entry.text);
+    });
+    return {requests,reads,policies};
+  }
+  const seen=new Map();
+  for(const tab of [owner,participant,reader]){
+    seen.set(tab,watch(tab));await tab.send('Log.enable');
+    await tab.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  }
+  await navigate(owner,ownerUrl);
+  await wait(()=>owner.eval("typeof saved!=='undefined'&&!!saved&&!busy"),'owner project for originals');
+  const pngs=await owner.eval(`[false,true].map(flip=>{
+    const c=document.createElement('canvas');c.width=640;c.height=32;
+    const ctx=c.getContext('2d'),colors=['#ff2000','#0040ff'];if(flip)colors.reverse();
+    colors.forEach((color,i)=>{ctx.fillStyle=color;ctx.fillRect(i*320,0,320,32);});
+    return c.toDataURL('image/png').split(',')[1];
+  })`);
+  const [first,second]=pngs.map(data=>file('layout.png','image/png',Buffer.from(data,'base64')));
+  assert.notEqual(first.digest,second.digest);
+  const invalid=file('broken.png','image/png',Buffer.from('Malformed image'));
+  const log=file('events.ndjson','application/x-ndjson',Buffer.from(trace));
+  const ownerApi=(path,body)=>owner.eval(`api(${JSON.stringify(path)},${JSON.stringify(body)})`);
+  const draft=await ownerApi('/api/drafts',{}),base='/api/work/'+draft.work_id;
+  const saved=(await ownerApi(base+'/save',{ticket:draft.ticket,definition:{goal:'Compare two handoff layouts',success_criteria:['Check shapes against the event trace'],non_goals:[]},
+    notes:[],files:[{name:'selected.png',role:'source',data:first.data},{name:'events.jsonl',role:'source',data:log.data}]})).saved;
+  const request=await ownerApi(base+'/exchanges/save',{kind:'request',basis:null,expected:{revision:saved.revision,fingerprint:saved.fingerprint},request_key:randomUUID(),
+    message:'Read the original layout and events.',next_action:'Check the returned layout.',files:[first,log,invalid]});
+  const grant=await ownerApi(base+'/participation/create',{grant_id:randomUUID(),request:request.item.ref,expected:request.head,recipient:local.env.LOCAL_PARTICIPANT_LOGIN,
+    brief:'Inspect this layout and its event trace.',next_action:'Review the handoff.',indices:[0,1],expires:Date.now()+86400000});
+  const reply=await ownerApi(base+'/exchanges/save',{kind:'return',basis:request.item.ref,expected:request.head,request_key:randomUUID(),
+    message:'The color bands traded places.',next_action:'Compare both originals.',files:[second]});
+  const shared=await ownerApi(base+'/continuation/create',{grant_id:randomUUID(),expected:reply.head,recipient:local.env.LOCAL_PARTICIPANT_LOGIN,
+    obligation:'Read the layout history.',expires:Date.now()+86400000,max_updates:0,confirm:'share-this-work-history'});
+  assert.deepEqual([saved.files[0].digest,request.item.files[0].digest,reply.item.files[0].digest],[first.digest,first.digest,second.digest]);
+
+  const canvas='canvas[data-original-png][role="img"]',red=[255,32,0,255],blue=[0,64,255,255];
+  async function press(tab,root,label,index=0){
+    await tab.eval(`(()=>{const buttons=[...document.querySelector(${JSON.stringify(root)}).querySelectorAll('button')];
+      const b=buttons.filter(el=>(el.getAttribute('aria-label')||el.textContent)===${JSON.stringify(label)})[${index}];
+      if(!b?.checkVisibility()||b.disabled)throw Error('Unavailable button: '+${JSON.stringify(label)});b.click();})()`);
+  }
+  async function image(tab,root,name,path,pixels,index=0){
+    const before=seen.get(tab).reads.length;
+    await press(tab,root,'View image: '+name,index);
+    await wait(()=>tab.eval(`!!document.querySelector('${canvas}')`),'show original '+name+' '+path);
+    const actual=await tab.eval(`(()=>{const c=document.querySelector('${canvas}'),ctx=c.getContext('2d'),r=c.getBoundingClientRect();
+      return {name:c.getAttribute('aria-label'),size:[c.width,c.height],pixels:[0,639].map(x=>[...ctx.getImageData(x,1,1,1).data]),
+        fits:r.width>0&&r.height>0&&r.width<640&&r.left>=0&&r.right<=document.documentElement.clientWidth+1};})()`);
+    assert.deepEqual(actual,{name:'Original image: '+name,size:[640,32],pixels,fits:true});
+    assert.deepEqual(seen.get(tab).reads.slice(before),[[path,200]],'only the exact original is fetched');
+    await press(tab,root,'Close image: '+name);
+    assert.equal(await tab.eval(`!!document.querySelector('${canvas}')`),false);
+  }
+  async function readTrace(tab,root,label,path){
+    const before=seen.get(tab).reads.length;await press(tab,root,label);await settled(tab);
+    assert.equal(await tab.eval(`[...document.querySelector(${JSON.stringify(root)}).querySelectorAll('pre')].some(p=>p.textContent===${JSON.stringify(trace)}&&!p.children.length)`),true);
+    assert.deepEqual(seen.get(tab).reads.slice(before),[[path+'/text',200]]);
+  }
+  const workUrl=new URL(ownerUrl);workUrl.hash='work='+draft.work_id;
+  await owner.send('Page.bringToFront');await navigate(owner,'about:blank');await navigate(owner,workUrl.href);
+  await wait(()=>owner.eval(`typeof saved!=='undefined'&&saved?.work_id===${JSON.stringify(draft.work_id)}&&!busy`),'open persisted handoff work');
+  await click(owner,'saved-context');await settled(owner);
+  const selected=await owner.eval("document.querySelector('#context-view [data-file-url]').dataset.fileUrl");
+  assert.equal(selected,base+'/files/'+reply.item.ref.revision+'/'+reply.item.ref.fingerprint.slice(7)+'/0');
+  assert.deepEqual(seen.get(owner).requests,[],'opening work and its saved context requests no original bytes');
+  await image(owner,'#context-view','selected.png',selected,[red,blue]);
+  await readTrace(owner,'#context-view','Read events.jsonl as text',selected.replace(/0$/,'1'));
+  const reqRow='#exchange-version-'+request.item.ref.revision+' + ul',replyRow='#exchange-version-'+reply.item.ref.revision+' + ul';
+  await image(owner,reqRow,first.name,request.item.files[0].download,[red,blue]);
+  await image(owner,replyRow,second.name,reply.item.files[0].download,[blue,red]);
+  await readTrace(owner,reqRow,'Read '+log.name+' as text',request.item.files[1].download);
+  await press(owner,reqRow,'View image: '+invalid.name);
+  await wait(()=>owner.eval(`[...document.querySelector('${reqRow}').querySelectorAll('[role=status]')].some(s=>s.textContent.includes('Image preview unavailable'))`),'malformed PNG refusal');
+  assert.equal(await owner.eval(`!!document.querySelector('${canvas}')`),false);
+  assert.equal(await owner.eval(`document.querySelector('${reqRow} a[download="broken.png"]').checkVisibility()`),true);
+  assert.deepEqual(seen.get(owner).reads.at(-1),[request.item.files[2].download,200]);
+
+  await participant.send('Page.bringToFront');await navigate(participant,grant.link);
+  await wait(()=>participant.eval("typeof state!=='undefined'&&!!state&&!busy"),'selected recipient originals');
+  const files=await participant.eval('state.items[0].files');
+  assert.deepEqual(files.map(f=>[f.name,f.digest]),[[first.name,first.digest],[log.name,log.digest]]);
+  assert.deepEqual(seen.get(participant).requests,[]);
+  await image(participant,'#files',first.name,files[0].download,[red,blue]);
+  await readTrace(participant,'#files','Read '+log.name,files[1].download);
+  await ownerApi(base+'/participation/revoke',{grant_id:grant.id});
+  await press(participant,'#files','View image: '+first.name);
+  await wait(()=>participant.eval("accessLost&&!$('files').children.length"),'revoked original clears recipient data');
+  assert.deepEqual(seen.get(participant).reads.at(-1),[files[0].download,403]);
+
+  await reader.send('Page.bringToFront');await navigate(reader,shared.link);
+  await wait(()=>reader.eval("typeof current!=='undefined'&&current?.role==='read-work-v1'&&!busy"),'read-only continuation');
+  await reader.eval("document.querySelector('#saved-history > summary').click()");
+  assert.deepEqual(seen.get(reader).requests,[],'opening history requests no original bytes');
+  const sharedPath=item=>'/api/continuation/'+shared.id+'/exchange-files/'+item.ref.revision+'/'+item.ref.fingerprint.slice(7)+'/0';
+  await image(reader,'#saved-history',first.name,sharedPath(request.item),[red,blue]);
+  await image(reader,'#saved-history',second.name,sharedPath(reply.item),[blue,red],1);
+  for(const observation of seen.values()){
+    assert.deepEqual(observation.policies,[],'originals must respect document CSP');
+    assert.deepEqual(observation.requests,observation.reads.map(([path])=>path));
+  }
+  assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(draft.work_id).first()).n,3);
+  console.log(JSON.stringify({private_originals_browser:{request:{ref:request.item.ref,digest:first.digest},returned:{ref:reply.item.ref,digest:second.digest},
+    owner_reads:seen.get(owner).reads.length,participant_statuses:seen.get(participant).reads.map(([,status])=>status),
+    read_only_reads:seen.get(reader).reads.length,viewport_width:390}}));
+  checks.push('Private saved-work and exchange previews, selected recipient and read-only history: on-demand exact-version PNG pixels at 390px, literal JSONL/NDJSON, malformed image and revoked original.');
 }

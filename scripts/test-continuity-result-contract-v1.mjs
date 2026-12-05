@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { createContinuityWaitDiagnostic, withContinuityWaitDiagnostic } from "./continuity-wait-diagnostic-v1.mjs";
+import { createContinuityWaitDiagnostic, createRecoveryReloadDiagnosticV1, withContinuityWaitDiagnostic } from "./continuity-wait-diagnostic-v1.mjs";
 
 import {
   assertContinuityFinalSuccessV1,
@@ -111,8 +111,8 @@ function assertRecoveryReloadFixture() {
   const check = runInNewContext(`(${source.slice(start, source.indexOf("async function waitForCondition(", start)).trim()})`, { assert });
   const current = { request_id: "current", fulfilled: true, finished: true };
   const request = id => ({ request_id: id, method: "GET", path: "/api/recovery" });
-  const single = { reads: [current], requests: [request("current")], responses: [{ request_id: "current", status: 200 }], failures: [] };
-  const replay = { ...single, reads: [{ request_id: "obsolete", fulfilled: false, finished: false }, current],
+  const single = { unexpectedRequestObserved: false, fetchPauseCount: 1, reads: [current], requests: [request("current")], responses: [{ request_id: "current", status: 200 }], failures: [] };
+  const replay = { ...single, fetchPauseCount: 2, reads: [{ request_id: "obsolete", fulfilled: false, finished: false }, current],
     requests: [request("obsolete"), request("current")], failures: [{ request_id: "obsolete", canceled: true, error_text: "net::ERR_ABORTED" }] };
   check(single); check(replay);
   const adverse = [
@@ -121,6 +121,9 @@ function assertRecoveryReloadFixture() {
     value => { value.reads[0].request_id = "current"; },
     value => { value.reads[1].request_id = null; },
     value => { value.requests[1].method = "POST"; },
+    value => { value.requests[1].post_data = "unexpected"; },
+    value => { value.unexpectedRequestObserved = true; },
+    value => { value.fetchPauseCount++; },
     value => { value.requests[1].path = "/api/other"; },
     value => { value.requests.push({ ...request("mutation"), method: "POST" }); },
     value => { value.reads[1].fulfilled = false; },
@@ -139,7 +142,90 @@ function assertRecoveryReloadFixture() {
     const value = structuredClone(replay); mutate(value);
     assert.throws(() => check(value));
   }
+  assertRecoveryReloadDiagnostics(check);
   return adverse.length;
+}
+
+function assertRecoveryReloadDiagnostics(check) {
+  const origin = "http://127.0.0.1:3001";
+  const secret = "private-session-and-body";
+  const url = origin + "/api/recovery?request_id=" + secret;
+  const request = { request_id: "34.2", method: "GET", path: "/api/recovery" };
+  const read = { request_id: "34.2", fulfilled: true, finished: true };
+  const response = { request_id: "34.2", status: 200 };
+
+  function send(probe, method, id, detail = {}) {
+    const key = method === "Fetch.requestPaused" ? "networkId" : "requestId";
+    probe.observe({ method, params: { [key]: id, ...detail } });
+  }
+  for (const terminal of ["canceled", "finished", "unobserved"]) {
+    const probe = createRecoveryReloadDiagnosticV1(origin);
+    send(probe, "Network.requestWillBeSent", "prior", { request: { method: "POST", url: origin + "/api/other" } });
+    send(probe, "Network.loadingFinished", "prior");
+    send(probe, "Network.requestWillBeSent", "34.1", { request: { method: "GET", url } });
+    if (terminal === "canceled") {
+      send(probe, "Network.loadingFailed", "34.1", { canceled: true, errorText: "net::ERR_ABORTED" });
+    } else if (terminal === "finished") {
+      send(probe, "Network.responseReceived", "34.1", { response: { status: 503 } });
+      send(probe, "Network.loadingFinished", "34.1");
+    }
+    // Chromium can pause Fetch before Network announces the same request.
+    send(probe, "Fetch.requestPaused", "34.2", { request: { method: "GET", url } });
+    send(probe, "Network.requestWillBeSent", "34.2", { request: { method: "GET", url } });
+    send(probe, "Network.responseReceived", "34.2", { response: { status: 200 } });
+    send(probe, "Network.loadingFinished", "34.2");
+    const report = probe.snapshot([read]);
+    assert.equal(report.request_count, 2);
+    assert.equal(report.fetch_pause_count, 1);
+    assert.equal(report.requests.length, 2);
+    assert.equal(report.unexpected_request_observed, false);
+    const [first, current] = report.requests;
+    assert.equal(first.request_id, "34.1");
+    assert.equal(first.network_method, "GET");
+    assert.equal(first.fetch_pause_observed, false);
+    assert.equal(first.fixture_fulfillment_observed, false);
+    assert.equal(first.loading_finished_observed, terminal === "finished");
+    assert.equal(first.loading_failed_observed, terminal === "canceled");
+    assert.equal(first.canceled, terminal === "canceled" ? true : null);
+    assert.equal(first.network_error, terminal === "canceled" ? "net::ERR_ABORTED" : null);
+    assert.equal(first.response_status, terminal === "finished" ? 503 : null);
+    assert.equal(current.fetch_pause_observed && current.fixture_fulfillment_observed && current.loading_finished_observed, true);
+    assert.equal(current.response_status, 200);
+    assert(!JSON.stringify(report).includes(secret));
+    assert.throws(() => check({ requests: [{ ...request, request_id: "34.1" }, request], reads: [read],
+      responses: [response], failures: [], unexpectedRequestObserved: report.unexpected_request_observed, fetchPauseCount: report.fetch_pause_count }),
+    /every recovery request belongs to this read fixture/u);
+  }
+  // A pause carrying a write, body-bearing GET or foreign origin cannot be
+  // explained by a read, even with no corresponding Network start.
+  for (const bad of [
+    { url, method: "POST", postData: secret },
+    { url, method: "GET", hasPostData: true },
+    { url: "http://localhost:1234/api/recovery", method: "GET" },
+  ]) {
+    const probe = createRecoveryReloadDiagnosticV1(origin);
+    send(probe, "Fetch.requestPaused", secret, { request: bad });
+    send(probe, "Network.loadingFailed", secret, { errorText: secret });
+    const report = probe.snapshot([]);
+    assert(report.unexpected_request_observed);
+    assert.equal(report.requests[0].network_request_observed, false);
+    assert.equal(report.requests[0].fetch_pause_observed, true);
+    assert.equal(report.requests[0].loading_failed_observed, true);
+    assert.equal(report.requests[0].canceled, null);
+    assert.equal(report.requests[0].network_error, "other");
+    assert(!JSON.stringify(report).includes(secret));
+    assert.throws(() => check({ requests: [request], reads: [read], responses: [response], failures: [],
+      fetchPauseCount: report.fetch_pause_count, unexpectedRequestObserved: report.unexpected_request_observed }), /only bodyless/u);
+  }
+  const overflow = createRecoveryReloadDiagnosticV1(origin);
+  for (let i = 0; i < 21; i++) {
+    send(overflow, "Network.requestWillBeSent", String(i), { request: { url, method: i === 20 ? "POST" : "GET" } });
+  }
+  const report = overflow.snapshot([]);
+  assert.equal(report.request_count, 21);
+  assert.equal(report.requests.length, 16);
+  assert.equal(report.omitted_requests, 5);
+  assert(report.unexpected_request_observed);
 }
 
 async function assertWaitDiagnostics() {

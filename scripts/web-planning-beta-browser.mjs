@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { buildCloudflarePlanning } from './build-web-planning.mjs';
+import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
+import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
+import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
+
+const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
+assert(root, 'owned_beta_browser_root_required');
+const author = 'first-requester@example.test', contributor = 'invited-reader@example.test', visitor = 'new-visitor@example.test';
+const original = 'Workshop at 18:30. Entrance pending.\r\n';
+const corrected = 'Workshop at 18:30. Use entrance E2.\r\n';
+const excluded = 'Private vendor account and planning notes.';
+const goal = 'Confirm the evening workshop entrance.';
+const brief = 'Correct the entrance in the visitor notice.';
+const terms = 'Return the corrected notice by Friday. The owner will check it before use.';
+const proposed = 'Publish the corrected notice.';
+const publicFeedback = 'The verified entrance matches your correction.';
+const publicNext = 'No further changes are needed.';
+const privateReason = 'Consulted the internal workshop inspection record.';
+const digest = value => 'sha256:' + createHash('sha256').update(value).digest('hex');
+
+async function createRequest(page) {
+  await click(page, '#beta-join');
+  await ready(page, 'document.querySelector("#project-name")?.checkVisibility()', 'ordinary project creation form after enrollment');
+  await fill(page, {'#project-name':'Workshop desk', '#project-purpose':goal, '#project-judgment':'The entrance needs checking.',
+    '#project-source':'Workshop coordinator', '#project-unfinished':'Entrance confirmation', '#project-next':'Ask for a corrected notice.'});
+  await click(page, '#project-submit');
+  await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")', 'ordinary first project and work');
+  const projectURL = await page.eval('location.href');
+  await click(page, '#exchange-new');
+  await fill(page, {'#exchange-message':'Private request to check the event, including vendor context.', '#exchange-next':'Prepare the verified notice.'});
+  const files = [path.join(root,'notice.txt'), path.join(root,'private-costs.txt')];
+  await writeFile(files[0], original);
+  await writeFile(files[1], excluded);
+  const {root:doc} = await page.send('DOM.getDocument');
+  const {nodeId} = await page.send('DOM.querySelector', {nodeId:doc.nodeId, selector:'#exchange-upload'});
+  await page.send('DOM.setFileInputFiles', {nodeId, files});
+  await click(page, '#exchange-submit');
+  await click(page, '#exchange-list summary', 'Participant access for this request');
+  await ready(page, 'Boolean(document.querySelector("#exchange-list input[type=email]")) && !busy', 'named invitation controls');
+  await fill(page, {'#exchange-list input[type=email]':contributor});
+  for (const [label, value] of [['Brief to disclose',brief], ['Return conditions to disclose',terms]]) {
+    assert(await page.eval('(() => { const label = Array.from(document.querySelectorAll("#exchange-list label"))' +
+      '.find(el => el.textContent.startsWith(' + JSON.stringify(label) + ')); const field = label?.querySelector("textarea");' +
+      'if (!field?.checkVisibility() || field.disabled) return false; field.value = ' + JSON.stringify(value) +
+      '; field.dispatchEvent(new Event("input", {bubbles:true})); return true; })()'));
+  }
+  const selections = await page.eval('Array.from(document.querySelectorAll("#exchange-list input[type=checkbox]"), box =>' +
+    '({name:box.closest("label").textContent.split(" · ")[0], checked:box.checked}))');
+  assert.deepEqual(selections, [{name:'notice.txt',checked:false},{name:'private-costs.txt',checked:false}],
+    'beta invitation begins with no selected files');
+  await page.eval('Array.from(document.querySelectorAll("#exchange-list label")).find(l => l.textContent.startsWith("notice.txt")).click()');
+  await click(page, '#exchange-list button', 'Create participant link');
+  await ready(page, 'Array.from(document.querySelectorAll("#exchange-list a")).some(a => a.pathname.startsWith("/participate/")) && !busy', 'issued grant');
+  const link = await page.eval('Array.from(document.querySelectorAll("#exchange-list a")).find(a => a.pathname.startsWith("/participate/")).href');
+  return {projectURL, link};
+}
+
+async function readParticipantFile(page, selector, expected) {
+  await click(page, selector + ' button', 'Read notice.txt');
+  await ready(page, 'Array.from(document.querySelectorAll(' + JSON.stringify(selector + ' pre') +
+    ')).some(el => el.textContent === ' + JSON.stringify(expected) + ')', 'exact bytes in ' + selector);
+}
+
+async function submitWithLostAcknowledgement(page, link) {
+  await readParticipantFile(page, '#files', original);
+  const permitted = await readText(page, '#main');
+  assert(permitted.includes(brief));
+  assert((await readText(page, '#conditions')).includes(terms));
+  assert(!permitted.includes('private-costs.txt') && !permitted.includes(excluded) && !permitted.includes(goal));
+  assert.equal(await page.eval('Boolean(document.querySelector("#load-projects")?.checkVisibility())'), false);
+  await click(page, '#files button', 'Edit notice.txt');
+  await fill(page, {'#find':'Entrance pending.', '#replacement':'Use entrance E2.', '#message':'Replaced the entrance line.', '#next':proposed});
+
+  const saveURL = link.replace('/participate/', '/api/participation/') + '/save';
+  let saves = 0, resolutions = 0;
+  page.handlers.push(({method,params}) => {
+    if (method !== 'Network.requestWillBeSent') return;
+    if (params.request.url === saveURL) saves++;
+    if (params.request.url === saveURL.replace(/save$/, 'resolve')) resolutions++;
+  });
+  await page.send('Fetch.enable', {patterns:[{urlPattern:saveURL, requestStage:'Response'}]});
+  const interrupted = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no committed return response to interrupt')), 12000);
+    const listener = ({method,params}) => {
+      if (method !== 'Fetch.requestPaused' || params.request.url !== saveURL) return;
+      page.handlers.splice(page.handlers.indexOf(listener), 1);
+      clearTimeout(timer);
+      if (params.responseStatusCode !== 200) { reject(new Error('return status ' + params.responseStatusCode)); return; }
+      page.send('Fetch.failRequest', {requestId:params.requestId, errorReason:'ConnectionReset'}).then(resolve,reject);
+    };
+    page.handlers.push(listener);
+  });
+  await Promise.all([interrupted, click(page, '#send')]);
+  await ready(page, 'document.querySelector("#recovery")?.checkVisibility() && !busy', 'pending return after real committed response was lost');
+  await page.send('Fetch.disable');
+  await page.send('Page.navigate', {url:link});
+  await ready(page, 'document.querySelector("#returned")?.innerText.includes("Replaced the entrance line.") && !busy && !pending', 'saved return reconciliation after navigation');
+  assert.deepEqual({saves,resolutions}, {saves:1,resolutions:1});
+  await readParticipantFile(page, '#returned', corrected);
+}
+
+async function decide(page, projectURL) {
+  await page.send('Page.navigate', {url:projectURL});
+  await click(page, '#exchange-list button', 'Inspect return and decide');
+  await ready(page, 'document.querySelector("#return-inspector")?.checkVisibility() && !busy', 'returned file inspection');
+  assert((await readText(page, '#return-basis')).includes(digest(corrected)));
+  await fill(page, {'#return-name':'verified-notice.txt', '#return-reason':privateReason, '#return-next':'Schedule the notice.'});
+  await click(page, '#return-share');
+  await fill(page, {'#return-public-reason':publicFeedback, '#return-public-next':publicNext});
+  await click(page, '#return-prepare');
+  await click(page, '#return-commit');
+  await ready(page, 'document.querySelector("#return-status")?.innerText.includes("Saved unchanged") && !busy', 'deliberate adoption and feedback save');
+}
+
+async function checkSignInRecovery(page, origin, projectURL, provider) {
+  const cancelled = new URL('/auth/callback?error=access_denied', origin).href;
+  const showFailure = () => page.send('Page.navigate', {url:cancelled});
+  const projectVisible = 'document.querySelector("#projects a")?.href === ' + JSON.stringify(projectURL);
+  const before = provider.codeExchangeCount;
+
+  await showFailure();
+  await click(page, 'main a[href="/"]');
+  await ready(page, projectVisible, 'existing session opens its own project from the recovery link');
+  const referrer = await page.eval('document.referrer');
+  assert(referrer === '' || referrer === origin + '/', 'the home link must omit the callback path and query');
+
+  await page.send('Network.deleteCookies', {name:'__Host-augnes-recipient', url:origin + '/'});
+  await showFailure();
+  await click(page, 'main a[href="/"]');
+  await ready(page, 'location.pathname === "/" && Boolean(document.querySelector(\'form[action="/auth/login"]\'))',
+    'home requires sign-in when the session is gone');
+  assert.equal(provider.codeExchangeCount, before, 'checking home must not exchange a code');
+
+  await showFailure();
+  await click(page, 'main form[method="post"][action="/auth/login"] button', 'Start a new sign-in');
+  await click(page, '#verified');
+  await ready(page, projectVisible, 'new sign-in from the failure screen restores the verified requester home');
+  assert.equal(provider.codeExchangeCount, before + 1);
+}
+
+const port = await availablePort(), origin = 'https://127.0.0.1:' + port;
+const provider = fixtureProvider();
+let server, browser;
+try {
+  const artifact = path.join(root, 'public-beta-artifact');
+  await buildCloudflarePlanning(artifact, {recipient:true});
+  const config = JSON.parse(await readFile(path.join(artifact,'wrangler.json'), 'utf8'));
+  server = await startLocal({root:path.join(root,'public-beta-d1'), port, direct:true, seedMapping:false, access:null,
+    code:await readFile(path.join(artifact,'worker.js'),'utf8'), runtimeConfig:config, migrationsFolder:path.join(artifact,'migrations'),
+    bindings:{PROJECT_ENTRY_MODE:'admitted-private-v1', PROJECT_ADMITTED_EMAILS:'[]', PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
+      PARTICIPATION_MODE:'verified-recipient-v1', PUBLIC_BETA_MODE:'capped-email-v1', BETA_ENROLLMENT:'open', BETA_AUTHOR_LIMIT:'1',
+      PUBLIC_RECIPIENT_ORIGIN:origin, WORKOS_CLIENT_ID:fixtureClientId, WORKOS_ISSUER:fixtureIssuer, WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID()}});
+  await server.setOptions({outboundService:request => provider.fetch(request)});
+  browser = await startBetaBrowser(root, origin, provider);
+  const owner = await browser.signIn(author, origin + '/');
+  const {projectURL, link} = await createRequest(owner);
+  assert.match(link.slice(origin.length), /^\/participate\/[0-9a-f-]{36}$/);
+  assert.equal(new URL(link).origin, origin);
+  const b = await browser.signIn(contributor, link);
+  await submitWithLostAcknowledgement(b, link);
+  await decide(owner, projectURL);
+
+  const aFresh = await browser.signIn(author, projectURL);
+  await click(aFresh, '#exchange-list button', 'Inspect return and decide');
+  await ready(aFresh, 'document.querySelector("#return-decisions")?.innerText.includes("verified-notice.txt") && !busy', 'fresh owner sees adopted file');
+  assert((await readText(aFresh, '#return-decisions')).includes(privateReason));
+  assert.equal(await aFresh.eval('document.querySelector("#return-decisions [data-latest-original-work-decision=true]")?.dataset.returnDecision'),'unchanged');
+  await click(aFresh, '#change-project');
+  await ready(aFresh,'Boolean(document.querySelector("#projects a"))','existing beta project at the requester home');
+  assert.equal(await aFresh.eval('document.querySelector("#projects a").href'),projectURL);
+  assert(await aFresh.eval('document.querySelector("#project-creation").hidden'));
+  const bFresh = await browser.signIn(contributor, origin + '/');
+  const received = '#file-requests a[href=' + JSON.stringify(new URL(link).pathname) + ']';
+  await click(bFresh, received, brief);
+  await ready(bFresh, 'document.querySelector("#feedback")?.innerText.includes(' + JSON.stringify(publicFeedback) + ') && !busy', 'fresh recipient sees deliberately shared feedback');
+  const feedback = await readText(bFresh, '#feedback');
+  assert(feedback.includes('unchanged') && feedback.includes(publicNext));
+  assert.equal(await bFresh.eval('document.querySelector("#feedback [data-latest-shared-feedback=true]")?.dataset.fileIndex'),'0');
+  assert((await readText(bFresh, '#feedback strong')).includes('shared with you'));
+  assert(!(await readText(bFresh, 'body')).includes(privateReason));
+  assert((await readText(bFresh, '#returned')).includes(proposed));
+  await readParticipantFile(bFresh, '#files', original);
+  await readParticipantFile(bFresh, '#returned', corrected);
+
+  const c = await browser.signIn(visitor, origin + '/');
+  assert(!await c.eval('Boolean(document.querySelector("#file-requests a") || document.querySelector("#project-create"))'));
+  const unrelated = await c.eval('fetch(' + JSON.stringify(link) + ').then(async response => ({status:response.status, body:await response.text()}))');
+  assert.equal(unrelated.status, 403);
+  assert(!unrelated.body.includes(brief) && !unrelated.body.includes('notice.txt'));
+
+  const {results} = await server.db.prepare('SELECT envelope FROM web_planning_revision ORDER BY revision').all();
+  const history = results.map(r => JSON.parse(r.envelope));
+  assert.equal(history.length, 4, 'one initial project work, one request, one return and one decision');
+  const [initial, request, returned, adopted] = history;
+  assert.deepEqual(history.map(r => r.work_id), Array(4).fill(initial.work_id));
+  assert.equal(request.exchange.kind, 'request');
+  assert.equal(returned.exchange.kind, 'return');
+  assert.equal(returned.exchange.basis.fingerprint, request.fingerprint);
+  assert.equal(returned.exchange.contributor.grant_id, new URL(link).pathname.split('/').pop());
+  assert.equal(returned.exchange.contributor.principal_ref, digest(contributor));
+  assert.equal(returned.exchange.contributor.authentication,'verified_ingress_email');
+  assert.equal(request.exchange.artifacts[0].file.digest, digest(original));
+  assert.equal(returned.exchange.artifacts[0].file.digest, digest(corrected));
+  assert.equal(adopted.return_use.output.digest, digest(corrected));
+  assert.equal(adopted.return_use.returned.fingerprint, returned.fingerprint);
+  await checkSignInRecovery(aFresh, origin, projectURL, provider);
+  assert.deepEqual(Object.fromEntries(browser.actors), {[author]:3,[contributor]:2,[visitor]:1});
+  console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:6, accounts:3, requests:1, attributed_returns:1,
+    saved_dispositions:1, lost_save_resolutions:1, original_bytes:Buffer.byteLength(original), returned_bytes:Buffer.byteLength(corrected),
+    browser:browser.version, hosted_acceptance:false}}));
+} finally {
+  try { if (browser) await browser.close(); }
+  finally { if (server) await server.close(); }
+}

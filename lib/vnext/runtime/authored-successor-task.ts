@@ -543,7 +543,7 @@ export async function prepareAuthoredSuccessorHandoffV01(db: Database.Database, 
   const project = readCanonicalProjectWithRootV01(db, input.config);
   check(project, "project_missing");
   const guide = buildTaskStartGuideBriefCodexProjectionV02({ packet: admission.packet, project_name: project.project.display_name,
-    direction: readPacketDirectionInterpretation(db, admission.packet, readVNextLocalRuntimeClockNowV01(input.clock, "successor_direction_guidance")) });
+    presealed_scope: true, direction: readPacketDirectionInterpretation(db, admission.packet, readVNextLocalRuntimeClockNowV01(input.clock, "successor_direction_guidance")) });
   const scope = await createCodexScopedTaskV01({ stage: 2, canonical_root: admission.root_scope.canonical_root,
     packet_id: admission.packet.packet_id, packet_fingerprint: admission.packet.integrity.fingerprint,
     guide_brief_fingerprint: digest(guide), files: inventory("task_data"), historical_files: inventory("historical_material"),

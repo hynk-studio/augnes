@@ -187,6 +187,10 @@ async function run() {
     if(args[2])await newJson(args[2],{setup_digest:client.setupDigest,selection:view.selection});return view;
   }
   if(action==='more-decisions' && args.length===3)return client.inspectReturn(Number(args[0]),args[1],JSON.parse(args[2]));
+  if (action === 'return-references') {
+    if (args.length < 2 || args.length > 3) throw Error('Use return-references VERSION NAME [CURSOR_JSON].');
+    return client.returnReferences(Number(args[0]), args[1], args.length === 3 ? JSON.parse(args[2]) : null);
+  }
   if(action==='inspect-origin' && args.length===1)return client.recordedOrigin(Number(args[0]));
   if(action==='read-origin' && args.length>=1&&args.length<=3)return client.readOrigin(Number(args[0]),Number(args[1]??0),args[2]??'');
   if(action==='read-saved' && args.length===2)return client.savedFile(Number(args[0]),args[1]);

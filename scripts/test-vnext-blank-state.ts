@@ -427,6 +427,30 @@ async function assertCompletedCardMarkup(
   assert.equal(laterHome.querySelector(`[data-delegated-work-summary="result_ready"] ${reviewLink}`)?.getAttribute("href"), delegatedHref);
 }
 
+async function assertHomeResponsibility(active: BlankStateSourceV01, inactive: BlankStateSourceV01) {
+  const cases = [
+    { state: active, stage: "waiting_for_approval", kind: "judgment" },
+    { state: active, stage: "resume_required", kind: "action" },
+    { state: active, stage: "working", kind: null },
+    { state: inactive, stage: "waiting_for_approval", kind: null },
+  ] as const;
+  for (const { state, stage, kind } of cases) {
+    const project = state.projection!;
+    const { home, guide } = await renderHomeMarkup({
+      ...state, work_initialization: null,
+      delegated_work: { ...delegatedWork(stage), workspace_id: project.workspace_id, project_id: project.project_id },
+    });
+    const heading = home.querySelector(".continuities-current-situation-copy [data-project-human-attention]");
+    assert.equal(heading?.getAttribute("data-project-human-attention") ?? null, kind);
+    if (!kind) continue;
+    const agent = guide.projections.codex;
+    const step = kind === "judgment" ? agent.unresolved_user_judgments[0] : agent.human_attention.recommended_next_step;
+    assert.ok(heading && step && agent.project_name);
+    assert.ok(heading.textContent.includes(agent.project_name) && heading.textContent.includes(step));
+    assert.equal(home.querySelector("details [data-project-human-attention]"), null);
+  }
+}
+
 async function main() {
   const noProjects = view(source(null));
   assert.equal(noProjects.focus, "no_projects");
@@ -1312,6 +1336,7 @@ async function main() {
   assert.equal(viewedActive.projection?.project_summary.is_active, true);
   const viewedInactive = await loadBlankStateSourceV01({ route_mode: "viewed_project", requested_project_id: projectB.project.project_id }, { open_database: openDatabase });
   assert.equal(viewedInactive.projection?.project_summary.is_active, false);
+  await assertHomeResponsibility(canonical, viewedInactive);
   const invalid = await loadBlankStateSourceV01({ route_mode: "viewed_project", requested_project_id: "project:missing" }, { open_database: openDatabase });
   assert.equal(invalid.project_resolution, "not_found");
 
@@ -1320,7 +1345,7 @@ async function main() {
   assert.equal(missing.projection?.project_summary.root_availability, "missing");
 
   console.log(JSON.stringify({
-    assertion_sites: 173,
+    assertion_sites: 177,
     rendered_completed_result_cards: true,
     rendered_guide_brief: true,
     blank_state_focuses: [

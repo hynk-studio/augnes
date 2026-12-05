@@ -7,6 +7,8 @@ import { useWorkPreparationDeparture, useWorkPreparationLifetime } from "./work-
 import { readWorkExpectationDraft, workExpectationScopeKey } from "./work-expectation-draft";
 import { ProjectClientScopeProvider, useProjectClientFetch, useProjectClientScope } from "./project-client-scope";
 import { RetainedReviewLookupPanel } from "./retained-review-lookup";
+import { CurrentWorkSourceComparison, CurrentWorkSourceExcerpt } from "./current-work-source-comparison";
+import { WorkDecisionCriteria } from "./decision-criteria";
 import { REVIEW_LOOKUP_NOTE_MARKER } from "@/types/vnext/review-lookup";
 
 import { useRouter } from "next/navigation";
@@ -147,6 +149,14 @@ function ScopedSemanticReviewSurface({
     initialEditor?.draft, revisionEditorBinding?.draft, ...expectationDrafts.current.values(),
   ]);
   const revisionButtonRef = useRef<HTMLButtonElement>(null);
+  const currentWorkLinkFollowed = useRef(false);
+  const focusLinkedWorkHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    // The protected heading can appear after the browser has resolved the URL fragment.
+    if (!heading || currentWorkLinkFollowed.current || window.location.hash !== `#${heading.id}`) return;
+    currentWorkLinkFollowed.current = true;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start", behavior: "instant" });
+  }, []);
   const operatorMutationInFlight = useRef(false);
   const lastGuideSyncKey = useRef<string | null>(null);
   const lastTrustedResultRef = useRef<string | null>(null);
@@ -1070,7 +1080,9 @@ function ScopedSemanticReviewSurface({
               {firstWorkInitialization?.current_work ? (
                 <CurrentWorkDefinitionPanel
                   key={`${authenticatedSession?.session_id}:${firstWorkInitialization.project_id}:${firstWorkInitialization.current_packet?.packet_fingerprint}`}
+                  headingRef={focusLinkedWorkHeading}
                   definition={firstWorkInitialization.current_work}
+                  decisionCriteria={firstWorkInitialization.decision_criteria}
                   selectedSources={firstWorkInitialization.selected_source_context}
                   packetFingerprint={firstWorkInitialization.current_packet?.packet_fingerprint} onAccessRefused={locked}
                   previousPreparation={firstWorkInitialization.previous_preparation}
@@ -1276,9 +1288,11 @@ function workRevisionEditorBindingKeyV01(
 }
 
 function CurrentWorkDefinitionPanel({
+  headingRef,
   previousPreparation, onPrepareNew,
   projectId, resultBasis,
   definition,
+  decisionCriteria,
   selectedSources,
   packetFingerprint, onAccessRefused,
   snapshotExport,
@@ -1288,11 +1302,13 @@ function CurrentWorkDefinitionPanel({
   revisionButtonRef,
   onRevise,
 }: {
+  headingRef: (heading: HTMLHeadingElement | null) => void;
   previousPreparation: ProjectWorkInitializationV01["previous_preparation"];
   projectId: string;
   resultBasis: ProjectWorkInitializationV01["prepared_from_result"];
   onPrepareNew: () => void;
   definition: ProjectWorkDefinitionV01;
+  decisionCriteria: ProjectWorkInitializationV01["decision_criteria"];
   selectedSources: ProjectWorkInitializationV01["selected_source_context"];
   packetFingerprint?: string;
   onAccessRefused: (code?: string) => void;
@@ -1316,12 +1332,15 @@ function CurrentWorkDefinitionPanel({
         <p className={styles.kicker}>
           {isUnstarted ? "Unstarted work" : "Work definition"}
         </p>
-        <h2 id="current-work-definition-title">Current work definition</h2>
+        <h2 id="current-work-definition-title" className={styles.currentWorkHeading} ref={headingRef} tabIndex={-1}>
+          Current work definition
+        </h2>
       </div>
       <div className={styles.materialCard}>
         <strong>Goal</strong>
         <p data-current-work-goal>{definition.goal}</p>
       </div>
+      {decisionCriteria && <WorkDecisionCriteria criteria={decisionCriteria} notes={selectedSources ?? []} />}
       <div className={styles.materialCard}>
         <strong>Success criteria</strong>
         <ul>
@@ -1374,18 +1393,8 @@ function CurrentWorkDefinitionPanel({
           is not verified; earlier revisions are outside this view.
         </p>
         {selectedSources?.length ? selectedSources.map((entry) => (
-          <article key={entry.entry_id} className={styles.materialCard} data-current-work-source>
-            <strong>{entry.why_included}</strong>
-            <p style={{ whiteSpace: "pre-wrap" }} data-current-work-source-identity>
-              {entry.compatibility_source_ref?.external_id}
-            </p>
-            <p className={styles.muted} data-current-work-source-provenance>
-              {entry.trust_class.replaceAll("_", " ")}
-            </p>
-            {entry.external_ref?.observed_at ? (
-              <p className={styles.muted}>Source time: <time dateTime={entry.external_ref.observed_at}>{entry.external_ref.observed_at}</time></p>
-            ) : null}
-            <p style={{ whiteSpace: "pre-wrap" }} data-current-work-source-text>{entry.bounded_summary}</p>
+          <article key={entry.entry_id} id={entry.entry_id} tabIndex={-1} className={styles.materialCard} data-current-work-source>
+            <CurrentWorkSourceExcerpt note={entry} comparing={Boolean(decisionCriteria)} />
             {packetFingerprint && entry.source_ref && entry.trust_class === "imported_unverified" &&
               /^note_ref:augnes-review:[a-f0-9]{64}$/u.test(entry.compatibility_source_ref?.external_id ?? "") &&
               entry.bounded_summary?.endsWith(`\n${REVIEW_LOOKUP_NOTE_MARKER}`) && (
@@ -1395,6 +1404,7 @@ function CurrentWorkDefinitionPanel({
           </article>
         )) : <p className={styles.muted}>No source notes are selected in this current work.</p>}
       </details>
+      {selectedSources && <CurrentWorkSourceComparison notes={selectedSources} />}
       {previousPreparation ? <p data-previous-preparation>
         Prior preparation: {previousPreparation.goal}. It was not executed or marked complete. Its unresolved matters remain in its history.
       </p> : null}

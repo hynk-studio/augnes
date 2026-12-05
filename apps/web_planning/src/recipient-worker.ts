@@ -2,6 +2,7 @@ import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
 import { login, sharedHomeEnabled, type Environment } from './access';
+import { betaEnabled } from './beta-enrollment';
 import { UUID } from './contract';
 import { handle } from './handler';
 import { style } from './page';
@@ -51,20 +52,28 @@ function denied(status:number) {
 function redirect(location:string) {
   return new Response(null,{status:303,headers:{...headers,Location:location}});
 }
-function entryPath(value:unknown):value is string {
+function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(typeof value!=='string')return false;
-  return ['/','/projects','/shared-work'].includes(value) ||
-    value.length==='/continue/'.length+36 && value.startsWith('/continue/') && UUID.test(value.slice('/continue/'.length));
+  if(['/','/projects','/shared-work'].includes(value))return true;
+  const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
+  if(uuidAfter('/continue/'))return true;
+  return betaEnabled(env) && (value==='/file-requests' || uuidAfter('/file-requests?cursor=') ||
+    uuidAfter('/participate/') || uuidAfter('/?project='));
 }
-function form(title:string,action:string,button:string,status=200) {
+function form(title:string,action:string,button:string,failureStatus?:400|403) {
+  const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
+  // A retry needs its Origin header. Keep the callback query out of recovery requests.
+  const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
-    title+' · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main><h1>'+title+'</h1><form method="post" action="'+action+'"><button>'+button+'</button></form></main></body></html>',
-    {status,headers:{...headers,'Referrer-Policy':'same-origin','Content-Type':'text/html; charset=utf-8'}});
+    title+' · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main><h1>'+title+'</h1>'+
+    homeLink+'<form method="post" action="'+action+'"><button>'+button+'</button></form></main></body></html>',
+    {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8'}});
 }
-function signin(path:string,status=200) {
-  // The only variable path interpolated in HTML is a known local entry or a validated grant UUID.
-  return form(status===200?'Sign in to see shared work':'Sign-in could not be completed',
-    path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',status);
+function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
+  if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
+  const heading=path.startsWith('/participate/')?'Sign in to open this file request':
+    betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
+  return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email');
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);
@@ -84,7 +93,7 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
     if(request.method!=='POST' || origin!==env.APP_ORIGIN)return denied(403);
     if(path==='/auth/login'){
       const next=url.searchParams.get('next')??'/';
-      if(!entryPath(next) || [...url.searchParams.keys()].some(k=>k!=='next') || url.searchParams.getAll('next').length>1)return denied(400);
+      if(!entryPath(next,env) || [...url.searchParams.keys()].some(k=>k!=='next') || url.searchParams.getAll('next').length>1)return denied(400);
       const flow=await service.createSignIn(undefined,{returnPathname:next});
       const response=withCookies(redirect(flow.url),flow.headers);
       const names=(request.headers.get('Cookie')??'').split(';').map(part=>part.trim().split('=',1)[0])
@@ -105,23 +114,24 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
   if(path==='/auth/callback'){
     if(request.method!=='GET')return denied(405);
     const code=url.searchParams.get('code'),state=url.searchParams.get('state');
-    if(!code || !state || code.length>2048 || state.length>4096 || ['code','state'].some(k=>url.searchParams.getAll(k).length!==1))return signin('/',400);
+    if(!code || !state || code.length>2048 || state.length>4096 || ['code','state'].some(k=>url.searchParams.getAll(k).length!==1))return signin('/',env,400);
     try {
       const result=await service.handleCallback(request,undefined,{code,state});
       if(!verifiedEmail(result.authResponse.user) || result.authResponse.impersonator){
-        const response=withCookies(signin('/',403),(await service.clearSession(undefined)).headers);
+        const response=withCookies(signin('/',env,403),(await service.clearSession(undefined)).headers);
         return withCookies(response,(await service.clearPendingVerifier(undefined,{state})).headers);
       }
-      return withCookies(redirect(entryPath(result.returnPathname)?result.returnPathname:'/'),result.headers);
+      return withCookies(redirect(entryPath(result.returnPathname,env)?result.returnPathname:'/'),result.headers);
     } catch {
-      return withCookies(signin('/',400),(await service.clearPendingVerifier(undefined,{state})).headers);
+      return withCookies(signin('/',env,400),(await service.clearPendingVerifier(undefined,{state})).headers);
     }
   }
   const {auth,refreshedSessionData}=await service.withAuth(request);
   const email=verifiedEmail(auth.user);
   if(!auth.user || !email || auth.impersonator || auth.claims.sub!==auth.user.id ||
     auth.claims.iss!==env.WORKOS_ISSUER){
-    if(request.method==='GET' && !url.search && entryPath(path))return signin(path);
+    const requestedEntry=path+url.search;
+    if(request.method==='GET' && entryPath(requestedEntry,env))return signin(requestedEntry,env);
     return denied(401);
   }
   const result=await handle(request,env,{ingress:'public-recipient',login:email});

@@ -1,12 +1,44 @@
 "use client";
 
 import { projectClientHref } from "@/lib/vnext/project-client-href";
+import { directionAccessChecks, pendingDirectionReview } from "@/lib/vnext/project-direction-reconsideration";
 
 import { WorkHandoff } from "./work-handoff";
 import { useEffect, useState } from "react";
 import { StatelessSourceReview } from "./stateless-source-review";
 import { useRouter } from "next/navigation";
-import type { DirectionContent, DirectionView } from "@/lib/vnext/project-direction";
+import { childReturnKind, type DirectionContent, type DirectionProposalView, type DirectionView } from "@/lib/vnext/project-direction";
+
+const childReturnLabels = {
+  returned_proposal: "Child proposal",
+  receipt_linked_result: "Receipt-linked child result",
+  source_unavailable: "Child return with incomplete source information",
+};
+
+function ChildReturn({ entry }: { entry: DirectionProposalView }) {
+  const kind = childReturnKind(entry);
+  const { child_result: child, content, principal, reason } = entry.value;
+  return <li data-child-return-kind={kind}>
+    <p><strong>{childReturnLabels[kind]}</strong> · {content.purpose}</p>
+    <p>{reason} · Returned by {principal.id}</p>
+    {content.criteria.length > 0 && <p>Proposed progress criteria: {content.criteria.join("; ")}</p>}
+    {content.constraints.length > 0 && <p>Proposed constraints: {content.constraints.join("; ")}</p>}
+    <details data-direction-sources>
+      <summary>Return sources</summary>
+      <dl>
+        <dt>Return record</dt><dd>{entry.ref}</dd>
+        <dt>Parent direction at return</dt><dd>{entry.value.basis_ref ?? "Unknown"}</dd>
+        <dt>Child project</dt><dd>{child?.project_id ?? "Unknown"}</dd>
+        <dt>Child direction at return</dt><dd>{child?.direction_ref ?? "Unknown"}</dd>
+        {kind === "receipt_linked_result" && <>
+          <dt>Child run receipt</dt><dd>{child?.receipt_id}</dd>
+          <dt>Receipt fingerprint</dt><dd>{child?.receipt_fingerprint}</dd>
+        </>}
+      </dl>
+      {kind === "receipt_linked_result" && <p>Use access to the child project to inspect its receipt.</p>}
+    </details>
+  </li>;
+}
 
 function editorFor(state: DirectionView) {
   const value = state.effective?.value.content;
@@ -14,11 +46,51 @@ function editorFor(state: DirectionView) {
     purpose: value?.purpose ?? "", criteria: value?.criteria.join("\n") ?? "", constraints: value?.constraints.join("\n") ?? "", reason: "" };
 }
 
+function DirectionBasis({ entry, reference }: { entry?: DirectionView["history"][number] | null; reference: string | null }) {
+  if (!entry) return <dd>{reference ? <code>{reference}</code> : "Unknown"}</dd>;
+  const { content, reason, revision, status } = entry.value;
+  return <dd>
+    <p>Revision {revision} · {status} · {content.purpose}</p>
+    {content.criteria.length > 0 && <p>Progress criteria: {content.criteria.join("; ")}</p>}
+    {content.constraints.length > 0 && <p>Constraints: {content.constraints.join("; ")}</p>}
+    <p>Decision reason: {reason}</p><code>{entry.ref}</code>
+  </dd>;
+}
+
+function PendingWorkDirection({ state }: { state: DirectionView }) {
+  const review = pendingDirectionReview(state);
+  if (!review) {
+    const checks = directionAccessChecks(state);
+    return checks.length ? <p role="status">{checks.join(" ")}</p> : null;
+  }
+  const { work, selected, current } = review;
+  const shared = current !== null && work.direction_ref === current.ref;
+  return <>
+    <p role="status">Reconsider pending work. {review.reason}</p>
+    <details data-direction-sources>
+      <summary>Compare direction and sources</summary>
+      <dl>
+        <dt>Prepared work</dt><dd><code>{work.packet_id}</code></dd>
+        {!shared && <><dt>Direction used to prepare the work</dt>
+          <DirectionBasis entry={selected} reference={work.direction_ref} /></>}
+        <dt>{shared ? "Direction used by the work and current project" : "Current project direction"}</dt>
+        <DirectionBasis entry={current} reference={current?.ref ?? null} />
+        {!state.parent_current && current?.value.parent && <>
+          <dt>Parent direction named in the delegation</dt><dd><code>{current.value.parent.direction_ref}</code></dd>
+          <dt>Delegation</dt><dd><code>{current.value.parent.delegation_ref}</code></dd></>}
+        {!state.authority_current && current?.value.authority_ref && <>
+          <dt>Role authority</dt><dd><code>{current.value.authority_ref}</code></dd></>}
+      </dl>
+    </details>
+  </>;
+}
+
 export function ProjectDirection({ projectId, initial }: { projectId: string; initial: DirectionView }) {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   const [state, setState] = useState(initial);
+  const childReturns = state.proposals.filter(entry => entry.value.kind === "return");
   const [editor, setEditor] = useState(() => editorFor(initial));
   const { purpose, criteria, constraints, reason } = editor;
   const edit = (field: "purpose" | "criteria" | "constraints" | "reason", value: string) => setEditor(previous => ({ ...previous, [field]: value, dirty: true }));
@@ -79,8 +151,8 @@ export function ProjectDirection({ projectId, initial }: { projectId: string; in
     {conflict && <div role="status"><p>Direction changed outside this editor. Your unsaved edits are preserved; review the latest direction before editing it.</p>
       <button disabled={busy} onClick={() => { setEditor(editorFor(state)); setAgenda(null); }}>Discard edits and load latest direction</button>
     </div>}
-    {(!state.parent_current || !state.authority_current || state.pending_work.some(w => w.needs_reconsideration)) && <p role="status">Direction or delegation changed. Reconsider pending work before starting it.</p>}
-    <details>
+    <PendingWorkDirection state={state} />
+    <details data-direction-editor>
       <summary>{state.effective ? "Review or change direction" : "Add a direction (optional)"}</summary>
       <p>A short outcome or open question is enough. Direction guides task selection; accepted goals and factual support retain their existing review process.</p>
       {state.effective?.value.principal.kind !== "agent" && <form onSubmit={event => { event.preventDefault(); void act(() => decide()); }}>
@@ -95,19 +167,24 @@ export function ProjectDirection({ projectId, initial }: { projectId: string; in
         </details>
         <button disabled={busy || !hydrated || conflict || state.continuation_slots === 0} type="submit">{state.continuation_slots === undefined ? "Save direction" : "Save next direction"}</button>
       </form>}
-      {state.proposals.map(proposal => <div key={proposal.ref}>
-        <p>{proposal.value.kind === "return" ? "Returned child material" : "Proposed direction"}: {proposal.value.content.purpose}</p>
+      {state.proposals.filter(entry => entry.value.kind === "proposal").map(proposal => <div key={proposal.ref}>
+        <p>Proposed direction: {proposal.value.content.purpose}</p>
         <p>Proposed progress criteria: {proposal.value.content.criteria.join("; ") || "None specified"}</p>
         <p>Proposed constraints: {proposal.value.content.constraints.join("; ") || "None specified"}</p>
         <p>{proposal.value.reason} · Proposed by {proposal.value.principal.id}</p>
-        {proposal.value.kind === "proposal" && state.effective?.value.principal.kind === "human" && <button disabled={busy || !hydrated || !reason || conflict || state.continuation_slots === 0 || proposal.value.basis_ref !== state.effective.ref} onClick={() => void act(() => decide(proposal.value.content, proposal.ref))}>Use this proposed direction</button>}
+        {state.effective?.value.principal.kind === "human" && <button disabled={busy || !hydrated || !reason || conflict || state.continuation_slots === 0 || proposal.value.basis_ref !== state.effective.ref} onClick={() => void act(() => decide(proposal.value.content, proposal.ref))}>Use this proposed direction</button>}
       </div>)}
       <details><summary>Direction history and delegation</summary>
         <p>Creation attribution: {state.history[0]?.value.created_by?.id ?? "Not recorded for this existing project"}. Direction permission never authorizes execution or increases resources.</p>
         {state.effective?.value.parent && <p>Delegated contribution: {state.effective.value.parent.contribution}. Return: {state.effective.value.parent.return_question}.</p>}
-        <ol>{state.history.map(h => <li key={h.ref}>{h.value.content.purpose} — {h.value.reason} ({h.value.at})</li>)}</ol>
+        <ol id="project-direction-decisions">{state.history.map(h => <li key={h.ref}>{h.value.content.purpose} — {h.value.reason} ({h.value.at})</li>)}</ol>
       </details>
     </details>
+    {childReturns.length > 0 && <details>
+      <summary>Child returns ({childReturns.length})</summary>
+      <p>Parent decisions are recorded in the <a href="#project-direction-decisions">direction history</a>.</p>
+      <ul>{childReturns.map(entry => <ChildReturn key={entry.ref} entry={entry} />)}</ul>
+    </details>}
     {state.effective && <details><summary>Prepare a source inspection</summary>
       <p>Select up to two top-level text files in this project and the text to check. This prepares ordinary work; authorization remains a separate action.</p>
       {files.map((file, index) => <div key={index}>
@@ -163,6 +240,8 @@ export function ProjectDirection({ projectId, initial }: { projectId: string; in
       </div>)}
     </details>
     {message && <p role="status">{message}</p>}
-    <a href={projectClientHref("/workbench/semantic-review", projectId)}>Protected project review</a>
+    {state.pending_work.length > 0
+      ? <a href={projectClientHref("/workbench/semantic-review#current-work-definition-title", projectId)}>Review current work and its sources</a>
+      : <a href={projectClientHref("/workbench/semantic-review", projectId)}>Protected project review</a>}
   </section>;
 }

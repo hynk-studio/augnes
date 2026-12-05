@@ -29,13 +29,13 @@ const def=goal=>({goal,success_criteria:['Publish an accurate attendee notice'],
 export async function checkParticipation({start,client,newWork,save,passed}){
   const server=await start('participant',{bindings:participantBindings()}),owner=await client(server);
   const req=async(path,body)=>{const r=await owner.request(path,body);assert.equal(r.status,200,JSON.stringify(r.data));return r.data;};
-  async function seed(goal='PRIVATE_OWNER_WORK'){
+  async function seed(goal='PRIVATE_OWNER_WORK',sharedFiles=[]){
     const created=await save(owner,await newWork(owner,def(goal),[{source:'Owner only',text:'PRIVATE_INTERNAL_NOTE',observed_at:null,provenance:'user_declaration',label:'Open question'}]));
     assert.equal(created.status,200,JSON.stringify(created.data));const base=created.data.saved;
     const event=await req(route(base,'exchanges/save'),{kind:'request',basis:null,expected:headBinding(base),request_key:randomUUID(),
-      message:'PRIVATE_REQUEST_REASON: check this draft',next_action:'PRIVATE_INTERNAL_NEXT',files:[file('notice.md','Workshop starts at 18:30. Use the north entrance.\r\n'),file('budget-private.txt','PRIVATE_BUDGET')]});
+      message:'PRIVATE_REQUEST_REASON: check this draft',next_action:'PRIVATE_INTERNAL_NEXT',files:[file('notice.md','Workshop starts at 18:30. Use the north entrance.\r\n'),file('budget-private.txt','PRIVATE_BUDGET'),...sharedFiles]});
     const input={grant_id:randomUUID(),request:event.item.ref,expected:event.head,recipient:participantEmail,brief:'Clarify the arrival time. The step-free entrance is the east ramp.',
-      next_action:'Return an attendee notice with arrival at 18:00 and start at 18:30.',indices:[0],expires:Date.now()+86400000};
+      next_action:'Return an attendee notice with arrival at 18:00 and start at 18:30.',indices:[0,...sharedFiles.map((_,i)=>i+2)],expires:Date.now()+86400000};
     const grant=await req(route(base,'participation/create'),input);return {base,event,input,grant};
   }
   const s=await seed(),id=s.grant.id,p=await participantClient(server,id);
@@ -148,6 +148,7 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   assert.equal((await (await client(disabled)).request(route(s.base,'participation/create'),s.input)).data.error,'participation_disabled');
   passed('participation: existing owner-only deployment is unchanged unless explicitly activated');
   await checkParticipantMcp({server,seed,req,passed});
+  await checkParticipantImageMcp({server,seed,req,passed});
 }
 
 // The compiled production Worker gets identity only from workerd's simulated
@@ -179,19 +180,24 @@ async function checkParticipantMcp({server,seed,req,passed}){
   const apps=path.resolve('apps/augnes_apps'),require=createRequire(path.join(apps,'package.json'));
   const {Client}=require('@modelcontextprotocol/sdk/client/index.js'),{StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
   const dir=path.join(process.env.AUGNES_CANONICAL_TEMP_ROOT,'participant-mcp');await mkdir(dir,{mode:0o700});
-  const s=await seed('Agent recipient fixture'),p=await participantClient(server,s.grant.id),setup=path.join(dir,'participant.json');
+  const prefix='\uFEFF{"seq":1,"note":"';
+  const trace=prefix+'x'.repeat(8191-Buffer.byteLength(prefix))+'한"}\r\n{"seq":2}\r\n';
+  const ndjson='{"seq":7}\n{"seq":3}\n';
+  const traces=[file('events.JSONL',trace),file('events.ndjson',ndjson),
+    file('invalid.ndjson',Buffer.concat([Buffer.alloc(8200,0x61),Buffer.from([0xff])]))];
+  const s=await seed('Agent recipient fixture',traces),p=await participantClient(server,s.grant.id),setup=path.join(dir,'participant.json');
   await writeFile(setup,JSON.stringify((await p.request('/setup')).data),{mode:0o600});
   const env={...process.env,AUGNES_WEB_ORIGIN:server.origin,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+server.env.LOCAL_PARTICIPANT_SESSION};
   // Delay only delivery of a real successful resolve response. Both SDK processes
   // retain their normal HTTP, D1, authentication and server one-answer assertions.
   const gate=path.join(dir,'response-order.mjs');
-  await writeFile(gate,`import {readFile,writeFile,unlink} from 'node:fs/promises';
+  await writeFile(gate,`import {readFile,writeFile,unlink,rename} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 const root=${JSON.stringify(dir)},real=globalThis.fetch;
 globalThis.fetch=async(...args)=>{const response=await real(...args);
 if(String(args[0]).endsWith('/resolve')){
   let armed=false;try{await unlink(root+'/arm');armed=true;}catch(e){if(e.code!=='ENOENT')throw e;}
-  if(armed){await writeFile(root+'/held-body',args[1].body);await writeFile(root+'/held',String(response.status));const deadline=Date.now()+10000;
+  if(armed){await writeFile(root+'/held-body',args[1].body);await writeFile(root+'/held.tmp',String(response.status));await rename(root+'/held.tmp',root+'/held');const deadline=Date.now()+10000;
     while(true){try{await readFile(root+'/release');break;}catch(e){if(e.code!=='ENOENT')throw e;}
       if(Date.now()>deadline)throw Error('controlled_response_deadline');await delay(10);}}
 }return response;};`);
@@ -204,8 +210,16 @@ if(String(args[0]).endsWith('/resolve')){
   try{
     assert.deepEqual((await host.listTools()).tools.map(t=>t.name).sort(),['list_file_requests','read_exchange_text','read_participant_feedback','return_text_edit']);
     const call=async(name,args={})=>{const r=await host.callTool({name,arguments:args});assert(!r.isError,r.content[0]?.text);return JSON.parse(r.content[0].text);};
-    assert.equal((await call('list_file_requests')).items[0].files.length,1);
+    const listed=(await call('list_file_requests')).items[0];
+    assert.deepEqual(listed.files.map(f=>f.name),['notice.md',...traces.map(f=>f.name)]);
     assert((await host.callTool({name:'read_exchange_text',arguments:{version:2,filename:'budget-private.txt'}})).isError);
+    const selection={version:listed.ref.revision,filename:'events.JSONL'};
+    const first=await call('read_exchange_text',selection);
+    assert.deepEqual(first.ref,listed.ref);assert.equal(first.file.digest,traces[0].digest);
+    assert.equal(first.next,8191);assert.equal(first.end,first.next);
+    assert.equal((await call('read_exchange_text',{...selection,filename:'events.ndjson'})).text,ndjson);
+    const bad=await host.callTool({name:'read_exchange_text',arguments:{...selection,filename:'invalid.ndjson'}});
+    assert(bad.isError);assert.match(bad.content[0].text,/unsupported_text_encoding/);
     const read=await call('read_exchange_text',{version:2,filename:'notice.md'});
     const edit={version:2,filename:'notice.md',source_digest:read.file.digest,save_base:read.save_base,find:'north entrance',replacement:'east ramp',review:'Corrected accessible entrance.',next_action:'Confirm the arrival time.'};
     const wrongDigest=await host.callTool({name:'return_text_edit',arguments:{...edit,source_digest:read.basis.fingerprint}});
@@ -225,11 +239,26 @@ if(String(args[0]).endsWith('/resolve')){
     assert.equal(confirmed.operation,'check');
     assert.equal(confirmed.outcome,'saved');
     assert.equal(confirmed.item.ref.fingerprint,sent.item.ref.fingerprint);
+    const last=await call('read_exchange_text',{...selection,offset:first.next});
+    assert.deepEqual(last.ref,listed.ref);assert.equal(last.next,null);assert.equal(first.text+last.text,trace);
+    const tracePath=listed.files.find(f=>f.name===selection.filename).download;
+    const wrongVersion=tracePath.replace('/files/'+listed.ref.revision+'/', '/files/'+sent.item.ref.revision+'/');
+    assert.equal((await p.request(wrongVersion+'/text',{offset:0,find:''})).status,403);
+    passed('participant MCP event traces: original JSONL UTF-8 and CRLF across pages after a return, NDJSON record order, invalid tail and wrong version refusal');
     assert.equal((await journals()).length,0);
     const inspected=await req(route(s.base,'inspect-return'),{returned:sent.item.ref,index:0,after:null});
+    const returnedPage=await call('list_file_requests',{offset:1});
+    assert.deepEqual(returnedPage.items.map(item=>[item.ref.fingerprint,item.next_action,item.next_action_source]),
+      [[sent.item.ref.fingerprint,edit.next_action,'participant_suggestion']]);
+    assert.equal((await call('list_file_requests')).items[0].next_action_source,'request_owner_conditions');
+    const unshared=await call('read_participant_feedback');
+    assert.deepEqual(unshared.feedback,[]);
+    assert.equal(unshared.feedback_scope,'request_owner_decisions_shared_with_this_participant');
     const choice=await prepareReturnDraft(req,inspected.selection,{decision:'deferred',rationale:'PRIVATE_PENDING_CONFIRMATION',next_action:'PRIVATE_CHECK_BOOKING',participant_feedback:{explanation:'The entrance correction is useful; the arrival time still needs confirmation.',next_action:'Please wait for confirmation.'}},{saved:(await req(route(s.base))).saved});
     await req(route(choice,'save'),choice.body);
     const feedback=await call('read_participant_feedback');assert.equal(feedback.feedback[0].disposition,'deferred');assert(!JSON.stringify(feedback).includes('PRIVATE_'));
+    assert.equal(feedback.feedback_scope,unshared.feedback_scope);
+    assert.equal(feedback.feedback[0].next_action,choice.body.return_choice.participant_feedback.next_action);
     peer=await connect('concurrent-participant-client');await writeFile(path.join(dir,'arm'),'');
     const late=call('return_text_edit',{...edit,check_only:true});late.catch(()=>{});
     const deadline=Date.now()+10000;
@@ -274,4 +303,63 @@ if(String(args[0]).endsWith('/resolve')){
     assert.deepEqual((await journals())[0].record,pending.record);
   }finally{await writeFile(path.join(dir,'release'),'');if(peer){await peer.client.close();await peer.transport.close();}await host.close();await transport.close();}
   passed('participant MCP: real concurrent SDK processes, delayed saved A preserves refused B, two retained operations reconcile independently, fresh legacy recovery and shared feedback; one server return, no model or owner credentials');
+}
+
+async function checkParticipantImageMcp({ server, seed, req, passed }) {
+  // One red and one green RGB pixel. The second PNG has valid chunk CRCs and
+  // zlib data but an illegal PNG row filter, so checking its signature is insufficient.
+  const redGreen = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DA8J8BAAf/Af8Bf4mnAAAAAElFTkSuQmCC', 'base64');
+  const badFilter = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP/z8DA8J8BAAgwAgZYO7h4AAAAAElFTkSuQmCC', 'base64');
+  const original = { ...file('pixels.PNG', redGreen), media_type: null };
+  const unsupported = { ...file('bad-filter.png', badFilter), media_type: 'image/png' };
+  const wrongType = { ...file('mislabeled.png', redGreen), media_type: 'text/plain' };
+  const s = await seed('Inspect original pixels', [original, unsupported, wrongType]);
+  const participant = await participantClient(server, s.grant.id);
+  const setup = path.join(process.env.AUGNES_CANONICAL_TEMP_ROOT, 'participant-mcp', 'image-setup.json');
+  await writeFile(setup, JSON.stringify((await participant.request('/setup')).data), { mode: 0o600 });
+  const apps = path.resolve('apps/augnes_apps'), require = createRequire(path.join(apps, 'package.json'));
+  const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+  const host = new Client({ name: 'scripted-image-recipient', version: '1' });
+  const transport = new StdioClientTransport({ command: process.execPath,
+    args: [path.join(apps, 'scripts/file-review-stdio.mjs'), setup, '--images'], stderr: 'pipe',
+    env: { ...process.env, AUGNES_WEB_ORIGIN: server.origin, AUGNES_WEB_FIXTURE_COOKIE: 'web_planning_local=' + server.env.LOCAL_PARTICIPANT_SESSION } });
+  const read = (filename, version = s.event.item.ref.revision) =>
+    host.callTool({ name: 'read_exchange_image', arguments: { version, filename } });
+  const refused = async (filename, version) => {
+    const result = await read(filename, version);
+    assert.equal(result.isError, true);
+    assert(result.content.every(part => part.type === 'text' && !part.text.includes(original.data)));
+    return result.content[0].text;
+  };
+  try {
+    await host.connect(transport);
+    const tools = (await host.listTools()).tools;
+    assert.deepEqual(tools.map(t => t.name).sort(), ['list_file_requests', 'read_exchange_image', 'read_exchange_text', 'read_participant_feedback', 'return_text_edit']);
+    assert.equal(tools.find(t => t.name === 'read_exchange_image').annotations.readOnlyHint, true);
+    const inbox = await host.callTool({ name: 'list_file_requests', arguments: {} });
+    assert.deepEqual(inbox.content.map(part => part.type), ['text']);
+    assert(!inbox.content[0].text.includes(original.data));
+    const result = await read(original.name);
+    assert(!result.isError, result.content[0]?.text);
+    assert.deepEqual(result.content.map(part => part.type), ['text', 'image']);
+    assert.deepEqual(JSON.parse(result.content[0].text), { ref: s.event.item.ref,
+      file: { name: original.name, bytes: original.bytes, digest: original.digest }, width: 2, height: 1 });
+    assert.equal(result.content[1].mimeType, 'image/png');
+    assert.deepEqual(Buffer.from(result.content[1].data, 'base64'), redGreen);
+    await refused(original.name, 1);
+    await refused('budget-private.txt');
+    await refused('notice.md');
+    await refused(unsupported.name);
+    await refused(wrongType.name);
+    assert.deepEqual((await req(route(s.base, 'exchanges'))).head, s.event.head);
+    const changeBody = bytes => server.db.prepare('UPDATE web_planning_file SET body=? WHERE work_id=? AND digest=?')
+      .bind(bytes, s.base.work_id, original.digest).run();
+    await changeBody(badFilter);
+    await refused(original.name);
+    await changeBody(redGreen);
+    await req(route(s.base, 'participation/revoke'), { grant_id: s.grant.id });
+    await refused(original.name);
+  } finally { await host.close(); await transport.close(); }
+  passed('participant image MCP: opt-in SDK image content preserves exact PNG bytes and revision; wrong file/version, invalid raster, changed digest and revoked grant withhold pixels');
 }

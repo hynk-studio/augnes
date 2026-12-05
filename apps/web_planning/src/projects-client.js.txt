@@ -14,6 +14,11 @@ async function projects(more=false){
   const data=await projectRequest('/api/projects'+(more&&next?'?cursor='+next:''));
   if(denied)return;if(!more)p('projects').replaceChildren();
   for(const project of data.projects){const li=document.createElement('li'),a=document.createElement('a');a.href='/?project='+project.project_id;a.textContent=project.name;li.append(a);p('projects').append(li);}
+  if(p('project-entry').hasAttribute('data-beta-author')){
+    const empty=!p('projects').children.length;
+    p('project-creation').hidden=!empty;
+    p('project-creation').open=empty;
+  }
   next=data.next;p('projects-more').hidden=!next;p('project-status').textContent=p('projects').children.length?'Choose a project to reopen its current work.':'No projects yet. Create one to retain your purpose and next step.';
 }
 function report(e){if(!denied)p('project-status').textContent=String(e.message);}
@@ -26,7 +31,12 @@ p('project-create').onsubmit=async e=>{
   busy=true;p('project-fields').disabled=true;p('project-submit').disabled=true;
   try{const result=await projectRequest('/api/projects',pending);pending=null;location.assign('/?project='+result.project.project_id);}
   catch(e){report(e);if(!denied){
-    if(e.status===422||e.status===413){pending=null;p('project-fields').disabled=false;p('project-submit').textContent='Create private project';p('project-status').textContent+=' Nothing was created. Correct the fields and submit again.';}
+    if(e.message==='beta_project_limit'){
+      pending=null;
+      try{await projects();p('project-status').textContent='Your beta project already exists. Open it from your project list.';}
+      catch{if(!denied)p('project-status').textContent='Your beta project already exists. Refresh your project list to open it.';}
+    }
+    else if(e.status===422||e.status===413){pending=null;p('project-fields').disabled=false;p('project-submit').textContent='Create private project';p('project-status').textContent+=' Nothing was created. Correct the fields and submit again.';}
     else{p('project-status').textContent+=' Creation is unconfirmed. Retry the same request, or refresh the list to inspect what was saved. Do not create a replacement blindly.';p('project-submit').textContent='Retry exact creation';}
   }}
   finally{busy=false;if(!denied)p('project-submit').disabled=false;}

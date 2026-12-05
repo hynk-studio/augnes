@@ -157,6 +157,26 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert.equal(reopened.text,adapted);assert.equal(reopened.decision.output.digest,'sha256:'+createHash('sha256').update(adapted).digest('hex'));
   const recovered=await cli('read-recorded-origin',[dstSetup,'read-origin',String(prepared.revision)]);assert.equal(recovered.text,original);
   const sourceReview=(await see('seat-plan.md','after-use')).v;assert(sourceReview.decisions.some(d=>d.destination.work_id===prepared.work_id && d.destination.fingerprint===prepared.fingerprint));
+  // A separate return can support a later decision without ever being the adopted file.
+  const venue = catalogue.items.find(item => item.kind === 'return' && item.message === 'Venue update');
+  const observed = path.join(folder, 'venue-observation.json'), judgment = path.join(folder, 'venue-judgment.json');
+  const pendingUse = path.join(folder, 'venue-pending.json');
+  await cli('observe-venue', [dstSetup, 'inspect-use', String(prepared.revision), srcSetup, String(venue.ref.revision), 'capacity.txt', 'return', observed]);
+  await writeFile(judgment, JSON.stringify({ decision: 'retained', context: 'The kit count fits the confirmed venue.',
+    rationale: 'The capacity includes two staff places.', limits: 'Ground floor only.', next_action: 'Label the six kits.' }), {mode: 0o600});
+  await cli('prepare-venue', [dstSetup, 'prepare-reassessment', observed, judgment, pendingUse]);
+  const cited = (await cli('record-venue', [dstSetup, 'commit-reassessment', pendingUse])).saved;
+  const links = await cli('read-venue-references', [srcSetup, 'return-references', String(venue.ref.revision), 'capacity.txt']);
+  assert.deepEqual(links.source.ref, venue.ref);
+  assert.deepEqual(links.items.map(r => [r.kind, r.destination.fingerprint, r.use.fingerprint]),
+    [['return_reassessment', cited.fingerprint, prepared.fingerprint]]);
+  const panel = 'document.querySelector(' + JSON.stringify('#exchange-list a[href="' + venue.files[0].download + '"]') + ').closest("li").querySelector(".return-references")';
+  await c.eval(panel + '.querySelector("summary").click()');
+  await wait(() => c.eval(panel + '.querySelector("tbody tr") !== null'), 'later decision citing the venue return');
+  await c.eval(panel + '.querySelector("tbody summary").click()');
+  const text = await c.eval(panel + '.querySelector("tbody").innerText');
+  for (const expected of [later, 'Reassessment evidence', 'retained', cited.fingerprint, 'Label the six kits.']) assert(text.includes(expected));
+  checks.push('Exact venue return leads the owner CLI and browser to the saved reassessment of a different adopted file');
   // A fresh browser finds the new work by title. Read both sets of bytes
   // in visible controls, while a later inspection preserves an unrelated draft.
   await navigate(fresh,origin+'/');await byTitle(fresh,later);

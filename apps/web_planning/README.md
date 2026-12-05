@@ -31,7 +31,9 @@ the deployment workspace, with up to 20 items and an optional `next` cursor.
 Each item has `grant_id`, `work_id`, `goal` and `obligation`. Multiple grants
 on one work retain their respective limits. An erased work disappears.
 On the private entry, project authors also see their project chooser. The
-public recipient entry shows only work shared with the verified email.
+public recipient entry shows work shared with the verified email. An explicitly
+enabled [capped browser beta](#capped-browser-beta) also supports named file
+requests and lets the user choose to start one private project.
 
 For local Codex, the same home works in the browser on either device. The
 command-line reader uses the recipient's own Access session and
@@ -44,8 +46,8 @@ reader. Every open and update checks the current grant on the server.
 
 The two Workers use separate HTTPS origins and the same D1 workspace. The
 private Worker keeps its existing Cloudflare Access audience and admission
-policy. On the public Worker, even an admitted author's email has recipient
-permissions only. A new visitor chooses **Sign in with email** at the ordinary
+policy. Admission on the private Worker gives the same email no project
+authority on the public Worker. A new visitor chooses **Sign in with email** at the ordinary
 address, completes hosted AuthKit sign-in and returns to their shared-work home.
 An existing grant link returns to that work after sign-in.
 
@@ -81,6 +83,101 @@ For an authorized, isolated hosted trial:
    and check home and the old link again. Local provider fixtures exercise the
    application paths. Mail delivery, live enrollment and session settings need
    a separately scoped hosted trial. The CLI currently uses its Access entry.
+
+### Capped browser beta
+
+Sign in at the public address and choose **Start a private project**. Save your
+goal, current judgment, source, unfinished work and next action. Open that work
+to request a result, record a due date when applicable, select the file versions
+to share, and invite a recipient by email. Give the recipient the generated
+address. Their own sign-in opens just that request. They can also find the
+invitation under **File requests for you**. Receiving and answering an
+invitation uses no requester place. After a return, reopen the original and
+returned files, record the decision, and choose which feedback to share. Each
+person can reopen their own view after signing in again.
+
+Use the two-worker configuration above and the existing
+[direct release and migration procedure](#direct-cloudflare-adapter-1356).
+The checked-in bundles have no active beta bindings. The D1 migration owner
+applies `0013_beta_authors.sql` once to the shared database. It adds requester
+membership and the named-invitation index and enforces beta project limits.
+It preserves the existing schema-6 marker, projects, files and permissions.
+
+| Configuration on the intended deployment | Effect |
+| --- | --- |
+| Both Workers use their own exact HTTPS `APP_ORIGIN`, the same D1, workspace and existing signing configuration, `PROJECT_ENTRY_MODE=admitted-private-v1`, `PUBLIC_SUCCESSION_MODE=verified-email-home-v1`, and `PARTICIPATION_MODE=verified-recipient-v1` | The public AuthKit Worker serves verified email sessions. The private Worker keeps its existing Cloudflare Access audience and owner bindings. |
+| `PUBLIC_BETA_MODE=capped-email-v1` and `PUBLIC_RECIPIENT_ORIGIN` set to the exact public HTTPS origin on both Workers | The public Worker can serve the beta home, beta-owned projects and their named requests. Opening those projects through the private Worker still yields the same public invitation address. Legacy private projects use their existing invitation origin. |
+| `BETA_ENROLLMENT=open` and `BETA_AUTHOR_LIMIT` set to a decimal integer from `1` to `100` on the public Worker | A verified user must choose to enroll. The seat count and insert are atomic per workspace. Each member can create one beta project. Use the agreed cohort size. |
+| `BETA_ENROLLMENT=paused`, an invalid limit or a missing enrollment setting | New registration stops. Existing members retain access to their beta project and recipients retain access to their valid invitations. Lowering the limit below the current count retains existing memberships. |
+
+If the public Worker starts before migration 0013 or before verified file
+participation is enabled, its existing shared home and continuation links
+remain available. Once those prerequisites are in place, a missing or
+mismatched public invitation origin pauses new enrollment until it is corrected.
+
+Each beta project has at most 16 distinct work IDs, including its first work
+and erased IDs, and 64 named file grants, including revoked and expired
+grants. Existing work can receive later revisions. The ordinary
+[file exchange limits](#ask-for-work-on-files-and-collect-the-return) still
+bound attachments and retained bytes. An uncertain return can be checked
+against its original request key before the recipient takes another action.
+
+The release operator monitors aggregate enrollment, delivery, Worker requests
+and errors, D1 usage, and attachment consumption against the cohort's budget.
+Use aggregate counts in shared records. Keep addresses, identifiers, grant
+links, email codes, session cookies, private text and attachment bodies out of
+published telemetry. Hosted AuthKit sends and resends email codes. Its
+documented Magic Auth limit is three code requests per 60 seconds per IP and
+email. The release operator checks the applicable limits for the intended
+environment and investigates delivery failures in WorkOS Email Events. A
+requester enrollment pause leaves email sign-in available for existing users.
+The file owner handles a wrong invitation or a missing return through the
+grant and saved outcome. [Hosted AuthKit limits](https://workos.com/docs/reference/rate-limits#hosted-authkit) ·
+[WorkOS email delivery](https://workos.com/docs/email)
+
+Before taking traffic, rehearse rollback with the matching bundles and an
+isolated full D1 checkpoint. Include work history and bodies, the migration
+ledger, membership and project bindings, live and retired grants, erasures,
+publications and applications. A portable work export recovers work history.
+It carries no beta membership. A code rollback can remove the public entry
+while leaving all rows in D1. To stop intake while current work continues,
+leave beta mode enabled and pause enrollment.
+
+For a SQL restore with the pinned Wrangler, keep writers quiescent throughout
+the export. Initialize an empty isolated target with the matching migrations,
+check its ordered ledger and sole schema marker, and restore application data
+in the groups below. Use `d1 export --no-schema --table` for each group and
+import its data with `d1 execute --file`. All table names carry the
+`web_planning_` prefix. The migration owner creates the schema and destination
+ledger. A full SQL dump may list child rows before their parent table exists.
+
+| Import order | Application tables |
+| --- | --- |
+| 1 | `workspace` |
+| 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `beta_author` |
+| 3 | `file`, `intake_event`, `request_application` |
+| 4 | `file_part` |
+
+Compare migration names, application rows, binding and grant status, and the
+original and returned bytes. Run `PRAGMA quick_check` and
+`PRAGMA foreign_key_check`. Reconcile writes, expiry and revocation since the
+checkpoint before serving traffic. An interrupted restore stays isolated until
+verified. Run the focused local checks from the repository root. Set
+`AUGNES_BROWSER_EXECUTABLE_PATH` to the installed Chrome executable for the
+browser journey. The command runs access, browser and recovery in order. Pass
+one of those names to run a single check.
+
+```sh
+node scripts/test-web-planning-beta.mjs
+```
+
+The actual deployment
+qualification uses independent mailboxes, paused and full enrollment, an
+uninvited verifier, a fresh readback after a lost acknowledgement, delivery
+failure handling and the operator's recovery target.
+[D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) ·
+[Existing public release qualification #1712](https://github.com/hynk-studio/augnes/issues/1712) ·
+[Beta acceptance #1776](https://github.com/hynk-studio/augnes/issues/1776)
 
 ## Independent private projects (opt-in)
 
@@ -371,8 +468,8 @@ Its `use` points to the original decision and `revision` to the judgment being
 shown. It is `null` before a local judgment exists. `last_local_use` still
 selects the last original use decision. Original response bytes remain
 available through `get`/`read`.
-Use `inspect-return` and its continuation cursor for decisions in other
-destination works; the local decision list is not a global use inventory.
+Use `return-references` on a specific returned file to find recorded choices
+and later reassessments in other destination works in this project.
 Inspect actual bytes and conditions before `prepare-use`/`commit-use` or an
 explicit defer/decline on the original. Preserve unaccepted offers, outstanding
 promises and uncertainty in the judgment's limits and next action. Use the
@@ -788,6 +885,22 @@ together and the existing per-work history quotas. A larger return can still be
 read/downloaded intact, or used as the basis of a smaller authored adaptation.
 
 The original item lists decisions on that exact returned file (ten per page).
+A project owner can expand **Decisions citing this file** or run
+`return-references VERSION NAME [CURSOR_JSON]` to read up to ten direct
+citations at a time. For example, a task may adopt a seating plan and later
+retain it using a separately returned room limit. Looking up the room limit
+shows that later reassessment and identifies the original use of the seating
+plan. Each row names the committing revision, its recorded choice, reason,
+limits and next action. The reference is to that file position in that return
+revision, even when another version contains identical bytes.
+
+Follow `next` to continue from the last destination on the same file.
+Each page reads the currently accessible records. This lookup covers explicit
+citations. Start from the project work list for indirect dependencies or when
+the relevant file is unknown. An inaccessible source or missing index produces
+a lookup error. Open the receiving work to inspect its current
+judgment before acting on a historical next action.
+
 A destination’s **File requests and returns** also lists its recorded decisions
 and the output bytes at the revision where they were saved. **Inspect recorded
 return** follows the exact source. If it has been erased, the destination still
@@ -1212,7 +1325,9 @@ The owner explicitly authorizes a normalized verified email for one grant.
 The production Cloudflare adapter still requires matching `ctx.access.aud`
 and `getIdentity().email`; the Sites adapter still requires its verified-private
 header overwrite/no-bypass contract. An arbitrary email header is not identity.
-The ingress audience must separately admit the intended recipient before use.
+The private ingress audience must separately admit a private file recipient.
+For a beta-owned project's public invitation the AuthKit Worker verifies the
+named recipient and resolves the existing grant on each operation.
 Identifiers, setup editing and hidden tool menus grant no server access.
 Origin/fetch-metadata checks, same-origin CSRF and private/no-store responses
 remain enforced. Participant CSRF seals bind the authenticated recipient too.
@@ -1268,9 +1383,17 @@ does not retarget a pending request. The configured project can have a friendly
 instead lets an admitted principal select its own named project. An assistant
 can work within that same authenticated project scope.
 
-Choose **Read text** beside a Markdown, text, log, JSON (`.json`), patch
-(`.patch`) or JavaScript module (`.mjs`) file. Logs, JSON, patches, modules
-and larger text documents open in pages. The reader shows the original text,
+Choose **View image** beside a saved PNG when a screenshot can answer the
+review question. The browser retrieves that file revision when you open it,
+checks its length and SHA-256 and displays its original pixels. The same
+control is available to a recipient who can already download that revision.
+Use **Close image** to return to the surrounding work. The preview supports
+static PNGs up to 6 MiB, 8,192 pixels per side and 8,388,608 pixels in total.
+
+Choose **Read text** beside a Markdown, text, log, JSON (`.json`), event trace
+(`.jsonl` or `.ndjson`), patch (`.patch`) or JavaScript module (`.mjs`) file.
+Logs, JSON, event traces, patches, modules and larger text documents open in
+pages. The reader shows the original text,
 even with no MIME type; it does not format JSON, apply patches or run code.
 Enter an original **byte** position or find a literal phrase from that
 position. Each page identifies its exact version, digest and half-open byte
@@ -2129,9 +2252,9 @@ server/index.js
 server/wrangler.json
 server/.vite/manifest.json
 .openai/hosting.json
-.openai/drizzle/*.sql                 # shipped 0000 through 0010
+.openai/drizzle/*.sql                 # shipped migrations in journal order
 .openai/drizzle/meta/_journal.json
-.openai/drizzle/meta/*_snapshot.json   # matching snapshots 0000 through 0010
+.openai/drizzle/meta/*_snapshot.json   # one snapshot for each journal entry
 ```
 
 The deployment entry is `src/worker.ts`, an ESM Worker `fetch(request, env)`.
@@ -2191,7 +2314,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0010). The artifact's complete migration inventory is not
+(currently 0000 through 0014). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -2229,7 +2352,9 @@ from those retained records; do not create resources or repeat initial setup.
    and the positive revision constraint. Admitted project entry requires schema
    5 or 6; scoped succession requires 6. Public requests additionally require
    0009's table and explicit activation. Application intake requires 0010 and
-   its own activation settings. Readers must also support every retained
+   its own activation settings. The public requester beta requires 0013 and its
+   [enrollment and invitation settings](#capped-browser-beta). Direct citation lookup
+   requires the reassessment evidence index added in 0014. Readers must also support every retained
    envelope/file/story format and complete history within current budgets:
    contribution records require v0.11 support even though the schema remains 6.
    Accepting a marker alone does not prove compatibility. Retain the preceding
@@ -2255,7 +2380,7 @@ from those retained records; do not create resources or repeat initial setup.
    ledger/table definitions with the exact artifact's SQL. Schema 3 needs 0004
    before the current reader can serve it; project entry and succession need the
    later path through 0007 and 0008. Review only genuinely pending files in order,
-   including 0009 and 0010 when present in the approved migration directory. Do not
+   through the final filename in the approved migration directory. Do not
    replay initialization, rewrite ledger rows, reset markers or mix direct
    Wrangler and Sites Drizzle histories. A retained observation is historical;
    unavailable live access leaves the current pending set unconfirmed.
@@ -2278,13 +2403,16 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0010. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0014. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
-   private application records at the same marker. Later coherent ledgers need only their missing suffix.
-   The CLI applies all pending files in its resolved directory, including 0009
-   and 0010 even when public exposure and applications are disabled. Use the
+   private application records at the same marker. Migrations 0011 and 0012
+   add received-work discovery and read-only succession. Migration 0013 adds the
+   beta author/project binding, project quotas and recipient file-request index.
+   Migration 0014 indexes exact returned-file references in saved reassessments.
+   Later coherent ledgers need only their missing suffix. The CLI applies
+   pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
    and deployment are not one atomic operation. While writers remain quiesced,
    read back the ledger, sole marker, table/index/foreign-key definitions and
@@ -2344,10 +2472,10 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Review pending `0004_complete_exchange_files.sql`, `0005_return_destination.sql`, `0006_request_participation.sql`, `0007_independent_projects.sql`, `0008_work_continuation.sql`, then `0009_public_requests.sql`, `0010_request_applications.sql`, `0011_received_work.sql` and `0012_read_only_sharing.sql` when included. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0012 keep the existing marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary current owner-only code is compatible. Select only missing files from 0005 onward; admitted projects additionally need 0007, succession needs 0008, public requests need 0009, private applications need 0010, the verified-email home needs 0011 plus the applicable modes and authenticated ingress, and issuing read-only grants needs 0012. |
-| Schema 5 with a coherent ledger through 0007 | Ordinary/admitted-project entry is compatible. Review pending 0008 for schema-6 succession and the included suffix through 0012. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0012 | Preserve existing history. The full directory adds the missing suffix through 0012. An already applied migration needs no replay. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0014 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, and the capped beta 0013. Each feature also requires its configured ingress and mode. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0014. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0014 | Preserve existing history. Apply only the missing suffix through 0014. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -2357,7 +2485,8 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `sqlite_master` for table/index/trigger definitions and ledger presence, then read
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
-publication/application tables, indexes and invalidation triggers with 0004–0010 as applicable.
+publication/application/beta tables, indexes and triggers with the applicable
+shipped migrations through 0014.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

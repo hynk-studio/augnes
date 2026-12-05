@@ -31,13 +31,15 @@ async function digest(bytes){return 'sha256:'+Array.from(new Uint8Array(await cr
 function download(bytes,name){const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function bytes(file){
   if(!file.download.startsWith(root+'/files/'))throw Error('scope_denied');
-  const data=new Uint8Array(await (await request(file.download.slice(root.length))).arrayBuffer());
-  if(data.length!==file.bytes||await digest(data)!==file.digest)throw Error('file_content_integrity');return data;
+  const data=await verifiedOriginalBytes(file,await (await request(file.download.slice(root.length))).arrayBuffer());
+  if(!data)throw Error('file_content_integrity');return data;
 }
 function drawFile(parent,file,original){
   const section=document.createElement('article');text(section,file.name+' · '+file.bytes+' bytes · '+file.digest);
   button(section,'Download '+file.name,async()=>download(await bytes(file),file.name));
-  if(/\.(txt|md|markdown|log|json|patch|mjs)$/i.test(file.name)){
+  const displayed = state;
+  addOriginalPngView(section, file, () => bytes(file), () => !accessLost && state === displayed, displayed.expires);
+  if(/\.(txt|md|markdown|log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)){
     const reader=document.createElement('div');section.append(reader);
     let next=0;const read=button(reader,'Read '+file.name,async()=>{
       const page=await json(file.download.slice(root.length)+'/text',{offset:next,find:''});
@@ -58,17 +60,48 @@ function drawFile(parent,file,original){
 async function feedback(append=false){
   const result=await json('/feedback'+(append&&cursor?'?cursor='+encodeURIComponent(cursor):''));
   if(!append)$('feedback').replaceChildren();
-  for(const f of result.feedback){const section=document.createElement('article');text(section,f.disposition+' · returned file '+(f.file_index+1)+' · '+f.recorded_at);text(section,f.explanation);text(section,'Next: '+f.next_action);$('feedback').append(section);}
-  if(!$('feedback').children.length)text($('feedback'),'No shared committed decision is available.');
+  for(const f of result.feedback){
+    const section=document.createElement('article');
+    section.dataset.fileIndex=String(f.file_index);
+    section.dataset.recordedAt=f.recorded_at;
+    text(section,f.disposition+' · returned file '+(f.file_index+1)+' · '+f.recorded_at);
+    text(section,f.explanation);
+    text(section,'Next action shared by the request owner — '+f.next_action);
+    $('feedback').append(section);
+  }
+  if(!$('feedback').children.length)text($('feedback'),'The request owner has not shared a decision with you.');
   cursor=result.next;$('more').hidden=!cursor;
+  if(!cursor){
+    // Pages are ordered by work and revision. Compare the timestamps only
+    // after every shared entry has arrived, independently for each file.
+    const rows=$('feedback').querySelectorAll('article'),latest=new Map();
+    for(const row of rows){
+      const {fileIndex,recordedAt}=row.dataset;
+      if(!latest.has(fileIndex) || recordedAt>latest.get(fileIndex))latest.set(fileIndex,recordedAt);
+    }
+    for(const row of rows)if(row.dataset.recordedAt===latest.get(row.dataset.fileIndex)){
+      row.dataset.latestSharedFeedback='true';
+      const label=document.createElement('strong');label.textContent='Most recently recorded feedback shared with you for this file';row.prepend(label);
+    }
+  }
 }
 async function refresh(){
   state=await json('');accessLost=false;$('cooperation').hidden=!state.independent_projects;drawRetainFiles();
-  const original=state.items[0];$('brief').textContent=original.message;$('conditions').textContent=original.next_action;
+  const original=state.items[0];
+  $('brief').textContent=original.message;
+  $('conditions').textContent='Return conditions from the request owner — '+original.next_action;
   $('identity').textContent='Request revision '+original.ref.revision+' · '+original.ref.fingerprint+' · Access ends '+new Date(state.expires).toLocaleString()+'. '+state.attribution;
   $('files').replaceChildren();for(const file of original.files)drawFile($('files'),file,true);
-  $('returned').replaceChildren();for(const item of state.items.slice(1)){text($('returned'),item.message);text($('returned'),'Next: '+item.next_action);for(const file of item.files)drawFile($('returned'),file,false);}
-  await feedback();status(state.can_submit?'Read the selected originals and send your return.':'The request is answered or its save basis changed. The disclosed originals remain the same.');
+  const returns=state.items.filter(item=>item.kind==='return');
+  $('returned').replaceChildren();
+  for(const item of returns){
+    text($('returned'),item.message);
+    text($('returned'),'Next action you suggested — '+item.next_action);
+    for(const file of item.files)drawFile($('returned'),file,false);
+  }
+  await feedback();
+  if(returns.length)status('Your return is saved. You can reopen its files and check for feedback below.');
+  else status(state.can_submit?'Read the selected originals and send your return.':'You can read the selected originals. This request no longer accepts a return.');
 }
 async function send(resolve){
   const body=pending;if(!body)return;

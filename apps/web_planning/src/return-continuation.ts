@@ -1,6 +1,6 @@
 import { participantFeedback } from "./participation-contract";
 import { Buffer } from "node:buffer";
-import { boundedText, canonical, exact, fail, hash, reference, UUID, workRef, type Payload, type Revision } from "./contract";
+import { boundedText, canonical, exact, fail, reference, UUID, workRef, type Payload, type Revision } from "./contract";
 import { exchangeView } from "./exchange";
 import { decodeFile, digestBytes, FILE_LIMIT, fileManifest, type FileBody } from "./files";
 import { fileMaterials } from "./file-relations";
@@ -8,38 +8,30 @@ import { relationsOf } from "./relations";
 import { SCENE_FILE } from "./scene-contract";
 import { downloadFile, headsCurrent, readWork, type Store } from "./store";
 import { decisionView, exactReturn, returnUse, type ReturnUse } from "./return-use";
+import { readReturnReferences, returnReferenceView } from "./return-references";
 
 const snapshot=(r:Revision)=>({ref:reference(r),definition:r.definition,notes:r.sources.map(s=>s.bounded_summary),files:r.files??[]});
 export async function inspectReturn(s:Store,id:string,input:Record<string,unknown>) {
-  exact(input,"workspace_id,project_id,returned,index,after");
+  const references = input.view === "references";
+  exact(input,"workspace_id,project_id,returned,index,after" + (references ? ",view" : ""));
   const ref=workRef(input.returned);
   if(ref.work_id!==id)fail("invalid_return_origin");
   const index=input.index;if(typeof index!=="number")fail("return_selection_unavailable",409);
   const chain=await readWork(s,id),origin=exactReturn(chain,ref,index),head=chain.at(-1)!;
-  let work="",rev=0;
-  if(input.after!==null){exact(input.after,"work_id,revision");work=input.after.work_id;rev=input.after.revision;
-    if(!UUID.test(work)||!Number.isSafeInteger(rev)||rev<1)fail("invalid_return_cursor");}
-  // This partial expression index is over the committed destination revision,
-  // so a refused, pending or erased destination cannot publish a backlink.
-  const {results}=await s.DB.prepare(`SELECT envelope,work_id,revision,fingerprint FROM web_planning_revision
-    WHERE workspace_id=? AND project_id=? AND (envelope ->> '$.return_use.returned.fingerprint')=?
-      AND (envelope ->> '$.return_use.index')=? AND (work_id,revision)>(?,?) ORDER BY work_id,revision LIMIT 11`).bind(s.workspace_id,s.project_id,ref.fingerprint,index,work,rev)
-    .all<{envelope:string;work_id:string;revision:number;fingerprint:string}>();
-  const rows=results.slice(0,10), decisions=rows.map(row=>{
-    const r:Revision=JSON.parse(row.envelope),{fingerprint,...material}=r;
-    if(r.workspace_id!==s.workspace_id||r.project_id!==s.project_id||r.author_ref!==s.author_ref||r.work_id!==row.work_id||
-      r.revision!==row.revision||fingerprint!==row.fingerprint||hash(canonical(material))!==fingerprint)fail("history_integrity",409);
-    const use=returnUse(r.return_use,r,r.work_id),o=exactReturn(chain,ref,use.index);
-    if(use.index!==index||canonical(use.returned)!==canonical(ref)||canonical(use.request)!==canonical(reference(o.request))||
-       canonical(use.request_basis)!==canonical(reference(o.basis))||canonical(use.original)!==canonical(o.original)||
-       chain[use.source_head.revision-1]?.fingerprint!==use.source_head.fingerprint)fail("invalid_return_origin",409);
-    return decisionView(r);
-  });
+  let after = {work_id: "", revision: 0};
+  if (input.after !== null) {
+    exact(input.after, "work_id,revision");
+    const {work_id, revision} = input.after;
+    if (typeof work_id !== "string" || !UUID.test(work_id) || !Number.isSafeInteger(revision) || revision < 1) fail("invalid_return_cursor");
+    after = {work_id, revision};
+  }
+  const {revisions, next} = await readReturnReferences(s, chain, origin, index, after, references);
   if(!await headsCurrent(s,reference(head),reference(head)))fail("refresh_required",409);
-  const last=rows.at(-1);
-  return {request:exchangeView(origin.request),returned:exchangeView(origin.returned),request_basis:snapshot(origin.basis),current:snapshot(head),
+  if (references) return {scope: "direct_recorded_references", source: {ref, index, file: origin.original.file},
+    items: revisions.map(returnReferenceView), next};
+  return {decision_scope:"original_return_choices",request:exchangeView(origin.request),returned:exchangeView(origin.returned),request_basis:snapshot(origin.basis),current:snapshot(head),
     selection:{returned:ref,index,source_head:reference(head),original:origin.original},
-    decisions,next:results.length>10&&last?{work_id:last.work_id,revision:last.revision}:null};
+    decisions:revisions.map(decisionView),next};
 }
 
 export async function applyReturn(s:Store,id:string,chain:Revision[],prepared:{payload:Payload;bodies:FileBody[]},choice:unknown) {

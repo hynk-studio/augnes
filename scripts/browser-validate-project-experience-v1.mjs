@@ -219,6 +219,8 @@ const result = {
   folder_picker_cancelled_usable: false,
   picker_pending_path_switch: false,
   declared_path_invalid_retained: false,
+  declared_path_refusal_observation: null,
+  native_onboarding_coverage_gap: null,
   declared_path_non_exact_refused_retained: false,
   declared_path_shared_review: false,
   declared_path_keyboard_focus: false,
@@ -663,6 +665,14 @@ async function main() {
   let projectBetaId;
   let projectBetaDestination;
   let blankStateGuideProjection;
+  const nativeOnboardingUnavailable = Object.assign(
+    new Error("positive native folder onboarding requires a host that accepts declared paths"),
+    { code: "supported_os_required" },
+  );
+  const runRetiredRouteChecks = () => runPhase("retired_route_safety", checkRetiredRoutes, {
+    terminalRequestQuiet: false,
+    quietProof: "all retired responses and bodies awaited",
+  });
 
   await runPhase("project_onboarding_and_naming", async () => {
     await navigate(`${appOrigin}/`);
@@ -726,17 +736,54 @@ async function main() {
     result.declared_path_keyboard_focus = true;
     completeDetailedField("declared_path_keyboard_focus");
     const invalidDeclaredPath = path.join(tempRoot, "Folder that does not exist");
+    assert.equal(existsSync(invalidDeclaredPath), false);
+    const beforeInvalidPath = databaseSnapshot(fixture.writable_database_path);
+    const invalidRequestOffset = requests.length;
     await setFormControlValue(
       'input[name="local-project-declared-path"]',
       invalidDeclaredPath,
     );
     await clickSelector('[data-blank-state-primary-action="review_folder_path"]');
+    const invalidResponse = await waitForObservedResponse("/api/vnext/projects", "POST", invalidRequestOffset);
+    const requestId = invalidResponse.request_id;
+    const submitted = parseDeclaredPathObservation((await cdp.send("Network.getRequestPostData", { requestId })).postData, "declared_path_request_json_invalid");
+    assert(submitted?.action === "declare_path", "unexpected declared path request action");
+    assert(submitted?.path === invalidDeclaredPath, "declared path must match the submitted folder");
+    // Only the macOS and Windows declaration formats reach filesystem inspection.
+    const acceptsDeclaredPaths = process.platform === "darwin" || process.platform === "win32";
+    const expectedCode = acceptsDeclaredPaths ? "selection_missing" : "path_declaration_unsupported";
+    const expectedCopy = acceptsDeclaredPaths
+      ? "That folder could not be found. Check the path and try again."
+      : "That folder could not be reviewed. Check the path and try again.";
+    assert.equal(invalidResponse.status, acceptsDeclaredPaths ? 404 : 422);
     await waitForCondition(
-      `document.querySelector('input[name="local-project-declared-path"]')?.value === ${JSON.stringify(invalidDeclaredPath)} && document.body.textContent.includes('That folder could not be found. Check the path and try again.')`,
-      "invalid declared path remains editable",
+      `document.querySelector('#project-management [role="alert"][data-project-message-tone="error"]') !== null && document.querySelector('[data-blank-state-primary-action="review_folder_path"]:enabled') !== null`,
+      "invalid declared path review settled",
     );
+    const refusal = parseDeclaredPathObservation((await cdp.send("Network.getResponseBody", { requestId })).body, "declared_path_response_json_invalid");
+    assert(refusal?.ok === false && refusal.error_code === expectedCode && Object.keys(refusal).length === 2,
+      "unexpected declared path refusal body");
+    const visibleCopy = await evaluateString(`document.querySelector('#project-management [role="alert"]')?.innerText.trim() ?? ''`);
+    assert(visibleCopy === expectedCopy, "unexpected declared path refusal guidance");
+    assert.equal(await evaluateBoolean(`(() => {
+      const input = document.querySelector('input[name="local-project-declared-path"]');
+      return input instanceof HTMLInputElement && input.value === ${JSON.stringify(invalidDeclaredPath)} &&
+        input.getClientRects().length > 0 && !input.disabled && !input.readOnly &&
+        document.querySelector('.project-inspection, [data-blank-state-primary-action="confirm_folder"]') === null;
+    })()`), true, "rejected folder must remain editable without a selection");
+    const { cookies } = await cdp.send("Network.getCookies", { urls: [`${appOrigin}/api/vnext/projects`] });
+    assert.equal(cookies.some(cookie => cookie.name === "augnes_local_project_onboarding_v01"), false);
+    assert.deepEqual(databaseSnapshot(fixture.writable_database_path), beforeInvalidPath, "rejected folder changed the fixture database");
+    result.declared_path_refusal_observation = {
+      platform: process.platform, http_status: invalidResponse.status, error_code: refusal.error_code,
+      retained_editable_input: true, selection_created: false, database_unchanged: true,
+    };
     result.declared_path_invalid_retained = true;
     completeDetailedField("declared_path_invalid_retained");
+    if (!acceptsDeclaredPaths) {
+      result.native_onboarding_coverage_gap = { observation: "positive_native_folder_onboarding", status: "not_run", reason: nativeOnboardingUnavailable.code };
+      throw nativeOnboardingUnavailable;
+    }
     const nonExactRequestOffset = requests.length;
     await setFormControlValue(
       'input[name="local-project-declared-path"]',
@@ -1192,6 +1239,13 @@ async function main() {
     await validateProductShellResponsive("/projects/[projectId]");
     record("folder_onboarding_confirmation_refresh_restart_and_reopen");
     record("declared_path_fallback_review_connect_and_existing_reopen");
+  }).catch(async error => {
+    if (error !== nativeOnboardingUnavailable) throw error;
+    // The remaining project journeys consume the project and selection from
+    // onboarding. The retired-route matrix can run against the untouched fixture.
+    await runRetiredRouteChecks();
+    currentPhase = "project_onboarding_and_naming";
+    throw error;
   });
 
   await runPhase("guidebrief_model_interpretation", async () => {
@@ -1825,6 +1879,26 @@ async function main() {
         })), "exact current saved text and metadata, without history or editor state");
         await clickSelector('[data-current-work-sources] > summary');
         assert.equal(await evaluateBoolean(`document.querySelector('[data-current-work-sources]').open === false && document.querySelector('[data-work-revision-composer], [data-selected-work-sources]') === null`), true);
+        const comparison = '[data-current-source-comparison]';
+        assert.equal(await evaluateBoolean(`document.querySelector(${JSON.stringify(comparison)}) !== null`), entries.length >= 2);
+        if (entries.length >= 2) {
+          await clickSelector(`${comparison} > summary`);
+          const chosen = entries.length === 2 ? entries : [entries.at(-1), entries[0]];
+          if (entries.length > 2) {
+            await waitForCondition(`document.querySelectorAll('[data-current-source-comparison] select').length === 2`, "choose two sources explicitly");
+            assert.equal(await evaluateBoolean(`document.querySelector('[data-current-source-comparison] [data-current-work-source-text]') === null`), true);
+            await setFormControlValue(`${comparison} select[aria-label="First source"]`, chosen[0].entry_id);
+            await setFormControlValue(`${comparison} select[aria-label="Second source"]`, chosen[1].entry_id);
+          }
+          await waitForCondition(`document.querySelectorAll('[data-current-source-comparison] [data-current-work-source-text]').length === 2`, "open both saved excerpts");
+          const compared = await evaluateJson(`[...document.querySelectorAll('[data-current-source-comparison] [data-current-work-source-text]')].map(text => ({
+            excerpt: text.textContent, binding: text.parentElement.querySelector('code').textContent,
+            observedAt: text.parentElement.querySelector('time')?.dateTime ?? null
+          }))`);
+          assert.deepEqual(compared, chosen.map(entry => ({ excerpt: entry.bounded_summary, binding: entry.source_ref, observedAt: entry.external_ref.observed_at ?? null })));
+          assert.equal(await evaluateBoolean(`document.querySelector('[data-current-source-comparison] script, [data-current-source-comparison] img') === null`), true);
+          await clickSelector(`${comparison} > summary`);
+        }
         assert.deepEqual(requests.slice(requestOffset).filter(request => request.method !== 'GET'), [], "disclosure and rereading issue no mutation-shaped requests");
         assert(beforeReading.equals(noteDatabase.serialize()), "reading and disclosure controls save nothing");
       }
@@ -2960,7 +3034,9 @@ async function main() {
     record("management_safety_reaches_visible_project_management_without_switching");
   });
 
-  await runPhase("retired_route_safety", async () => {
+  await runRetiredRouteChecks();
+
+  async function checkRetiredRoutes() {
     const before = databaseSnapshot(fixture.writable_database_path);
     const retiredRequests = [
       {
@@ -3050,10 +3126,7 @@ async function main() {
     result.retired_routes_non_mutating = true;
     completeDetailedField("retired_routes_non_mutating");
     record("retired_native_host_transport_routes_return_non_mutating_404");
-  }, {
-    terminalRequestQuiet: false,
-    quietProof: "all retired responses and bodies awaited",
-  });
+  }
 
   await runPhase("project_experience_global_boundaries", async () => {
     await waitForRequestQuiet();
@@ -4056,6 +4129,11 @@ async function proveRepositoryDecisionBrowserConfirmation(
   } finally {
     verified.close();
   }
+}
+
+function parseDeclaredPathObservation(text, errorCode) {
+  try { return JSON.parse(text); }
+  catch { throw new Error(errorCode); }
 }
 
 async function waitForObservedResponse(pathname, method, requestOffset) {
@@ -5245,7 +5323,7 @@ async function validateProjectDirectionUI(accessDatabasePath, projectAlphaId) {
   try {
     await navigate(`${appOrigin}/projects/${encodeURIComponent(projectAlphaId)}`);
     await waitForCondition(`document.querySelector('[data-project-direction-hydrated="true"]') !== null`, "project direction surface");
-    await clickSelector('[data-project-direction] > details > summary');
+    await clickSelector('[data-direction-editor] > summary');
     await setFormControlValue('[aria-label="Desired outcome or open question"]', 'Which source observations would help this project?');
     await clickButtonByText('Save direction', '[data-project-direction]');
     await waitForCondition(`document.querySelector('[data-project-direction]')?.textContent.includes('Revision 1') === true`, "effective human direction");
@@ -5326,7 +5404,17 @@ async function validateProjectDirectionUI(accessDatabasePath, projectAlphaId) {
       await evaluateBoolean(`(() => { document.querySelectorAll('[data-project-direction] details').forEach(d => d.open = true); return true; })()`);
       assert.equal(await evaluateBoolean(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), true, `direction overflow at ${width}`);
     }
-    assert.equal(await evaluateBoolean(`/sha256:|action_nonce|session_secret|augnes-direction\\./.test(document.querySelector('[data-project-direction]').innerText)`), false);
+    const expandedDirection = await evaluateString(`document.querySelector('[data-project-direction]').innerText`);
+    assert.doesNotMatch(expandedDirection, /action_nonce|session_secret|augnes-direction\./u);
+    const directionRead = await browserFetchJson(`/api/vnext/operator/project-direction?project_id=${encodeURIComponent(projectAlphaId)}`);
+    assert.equal(directionRead.status, 200);
+    const direction = directionRead.body.state;
+    const pending = direction.pending_work.find(row => row.needs_reconsideration);
+    assert(pending, "the open comparison corresponds to pending work");
+    const expectedRefs = [direction.effective.ref, pending.direction_ref].filter(Boolean);
+    assert.deepEqual(new Set(expandedDirection.match(/sha256:[a-f0-9]{64}/gu)), new Set(expectedRefs));
+    await evaluateBoolean(`(() => { document.querySelectorAll('[data-direction-sources]').forEach(d => d.open = false); return true; })()`);
+    assert.doesNotMatch(await evaluateString(`document.querySelector('[data-project-direction]').innerText`), /sha256:/u);
     await validateSaturatedDirectionRevocationUI(directionDb, projectAlphaId);
     result.project_direction_ui = true;
     completeDetailedField("project_direction_ui");

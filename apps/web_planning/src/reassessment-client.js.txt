@@ -37,7 +37,7 @@ function showCurrentUse(parent,d){
   const section=document.createElement('div');section.dataset.currentUse=d.destination.revision;
   returnText(section,'Current use: '+c.status.replaceAll('_',' ')+(c.judgment?' · '+c.judgment.decision+' · '+c.judgment.recorded_at:' · original decision'));
   if(c.judgment)returnText(section,c.judgment.context+' · Reason: '+c.judgment.rationale+' · Limits: '+(c.judgment.limits||'none reported')+' · Next: '+c.judgment.next_action);
-  if(c.output){const f={...c.output,download:c.download};returnText(section,'Current output: '+f.name+' · '+f.digest);section.append(returnButton('Download current output',()=>downloadExchangeFile(f)));addTextReader(section,f,null);}
+  if(c.output){const f={...c.output,download:c.download};returnText(section,'Current output: '+f.name+' · '+f.digest);section.append(returnButton('Download current output',()=>downloadExchangeFile(f)));addOriginalFileReader(section,f);}
   parent.append(section);
 }
 function drawReassessmentBasis(view){
@@ -47,8 +47,8 @@ function drawReassessmentBasis(view){
   if(view.origin.status==='available'){
     const o=view.origin;returnText(box,'Old request basis: '+o.basis.definition.goal+' · '+returnRef(o.basis.ref)+' · '+[...o.basis.definition.success_criteria,...o.basis.definition.non_goals,...o.basis.notes].join(' / '));
     returnText(box,'Original request: '+o.request.message+' · Return: '+o.returned.message);
-    for(const f of o.basis.files){returnText(box,'Saved basis file: '+f.name+' · '+f.digest);addTextReader(box,f,null);box.append(returnButton('Download basis '+f.name,()=>downloadExchangeFile(f)));}
-    for(const f of [...o.request.files,o.returned.files[view.original_use.index]]){returnText(box,'Original: '+f.name+' · '+f.digest);addTextReader(box,f,null);box.append(returnButton('Download original '+f.name,()=>downloadExchangeFile(f)));}
+    for(const f of o.basis.files){returnText(box,'Saved basis file: '+f.name+' · '+f.digest);addOriginalFileReader(box,f);box.append(returnButton('Download basis '+f.name,()=>downloadExchangeFile(f)));}
+    for(const f of [...o.request.files,o.returned.files[view.original_use.index]]){returnText(box,'Original: '+f.name+' · '+f.digest);addOriginalFileReader(box,f);box.append(returnButton('Download original '+f.name,()=>downloadExchangeFile(f)));}
   }else returnText(box,'Original source unavailable: '+view.origin.reason+'. Historical destination output remains readable.');
 }
 async function beginReassessment(ref){
@@ -67,6 +67,7 @@ $('reassessment-list').onclick=()=>run(async()=>{
 });
 $('reassessment-files').onclick=()=>run(async()=>{
   const id=$('reassessment-work').value;if(!id)return;const epoch=reassessmentEpoch,p=await api('/api/work/'+id+'/history');if(epoch!==reassessmentEpoch||accessLost||$('reassessment-work').value!==id)return;
+  clearSelectedEvidence();
   const box=$('reassessment-evidence');box.replaceChildren(new Option('Choose a saved file',''));
   for(const r of p.revisions)for(const kind of ['file','return']){
     const files=kind==='file'?r.files??[]:r.exchange?.kind==='return'?r.exchange.artifacts.map(a=>a.file):[];
@@ -74,9 +75,10 @@ $('reassessment-files').onclick=()=>run(async()=>{
   }
 });
 $('reassessment-inspect').onclick=()=>run(async()=>{
-  if(!reassessmentView||!$('reassessment-evidence').value)return;
-  const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:JSON.parse($('reassessment-evidence').value)});
-  if(returnInputsChanged(edits)||epoch!==reassessmentEpoch)return;
+  const evidence = $('reassessment-evidence').value, sourceWork = $('reassessment-work').value;
+  if(!reassessmentView||!evidence)return;
+  const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:JSON.parse(evidence)});
+  if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||sourceWork!==$('reassessment-work').value||evidence!==$('reassessment-evidence').value)return;
   reassessmentView=view;reassessmentPrepared=null;$('reassessment-save').hidden=true;drawReassessmentBasis(view);
   const box=$('reassessment-selected');box.replaceChildren();
   if(!view.selection){returnText(box,'Selected evidence unavailable: '+view.evidence.reason+'. No replacement decision can be saved from this observation.');return;}
@@ -92,10 +94,21 @@ $('reassessment-inspect').onclick=()=>run(async()=>{
     if (comparison.same_bytes && !comparison.same_occurrence) returnText(box, 'The same bytes were selected from a different source occurrence.');
   }
   returnText(box, 'Applicability to this work remains your judgment.');
-  addTextReader(box,e.file,null);box.append(returnButton('Download selected evidence',()=>downloadExchangeFile(e.file)));
+  addOriginalFileReader(box,e.file);box.append(returnButton('Download selected evidence',()=>downloadExchangeFile(e.file)));
 });
 $('reassessment-fields').addEventListener('input',()=>{reassessmentEdited=true;reassessmentPrepared=null;$('reassessment-save').hidden=true;$('reassessment-preview').textContent='';$('reassessment-output').hidden=$('reassessment-decision').value!=='updated';});
-$('reassessment-evidence').onchange=$('reassessment-work').onchange=()=>{if(reassessmentView)reassessmentView.selection=null;};
+function clearSelectedEvidence(){
+  if(reassessmentView)reassessmentView.selection=null;
+  reassessmentPrepared=null;
+  $('reassessment-save').hidden=true;
+  $('reassessment-preview').textContent='';
+  $('reassessment-selected').replaceChildren();
+}
+$('reassessment-evidence').onchange=clearSelectedEvidence;
+$('reassessment-work').onchange=()=>{
+  clearSelectedEvidence();
+  $('reassessment-evidence').replaceChildren(new Option('Choose a saved file',''));
+};
 $('reassessment-preview-button').onclick=()=>run(async()=>{
   if(!reassessmentView?.selection||reassessmentRows.length||returnDraftBusy()){status('Read the selected evidence and finish other drafts before previewing.');return;}
   const edits=inputEpoch,epoch=reassessmentEpoch,updated=$('reassessment-decision').value==='updated',name=$('reassessment-name').value,text=$('reassessment-text').value;

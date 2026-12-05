@@ -1,0 +1,38 @@
+import type { BetaEnrollment } from './beta-enrollment';
+import { UUID } from './contract';
+import { escape } from './page';
+
+const projectRoutes = new Set([
+  '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/favicon.ico',
+  '/api/projects', '/api/project', '/api/project/continuation', '/api/works', '/api/works/search',
+  '/api/works/match', '/api/drafts', '/api/capacity',
+]);
+// Project-bound editor and file exchange. Deployment recovery, public listings and
+// work succession have their own authority and are not actions of a beta author.
+const workRoutes = new Set([
+  '', 'ticket', 'save', 'resolve', 'erase', 'context', 'history', 'export', 'reading-export',
+  'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return',
+  'inspect-use', 'reassessment-preview', 'reassessment-save', 'reassessment-resolve',
+  'branch-preview', 'compare', 'direction-export', 'incorporation-preview', 'relation-save',
+  'relation-resolve', 'scene-context', 'scene-review-preview', 'scene-review-save', 'scene-review-resolve',
+]);
+export function betaProjectRoute(path:string):boolean {
+  if(projectRoutes.has(path))return true;
+  const work=path.match(/^\/api\/work\/([^/]+)(?:\/([^/]+)(?:\/.*)?)?$/);
+  return !!work && UUID.test(work[1]) && workRoutes.has(work[2]??'');
+}
+export function betaFileRoute(match:RegExpMatchArray):boolean {
+  if(!UUID.test(match[2]))return false;
+  if(match[1]==='participate')return match[3]==='';
+  return ['', '/client.js', '/exchange-text.mjs', '/style.css', '/recovery.js', '/feedback', '/save', '/resolve'].includes(match[3])
+    || /^\/files\/[1-9][0-9]{0,15}\/[a-f0-9]{64}\/[0-7](?:\/text)?$/.test(match[3]);
+}
+
+export function betaStartSection(status:BetaEnrollment['status'],csrf?:string):string {
+  if(status==='available' && csrf)return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Start your own work</h2>
+    <p>Join the browser beta to create one private project and invite someone to a file request.</p>
+    <form id="beta-enroll" method="post" action="/beta/enroll"><input type="hidden" name="csrf" value="${escape(csrf)}">
+    <button id="beta-join" type="submit">Start a private project</button></form></section>`;
+  const message=status==='full'?'All requester places are taken.':'New requester enrollment is paused.';
+  return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Requester beta</h2><p>${message} You can still open requests shared with you.</p></section>`;
+}

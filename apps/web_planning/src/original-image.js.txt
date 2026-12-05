@@ -1,0 +1,96 @@
+// The file's existing, scoped reader owns access to its exact revision. Only
+// a user opening the control reads bytes. Keep one decoded original in memory.
+let closeOpenOriginalImage = null;
+
+async function verifiedOriginalBytes(file, buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length !== file.bytes) return null;
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const digest = 'sha256:' + Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+  return digest === file.digest ? bytes : null;
+}
+
+function addOriginalPngView(parent, file, readBytes, canRead, expires = null) {
+  if (!canPreviewOriginalPng(file)) return;
+
+  const button = document.createElement('button'), panel = document.createElement('div');
+  const viewLabel = 'View image: ' + file.name;
+  button.type = 'button';
+  button.textContent = viewLabel;
+  panel.id = 'original-image-' + crypto.randomUUID();
+  button.setAttribute('aria-controls', panel.id);
+  button.setAttribute('aria-expanded', 'false');
+  parent.append(button, panel);
+  let close = null;
+  const visible = () => button.isConnected && !document.hidden && !button.closest('[hidden], details:not([open])') &&
+    canRead() && (expires === null || Date.now() < expires);
+
+  async function open() {
+    if (!visible()) return;
+    closeOpenOriginalImage?.();
+    const events = new AbortController();
+    let canvas = null, expiryTimer = null;
+    const changes = new MutationObserver(() => { if (!visible()) dismiss(); });
+    function dismiss() {
+      if (close !== dismiss) return;
+      clearTimeout(expiryTimer);
+      changes.disconnect();
+      events.abort();
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
+      panel.replaceChildren();
+      button.textContent = viewLabel;
+      button.setAttribute('aria-expanded', 'false');
+      close = closeOpenOriginalImage = null;
+    }
+    function expire() {
+      if (expires === null) return;
+      const remaining = expires - Date.now();
+      if (remaining <= 0) dismiss();
+      else expiryTimer = setTimeout(expire, Math.min(remaining, 2_147_483_647));
+    }
+    close = closeOpenOriginalImage = dismiss;
+    changes.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open'] });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) dismiss(); }, { signal: events.signal });
+    window.addEventListener('pagehide', dismiss, { signal: events.signal });
+    expire();
+    button.textContent = 'Close image: ' + file.name;
+    button.setAttribute('aria-expanded', 'true');
+    const message = document.createElement('p');
+    message.setAttribute('role', 'status');
+    message.textContent = 'Reading original image…';
+    panel.replaceChildren(message);
+    const active = () => close === dismiss && visible();
+    let unavailable = 'Image preview unavailable. The original file could not be read and verified.';
+    try {
+      const bytes = await readBytes();
+      if (!active()) return;
+      if (!bytes) throw Error('original_unavailable');
+      unavailable = 'Image preview unavailable. Use the original download for this file.';
+      const size = originalPngDimensions(bytes);
+      if (!size) throw Error('png_preview_unavailable');
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      try {
+        if (!active()) return;
+        const sameSize = bitmap.width === size.width && bitmap.height === size.height;
+        const rotated = bitmap.width === size.height && bitmap.height === size.width;
+        if (!sameSize && !rotated) throw Error('png_preview_unavailable');
+        canvas = document.createElement('canvas');
+        canvas.width = bitmap.width; canvas.height = bitmap.height;
+        canvas.dataset.originalPng = '';
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', 'Original image: ' + file.name);
+        canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        panel.replaceChildren(canvas);
+      } finally { bitmap.close(); }
+    } catch (error) {
+      if (!canRead()) throw error;
+      if (!active()) return;
+      dismiss();
+      message.textContent = unavailable;
+      panel.replaceChildren(message);
+    } finally {
+      if (close === dismiss && !visible()) dismiss();
+    }
+  }
+  button.onclick = () => close ? close() : run(open);
+}

@@ -289,6 +289,10 @@
   font-size: 1.15rem;
 }
 
+.currentWorkHeading {
+  scroll-margin-block-start: 1rem;
+}
+
 .panelHeader h3,
 .materialCard h3,
 .candidate h3 {
@@ -920,6 +924,91 @@
 
 .materialCard {
   background: #fbfcfd;
+}
+
+.sourceComparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.sourceComparison select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.sourceComparison code {
+  overflow-wrap: anywhere;
+}
+
+.decisionCriteria {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.decisionCriteria :is(h3, p) {
+  margin: 0;
+}
+
+.criteriaScroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.criteriaScroll table {
+  width: 100%;
+  min-width: 28rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.criteriaScroll caption {
+  padding-block: 6px;
+  text-align: start;
+  font-weight: 700;
+}
+
+.criteriaScroll :is(th, td) {
+  padding: 8px;
+  border: 1px solid var(--panel-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.criteriaScroll thead {
+  background: var(--panel-subtle);
+}
+
+.criteriaScroll th[scope="row"],
+.criterionDetail,
+.criterionSources {
+  font-weight: 400;
+}
+
+.criterionDetail {
+  display: block;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.criterionSources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: .875rem;
+}
+
+.criterionSources summary {
+  cursor: pointer;
+}
+
+.materialCard:target {
+  outline: 2px solid var(--accent-strong);
+  scroll-margin-block: 1rem;
 }
 
 .candidate {

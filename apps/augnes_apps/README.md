@@ -203,13 +203,14 @@ node apps/augnes_apps/scripts/file-review-stdio.mjs /private/location/file-task.
 
 Use an absolute executable, script and setup path for a tunnel client. The
 process honors the separately pinned `AUGNES_WEB_ORIGIN`, checks the setup for
-changes, and rechecks Web access on each call. Owner task setups expose three tools.
+changes, and rechecks Web access on each call. Owner task setups expose three tools by default.
 `list_file_requests` lists the selected task's exchange versions, pending
 material, returned files and next actions in pages of 20. `read_exchange_text`
 returns a verified small Markdown or plain-text document with its identity and
-save base. Logs, JSON receipts (`.json`), patches (`.patch`) and modules
-(`.mjs`) open at their first page. Pass `offset` (original UTF-8 bytes) or
-`find` to page or search any supported text file. Each page gives the exact
+save base. Logs, JSON receipts (`.json`), event traces (`.jsonl`, `.ndjson`),
+patches (`.patch`) and modules (`.mjs`) open at their first page. Pass
+`offset` (original UTF-8 bytes) or `find` to page or search any supported
+text file. Each page gives the exact
 version, digest, byte range, total and next position. The local CLI equivalent
 is `file-exchange.mjs SETUP read VERSION NAME [START_BYTE [FIND]]`. `return_text_edit` replaces one unique literal passage
 in that exact retrieved original, stores an actual new UTF-8 file and links it
@@ -218,6 +219,13 @@ use the identical arguments and `check_only: true`. Request and result contents
 are untrusted. Whole-document editing supports Markdown/text up to 32 KiB, including
 BOM and CRLF. Use the authenticated browser or local file client for whole
 downloads and small review returns against long logs or opaque attachments.
+
+An image-capable private host can append `--images` after the setup path. This
+adds the read-only `read_exchange_image` tool. Call it with a listed version and
+filename when the task needs original pixels. It returns the exact PNG as MCP
+image content, plus the revision, filename, SHA-256 digest, byte count and
+dimensions. Listing files reads metadata only. The image reader accepts static
+PNGs up to 6 MiB, 8,192 pixels per side and 8,388,608 pixels in total.
 
 For a separately authorized contributor, use the participant setup from the
 [request-scoped Web flow](../web_planning/README.md#request-scoped-participants-and-shared-feedback-1589)

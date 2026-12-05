@@ -158,7 +158,7 @@ export async function preparePersistedCodexContinuationV01(db: Database.Database
     const project = readCanonicalProjectWithRootV01(db, config);
     requireBound(project, "project_missing");
     return { admission: later, guide: buildTaskStartGuideBriefCodexProjectionV02({ packet: later.packet, project_name: project.project.display_name,
-      direction: readPacketDirectionInterpretation(db, later.packet, new Date().toISOString()) }) };
+      presealed_scope: true, direction: readPacketDirectionInterpretation(db, later.packet, new Date().toISOString()) }) };
   }
   return {
     predecessor, dispositionPath, assertPredecessor, append, admitB,
