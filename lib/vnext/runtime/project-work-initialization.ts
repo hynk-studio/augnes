@@ -4,8 +4,8 @@ import { isHistoricalProjectSelectionRevision } from "@/lib/vnext/project-select
 import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import { parseWorkHandoff, readWorkHandoff, handoffCheck } from "../work-handoff";
 import { rootBinding } from "./stateless-source-review";
-import { effectiveDirection, assertPacketDirectionCurrent } from "../persistence/project-direction-store";
-import { SELECTED_SOURCE_INSPECTION } from "../prospective-agenda";
+import { effectiveDirection, assertPacketDirectionCurrent, readPacketDirectionInterpretation } from "../persistence/project-direction-store";
+import { hasProspectiveInput, readProspectiveHandoff, SELECTED_SOURCE_INSPECTION } from "../prospective-agenda";
 import { accessSync, constants, statSync } from "node:fs";
 
 import type Database from "better-sqlite3";
@@ -93,6 +93,20 @@ export function readProjectWorkInitializationV01(
   dependencies: ProjectWorkInitializationDependenciesV01 = {},
 ): ProjectWorkInitializationV01 {
   return readProjectWorkInitializationSnapshotV01(db, input, dependencies).projection;
+}
+
+export function readProjectWorkForReviewV01(db: Database.Database, scope: { workspace_id: string; project_id: string }, at: string): ProjectWorkInitializationV01 {
+  const { projection, packet } = readProjectWorkInitializationSnapshotV01(db, scope, { include_result_basis: true });
+  if (!packet || !hasProspectiveInput(packet)) return projection;
+  try {
+    const direction = readPacketDirectionInterpretation(db, packet, at);
+    const criteria = readProspectiveHandoff(packet, at, direction)?.decision_criteria;
+    return criteria ? { ...projection, decision_criteria: criteria } : projection;
+  } catch {
+    // Optional interpretation requires a known direction. The selected notes
+    // and the ordinary work definition remain available if it cannot be read.
+    return projection;
+  }
 }
 
 /** Internal read-snapshot material. Never add the packet to the public projection. */

@@ -13,10 +13,11 @@ import { inspectVNextOperatorPilotPacketLineageV01 } from "../lib/vnext/runtime/
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
 import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/route";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
 import { readProspectiveAuthorization, type ProspectiveAuthorizationRequest, type ProspectiveAuthorization } from "../lib/vnext/persistence/prospective-authorization";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
-import { buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";
-import { PROSPECTIVE_INPUT, readAgendaInput, judgeAgenda, prospectiveGuidance, type Agenda, type ConditionalMethod, type Observation } from "../lib/vnext/prospective-agenda";
+import { bindGuideBriefCodexProjectionToPacketV02, buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";
+import { PROSPECTIVE_INPUT, readAgendaInput, judgeAgenda, prospectiveGuidance, readProspectiveHandoff, type Agenda, type ConditionalMethod, type Observation } from "../lib/vnext/prospective-agenda";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../lib/vnext/protocol-primitives";
 import { ProspectiveReentryHost, prospectiveHostFingerprint } from "../lib/vnext/runtime/prospective-reentry";
 import { authorizeProspectiveInspection, prospectiveAuthorizationPreview } from "../lib/vnext/runtime/prospective-authorization";
@@ -136,6 +137,26 @@ function pure() {
     ["supported", "other_context", "supported"], "Retained, dated cue history supports A to B to A without forgetting");
   assert.equal(judgeAgenda({ ...history, observations: [...history.observations, observation("cue", false, 12_000)] }, at(12_000)).methods[0]!.status, "conflicting");
   assert.equal(judgeAgenda({ ...history, observations: [...history.observations, observation("compatible", false, 11_000)] }, at(12_000)).methods[0]!.status, "conflicting", "A later cue cannot hide contradictory result evidence");
+
+  // The same key can be an essential premise on one method and a context
+  // cue on another. Keep both sides of a dispute, only the latest context
+  // cue, and no observation that was still in the future at this cutoff.
+  const cue = (value: boolean, ms: number) => buildSelectedWorkSourceEntry(scope, {
+    ...note({ profile: PROSPECTIVE_INPUT, kind: "observation", key: "cue", availability: "observed", value }),
+    observed_at: at(ms),
+  });
+  const first = cue(true, 8_000), second = cue(false, 9_000), future = cue(true, 10_000);
+  const selected = [...entries(agenda, { ...method, premises: { cue: true } }),
+    buildSelectedWorkSourceEntry(scope, note({ ...fallback, premises: {}, context: { cue: false } })), first, second, future];
+  const handoff = readProspectiveHandoff({ ...scope, selected_context: selected } as TaskContextPacketV01, at(9_500))!.decision_criteria!;
+  const premise = handoff.methods.find(row => row.id === method.id)!;
+  const context = handoff.methods.find(row => row.id === fallback.id)!;
+  assert.deepEqual([premise.status, premise.conditions[0]!.availability, premise.conditions[0]!.value, premise.conditions[0]!.observation_refs],
+    ["conflicting", "conflicting", null, [first.source_ref, second.source_ref]]);
+  assert.deepEqual([context.status, context.conditions[0]!.kind, context.conditions[0]!.availability, context.conditions[0]!.value, context.conditions[0]!.observation_refs],
+    ["supported", "context", "observed", false, [second.source_ref]]);
+  assert.equal(handoff.action, "defer");
+  assert(!canonical(handoff).includes(future.source_ref!));
 }
 
 async function testHost(hostCase: "disqualified" | "standard") {
@@ -182,7 +203,22 @@ async function testHost(hostCase: "disqualified" | "standard") {
     cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${revised.session_admission.cookie_value}`;
     credential = credentialFromCookie();
     const input = readAgendaInput(readSelectedWorkSources(packet), current)!;
-    assert(prospectiveGuidance(packet, current));
+    const start = (value: TaskContextPacketV01) => buildTaskStartGuideBriefCodexProjectionV02({ packet: value, project_name: null, evaluated_at: current });
+    assert(!("decision_criteria" in start(initial.packet)));
+    const pending = start(packet).decision_criteria!;
+    assert.equal(pending.direction_owner, null);
+    assert.equal(pending.agenda_ref, input.source_ref);
+    assert.equal(pending.direction_ref, directionRef);
+    assert.deepEqual(pending.agenda_support_refs, [directionRef]);
+    assert.deepEqual(pending.methods[0]!.conditions.map(row => [row.kind, row.key, row.expected, row.availability, row.observation_refs]),
+      [["premise", "compatible", true, "not_yet_observed", []], ["premise", "recoverable", true, "not_yet_observed", []]]);
+    assert(!("decision_criteria" in bindGuideBriefCodexProjectionToPacketV02(start(packet), initial.packet)));
+    // A separately prepared scoped start retains its exact existing guide
+    // fingerprint across clock ticks, but still rechecks a changed judgment.
+    const sealed = (time: string) => buildTaskStartGuideBriefCodexProjectionV02({ packet, project_name: null, evaluated_at: time, presealed_scope: true });
+    assert(!("decision_criteria" in sealed(packet.generated_at)));
+    assert.equal(hash(canonical(sealed(packet.generated_at))), hash(canonical(sealed(current))));
+    assert.notEqual(sealed(at(60_001)).suggested_next_action, sealed(current).suggested_next_action);
     const control = readProjectAutomationControlV01(db, scope);
     mutateProjectControlV01(db, { ...scope, action: "enable_automation", expected_active_project_id: scope.project_id,
       expected_active_selection_revision: active.selection_revision, expected_control_revision: control?.revision ?? null }, { now });
@@ -200,6 +236,9 @@ async function testHost(hostCase: "disqualified" | "standard") {
         selected_sources: { selected_source_context: resultComparison.entries, expected_source_comparison: resultComparison.fingerprint, omitted_sources: [] },
         include_compiled_packet: true });
     }
+    const environment = { NODE_ENV: "test" as const, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
+      AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: scope.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: scope.project_id,
+      AUGNES_VNEXT_OPERATOR_ID: config.operator_id, AUGNES_DB_PATH: config.database_path };
     if (hostCase === "disqualified") {
       const preparation = { host_fingerprint: prospectiveHostFingerprint(), agenda_ref: input.source_ref };
       const request = prospectiveAuthorizationPreview(db, { config, ...preparation, at: current });
@@ -237,7 +276,7 @@ async function testHost(hostCase: "disqualified" | "standard") {
       assert.deepEqual([sharedReview.action, sharedReview.next_recheck_at], ["defer", null]);
       assert.match(sharedGuide.suggested_next_action!, /channel unavailable/);
       const independent = previewResultReview(state.receipt_id, withFallback(fallback));
-      const { packet: successor } = await defineAuthoredSuccessorTaskV01(db, { config, credential: credentialFromCookie(), request: independent.request, clock: { now } });
+      const { packet: successor, session_admission } = await defineAuthoredSuccessorTaskV01(db, { config, credential: credentialFromCookie(), request: independent.request, clock: { now } });
       assert.equal(successor.capability_grant, null);
       const review = judgeAgenda(readAgendaInput(readSelectedWorkSources(successor), current)!, current);
       const guide = buildTaskStartGuideBriefCodexProjectionV02({ packet: successor, project_name: null, evaluated_at: current });
@@ -249,15 +288,37 @@ async function testHost(hostCase: "disqualified" | "standard") {
       assert.equal(review.authority, "recommendation_only");
       assert.deepEqual(guide.required_checks, successor.constraints.required_checks);
       assert.equal(guide.can_execute_codex, false);
+      const criteria = guide.decision_criteria!;
+      assert.deepEqual([criteria.action, criteria.next_action, criteria.information_cutoff], [review.action, fallback.action, current]);
+      assert.deepEqual(criteria.methods.map(({ id, status, action }) => ({ id, status, action })), review.methods);
+      const main = criteria.methods.find(row => row.id === method.id)!, alternative = criteria.methods.find(row => row.id === fallback.id)!;
+      assert.deepEqual(main.conditions.map(row => [row.inspection, row.availability, row.value]), [
+        [{ path: "compatibility.txt", contains: "approved" }, "checked_absent", false],
+        [{ path: "recovery.txt", contains: "ready" }, "channel_unavailable", null],
+      ]);
+      assert.deepEqual(alternative.conditions.map(row => [row.key, row.expected, row.availability]), [["compatible", false, "checked_absent"]]);
+      const original = (ref: string) => JSON.parse(successor.selected_context.find(entry => entry.source_ref === ref)!.bounded_summary!);
+      assert.deepEqual(original(main.source_ref), method);
+      assert.deepEqual(original(alternative.source_ref), fallback);
+      for (const condition of main.conditions) {
+        assert.equal(condition.observation_refs.length, 1);
+        assert(original(condition.observation_refs[0]!).observations.some((row: Observation) =>
+          row.key === condition.key && row.availability === condition.availability));
+      }
+      const reviewRoute = createVNextOperatorSemanticReviewHandlersV01({ environment, clock: { now } });
+      const reviewResponse = await reviewRoute.GET(new Request("http://127.0.0.1/api/vnext/operator/semantic-review", {
+        headers: { host: "127.0.0.1", cookie: `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${session_admission.cookie_value}` },
+      }));
+      const body = await reviewResponse.json();
+      assert.equal(reviewResponse.status, 200, canonical(body));
+      assert.deepEqual(body.work_initialization.decision_criteria, criteria);
+      assert.equal(body.work_initialization.current_packet.packet_fingerprint, guide.packet_binding!.packet_fingerprint);
       assert.deepEqual(executionRecords(), beforeReview);
       assert.deepEqual(host.read(), state);
       console.log(JSON.stringify({ disqualified_agenda: outcome, observations: judgment.observations.map(o => o.availability),
         shared_fallback: sharedReview.action, selected_fallback: review.action, guide: guide.suggested_next_action, added_grants_or_receipts: 0 }));
       return;
     }
-    const environment = { NODE_ENV: "test" as const, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
-      AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: scope.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: scope.project_id,
-      AUGNES_VNEXT_OPERATOR_ID: config.operator_id, AUGNES_DB_PATH: config.database_path };
     const route = createProspectiveReentryHandler({ clock: { now }, environment });
     const endpoint = "http://127.0.0.1/api/vnext/operator/prospective-reentry";
     const post = (body: unknown, extra: Record<string, string> = {}) => route(new Request(endpoint, { method: "POST",

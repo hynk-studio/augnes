@@ -38,6 +38,8 @@ import { inspectRecoveryDatabaseFile } from "./runtime-database-bootstrap.mjs";
 import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 
+const handoffOnly = process.argv.includes("--handoff-only");
+
 async function main() {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-direction-")));
   const db = new Database(path.join(root, "direction.db"));
@@ -283,6 +285,10 @@ async function main() {
     assert.equal(expiredChild.effective!.value.parent!.direction_ref, readProjectDirection(db, scope, atExpiry).effective!.ref);
     assert.deepEqual(directionAccessChecks(expiredChild), ["Check the parent direction or delegation.", "Check the role's direction authority."]);
     const beforeJudgment = judgeAgenda(readAgendaInput(readSelectedWorkSources(packet), beforeCutoff)!, beforeCutoff);
+    const currentCriteria = buildTaskStartGuideBriefCodexProjectionV02({ packet, project_name: null, evaluated_at: beforeCutoff,
+      direction: readPacketDirectionInterpretation(db, packet, beforeCutoff) }).decision_criteria!;
+    assert.deepEqual(currentCriteria.direction_owner, beforeState.effective!.value.principal);
+    assert.equal(currentCriteria.direction_ref, directionSource(beforeState.effective!).source_ref);
     tick();
     const changedAt = now();
     const second = await call(human, humanUrl, decide(firstRef, "Review evidence before choosing a release recommendation"));
@@ -290,7 +296,14 @@ async function main() {
     assert.deepEqual(judgeAgenda(readAgendaInput(readSelectedWorkSources(packet), beforeCutoff)!, beforeCutoff), beforeJudgment);
     for (const time of [new Date(Date.parse(changedAt) - 1).toISOString(), changedAt, new Date(Date.parse(changedAt) + 1).toISOString()]) {
       assert.equal(effectiveDirection(db, scope, time)!.ref, time < changedAt ? firstRef : second.record.ref);
-      assert.equal(readPacketDirectionInterpretation(db, packet, time).status, time < changedAt ? "current" : "historical");
+      const direction = readPacketDirectionInterpretation(db, packet, time);
+      assert.equal(direction.status, time < changedAt ? "current" : "historical");
+      const start = buildTaskStartGuideBriefCodexProjectionV02({ packet, evaluated_at: time, project_name: null, direction });
+      assert.equal("decision_criteria" in start, time < changedAt);
+    }
+    if (handoffOnly) {
+      console.log("Task guide retained the selected direction owner and removed its criteria when the direction changed.");
+      return;
     }
     const changedDirection = readProjectDirection(db, scope, now());
     const pendingReview = pendingDirectionReview(changedDirection, factualRevision.packet.packet_id)!;
@@ -486,4 +499,9 @@ async function main() {
     console.log(JSON.stringify({ project_direction: "pass", scoped_discovery: "complete", fresh_process_discovery: true, missing_discovery_rows: "refused", human_focus_recents_unchanged: true, journeys: ["authenticated_human", "independent_agent_role", "delegated_child"], consumer_path: "ordinary work -> direction -> source inspection preparation -> explicit authorization -> arm -> real files -> receipt -> reentry -> successor", model_calls: 0, usefulness: "not_measured", proposal_preserved: !!proposal.record, cleanup: "owned temporary database and roots removed in finally" }));
   } finally { await host?.live.shutdown(); db.close(); rmSync(root, { recursive: true, force: true }); }
 }
-void main().then(testDirectionRevocation).then(testDirectionHistoryReuse).then(testDirectionContinuation).catch(error => { console.error(error); process.exitCode = 1; });
+void main().then(async () => {
+  if (handoffOnly) return;
+  await testDirectionRevocation();
+  await testDirectionHistoryReuse();
+  await testDirectionContinuation();
+}).catch(error => { console.error(error); process.exitCode = 1; });

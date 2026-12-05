@@ -13,7 +13,7 @@ import { checkWorkExpectationDraftRecovery } from "./work-expectation-draft-brow
 import { seedProjectTransition } from "./project-transition-fixture";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, readFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, readFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -25,6 +25,7 @@ import { registerOwnedChild, terminateOwnedProcessTree, trackServerConnections, 
 import { createVNextOperatorContextUseReviewHandlerV01, createVNextOperatorProjectContinuityHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
 import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
 import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
+import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/route";
 import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/route";
 import { createVNextOperatorHostRoundTripReadHandlerV01 } from "../app/api/vnext/operator/host-round-trip/route";
 import { GET as guideRoute } from "../app/api/augnes/read/guide-brief/route";
@@ -33,7 +34,8 @@ import { getOrCreateDefaultWorkspaceIdentityV01, getOrCreateCanonicalProjectForL
 import { issueVNextLocalOperatorBootstrapV01, type VNextLocalOperatorPilotConfigV01 } from "../lib/vnext/runtime/local-operator-session";
 import { readActiveProjectSelectionV01, selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import { readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
-import { readSelectedWorkSources } from "../lib/intake/selected-work-source-comparison";
+import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, readSelectedWorkSources } from "../lib/intake/selected-work-source-comparison";
+import { PROSPECTIVE_INPUT } from "../lib/vnext/prospective-agenda";
 
 class CDP {
   ws: WebSocket; next = 0; pending = new Map<number, { ok: (v: any) => void; no: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -78,6 +80,7 @@ async function main(semanticOnly = false) {
   const sessions = createVNextLocalOperatorSessionHandlersV01({ environment, clock });
   const continuity = { GET: createVNextOperatorProjectContinuityHandlerV01({ environment, clock }), POST: createVNextOperatorContextUseReviewHandlerV01({ environment, clock }) };
   const semantic = createVNextOperatorSemanticReviewHandlersV01({ environment, clock });
+  const direction = createProjectDirectionHandler({ environment, clock });
   const transition = createVNextOperatorSemanticTransitionHandlersV01({ environment, clock });
   const host = createVNextOperatorHostRoundTripReadHandlerV01({ environment, clock });
   let a: VNextLocalOperatorPilotConfigV01, b: VNextLocalOperatorPilotConfigV01;
@@ -102,6 +105,7 @@ async function main(semanticOnly = false) {
       const route = endpoint === "/api/vnext/operator/session" ? sessions[method]
         : endpoint === "/api/vnext/operator/project-continuity" ? continuity[method]
           : endpoint === "/api/vnext/operator/semantic-review" ? semantic[method]
+          : endpoint === "/api/vnext/operator/project-direction" ? direction
             : endpoint === "/api/vnext/operator/semantic-transition" ? transition[method]
             : endpoint === "/api/vnext/operator/host-round-trip" ? host
               : endpoint === "/api/augnes/read/guide-brief" ? guideRoute
@@ -453,6 +457,53 @@ async function main(semanticOnly = false) {
       }
       assert.equal(readActiveProjectSelectionV01(db, workspace.workspace_id)!.project_id, b.project_id, "Opening an inactive A URL cannot switch the workspace selection");
       assert.equal(await freshB.eval("document.body.textContent.includes('Retain A exception exactly')"), false);
+      // Authored through the ordinary direction and selected-source routes, then
+      // opened through the protected current-work view in a fresh tab.
+      const workRead = "/api/vnext/operator/semantic-review";
+      const directionRoute = `/api/vnext/operator/project-direction?project_id=${encodeURIComponent(b.project_id)}`;
+      const requestB = async (route: string, body?: object) => {
+        const options = { method: body ? "POST" : "GET", headers: { "Augnes-Project-Id": b.project_id, "content-type": "application/json" }, body: body && JSON.stringify(body) };
+        const response = await freshB.eval(`fetch(${JSON.stringify(route)},${JSON.stringify(options)}).then(async r => ({ ok: r.ok, data: await r.json() }))`);
+        assert.ok(response.ok, JSON.stringify(response.data));
+        return response.data;
+      };
+      const selectedDirection = await requestB(directionRoute, { action: "decide", expected_ref: null,
+        content: { purpose: "Choose the next catalog review", criteria: [], constraints: [] }, reason: "Compare the selected checks", status: "active", proposal_ref: null });
+      const files = [{ path: "catalog.txt", contains: "approved" }, { path: "source.txt", contains: "current" }];
+      for (const file of files) writeFileSync(path.join(root, "B", file.path), "pending\n");
+      await requestB(directionRoute, { action: "prepare_inspection", expected_ref: selectedDirection.record.ref, files });
+      const work = (await requestB(workRead)).work_initialization;
+      const packet = current(b)!;
+      const report = (source: string, value: object) => buildSelectedWorkSourceEntry(b, {
+        source, text: JSON.stringify({ profile: PROSPECTIVE_INPUT, ...value }), label: "New candidate", provenance: "user_declaration", observed_at: clock.now(),
+      });
+      const absent = report("Catalog check", { kind: "observation", key: "source_1", availability: "checked_absent", value: false });
+      const unavailable = report("Source access report", { kind: "observation", key: "source_2", availability: "channel_unavailable", value: null });
+      const missingRef = "sha256:" + "f".repeat(64);
+      const alternate = report("Alternative method", { kind: "method", id: "review_later", action: "Request another catalog check.",
+        premises: { source_1: false }, context: { reviewer_available: true }, support_refs: [missingRef], conflict_refs: [] });
+      const comparison = compareSelectedWorkSources(packet, [...readSelectedWorkSources(packet), absent, unavailable, alternate]);
+      await requestB("/api/vnext/operator/project-continuity", { action: "revise_pre_execution_project_work", workspace_id: b.workspace_id, project_id: b.project_id,
+        expected_active_project_id: b.project_id, expected_active_selection_revision: work.active_selection_revision, expected_project_work_binding: work.project_work_binding,
+        expected_current_packet_id: packet.packet_id, expected_current_packet_fingerprint: packet.integrity.fingerprint, expected_current_lineage_kind: work.current_packet.lineage_kind,
+        ...work.current_work, selected_source_context: comparison.entries, expected_source_comparison: comparison.fingerprint });
+      const handoff = await newTab(b);
+      await until(() => handoff.eval("!!document.querySelector('[data-decision-criteria] table')"), "current work decision criteria");
+      const table = await handoff.eval(`(() => { const section = document.querySelector('[data-decision-criteria]'), table = section.querySelector('table');
+        return { visible: !section.closest('details:not([open])'), owner: section.textContent.includes(${JSON.stringify(b.operator_id)}),
+          methods: table.tBodies.length, rows: [...table.tBodies].flatMap(group => [...group.rows].map(row => [row.querySelector('th[scope=row]').innerText, row.querySelector('td').innerText])),
+          missing: [...table.querySelectorAll('details')].some(detail => detail.querySelector('summary').innerText.includes('unavailable') && detail.querySelector('code')?.textContent === ${JSON.stringify(missingRef)}) };
+      })()`);
+      assert.equal(table.visible, true); assert.equal(table.owner, true); assert.equal(table.methods, 2);
+      assert.ok(table.rows.some(([criterion, evidence]: string[]) => criterion.includes("catalog.txt") && evidence.includes("Checked and absent")));
+      assert.ok(table.rows.some(([criterion, evidence]: string[]) => criterion.includes("source.txt") && evidence.includes("Observation channel unavailable")));
+      assert.ok(table.rows.some(([criterion, evidence]: string[]) => criterion.includes("reviewer_available") && evidence.includes("Not yet observed")));
+      assert.equal(table.missing, true);
+      assert.equal(await freshA.eval("!!document.querySelector('[data-decision-criteria]')"), false);
+      await handoff.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      assert.equal(await handoff.eval("document.documentElement.scrollWidth<=window.innerWidth+1"), true);
+      await click(handoff, `[data-decision-criteria] a[href="#${absent.entry_id}"]`);
+      await until(() => handoff.eval(`document.querySelector('[data-current-work-sources]').open && document.querySelector(':target [data-current-work-source-text]')?.textContent === ${JSON.stringify(absent.bounded_summary)}`), "exact cited observation opens in saved sources");
       const resultDraftComponent = await withResultDraftCapture(tabA, checkResultWorkDraftRecovery);
       const expectationDraftComponent = await checkWorkExpectationDraftRecovery(tabA);
       const ancillaryDraftComponent = await checkAncillaryWorkDraftRecovery(tabA);

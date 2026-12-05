@@ -8,6 +8,7 @@ import { readWorkExpectationDraft, workExpectationScopeKey } from "./work-expect
 import { ProjectClientScopeProvider, useProjectClientFetch, useProjectClientScope } from "./project-client-scope";
 import { RetainedReviewLookupPanel } from "./retained-review-lookup";
 import { CurrentWorkSourceComparison, CurrentWorkSourceExcerpt } from "./current-work-source-comparison";
+import { WorkDecisionCriteria } from "./decision-criteria";
 import { REVIEW_LOOKUP_NOTE_MARKER } from "@/types/vnext/review-lookup";
 
 import { useRouter } from "next/navigation";
@@ -1072,6 +1073,7 @@ function ScopedSemanticReviewSurface({
                 <CurrentWorkDefinitionPanel
                   key={`${authenticatedSession?.session_id}:${firstWorkInitialization.project_id}:${firstWorkInitialization.current_packet?.packet_fingerprint}`}
                   definition={firstWorkInitialization.current_work}
+                  decisionCriteria={firstWorkInitialization.decision_criteria}
                   selectedSources={firstWorkInitialization.selected_source_context}
                   packetFingerprint={firstWorkInitialization.current_packet?.packet_fingerprint} onAccessRefused={locked}
                   previousPreparation={firstWorkInitialization.previous_preparation}
@@ -1280,6 +1282,7 @@ function CurrentWorkDefinitionPanel({
   previousPreparation, onPrepareNew,
   projectId, resultBasis,
   definition,
+  decisionCriteria,
   selectedSources,
   packetFingerprint, onAccessRefused,
   snapshotExport,
@@ -1294,6 +1297,7 @@ function CurrentWorkDefinitionPanel({
   resultBasis: ProjectWorkInitializationV01["prepared_from_result"];
   onPrepareNew: () => void;
   definition: ProjectWorkDefinitionV01;
+  decisionCriteria: ProjectWorkInitializationV01["decision_criteria"];
   selectedSources: ProjectWorkInitializationV01["selected_source_context"];
   packetFingerprint?: string;
   onAccessRefused: (code?: string) => void;
@@ -1323,6 +1327,7 @@ function CurrentWorkDefinitionPanel({
         <strong>Goal</strong>
         <p data-current-work-goal>{definition.goal}</p>
       </div>
+      {decisionCriteria && <WorkDecisionCriteria criteria={decisionCriteria} notes={selectedSources ?? []} />}
       <div className={styles.materialCard}>
         <strong>Success criteria</strong>
         <ul>
@@ -1375,8 +1380,8 @@ function CurrentWorkDefinitionPanel({
           is not verified; earlier revisions are outside this view.
         </p>
         {selectedSources?.length ? selectedSources.map((entry) => (
-          <article key={entry.entry_id} className={styles.materialCard} data-current-work-source>
-            <CurrentWorkSourceExcerpt note={entry} />
+          <article key={entry.entry_id} id={entry.entry_id} tabIndex={-1} className={styles.materialCard} data-current-work-source>
+            <CurrentWorkSourceExcerpt note={entry} comparing={Boolean(decisionCriteria)} />
             {packetFingerprint && entry.source_ref && entry.trust_class === "imported_unverified" &&
               /^note_ref:augnes-review:[a-f0-9]{64}$/u.test(entry.compatibility_source_ref?.external_id ?? "") &&
               entry.bounded_summary?.endsWith(`\n${REVIEW_LOOKUP_NOTE_MARKER}`) && (
