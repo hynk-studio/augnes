@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID,createHash } from 'node:crypto';
 import { canonical,hash,reference,headBinding } from '../apps/web_planning/src/contract.ts';
+import { returnReferencesQuery } from '../apps/web_planning/src/return-references.ts';
 import { planningDraft,prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
 import { participantBindings,participantClient,participantEmail } from './web-planning-participation-checks.mjs';
 const route=(r,suffix='')=>'/api/work/'+r.work_id+(suffix?'/'+suffix:'');
@@ -102,6 +103,10 @@ export async function checkReturnReassessment({start,client,newWork,save,passed}
   const aView=(await req(route(a,'exchanges'))).decisions[0];assert.equal(aView.current.status,'ended');assert.equal(aView.current.output,null);assert(aView.download);
   const stillB=(await req(route(b,'exchanges'))).decisions[0];assert.equal(stillB.current.output.digest,b.return_use.output.digest);
   passed('consumer CAS: unrelated source movement, context-only update, no-op refusal, concurrent destination writes, atomic file failure and end-use preserve other consumers');
+  const earlierUse=await use('Recheck access after repairs','Keep the original preparation pending a second inspection.');
+  await checkRecordedReferences({create,req,c,server,participant,earlierUse,
+    reassess:async selection=>finish(await preview(earlierUse,judgment('retained'),selection))});
+  passed('direct recorded references: separate return used as evidence, exact occurrence, mixed ordered pages, private access, read-only inspection and erasure');
   const exported=await req(route(a,'export'));assert.equal(exported.format,'web_planning_export.v0.9');
   assert.deepEqual(exported.revisions.slice(0,aBefore.revisions.length),aBefore.revisions);for(const f of aBefore.files)assert(exported.files.some(g=>canonical(g)===canonical(f)));
   assert((await c.request(route(a,'reading-export'))).data.includes('Consumer reassessment: ended'));
@@ -131,4 +136,88 @@ export async function checkReturnReassessment({start,client,newWork,save,passed}
   passed('consumer recovery: original/evidence erasure disclosure, exact replay after erasure, independent v0.9 reconstruction and unchanged v0.8 exports');
   console.log(JSON.stringify({consumer_reassessment:{old_output:a.return_use.output,new_output:aAfter.return_reassessment.output,retained_output:bAfter.return_reassessment.output,
     a:reference(aAfter),b:reference(bAfter),ended:reference(ended),original_disposition:'deferred',authentication:'controlled local owner and separate recipient',hosted_adoption:false}}));
+}
+
+async function checkRecordedReferences({create,req,c,server,participant,earlierUse,reassess}) {
+  const correction=file('access.md','The entrance repair was observed. Recheck opening hours before using it.\r\n');
+  const source=await create('Check the repaired entrance',[{name:correction.name,role:'results',data:correction.data}]);
+  let head=headBinding(source);
+  async function exchange(kind,basis,files) {
+    const saved=await req(route(source,'exchanges/save'),{kind,basis,expected:head,request_key:randomUUID(),
+      message:'Check the entrance',next_action:kind==='return'?'Verify opening hours':'',files});
+    head=saved.head;
+    return saved.item.ref;
+  }
+  const request=await exchange('request',null,[correction]);
+  const selected=await exchange('return',request,[correction,{...correction,name:'second-copy.md'}]);
+  const otherRequest=await exchange('request',null,[correction]);
+  const otherReturn=await exchange('return',otherRequest,[correction]);
+  const path=route(source,'inspect-return');
+  const input={view:'references',returned:selected,index:0,after:null};
+  const references=(overrides={})=>req(path,{...input,...overrides});
+  const originalChoices=()=>req(path,{returned:selected,index:0,after:null});
+  const original=await originalChoices();
+  assert.equal(original.decision_scope,'original_return_choices');
+  assert.notEqual(earlierUse.return_use.original.file.digest,original.selection.original.file.digest);
+  assert.deepEqual(source.files[0],original.selection.original.file);
+  await reassess({ref:selected,kind:'file',index:0});
+  const sibling=await reassess({ref:selected,kind:'return',index:1});
+  assert.deepEqual(await references(),{scope:'direct_recorded_references',
+    source:{ref:selected,index:0,file:original.selection.original.file},items:[],next:null});
+  assert.deepEqual((await references({index:1})).items.map(i=>i.destination),[reference(sibling)]);
+
+  const pick={ref:selected,kind:'return',index:0};
+  const citation=await reassess(pick);
+  const {decision,rationale,limits,next_action}=citation.return_reassessment;
+  assert.deepEqual((await references()).items,[{kind:'return_reassessment',destination:reference(citation),
+    use:reference(earlierUse),goal:earlierUse.definition.goal,decision,rationale,limits,next_action}]);
+  assert.deepEqual((await references({returned:otherReturn})).items,[]);
+  assert.deepEqual((await originalChoices()).decisions,[]);
+  const initialRef=earlierUse.return_use.returned;
+  const initial=(await req(route(initialRef,'inspect-return'),{...input,returned:initialRef,index:earlierUse.return_use.index})).items;
+  assert(initial.every(i=>i.kind==='return_use'));
+  assert.deepEqual(initial.find(i=>i.destination.fingerprint===earlierUse.fingerprint).use,reference(earlierUse));
+  assert.equal(initial.find(i=>i.decision==='deferred').use,null);
+  assert.equal((await participant.request(path,input)).status,403);
+  assert.equal((await c.request(path,{...input,project_id:randomUUID()})).status,403);
+  assert.equal((await c.request(path,input,{cookie:''})).status,403);
+  assert.equal((await c.request(path,{...input,index:2})).data.error,'return_selection_unavailable');
+  assert.equal((await c.request(path,{...input,after:{work_id:source.work_id,revision:0}})).data.error,'invalid_return_cursor');
+
+  const args=[source.workspace_id,source.project_id,selected.fingerprint,0,'',0];
+  const plan=(await server.db.prepare('EXPLAIN QUERY PLAN '+returnReferencesQuery).bind(...args,...args).all()).results;
+  for(const index of ['web_planning_return_destination','web_planning_return_reassessment_evidence'])
+    assert(plan.some(row=>row.detail.includes('SEARCH')&&row.detail.includes(index)),JSON.stringify(plan));
+  assert(!plan.some(row=>row.detail.includes('TEMP B-TREE')),JSON.stringify(plan));
+
+  // The same destination records both kinds, with a choice at the page boundary.
+  const recorded=[citation];
+  while(recorded.length<9)recorded.push(await reassess(pick));
+  const chosen=await prepareReturnDraft(req,original.selection,{decision:'unchanged',name:'repair-observation.md',
+    rationale:'Include this observation in the preparation.',next_action:'Confirm opening hours.'},{saved:recorded.at(-1)});
+  const adoption=(await req(route(chosen,'save'),chosen.body)).saved;
+  recorded.push(adoption,await reassess(pick));
+  const before=await req(route(earlierUse,'export'));
+  const page=await references(),last=await references({after:page.next});
+  assert.equal(page.items.length,10);
+  assert.deepEqual(page.next,{work_id:adoption.work_id,revision:adoption.revision});
+  assert.deepEqual([...page.items,...last.items].map(item=>item.destination),recorded.map(reference));
+  assert.equal(page.items[9].kind,'return_use');
+  assert.deepEqual(page.items[9].use,reference(adoption));
+  assert.equal(last.items[0].kind,'return_reassessment');
+  assert.deepEqual(last.items[0].use,reference(earlierUse));
+  assert.equal(last.next,null);
+  assert.deepEqual((await originalChoices()).decisions.map(d=>d.destination),[reference(adoption)]);
+  assert.deepEqual(await req(route(earlierUse,'export')),before);
+
+  const latest=recorded.at(-1);
+  await server.db.prepare("UPDATE web_planning_revision SET envelope=json_set(envelope,'$.return_reassessment.limits','damaged') WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=?")
+    .bind(latest.workspace_id,latest.project_id,latest.work_id,latest.revision).run();
+  assert.equal((await c.request(path,{...input,after:page.next})).data.error,'history_integrity');
+  await server.db.prepare('UPDATE web_planning_revision SET envelope=? WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=?')
+    .bind(canonical(latest),latest.workspace_id,latest.project_id,latest.work_id,latest.revision).run();
+  await req(route(earlierUse,'erase'),{expected:headBinding(latest),confirm:'erase-whole-work'});
+  assert.deepEqual((await references()).items,[]);
+  await req(route(source,'erase'),{expected:head,confirm:'erase-whole-work'});
+  assert.equal((await c.request(path,input)).status,410);
 }

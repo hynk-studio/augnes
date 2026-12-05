@@ -468,8 +468,8 @@ Its `use` points to the original decision and `revision` to the judgment being
 shown. It is `null` before a local judgment exists. `last_local_use` still
 selects the last original use decision. Original response bytes remain
 available through `get`/`read`.
-Use `inspect-return` and its continuation cursor for decisions in other
-destination works; the local decision list is not a global use inventory.
+Use `return-references` on a specific returned file to find recorded choices
+and later reassessments in other destination works in this project.
 Inspect actual bytes and conditions before `prepare-use`/`commit-use` or an
 explicit defer/decline on the original. Preserve unaccepted offers, outstanding
 promises and uncertainty in the judgment's limits and next action. Use the
@@ -885,6 +885,22 @@ together and the existing per-work history quotas. A larger return can still be
 read/downloaded intact, or used as the basis of a smaller authored adaptation.
 
 The original item lists decisions on that exact returned file (ten per page).
+A project owner can expand **Decisions citing this file** or run
+`return-references VERSION NAME [CURSOR_JSON]` to read up to ten direct
+citations at a time. For example, a task may adopt a seating plan and later
+retain it using a separately returned room limit. Looking up the room limit
+shows that later reassessment and identifies the original use of the seating
+plan. Each row names the committing revision, its recorded choice, reason,
+limits and next action. The reference is to that file position in that return
+revision, even when another version contains identical bytes.
+
+Follow `next` to continue from the last destination on the same file.
+Each page reads the currently accessible records. This lookup covers explicit
+citations. Start from the project work list for indirect dependencies or when
+the relevant file is unknown. An inaccessible source or missing index produces
+a lookup error. Open the receiving work to inspect its current
+judgment before acting on a historical next action.
+
 A destination’s **File requests and returns** also lists its recorded decisions
 and the output bytes at the revision where they were saved. **Inspect recorded
 return** follows the exact source. If it has been erased, the destination still
@@ -2298,7 +2314,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0013). The artifact's complete migration inventory is not
+(currently 0000 through 0014). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -2337,7 +2353,8 @@ from those retained records; do not create resources or repeat initial setup.
    5 or 6; scoped succession requires 6. Public requests additionally require
    0009's table and explicit activation. Application intake requires 0010 and
    its own activation settings. The public requester beta requires 0013 and its
-   [enrollment and invitation settings](#capped-browser-beta). Readers must also support every retained
+   [enrollment and invitation settings](#capped-browser-beta). Direct citation lookup
+   requires the reassessment evidence index added in 0014. Readers must also support every retained
    envelope/file/story format and complete history within current budgets:
    contribution records require v0.11 support even though the schema remains 6.
    Accepting a marker alone does not prove compatibility. Retain the preceding
@@ -2386,13 +2403,14 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0013. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0014. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
    private application records at the same marker. Migrations 0011 and 0012
    add received-work discovery and read-only succession. Migration 0013 adds the
    beta author/project binding, project quotas and recipient file-request index.
+   Migration 0014 indexes exact returned-file references in saved reassessments.
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -2454,10 +2472,10 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0013 keep the existing marker. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0014 keep the existing marker. |
 | Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, and the capped beta 0013. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0013. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0013 | Preserve existing history. Apply only the missing suffix through 0013. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0014. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0014 | Preserve existing history. Apply only the missing suffix through 0014. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -2468,7 +2486,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
 publication/application/beta tables, indexes and triggers with the applicable
-shipped migrations through 0013.
+shipped migrations through 0014.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

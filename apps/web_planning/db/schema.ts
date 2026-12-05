@@ -48,6 +48,8 @@ export const revision=sqliteTable('web_planning_revision',{
   primaryKey({columns:[t.workspace_id,t.project_id,t.work_id,t.revision]}),
   index('web_planning_return_destination').on(t.workspace_id,t.project_id,sql`envelope ->> '$.return_use.returned.fingerprint'`,sql`envelope ->> '$.return_use.index'`,t.work_id,t.revision)
     .where(sql`(envelope ->> '$.return_use.returned.fingerprint') IS NOT NULL`),
+  index('web_planning_return_reassessment_evidence').on(t.workspace_id,t.project_id,sql`envelope ->> '$.return_reassessment.evidence.ref.fingerprint'`,sql`envelope ->> '$.return_reassessment.evidence.index'`,t.work_id,t.revision)
+    .where(sql`(envelope ->> '$.return_reassessment.evidence.kind') = 'return'`),
   unique('web_planning_revision_request').on(t.workspace_id,t.project_id,t.request_key),
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
   check('web_planning_revision_positive',sql`typeof(${t.revision}) = 'integer' AND ${t.revision} BETWEEN 1 AND 9007199254740991`),
