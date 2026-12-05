@@ -92,16 +92,20 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const before=await countWorkspaces();
   const home=await get('/'),homeHtml=await home.text();
   assert.match(homeHtml,/Sign in with email/);
-  const casePath='/research/palmer-penguins';
-  assert(homeHtml.includes('href="'+casePath+'"'));
-  const publicCase=await get(casePath),caseHtml=await publicCase.text();
-  assert.equal(publicCase.status,200);
-  assert.equal(publicCase.headers.get('set-cookie'),null);
-  assert.equal(publicCase.headers.get('referrer-policy'),'no-referrer');
-  assert(!/<script\b|<form\b|csrf-token/i.test(caseHtml));
-  assert.equal(await (await get(casePath,sessionName+'=invalid')).text(),caseHtml);
-  const head=await get(casePath,'',{method:'HEAD'});
-  assert.equal(head.status,200);assert.equal(await head.text(),'');
+  const cases=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
+  assert(cases.length>1 && new Set(cases).size===cases.length);
+  for(const path of cases) {
+    const publicCase=await get(path),caseHtml=await publicCase.text();
+    assert.equal(publicCase.status,200);
+    assert.equal(publicCase.headers.get('set-cookie'),null);
+    assert.equal(publicCase.headers.get('referrer-policy'),'no-referrer');
+    assert(!/<script\b|<form\b|csrf-token/i.test(caseHtml));
+    assert.equal(await (await get(path,sessionName+'=invalid')).text(),caseHtml);
+    const head=await get(path,'',{method:'HEAD'});
+    assert.equal(head.status,200);assert.equal(await head.text(),'');
+  }
+  const [casePath]=cases;
+  assert.equal((await get('/research/'+randomUUID())).status,401);
   const unsupported=await post(casePath);
   assert.equal(unsupported.status,405);assert.equal(unsupported.headers.get('allow'),'GET, HEAD');
   assert.equal((await get(casePath+'?project='+server.env.PROJECT_ID)).status,401);

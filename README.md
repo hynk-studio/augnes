@@ -40,16 +40,16 @@ engine, require a model call or change the existing approval boundaries.
 **Public research.** Read the results and try the examples without installing
 Augnes. [Research portfolio and participation guide](https://github.com/hynk-studio/augnes/issues/1632)
 
+- **CSV, OpenRefine, and EPUB.** Two CSV readers agreed on 5,848 field values.
+  You can report observations on [quoted CSV fields and line breaks](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7003942362),
+  [OpenRefine recipes with a missing column](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7044820529),
+  and [EPUB return links after an extended image description](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7053596616).
 - **Palmer penguin bill depth and body mass.** The pooled slope was negative,
   and all six species-by-sex slopes were positive on the same 333 birds.
   [Published result](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724) ·
   [Repeat the eight fits with the pinned data](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7057186092) ·
   [How an editor used the finding](https://github.com/hynk-studio/augnes/issues/1690#issuecomment-7014565131) ·
   [Community reproduction and rerun](https://discuss.huggingface.co/t/can-your-data-agent-separate-the-effect-of-dropping-rows-from-the-effect-of-grouping-the-same-penguins-by-species-and-sex/192256)
-- **CSV, OpenRefine, and EPUB.** Two CSV readers agreed on 5,848 field values.
-  You can report observations on [quoted CSV fields and line breaks](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7003942362),
-  [OpenRefine recipes with a missing column](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7044820529),
-  and [EPUB return links after an extended image description](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7053596616).
 - **Stories260K neuron predictions.** The designated description tied the
   last-word baseline at 58/72 on 24 held-out prompts.
   [Published result](https://github.com/hynk-studio/augnes/issues/1634#issuecomment-7006509035) ·

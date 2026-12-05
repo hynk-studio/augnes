@@ -6,7 +6,7 @@ import { betaEnabled } from './beta-enrollment';
 import { UUID } from './contract';
 import { handle } from './handler';
 import { style } from './page';
-import { penguinCaseHtml, penguinCasePath, penguinCaseStyle } from './penguin-case';
+import { publicResearchHome, publicResearchPages, publicResearchStyle } from './public-research';
 
 type RecipientEnvironment = Environment & { WORKOS_CLIENT_ID: string; WORKOS_ISSUER: string; WORKOS_COOKIE_PASSWORD: string };
 const cookiePrefix='__Host-';
@@ -64,14 +64,12 @@ function entryPath(value:unknown,env:RecipientEnvironment):value is string {
 function form(title:string,action:string,button:string,context?:400|403|'public-home') {
   const failureStatus=typeof context==='number'?context:undefined;
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
-  const publicCase=context==='public-home'
-    ? '<p>Explore public research without signing in. <a href="'+penguinCasePath+'">Why did the penguin trend reverse?</a></p>'
-    : '';
+  const research=context==='public-home'?publicResearchHome:'';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
     title+' · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main><h1>'+title+'</h1>'+
-    homeLink+'<form method="post" action="'+action+'"><button>'+button+'</button></form>'+publicCase+'</main></body></html>',
+    homeLink+'<form method="post" action="'+action+'"><button>'+button+'</button></form>'+research+'</main></body></html>',
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8'}});
 }
 function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
@@ -91,14 +89,15 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
   if(!sharedHomeEnabled(env))return denied(503);
   const origin=request.headers.get('Origin');
   if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
-  if(path===penguinCasePath && !url.search) {
+  const researchPage = !url.search && publicResearchPages.get(path);
+  if(researchPage) {
     if(request.method!=='GET' && request.method!=='HEAD')
       return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
-    return new Response(request.method==='HEAD'?null:penguinCaseHtml,
+    return new Response(request.method==='HEAD'?null:researchPage,
       {headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
   }
   if(path==='/auth/style.css' && request.method==='GET' && !url.search)
-    return new Response(style+penguinCaseStyle,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
+    return new Response(style+publicResearchStyle,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){
     if(path==='/auth/logout' && request.method==='GET' && !url.search)return form('Sign out of Augnes','/auth/logout','Sign out');
