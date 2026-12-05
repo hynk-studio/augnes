@@ -90,7 +90,29 @@ export async function checkRecipientSignIn({server,root,passed}) {
   await publicWorker();
   const countWorkspaces=async()=>(await server.db.prepare('SELECT count(*) n FROM web_planning_workspace').first()).n;
   const before=await countWorkspaces();
-  const home=await get('/');assert.match(await home.text(),/Sign in with email/);
+  const home=await get('/'),homeHtml=await home.text();
+  assert.match(homeHtml,/Sign in with email/);
+  const cases=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
+  assert(cases.length>1 && new Set(cases).size===cases.length);
+  for(const path of cases) {
+    const publicCase=await get(path),caseHtml=await publicCase.text();
+    assert.equal(publicCase.status,200);
+    assert.equal(publicCase.headers.get('set-cookie'),null);
+    assert.equal(publicCase.headers.get('referrer-policy'),'no-referrer');
+    assert(!/<script\b|<form\b|csrf-token/i.test(caseHtml));
+    assert.equal(await (await get(path,sessionName+'=invalid')).text(),caseHtml);
+    const head=await get(path,'',{method:'HEAD'});
+    assert.equal(head.status,200);assert.equal(await head.text(),'');
+  }
+  const [casePath]=cases;
+  assert.equal((await get('/research/'+randomUUID())).status,401);
+  const unsupported=await post(casePath);
+  assert.equal(unsupported.status,405);assert.equal(unsupported.headers.get('allow'),'GET, HEAD');
+  assert.equal((await get(casePath+'?project='+server.env.PROJECT_ID)).status,401);
+  assert.equal((await get(casePath,'',{headers:{origin:'https://elsewhere.example'}})).status,403);
+  assert(!(await (await get('/continue/'+randomUUID())).text()).includes(casePath));
+  assert(!(await (await get('/auth/callback?error=access_denied')).text()).includes(casePath));
+  assert.equal(provider.calls.length,0);
   assert.equal(home.headers.get('referrer-policy'),'same-origin','the sign-in form must send its Origin on POST');
   assert.equal((await get('/auth/style.css')).status,200);
   assert.equal((await get('/api/shared-work','',{headers:{'Cf-Access-Authenticated-User-Email':recipient,'oai-authenticated-user-email':recipient}})).status,401);

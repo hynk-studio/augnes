@@ -14,6 +14,15 @@ To take one original file into later work, use [Download a saved file](#download
 
 ## Start with your own email and resume shared work
 
+At the signed-out home, **Public research examples** links to OpenRefine recipe
+compatibility, Palmer penguin measurements and Stories260K neuron predictions.
+Choose any example to inspect the result and try its method. Reading these
+published examples works while beta enrollment is paused. The
+[research portfolio on GitHub](https://github.com/hynk-studio/augnes/issues/1632)
+is also available independently of a Web deployment. The
+[public participation design](../../docs/PUBLIC_PARTICIPATION_DESIGN.md) maps the
+separate routes for contributing, starting a project and continuing work.
+
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. Your home initially shows **Shared
 with you** and an empty list. A project owner opens a saved work, chooses
