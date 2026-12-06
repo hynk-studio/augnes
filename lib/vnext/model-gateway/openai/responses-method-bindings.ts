@@ -671,12 +671,13 @@ function codecFor(input: ModelAdapterInputV01): PurposeCodec {
       },
     };
   }
+  const material = projectTemporalModelMaterial(input);
   return {
-    dynamic_material: projectTemporalModelMaterial(input),
+    dynamic_material: material,
     dynamic_bytes: TEMPORAL_MODEL_EGRESS_LIMITS.dynamicBytes,
     final_request_bytes: TEMPORAL_MODEL_EGRESS_LIMITS.finalRequestBytes,
     response_bytes: TEMPORAL_MODEL_EGRESS_LIMITS.responseBytes,
-    system_prompt: buildTemporalSystemPrompt(),
+    system_prompt: buildTemporalSystemPrompt(material.context.context_kind === "condition_snapshot"),
     schema_name: "temporal_interpretation_preview",
     schema: temporalResponseSchema,
     parse(outputText, usage, model) {

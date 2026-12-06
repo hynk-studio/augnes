@@ -156,6 +156,7 @@ export type AxisPressure = {
 };
 
 export type TemporalPreviewContext = {
+  context_kind?: "condition_snapshot";
   scope: string;
   as_of: string;
   current_interpretation: string;
@@ -211,6 +212,7 @@ export type TemporalPreviewResponse = {
   project_id: string;
   scope: string;
   as_of: string;
+  temporal_conditions?: import("./conditions").TemporalConditionProjection;
   generator: PreviewGenerator;
   model: string | null;
   preview: TemporalInterpretationPreview;

@@ -86,7 +86,8 @@ export function assertInspection(value: unknown): asserts value is Inspection {
 }
 
 /** Selected whole notes remain the input owner. No parser grants authority. */
-export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at: string): AgendaInput | null {
+export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at: string,
+  options: { matching_result_agenda_only?: boolean } = {}): AgendaInput | null {
   if (!time(at)) throw new Error("prospective_cutoff_invalid");
   const notes = entries.flatMap(entry => {
     let value: unknown; try { value = JSON.parse(entry.bounded_summary ?? ""); } catch { return []; }
@@ -131,6 +132,7 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
     } else if (value.kind === "inspection_result") {
       if (!exact(value, ["profile", "kind", "agenda_ref", "receipt_id", "receipt_fingerprint", "observations"]) || !sha(value.agenda_ref) || !sha(value.receipt_fingerprint) || !text(value.receipt_id, 160) ||
         !Array.isArray(value.observations) || value.observations.length > 2 || !e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) > Date.parse(at)) throw new Error("prospective_result_note_invalid");
+      if (options.matching_result_agenda_only && value.agenda_ref !== entry.source_ref) continue;
       if (value.agenda_ref === entry.source_ref) hasPreparationReport = true;
       for (const raw of value.observations) {
         if (!object(raw) || !exact(raw, ["key", "availability", "value", "source_ref", "observed_at", "reason"]) || !key(raw.key) || !sha(raw.source_ref) || !time(raw.observed_at) || !text(raw.reason, 160) ||
@@ -233,6 +235,18 @@ export function judgeAgenda(input: AgendaInput, at: string, result: Observation[
   return { ...material, judgment_id: hash(canonical({ ...material, information_cutoff: null })) };
 }
 
+export function readMethodConditionEvidence(agenda: Agenda, method: ConditionalMethod, observations: Observation[]) {
+  return (["premise", "context"] as const).flatMap(kind =>
+    Object.entries(kind === "premise" ? method.premises : method.context).map(([key, expected]) => {
+      const evidence = conditionEvidence(observations, key, kind === "context");
+      const observed = resolveObservation(evidence);
+      const inspection = agenda.inspections.find(item => item.key === key);
+      return { kind, key, expected, inspection: inspection ? { path: inspection.path, contains: inspection.contains } : null,
+        availability: observed?.availability ?? "not_yet_observed", value: observed?.value ?? null,
+        observation_refs: [...new Set(evidence.map(item => item.source_ref))] };
+    }));
+}
+
 function decisionCriteria(input: AgendaInput, judgment: ProspectiveJudgment, entries: TaskContextPacketSelectedEntryV01[], direction?: PacketDirectionInterpretation): ProspectiveDecisionCriteria {
   const selected = entries.find(entry => entry.source_ref === input.agenda.direction_ref);
   const profile = selected && selectedDirectionProfile(selected);
@@ -255,15 +269,7 @@ function decisionCriteria(input: AgendaInput, judgment: ProspectiveJudgment, ent
       source_ref: input.method_refs[method.id]!,
       support_refs: method.support_refs,
       conflict_refs: method.conflict_refs,
-      conditions: (["premise", "context"] as const).flatMap(kind =>
-        Object.entries(kind === "premise" ? method.premises : method.context).map(([key, expected]) => {
-          const evidence = conditionEvidence(judgment.observations, key, kind === "context");
-          const observed = resolveObservation(evidence);
-          const inspection = input.agenda.inspections.find(item => item.key === key);
-          return { kind, key, expected, inspection: inspection ? { path: inspection.path, contains: inspection.contains } : null,
-            availability: observed?.availability ?? "not_yet_observed", value: observed?.value ?? null,
-            observation_refs: [...new Set(evidence.map(item => item.source_ref))] };
-        })),
+      conditions: readMethodConditionEvidence(input.agenda, method, judgment.observations),
     })),
   };
 }

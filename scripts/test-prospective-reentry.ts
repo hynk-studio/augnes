@@ -18,6 +18,7 @@ import { readProspectiveAuthorization, type ProspectiveAuthorizationRequest, typ
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
 import { bindGuideBriefCodexProjectionToPacketV02, buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";
 import { PROSPECTIVE_INPUT, readAgendaInput, judgeAgenda, prospectiveGuidance, readProspectiveHandoff, type Agenda, type ConditionalMethod, type Observation } from "../lib/vnext/prospective-agenda";
+import { projectProspectiveConditionPreview, readProspectiveReviewEvidence } from "../lib/temporal-interpretation/prospective-conditions";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../lib/vnext/protocol-primitives";
 import { ProspectiveReentryHost, prospectiveHostFingerprint } from "../lib/vnext/runtime/prospective-reentry";
 import { authorizeProspectiveInspection, prospectiveAuthorizationPreview } from "../lib/vnext/runtime/prospective-authorization";
@@ -157,6 +158,51 @@ function pure() {
     ["supported", "context", "observed", false, [second.source_ref]]);
   assert.equal(handoff.action, "defer");
   assert(!canonical(handoff).includes(future.source_ref!));
+
+  const unavailableRef = hash("unavailable-support");
+  const firstMethod = { ...method, premises: { cue: true }, support_refs: [first.source_ref!, future.source_ref!, unavailableRef] };
+  const packet = { ...scope, generated_at: at(9_500), expires_at: at(10_000), integrity: { fingerprint: hash("packet") },
+    selected_context: [...entries(agenda, firstMethod), buildSelectedWorkSourceEntry(scope, note({ ...fallback, premises: {} })),
+      first, second, future] } as TaskContextPacketV01;
+  const snapshot = projectProspectiveConditionPreview(packet, at(9_999))!;
+  const reached = projectProspectiveConditionPreview(packet, at(10_000))!;
+  assert.deepEqual(snapshot.clocks.conditions[0], { ref: hash("packet"), field: "valid_until", direction: "remaining",
+    op: "gt", threshold_s: 0, seconds: 0.001, status: "met" });
+  assert.equal(reached.clocks.conditions[0]!.status, "not_met");
+  assert.equal(reached.clocks.information_cutoff, at(9_500));
+  assert.deepEqual(snapshot.methods, reached.methods);
+  const affected = reached.methods.find(row => row.id === firstMethod.id)!;
+  assert.deepEqual(affected.support_refs, [first.source_ref]);
+  assert(affected.missing_support);
+  assert.deepEqual(affected.conditions[0]!.observation_refs, [first.source_ref, second.source_ref]);
+  assert.deepEqual(reached.methods.find(row => row.id === fallback.id)!.conditions, []);
+  for (const omitted of [future.source_ref!, unavailableRef, firstMethod.action, "next_action", "supported"]) {
+    assert(!canonical(reached).includes(omitted), omitted);
+  }
+  assert.equal(projectProspectiveConditionPreview(packet, at(9_499)), null);
+  assert.throws(() => projectProspectiveConditionPreview({ ...packet, project_id: "foreign-project" }, at(10_000)));
+  const result = { profile: PROSPECTIVE_INPUT, kind: "inspection_result", agenda_ref: reached.agenda_ref,
+    receipt_id: "selected-report", receipt_fingerprint: hash("selected-report"),
+    observations: [observation("cue", true, 6_000)] };
+  const laterReport = buildSelectedWorkSourceEntry(scope, { ...note(result), observed_at: at(14_000) });
+  const reportPacket = { ...packet, selected_context: [...packet.selected_context, laterReport] };
+  const localDirection = { status: "unconfigured", direction_ref: null, effective_ref: null } as const;
+  const earlyReview = readProspectiveReviewEvidence(reportPacket, at(11_000), localDirection);
+  const lateReview = readProspectiveReviewEvidence(reportPacket, at(15_000), localDirection);
+  assert(!("decision_criteria" in earlyReview) && "decision_criteria" in lateReview);
+  assert("temporal_condition_preview" in earlyReview && "temporal_condition_preview" in lateReview);
+  assert.deepEqual(earlyReview.temporal_condition_preview.methods, lateReview.temporal_condition_preview.methods);
+  assert(!canonical(lateReview.temporal_condition_preview).includes(laterReport.source_ref!));
+  assert.deepEqual(readProspectiveReviewEvidence(reportPacket, at(15_000), { ...localDirection, status: "historical" }), {});
+  const unrelatedReport = buildSelectedWorkSourceEntry(scope, { ...note({ ...result, agenda_ref: hash("unrelated-agenda") }), observed_at: at(8_000) });
+  const mismatch = projectProspectiveConditionPreview({ ...packet, selected_context: [...packet.selected_context, unrelatedReport] }, at(10_000));
+  assert(!canonical(mismatch).includes(unrelatedReport.source_ref!));
+  const dualRole = buildSelectedWorkSourceEntry(scope, note({ ...firstMethod, support_refs: [] }));
+  const full = { ...packet, selected_context: [
+    dualRole, buildSelectedWorkSourceEntry(scope, note({ ...agenda, direction_ref: dualRole.source_ref, support_refs: [] })),
+    ...Array.from({ length: 6 }, (_, i) => cue(true, i + 1)),
+  ] };
+  assert.equal(projectProspectiveConditionPreview(full, at(10_000))!.clocks.conditions.length, 9);
 }
 
 async function testHost(hostCase: "disqualified" | "standard") {
@@ -312,6 +358,13 @@ async function testHost(hostCase: "disqualified" | "standard") {
       const body = await reviewResponse.json();
       assert.equal(reviewResponse.status, 200, canonical(body));
       assert.deepEqual(body.work_initialization.decision_criteria, criteria);
+      const clocks = body.work_initialization.temporal_condition_preview;
+      assert.equal(clocks.provenance, "selected_packet_excerpts");
+      assert.equal(clocks.packet_ref, successor.integrity.fingerprint);
+      assert.equal(clocks.clocks.information_cutoff, successor.generated_at);
+      assert.equal(clocks.agenda_ref, criteria.agenda_ref);
+      assert.deepEqual(clocks.methods.map((row: { source_ref: string }) => row.source_ref), criteria.methods.map(row => row.source_ref));
+      assert(!canonical(clocks).includes(criteria.next_action));
       assert.equal(body.work_initialization.current_packet.packet_fingerprint, guide.packet_binding!.packet_fingerprint);
       assert.deepEqual(executionRecords(), beforeReview);
       assert.deepEqual(host.read(), state);

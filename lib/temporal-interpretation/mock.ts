@@ -6,6 +6,7 @@ import {
 export function buildMockTemporalPreview(
   context: TemporalPreviewContext,
 ): TemporalInterpretationPreview {
+  const selectedClocks = context.context_kind === "condition_snapshot";
   return {
     current_interpretation: context.current_interpretation,
     active_prior_context: context.active_prior_context,
@@ -14,11 +15,13 @@ export function buildMockTemporalPreview(
     source_authority_profile: context.source_authority_profile,
     counterexamples: context.counterexamples,
     residual_tensions: context.residual_tensions,
-    transition_relation: "revision",
+    transition_relation: selectedClocks ? "suspension" : "revision",
     revision_explanation:
-      "The preview revises prior documentation-only temporal interpretation work into a runnable, read-only demo slice while leaving P4 durability and rule promotion out of scope.",
+      selectedClocks ? "Only one decision snapshot was supplied for interpretation." :
+        "The preview revises prior documentation-only temporal interpretation work into a runnable, read-only demo slice while leaving P4 durability and rule promotion out of scope.",
     user_context_vs_factuality:
-      "User preferences explain demo priority and constraints, but factual readiness still depends on committed state, evidence anchors, guardrails, and verification results.",
+      selectedClocks ? "The caller selected the sources. The host evaluated their timestamps and thresholds." :
+        "User preferences explain demo priority and constraints, but factual readiness still depends on committed state, evidence anchors, guardrails, and verification results.",
     active_context_admission_rationale:
       context.active_context_admission_rationale,
     active_context_admission: context.active_context_admission,

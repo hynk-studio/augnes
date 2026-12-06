@@ -714,7 +714,10 @@ function validatePurposeInput(
   requireExactKeys(record, ["input_kind", "context"]);
   if (readOwn(record, "input_kind") !== purpose) invalid();
   const context = requirePlainRecord(readOwn(record, "context"));
+  const hasKind = Object.hasOwn(context, "context_kind");
+  if (hasKind && readOwn(context, "context_kind") !== "condition_snapshot") invalid();
   requireExactKeys(context, [
+    ...(hasKind ? ["context_kind"] : []),
     "scope",
     "as_of",
     "current_interpretation",

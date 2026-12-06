@@ -3,6 +3,8 @@ import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import { createHash, randomUUID } from "node:crypto";
 
 import { buildTemporalPreviewContext } from "@/lib/temporal-interpretation/context";
+import { buildConditionPreviewContext } from "./condition-context";
+import { projectTemporalConditions, type TemporalConditionProjection } from "./conditions";
 import { validateTemporalPreviewGuardrails } from "@/lib/temporal-interpretation/guardrails";
 import { buildMockTemporalPreview } from "@/lib/temporal-interpretation/mock";
 import {
@@ -30,6 +32,7 @@ export type TemporalPreviewRequest = {
   expected_active_project_id: string;
   expected_active_selection_revision: ProjectSelectionRevision;
   context?: TemporalPreviewContext;
+  temporal_conditions?: TemporalConditionProjection;
   project_root?: {
     path_flavor: "posix" | "win32";
     normalized_path: string;
@@ -72,6 +75,10 @@ export function validateTemporalPreviewRequest(
   if (body.context !== undefined && !isRecord(body.context)) {
     throw new Error("context must be an object when provided.");
   }
+  if (body.temporal_conditions !== undefined || (isRecord(body.context) &&
+      (body.condition_snapshot !== undefined || body.context.context_kind === "condition_snapshot"))) {
+    throw new Error("Supply the selected condition_snapshot separately from a preview context.");
+  }
   const executionMode = body.execution_mode ?? "live";
   if (executionMode !== "live" && executionMode !== "deterministic") {
     throw new Error("execution_mode is unsupported.");
@@ -84,6 +91,9 @@ export function validateTemporalPreviewRequest(
     expected_active_selection_revision: body.expected_active_selection_revision,
     ...(body.context
       ? { context: body.context as TemporalPreviewContext }
+      : {}),
+    ...(body.condition_snapshot !== undefined
+      ? { temporal_conditions: projectTemporalConditions(body.condition_snapshot) }
       : {}),
     ...(body.project_root !== undefined
       ? { project_root: validateProjectRoot(body.project_root) }
@@ -100,7 +110,10 @@ export async function buildTemporalInterpretationPreview(
     create_uuid?: () => string;
   } = {},
 ): Promise<TemporalPreviewResponse> {
-  const context = request.context ?? buildTemporalPreviewContext(request.project_id);
+  const projection = request.temporal_conditions;
+  const context = projection
+    ? buildConditionPreviewContext(request.project_id, projection)
+    : request.context ?? buildTemporalPreviewContext(request.project_id);
   const executionMode = request.execution_mode;
   const gatewayDependencies = options.gateway_dependencies ?? {};
   const result = await invokeTemporalModelGatewayV01(
@@ -167,7 +180,8 @@ export async function buildTemporalInterpretationPreview(
     workspace_id: request.workspace_id,
     project_id: request.project_id,
     scope: request.project_id,
-    as_of: new Date().toISOString(),
+    as_of: projection?.decision_at ?? new Date().toISOString(),
+    ...(projection ? { temporal_conditions: projection } : {}),
     generator: result.generator,
     model: result.model,
     preview,
