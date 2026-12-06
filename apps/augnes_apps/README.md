@@ -189,6 +189,40 @@ and cleanup. Local protocol success, an installed catalog, actual ChatGPT
 invocation and successful use of returned material are distinct observations.
 This implementation does not establish the latter two or activate a connection.
 
+#### MCP 2026-07-28 over stdio
+
+To use the same connected-project read with a modern MCP client, install the
+optional profile from the repository root. Append `--modern` to the prepared
+reader command's arguments and retain its project and Companion environment.
+
+```text
+npm --prefix plugins/augnes-operator/mcp/connected-project-modern ci
+```
+
+The pinned reference client is `@modelcontextprotocol/client@2.4.0` with
+`StdioClientTransport` and `versionNegotiation: { mode: { pin: "2026-07-28" } }`.
+It opens with `server/discover` and supplies version and capability metadata
+on each request. The official server SDK 2.4.0 owns framing, protocol schemas,
+discovery and result encoding. Augnes checks the version of every request,
+exposes only `augnes_read_connected_project_work`, and uses the existing
+reader's project, Companion and snapshot checks on every call.
+Discovery and the tool list have `ttlMs: 0` and `cacheScope: "private"`.
+The default command serves the existing initialization-based client.
+[Protocol versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) ·
+[stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) ·
+[SDK client version options](https://ts.sdk.modelcontextprotocol.io/v2/protocol-versions.html).
+
+Run the reference client and wire checks with the command below. They use
+synthetic project material and an empty local Companion binding to exercise
+successful reads and refusals. The evidence covers local scripted clients.
+Inspector CLI 2.18.0 also reads the single-tool catalog and the synthetic work
+with `--protocol-era modern` and methods `tools/list` and `tools/call`. Hosted
+accounts and model-driven selection have separate verification.
+
+```text
+npm --prefix plugins/augnes-operator/mcp/connected-project-modern test
+```
+
 ### Private Web file review
 
 Use a private connection only for a task the Web owner selected. The
