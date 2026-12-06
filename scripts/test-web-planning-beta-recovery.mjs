@@ -91,13 +91,13 @@ async function legacyPublication(server, project, issued) {
   }
   return publicationId;
 }
-async function snapshot(db) {
+async function snapshot(db, expectedRow = (_table, row) => row) {
   const rows = (await db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'web_planning_*' ORDER BY name").all()).results;
   const digests = {};
   for (const {name} of rows) {
     assert.match(name,/^web_planning_[a-z_]+$/);
     const contents = (await db.prepare('SELECT * FROM ' + name).all()).results;
-    digests[name] = hash(canonical(contents.map(row => canonical(row)).sort()));
+    digests[name] = hash(canonical(contents.map(row => canonical(expectedRow(name, row))).sort()));
   }
   return digests;
 }
@@ -124,7 +124,13 @@ try {
   const retired = await issue(server,old,'Original; legacy notice.');
   const legacyId = await legacyPublication(server,old.project,retired);
   await revoke(server,old.project,retired);
-  const before = await snapshot(server.db);
+  // Migration 0017 adds a default to existing applications. Retain every
+  // historical field in the digest and require the new field to be exactly 0.
+  const before = await snapshot(server.db, (table, row) => {
+    if (table !== 'web_planning_request_application') return row;
+    assert.equal(Object.hasOwn(row, 'owner_interested'), false);
+    return { ...row, owner_interested: 0 };
+  });
   assert.equal(before.web_planning_beta_author,undefined);
   await stop();
 
@@ -159,6 +165,7 @@ try {
   const checkpoint = await snapshot(server.db);
   assert.deepEqual(Object.keys(checkpoint).sort(),['web_planning_schema',...dataGroups.flat()].sort());
   const sourceLedger = (await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results;
+  assert.deepEqual(sourceLedger.map(row => row.name), sql);
   const schemaQuery = "SELECT type,name,sql FROM sqlite_schema WHERE name GLOB 'web_planning_*' ORDER BY type,name";
   const sourceSchema = (await server.db.prepare(schemaQuery).all()).results;
   await stop();
@@ -211,7 +218,7 @@ try {
   assert.equal((await readWork(owner(server,old.project),old.saved.work_id))[0].fingerprint,old.saved.fingerprint);
   await revoke(server,current.project,issued);
   await assert.rejects(activeGrant(restoredGuest,issued.grant.id),error=>error.code==='participation_unavailable');
-  console.log('Beta recovery passed: nonempty 0012 upgrade through 0016, existing publication and pending, approved and declined applications preserved, withdrawal invalidates pending applications, partial grant pairs refused, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.');
+  console.log(`Beta recovery passed: nonempty 0012 upgrade through ${sourceLedger.at(-1).name}, existing publication and pending, approved and declined applications preserved, withdrawal invalidates pending applications, partial grant pairs refused, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.`);
 } finally {
   await stop();
 }
