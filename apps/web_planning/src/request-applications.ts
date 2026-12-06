@@ -1,4 +1,5 @@
-import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicantAccess, type Environment } from './access';
+import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment } from './access';
+import { storedAgentRegistration } from './agent-offer-policy';
 import { betaPublicationOwner } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
 import { prepareGrantDisclosure, verifyGrantSelection } from './participation';
@@ -67,6 +68,7 @@ interface ApplicationRow {
   application_id:string; applicant_login:string; applicant_hash:string; offer:string; body_fingerprint:string;
   created_at:string; expires:number; decision:'approved'|'declined'|null; decision_operation_id:string|null;
   decision_fingerprint:string|null; grant_id:string|null; invalidated_at:string|null; source_live:number; grant_active:number;
+  owner_interested?:number;
 }
 const applicationColumns = `a.*,EXISTS(SELECT 1 FROM live l WHERE l.publication_id=p.publication_id
   AND l.material_fingerprint=a.material_fingerprint) AS source_live,
@@ -81,12 +83,16 @@ function status(row:ApplicationRow) {
   return row.source_live?'pending':'unavailable';
 }
 function applicantView(env:Environment,row:ApplicationRow) {
+  const agent = storedAgentRegistration(row.applicant_login);
+  if (agent && (row.decision === 'approved' || row.grant_id !== null)) fail('application_integrity',503);
   return {id:row.application_id,status:status(row),expires:row.expires,
+    ...(agent ? {owner_interested: row.owner_interested === 1} : {}),
     grant_status:row.decision==='approved'?(row.grant_active?'active':'unavailable'):null,
     grant_url:row.decision==='approved' && row.grant_active?env.APP_ORIGIN+'/participate/'+row.grant_id:null};
 }
 function ownerView(env:Environment,row:ApplicationRow) {
-  return {...applicantView(env,row),applicant:row.applicant_login,offer:row.offer,created_at:row.created_at,
+  const agent = storedAgentRegistration(row.applicant_login);
+  return {...applicantView(env,row),applicant:agent ?? row.applicant_login,...(agent ? {applicant_kind:'agent_registration'} : {}),offer:row.offer,created_at:row.created_at,
     decision_operation_id:row.decision_operation_id,grant_id:row.grant_id};
 }
 function identifier(value:unknown):string {
@@ -98,7 +104,7 @@ function applicantProject(env:Environment):string {
   // counted against the verified person's existing pending-offer limit.
   return emailApplicantMode(env) ? ' AND '+betaPublicationOwner : '';
 }
-async function readApplicant(s:ApplicantAccess) {
+async function readApplicant(s:ApplicationSubject) {
   const row=await s.DB.prepare(`${publications}
     SELECT p.material_fingerprint AS publication_fingerprint,${applicationColumns},EXISTS(
       SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient IS NOT ?
@@ -109,15 +115,15 @@ async function readApplicant(s:ApplicantAccess) {
   if(!row) fail('application_unavailable',404);
   return row;
 }
-function applicantResult(s:ApplicantAccess,row:Awaited<ReturnType<typeof readApplicant>>) {
+function applicantResult(s:ApplicationSubject,row:Awaited<ReturnType<typeof readApplicant>>) {
   return {available:!!row.available,publication_fingerprint:row.available?row.publication_fingerprint:null,
     application:row.application_id?applicantView(s.env,row):null};
 }
-export async function applicationStatus(s:ApplicantAccess) {
+export async function applicationStatus(s:ApplicationSubject) {
   await requireApplications(s);
   return applicantResult(s,await readApplicant(s));
 }
-export async function submitApplication(s:ApplicantAccess,input:Input) {
+export async function submitApplication(s:ApplicationSubject,input:Input) {
   await requireApplications(s);
   exact(input,'operation_id,publication_fingerprint,offer');
   const id=identifier(input.operation_id),offer=boundedText(input.offer,true);
@@ -133,6 +139,7 @@ export async function submitApplication(s:ApplicantAccess,input:Input) {
   // Validate the published material and, for a named route, its original disclosure.
   const published=await readPublicRequest(s.env,s.publicationId);
   if(!published.available || !published.intake || published.source.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
+  if(storedAgentRegistration(s.login) && !published.intake.agent)fail('application_unavailable',409);
   await s.DB.prepare(`${publications} INSERT INTO web_planning_request_application
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires)
     SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})
@@ -212,6 +219,28 @@ export async function resolveApplicationDecision(s:Access,workId:string,pub:stri
   const row=await ownerApplication(s,workId,pub,id);
   return row.decision_operation_id===op?{outcome:'decided',application:ownerView(s.env,row)}:{outcome:'unknown',application:null};
 }
+
+export async function expressAgentInterest(s:Access,workId:string,pub:string,input:Input) {
+  exact(input,'workspace_id,project_id,application_id');requireScope(s,input);
+  const id=identifier(input.application_id);
+  await ownerPublication(s,workId,pub);
+  const prior=await ownerApplication(s,workId,pub,id);
+  if(!storedAgentRegistration(prior.applicant_login))fail('agent_offer_required',409);
+  if(hash(prior.applicant_login)!==prior.applicant_hash)fail('application_integrity',503);
+  if(prior.owner_interested===1)return ownerView(s.env,prior);
+  if(status(prior)!=='pending')fail('application_unavailable',409);
+
+  // A receipt of interest can be read repeatedly and conveys no file authority.
+  await s.DB.prepare(`${publications} UPDATE web_planning_request_application AS a SET owner_interested=1
+    WHERE a.publication_id=? AND a.application_id=? AND a.applicant_hash=? AND a.applicant_login=?
+      AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now} AND a.owner_interested=0
+      AND EXISTS(SELECT 1 FROM live p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
+        AND p.issuer_hash=? AND p.material_fingerprint=a.material_fingerprint AND ${betaPublicationOwner})`)
+    .bind(...publicationScopeValues(s.env),pub,id,prior.applicant_hash,prior.applicant_login,workId,s.project_id,s.principalHash).run();
+  const saved=await ownerApplication(s,workId,pub,id);
+  if(saved.owner_interested!==1)fail('application_unavailable',409);
+  return ownerView(s.env,saved);
+}
 function approvalQuotaCondition(s:Access,hasEnrollment:number) {
   const quota="EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='web_planning_beta_grant_quota' AND tbl_name='web_planning_participation')";
   if(s.betaAuthor)return quota;
@@ -234,7 +263,9 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
     return ownerView(s.env,row);
   }
   if(prior.decision)return committed(prior);
-  if(login(prior.applicant_login)!==prior.applicant_login || hash(prior.applicant_login)!==prior.applicant_hash)fail('application_integrity',503);
+  const agent=storedAgentRegistration(prior.applicant_login);
+  if((!agent && login(prior.applicant_login)!==prior.applicant_login) || hash(prior.applicant_login)!==prior.applicant_hash)fail('application_integrity',503);
+  if(agent && approve)fail('agent_file_grant_unavailable',409);
   if(status(prior)!=='pending')fail('application_unavailable',409);
   const grantId=approve?crypto.randomUUID():null;
   let prepared:Awaited<ReturnType<typeof prepareGrantDisclosure>>|undefined;

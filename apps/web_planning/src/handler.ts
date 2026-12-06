@@ -10,7 +10,7 @@ import { applicationPage, publicationPage, publicRequestResponse } from './publi
 import publicationClient from './publication-client.js.txt?raw';
 import applicantClient from './application-client.js.txt?raw';
 import applicationOwnerClient from './application-owner.js.txt?raw';
-import { applicationStatus, configureIntake, decideApplication, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
+import { applicationStatus, configureIntake, decideApplication, expressAgentInterest, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
 import { PARTICIPATION_EXPORT } from "./participation-contract";
 import { activeGrant, knownRecipient, createGrant, listGrants, participantContext, participantFeedbackView, participantFile, participantView, participantWrite, revokeGrant } from "./participation";
 import { participantPage, participantRecoveryPage } from "./participation-page";
@@ -90,6 +90,7 @@ async function body(request:Request,limit=REQUEST_BYTES) {
   const text=await requestText(request,limit);
   try {return JSON.parse(text);}catch{fail("invalid_body");}
 }
+export { body as readJsonBody };
 
 async function manageListing(request:Request, access:Access, asPage:boolean):Promise<Response> {
   const url=new URL(request.url), selected=listingSelection(url.pathname);
@@ -344,7 +345,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/projects.js'&&request.method==='GET'&&!url.search)return new Response(projectsClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
     }
     if(listingRoute) return await manageListing(request,access,listingPageId!==null);
-    const applications=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications(?:\/(intake|decide|resolve))?$/);
+    const applications=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications(?:\/(intake|decide|resolve|interest))?$/);
     if(applications && UUID.test(applications[1]) && UUID.test(applications[2])){
       const [,workId,pub,operation]=applications;
       if(request.method==='GET' && !operation){
@@ -355,6 +356,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       requireCsrf(access,request);
       const input=await body(request,16_384);
       if(!input || typeof input!=='object' || Array.isArray(input))fail('invalid_body');
+      if(operation==='interest')return json(await expressAgentInterest(access,workId,pub,input));
       const write=operation==='intake'?configureIntake:operation==='decide'?decideApplication:resolveApplicationDecision;
       return json(await write(access,workId,pub,input));
     }

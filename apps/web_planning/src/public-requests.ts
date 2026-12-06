@@ -1,5 +1,6 @@
 import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, type Access, type Environment } from './access';
 import { betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
+import { agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
 import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
 import { detectPrivacyRedactionRuntimeGuardFindingsV01 } from '../../../lib/privacy/redaction-guard';
@@ -252,6 +253,12 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   if(current.expires<=Date.now()) return tombstone(p,'expired');
   if(p.grant_id!==null && (current.grant_revoked!==null || current.grant_expires===null || current.grant_expires<=Date.now())) return tombstone(p,'response_unavailable');
   if(current.revision!==chain.at(-1)!.revision || current.head_fingerprint!==chain.at(-1)!.fingerprint) fail('public_request_changed',409);
+  const policy = status === 'active' && current.intake_open === 1 && responseOrigin === env.APP_ORIGIN ? agentOfferPolicy(env) : null;
+  const agent = policy && await agentOfferSchemaReady(DB) ? {
+    url: policy.resource + '/' + publicId, resource_metadata: env.APP_ORIGIN + agentMetadataPath,
+    scope: agentOfferScope, admission: 'selected_registration', shared_with_owner: ['offer', 'registration_id'],
+    requester_seat_required: false, private_file_access: false,
+  } : null;
   return {schema:schemaFor(p),id:publicId,status,available:true as const,summary:m.summary,
     source:{request:m.request,publication_fingerprint:p.material_fingerprint,published_at:p.created_at},
     issuer:{author_ref:m.issuer_ref,authentication:m.authentication,
@@ -264,6 +271,7 @@ export async function readPublicRequest(env:Environment,publicId:string,response
         sign_in: emailOnly ? 'verified_email' : 'configured_account',
         requester_seat_required: false,
         shared_with_owner: ['offer', 'verified_email'],
+        ...(agent ? { agent } : {}),
       },
     } : {}),
     reply:p.grant_id===null ? null : {url:responseOrigin+'/participate/'+p.grant_id,can_submit:status==='active',

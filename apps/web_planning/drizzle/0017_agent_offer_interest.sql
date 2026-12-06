@@ -1,0 +1,1 @@
+ALTER TABLE `web_planning_request_application` ADD `owner_interested` integer DEFAULT 0 NOT NULL;

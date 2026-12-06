@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
 import { checkEmailApprovalWithdrawal } from './web-planning-application-races.mjs';
+import { checkAgentOffer } from './web-planning-agent-offer-checks.mjs';
 
 function file(name, text) {
   const bytes = Buffer.from(text);
@@ -36,7 +37,7 @@ async function sessionAt(server, url, identity, project) {
   } };
 }
 
-export async function checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, emailApplicantLogin, emailBindings, submitListing, passed }) {
+export async function checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, emailApplicantLogin, emailBindings, agent, submitListing, passed }) {
   const { project, saved } = beta;
   const scope = { workspace_id: project.workspace_id, project_id: project.project_id };
   const work = '/api/work/' + saved.work_id;
@@ -171,6 +172,8 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   const queue = await owner.request(management);
   assert.deepEqual(queue.applications.map(a => a.applicant).sort(), [approvedEmail, declinedEmail].sort());
   assert.deepEqual(await grants(), []);
+  const checkClosedAgent = agent && await checkAgentOffer({ server, publicOrigin, brief: created.link, publicationId: id,
+    management, scope, owner, grants, privateFile: request.files[0].download, enterOwnerHost, publicRead, agent, passed });
   const declineOperation = {
     ...scope, application_id: refused.id, operation_id: randomUUID(), decision: 'decline',
   };
@@ -228,6 +231,7 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     const closed = await publicRead(created.link + '.json');
     assert.deepEqual(closed.summary, summary);
     assert.equal(closed.intake, undefined);
+    if (checkClosedAgent) await checkClosedAgent();
   }
   await applicantHost();
   const approved = (await (await asApplicant(approvedEmail, true)).request(api)).application;

@@ -31,7 +31,7 @@ export function betaPublicationEntry(path:string,env:Environment):boolean {
 export function betaPublicationRoute(path:string,env:Environment):boolean {
   if(env.PUBLIC_REQUEST_MODE!=='selected-public-request-v1')return false;
   if(path==='/publications.js' || betaPublicationEntry(path,env))return true;
-  const match=path.match(/^\/api\/work\/([^/]+)\/public-requests(?:\/(?:create|resolve|revoke)|\/([^/]+)\/applications(?:\/(?:intake|decide|resolve))?)?$/);
+  const match=path.match(/^\/api\/work\/([^/]+)\/public-requests(?:\/(?:create|resolve|revoke)|\/([^/]+)\/applications(?:\/(?:intake|decide|resolve|interest))?)?$/);
   return !!match && UUID.test(match[1]) && (match[2]===undefined || UUID.test(match[2]));
 }
 export function betaFileRoute(match:RegExpMatchArray):boolean {

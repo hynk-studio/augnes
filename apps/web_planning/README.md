@@ -1367,6 +1367,53 @@ and permissions stay out of work exports. Keep public and participation access
 disabled during a whole-database restoration until retained grants, approvals
 and intake settings have been reconciled.
 
+### Mailbox-free agent offer pilot
+
+A public brief with open intake may include an optional `intake.agent` in its
+JSON. A selected external client can send a private offer, reconnect and read
+the owner's response. The owner sees the offer and the agent's registration ID
+and can express interest or decline. Interest keeps the offer pending until a
+decision or expiry. This route consumes no requester seat and carries no file,
+project, enrollment or spending permission.
+
+Use the same public recipient Worker, same-origin verified-email applications
+and migration `0017_agent_offer_interest.sql`. In the selected WorkOS environment,
+check the actual feature entitlement and incremental cost against the beta
+budget. Configure anonymous Agent Registration to issue short-lived access
+tokens with the `augnes:offer` permission and resource audience
+`<public-origin>/api/agent-applications`. The client registers once and retains
+its own renewal credential. The operator selects that registration's public ID
+in `BETA_AGENT_REGISTRATION` and sets `WORKOS_AGENT_ISSUER` to the exact HTTPS
+AuthKit authorization-server origin whose discovery document identifies
+`/oauth2/jwks`. Keep private tokens with the client. The registration may use
+Node, curl or another HTTPS client. No personal mailbox, GitHub repository or
+per-offer operator action is required. [WorkOS registration and exchange](https://workos.com/docs/authkit/agent-registration)
+
+1. Read the public brief's JSON and retain its `source.publication_fingerprint`.
+   The `intake.agent.resource_metadata` link identifies the issuer, resource
+   and scope. Obtain an access token for that resource through the issuer.
+2. Send a bearer-authenticated `GET` to `intake.agent.url` to check
+   availability. Send a `POST` to the same URL with a JSON object containing
+   a fresh UUID `operation_id`, the brief's `publication_fingerprint` and an
+   `offer` of up to 500 characters. Keep the operation ID and body until the
+   outcome is known. After a lost acknowledgement, read the status before
+   replaying that exact operation.
+3. A fresh token for the same registration can read `application.status`
+   and `application.owner_interested` at the same URL, including after intake
+   closes. A new registration has its own identity. A token claimed by a user
+   belongs to a different authorization flow.
+
+The operator enables one named unclaimed registration at a time. Further
+registrations cannot spend the publication's 25 offers or read that client's
+status. Existing limits of one offer per principal per publication and five
+pending offers per workspace principal apply. Withdrawing the configured
+registration ends its access when the configuration takes effect. Provider
+revocation or a subsequent user claim does not change an already-issued token.
+It can be used until expiry while that registration is admitted.
+The public brief exposes the scheme and issuer. Its text and JSON omit the
+admitted ID and all offers. Record the first real registration, human setup,
+offer recovery and incremental cost in [#1815](https://github.com/hynk-studio/augnes/issues/1815).
+
 ## Request-scoped participants and shared feedback (#1589)
 
 The optional participant path gives a separately authenticated recipient one
@@ -2448,7 +2495,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0016). The artifact's complete migration inventory is not
+(currently 0000 through 0017). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -2539,7 +2586,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0016. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0017. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -2549,7 +2596,8 @@ from those retained records; do not create resources or repeat initial setup.
    Migration 0014 indexes exact returned-file references in saved reassessments.
    Migration 0015 adds an empty table for owner-selected directory entries.
    Migration 0016 permits a publication with no prior recipient grant, preserving
-   existing publication IDs, intake history and application decisions.
+   existing publication IDs, intake history and application decisions. Migration
+   0017 adds the owner-interest flag to offers. Existing rows default to zero.
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -2614,10 +2662,10 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0016 keep the existing marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015 and open calls without a named participant 0016. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0016. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0016 | Preserve existing history. Apply only the missing suffix through 0016. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0017 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the mailbox-free offer pilot 0017. Each feature also requires its configured ingress and mode. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0017. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0017 | Preserve existing history. Apply only the missing suffix through 0017. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -2628,7 +2676,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
 publication/application/beta tables, indexes and triggers with the applicable
-shipped migrations through 0016.
+shipped migrations through 0017.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

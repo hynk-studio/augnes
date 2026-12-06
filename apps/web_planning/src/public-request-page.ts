@@ -35,7 +35,8 @@ function publicPage(value:PublicRequestView):string {
   ${details.intake ? `<h2>Apply to participate</h2>
   <p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
   <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
-  <p><a href="${escape(details.intake.url)}">Apply or check my application</a></p>` : ''}
+  <p><a href="${escape(details.intake.url)}">Apply or check my application</a></p>
+  ${details.intake.agent ? `<p>The selected mailbox-free agent can send an offer and check the owner's response. Sending shares its registration ID and offer. <a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a></p>` : ''}` : ''}
   <aside>${escape(details.boundary)}</aside>`:
   '<p>The publication has ended or its source or response authority is unavailable. No selected material is served here. Contact the project through an independently known route; possession of this URL grants no access.</p>'}
   </main><footer><a href="/public-requests/${escape(value.id)}.json">Read the same public record as JSON</a>

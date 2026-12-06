@@ -29,6 +29,7 @@
     "@workos/authkit-session": "0.9.1",
     "drizzle-kit": "0.31.10",
     "drizzle-orm": "0.45.2",
+    "jose": "6.2.18",
     "miniflare": "4.20260730.0",
     "vite": "8.0.13",
     "wrangler": "4.126.0"
