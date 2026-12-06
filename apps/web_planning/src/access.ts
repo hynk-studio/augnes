@@ -11,6 +11,7 @@ export interface Environment {
   PUBLIC_SUCCESSION_MODE?: string; PUBLIC_RECIPIENT_ORIGIN?: string;
   PUBLIC_BETA_MODE?: string; BETA_ENROLLMENT?: string; BETA_AUTHOR_LIMIT?: string;
   PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
+  WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string;
 }
 export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient" };
 export type Access = Store & { env: Environment; local: boolean; signout: string; recipientHash?: string;
@@ -97,9 +98,10 @@ export function openRequestEnabled(env:Environment,publicRecipient:boolean) {
 }
 
 // This context cannot be passed to a private work, project, or recipient reader.
-export interface ApplicantAccess {
-  DB:Database; env:Environment; login:string; principalHash:string; publicationId:string; local:boolean; signout:string;
+export interface ApplicationSubject {
+  DB:Database; env:Environment; login:string; principalHash:string; publicationId:string;
 }
+export type ApplicantAccess = ApplicationSubject & {local:boolean; signout:string};
 
 function authenticateRequest(request:Request,env:Environment,principal:Principal,entry:boolean) {
   const url=new URL(request.url);

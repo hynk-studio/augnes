@@ -45,21 +45,22 @@ export async function retainedApplications(source, target, publicationId) {
 
   const read = (db, row) => db.prepare('SELECT * FROM web_planning_request_application WHERE publication_id=? AND application_id=?')
     .bind(row.publication_id,row.application_id).first();
+  const storedEmailOffer = row => ({...row,owner_interested:0});
   const grantState = () => target.prepare('SELECT revoked_at FROM web_planning_participation WHERE grant_id=?').bind(issuedGrant.grant_id).first();
   return {
     async checkRolledBack() {
-      assert.deepEqual(await read(target,pending),pending);
+      assert.deepEqual(await read(target,pending),storedEmailOffer(pending));
       assert.equal((await grantState()).revoked_at,null);
     },
     async checkInvalidated(db) {
       const after = await read(db,pending);
       assert.ok(after.invalidated_at);
-      assert.deepEqual(after,{...pending,invalidated_at: after.invalidated_at});
-      assert.deepEqual(await read(db,approved),approved);
-      assert.deepEqual(await read(db,declined),declined);
+      assert.deepEqual(after,{...storedEmailOffer(pending),invalidated_at: after.invalidated_at});
+      assert.deepEqual(await read(db,approved),storedEmailOffer(approved));
+      assert.deepEqual(await read(db,declined),storedEmailOffer(declined));
       if (db === target) {
         assert.ok((await grantState()).revoked_at);
-        assert.deepEqual(await read(db,unrelated),unrelated);
+        assert.deepEqual(await read(db,unrelated),storedEmailOffer(unrelated));
         assert.deepEqual(await db.prepare('SELECT * FROM web_planning_public_request WHERE publication_id=?')
           .bind(otherPublication.publication_id).first(),otherPublication);
         assert.deepEqual(await db.prepare('SELECT * FROM web_planning_participation WHERE grant_id=?').bind(otherGrant.grant_id).first(),otherGrant);

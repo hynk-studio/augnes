@@ -8,6 +8,7 @@ import { startLocal } from './web-planning-local-runtime.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { checkFirstContributor } from './web-planning-first-contributor-checks.mjs';
+import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
 
 const publicOrigin = 'https://recipient.example.test';
 const requestOrigin = 'https://requests.example.test';
@@ -169,11 +170,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
     const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
     const provider = fixtureProvider();
+    const agent = agentOfferFixture(publicOrigin, provider);
     const betaBindings = {
       ...publicBindings, PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'open',
       BETA_AUTHOR_LIMIT: '1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
     };
-    const enterOwnerHost = (overrides = {}) => server.setOptions({ script: recipient.code, outboundService: provider.fetch,
+    const enterOwnerHost = (overrides = {}) => server.setOptions({ script: recipient.code, outboundService: agent.fetch,
       bindings: { ...betaBindings, ...overrides } });
     const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
     await enterOwnerHost(openEmailBeta);
@@ -472,7 +474,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(!(await foreign.text()).includes('Specialist invitation'));
     }
     await checkFirstContributor({ server, beta: emailOwner, publicOrigin, requestOrigin: publicOrigin,
-      enterOwnerHost: enterEmailHost, emailApplicantLogin, emailBindings, submitListing, passed: name => passed('same-origin email ' + name) });
+      enterOwnerHost: enterEmailHost, emailApplicantLogin, emailBindings, agent, submitListing, passed: name => passed('same-origin email ' + name) });
     assert.deepEqual(await owners(), beforeApplicants, 'signing in and applying while enrollment is paused creates no project or requester seat');
 
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_DIRECTORY_MODE: '' });

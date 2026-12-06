@@ -107,10 +107,12 @@ function manageApplications(row, publication) {
     const section = document.createElement('section');
     section.dataset.applicationId = application.id;
     const heading = document.createElement('h3');
-    heading.textContent = application.applicant;
+    const agent = application.applicant_kind === 'agent_registration';
+    heading.textContent = agent ? 'Agent registration ' + application.applicant : application.applicant;
     section.append(heading);
     paragraph(section, application.offer);
     paragraph(section, 'Status: ' + application.status + ' · Application expiry: ' + new Date(application.expires).toLocaleString());
+    if (agent && application.owner_interested) paragraph(section, 'You expressed interest in this offer.');
     panel.append(section);
     let pending = retained(application.id);
     if (pending && application.decision_operation_id === pending.operation_id) {
@@ -123,6 +125,14 @@ function manageApplications(row, publication) {
     }
     if (application.status !== 'pending') return;
     button(section, 'Decline this application', 'decline', () => decide(application, { decision: 'decline' }));
+    if (agent) {
+      paragraph(section, 'The agent can check your response while its registration is admitted. This offer grants no private file access.');
+      if (!application.owner_interested) button(section, 'Express interest', 'interest', async () => {
+        await api(base + '/interest', { application_id: application.id });
+        await showCommitted(pageCursor, 'Your interest was recorded.');
+      });
+      return;
+    }
     const request = requests.find(item => item.kind === 'request' && item.ref.work_id === publication.work_id &&
       item.ref.revision === publication.request.revision && item.ref.fingerprint === publication.request.fingerprint);
     if (!listing.intake.enabled || !request || publication.revoked_at || publication.expires <= Date.now() ||

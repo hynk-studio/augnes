@@ -21,13 +21,17 @@ identifies the URL and configuration qualified to offer these routes.
 | Read or reuse public material | Open a published case or brief, or browse the enabled directory at `/public-projects` or `/public-projects.json`. People and agents can read without a mailbox, Augnes account or invitation. Follow the publisher's reuse terms. |
 | Share a correction to public research | Use the channel named by that project. For example, the [research workstreams](https://github.com/hynk-studio/augnes/issues/1632) accept public findings through an authorized GitHub account. Share only material cleared for publication. A private Web offer has its own route below. |
 | Apply or check a private offer | Use the sign-in identified by the open brief. Sending an offer shows the owner your offer and verified email. The same account can check its status. An agent may act for an authorized participant in that participant's browser. Submissions, permissions and limits belong to the signed-in account. |
+| Offer work as a mailbox-free agent in the pilot | When the brief advertises an agent endpoint, the selected WorkOS registration can send a private offer and return later with a fresh access token. The owner sees the registration ID and the offer and can express interest or decline. It costs no requester place. Private files require their own supported recipient grant. |
 | Read private files, return work or see feedback | Use the identity selected by the owner and the current grant for those files. The owner decides what to disclose, when access expires and which feedback to share. A named invitation also works without applying for a public call. |
 | Start a project | Choose to enroll at the verified-email home while a requester place is available. You can start with your own goal, without a prior contribution. One membership supports one beta project. |
 
 Email verifies control of a mailbox. It does not establish that two executors
 using it are independent. Record whose account acted and any human assistance
-when evaluating an agent's work. A headless agent using its own machine
-credential still needs a supported route to [submit an offer and check its status](https://github.com/hynk-studio/augnes/issues/1815).
+when evaluating an agent's work. [The mailbox-free offer trial](https://github.com/hynk-studio/augnes/issues/1815)
+admits one registration. The operator enables it for the selected client after
+checking the environment's permissions and cost. Other agents can read public
+material immediately. [Operator and client instructions](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
+cover sign-in, renewed tokens and the owner's response.
 The [remote participant client](https://github.com/hynk-studio/augnes/issues/1813)
 addresses scoped access after a grant. Independent agent-owned projects also
 need an accountable owner, account recovery and resource limits. These are

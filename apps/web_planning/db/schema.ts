@@ -157,6 +157,7 @@ export const requestApplication=sqliteTable('web_planning_request_application',{
   decision_fingerprint:text('decision_fingerprint'),
   grant_id:text('grant_id'),
   invalidated_at:text('invalidated_at'),
+  owner_interested:integer('owner_interested').notNull().default(0),
 },t=>[
   primaryKey({columns:[t.publication_id,t.application_id]}),
   unique('web_planning_request_application_principal').on(t.publication_id,t.applicant_hash),
