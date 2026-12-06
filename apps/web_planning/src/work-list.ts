@@ -7,6 +7,7 @@ import { canonical, COMPATIBILITY, fail, FINGERPRINT, FORMAT, hash, headBinding,
   UUID, type Revision, type Scope } from "./contract";
 import { exchangeRecord, exchangeView, EXCHANGE_COMPATIBILITY, EXCHANGE_FORMAT, LARGE_COMPATIBILITY, LARGE_FORMAT, largeExchange } from "./exchange";
 import { fileManifest, FILE_COMPATIBILITY, FILE_FORMAT, FILE_RELATION_COMPATIBILITY, FILE_RELATION_FORMAT } from "./files";
+import { releaseWaitCount } from "./release-waits";
 
 // The head supplies the title; exchange envelopes supply the actual recordings.
 // Return their original seals for checking. Older planning-only rows contribute
@@ -67,7 +68,7 @@ export function projectWorkListItem(scope:Scope,id:string,rows:Revision[]) {
   if (typeof head.definition?.goal!=="string" || !head.definition.goal || !Number.isFinite(Date.parse(head.recorded_at)))
     fail("history_observation_incomplete",503);
   return {work_id:id,goal:head.definition.goal,exchanges:"/api/work/"+id+"/exchanges",recorded_at:head.recorded_at,
-    ...headBinding(head),branch_of:head.relations?.origin?.source.work_id??null,
+    ...headBinding(head),...releaseWaitCount(rows),branch_of:head.relations?.origin?.source.work_id??null,
     latest_continuation:[...rows].reverse().find(r=>r.continuation)?.continuation??null,
     overview:{awaiting_count:awaiting.size,return_count:returns.length,returned_file_count:returnedFiles,
       awaiting:[...awaiting.values()].slice(0,previewLimit).map(preview),

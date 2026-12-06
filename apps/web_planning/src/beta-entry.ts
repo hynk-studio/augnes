@@ -14,6 +14,7 @@ const workRoutes = new Set([
   '', 'ticket', 'save', 'resolve', 'erase', 'context', 'history', 'export', 'reading-export',
   'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return',
   'inspect-use', 'reassessment-preview', 'reassessment-save', 'reassessment-resolve',
+  'release-wait-note', 'release-waits',
   'branch-preview', 'compare', 'direction-export', 'incorporation-preview', 'relation-save',
   'relation-resolve', 'scene-context', 'scene-review-preview', 'scene-review-save', 'scene-review-resolve',
 ]);

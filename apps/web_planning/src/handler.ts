@@ -30,6 +30,7 @@ import { listingPage } from './project-directory-page';
 import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
+import { observeReleaseWaits, prepareReleaseWait, releaseWaitCount, selectedReleaseWaits } from "./release-waits";
 import { REASSESSMENT_EXPORT } from "./return-reassessment";
 import { USE_EXPORT } from "./return-use";
 import { readExchangePage } from "./exchange-reading";
@@ -52,6 +53,7 @@ import exchangeClient from "./exchange-client.js.txt?raw";
 import pngRules from "../../augnes_apps/scripts/exchange-image.cjs?raw" with { type: "text" };
 import originalImageClient from "./original-image.js.txt?raw";
 import reassessmentClient from "./reassessment-client.js.txt?raw";
+import releaseWaitClient from "./release-wait-client.js.txt?raw";
 import exchangeTextModule from "../../augnes_apps/scripts/exchange-text.mjs?raw" with { type: "text" };
 import planningNotes from "../../augnes_apps/scripts/planning-notes.mjs?raw" with { type: "text" };
 import client from "./client.js.txt?raw";
@@ -373,7 +375,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
-      if(path==="/client.js" && !url.search) return new Response(client+"\n"+exchangeClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(client+"\n"+exchangeClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
@@ -382,7 +384,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/api/project/continuation'&&!url.search){
         if(!access.continuationWork)fail('project_continuation_unavailable',404);
         const chain=await readWork(access,access.continuationWork);if(!chain.length)fail('project_continuation_unavailable',404);
-        return json({saved:chain.at(-1)});
+        return json({saved:chain.at(-1),...releaseWaitCount(chain)});
       }
       if(path==="/api/works/search") {
         if([...url.searchParams.keys()].some(k=>k!=="q"&&k!=="cursor") || url.searchParams.getAll("q").length!==1 ||
@@ -437,19 +439,32 @@ export async function handle(request:Request,env:Environment,principal:Principal
           if(match[2]==="reading-export")return new Response(readableExport(chain,"files" in value?value.files:[]),{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=authored-work.html","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
           return new Response(canonical(value),{headers:{...headers,"Content-Type":"application/json","Content-Disposition":"attachment; filename=planning-work.json"}});
         }
-        return json(match[2]==="history"?{revisions:chain}:{saved:chain.at(-1),exchanges:exchangeList(chain)});
+        return json(match[2]==="history"?{revisions:chain}:{saved:chain.at(-1),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
       }
       fail("not_found",404);
     }
     if(request.method!=="POST" || url.search)fail("method_not_allowed",405);
     requireCsrf(access,request);
     const exchange=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges\/(save|resolve)$/);
+    const releaseWait=path.match(/^\/api\/work\/([a-f0-9-]+)\/(release-waits|release-wait-note)$/);
     const extendedRestore=path==="/api/reconstruct-exchange" || path==="/api/reconstruct-directions";
     if(extendedRestore && env.RECONSTRUCTION_MODE!=="quiesced-empty-store")fail("reconstruction_disabled",403);
-    const limit=exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
+    const limit=releaseWait?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
+    if(releaseWait && UUID.test(releaseWait[1])){
+      const chain=await readWork(access,releaseWait[1]),head=chain.at(-1);
+      if(!head)fail("work_not_found",404);
+      if(releaseWait[2]==="release-wait-note")return json({note:prepareReleaseWait(head,input)});
+      exact(input,"workspace_id,project_id,expected");
+      if(!sameBinding(binding(input.expected),headBinding(head)))fail("refresh_required",409);
+      const work=reference(head);
+      const waits=selectedReleaseWaits(chain);
+      const release_waits=await observeReleaseWaits(waits);
+      if(waits.length && !await headsCurrent(access,work,work))fail("refresh_required",409);
+      return json({work,release_waits});
+    }
     const publishing=path.match(/^\/api\/work\/([a-f0-9-]+)\/public-requests\/(create|resolve|revoke)$/);
     if(publishing&&UUID.test(publishing[1]))return json(await (publishing[2]==='create'?createPublicRequest(access,publishing[1],input):publishing[2]==='resolve'?resolvePublicRequest(access,publishing[1],input):revokePublicRequest(access,publishing[1],input)));
     const continuing=path.match(/^\/api\/work\/([a-f0-9-]+)\/continuation\/(create|revoke|resolve)$/);

@@ -18,6 +18,7 @@ import { browserFileExchanges as browserFileExchangesOperation } from './browser
 import { browserConsumerReassessment as browserConsumerReassessmentOperation } from './browser-web-planning-reassessment.mjs';
 import { browserReassessmentSafety as browserReassessmentSafetyOperation } from './browser-web-planning-reassessment-safety.mjs';
 import { browserReturnedFiles as browserReturnedFilesOperation } from './browser-web-planning-returns.mjs';
+import { browserReleaseWaits } from './browser-web-planning-release-waits.mjs';
 import { browserWorkSearch as browserWorkSearchOperation } from './browser-web-planning-search.mjs';
 import { browserOrdinaryFileJourney as browserOrdinaryFileJourneyOperation } from './browser-web-planning-ordinary-files.mjs';
 import { browserHistoryJourney as browserHistoryJourneyOperation, browserRetainedNotes as browserRetainedNotesOperation, browserIndependentNotes as browserIndependentNotesOperation, browserConflictSource as browserConflictSourceOperation } from './browser-web-planning-history.mjs';
@@ -263,9 +264,10 @@ async function login(c,origin){await navigate(c,origin+'/_local/login');await wa
 async function reopen(c){await wait(()=>c.eval("document.querySelectorAll('#work-list button').length>0"),'saved list');await c.eval("document.querySelector('#work-list button').click()");await wait(()=>visible(c,'editor'),'editor');}
 let checks=[], browserUse,primaryError;
 try {
+ const releaseWaitOnly=process.argv[2]==='--release-waits';
  const cooperationOnly=process.argv[2]==='--cooperation';
  const recoveryOnly=process.argv[2]==='--participation-recovery',publicOnly=process.argv[2]==='--public-requests',reassessmentOnly=process.argv[2]==='--reassessment',draftSafetyOnly=process.argv[2]==='--draft-safety',successionOnly=process.argv[2]==='--succession';
- assert(process.argv.length===2||(cooperationOnly||recoveryOnly||publicOnly||reassessmentOnly||draftSafetyOnly||successionOnly)&&process.argv.length===3);
+ assert(process.argv.length===2||(releaseWaitOnly||cooperationOnly||recoveryOnly||publicOnly||reassessmentOnly||draftSafetyOnly||successionOnly)&&process.argv.length===3);
  testReadOnlyRequestWindow();
  local=await startLocal({root:path.join(root,'runtime')});const origin=local.origin;
  const debug=await availablePort();const profile=path.join(root,'chrome-profile'),downloads=path.join(root,'downloads');await mkdir(downloads);
@@ -284,7 +286,9 @@ try {
  async function publicationJourney({seed,grant}){
    return browserPublicRequest({publisher:await page(debug,local.origin,true),visitor:await page(debug,local.origin,true),newContext:()=>page(debug,local.origin,true),local,root,seed,grant,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks});
  }
- if(publicOnly){
+ async function releaseWaitJourney(c){await observeStage('journey.browserReleaseWaits',()=>browserReleaseWaits({c,local,click,set,saved,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests}));}
+ if(releaseWaitOnly){await releaseWaitJourney(a);
+ }else if(publicOnly){
    await navigate(a,'about:blank');await closeLocalRuntime();local=await startLocal({root:path.join(root,'public-request-browser'),bindings:{
      ...participantBindings(),PUBLIC_REQUEST_MODE:'selected-public-request-v1',REQUEST_APPLICATION_MODE:'verified-applicant-v1',
      LOCAL_APPLICANT_SESSION:crypto.randomUUID(),LOCAL_APPLICANT_LOGIN:'applicant@example.test',
@@ -516,6 +520,8 @@ try {
  const consumer=await page(debug,local.origin),freshConsumer=await page(debug,local.origin);await login(consumer,local.origin);
  const consumerResult=await browserConsumerReassessment({c:consumer,fresh:freshConsumer,origin:local.origin,env:{...process.env,AUGNES_WEB_ORIGIN:local.origin,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+local.env.LOCAL_SESSION},root,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks});
  await browserReassessmentSafety({observe:observeStage,failure:observation.failure,c:consumer,seed:consumerResult.seed,root,newPage:origin=>page(debug,origin),login,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests});
+ for(const tab of clients)await navigate(tab,'about:blank');await closeLocalRuntime();local=await startLocal({root:path.join(root,'release-waits')});
+ const releasePage=await page(debug,local.origin);await login(releasePage,local.origin);await releaseWaitJourney(releasePage);
  }
  assert.deepEqual(interceptionErrors,[]);
  assert.equal(exceptions,0);assert.equal(external,0);assert.equal(unexpectedFailures,0);assert.equal(expectedFailures.size,0);

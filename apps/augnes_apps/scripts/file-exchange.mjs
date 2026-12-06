@@ -122,9 +122,8 @@ async function run() {
   if(setup==='continue-project'){
     if(!action||args.length!==1)throw Error('Use continue-project PROJECT_ID NEW_TASK_SETUP.json.');
     const c=await openFileProject(process.env.AUGNES_WEB_ORIGIN,action),continuing=await c.continuation();
-    if(!continuing.saved||continuing.saved.project_id!==c.project.project_id)throw Error('Project continuation unavailable.');
     await newJson(args[0],{format:'augnes_web_file_task.v1',origin:process.env.AUGNES_WEB_ORIGIN,workspace_id:c.project.workspace_id,project_id:c.project.project_id,work_id:continuing.saved.work_id});
-    return {project:c.project,saved:continuing.saved};
+    return {project:c.project,...continuing};
   }
   if(['search','inspect-match','select-match'].includes(setup)) {
     const {project,search,inspectMatch}=await openFileProject();
@@ -150,7 +149,7 @@ async function run() {
     if (!action || args.length !== 1) throw new Error('Use select "Exact task title" NEW_SETUP.json');
     let match, cursor;
     do {
-      const page = await tasks(cursor);
+      const page = await tasks(cursor, {observeReleases:false});
       for (const item of page.items.filter(t=>t.goal===action)) {
         if (match) throw new Error('Several tasks have this title. Use search, inspect-match and select-match to choose the intended saved basis.');
         match = item;
@@ -218,6 +217,25 @@ async function run() {
     return client.sendReturn(pending,action==='check-use');
   }
   if (action === 'context') return client.planning.current();
+  if (action === 'resume') {
+    if (args.length) throw Error('Use resume with the selected task setup.');
+    return client.planning.resume();
+  }
+  if (action === 'prepare-release-wait') {
+    if (args.length !== 2) throw Error('Use prepare-release-wait CONDITION.json NEW_PENDING.json. Include package_name, after_version, decision and next_check.');
+    const condition = JSON.parse(await readFile(args[0], 'utf8'));
+    const pending = await client.planning.prepareReleaseWait(condition);
+    await newJson(args[1], {kind:'release_wait', setup_digest:client.setupDigest, pending});
+    return {status:'prepared', work_id:pending.work_id, expected:pending.expected, definition:pending.body.definition,
+      notes:pending.body.notes, retained_files:pending.body.files,
+      next_action:'Review the notes, then use commit-release-wait with this pending file. Use check-release-wait after an uncertain save. To stop this check, remove its note in a later ordinary save.'};
+  }
+  if (action === 'commit-release-wait' || action === 'check-release-wait') {
+    if (args.length !== 1) throw Error('Choose this task’s release wait pending file.');
+    const journal = JSON.parse(await readFile(args[0], 'utf8'));
+    if (journal.kind !== 'release_wait' || journal.setup_digest !== client.setupDigest) throw Error('Choose a release wait prepared for this task setup.');
+    return client.planning.sendReleaseWait(journal.pending, action === 'check-release-wait');
+  }
   if (action === 'check-note-source') {
     if (args.length !== 2) throw Error('Use check-note-source REVISION NOTE_NUMBER.');
     return client.planning.checkNoteSource(Number(args[0]), Number(args[1]));

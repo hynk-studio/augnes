@@ -14,6 +14,8 @@ import { checkPublicationClient } from './test-web-planning-publication-client.m
 import { checkLargeExchanges } from './web-planning-large-exchange-checks.mjs';
 import { checkWorkSearch } from './web-planning-search-checks.mjs';
 import { checkReturnReassessment } from './web-planning-reassessment-checks.mjs';
+import { checkReleaseWaits } from './web-planning-release-wait-checks.mjs';
+import { checkReleaseWaitAgent } from './web-planning-release-wait-agent-checks.mjs';
 import { checkReturnContinuation } from './web-planning-return-checks.mjs';
 import { checkFileExchanges } from './web-planning-exchange-checks.mjs';
 import { checkDirections } from "./web-planning-direction-checks.mjs";
@@ -240,6 +242,8 @@ try {
  await group('file-exchanges',()=>checkFileExchanges({start,client,newWork,save,root,passed}));
  await group('return-continuation',()=>checkReturnContinuation({start,client,newWork,save,passed}));
  await group('return-reassessment',()=>checkReturnReassessment({start,client,newWork,save,passed}));
+ await group('release-waits',()=>checkReleaseWaits({start,client,newWork,save,passed}));
+ await group('release-wait-agent',()=>checkReleaseWaitAgent({start,root,passed}));
  await group('participation',()=>checkParticipation({start,client,newWork,save,passed}));
  await group('public-requests',()=>checkPublicRequests({start,client,newWork,save,passed}));
  await group('public-project-directory',()=>checkProjectDirectory({root,passed}));
