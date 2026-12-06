@@ -41,10 +41,25 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
   await button(c,'View image: handoff.png','#reassessment-selected');
   assert.deepEqual(await c.eval("[...$('reassessment-selected').querySelector('canvas[role=img]').getContext('2d').getImageData(0,0,2,1).data]"),[255,32,0,255,0,64,255,255]);
   assert.equal(await imageReads(),1,'PNG bytes came from the selected evidence work and revision');
-  async function stepEvidence(key,expected){
-    await c.eval("$('reassessment-evidence').focus()");
-    for(const type of ['keyDown','keyUp'])await c.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:key==='ArrowUp'?38:40});
-    assert.equal(await c.eval("$('reassessment-evidence').value"),expected);
+  async function selectNextEvidence(expected) {
+    // Both saved files are labelled "Revision …". Native type-ahead cycles
+    // their options on Mac and Linux, including while a response is paused.
+    await c.eval(`(() => {
+      const select = $('reassessment-evidence');
+      select.focus();
+      delete select.dataset.trustedChange;
+      select.addEventListener('change', event => {
+        select.dataset.trustedChange = String(event.isTrusted);
+      }, {once: true});
+    })()`);
+    const key = {key: 'r', code: 'KeyR', windowsVirtualKeyCode: 82};
+    await c.send('Input.dispatchKeyEvent', {...key, type: 'keyDown', text: 'r'});
+    await c.send('Input.dispatchKeyEvent', {...key, type: 'keyUp'});
+    const selected = await c.eval(`(() => {
+      const select = $('reassessment-evidence');
+      return {value: select.value, trusted: select.dataset.trustedChange === 'true'};
+    })()`);
+    assert.deepEqual(selected, {value: expected, trusted: true});
   }
   const cleared=()=>c.eval("!$('reassessment-selected').childElementCount && reassessmentView.selection===null");
   // Hold each genuine response while the user selects the neighboring file.
@@ -53,13 +68,13 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
     const held=await barrier(c,path);
     await trigger();await held.wait();
     try {
-      await stepEvidence('ArrowUp',pick);
+      await selectNextEvidence(pick);
       assert.equal(await cleared(),true,'changing the evidence clears its old content before another inspection');
     } finally { await held.release(); }
     assert.equal(await cleared(),true,'a late response cannot restore old evidence: '+path);
   }
   await changeDuringRead('/api/work/'+seed.a.work_id+'/inspect-use',()=>click(c,'reassessment-inspect'));
-  await stepEvidence('ArrowDown',imagePick);await click(c,'reassessment-inspect');await settled(c);
+  await selectNextEvidence(imagePick);await click(c,'reassessment-inspect');await settled(c);
   await changeDuringRead(imagePath,()=>c.eval("[...$('reassessment-selected').querySelectorAll('button')].find(b=>b.textContent==='View image: handoff.png').click()"));
   assert.equal(await imageReads(),2);
   await click(c,'reassessment-inspect');await settled(c);
