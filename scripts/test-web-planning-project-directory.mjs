@@ -209,6 +209,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const home = await (await visit('/')).text();
     assert(home.includes('href="/public-projects"'), 'signed-out participants can reach the directory without a known URL');
     assert(home.includes('href="/public-projects.json"'), 'a signed-out client can discover the JSON directory from home');
+    assert(home.includes('who-can-take-part-in-the-public-beta'), 'the signed-out home links to the participation conditions');
     const browse = await directory(publicOrigin);
     assert.equal(browse.projects.length, 3);
     const times = browse.projects.map(p => p.listed_at);

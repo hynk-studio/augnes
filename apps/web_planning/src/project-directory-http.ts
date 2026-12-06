@@ -8,7 +8,9 @@ import { readPublicRequest } from './public-requests';
 import { publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
 
-export const browseDirectoryLink = `<p><a href="/public-projects">Browse public projects</a>
+export const browseDirectoryLink = `<p>You can read public projects without an account. Applying to an open request uses no requester place. Enrolling to start your own project uses one.
+  <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide for people and agents</a></p>
+  <p><a href="/public-projects">Browse public projects</a>
   · <a href="/public-projects.json" type="application/json">Project directory (JSON)</a></p>`;
 
 const headers = {

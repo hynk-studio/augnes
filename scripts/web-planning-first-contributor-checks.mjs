@@ -103,6 +103,8 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   assert.equal(projection.intake.sign_in, emailApplicantLogin ? 'verified_email' : 'configured_account');
   assert.equal(projection.intake.requester_seat_required, false);
   assert.deepEqual(projection.intake.shared_with_owner, ['offer', 'verified_email']);
+  assert(publicPage.includes(emailApplicantLogin ? 'your verified email' : 'an account accepted by the linked application page'));
+  assert(publicPage.includes('shares your offer and verified email with the project owner'));
   const applyUrl = projection.intake.url;
   assert.equal(applyUrl, requestOrigin + '/apply/' + id);
   assert(publicPage.includes(applyUrl));
