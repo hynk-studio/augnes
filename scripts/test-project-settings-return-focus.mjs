@@ -48,7 +48,7 @@ export function runProjectSettingsReturnFocusControls({ ownerSource, linkSource 
   const linkCode = compile(linkSource, "project-settings-link.tsx");
 
   const ownedFixtures = [];
-  function fixture({ hash = "", settingsPresent = true, identityPresent = true } = {}) {
+  function fixture({ hash = "", settingsPresent = true, identityPresent = true, landingTarget = null } = {}) {
     const listeners = new Map();
     const frames = [];
     const focused = [];
@@ -93,6 +93,10 @@ export function runProjectSettingsReturnFocusControls({ ownerSource, linkSource 
     vm.runInNewContext(effectCode, { module, window,
       projectSettingsRef: { current: settingsPresent ? settings : null },
       projectIdentityRef: { current: identityPresent ? identity : null },
+      workspaceLandingRef: { current: landingTarget ? { querySelector(selector) {
+        assert.equal(selector, '#project-management-title, [data-blank-state-primary-action]:not(:disabled)');
+        return target(landingTarget);
+      } } : null },
       PROJECT_SETTINGS_ACTIVATION_EVENT: linkExports.PROJECT_SETTINGS_ACTIVATION_EVENT,
     }, { timeout: 1000 });
     const instance = {
@@ -234,6 +238,19 @@ export function runProjectSettingsReturnFocusControls({ ownerSource, linkSource 
     const f = fixture({ hash: "#project-settings", settingsPresent: false, identityPresent: false });
     const cleanup = f.mount();
     try { assert.equal(f.pending, 0); } finally { cleanup(); }
+  });
+
+  control("workspace_default_without_settings_owner", () => {
+    for (const landingTarget of ["choose-project-heading", "locate-folder-button"]) {
+      const f = fixture({ hash: "#elsewhere", settingsPresent: false, identityPresent: false, landingTarget });
+      const cleanup = f.mount();
+      try {
+        assert.equal(f.pending, 0);
+        f.hash("#project-settings");
+        f.flush();
+        assert.equal(f.active, landingTarget);
+      } finally { cleanup(); }
+    }
   });
 
   const passed = controls.every(entry => entry.status === "pass");
