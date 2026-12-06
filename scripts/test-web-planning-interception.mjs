@@ -250,8 +250,16 @@ async function checkDirectStorePreparation() {
     const existing = path.join(owned, 'existing');
     await mkdir(existing);
     const broken = prepareBrowserDirectStores(owned, [existing, queued], () => assert.fail('existing store reused'));
-    await assert.rejects(broken.ready(queued), { code: 'EEXIST' });
-    await assert.rejects(broken.close(), { code: 'EEXIST' });
+    const preparationError = await broken.ready(queued).then(
+      () => assert.fail('failed preparation marked ready'),
+      error => error,
+    );
+    assert.equal(preparationError.code, 'EEXIST');
+    await broken.close(preparationError); // Already reported by the consumer.
+    await assert.rejects(broken.close(), error => error === preparationError);
+    const journeyError = new Error('independent journey failure');
+    await assert.rejects(broken.close(journeyError), error => error instanceof AggregateError &&
+      error.errors.length === 2 && error.errors[0] === journeyError && error.errors[1] === preparationError);
     assert.throws(() => prepareBrowserDirectStores(owned, [queued, tmpdir()], () => assert.fail()), /owned_direct_runtime_required/);
     assert.deepEqual((await readdir(owned)).sort(), ['existing', 'first']);
   } finally {

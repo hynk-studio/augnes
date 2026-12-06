@@ -38,12 +38,16 @@ export function prepareBrowserDirectStores(ownedRoot, roots, migrate) {
   for (const directory of roots.map(ownedDirectory)) prepare(directory);
   return {
     ready: root => prepare(ownedDirectory(root)),
-    async close() {
+    async close(primaryError) {
       closing = true;
       try {
         await last;
       } catch (error) {
-        if (error !== stopped) throw error;
+        if (error === stopped || error === primaryError) return;
+        if (primaryError !== undefined) {
+          throw new AggregateError([primaryError, error], 'Browser journey and D1 preparation failed');
+        }
+        throw error;
       }
     },
   };

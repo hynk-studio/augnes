@@ -544,15 +544,24 @@ try {
  for(const tab of clients)await navigate(tab,'about:blank');await closeLocalRuntime();local=await startLocal({root:path.join(root,'release-waits')});
  const releasePage=await page(debug,local.origin);await login(releasePage,local.origin);await releaseWaitJourney(releasePage);
  }
+ await directStores?.close();
  assert.deepEqual(interceptionErrors,[]);
  assert.equal(exceptions,0);assert.equal(external,0);assert.equal(unexpectedFailures,0);assert.equal(expectedFailures.size,0);
  console.log(JSON.stringify({web_planning_browser_checks:checks,acknowledgement_checks:acknowledgementChecks,actual_agent_read:false,sites_ingress_verified:false,cloudflare_access_hosted_verified:false,external_requests:external,script_exceptions:exceptions}));
-} catch(error){primaryError=error;observation.failure('owner',error);throw error;}
+} catch (error) {
+  primaryError = error;
+  try {
+    await directStores?.close(error);
+  } catch (combinedFailure) {
+    primaryError = combinedFailure;
+  }
+  observation.failure('owner', primaryError);
+  throw primaryError;
+}
 finally {
   let cleanupFailure;
   try {
     await settleWebPlanningBrowser({primary:primaryError,observe:observeStage,steps:[
-      ...(directStores ? [{name:'direct_stores',run:()=>directStores.close()}] : []),
       ...clients.map(c=>({name:'cdp',run:()=>c.close()})),
       ...(processRecord?[{name:'chrome',run:()=>terminateOwnedProcessTree(processRecord)}]:[]),
       {name:'browser_identity',run:()=>browserUse?.finish()},
