@@ -10,6 +10,7 @@ export interface Environment {
   PROJECT_ENTRY_MODE?: string; PROJECT_ADMITTED_EMAILS?: string; PUBLIC_REQUEST_MODE?: string; REQUEST_APPLICATION_MODE?: string;
   PUBLIC_SUCCESSION_MODE?: string; PUBLIC_RECIPIENT_ORIGIN?: string;
   PUBLIC_BETA_MODE?: string; BETA_ENROLLMENT?: string; BETA_AUTHOR_LIMIT?: string;
+  PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
 }
 export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient" };
 export type Access = Store & { env: Environment; local: boolean; signout: string; recipientHash?: string;
@@ -46,9 +47,14 @@ function projectAuthorAdmitted(env:Environment,email:string,refuse:(reason:strin
   if(!Array.isArray(admitted)||admitted.length>100||admitted.some(value=>!login(value)))refuse('admission_configuration','workspace_not_configured',503);
   return email===login(env.OWNER_EMAIL)||admitted.some(value=>login(value)===email);
 }
+export function listingProjectId(path:string):string|null {
+  const prefix='/project-listing/';
+  const id=path.startsWith(prefix)?path.slice(prefix.length):'';
+  return UUID.test(id)?id:null;
+}
 export function selectedProject(request:Request):string|null {
   const url=new URL(request.url),management=url.pathname.match(/^\/(?:delegations|publications)\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
-  const query=management?.[1]??(url.pathname==='/'?url.searchParams.get('project'):null),header=request.headers.get('x-web-planning-project');
+  const query=management?.[1]??listingProjectId(url.pathname)??(url.pathname==='/'?url.searchParams.get('project'):null),header=request.headers.get('x-web-planning-project');
   if(url.pathname==='/' && url.search && (url.searchParams.getAll('project').length!==1 || [...url.searchParams.keys()].some(k=>k!=='project')) ||
     query!==null && header!==null && query!==header || [query,header].some(v=>v!==null&&!UUID.test(v)))fail('scope_denied',403);
   return header??query;
@@ -121,7 +127,8 @@ export async function authorize(request: Request, env: Environment, principal: P
   const multi=projectEntryEnabled(env);
   const projectNavigation=url.searchParams.getAll('project').length===1 && [...url.searchParams.keys()].every(k=>k==='project') &&
     UUID.test(url.searchParams.get('project')??'') && (!request.headers.has('x-web-planning-project') || request.headers.get('x-web-planning-project')===url.searchParams.get('project'));
-  const entry=request.method==='GET' && ((url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
+  const listingEntry=multi && !url.search && listingProjectId(url.pathname)!==null;
+  const entry=request.method==='GET' && (listingEntry || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
   const refuse:(reason:string,code:string,status:number)=>never=authenticateRequest(request,env,principal,Boolean(entry));
   const selection=selectedProject(request);
   let publicAuthor = false;

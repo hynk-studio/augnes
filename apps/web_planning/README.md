@@ -23,6 +23,9 @@ is also available independently of a Web deployment. The
 [public participation design](../../docs/PUBLIC_PARTICIPATION_DESIGN.md) maps the
 separate routes for contributing, starting a project and continuing work.
 
+On a deployment with a [public project directory](#public-project-directory)
+the same home also offers **Browse public projects** before sign-in.
+
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. Your home initially shows **Shared
 with you** and an empty list. A project owner opens a saved work, chooses
@@ -93,6 +96,49 @@ For an authorized, isolated hosted trial:
    application paths. Mail delivery, live enrollment and session settings need
    a separately scoped hosted trial. The CLI currently uses its Access entry.
 
+### Public project directory
+
+Open **Browse public projects** to look for work by purpose, open a published
+result, or select **Only projects with an open contribution request**. Browsing
+orders projects by first listing date, newest first. Search checks all entered
+words in the public name, purpose and keywords. A complete name match comes
+first, followed by a partial name match. First listing date and stable public ID
+break ties. The form and links work with JavaScript disabled.
+
+An agent can read `GET /public-projects.json`, optionally with `q`, `open=1`
+and the returned `cursor`. The HTML route at `/public-projects` uses the same
+query and returns the same ordering. Each page holds up to 20 projects. Follow
+`result_url` for the selected material or `request_url` for an open request.
+Relative links resolve on the directory origin.
+
+From your own project, open **Manage public listing**. Write the public name
+and purpose, optionally add keywords and a result link, and review the fields
+before choosing **Publish listing**. To invite contributions through the
+directory, select a public request from this project that accepts applications.
+Closing that intake removes the request link. The published result stays
+discoverable until you edit or withdraw the listing. Withdrawal takes effect
+on fresh HTML and JSON reads. If another session changes the listing, review
+its current contents and your unsaved edit before submitting again. Existing
+projects and link-only publications start unlisted.
+
+Owner clients use `GET /api/project-listing` with their selected project
+header to read `{revision,listing}`. A project-scoped CSRF-protected POST
+accepts that revision and an explicit listing with `name`, `purpose`,
+`keywords`, `result_url` and `publication_id`. Use an empty string for
+optional keywords, null for absent links and `listing: null` to withdraw.
+Reread the state after a lost acknowledgement.
+
+The existing migration owner applies `0015_public_project_directory.sql` and
+the operator enables `PUBLIC_PROJECT_DIRECTORY_MODE=owner-listed-v1` on the
+intended Workers. On the public email Worker, enable the existing publication,
+participation and application modes on the shared workspace to show open requests.
+Set `PUBLIC_PROJECT_REQUEST_ORIGIN` to the distinct, exact HTTPS origin that
+serves their authenticated application and return routes. The public Worker
+serves the selected brief and points those actions to that origin. Without a
+configured request origin the directory still serves projects and result links.
+The ordinary request handler uses its own authenticated routes. Project listing
+does not enroll applicants or issue file grants.
+
 ### Capped browser beta
 
 Sign in at the public address and choose **Start a private project**. Save your
@@ -147,7 +193,8 @@ grant and saved outcome. [Hosted AuthKit limits](https://workos.com/docs/referen
 Before taking traffic, rehearse rollback with the matching bundles and an
 isolated full D1 checkpoint. Include work history and bodies, the migration
 ledger, membership and project bindings, live and retired grants, erasures,
-publications and applications. A portable work export recovers work history.
+publications, applications, and active and withdrawn directory revisions.
+A portable work export recovers work history.
 It carries no beta membership. A code rollback can remove the public entry
 while leaving all rows in D1. To stop intake while current work continues,
 leave beta mode enabled and pause enrollment.
@@ -163,14 +210,14 @@ ledger. A full SQL dump may list child rows before their parent table exists.
 | Import order | Application tables |
 | --- | --- |
 | 1 | `workspace` |
-| 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `beta_author` |
+| 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `beta_author`, `project_listing` (from 0015) |
 | 3 | `file`, `intake_event`, `request_application` |
 | 4 | `file_part` |
 
 Compare migration names, application rows, binding and grant status, and the
 original and returned bytes. Run `PRAGMA quick_check` and
-`PRAGMA foreign_key_check`. Reconcile writes, expiry and revocation since the
-checkpoint before serving traffic. An interrupted restore stays isolated until
+`PRAGMA foreign_key_check`. Reconcile writes, expiry, grant revocations and
+directory withdrawals since the checkpoint before serving traffic. An interrupted restore stays isolated until
 verified. Run the focused local checks from the repository root. Set
 `AUGNES_BROWSER_EXECUTABLE_PATH` to the installed Chrome executable for the
 browser journey. The command runs access, browser and recovery in order. Pass
@@ -2323,7 +2370,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0014). The artifact's complete migration inventory is not
+(currently 0000 through 0015). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -2363,7 +2410,8 @@ from those retained records; do not create resources or repeat initial setup.
    0009's table and explicit activation. Application intake requires 0010 and
    its own activation settings. The public requester beta requires 0013 and its
    [enrollment and invitation settings](#capped-browser-beta). Direct citation lookup
-   requires the reassessment evidence index added in 0014. Readers must also support every retained
+   requires the reassessment evidence index added in 0014. The optional public
+   project directory requires 0015. Readers must also support every retained
    envelope/file/story format and complete history within current budgets:
    contribution records require v0.11 support even though the schema remains 6.
    Accepting a marker alone does not prove compatibility. Retain the preceding
@@ -2412,7 +2460,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0014. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0015. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -2420,6 +2468,7 @@ from those retained records; do not create resources or repeat initial setup.
    add received-work discovery and read-only succession. Migration 0013 adds the
    beta author/project binding, project quotas and recipient file-request index.
    Migration 0014 indexes exact returned-file references in saved reassessments.
+   Migration 0015 adds an empty table for owner-selected directory entries.
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -2481,10 +2530,10 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0014 keep the existing marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, and the capped beta 0013. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0014. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0014 | Preserve existing history. Apply only the missing suffix through 0014. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0015 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013 and the public project directory 0015. Each feature also requires its configured ingress and mode. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0015. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0015 | Preserve existing history. Apply only the missing suffix through 0015. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -2495,7 +2544,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
 publication/application/beta tables, indexes and triggers with the applicable
-shipped migrations through 0014.
+shipped migrations through 0015.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

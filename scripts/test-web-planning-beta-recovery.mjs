@@ -12,6 +12,7 @@ import { canonical, hash, headBinding } from '../apps/web_planning/src/contract.
 import { writeExchange } from '../apps/web_planning/src/exchange-write.ts';
 import { digestBytes } from '../apps/web_planning/src/files.ts';
 import { activeGrant, createGrant, participantContext, participantWrite, revokeGrant } from '../apps/web_planning/src/participation.ts';
+import { ownerListing, readDirectory, saveListing } from '../apps/web_planning/src/project-directory.ts';
 import { createProject, listProjects } from '../apps/web_planning/src/projects.ts';
 import { downloadFile, readWork } from '../apps/web_planning/src/store.ts';
 
@@ -24,13 +25,14 @@ const config = JSON.parse(await readFile(path.join(webRoot, 'wrangler.cloudflare
 const migrations = path.join(webRoot, 'drizzle'), oldMigrations = path.join(root, 'through-0012');
 const beta = {PUBLIC_BETA_MODE:'capped-email-v1', BETA_AUTHOR_LIMIT:'2', BETA_ENROLLMENT:'open',
   PROJECT_ENTRY_MODE:'admitted-private-v1', PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
-  PUBLIC_RECIPIENT_ORIGIN:'https://public.example.test', PARTICIPATION_MODE:'verified-recipient-v1'};
+  PUBLIC_RECIPIENT_ORIGIN:'https://public.example.test', PARTICIPATION_MODE:'verified-recipient-v1',
+  PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1'};
 const principalHash = hash('requester@example.test'), recipient = 'recipient@example.test';
 // D1 enforces foreign keys during import. Load saved revisions before file
 // bodies as the file-quota trigger also consults the revision format.
 const dataGroups = [
   ['workspace'],
-  ['revision','erased','participation','continuation','public_request','beta_author'],
+  ['revision','erased','participation','continuation','public_request','beta_author','project_listing'],
   ['file','intake_event','request_application'],
   ['file_part'],
 ].map(group => group.map(name => 'web_planning_' + name));
@@ -46,7 +48,8 @@ async function cli(folder, label, args) {
 
 const flags = {direct:true, bindings:beta};
 function owner(server, project) {
-  return {...fixtureScope,...project, DB:server.db, env:server.env, principalHash, ownerHash:principalHash, projectEntry:true};
+  return {...fixtureScope,...project, DB:server.db, env:server.env, principalHash, ownerHash:principalHash,
+    ...(project ? {} : {projectEntry:true})};
 }
 function identifiers(project) {
   return {workspace_id:project.workspace_id,project_id:project.project_id};
@@ -103,6 +106,7 @@ try {
   const upgraded = await snapshot(server.db);
   for (const [table,digest] of Object.entries(before)) assert.equal(upgraded[table],digest,table+' changed during migration');
   assert.equal(upgraded.web_planning_beta_author,hash(canonical([])));
+  assert.equal(upgraded.web_planning_project_listing,hash(canonical([])));
   assert.equal((await enrollBetaAuthor(server.env,server.db,principalHash)).status,'enrolled');
   const betaEntry = {...owner(server),betaAuthor:true};
   const current = await createProject(betaEntry,projectInput('B'));
@@ -113,6 +117,15 @@ try {
     ...issued.scope,kind:'return',basis:issued.event.item.ref,expected:issued.event.head,request_key:randomUUID(),
     message:'Corrected.',next_action:'Owner review.',files:[file('Beta return.\r\n')]},false);
   assert.equal(returned.outcome,'saved');
+  const publicMaterial = {name:'Notice review',purpose:'Compare published notices.',keywords:'notices',
+    result_url:'/research/openrefine-recipes',publication_id:null};
+  const retiredMaterial = {...publicMaterial,name:'Historical notices'};
+  const activeListing = await saveListing(owner(server,current.project),{revision:0,listing:publicMaterial});
+  const oldListing = await saveListing(owner(server,old.project),{revision:0,listing:retiredMaterial});
+  const withdrawnListing = await saveListing(owner(server,old.project),{revision:oldListing.revision,listing:null});
+  assert.deepEqual(withdrawnListing,{revision:2,listing:null});
+  const checkpointDirectory = await readDirectory({...server.env,DB:server.db},new URLSearchParams());
+  assert.deepEqual(checkpointDirectory.projects.map(p=>p.name),[publicMaterial.name]);
   const checkpoint = await snapshot(server.db);
   assert.deepEqual(Object.keys(checkpoint).sort(),['web_planning_schema',...dataGroups.flat()].sort());
   const sourceLedger = (await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results;
@@ -125,10 +138,11 @@ try {
   const dumps = dataGroups.map((_,index)=>path.join(root,'data-'+index+'.sql'));
   for (const [index,tables] of dataGroups.entries())
     await cli(source,'beta-export-'+index,['export','DB','--no-schema','--table',...tables,'--output',dumps[index]]);
-  // This revocation occurs after the recovery point. A restored target must
-  // remain isolated until the operator reconciles such later changes.
+  // The grant revocation and directory withdrawal occur after the recovery
+  // point. Reconcile both before serving the restored target.
   server = await startLocal({root:sourceRuntime,...flags,initialize:false});
   await revoke(server,current.project,issued);
+  const afterCheckpoint = await saveListing(owner(server,current.project),{revision:activeListing.revision,listing:null});
   await stop();
   server = await startLocal({root:restoredRuntime,...flags});
   await stop();
@@ -143,6 +157,16 @@ try {
   assert.deepEqual(await betaEnrollment(server.env,server.db,principalHash),{status:'enrolled',projectId:current.project.project_id});
   assert.equal((await enrollBetaAuthor(server.env,server.db,hash('new@example.test'))).status,'paused');
   assert.deepEqual((await listProjects({...owner(server),betaAuthor:true})).projects,[current.project]);
+  const restoredEnv = {...server.env,DB:server.db};
+  await assert.rejects(readDirectory({...restoredEnv,PUBLIC_PROJECT_DIRECTORY_MODE:undefined},new URLSearchParams()),
+    error=>error.code==='directory_unavailable');
+  assert.deepEqual(await readDirectory(restoredEnv,new URLSearchParams()),checkpointDirectory);
+  assert.deepEqual(await ownerListing(owner(server,current.project)),activeListing);
+  await assert.rejects(saveListing(owner(server,old.project),{revision:0,listing:retiredMaterial}),
+    error=>error.status===409 && error.code==='listing_changed');
+  assert.deepEqual(await ownerListing(owner(server,old.project)),withdrawnListing);
+  assert.deepEqual(await saveListing(owner(server,current.project),{revision:activeListing.revision,listing:null}),afterCheckpoint);
+  assert.deepEqual(await readDirectory(restoredEnv,new URLSearchParams()),{projects:[],next:null});
   await assert.rejects(activeGrant(guest(server,old.project),retired.grant.id),error=>error.code==='participation_unavailable');
   const restoredGuest = guest(server,current.project);
   const visible = await participantContext(restoredGuest,issued.grant.id);
@@ -152,7 +176,7 @@ try {
   assert.equal((await readWork(owner(server,old.project),old.saved.work_id))[0].fingerprint,old.saved.fingerprint);
   await revoke(server,current.project,issued);
   await assert.rejects(activeGrant(restoredGuest,issued.grant.id),error=>error.code==='participation_unavailable');
-  console.log('Beta recovery passed: nonempty 0012 upgrade, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment and both pre- and post-checkpoint grant revocation.');
+  console.log('Beta recovery passed: nonempty 0012 upgrade, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.');
 } finally {
   await stop();
 }

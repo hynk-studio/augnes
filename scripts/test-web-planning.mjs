@@ -5,6 +5,7 @@ import { checkScopeJournalRetirement } from './web-planning-scope-journal-checks
 import { checkWorkContinuation } from './web-planning-successor-checks.mjs';
 import { checkContinuationClient } from './test-web-planning-continuation-client.mjs';
 import { checkIndependentProjects } from './web-planning-project-checks.mjs';
+import { checkProjectDirectory } from './test-web-planning-project-directory.mjs';
 import { checkProjectEntryClient } from './test-web-planning-project-entry-client.mjs';
 import { checkParticipation } from './web-planning-participation-checks.mjs';
 import { checkRequestBodies } from './web-planning-request-checks.mjs';
@@ -241,6 +242,7 @@ try {
  await group('return-reassessment',()=>checkReturnReassessment({start,client,newWork,save,passed}));
  await group('participation',()=>checkParticipation({start,client,newWork,save,passed}));
  await group('public-requests',()=>checkPublicRequests({start,client,newWork,save,passed}));
+ await group('public-project-directory',()=>checkProjectDirectory({root,passed}));
  await group('contributions',()=>checkCrossProjectContributions({start,root,passed}));
  await group('method-derivation',()=>checkSelectedMethodDerivation({start,root,passed}));
  await group('need-request',()=>checkNeedDrivenRequest({start,root,passed}));

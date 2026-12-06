@@ -1,0 +1,354 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { headBinding } from '../apps/web_planning/src/contract.ts';
+import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
+import { startLocal } from './web-planning-local-runtime.mjs';
+import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
+import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
+
+const publicOrigin = 'https://recipient.example.test';
+const requestOrigin = 'https://requests.example.test';
+const bindings = {
+  ...projectBindings(), PUBLIC_SUCCESSION_MODE: 'verified-email-home-v1',
+  PUBLIC_REQUEST_MODE: 'selected-public-request-v1', REQUEST_APPLICATION_MODE: 'verified-applicant-v1',
+  PUBLIC_PROJECT_DIRECTORY_MODE: 'owner-listed-v1',
+};
+
+async function createOwner(server, actor, label) {
+  const account = await projectSession(server, actor);
+  const { project, saved } = await projectOk(account, '/api/projects', projectInput(label));
+  const session = await projectSession(server, actor, project);
+  return { project, saved, session };
+}
+
+async function createInvitations(owner) {
+  const { saved, session } = owner;
+  const work = '/api/work/' + saved.work_id;
+  const file = Buffer.from('Run the recipe with these three rows.');
+  const request = await projectOk(session, work + '/exchanges/save', {
+    kind: 'request', basis: null, expected: headBinding(saved), request_key: randomUUID(),
+    message: 'Check this recipe.', next_action: 'Return a replay.', files: [{
+      name: 'recipe.txt', media_type: 'text/plain', bytes: file.length,
+      digest: 'sha256:' + createHash('sha256').update(file).digest('hex'), data: file.toString('base64'),
+    }],
+  });
+  const grant = await projectOk(session, work + '/participation/create', {
+    grant_id: randomUUID(), request: request.item.ref, expected: request.head,
+    recipient: 'designated-reader@example.test', brief: 'Repeat the recipe.', next_action: 'Return your observation.',
+    indices: [0], expires: Date.now() + 7200000,
+  });
+  async function publish(title) {
+    const publication = await projectOk(session, work + '/public-requests/create', {
+      publication_id: randomUUID(), request: request.item.ref, expected: request.head, grant_id: grant.id,
+      summary: { project: 'Data methods', title, purpose: 'Reuse a recipe.', need: 'One independent replay.',
+        reason: 'Check another export.', evidence: 'A three-row fixture.', expected_return: 'A short replay report.',
+        checking_use: 'The author compares the normalized cells.' },
+      expires: Date.now() + 3600000, confirm: 'publish-selected-request',
+    });
+    const intake = work + '/public-requests/' + publication.id + '/applications/intake';
+    await projectOk(session, intake, { operation_id: randomUUID(), expected_version: 0, enabled: true });
+    return { id: publication.id, intake };
+  }
+  return { linked: await publish('Replay the recipe'), linkOnly: await publish('Specialist invitation') };
+}
+
+// The normal project session binds all existing work writes to its scope. The
+// directory JSON endpoint uses the selected project's header and its CSRF token.
+function manage(server, session, revision, listing) {
+  return server.mf.dispatchFetch(server.origin + '/api/project-listing', {
+    method: 'POST', headers: { cookie: session.cookies, origin: server.origin, 'x-csrf-token': session.csrf,
+      'content-type': 'application/json', 'x-web-planning-project': session.project.project_id },
+    body: JSON.stringify({ revision, listing }),
+  });
+}
+async function success(response, status = 200) {
+  const body = await response.text();
+  assert.equal(response.status, status, body);
+  return JSON.parse(body);
+}
+function hidden(form, name) {
+  const input = [...form.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]).find(tag => tag.includes(`name="${name}"`));
+  const value = input?.match(/\bvalue="([^"]*)"/i)?.[1];
+  assert.notEqual(value, undefined, 'missing form field ' + name);
+  return value;
+}
+async function ownerForm(server, owner, action, origin = server.origin) {
+  const route = '/project-listing/' + owner.project.project_id;
+  assert(owner.session.html.includes(`href="${route}"`), 'ordinary project links to its listing form');
+  const auth = owner.session.cookies.split('; ')[0];
+  const response = await server.mf.dispatchFetch(origin + route, { headers: { cookie: auth } });
+  const html = await response.text();
+  assert.equal(response.status, 200, html);
+  const form = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gi)].map(m => m[0])
+    .find(f => f.includes(`value="${action}"`) && f.includes(`action="${route}"`));
+  assert(form, 'missing listing ' + action + ' form');
+  const csrf = hidden(form, 'csrf');
+  const revision = Number(hidden(form, 'revision'));
+  return { form, revision, submit(fields = {}, token = csrf) {
+    const cookies = [auth, ...response.headers.getSetCookie().map(cookie => cookie.split(';')[0])].join('; ');
+    const body = new URLSearchParams({ csrf: token, revision: String(revision), action, ...fields });
+    return server.mf.dispatchFetch(origin + route, { method: 'POST', redirect: 'manual',
+      headers: { cookie: cookies, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+  } };
+}
+function listing(name, purpose, extra = {}) {
+  return { name, purpose, keywords: '', result_url: null, publication_id: null, ...extra };
+}
+
+async function createBetaOwner(server, provider) {
+  const send = (path, cookie, init = {}) => server.mf.dispatchFetch(publicOrigin + path, { redirect: 'manual', ...init,
+    headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
+  const cookiePair = value => value.split(';')[0];
+  const start = await send('/auth/login', '', { method: 'POST', headers: { origin: publicOrigin } });
+  assert.equal(start.status, 303);
+  const challenge = new URL(start.headers.get('location')).searchParams;
+  const code = provider.issue(challenge.get('code_challenge'), 'new-owner@example.test');
+  const callback = await send('/auth/callback?' + new URLSearchParams({ code, state: challenge.get('state') }),
+    cookiePair(start.headers.getSetCookie()[0]));
+  assert.equal(callback.status, 303);
+  const session = cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
+  const withCsrf = response => [session, ...response.headers.getSetCookie().map(cookiePair)].join('; ');
+  const home = await send('/', session);
+  const join = (await home.text()).match(/<form\b[^>]*action="\/beta\/enroll"[^>]*>[\s\S]*?<\/form>/)?.[0];
+  assert(join, 'verified beta owner can explicitly enroll');
+  const admitted = await send('/beta/enroll', withCsrf(home), { method: 'POST',
+    headers: { origin: publicOrigin, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ csrf: hidden(join, 'csrf') }).toString() });
+  assert.equal(admitted.status, 303, await admitted.clone().text());
+  const chooser = await send('/projects', session);
+  const csrf = (await chooser.text()).match(/name="csrf-token" content="([^"]+)"/)?.[1];
+  assert(csrf, 'project chooser issues a scoped write token');
+  const created = await success(await send('/api/projects', withCsrf(chooser), { method: 'POST',
+    headers: { origin: publicOrigin, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+    body: JSON.stringify(projectInput('Beta owner')) }));
+  const editor = await send('/?project=' + created.project.project_id, session);
+  assert.equal(editor.status, 200);
+  return { project: created.project, session: { html: await editor.text(), cookies: session } };
+}
+
+export async function checkProjectDirectory({ root: owned, passed }) {
+  if (!owned) throw new Error('owned_test_root_required');
+  await mkdir(owned, { recursive: true });
+  const root = await mkdtemp(path.join(owned, 'project-directory-'));
+  let server;
+  try {
+    server = await startLocal({ root, bindings });
+    const read = (origin, suffix = '') => server.mf.dispatchFetch(origin + '/public-projects.json' + suffix);
+    async function directory(origin, suffix) {
+      const response = await read(origin, suffix);
+      assert.equal(response.headers.get('set-cookie'), null);
+      assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+      return success(response);
+    }
+    const names = result => result.projects.map(p => p.name);
+    const search = (origin, q) => directory(origin, '?' + new URLSearchParams({ q }));
+    const open = origin => directory(origin, '?open=1');
+    const a = await createOwner(server, 'A', 'Private organizer');
+    const b = await createOwner(server, 'B', 'Private second organizer');
+    const c = await createOwner(server, 'A', 'Private archive');
+    const unlisted = await createOwner(server, 'B', 'Unlisted workbook');
+    const { linked, linkOnly } = await createInvitations(a);
+    assert.deepEqual(names(await directory(server.origin)), []);
+    const directRead = await success(await server.mf.dispatchFetch(server.origin + '/public-requests/' + linkOnly.id + '.json'));
+    assert.equal(directRead.summary.title, 'Specialist invitation');
+    const publicA = listing('OpenRefine', 'Replay a cleaning recipe.', {
+      keywords: 'data cleaning, recipe', result_url: '/research/openrefine-recipes', publication_id: linked.id,
+    });
+    const publicB = listing('OpenRefine Clinic', 'Clean a new export.', { keywords: 'workshop' });
+    const publicC = listing('Recipe Archive', 'Compare OpenRefine exports.', {
+      keywords: 'case studies', result_url: 'https://example.org/records/recipe-v1.csv',
+    });
+    const form = await ownerForm(server, a, 'save');
+    assert.equal(form.revision, 0);
+    assert(!form.form.includes(a.project.name) && !form.form.includes('A_PRIVATE_PURPOSE'));
+    assert.equal((await form.submit(publicA, 'wrong-token')).status, 403);
+    const invalidLink = await form.submit({ ...publicA, result_url: server.origin + '/?project=' + a.project.project_id });
+    assert.equal(invalidLink.status, 422);
+    assert((await invalidLink.text()).includes('role="alert"'), 'a refused disclosure can be corrected in the form');
+    const unicodeLink = 'https://results.example.org/' + '한'.repeat(140);
+    assert(new URL(unicodeLink).href.length > 1000 && unicodeLink.length < 1000);
+    assert.equal((await form.submit({ ...publicA, result_url: unicodeLink })).status, 422);
+    assert.deepEqual((await a.session.request('/api/project-listing')).data, {revision:0,listing:null});
+    const submitted = await form.submit(publicA);
+    assert.equal(submitted.status, 303, await submitted.clone().text());
+    assert.equal(new URL(submitted.headers.get('location'), server.origin).pathname, '/project-listing/' + a.project.project_id);
+    await success(await manage(server, b.session, 0, publicB));
+    await success(await manage(server, c.session, 0, publicC));
+    const changed = await manage(server, b.session, 1, { ...publicB, publication_id: linked.id });
+    assert([400, 403, 404, 409, 422].includes(changed.status), 'another project cannot select the native publication');
+    assert.equal((await b.session.request('/api/project-listing', undefined, { 'x-web-planning-project': a.project.project_id })).status, 403);
+    assert.equal((await server.mf.dispatchFetch(server.origin + '/project-listing/' + a.project.project_id,
+      { headers: { cookie: b.session.cookies } })).status, 403);
+
+    const recipient = await bundleWebPlanning(path.join(webRoot, 'src/recipient-worker.ts'), ['workerd']);
+    const publicBindings = { ...server.env, APP_ORIGIN: publicOrigin, PUBLIC_PROJECT_REQUEST_ORIGIN: requestOrigin,
+      WORKOS_CLIENT_ID: fixtureClientId, WORKOS_ISSUER: fixtureIssuer, WORKOS_COOKIE_PASSWORD: randomUUID() + randomUUID() };
+    const usePublic = variables => server.setOptions({ script: recipient.code, bindings: variables });
+    const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
+    await usePublic(publicBindings);
+    const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
+    const home = await (await visit('/')).text();
+    assert(home.includes('href="/public-projects"'), 'signed-out participants can reach the directory without a known URL');
+    const browse = await directory(publicOrigin);
+    assert.equal(browse.projects.length, 3);
+    const times = browse.projects.map(p => p.listed_at);
+    assert.deepEqual(times, [...times].sort().reverse());
+    assert.deepEqual(browse, await directory(publicOrigin));
+    const ranked = await search(publicOrigin, 'openrefine');
+    assert.deepEqual(names(ranked), [publicA.name, publicB.name, publicC.name]);
+    assert.equal(ranked.projects[2].result_url, publicC.result_url);
+    assert.deepEqual(names(await search(publicOrigin, 'WORKSHOP')), [publicB.name]);
+    for (const term of ['A_PRIVATE_PURPOSE', unlisted.project.name, 'Specialist invitation']) {
+      assert.deepEqual(names(await search(publicOrigin, term)), []);
+    }
+    const html = await (await visit('/public-projects?q=openrefine')).text();
+    assert(html.includes('action="/public-projects"') && html.includes('name="q"') && html.includes('name="open"'));
+    let previous = -1;
+    for (const project of ranked.projects) {
+      const position = html.indexOf('<h2>' + project.name + '</h2>');
+      assert(position > previous, project.name + ' follows the JSON search result ordering');
+      previous = position;
+    }
+    for (const value of [a.project.project_id, b.project.project_id, unlisted.project.project_id, a.saved.work_id, linkOnly.id, 'A_PRIVATE_PURPOSE']) {
+      assert(!html.includes(value) && !JSON.stringify(ranked).includes(value), 'directory excludes private and link-only material');
+    }
+    const discovered = (await search(publicOrigin, 'data cleaning')).projects[0];
+    assert.equal(discovered.name, publicA.name);
+    assert.equal((await visit(discovered.result_url)).status, 200);
+    assert.deepEqual(names(await open(publicOrigin)), [publicA.name]);
+    const brief = await visit(discovered.request_url);
+    assert.equal(brief.status, 200);
+    const briefHtml = await brief.text();
+    const applyUrl = requestOrigin + '/apply/' + linked.id;
+    assert(briefHtml.includes('Replay the recipe') && briefHtml.includes(applyUrl));
+    for (const route of ['/api/project-listing', '/api/works', '/project-listing/' + a.project.project_id]) {
+      assert([401, 403, 404].includes((await visit(route)).status), route);
+    }
+    // This simulates the separately verified ingress; it makes no hosted or real-identity claim.
+    const requestHandler = await bundleWebPlanning();
+    await server.setOptions({ script: requestHandler.code, bindings: {
+      ...server.env, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites',
+    } });
+    const application = await server.mf.dispatchFetch(applyUrl, {
+      headers: { 'oai-authenticated-user-email': 'independent-applicant@example.test' },
+    });
+    assert.equal(application.status, 200, await application.clone().text());
+    assert((await application.text()).includes('/api/applications/' + linked.id));
+    passed('directory: two fixture owners, authenticated disclosure, signed-out discovery from ordinary home, source and available request on compatible ingress, search ranking and isolation');
+
+    await usePublic({ ...publicBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: '' });
+    assert.deepEqual(names(await open(publicOrigin)), []);
+    assert.equal((await search(publicOrigin, 'OpenRefine')).projects[0].result_url, publicA.result_url);
+    await usePrivate();
+    await projectOk(a.session, linked.intake, { operation_id: randomUUID(), expected_version: 1, enabled: false });
+    assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
+    assert.deepEqual(names(await open(server.origin)), []);
+    const concurrent = await Promise.all(['Reuse a first recipe.', 'Reuse a second recipe.'].map(purpose =>
+      manage(server, a.session, 1, { ...publicA, purpose })));
+    assert.deepEqual(concurrent.map(r => r.status).sort(), [200, 409]);
+    const winner = await concurrent.find(r => r.status === 200).json();
+    assert.equal(winner.revision, 2);
+    assert.deepEqual(await success(await manage(server, a.session, 1, winner.listing)), winner);
+    const staleForm = await form.submit({ ...publicA, purpose: 'My unsaved correction' });
+    const conflictPage = await staleForm.text();
+    assert.equal(staleForm.status, 409);
+    assert(conflictPage.includes('My unsaved correction') && conflictPage.includes(winner.listing.purpose));
+    const edited = (await search(server.origin, 'OpenRefine')).projects[0];
+    assert.equal(edited.listed_at, discovered.listed_at);
+    assert.equal(edited.result_url, discovered.result_url);
+    const withdrawal = await ownerForm(server, a, 'withdraw');
+    assert.equal(withdrawal.revision, 2);
+    assert.equal((await withdrawal.submit()).status, 303);
+    assert.equal((await manage(server, a.session, 1, winner.listing)).status, 409);
+    const withdrawn = await success(await manage(server, a.session, 2, null));
+    assert.equal(withdrawn.revision, 3);
+    assert.equal(withdrawn.listing, null);
+    const staleInvalid = await form.submit({ ...publicA, result_url: 'invalid result', purpose: 'My earlier draft' });
+    assert.equal(staleInvalid.status, 409);
+    const conflictHtml = await staleInvalid.text();
+    assert(conflictHtml.includes('Compare your unsaved entry') && conflictHtml.includes('My earlier draft'));
+    assert.match(conflictHtml, /id="listing-name"[^>]*value=""/);
+    assert.equal(hidden(conflictHtml, 'revision'), '3');
+    await usePublic(publicBindings);
+    assert(!names(await search(publicOrigin, 'OpenRefine')).includes(publicA.name));
+    const after = await (await visit('/public-projects')).text();
+    assert(!after.includes(discovered.result_url) && !after.includes(discovered.request_url));
+    passed('directory: current intake closes without hiding reusable results, cross-owner refusal, concurrent edit, exact retry and withdrawal');
+
+    // The writer originally disclosed an external result; that host now belongs
+    // to the installation. Keep browsing and owner recovery usable across the move.
+    const movedBindings = { ...server.env, PUBLIC_RECIPIENT_ORIGIN: new URL(publicC.result_url).origin };
+    await server.setOptions({ script: server.code, bindings: movedBindings });
+    const moved = await directory(server.origin);
+    assert.deepEqual(names(moved).sort(), [publicB.name, publicC.name].sort());
+    assert.equal(moved.projects.find(p => p.name === publicC.name).result_url, null);
+    const movedHtml = await server.mf.dispatchFetch(server.origin + '/public-projects');
+    assert.equal(movedHtml.status, 200);
+    assert(!(await movedHtml.text()).includes(publicC.result_url));
+    const editMoved = await ownerForm(server, c, 'save');
+    assert(editMoved.form.includes(publicC.result_url), 'owner can see which link needs correction');
+    assert.equal((await editMoved.submit({ ...publicC, publication_id: '' })).status, 422);
+    const nextResult = 'https://replay.example.org/records/method.csv';
+    assert.equal((await editMoved.submit({ ...publicC, result_url: nextResult, publication_id: '' })).status, 303);
+    assert.equal((await search(server.origin, publicC.name)).projects[0].result_url, nextResult);
+    await server.setOptions({ script: server.code, bindings: { ...movedBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: new URL(nextResult).origin } });
+    assert.equal((await search(server.origin, publicC.name)).projects[0].result_url, null);
+    const withdrawMoved = await ownerForm(server, c, 'withdraw');
+    assert.equal((await withdrawMoved.submit()).status, 303);
+    assert.deepEqual(names(await directory(server.origin)), [publicB.name]);
+    passed('directory: reclassified result origins suppress only the affected public link and allow its owner to edit or withdraw');
+
+    await usePrivate();
+    const chooser = await projectSession(server, 'B');
+    for (let index = 1; index <= 21; index++) {
+      const { project } = await projectOk(chooser, '/api/projects', projectInput('Pager ' + index));
+      const session = await projectSession(server, 'B', project);
+      await success(await manage(server, session, 0, listing('Report ' + index, 'Catalog window')));
+    }
+    const first = await search(server.origin, 'Catalog window');
+    assert.equal(first.projects.length, 20);
+    assert(first.next, 'a public reader can continue beyond one page');
+    const nextQuery = '?' + new URLSearchParams({ q: 'Catalog window', cursor: first.next });
+    const wrongQuery = '?' + new URLSearchParams({ q: 'unrelated', cursor: first.next });
+    assert.equal((await read(server.origin, wrongQuery)).status, 400, 'the continuation belongs to its original search');
+    const second = await directory(server.origin, nextQuery);
+    assert.equal(second.next, null);
+    const ids = [...first.projects, ...second.projects].map(p => p.id);
+    assert.equal(ids.length, 21);
+    assert.equal(new Set(ids).size, ids.length);
+    const page = await server.mf.dispatchFetch(server.origin + '/public-projects?q=Catalog+window');
+    const nextLink = [...(await page.text()).matchAll(/href="([^"]+)"/g)].map(match => match[1].replaceAll('&amp;', '&'))
+      .find(href => href.startsWith('/public-projects?') && new URL(href, server.origin).searchParams.has('cursor'));
+    assert(nextLink, 'the public HTML exposes the same continuation as the agent interface');
+    assert.equal(new URL(nextLink, server.origin).searchParams.get('cursor'), first.next);
+    const continued = await server.mf.dispatchFetch(server.origin + nextLink);
+    assert((await continued.text()).includes(second.projects[0].name));
+    passed('directory: scoped search continues across a 20-result boundary in the public HTML and JSON');
+
+    const provider = fixtureProvider();
+    await server.setOptions({ script: recipient.code, outboundService: provider.fetch, bindings: {
+      ...publicBindings, PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'open',
+      BETA_AUTHOR_LIMIT: '1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
+    } });
+    const beta = await createBetaOwner(server, provider);
+    const betaForm = await ownerForm(server, beta, 'save', publicOrigin);
+    const betaListing = { name: 'Volunteer notes', purpose: 'Share reusable notes.', keywords: 'volunteering', result_url: '', publication_id: '' };
+    assert.equal((await betaForm.submit(betaListing)).status, 303);
+    assert.deepEqual(names(await search(publicOrigin, 'volunteering')), [betaListing.name]);
+    assert.equal((await (await ownerForm(server, beta, 'withdraw', publicOrigin)).submit()).status, 303);
+    assert.deepEqual(names(await search(publicOrigin, 'volunteering')), []);
+    assert.equal(provider.codeExchangeCount, 1);
+    passed('directory: a fresh verified beta fixture account enrolls and publishes and withdraws its own private project from the ordinary editor');
+
+    await usePublic({ ...publicBindings, PUBLIC_PROJECT_DIRECTORY_MODE: '' });
+    assert(!(await (await visit('/')).text()).includes('href="/public-projects"'));
+    assert([401, 403, 404].includes((await visit('/public-projects.json')).status));
+    assert.equal(server.externalRequests(), 0);
+  } finally {
+    try { await server?.close(); } finally { await rm(root, { recursive: true, force: true }); }
+  }
+}
+
+if (import.meta.main) await checkProjectDirectory({root:process.env.AUGNES_CANONICAL_TEMP_ROOT, passed:console.log});
