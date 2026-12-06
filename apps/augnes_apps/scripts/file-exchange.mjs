@@ -266,7 +266,7 @@ async function run() {
   const directory = await lstat(pendingDir);
   if (!directory.isDirectory() || (directory.mode & 0o077)) throw new Error('Choose a private task setup directory.');
   const pending = (await readdir(pendingDir)).filter(name=>name==='scope'||/^(?:claimed-)?[a-f0-9-]{36}$/.test(name));
-  let operation, journal, journalText;
+  let operation, journal, journalText, transfer;
   if (['check', 'retry', 'recover'].includes(action)) {
     if (action === 'recover' && !args[0]) throw new Error('Use recover NEW_DIRECTORY after checking an unrecorded, stale save.');
     const selected = (action === 'recover' ? args[1] : args[0]) ?? (pending.length === 1 ? pending[0] : undefined);
@@ -291,21 +291,42 @@ async function run() {
       operation={type:'participation',work_id:client.work_id,setup_digest:client.setupDigest,
         body:{...scope,grant_id:scopeOperationId(selected.ref,state.head,scope),request:selected.ref,expected:state.head}};
     }else{
-      const isReturn = action === 'return';
+      const mcpReturn = action === 'return-mcp';
+      const isReturn = action === 'return' || mcpReturn;
       const requestVersion = isReturn ? Number(args.shift()) : null;
-      const basis = isReturn ? state.items.find(r => r.kind === 'request' && r.ref.revision === requestVersion)?.ref : null;
+      const selected = isReturn ? state.items.find(r => r.kind === 'request' && r.ref.revision === requestVersion) : null;
+      const basis = selected?.ref ?? null;
       if (isReturn && !basis) throw new Error('Select a listed request version.');
       const message = args.shift(), next_action = isReturn ? args.shift() : '';
+      if (mcpReturn && (!message || !next_action || args.length !== 1))
+        throw new Error('Use return-mcp REQUEST_VERSION MESSAGE NEXT SELECTION.json.');
       if ((!isReturn && action !== 'request') || !message || (isReturn && !next_action) || !args.length || args.length > 8)
         throw new Error('Use list-saved VERSION or get-saved VERSION NAME NEW_PATH for ordinary saved files. Exchange commands include list, read VERSION NAME [START_BYTE [FIND]], get VERSION NAME NEW_PATH, request MESSAGE FILE..., scope REQUEST_VERSION SCOPE.json, request-context VERSION, return REQUEST_VERSION MESSAGE NEXT FILE..., check or retry.');
       const field = invalidExchangeText({kind:isReturn ? 'return' : 'request', message, next_action});
       if (field) throw new Error('Provide a nonempty ' + field + ' of at most 500 characters without control characters.');
       const files = [];
-      let total=0;
-      for (const path of args) {
-        const f=await selectedFile(path);total+=f.bytes;
-        if(total>7340032)throw Error('Choose up to 7 MiB of files together.');
-        files.push(f);
+      if (mcpReturn) {
+        if (!client.participant || state.can_submit !== true)
+          throw new Error('Use an open participant request and one MCP selection file.');
+        const config = await readFile(args[0], 'utf8');
+        let selection;
+        try { selection = JSON.parse(config); }
+        catch { throw new Error('The MCP selection file must contain a JSON object.'); }
+        const { downloadReturnFile } = await import('./mcp-files/download.mjs').catch(error => {
+          if (error.code === 'ERR_MODULE_NOT_FOUND')
+            throw new Error('Install the optional MCP client with npm ci --prefix apps/augnes_apps/scripts/mcp-files.');
+          throw error;
+        });
+        const file = await downloadReturnFile(selection, selected.files);
+        transfer = { outcome: 'downloaded_verified', name: file.name, bytes: file.bytes, digest: file.digest };
+        files.push(file);
+      } else {
+        let total=0;
+        for (const path of args) {
+          const f=await selectedFile(path);total+=f.bytes;
+          if(total>7340032)throw Error('Choose up to 7 MiB of files together.');
+          files.push(f);
+        }
       }
       operation = { work_id: client.work_id, setup_digest: client.setupDigest, body: { expected: state.head, request_key: randomUUID(),
         kind: isReturn ? 'return' : 'request', basis, message, next_action, files } };
@@ -352,6 +373,14 @@ async function run() {
         result=await client.write(operation.body);
     }else result = await client.write(operation.body, resolving);
   } catch (error) {
+    if (transfer) {
+      // A grant can end after the append and before the final response check.
+      const status = error.returnStatus ?? { outcome: 'unconfirmed', work_id: operation.work_id,
+        request_key: operation.body.request_key,
+        next_action: 'Keep the key. Check return-status with the original live grant, or ask the request owner to match the key in work history.' };
+      error.returnStatus = { ...status, ...(error.status && { response_status: error.status }), transfer };
+      throw error;
+    }
     // Older clients journaled invalid text. Only a matching Web validation refusal
     // and an authenticated catalog without this key permit explicit local recovery.
     if (!field || !resolving || error.message !== 'invalid_relation_text') throw error;
@@ -380,7 +409,7 @@ async function run() {
     result.next_action = 'The save is still eligible on its original version. Check it before retrying the exact pending request.';
   }
   if (result.outcome === 'saved' || (superseded && action === 'recover')) await retireJournal(journal,journalText);
-  return result;
+  return transfer ? { ...result, transfer } : result;
 }
 try { print(await run()); } catch (error) {
   if (error.returnStatus) console.error(JSON.stringify(error.returnStatus));
