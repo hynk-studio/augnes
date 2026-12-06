@@ -1,3 +1,4 @@
+import { CURRENT_WORK_LINEAGES as LINEAGES, CURRENT_WORK_WEBMCP_OUTPUT_SCHEMA, type CurrentWorkRefusal } from "./webmcp-current-work-output";
 import { isHistoricalProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import { INITIAL_PROJECT_WORK_LIMITS_V01 } from "@/types/vnext/project-work-initialization";
 import { SELECTED_WORK_SOURCE_LABELS } from "@/types/vnext/project-work-revision";
@@ -7,15 +8,6 @@ import { SELECTED_WORK_SOURCE_LABELS } from "@/types/vnext/project-work-revision
 const ROUTE = "/api/vnext/operator/project-continuity";
 const NAME = "augnes_get_current_work_context";
 const DESCRIPTION = "Read the current work displayed on this Augnes page. Returns a fresh authenticated, bounded read with untrusted source material. Read-only: no decisions, state changes or execution. Refuses if the displayed project or packet changed; refresh the page first. Not continuously current or authenticated proof of origin.";
-const LINEAGES = {
-  defined_preparation_work: ["current_preparation_packet", "bounded_preparation"],
-  defined_initial_work: ["current_initial_packet", "initial_user_defined"],
-  defined_new_task: ["current_new_task_packet", "pre_execution_new_task"],
-  defined_revised_work: ["current_revision_packet", "pre_execution_user_revision"],
-  defined_successor_work: ["current_successor_packet", "authored_successor_task"],
-  defined_transition_work: ["current_transition_packet", "semantic_transition"],
-  defined_operational_continuation_work: ["current_operational_continuation_packet", "source_linked_operational_continuation"],
-} as const;
 type ObjectValue = Record<string, unknown>;
 
 export interface CurrentWorkWebMcpTool {
@@ -23,14 +15,18 @@ export interface CurrentWorkWebMcpTool {
   title: string;
   description: string;
   inputSchema: { type: "object"; properties: Record<string, never>; additionalProperties: false };
+  outputSchema: typeof CURRENT_WORK_WEBMCP_OUTPUT_SCHEMA;
   // These two hints were observed in native Chrome 153. ConsequentialHint is
   // in the newer draft but is not exposed by that qualified implementation.
   annotations: { readOnlyHint: true; untrustedContentHint: true };
-  execute(input: unknown, options?: unknown): Promise<string>;
+  execute(input: unknown, options?: unknown): Promise<ReturnType<typeof projectWebMcpCurrentWork>>;
 }
 export interface CurrentWorkModelContext {
-  registerTool(tool: CurrentWorkWebMcpTool, options: { signal: AbortSignal }): Promise<void>;
+  registerTool(tool: CurrentWorkWebMcpTool, options: { signal: AbortSignal }): Promise<void> | void;
+  waitForToolsUntil?(registration: Promise<void>): void;
 }
+
+export type CurrentWorkRegistrationState = "unsupported" | "no_binding" | "registering" | "registered" | "failed" | "disposed";
 
 function object(value: unknown): ObjectValue {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("shape");
@@ -116,7 +112,7 @@ function workList(value: unknown, limit: number, characters: number): string[] {
   if (!Array.isArray(value) || value.length > limit) throw new Error("work");
   return value.map((item) => text(item, characters));
 }
-function unavailable(status: string) {
+function unavailable(status: CurrentWorkRefusal) {
   return { status, semantic_authority_granted: false, execution_authority_granted: false };
 }
 
@@ -154,7 +150,7 @@ export function projectWebMcpCurrentWork(payload: unknown, displayedKey: string)
     };
     if (!current_work.success_criteria.length) throw new Error("criteria");
     return {
-      status: "current_work_context", ...binding, current_work,
+      status: "current_work_context" as const, ...binding, current_work,
       selected_source_context: projectSources(init.selected_source_context),
       selected_source_scope: "current_packet_only_not_project_history",
       source_locator_scope: "not_projected",
@@ -173,36 +169,59 @@ export function registerCurrentWorkWebMcp(
   modelContext: CurrentWorkModelContext | undefined,
   displayedKey: string | null,
   read: typeof fetch = fetch,
+  report?: (state: CurrentWorkRegistrationState) => void,
 ): () => void {
-  if (!modelContext || typeof modelContext.registerTool !== "function" || !displayedKey) return () => {};
+  if (!modelContext || typeof modelContext.registerTool !== "function" || !displayedKey) {
+    report?.(!modelContext || typeof modelContext.registerTool !== "function" ? "unsupported" : "no_binding");
+    return () => {};
+  }
   const registration = new AbortController();
   const tool: CurrentWorkWebMcpTool = {
     name: NAME, title: "Read current Augnes work", description: DESCRIPTION,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    outputSchema: CURRENT_WORK_WEBMCP_OUTPUT_SCHEMA,
     annotations: { readOnlyHint: true, untrustedContentHint: true },
     async execute(input, options) {
-      const result = (status: string) => JSON.stringify(unavailable(status));
-      if (registration.signal.aborted) return result("refresh_current_work_required");
-      if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) return result("invalid_arguments");
+      if (registration.signal.aborted) return unavailable("refresh_current_work_required");
+      if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) return unavailable("invalid_arguments");
       let signal: AbortSignal;
       try { signal = invocationSignal(options); }
-      catch { return result("current_work_read_refused"); }
-      if (signal.aborted) return result("read_cancelled");
+      catch { return unavailable("current_work_read_refused"); }
+      if (signal.aborted) return unavailable("read_cancelled");
       try {
         const response = await read(ROUTE, {
           method: "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
           headers: { Accept: "application/json" }, signal,
         });
-        if (!response.ok) return result(response.status === 401 || response.status === 403 ? "authentication_required" : "current_work_read_refused");
+        if (!response.ok) return unavailable(response.status === 401 || response.status === 403 ? "authentication_required" : "current_work_read_refused");
         const body: unknown = await response.json();
-        if (registration.signal.aborted) return result("refresh_current_work_required");
-        if (signal.aborted) return result("read_cancelled");
-        return JSON.stringify(projectWebMcpCurrentWork(body, displayedKey));
-      } catch { return result(signal.aborted ? "read_cancelled" : "current_work_read_refused"); }
+        if (registration.signal.aborted) return unavailable("refresh_current_work_required");
+        if (signal.aborted) return unavailable("read_cancelled");
+        return projectWebMcpCurrentWork(body, displayedKey);
+      } catch { return unavailable(signal.aborted ? "read_cancelled" : "current_work_read_refused"); }
     },
   };
+  const registered = () => { if (!registration.signal.aborted) report?.("registered"); };
+  const failed = () => {
+    if (registration.signal.aborted) return;
+    registration.abort();
+    report?.("failed");
+  };
+  report?.("registering");
   try {
-    void Promise.resolve(modelContext.registerTool(tool, { signal: registration.signal })).catch(() => registration.abort());
-  } catch { registration.abort(); }
-  return () => registration.abort();
+    const pending = modelContext.registerTool(tool, { signal: registration.signal });
+    if (pending) {
+      const settled = Promise.resolve(pending).then(registered, failed);
+      // Readiness covers this registration attempt only. An unavailable or
+      // rejected readiness hint must leave the actual registration in control.
+      try { modelContext.waitForToolsUntil?.(settled); } catch { /* optional hint */ }
+    } else registered();
+  } catch { failed(); }
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    registration.abort();
+    report?.("disposed");
+  };
 }
