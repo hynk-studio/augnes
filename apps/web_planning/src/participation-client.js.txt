@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id), grant=document.querySelector('meta[name="participation"]').content, root='/api/participation/'+grant;
 const csrf=document.querySelector('meta[name="csrf-token"]').content;
 let state=null,pending=null,busy=false,edit=null,cursor=null,accessLost=false,pendingChoices=[];
+const participantReadTools=attachParticipantReadTools(()=>state);
 const status=text=>{$('status').textContent=text;};
 function text(parent,value){const p=document.createElement('p');p.textContent=value;parent.append(p);}
 function button(parent,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);parent.append(b);return b;}
@@ -16,7 +17,7 @@ function choosePending(rows,key){
 }
 function controls(){ $('own-project').disabled=$('own-work').disabled=busy||!!pendingChoices.length; $('retain-fields').disabled=busy||!!pendingChoices.length||!$('own-project').value||accessLost;$('project-return-fields').disabled=busy||!!pendingChoices.length||!state?.can_submit||!$('own-work').value||accessLost; $('fields').disabled=busy||pendingChoices.length>0||!state?.can_submit||accessLost;$('recovery').hidden=!pendingChoices.length;$('pending-choice').disabled=busy;for(const id of ['check','retry','recover','release'])$(id).disabled=busy||!pending; }
 async function run(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){status(e.message.replaceAll('_',' ')+(pending?'. Your pending return is retained.':'. Unsent fields remain in this tab; keep a copy before leaving.'));}finally{busy=false;controls();}}
-function loseAccess(){accessLost=true;state=null;$('cooperation').hidden=true;$('own-works').replaceChildren();$('own-project').replaceChildren();$('own-work').replaceChildren();$('result-files').replaceChildren();edit=null;cursor=null;for(const id of ['files','returned','feedback','brief','conditions','identity'])$(id).replaceChildren();}
+function loseAccess(){participantReadTools.disable();accessLost=true;state=null;$('cooperation').hidden=true;$('own-works').replaceChildren();$('own-project').replaceChildren();$('own-work').replaceChildren();$('result-files').replaceChildren();edit=null;cursor=null;for(const id of ['files','returned','feedback','brief','conditions','identity'])$(id).replaceChildren();}
 async function request(path,body){
   const response=await fetch(root+path,{method:body===undefined?'GET':'POST',redirect:'manual',cache:'no-store',credentials:'same-origin',
     headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf},...(body===undefined?{}:{body:JSON.stringify({...body,workspace_id:state.workspace_id,project_id:state.project_id})})});

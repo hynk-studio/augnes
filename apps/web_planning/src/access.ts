@@ -13,7 +13,11 @@ export interface Environment {
   PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string;
 }
-export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient" };
+export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient"; sessionId?: string };
+export function participantToolSession(env:Environment, principal:Principal, grantId:string):string|null {
+  if(principal.ingress!=='public-recipient' || !principal.sessionId)return null;
+  return createHmac('sha256',env.REQUEST_SECRET).update(JSON.stringify(['participant-read-tools.v1',env.APP_ORIGIN,grantId,principal.sessionId])).digest('hex');
+}
 export type Access = Store & { env: Environment; local: boolean; signout: string; recipientHash?: string;
   principalHash: string; ownerHash?: string; projectEntry?: true; projectName?: string; continuationWork?: string | null; successorId?: string;
   betaAuthor?: true; publicParticipant?: true };

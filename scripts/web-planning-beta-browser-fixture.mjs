@@ -50,13 +50,13 @@ export async function readText(page, selector) {
   return page.eval('document.querySelector(' + JSON.stringify(selector) + ').innerText');
 }
 
-export async function startBetaBrowser(root, origin, provider) {
+export async function startBetaBrowser(root, origin, provider, { participantTools=false }={}) {
   const chrome = selectBrowserPath([process.env.AUGNES_BROWSER_EXECUTABLE_PATH,
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome']);
   assert(chrome, 'real_browser_unavailable');
   const use = beginBrowserUse(chrome, {consumer:'web-planning-beta'});
   const profile = path.join(root, 'beta-chrome');
-  const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
+  const child = spawn(chrome, ['--headless=new', ...(participantTools?['--enable-features=WebMCP']:[]), '--disable-gpu', '--no-first-run', '--disable-background-networking',
     '--disable-component-update', '--disable-default-apps', '--disable-extensions', '--disable-sync', '--no-pings',
     '--password-store=basic', '--use-mock-keychain', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'],
