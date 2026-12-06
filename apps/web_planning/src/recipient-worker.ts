@@ -11,6 +11,7 @@ import { browseDirectoryLink, directoryResponse, researchResponse } from './proj
 import { publicResearchHome } from './public-research';
 import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
+import { participantMcpResponse } from './participant-mcp-http';
 
 type RecipientEnvironment = Environment & { WORKOS_CLIENT_ID: string; WORKOS_ISSUER: string; WORKOS_COOKIE_PASSWORD: string };
 const cookiePrefix='__Host-';
@@ -115,6 +116,8 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
   if(!sharedHomeEnabled(env))return denied(503);
   const origin=request.headers.get('Origin');
   if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
+  const participant = await participantMcpResponse(request, env, url);
+  if (participant) return participant;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
   const publicRead=researchResponse(request,url) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
