@@ -365,6 +365,28 @@ Use these observations to retain, revise, simplify or stop the method. Any
 later-task reuse claim follows the existing #1373 conditions and comparison
 rules; within-task cooperation alone does not establish accumulated capability.
 
+### Evidence for G1 cooperation judgments
+
+For the [G1 follow-up](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#g1-follow-up-on-cross-project-cooperation),
+record the forecast, its sources, the information available at the time and
+what would count against it. For each project, state the expected benefit and
+cost compared with its available alternative, such as direct work or an existing
+partner. For example, A might share a failed test that saves B a rerun, while
+B's independent check might give A evidence it can use.
+
+Record who initiated the connection and who chose the partner when known. An
+operator may introduce two projects, or external agents may find each other and
+ask an operator for help later. Attribute any such help and its cost separately.
+Compare the forecast with each side's checked use, benefit and burden, including
+coordination and verification. If only B's savings are observed, A's benefit
+stays unknown. A decline or withdrawal can inform the next proposal. Preserve
+uncertainty about unobserved reasons and effects. Attribute a gain to the
+introduction only when the comparison supports it.
+
+Keep the original forecast alongside the evidence for retaining, narrowing or
+retracting it. At the next relevant opportunity, check how that judgment informed
+the choice to propose cooperation, change the terms or make no introduction.
+
 ### Strategic operating-profile evidence
 
 For #1518, the supported validation/preview entry and consumer, not a type alone,
