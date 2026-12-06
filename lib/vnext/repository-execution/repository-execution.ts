@@ -569,6 +569,7 @@ export function createRepositoryExecutionDecisionRequestV01(
       workspace_id: input.workspace_id,
       project_id: input.project_id,
       retain: DECISION_HISTORY_RETAIN,
+      now: new Date(nowMs).toISOString(),
     });
     selected = request;
   }).immediate();
@@ -655,6 +656,7 @@ export function authorizeRepositoryExecutionDecisionFromBrowserSessionInsideTran
       workspace_id: input.workspace_id,
       project_id: input.project_id,
       confirmation_source: "browser_same_origin_button",
+      confirming_operator_id: sessionAdmission.session.operator_id,
     },
     options,
   );
@@ -671,6 +673,23 @@ export function authorizeRepositoryExecutionDecisionFromBrowserSessionInsideTran
   };
 }
 
+// Managed Start grants issued before the operator binding, and all other decision
+// actions, use the original digest. Persisted grants are never upgraded on replay.
+export function repositoryBrowserDecisionGrantFingerprintV01(
+  requestFingerprint: string,
+  confirmingStartOperatorId?: string,
+): string {
+  const material = {
+    request_fingerprint: requestFingerprint,
+    confirmation_source: "browser_same_origin_button",
+  };
+  return createProtocolSha256V01(canonicalizeProtocolValueV01(
+    confirmingStartOperatorId === undefined
+      ? { grant_version: "repository_execution_decision_grant.v0.1", ...material }
+      : { grant_version: "repository_execution_managed_start_grant.v0.2", ...material, operator_id: confirmingStartOperatorId },
+  ));
+}
+
 function grantRepositoryExecutionDecisionInsideTransactionV01(
   db: Database.Database,
   input: {
@@ -678,6 +697,7 @@ function grantRepositoryExecutionDecisionInsideTransactionV01(
     workspace_id: string;
     project_id: string;
     confirmation_source: "browser_same_origin_button";
+    confirming_operator_id: string;
   },
   options: { now?: () => string } = {},
 ): { request: RepositoryExecutionDecisionRequestV01; expired: boolean } {
@@ -711,13 +731,10 @@ function grantRepositoryExecutionDecisionInsideTransactionV01(
     });
     return { request: { ...request, status: "expired" }, expired: true };
   }
-    const grantFingerprint = createProtocolSha256V01(
-      canonicalizeProtocolValueV01({
-        grant_version: "repository_execution_decision_grant.v0.1",
-        request_fingerprint: request.request_fingerprint,
-        confirmation_source: input.confirmation_source,
-      }),
-    );
+  const grantFingerprint = repositoryBrowserDecisionGrantFingerprintV01(
+    request.request_fingerprint,
+    request.action === "start_repository_managed_delegation" ? input.confirming_operator_id : undefined,
+  );
   if (!updateRepositoryExecutionDecisionInsideTransactionV01(db, {
       request_fingerprint: request.request_fingerprint,
       from: ["pending"],

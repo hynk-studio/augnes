@@ -764,7 +764,7 @@ export function updateRepositoryExecutionDecisionInsideTransactionV01(
 
 export function pruneRepositoryExecutionDecisionsInsideTransactionV01(
   db: Database.Database,
-  input: { workspace_id: string; project_id: string; retain: number },
+  input: { workspace_id: string; project_id: string; retain: number; now: string },
 ): number {
   if (!db.inTransaction) throw new Error("repository_execution_decision_transaction_required");
   return db.prepare(
@@ -773,10 +773,11 @@ export function pruneRepositoryExecutionDecisionsInsideTransactionV01(
         SELECT request_fingerprint FROM vnext_repository_execution_decision_requests
          WHERE workspace_id = ? AND project_id = ?
            AND status NOT IN ('pending', 'granted')
+           AND NOT (action = 'start_repository_managed_delegation' AND status = 'consumed' AND expires_at > ?)
          ORDER BY requested_at DESC, request_fingerprint DESC
          LIMIT -1 OFFSET ?
       )`,
-  ).run(input.workspace_id, input.project_id, input.retain).changes;
+  ).run(input.workspace_id, input.project_id, input.now, input.retain).changes;
 }
 
 interface RepositoryRunResumeCheckpointRowV01 extends Omit<

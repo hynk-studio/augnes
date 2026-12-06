@@ -642,7 +642,7 @@ export async function callRepositoryResultWorkV01(companion, args, action) {
     signal: AbortSignal.timeout(10_000),
   });
   if (response.headers.get("x-augnes-local-result-work") !== RESULT_WORK_MARKER) invalidContractV01();
-  const value = await readBoundedResultWorkResponseV01(response);
+  const value = await readBoundedCompanionResponseV01(response);
   if (!response.ok) {
     const statuses = {
       invalid_query: 400, malformed_request: 400, missing_scope: 400, invalid_json: 400,
@@ -687,7 +687,7 @@ export async function callRepositoryResultWorkV01(companion, args, action) {
   return result;
 }
 
-async function readBoundedResultWorkResponseV01(response) {
+export async function readBoundedCompanionResponseV01(response) {
   if (Number(response.headers.get("content-length")) > MAX_CONTINUITY_RESPONSE_BYTES || !response.body) invalidContractV01();
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let text = "", size = 0;
