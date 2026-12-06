@@ -208,6 +208,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
     const home = await (await visit('/')).text();
     assert(home.includes('href="/public-projects"'), 'signed-out participants can reach the directory without a known URL');
+    assert(home.includes('href="/public-projects.json"'), 'a signed-out client can discover the JSON directory from home');
     const browse = await directory(publicOrigin);
     assert.equal(browse.projects.length, 3);
     const times = browse.projects.map(p => p.listed_at);
@@ -416,7 +417,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.deepEqual(await owners(), beforeApplicants, 'signing in and applying while enrollment is paused creates no project or requester seat');
 
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_DIRECTORY_MODE: '' });
-    assert(!(await (await visit('/')).text()).includes('href="/public-projects"'));
+    const disabledHome = await (await visit('/')).text();
+    assert(!disabledHome.includes('href="/public-projects"'));
+    assert(!disabledHome.includes('href="/public-projects.json"'));
     assert([401, 403, 404].includes((await visit('/public-projects.json')).status));
     assert.equal(server.externalRequests(), 0);
   } finally {

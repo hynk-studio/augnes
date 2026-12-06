@@ -8,7 +8,8 @@ import { readPublicRequest } from './public-requests';
 import { publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
 
-export const browseDirectoryLink='<p><a href="/public-projects">Browse public projects</a></p>';
+export const browseDirectoryLink = `<p><a href="/public-projects">Browse public projects</a>
+  · <a href="/public-projects.json" type="application/json">Project directory (JSON)</a></p>`;
 
 const headers = {
   'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
