@@ -33,16 +33,14 @@ The narrow question is: **after an agent loses a response, how can a later
 authorized read distinguish an already committed effect from work that remains
 unperformed?** Requester use of the result is a separate observation.
 
-Prepare one application case for the WICG Agent Interaction Measurement
-discussion, and reuse its evidence for a short implementation note on the MCP
-files draft. Keep the application operation identifier, browser interaction
-identifier, content revision, and requester decision distinct. None is a grant
-to perform another write.
-
-The first packet needs a pinned evidence inventory, a small reproduction plan,
-an observation-to-proposal mapping, and a short question for the relevant
-discussion. Joining groups, contacting maintainers, submitting upstream, and
-making public support claims are later actions outside this preparation.
+On 2026-12-07 we selected a historical application implementation note as the
+proposed first contribution to [WICG Agent Interaction Measurement](https://github.com/WICG/agent-interaction-measurement).
+The question is how a later, same-origin observation can confirm an initially unknown
+outcome. [Augnes PR #1779](https://github.com/hynk-studio/augnes/pull/1779)
+records that sequence for a single file return. Its existing record is
+sufficient for this question. A paired browser comparison or a claim about a
+protocol implementation would need additional evidence. The MCP files note is
+a possible later use of the same case. Both drafts remain unsubmitted.
 
 ## Standards snapshot and contribution placement
 
@@ -86,14 +84,55 @@ of consumed continuation state can prevent repeated completion through that
 state, but does not itself reconcile the first result or prevent a new logical
 operation.
 
-## Minimum reproducible case to prepare
+## Reproducing the historical file return
 
-Start from the pinned #1779 scenario. Reuse its historical evidence and extract
-only what another implementer needs to understand and reproduce the failure.
-Prefer a synthetic, model-free case with one small file and one permitted
-return. It should not require an Augnes account, credentials, private traces or
-the complete product installation. Extraction and any new run remain follow-up
-work; this documentation does not report a standalone fixture as implemented.
+The [original run report](https://github.com/hynk-studio/augnes/pull/1779)
+names Linux x64, Node 24.22.3, Chrome 158.0.8127.107, local Workers/D1 and a
+WorkOS AuthKit test provider. Its [package manifest](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/package.json#L5-L8) requires npm 10 or 11. Use an
+installed Chrome that can run headless and bind to loopback. Set
+`AUGNES_BROWSER_EXECUTABLE_PATH` to its absolute executable path. The runner
+creates its own temporary database, browser profiles and synthetic identities.
+From an Augnes clone with an unused sibling path named `augnes-1779`, run the
+following commands. [Dependency setup](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/apps/web_planning/README.md#run-and-build) ·
+[Browser setup and suite command](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/apps/web_planning/README.md#capped-browser-beta).
+
+```text
+git fetch origin refs/pull/1779/head
+git worktree add --detach ../augnes-1779 7fe1524e0743f3c9228fc56e35083ad2d322071f
+cd ../augnes-1779
+npm ci --no-audit --no-fund
+npm --prefix apps/web_planning ci --no-audit --no-fund
+node scripts/test-web-planning-beta.mjs
+```
+
+The [runner](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/scripts/test-web-planning-beta.mjs#L7-L34)
+executes `access`, `browser` and `recovery` in order. The PR reports that all
+three exited normally and cleaned up. The observations below come from that
+run. This documentation review did not rerun it.
+
+| Historical observation | What the original suite checked |
+| --- | --- |
+| Ordinary save in the local recovery suite | The service returned `saved` for a fixture participant's write. After a local D1 export and restore, the authorized reader recovered the original `Beta original.` and the correction `Beta return.` with its final CRLF byte for byte. A matching ordinary-acknowledgement browser run for the workshop notice was outside this suite. [Save](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/scripts/test-web-planning-beta-recovery.mjs#L110-L116) · [Readback](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/scripts/test-web-planning-beta-recovery.mjs#L147-L151) |
+| Lost acknowledgement in the browser suite | The browser intercepted the participant's save at HTTP 200 and reset the connection. The page showed a pending return. Navigating to the same invitation in that session triggered one lookup. The counter recorded one save and one lookup, and D1 contained one attributed return. [Interception and counters](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/scripts/web-planning-beta-browser.mjs#L78-L104) · [Stored revisions](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/scripts/web-planning-beta-browser.mjs#L169-L187) |
+| Later disposition and fresh reads | The requester deliberately saved a disposition. Across five sign-ins for three fixture accounts, the requester reopened that decision, the participant reopened the 38-byte original and 37-byte correction and saw the shared feedback, and the uninvited account received HTTP 403. [Inputs](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/scripts/web-planning-beta-browser.mjs#L12-L22) · [Readback and denial](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/scripts/web-planning-beta-browser.mjs#L133-L167) |
+
+The [earlier trial on `a1b6c7d`](https://github.com/hynk-studio/augnes/issues/1776#issuecomment-7400836220)
+recorded two entry failures. A first requester could not create a project, and
+an invited participant's public session received HTTP 403 at the private owner
+origin. Those failures belong to that earlier revision. For #1779 the
+injected failure was loss of the response after commit. Its controlled
+sessions leave hosted sign-in and mail delivery, independent participant use
+and standard-protocol behavior unmeasured. The browser kept the pending
+submission, including its file bytes, for the lookup. Recovery with only an
+operation key is a separate question under #1807.
+[Pending submission](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/apps/web_planning/src/participation-client.js.txt#L105-L112) ·
+[Journaled file bytes](https://github.com/hynk-studio/augnes/blob/7fe1524e0743f3c9228fc56e35083ad2d322071f/apps/web_planning/src/participation-client.js.txt#L126-L129).
+
+## Optional standalone comparison
+
+If a later contribution needs a matched browser comparison without the full
+product installation, extract a model-free fixture with one synthetic file and
+one permitted return. The following table describes future checks.
 
 | Case | Fixed sequence | Required observation |
 | --- | --- | --- |
@@ -133,13 +172,9 @@ campaigns; extracting a case does not reset them.
 | Requester separately records use, adaptation or non-use | Which application signal can express that distinct outcome, with its limits? | Keep artifact delivery and requester adoption separate. |
 | Read/write authority can change before recovery | Correlation is not authorization and should not create cross-origin tracking. | Recovery must enforce current permission; a consumed continuation token is not a new submission grant. |
 
-The first note can describe historical implementation evidence truthfully without
-claiming an extension-specific fixture. The development-first sequence above
-still applies before external contact. Any claim of a newly reproducible fixture
-needs its actual source, commands and observed output. Any claim of extension
-conformance additionally needs a real supporting client/server pair and a pinned
-draft revision. Do not require that adapter merely to ask an implementation
-question.
+Any later fixture report needs its own source, commands and observed output.
+Extension conformance additionally needs a supporting client/server pair and a
+pinned draft revision.
 
 ## Existing ownership and deferred work
 
@@ -160,11 +195,10 @@ question.
 
 ## Review before a later external action
 
-For the selected contribution, review the narrow claim, its exact evidence and
-what remains unknown. Decide whether it is a historical implementation note or
-a newly reproduced fixture report, and use the corresponding evidence. Recheck
-the target discussion and its contribution process at that time. A project
-representative can then decide what to submit and under whose name.
+After the core development and applicable verification, review the selected
+historical claim against its evidence and the conditional integration
+dispositions. Recheck the target discussion and its contribution process. A
+project representative can then decide what to submit and under whose name.
 
 This note does not create a membership, endorsement, legal-agreement or
 external-contact decision. It does not authorize publishing upstream, changing

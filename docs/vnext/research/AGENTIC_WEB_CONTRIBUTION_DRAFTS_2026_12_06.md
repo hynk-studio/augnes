@@ -26,8 +26,9 @@ and implementation feedback on those boundaries.
 
 ## Draft 1: Agent Interaction Measurement
 
-**Possible destination:** [WICG Agent Interaction Measurement](https://github.com/WICG/agent-interaction-measurement),
-with [WebMCP #398](https://github.com/webmachinelearning/webmcp/issues/398) as
+This historical application note is the proposed first contribution to
+[WICG Agent Interaction Measurement](https://github.com/WICG/agent-interaction-measurement).
+[WebMCP #398](https://github.com/webmachinelearning/webmcp/issues/398) covers
 related invocation-correlation work.
 
 **Proposed title:** Application case: a committed effect can remain unconfirmed
@@ -150,8 +151,8 @@ document.
 
 | Item | Current status |
 | --- | --- |
-| Pinned historical application test and limitations | Linked above and inventoried in the preparation note. |
-| Standalone normal/lost-response fixture | Planned; no extracted fixture or new result is claimed. |
+| Pinned historical application test and limitations | The [original observations and reproduction commands](./AGENTIC_WEB_STANDARDS_PREPARATION_2026_12_06.md#reproducing-the-historical-file-return) support Draft 1. |
+| Standalone normal/lost-response fixture | Optional if a later claim needs a matched browser comparison. |
 | Extension-specific client/server result | Absent; not needed for an explicitly application-level implementation question. |
 | Post-fix actual Desktop site-tool result use | Unobserved in the existing record; remains with [#1273](https://github.com/hynk-studio/augnes/issues/1273). |
 | External submission or participation | Not performed. |
