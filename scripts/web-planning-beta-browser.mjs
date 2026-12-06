@@ -6,8 +6,10 @@ import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
+import { checkNativeParticipantTools } from './web-planning-participant-tools-checks.mjs';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
+const participantTools = process.argv[2]==='--participant-tools';
 assert(root, 'owned_beta_browser_root_required');
 const author = 'first-requester@example.test', contributor = 'invited-reader@example.test', visitor = 'new-visitor@example.test';
 const original = 'Workshop at 18:30. Entrance pending.\r\n';
@@ -168,7 +170,7 @@ try {
       PARTICIPATION_MODE:'verified-recipient-v1', PUBLIC_BETA_MODE:'capped-email-v1', BETA_ENROLLMENT:'open', BETA_AUTHOR_LIMIT:'1',
       PUBLIC_RECIPIENT_ORIGIN:origin, WORKOS_CLIENT_ID:fixtureClientId, WORKOS_ISSUER:fixtureIssuer, WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID()}});
   await server.setOptions({outboundService:request => provider.fetch(request)});
-  browser = await startBetaBrowser(root, origin, provider);
+  browser = await startBetaBrowser(root, origin, provider, {participantTools});
   const owner = await browser.signIn(author, origin + '/');
   const {projectURL, link} = await createRequest(owner);
   assert.match(link.slice(origin.length), /^\/participate\/[0-9a-f-]{36}$/);
@@ -228,6 +230,10 @@ try {
   assert.equal(adopted.return_use.returned.fingerprint, returned.fingerprint);
   await checkSignInRecovery(aFresh, origin, projectURL, provider);
   assert.deepEqual(Object.fromEntries(browser.actors), {[author]:3,[contributor]:2,[visitor]:1});
+  if (participantTools) await checkNativeParticipantTools({bFresh,b,c,server,link,browser,contributor,returnKey,original,corrected,brief,terms,publicFeedback,privateReason});
+  else if (!await bFresh.eval('Boolean(document.modelContext?.registerTool)')) {
+    assert(await bFresh.eval('document.getElementById("participant-tools").hidden'));
+  }
   console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:6, accounts:3, requests:1, attributed_returns:1,
     saved_dispositions:1, lost_save_resolutions:1, fresh_key_lookups:1, original_bytes:Buffer.byteLength(original), returned_bytes:Buffer.byteLength(corrected),
     browser:browser.version, hosted_acceptance:false}}));

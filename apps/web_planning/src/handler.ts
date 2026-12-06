@@ -17,6 +17,7 @@ import { participantPage, participantRecoveryPage } from "./participation-page";
 import participantRecoveryClient from "./participation-recovery.js.txt?raw";
 import participantJournal from "./participation-journal.js.txt?raw";
 import participantClient from "./participation-client.js.txt?raw";
+import participantTools from "./participation-tools.js.txt?raw";
 import projectsClient from './projects-client.js.txt?raw';
 import { projectEntryPage } from './project-entry';
 import { receivedWork, sharedHomePage, sharedSection } from './shared-work';
@@ -43,10 +44,10 @@ import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
 import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, LARGE_PAIR_REQUEST_BYTES, EXCHANGE_REQUEST_BYTES, historyFiles, selectedFiles, validateFileExport } from "./files";
-import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
+import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, participantToolSession, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
-import { append, completeExport, downloadFile, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
+import { append, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
@@ -242,6 +243,18 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     if(participant && UUID.test(participant[2])){
       const access=await authorize(request,env,principal,participant[2]),id=participant[2],suffix=participant[3];
+      if(request.headers.has('x-augnes-participant-session')){
+        const confirm=request.method==='HEAD' && suffix==='' && !url.search;
+        const read=confirm || request.method==='GET' && ['', '/feedback'].includes(suffix)
+          || request.method==='POST' && (suffix==='/return-status' || /^\/files\/[1-9][0-9]{0,15}\/[a-f0-9]{64}\/[0-7]\/text$/.test(suffix));
+        if(participant[1]!=='api/participation' || !read || request.headers.get('x-augnes-participant-session')!==participantToolSession(env,principal,id))
+          fail('participant_session_changed',403);
+        if(confirm){
+          const {g}=await activeGrant(access,id);
+          if(await erased(access,g.work_id))fail('participation_unavailable',403);
+          return new Response(null,{status:204,headers});
+        }
+      }
       // Ended/erased grants can recover only a draft already in this browser.
       // Reauthentication still binds the exact original recipient; no server
       // request, file, feedback or acknowledgement is exposed through this shell.
@@ -263,10 +276,10 @@ export async function handle(request:Request,env:Environment,principal:Principal
       let result:Response;
       if(participant[1]==='participate' && !suffix && !url.search && request.method==='GET'){
         const csrf=csrfToken(access,request);
-        result=html(participantPage(csrf,id,access),{'Set-Cookie':csrfCookie(access,csrf)});
+        result=html(participantPage(csrf,id,access,participantToolSession(env,principal,id)),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(participant[1]!=='api/participation')fail('scope_denied',403);
       else if(lookupKey)result=json(fileReturnStatus(c.g.work_id,lookupKey,c.answer?[c.answer]:[]));
-      else if(request.method==='GET' && !url.search && suffix==='/client.js')result=new Response(participantJournal+"\n"+participantClient+"\n"+originalImageScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
+      else if(request.method==='GET' && !url.search && suffix==='/client.js')result=new Response(participantJournal+"\n"+participantTools+"\n"+participantClient+"\n"+originalImageScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/exchange-text.mjs')result=new Response(exchangeTextModule,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/style.css')result=new Response(style,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='')result=json(participantView(access,c));

@@ -1464,6 +1464,32 @@ in another private work. The feedback cursor conceals destination identifiers.
 No feedback means no shared committed decision is available, not rejection.
 Feedback reading changes no use, readback, acceptance or execution state.
 
+### Browser agent reads on a participant invitation
+
+In the signed-in public recipient Worker, **Let my browser agent read this
+request** enables four read tools for the current invitation and login. The
+control appears in browsers that offer WebMCP registration. It starts off on
+each visit, and the participant can turn it off on the page.
+
+- `augnes_participant_assignment` lists the disclosed brief and conditions,
+  chosen files, and the participant's own recorded return.
+- `augnes_participant_text` reads up to 8 KiB of a listed UTF-8 file per call.
+  Supply its exact revision, fingerprint, file index and digest. Use the returned
+  `next` byte offset to continue.
+- `augnes_participant_return_status` looks up the original return key. A saved
+  record includes its file manifest. An unknown outcome remains unconfirmed.
+- `augnes_participant_feedback` reads a page of deliberately shared decisions,
+  with the cursor for the next page when there are more.
+
+File text, names and feedback are untrusted participant material. Each tool
+reads through the current grant and confirms access again with a body-free
+request before passing the result to the browser agent. Leaving the page or signing out
+disconnects the tools. The normal participant page and private Access CLI have
+their own entry points. A controlled Chromium native-API check against the
+local recipient Worker is available with
+`node scripts/test-web-planning-beta.mjs participant-tools` and an eligible
+Chromium executable in `AUGNES_BROWSER_EXECUTABLE_PATH`.
+
 ### Participant CLI and agent connection
 
 Download **participant setup** from the participant page. Pin its origin using

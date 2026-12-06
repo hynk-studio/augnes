@@ -8,14 +8,15 @@ const checks = new Map([
   ['access', {script:'test-web-planning-beta-access.mjs', timeoutMs:120_000}],
   ['browser', {script:'web-planning-beta-browser.mjs', timeoutMs:180_000}],
   ['recovery', {script:'test-web-planning-beta-recovery.mjs', timeoutMs:120_000}],
+  ['participant-tools', {script:'web-planning-beta-browser.mjs', args:['--participant-tools'], timeoutMs:180_000}],
 ]);
 const selected = process.argv[2];
 if (process.argv.length > 3 || (selected && !checks.has(selected))) {
-  throw new Error('Choose access, browser or recovery, or omit the argument to run all three.');
+  throw new Error('Choose access, browser, recovery or participant-tools. Omit the argument for the ordinary beta suite.');
 }
 const root = fileURLToPath(new URL('../', import.meta.url));
-for (const [name, {script, timeoutMs}] of checks) {
-  if (selected && selected !== name) continue;
+for (const [name, {script, args=[], timeoutMs}] of checks) {
+  if (selected ? selected !== name : name==='participant-tools') continue;
   const owner = createCanonicalTestResourceRoot('ag-suite-');
   try {
     for (const dir of ['home','runtime-state']) mkdirSync(path.join(owner.root,dir));
@@ -23,7 +24,7 @@ for (const [name, {script, timeoutMs}] of checks) {
       ambientEnvironment:process.env, temporaryRoot:owner.root, resourceRoot:owner.root,
     });
     const result = await runCanonicalChild({
-      suite:'web-planning', label:'beta-' + name, command:process.execPath, args:['--import','tsx','scripts/' + script],
+      suite:'web-planning', label:'beta-' + name, command:process.execPath, args:['--import','tsx','scripts/' + script,...args],
       cwd:root, env, resourceOwner:owner, timeoutMs,
     });
     const failure = canonicalChildAcceptanceFailure(result,{requireNaturalExit:true});

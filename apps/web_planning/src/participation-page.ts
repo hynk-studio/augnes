@@ -1,10 +1,11 @@
 import type { Access } from './access';
-export function participantPage(csrf:string,id:string,a:Access) {
+export function participantPage(csrf:string,id:string,a:Access,toolSession:string|null) {
   const root='/api/participation/'+id;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>Augnes · File request</title><link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
 <header>${a.publicParticipant?'<a class="wordmark" href="/">augnes / your work</a>':'<span class="wordmark">augnes / file request</span>'}<a id="signout" href="${a.signout}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Disposable local fixture · simulated separate email principal</p>':''}
 <main id="main"><h1>Contribute to this request</h1><p id="status" role="status">Reading the permitted request…</p>
+${toolSession?`<section id="participant-tools" data-session="${toolSession}" hidden><label><input type="checkbox" id="participant-tools-enable"> Let my browser agent read this request</label><p>The agent can read the brief, selected text files, your return status and feedback shared with you on this page.</p><p id="participant-tools-status" role="status"></p></section>`:''}
 <section id="request"><h2>Selected originals and brief</h2><p id="brief"></p><p id="conditions"></p><p id="identity"></p><div id="files"></div></section>
 ${a.publicParticipant?'':`<details><summary>Use a local or agent client</summary><p>Use your own existing Cloudflare Access login for this origin. This setup grants no access by itself and contains no credential.</p><a href="${root}/setup" download>Download participant setup</a></details>`}
 <section id="cooperation" hidden><h2>Work in your own project</h2><p>Keep selected shared originals and their conditions in a project you own. Author your own purpose and judgments there. Where the disclosed terms permit reuse, a selected method can serve your different task. Returning selected saved files here is a separate choice. Your other work stays private.</p>

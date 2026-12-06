@@ -166,7 +166,7 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
     if(request.method==='GET' && entryPath(requestedEntry,env))return signin(requestedEntry,env);
     return denied(401);
   }
-  const result=await handle(request,env,{ingress:'public-recipient',login:email});
+  const result=await handle(request,env,{ingress:'public-recipient',login:email,sessionId:auth.sessionId});
   return refreshedSessionData?withCookies(result,(await service.saveSession(undefined,refreshedSessionData)).headers):result;
 }
 export default {
