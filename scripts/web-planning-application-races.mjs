@@ -6,6 +6,43 @@ import { decideApplication, submitApplication } from '../apps/web_planning/src/r
 import { planningDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
 import { participantClient } from './web-planning-participation-checks.mjs';
 
+// Commit the state change after the owner has validated the application and
+// selected bytes, immediately before the approval's real D1 transaction.
+async function interruptApproval(access, workId, publicationId, input, change) {
+  const db = access.DB;
+  let entered = 0;
+  const beforeBatch = {prepare: sql => db.prepare(sql), batch: async statements => {
+    assert.equal(++entered, 1, 'decision submitted more than one transaction');
+    await change();
+    return db.batch(statements);
+  }};
+  await assert.rejects(decideApplication({...access, DB: beforeBatch}, workId, publicationId, input),
+    e => e instanceof Refusal && [403, 404, 409, 410].includes(e.status));
+  assert.equal(entered, 1, 'the committed state change must occur after validation');
+}
+
+export async function checkEmailApprovalWithdrawal(db, env, beta, publicationId, approval) {
+  const {workspace_id, project_id, application_id} = approval;
+  const request = new Request(env.APP_ORIGIN + '/?project=' + project_id);
+  const access = await authorize(request, {...env, DB: db}, {login: beta.email, ingress: 'public-recipient'});
+  assert.equal(access.betaAuthor, true);
+  try {
+    await interruptApproval(access, beta.saved.work_id, publicationId, approval, async () => {
+      const result = await db.prepare(`UPDATE web_planning_beta_author SET project_id=NULL
+        WHERE workspace_id=? AND principal_hash=? AND project_id=?`).bind(workspace_id, access.principalHash, project_id).run();
+      assert.equal(result.meta.changes, 1);
+    });
+    assert.deepEqual(await db.prepare(`SELECT decision, decision_operation_id, grant_id FROM web_planning_request_application
+      WHERE publication_id=? AND application_id=?`).bind(publicationId, application_id).first(),
+      {decision: null, decision_operation_id: null, grant_id: null});
+    assert.equal((await db.prepare(`SELECT count(*) AS n FROM web_planning_participation
+      WHERE workspace_id=? AND project_id=? AND work_id=?`).bind(workspace_id, project_id, beta.saved.work_id).first()).n, 0);
+  } finally {
+    await db.prepare(`UPDATE web_planning_beta_author SET project_id=? WHERE workspace_id=? AND principal_hash=? AND project_id IS NULL`)
+      .bind(project_id, workspace_id, access.principalHash).run();
+  }
+}
+
 export async function checkApplicationRaces({server, owner, seed, applicantClient, passed}) {
   const {env, db} = server;
   const scope = {workspace_id: env.WORKSPACE_ID, project_id: env.PROJECT_ID};
@@ -41,21 +78,10 @@ export async function checkApplicationRaces({server, owner, seed, applicantClien
     WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id<>?`)
     .bind(scope.workspace_id, scope.project_id, f.base.work_id, f.grant.id).all();
 
-  // Change real D1 state after the decision owner has read and checked the
-  // application and selected bytes, immediately before its transaction begins.
   async function decisionAfter(f, input, change) {
     const access = await authorize(new Request(server.origin + f.api, {headers: {'x-web-planning-project': scope.project_id}}),
       {...env, DB: db}, {login: env.OWNER_EMAIL, localFixture: true});
-    const real = access.DB;
-    let entered = 0;
-    access.DB = {prepare: sql => real.prepare(sql), batch: async statements => {
-      assert.equal(++entered, 1, 'decision submitted more than one transaction');
-      await change();
-      return real.batch(statements);
-    }};
-    await assert.rejects(decideApplication(access, f.base.work_id, f.publicationId, {...scope, ...input}),
-      e => e instanceof Refusal && [403, 404, 409, 410].includes(e.status));
-    assert.equal(entered, 1, 'the committed state change must occur after validation');
+    await interruptApproval(access, f.base.work_id, f.publicationId, {...scope, ...input}, change);
   }
   const changes = {
     'closed intake': f => ownerWrite(f.api + '/intake', {operation_id: randomUUID(), enabled: false, expected_version: 1}),

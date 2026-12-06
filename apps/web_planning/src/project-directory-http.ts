@@ -1,4 +1,4 @@
-import { requestOrigin, type Environment } from './access';
+import { emailApplicantMode, requestOrigin, type Environment } from './access';
 import { fail, Refusal, UUID } from './contract';
 import { style } from './page';
 import { directoryEnabled, directoryHasRequest, readDirectory } from './project-directory';
@@ -35,11 +35,12 @@ export function researchResponse(request:Request, url:URL):Response|undefined {
 export async function directoryResponse(
   request:Request, env:Environment, url:URL, recipient:boolean,
 ):Promise<Response|undefined> {
-  if(!directoryEnabled(env)) return;
   const path=url.pathname;
   const list=path==='/public-projects' || path==='/public-projects.json';
   const css=path==='/public-projects/style.css';
   const brief=recipient && path.match(/^\/public-requests\/([a-f0-9-]{36})(\.json)?$/);
+  const emailBrief=!!brief && emailApplicantMode(env);
+  if(!directoryEnabled(env) && !emailBrief) return;
   if(!list && !css && !brief && (recipient || !(path.startsWith('/research/') || path==='/auth/style.css'))) return;
   try {
     if(url.origin!==env.APP_ORIGIN || (request.headers.has('origin') && request.headers.get('origin')!==env.APP_ORIGIN))
@@ -57,13 +58,14 @@ export async function directoryResponse(
     }
     if(brief && !url.search && responseOrigin && UUID.test(brief[1])) {
       const dbEnv={...env,DB:boundedDatabase(env.DB)};
-      if(await directoryHasRequest(dbEnv,brief[1])) {
-        const view=await readPublicRequest(dbEnv,brief[1],responseOrigin);
-        if(view.available && view.intake && await directoryHasRequest(dbEnv,brief[1])) {
-          const response=publicRequestResponse(view,Boolean(brief[2]));
-          return request.method==='HEAD' ? new Response(null,{headers:response.headers}) : response;
-        }
-      }
+      // The paired directory mirrors accepting listings. When this Worker
+      // handles applicants, it also serves links explicitly published by its
+      // beta owners, even if they close intake or withdraw their listing.
+      if(!emailBrief && !await directoryHasRequest(dbEnv,brief[1]))fail('not_found',404);
+      const view=await readPublicRequest(dbEnv,brief[1],responseOrigin);
+      if(!emailBrief && (!view.available || !view.intake || !await directoryHasRequest(dbEnv,brief[1])))fail('not_found',404);
+      const response=publicRequestResponse(view,Boolean(brief[2]));
+      return request.method==='HEAD' ? new Response(null,{headers:response.headers}) : response;
     }
     fail('not_found',404);
   } catch(e) {

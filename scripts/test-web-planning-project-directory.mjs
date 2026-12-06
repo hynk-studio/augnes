@@ -98,20 +98,30 @@ function listing(name, purpose, extra = {}) {
   return { name, purpose, keywords: '', result_url: null, publication_id: null, ...extra };
 }
 
-async function createBetaOwner(server, provider) {
+const cookiePair = value => value.split(';')[0];
+async function emailLogin(server, provider, email, next = '/') {
+  const prompt = await server.mf.dispatchFetch(publicOrigin + next);
+  const html = await prompt.text();
+  assert.equal(prompt.status, 200, html);
+  const action = html.match(/<form method="post" action="(\/auth\/login[^"]*)">/)?.[1];
+  assert(action, 'a signed-out participant can use email sign-in from ' + next);
+  const start = await server.mf.dispatchFetch(publicOrigin + action, {
+    method: 'POST', redirect: 'manual', headers: { origin: publicOrigin },
+  });
+  assert.equal(start.status, 303);
+  const challenge = new URL(start.headers.get('location')).searchParams;
+  const code = provider.issue(challenge.get('code_challenge'), email);
+  const callback = await server.mf.dispatchFetch(publicOrigin + '/auth/callback?' + new URLSearchParams({ code, state: challenge.get('state') }),
+    { redirect: 'manual', headers: { cookie: cookiePair(start.headers.getSetCookie()[0]) } });
+  assert.equal(callback.status, 303);
+  assert.equal(callback.headers.get('location'), next, 'verified email returns to the requested entry');
+  return cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
+}
+
+async function createBetaOwner(server, provider, email = 'new-owner@example.test') {
   const send = (path, cookie, init = {}) => server.mf.dispatchFetch(publicOrigin + path, { redirect: 'manual', ...init,
     headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
-  const cookiePair = value => value.split(';')[0];
-  async function login() {
-    const start = await send('/auth/login', '', { method: 'POST', headers: { origin: publicOrigin } });
-    assert.equal(start.status, 303);
-    const challenge = new URL(start.headers.get('location')).searchParams;
-    const code = provider.issue(challenge.get('code_challenge'), 'new-owner@example.test');
-    const callback = await send('/auth/callback?' + new URLSearchParams({ code, state: challenge.get('state') }),
-      cookiePair(start.headers.getSetCookie()[0]));
-    assert.equal(callback.status, 303);
-    return cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
-  }
+  const login = () => emailLogin(server, provider, email);
   const session = await login();
   const withCsrf = response => [session, ...response.headers.getSetCookie().map(cookiePair)].join('; ');
   const home = await send('/', session);
@@ -129,7 +139,7 @@ async function createBetaOwner(server, provider) {
     body: JSON.stringify(projectInput('Beta owner')) }));
   const editor = await send('/?project=' + created.project.project_id, session);
   assert.equal(editor.status, 200);
-  return { project: created.project, saved: created.saved, login, session: { html: await editor.text(), cookies: session } };
+  return { project: created.project, saved: created.saved, email, login, session: { html: await editor.text(), cookies: session } };
 }
 
 export async function checkProjectDirectory({ root: owned, passed }) {
@@ -189,6 +199,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const recipient = await bundleWebPlanning(path.join(webRoot, 'src/recipient-worker.ts'), ['workerd']);
     const publicBindings = { ...server.env, APP_ORIGIN: publicOrigin, PUBLIC_PROJECT_REQUEST_ORIGIN: requestOrigin,
       WORKOS_CLIENT_ID: fixtureClientId, WORKOS_ISSUER: fixtureIssuer, WORKOS_COOKIE_PASSWORD: randomUUID() + randomUUID() };
+    const emailApplicantBindings = { PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'paused',
+      REQUEST_APPLICATION_MODE: 'verified-email-applicant-v1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
+      PUBLIC_PROJECT_REQUEST_ORIGIN: publicOrigin, PROJECT_ADMITTED_EMAILS: '[]' };
     const usePublic = variables => server.setOptions({ script: recipient.code, bindings: variables });
     const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
     await usePublic(publicBindings);
@@ -242,6 +255,18 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert((await application.text()).includes('/api/applications/' + linked.id));
     passed('directory: two fixture owners, authenticated disclosure, signed-out discovery from ordinary home, source and available request on compatible ingress, search ranking and isolation');
 
+    await usePublic({ ...publicBindings, ...emailApplicantBindings });
+    assert.deepEqual(names(await open(publicOrigin)), []);
+    const resultOnly = (await search(publicOrigin, 'OpenRefine')).projects[0];
+    assert.equal(resultOnly.result_url, publicA.result_url);
+    assert.equal(resultOnly.request_url, null);
+    for (const id of [linked.id, linkOnly.id]) {
+      for (const suffix of ['', '.json']) {
+        const refused = await visit('/public-requests/' + id + suffix);
+        assert.equal(refused.status, 404);
+        assert(!(await refused.text()).includes('Replay the recipe'));
+      }
+    }
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: '' });
     assert.deepEqual(names(await open(publicOrigin)), []);
     assert.equal((await search(publicOrigin, 'OpenRefine')).projects[0].result_url, publicA.result_url);
@@ -360,15 +385,35 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       const refused = await server.mf.dispatchFetch(publicOrigin + route, { headers: { cookie: beta.session.cookies } });
       assert([403, 404].includes(refused.status), 'cross-project publication management must refuse');
     }
-    async function submitListing(id, fields) {
-      const selection = '/request/' + beta.saved.work_id + '/' + id;
-      const form = await ownerForm(server, beta, 'save', publicOrigin, selection);
+    async function submitListing(owner, id, fields) {
+      const selection = '/request/' + owner.saved.work_id + '/' + id;
+      const form = await ownerForm(server, owner, 'save', publicOrigin, selection);
       const selected = hidden(form.form, 'publication_id');
       assert.equal(selected, id, 'the editor opens the listing form with the saved request already selected');
       const response = await form.submit({ ...fields, publication_id: selected });
       assert.equal(response.status, 303, await response.clone().text());
     }
     await checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, submitListing, passed });
+
+    const emailBindings = { ...betaBindings, ...emailApplicantBindings, BETA_AUTHOR_LIMIT: '2' };
+    const enterEmailHost = (overrides = {}) => enterOwnerHost({ ...emailBindings, ...overrides });
+    await enterEmailHost({ BETA_ENROLLMENT: 'open' });
+    const emailOwner = await createBetaOwner(server, provider, 'email-owner@example.test');
+    await enterEmailHost();
+    const owners = () => server.db.prepare(`SELECT
+      (SELECT COUNT(*) FROM web_planning_workspace) AS projects,
+      (SELECT COUNT(*) FROM web_planning_beta_author) AS enrollments`).first();
+    const beforeApplicants = await owners();
+    const emailApplicantLogin = (email, next) => emailLogin(server, provider, email, next);
+    const observer = await emailApplicantLogin('observer@example.test', '/');
+    for (const path of ['/apply/' + linkOnly.id, '/api/applications/' + linkOnly.id]) {
+      const foreign = await server.mf.dispatchFetch(publicOrigin + path, { headers: { cookie: observer } });
+      assert.equal(foreign.status, 404);
+      assert(!(await foreign.text()).includes('Specialist invitation'));
+    }
+    await checkFirstContributor({ server, beta: emailOwner, publicOrigin, requestOrigin: publicOrigin,
+      enterOwnerHost: enterEmailHost, emailApplicantLogin, emailBindings, submitListing, passed: name => passed('same-origin email ' + name) });
+    assert.deepEqual(await owners(), beforeApplicants, 'signing in and applying while enrollment is paused creates no project or requester seat');
 
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_DIRECTORY_MODE: '' });
     assert(!(await (await visit('/')).text()).includes('href="/public-projects"'));

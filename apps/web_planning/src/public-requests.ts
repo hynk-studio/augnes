@@ -1,4 +1,5 @@
-import { applicationMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, type Access, type Environment } from './access';
+import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, type Access, type Environment } from './access';
+import { betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
 import { detectPrivacyRedactionRuntimeGuardFindingsV01 } from '../../../lib/privacy/redaction-guard';
@@ -196,10 +197,13 @@ export async function readPublicRequest(env:Environment,publicId:string,response
     !UUID.test(env.WORKSPACE_ID) || !UUID.test(env.PROJECT_ID) || !UUID.test(env.AUTHOR_REF) || !login(env.OWNER_EMAIL) ||
     typeof env.REQUEST_SECRET!=='string' || env.REQUEST_SECRET.length<32) fail('workspace_not_configured',503);
   const DB=boundedDatabase(env.DB);await tables(DB);
+  const emailOnly=emailApplicantMode(env);
+  if(emailOnly && !await betaSchemaReady(DB))fail('public_request_migration_required',503);
+  const ownerScope=emailOnly ? `AND ${betaPublicationOwner}` : '';
   type Joined=Publication & {mapped_author:string;mapped_owner:string;singleton:number};
   const read=()=>DB.prepare(`SELECT p.*,w.author_ref AS mapped_author,w.owner_login_hash AS mapped_owner,w.singleton
     FROM web_planning_public_request p JOIN web_planning_workspace w ON w.workspace_id=p.workspace_id AND w.project_id=p.project_id
-    WHERE p.publication_id=? AND p.workspace_id=?`).bind(publicId,env.WORKSPACE_ID).first<Joined>();
+    WHERE p.publication_id=? AND p.workspace_id=? ${ownerScope}`).bind(publicId,env.WORKSPACE_ID).first<Joined>();
   const p=await read();if(!p) fail('public_request_unavailable',404);
   if(p.revoked_at!==null) return tombstone(p,'withdrawn');
   if(p.expires<=Date.now()) return tombstone(p,'expired');
@@ -239,9 +243,10 @@ export async function readPublicRequest(env:Environment,publicId:string,response
       AND g.grant_id=p.grant_id AND g.disclosure_fingerprint=p.grant_fingerprint
     JOIN web_planning_workspace w ON w.workspace_id=p.workspace_id AND w.project_id=p.project_id AND w.owner_login_hash=p.issuer_hash
     WHERE p.publication_id=? AND p.workspace_id=? AND p.project_id=? AND p.work_id=? AND p.issuer_hash=? AND p.material_fingerprint=?
-      AND p.grant_id IS ? AND p.grant_fingerprint IS ? AND w.author_ref=?`)
+      AND p.grant_id IS ? AND p.grant_fingerprint IS ? AND w.author_ref=? ${ownerScope}`)
     .bind(publicId,p.workspace_id,p.project_id,p.work_id,p.issuer_hash,p.material_fingerprint,p.grant_id,p.grant_fingerprint,m.issuer_ref)
     .first<{revoked_at:string|null;expires:number;grant_revoked:string|null;grant_expires:number|null;intake_open:number|null;erased:number;revision:number|null;head_fingerprint:string|null}>();
+  if(!current && emailOnly)fail('public_request_unavailable',404);
   if(!current || current.erased) return tombstone(p,'source_unavailable');
   if(current.revoked_at!==null) return tombstone(p,'withdrawn');
   if(current.expires<=Date.now()) return tombstone(p,'expired');

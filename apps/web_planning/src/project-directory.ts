@@ -1,4 +1,5 @@
-import { applicationMode, directoryEnabled, login, seal, unseal, type Access, type Environment } from './access';
+import { applicationMode, directoryEnabled, emailApplicantMode, login, seal, unseal, type Access, type Environment } from './access';
+import { betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
 import { requirePublishableText } from './public-requests';
@@ -149,14 +150,18 @@ const listedFrom=`FROM web_planning_project_listing d JOIN config c ON c.workspa
   WHERE d.material IS NOT NULL AND (c.multi=1 OR w.project_id=c.project)
     AND (w.singleton<>1 OR (w.project_id=c.project AND w.author_ref=c.author AND w.owner_login_hash=c.owner))`;
 const selectedRequest="json_extract(d.material,'$.publication_id')";
-const openIntake=`EXISTS(SELECT 1 FROM accepting p WHERE p.publication_id=${selectedRequest}
-  AND p.workspace_id=d.workspace_id AND p.project_id=d.project_id AND ${publicationHasCapacity})`;
+function openIntake(env:Environment) {
+  const owner=emailApplicantMode(env) ? `AND ${betaPublicationOwner}` : '';
+  return `EXISTS(SELECT 1 FROM accepting p WHERE p.publication_id=${selectedRequest}
+    AND p.workspace_id=d.workspace_id AND p.project_id=d.project_id ${owner} AND ${publicationHasCapacity})`;
+}
 
 export async function directoryHasRequest(env:Environment,id:string) {
   if(!directoryEnabled(env) || !applicationMode(env) || !UUID.test(id))return false;
   const db=publicDatabase(env);
   await requireSchema(db);
-  return !!await db.prepare(`${publications} SELECT 1 ${listedFrom} AND ${selectedRequest}=? AND ${openIntake} LIMIT 1`)
+  if(emailApplicantMode(env) && !await betaSchemaReady(db))return false;
+  return !!await db.prepare(`${publications} SELECT 1 ${listedFrom} AND ${selectedRequest}=? AND ${openIntake(env)} LIMIT 1`)
     .bind(...publicationScopeValues(env),id).first();
 }
 
@@ -184,9 +189,9 @@ export async function readDirectory(env:Environment,params:URLSearchParams) {
   const filter=hash(canonical([env.WORKSPACE_ID,query,open]));
   const after=params.has('cursor')?readCursor(env,params.get('cursor')!,filter):null;
   await requireSchema(db);
-  const apps=applicationMode(env);
+  const apps=applicationMode(env) && (!emailApplicantMode(env) || await betaSchemaReady(db));
   const scoped=apps?publications:publicationScope;
-  const request=apps?`CASE WHEN ${selectedRequest} IS NOT NULL AND ${openIntake} THEN ${selectedRequest} END`:'NULL';
+  const request=apps?`CASE WHEN ${selectedRequest} IS NOT NULL AND ${openIntake(env)} THEN ${selectedRequest} END`:'NULL';
   // Search terms only visit the normalized copy of the operator's disclosed
   // fields. Keyset pagination stays usable if the preceding row is withdrawn.
   const rank=query?`CASE WHEN d.search_name=? THEN 0 WHEN instr(d.search_name,?)>0 THEN 1 ELSE 2 END`:'0';

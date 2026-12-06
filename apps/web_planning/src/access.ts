@@ -65,23 +65,32 @@ export function selectedProject(request:Request):string|null {
     query!==null && header!==null && query!==header || [query,header].some(v=>v!==null&&!UUID.test(v)))fail('scope_denied',403);
   return header??query;
 }
-export function applicationMode(env:Environment) {
-  return env.REQUEST_APPLICATION_MODE==='verified-applicant-v1' &&
-    env.PUBLIC_REQUEST_MODE==='selected-public-request-v1' && env.PARTICIPATION_MODE==='verified-recipient-v1';
+const emailApplicationMode='verified-email-applicant-v1';
+function applicationFeatures(env:Environment) {
+  return env.PUBLIC_REQUEST_MODE==='selected-public-request-v1' && env.PARTICIPATION_MODE==='verified-recipient-v1';
+}
+function httpsOrigin(value:string|undefined):string|null {
+  if(!value)return null;
+  try {
+    const url=new URL(value);
+    return url.protocol==='https:' && url.origin===value ? value : null;
+  } catch { return null; }
+}
+export function emailApplicantMode(env:Environment):boolean {
+  return env.REQUEST_APPLICATION_MODE===emailApplicationMode && applicationFeatures(env) &&
+    betaEnabled(env) && sharedHomeEnabled(env) && env.PUBLIC_RECIPIENT_ORIGIN===env.APP_ORIGIN &&
+    env.PUBLIC_PROJECT_REQUEST_ORIGIN===env.APP_ORIGIN && httpsOrigin(env.APP_ORIGIN)!==null;
+}
+export function applicationMode(env:Environment):boolean {
+  return env.REQUEST_APPLICATION_MODE==='verified-applicant-v1' && applicationFeatures(env) || emailApplicantMode(env);
 }
 
 export function directoryEnabled(env:Environment) {
   return env.PUBLIC_PROJECT_DIRECTORY_MODE==='owner-listed-v1';
 }
-// A public email host can show the brief and send applicants to the ingress
-// that authenticates and serves their private applications.
 export function requestOrigin(env:Environment):string|null {
-  const value=env.PUBLIC_PROJECT_REQUEST_ORIGIN;
-  if(!value || value===env.APP_ORIGIN) return null;
-  try {
-    const url=new URL(value);
-    return url.protocol==='https:' && url.origin===value ? value : null;
-  } catch { return null; }
+  if(env.REQUEST_APPLICATION_MODE===emailApplicationMode)return emailApplicantMode(env)?env.APP_ORIGIN:null;
+  return env.PUBLIC_PROJECT_REQUEST_ORIGIN===env.APP_ORIGIN ? null : httpsOrigin(env.PUBLIC_PROJECT_REQUEST_ORIGIN);
 }
 export function openRequestEnabled(env:Environment,publicRecipient:boolean) {
   return directoryEnabled(env) && applicationMode(env) && (!publicRecipient || requestOrigin(env)!==null);
@@ -118,7 +127,9 @@ function authenticateRequest(request:Request,env:Environment,principal:Principal
 }
 
 export function authorizeApplicant(request:Request,env:Environment,principal:Principal,publicationId:string):ApplicantAccess {
-  if(!applicationMode(env) || !UUID.test(publicationId)) fail('application_unavailable',404);
+  const emailHost=principal.ingress==='public-recipient';
+  if(!applicationMode(env) || emailApplicantMode(env)!==emailHost || emailHost&&principal.localFixture || !UUID.test(publicationId))
+    fail('application_unavailable',404);
   const url=new URL(request.url);
   const entry=request.method==='GET' && url.pathname==='/apply/'+publicationId && !url.search;
   authenticateRequest(request,env,principal,entry);
@@ -292,7 +303,7 @@ function cookie(access:CsrfContext,request:Request):string|null {
 function csrfBinding(access:CsrfContext):Record<string,string> {
   if('operation' in access)return {workspace_id:access.env.WORKSPACE_ID,account:access.principalHash,operation:'enroll'};
   if('publicationId' in access) return {workspace_id:access.env.WORKSPACE_ID,publication_id:access.publicationId,
-    applicant:access.principalHash,operation:'apply'};
+    applicant:access.principalHash,operation:'apply',...(emailApplicantMode(access.env)?{origin:access.env.APP_ORIGIN}:{})};
   return {...identity(access),...(access.recipientHash?{recipient:access.recipientHash}:{}),
     ...(access.successorId?{delegation:access.successorId}:{}),...(access.projectEntry?{account:access.principalHash}:{})};
 }

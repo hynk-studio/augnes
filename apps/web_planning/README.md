@@ -24,7 +24,10 @@ is also available independently of a Web deployment. The
 separate routes for contributing, starting a project and continuing work.
 
 On a deployment with a [public project directory](#public-project-directory)
-the same home also offers **Browse public projects** before sign-in.
+the same home also offers **Browse public projects** before sign-in. From an
+open request, choose **Apply or check my application**. When the deployment
+offers email applications, sign in with your own email to submit an offer and
+bookmark its address to check the decision later.
 
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. Your home initially shows **Shared
@@ -132,14 +135,16 @@ Reread the state after a lost acknowledgement.
 
 The existing migration owner applies `0015_public_project_directory.sql` and
 the operator enables `PUBLIC_PROJECT_DIRECTORY_MODE=owner-listed-v1` on the
-intended Workers. On the public email Worker, enable the existing publication,
-participation and application modes on the shared workspace to show open requests.
-Set `PUBLIC_PROJECT_REQUEST_ORIGIN` to the distinct, exact HTTPS origin that
-serves their authenticated application and return routes. The public Worker
-serves the selected brief and points those actions to that origin. Without a
-configured request origin the directory still serves projects and result links.
-The ordinary request handler uses its own authenticated routes. Project listing
-does not enroll applicants or issue file grants.
+intended Workers. The public email Worker can direct applicants to either
+of these configured routes on the shared workspace.
+
+| Applicant route | Configuration on the email Worker |
+| --- | --- |
+| Apply and return files with the same verified email session | Use `REQUEST_APPLICATION_MODE=verified-email-applicant-v1` with the capped email beta, verified-email home, participation and public request modes enabled. Set both `PUBLIC_PROJECT_REQUEST_ORIGIN` and `PUBLIC_RECIPIENT_ORIGIN` to this Worker's exact HTTPS `APP_ORIGIN`. The directory offers applications for eligible beta-owned publications. Other listed projects and their results remain discoverable. |
+| Apply through a separate authenticated origin | Use `REQUEST_APPLICATION_MODE=verified-applicant-v1` and set `PUBLIC_PROJECT_REQUEST_ORIGIN` to the distinct, exact HTTPS origin that admits the intended applicants and serves their application and return routes. |
+
+With no configured applicant route the directory serves projects and result
+links. The ordinary request handler uses its own authenticated routes.
 
 ### Capped browser beta
 
@@ -1250,9 +1255,11 @@ fingerprint of the public brief the applicant read.
 
 A reader opens `/apply/<publication-id>`, signs in with their own supported
 identity, and submits a short offer. Bookmark that URL to check the decision
-from another session with the same identity. An applicant can read their own
-status. Private files and return access require a separate grant. The project
-owner and original designated recipient already have their respective routes.
+from another session with the same identity. On an email-enabled beta project,
+sign-in returns to that application, including while enrollment of new project
+owners is paused. Applying uses no requester seat. The page shows the status of
+your offer and, after approval, a link to read the selected files and send a
+return. The project owner and original designated recipient have their own routes.
 
 The owner can decline an offer or select individual source files, write a
 private brief and return conditions, and set a finite grant expiry. Approval
@@ -1298,11 +1305,11 @@ cannot create a second grant. The database commits an approval and its grant
 together.
 
 Operational activation requires the optional `0010_request_applications.sql`
-migration, the two existing publication and recipient modes, and
-`REQUEST_APPLICATION_MODE=verified-applicant-v1`. Configure ingress so
-eligible applicants can authenticate to the private application routes without
-joining the project. Only the two existing public projection GET routes should
-be anonymous. Turning off the application mode removes application entry and
+migration and the publication and recipient modes. Select the [applicant
+route](#public-project-directory) for the intended identities. The verified
+email route uses the existing capped-beta schema and provider. Applying,
+checking status and returning files require the relevant authenticated session.
+Turning off the application mode removes application entry and
 review. Ordinary recipient grants still have their own controls. Applications
 and permissions stay out of work exports. Keep public and participation access
 disabled during a whole-database restoration until retained grants, approvals

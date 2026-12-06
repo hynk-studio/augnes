@@ -1,7 +1,7 @@
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
-import { listingProjectId, login, sharedHomeEnabled, type Environment } from './access';
+import { emailApplicantMode, listingProjectId, login, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
 import { UUID } from './contract';
@@ -60,6 +60,7 @@ function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(['/','/projects','/shared-work'].includes(value))return true;
   const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
   if(uuidAfter('/continue/'))return true;
+  if(uuidAfter('/apply/'))return emailApplicantMode(env);
   return betaEnabled(env) && (betaPublicationEntry(value,env) || directoryEnabled(env) && listingProjectId(value)!==null ||
     value==='/file-requests' || uuidAfter('/file-requests?cursor=') ||
     uuidAfter('/participate/') || uuidAfter('/?project='));
@@ -75,7 +76,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,ho
 }
 function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
   if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
-  const heading=path.startsWith('/participate/')?'Sign in to open this file request':
+  const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
   const browse=directoryEnabled(env)?browseDirectoryLink:'';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
