@@ -1,3 +1,7 @@
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { prepareBrowserDirectStores } from './web-planning-browser-stores.mjs';
 import { createServer } from 'node:net';
 import { createWebPlanningBrowserObservation, settleWebPlanningBrowser } from './web-planning-browser-observation.mjs';
 import assert from 'node:assert/strict';
@@ -217,7 +221,46 @@ export async function checkWebPlanningDownloadCompletion() {
 }
 
 
+async function checkDirectStorePreparation() {
+  const owned = await mkdtemp(path.join(tmpdir(), 'augnes-browser-stores-'));
+  const first = path.join(owned, 'first');
+  const queued = path.join(owned, 'queued');
+  try {
+    const started = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const calls = [];
+    const stores = prepareBrowserDirectStores(owned, [first, queued], async directory => {
+      calls.push(directory);
+      started.resolve();
+      await finish.promise;
+    });
+    const same = stores.ready(first);
+    assert.equal(stores.ready(first), same);
+    await started.promise;
+    const cancelled = stores.ready(queued);
+    const closed = stores.close();
+    finish.resolve();
+    await same;
+    await assert.rejects(cancelled, /browser_direct_stores_closed/);
+    await closed;
+    assert.deepEqual(calls, [first]);
+    assert.deepEqual(await readdir(owned), ['first']);
+    assert.throws(() => stores.ready(first), /browser_direct_stores_closed/);
+
+    const existing = path.join(owned, 'existing');
+    await mkdir(existing);
+    const broken = prepareBrowserDirectStores(owned, [existing, queued], () => assert.fail('existing store reused'));
+    await assert.rejects(broken.ready(queued), { code: 'EEXIST' });
+    await assert.rejects(broken.close(), { code: 'EEXIST' });
+    assert.throws(() => prepareBrowserDirectStores(owned, [queued, tmpdir()], () => assert.fail()), /owned_direct_runtime_required/);
+    assert.deepEqual((await readdir(owned)).sort(), ['existing', 'first']);
+  } finally {
+    await rm(owned, { recursive: true, force: true });
+  }
+}
+
 export async function checkWebPlanningBrowserObservation() {
+  await checkDirectStorePreparation();
   const events=[];let now=0,totalCpu={user:10,system:2};
   const observation=createWebPlanningBrowserObservation({now:()=>now,cpu:previous=>previous?{user:totalCpu.user-previous.user,system:totalCpu.system-previous.system}:{...totalCpu},report:v=>events.push(v),maximumStages:2});
   assert.equal(await observation.stage('constructed operation',async()=>{now=8;totalCpu.user+=3;return 42;}),42);
