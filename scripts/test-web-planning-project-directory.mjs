@@ -350,8 +350,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     passed('directory: a fresh verified beta fixture account enrolls and publishes and withdraws its own private project from the ordinary editor');
 
     const sites = await bundleWebPlanning(path.join(webRoot, 'src/worker.ts'));
-    const enterApplicantHost = () => server.setOptions({ script: sites.code, bindings: {
-      ...betaBindings, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites',
+    const enterApplicantHost = (overrides = {}) => server.setOptions({ script: sites.code, bindings: {
+      ...betaBindings, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites', ...overrides,
     } });
     // This beta member owns just the newly created project. A valid public
     // request under a different owner's private project confers no management access.

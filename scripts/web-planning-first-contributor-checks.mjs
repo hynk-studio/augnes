@@ -134,13 +134,33 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   const queue = await owner.request(management);
   assert.deepEqual(queue.applications.map(a => a.applicant).sort(), [approvedEmail, declinedEmail].sort());
   assert.deepEqual(await grants(), []);
-  const decline = await owner.request(management + '/decide', {
+  const declineOperation = {
     ...scope, application_id: refused.id, operation_id: randomUUID(), decision: 'decline',
-  });
+  };
+  const decline = await owner.request(management + '/decide', declineOperation);
   assert.equal(decline.status, 'declined');
   assert.deepEqual(await grants(), []);
   const approval = { ...scope, application_id: accepted.id, operation_id: randomUUID(), decision: 'approve',
     indices: [0], expires: Date.now() + 3_600_000, brief: 'Recount the selected rows.', next_action: 'Return the counted total.' };
+  // The same project owner may also be admitted to the private ingress. An
+  // incomplete beta restore must keep its grant budget in force there, too.
+  const ownerEmail = 'new-owner@example.test';
+  await enterApplicantHost({ PROJECT_ADMITTED_EMAILS: JSON.stringify([ownerEmail]), PUBLIC_BETA_MODE: '' });
+  const privateOwner = await sessionAt(server, requestOrigin + managePage, identity(ownerEmail), project);
+  const trigger = await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_grant_quota'").first();
+  await server.db.prepare('DROP TRIGGER web_planning_beta_grant_quota').run();
+  try {
+    const blocked = await privateOwner.request(management + '/decide', approval, 503);
+    assert.equal(blocked.error, 'beta_grant_quota_unavailable');
+    const { application_id, operation_id } = approval;
+    const unresolved = await privateOwner.request(management + '/resolve', { ...scope, application_id, operation_id });
+    assert.equal(unresolved.outcome, 'unknown');
+    assert.equal((await privateOwner.request(management + '/decide', declineOperation)).status, 'declined');
+    assert.deepEqual((await privateOwner.request(work + '/participation')).grants, []);
+  } finally {
+    await server.db.prepare(trigger.sql).run();
+  }
+  await enterOwnerHost();
   const decision = await owner.request(management + '/decide', approval);
   assert.equal((await owner.request(management + '/decide', approval)).grant_id, decision.grant_id);
   assert.deepEqual((await grants()).map(g => [g.id, g.recipient, g.expires]), [[decision.grant_id, approvedEmail, approval.expires]]);

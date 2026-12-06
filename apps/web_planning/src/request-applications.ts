@@ -190,11 +190,12 @@ export async function listApplications(s:Access,workId:string,pub:string,cursor:
   return {intake:intakeView(current),applications:page.map(row=>ownerView(s.env,row)),
     next:results.length>page.length?page[page.length-1].application_id:null};
 }
+const betaEnrollmentTable="SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_author'";
 async function ownerApplication(s:Access,workId:string,pub:string,id:string) {
-  const row=await s.DB.prepare(`${publications} SELECT ${applicationColumns} FROM scoped p
+  const row=await s.DB.prepare(`${publications} SELECT ${applicationColumns},EXISTS(${betaEnrollmentTable}) AS has_beta_enrollment FROM scoped p
     JOIN web_planning_request_application a ON a.publication_id=p.publication_id
     WHERE p.publication_id=? AND p.work_id=? AND p.project_id=? AND p.issuer_hash=? AND a.application_id=?`)
-    .bind(...publicationScopeValues(s.env),pub,workId,s.project_id,s.principalHash,id).first<ApplicationRow>();
+    .bind(...publicationScopeValues(s.env),pub,workId,s.project_id,s.principalHash,id).first<ApplicationRow & {has_beta_enrollment:number}>();
   if(!row)fail('application_unavailable',404);
   return row;
 }
@@ -204,6 +205,15 @@ export async function resolveApplicationDecision(s:Access,workId:string,pub:stri
   await ownerPublication(s,workId,pub);
   const row=await ownerApplication(s,workId,pub,id);
   return row.decision_operation_id===op?{outcome:'decided',application:ownerView(s.env,row)}:{outcome:'unknown',application:null};
+}
+function approvalQuotaCondition(s:Access,hasEnrollment:number) {
+  const quota="EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='web_planning_beta_grant_quota' AND tbl_name='web_planning_participation')";
+  if(s.betaAuthor)return quota;
+  // A private ingress can serve both beta projects and databases predating
+  // enrollment. Select valid SQL for this schema and recheck it in the write.
+  if(!hasEnrollment)return `NOT EXISTS(${betaEnrollmentTable})`;
+  return `(${quota} OR NOT EXISTS(SELECT 1 FROM web_planning_beta_author b
+    WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id))`;
 }
 export async function decideApplication(s:Access,workId:string,pub:string,input:Input) {
   const approve=input.decision==='approve';
@@ -230,6 +240,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
     await verifyGrantSelection(s,prepared);
   }
   const decision=approve?'approved':'declined',table=approve?'accepting':'live';
+  const quota=approve?approvalQuotaCondition(s,prior.has_beta_enrollment):'1';
   const update=s.DB.prepare(`${publications} UPDATE web_planning_request_application AS a
     SET decision=?,decision_operation_id=?,decision_fingerprint=?,grant_id=?
     WHERE a.publication_id=? AND a.application_id=? AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now}
@@ -237,7 +248,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
       AND NOT EXISTS(SELECT 1 FROM web_planning_request_application other WHERE other.publication_id=a.publication_id AND other.decision_operation_id=?)
       AND EXISTS(SELECT 1 FROM ${table} p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
         AND p.material_fingerprint=a.material_fingerprint AND p.material_fingerprint=? AND p.issuer_hash=?
-        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash)`)
+        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash AND ${quota})`)
     .bind(...publicationScopeValues(s.env),decision,op,digest,grantId,pub,id,prior.applicant_hash,prior.applicant_login,
       approve?input.expires:prior.expires,op,workId,s.project_id,publication.row.material_fingerprint,s.principalHash);
   if(approve && prepared) {
@@ -253,6 +264,10 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
     await s.DB.batch([update,insert]);
   } else await update.run();
   const saved=await ownerApplication(s,workId,pub,id);
-  if(!saved.decision)fail('application_unavailable',409);
+  if(!saved.decision) {
+    if(approve && !await s.DB.prepare(`SELECT 1 FROM web_planning_public_request p WHERE p.publication_id=? AND ${quota}`).bind(pub).first())
+      fail('beta_grant_quota_unavailable',503);
+    fail('application_unavailable',409);
+  }
   return committed(saved);
 }
