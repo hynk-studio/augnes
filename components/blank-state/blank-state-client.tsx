@@ -199,6 +199,7 @@ export function BlankStateClient({
   const guideOpenerRef = useRef<HTMLButtonElement | null>(null);
   const projectSettingsRef = useRef<HTMLDetailsElement>(null);
   const projectIdentityRef = useRef<HTMLElement>(null);
+  const workspaceLandingRef = useRef<HTMLElement>(null);
   const pickerAttemptRef = useRef(0);
   const pickerAbortRef = useRef<AbortController | null>(null);
 
@@ -222,6 +223,17 @@ export function BlankStateClient({
     };
     const openFromHash = () => {
       if (window.location.hash === "#project-settings") {
+        // The workspace default can be unselected or its folder disconnected.
+        // Land on the choice or recovery already offered by the canonical home.
+        const landing = workspaceLandingRef.current;
+        if (landing) {
+          window.requestAnimationFrame(() => {
+            landing.querySelector<HTMLElement>(
+              '#project-management-title, [data-blank-state-primary-action]:not(:disabled)',
+            )?.focus();
+          });
+          return;
+        }
         // Hash entry must be idempotent when mount effects are replayed.
         // Only an explicit repeat activation advances focus to the name field.
         openAndFocusProjectSettings(true);
@@ -1025,6 +1037,10 @@ export function BlankStateClient({
   return (
     <>
       <main
+        ref={source.route_mode === "canonical" &&
+          (projectSelection || presentationMode === "project_recovery")
+          ? workspaceLandingRef
+          : undefined}
         className="blank-state-shell"
         data-blank-state="v0.1"
         data-blank-state-focus={view.focus}
@@ -2255,7 +2271,7 @@ function ProjectManagement({
           <p className="blank-state-region-label">
             {onboarding ? "Local project" : "Project options"}
           </p>
-          <h2 id="project-management-title">
+          <h2 id="project-management-title" tabIndex={-1}>
             {onboarding
               ? "Open a local project folder"
               : choosingProject
