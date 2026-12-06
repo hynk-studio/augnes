@@ -9,6 +9,12 @@ conformance. They have not been sent to the named projects. Refresh the selected
 discussion and review the final wording before any separately decided external
 action.
 
+The [development-first plan](./AGENTIC_WEB_INTEGRATION_DEVELOPMENT_2026_12_06.md)
+now places the selected integration work before official contact. These drafts
+remain available for revision as implementation evidence arrives; their
+existence is not a report that the development or an external submission is
+complete.
+
 ## Suggested project introduction
 
 Augnes is a workbench for resuming agent-assisted work, checking evidence and

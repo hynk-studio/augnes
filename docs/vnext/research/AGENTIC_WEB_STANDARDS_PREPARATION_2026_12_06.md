@@ -18,6 +18,15 @@ as related work. This is a supporting case under those owners, not a second
 roadmap. The [companion contribution drafts](./AGENTIC_WEB_CONTRIBUTION_DRAFTS_2026_12_06.md)
 are unsubmitted review material.
 
+## Development-first sequence selected on 2026-12-06
+
+The user selected the [integration development plan](./AGENTIC_WEB_INTEGRATION_DEVELOPMENT_2026_12_06.md)
+to precede official contact. Core implementation issues #1806–#1810 and
+conditional integrations #1811–#1813 are tracked there under the existing
+owners. This evidence note supports that work; it does not report those
+capabilities as implemented or make its historical-note option a shortcut past
+the selected development sequence.
+
 ## Intended first contribution
 
 The narrow question is: **after an agent loses a response, how can a later
@@ -124,8 +133,9 @@ campaigns; extracting a case does not reset them.
 | Requester separately records use, adaptation or non-use | Which application signal can express that distinct outcome, with its limits? | Keep artifact delivery and requester adoption separate. |
 | Read/write authority can change before recovery | Correlation is not authorization and should not create cross-origin tracking. | Recovery must enforce current permission; a consumed continuation token is not a new submission grant. |
 
-The first note can describe historical implementation evidence truthfully before
-an extension-specific fixture exists. Any claim of a newly reproducible fixture
+The first note can describe historical implementation evidence truthfully without
+claiming an extension-specific fixture. The development-first sequence above
+still applies before external contact. Any claim of a newly reproducible fixture
 needs its actual source, commands and observed output. Any claim of extension
 conformance additionally needs a real supporting client/server pair and a pinned
 draft revision. Do not require that adapter merely to ask an implementation
