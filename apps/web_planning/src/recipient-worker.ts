@@ -2,13 +2,14 @@ import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
 import { emailApplicantMode, listingProjectId, login, sharedHomeEnabled, type Environment } from './access';
-import { betaEnabled } from './beta-enrollment';
+import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
 import { UUID } from './contract';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
 import { browseDirectoryLink, directoryResponse, researchResponse } from './project-directory-http';
 import { publicResearchHome } from './public-research';
+import { boundedDatabase } from './store';
 
 type RecipientEnvironment = Environment & { WORKOS_CLIENT_ID: string; WORKOS_ISSUER: string; WORKOS_COOKIE_PASSWORD: string };
 const cookiePrefix='__Host-';
@@ -86,13 +87,25 @@ function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefine
   const email=login(user?.email);
   return user?.emailVerified===true && email && email.length<=254 ? email : null;
 }
+async function canStartProject(env:RecipientEnvironment):Promise<boolean> {
+  if(!betaEnabled(env) || env.PARTICIPATION_MODE!=='verified-recipient-v1' ||
+    env.PUBLIC_RECIPIENT_ORIGIN!==env.APP_ORIGIN || env.BETA_ENROLLMENT!=='open')return false;
+  try {
+    serviceFor(env);
+    const db=boundedDatabase(env.DB);
+    return await betaSchemaReady(db) && await newRequesterStatus(env,db)==='available';
+  } catch {
+    // The directory stays readable if its optional sign-in or enrollment check fails.
+    return false;
+  }
+}
 async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<Response> {
   const url=new URL(request.url),path=url.pathname;
   if(url.protocol!=='https:' || url.origin!==env.APP_ORIGIN || request.headers.has('x-web-planning-local-owner'))return denied(403);
   if(!sharedHomeEnabled(env))return denied(503);
   const origin=request.headers.get('Origin');
   if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
-  const publicRead=researchResponse(request,url) ?? await directoryResponse(request,env,url,true);
+  const publicRead=researchResponse(request,url) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
   if(publicRead) return publicRead;
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){

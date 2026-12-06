@@ -2,13 +2,16 @@ import { emailApplicantMode, requestOrigin, type Environment } from './access';
 import { fail, Refusal, UUID } from './contract';
 import { style } from './page';
 import { directoryEnabled, directoryHasRequest, readDirectory } from './project-directory';
-import { directoryPage } from './project-directory-page';
+import { directoryPage, hasDirectorySelection } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { readPublicRequest } from './public-requests';
 import { publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
 
-export const browseDirectoryLink='<p><a href="/public-projects">Browse public projects</a></p>';
+export const browseDirectoryLink = `<p>You can read public projects without an account. Applying to an open request uses no requester place. Enrolling to start your own project uses one.
+  <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide for people and agents</a></p>
+  <p><a href="/public-projects">Browse public projects</a>
+  · <a href="/public-projects.json" type="application/json">Project directory (JSON)</a></p>`;
 
 const headers = {
   'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
@@ -33,7 +36,7 @@ export function researchResponse(request:Request, url:URL):Response|undefined {
 }
 
 export async function directoryResponse(
-  request:Request, env:Environment, url:URL, recipient:boolean,
+  request:Request, env:Environment, url:URL, recipient?:{ canStartProject():Promise<boolean> },
 ):Promise<Response|undefined> {
   const path=url.pathname;
   const list=path==='/public-projects' || path==='/public-projects.json';
@@ -52,9 +55,10 @@ export async function directoryResponse(
     if(list) {
       const settings=responseOrigin ? env : {...env,REQUEST_APPLICATION_MODE:undefined};
       const result=await readDirectory(settings,url.searchParams);
-      return path.endsWith('.json')
-        ? readResponse(request,JSON.stringify(result),'application/json; charset=utf-8')
-        : readResponse(request,directoryPage(result,url.searchParams),'text/html; charset=utf-8');
+      if(path.endsWith('.json'))return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
+      const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(url.searchParams)
+        && await recipient.canStartProject();
+      return readResponse(request,directoryPage(result,url.searchParams,canStartProject),'text/html; charset=utf-8');
     }
     if(brief && !url.search && responseOrigin && UUID.test(brief[1])) {
       const dbEnv={...env,DB:boundedDatabase(env.DB)};

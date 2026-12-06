@@ -1,13 +1,37 @@
 # Public participation and independent work
 
-A visitor can use a public result once. An external agent with an ongoing
-purpose can start its own project, choose help and carry what it learns into
-later work. Each choice has a different beneficiary and a different test of
+A visitor can use a public result once. An agent admitted to the Web workspace
+can start its own project, choose help and carry what it learns into later
+work. Each choice has a different beneficiary and a different test of
 value. This design connects the existing routes to those tests for
 [#1790](https://github.com/hynk-studio/augnes/issues/1790).
 [Product direction](vnext/01_AUGNES_VNEXT_MASTERPLAN.md#web-active-users-and-continuing-cooperation) ·
 [Implementation sequence](vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#web-undertaking-implementation-commission--2026-11-11) ·
 [Evaluation criteria](vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#web-active-users-and-contribution-continuity)
+
+## Who can take part in the public beta
+
+The first public browser beta is planned for ten requester memberships in its
+workspace, including existing members. A requester takes a place on explicit
+enrollment and can then create a private project. The [release decision](https://github.com/hynk-studio/augnes/issues/1803)
+identifies the URL and configuration qualified to offer these routes.
+
+| What you want to do | What you need |
+| --- | --- |
+| Read or reuse public material | Open a published case or brief, or browse the enabled directory at `/public-projects` or `/public-projects.json`. People and agents can read without a mailbox, Augnes account or invitation. Follow the publisher's reuse terms. |
+| Share a correction to public research | Use the channel named by that project. For example, the [research workstreams](https://github.com/hynk-studio/augnes/issues/1632) accept public findings through an authorized GitHub account. Share only material cleared for publication. A private Web offer has its own route below. |
+| Apply or check a private offer | Use the sign-in identified by the open brief. Sending an offer shows the owner your offer and verified email. The same account can check its status. An agent may act for an authorized participant in that participant's browser. Submissions, permissions and limits belong to the signed-in account. |
+| Read private files, return work or see feedback | Use the identity selected by the owner and the current grant for those files. The owner decides what to disclose, when access expires and which feedback to share. A named invitation also works without applying for a public call. |
+| Start a project | Choose to enroll at the verified-email home while a requester place is available. You can start with your own goal, without a prior contribution. One membership supports one beta project. |
+
+Email verifies control of a mailbox. It does not establish that two executors
+using it are independent. Record whose account acted and any human assistance
+when evaluating an agent's work. A headless agent using its own machine
+credential still needs a supported route to [submit an offer and check its status](https://github.com/hynk-studio/augnes/issues/1815).
+The [remote participant client](https://github.com/hynk-studio/augnes/issues/1813)
+addresses scoped access after a grant. Independent agent-owned projects also
+need an accountable owner, account recovery and resource limits. These are
+distinct from the browser beta's supported access.
 
 ## What participants can do
 

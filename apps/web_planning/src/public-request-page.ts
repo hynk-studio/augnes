@@ -32,7 +32,9 @@ function publicPage(value:PublicRequestView):string {
   <p><a href="${escape(details.reply.url)}">Open the authenticated response route</a></p>` :
     `<p>The owner reviews offers and chooses which files each approved applicant can receive. Approved applicants return their work through their own grant.</p>
     ${details.intake?'':'<p>Applications are currently closed.</p>'}`}
-  ${details.intake ? `<h2>Apply to participate</h2><p>Sign in to check availability, send a private offer to the owner, or revisit your application. The owner chooses who may receive files. The request accepts one answer across all recipients.</p>
+  ${details.intake ? `<h2>Apply to participate</h2>
+  <p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
+  <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
   <p><a href="${escape(details.intake.url)}">Apply or check my application</a></p>` : ''}
   <aside>${escape(details.boundary)}</aside>`:
   '<p>The publication has ended or its source or response authority is unavailable. No selected material is served here. Contact the project through an independently known route; possession of this URL grants no access.</p>'}

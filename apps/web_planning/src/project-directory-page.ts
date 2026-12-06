@@ -1,6 +1,7 @@
 import type { Access } from './access';
 import { escape } from './page';
 import type { ownerListing, readDirectory } from './project-directory';
+import { publicResearchHome } from './public-research';
 
 type Directory = Awaited<ReturnType<typeof readDirectory>>;
 type OwnerListing = Awaited<ReturnType<typeof ownerListing>>;
@@ -15,10 +16,14 @@ function resultsUrl(path: string, params: URLSearchParams): string {
   return escape(query ? path + '?' + query : path);
 }
 
-export function directoryPage(data: Directory, params: URLSearchParams): string {
+export function hasDirectorySelection(params: URLSearchParams): boolean {
+  return Boolean(params.get('q')?.trim() || params.has('open') || params.has('cursor'));
+}
+
+export function directoryPage(data: Directory, params: URLSearchParams, canStartProject: boolean): string {
   const query = params.get('q') ?? '';
   const open = params.get('open') === '1';
-  const filtered = Boolean(query.trim() || open || params.has('cursor'));
+  const filtered = hasDirectorySelection(params);
   const jsonUrl = resultsUrl('/public-projects.json', params);
   const next = new URLSearchParams(params);
   if (data.next) next.set('cursor', data.next);
@@ -50,6 +55,8 @@ export function directoryPage(data: Directory, params: URLSearchParams): string 
       : `<p>${filtered ? 'No projects match this selection.' : 'No projects are listed yet.'}</p>`}
     ${data.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
   </section>
+  ${!entries && !filtered ? publicResearchHome : ''}
+  ${canStartProject ? '<p><a href="/projects">Sign in with email to start your own private project</a></p>' : ''}
   <p><a href="${jsonUrl}">Read these results as JSON</a></p>
   </main></body></html>`;
 }

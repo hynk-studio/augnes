@@ -145,7 +145,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
   try {
     const url=new URL(request.url), path=url.pathname;
     if(principal.ingress!=='public-recipient') {
-      const publicRead=await directoryResponse(request,env,url,false);
+      const publicRead=await directoryResponse(request,env,url);
       if(publicRead) return publicRead;
     }
     const listingPageId=listingProjectId(path);

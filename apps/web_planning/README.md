@@ -179,6 +179,17 @@ It preserves the existing schema-6 marker, projects, files and permissions.
 | `BETA_ENROLLMENT=open` and `BETA_AUTHOR_LIMIT` set to a decimal integer from `1` to `100` on the public Worker | A verified user must choose to enroll. The seat count and insert are atomic per workspace. Each member can create one beta project. Use the agreed cohort size. |
 | `BETA_ENROLLMENT=paused`, an invalid limit or a missing enrollment setting | New registration stops. Existing members retain access to their beta project and recipients retain access to their valid invitations. Lowering the limit below the current count retains existing memberships. |
 
+For the [first public beta](https://github.com/hynk-studio/augnes/issues/1814),
+use a total requester limit of **10** on the qualified deployment, including
+existing memberships. Reading public material, applying and answering an
+invitation each use zero places. Keep the free hosting and default authentication
+email as the starting plan. At the first real request, record the result or
+stopping point, delivery failures, operator assistance and storage growth.
+Use occupied places and observed costs to decide whether to raise the limit
+within 1–100. The [monthly planning ceiling](https://github.com/hynk-studio/augnes/issues/1710)
+is KRW 50,000. [Participation conditions for people and agents](../../docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta)
+describe who needs a login or a grant at each step.
+
 If the public Worker starts before migration 0013 or before verified file
 participation is enabled, its existing shared home and continuation links
 remain available. Once those prerequisites are in place, a missing or
@@ -1287,8 +1298,12 @@ A project owner can invite offers for one already-published request. In **Manage
 public requests**, review that publication's participation applications and open
 intake. Eligible readers then see a sign-in link on the public page. The matching
 JSON includes an optional `intake` descriptor with schema
-`augnes.public-request-intake.v1` and the same URL. Each offer names the
-fingerprint of the public brief the applicant read.
+`augnes.public-request-intake.v1` and the same URL. On current Workers,
+`sign_in` is `verified_email` for this Worker's verified-email applicant route
+or `configured_account` for the configured authenticated applicant route.
+`requester_seat_required` is false. `shared_with_owner` lists the offer and
+verified email disclosed on submission. Older descriptors carry the URL and
+schema alone. Each offer names the fingerprint of the public brief the applicant read.
 
 A reader opens `/apply/<publication-id>`, signs in with their own supported
 identity, and submits a short offer. Bookmark that URL to check the decision

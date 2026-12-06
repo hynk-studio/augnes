@@ -46,17 +46,21 @@ function enrollmentLimit(env:Environment):number {
   return Number(env.BETA_AUTHOR_LIMIT);
 }
 
+export async function newRequesterStatus(env:Environment, db:Database):Promise<'available'|'paused'|'full'> {
+  const limit=enrollmentLimit(env);
+  if (!limit) return 'paused';
+  const seats=await db.prepare('SELECT count(*) AS enrolled FROM web_planning_beta_author WHERE workspace_id=?')
+    .bind(env.WORKSPACE_ID).first<{enrolled:number}>();
+  if (!seats) fail('beta_enrollment_unavailable',503);
+  return seats.enrolled < limit ? 'available' : 'full';
+}
+
 export async function betaEnrollment(env:Environment, db:Database, principalHash:string):Promise<BetaEnrollment> {
   if (!betaEnabled(env)) fail('not_found',404);
   const member=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
     .bind(env.WORKSPACE_ID,principalHash).first<{project_id:string|null}>();
   if (member) return {status:'enrolled',projectId:member.project_id};
-  const limit=enrollmentLimit(env);
-  if (!limit) return {status:'paused',projectId:null};
-  const seats=await db.prepare('SELECT count(*) AS enrolled FROM web_planning_beta_author WHERE workspace_id=?')
-    .bind(env.WORKSPACE_ID).first<{enrolled:number}>();
-  if (!seats) fail('beta_enrollment_unavailable',503);
-  return {status:seats.enrolled < limit ? 'available' : 'full',projectId:null};
+  return {status:await newRequesterStatus(env,db),projectId:null};
 }
 
 export async function enrollBetaAuthor(env:Environment, db:Database, principalHash:string):Promise<BetaEnrollment> {

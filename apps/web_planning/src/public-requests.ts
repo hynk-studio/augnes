@@ -257,7 +257,15 @@ export async function readPublicRequest(env:Environment,publicId:string,response
     issuer:{author_ref:m.issuer_ref,authentication:m.authentication,
       boundary:'This request was published by the authenticated project principal. This is attribution, not independently verified real-world or agent identity.'},
     expires:p.expires,observed_at:new Date().toISOString(),
-    ...(status==='active'&&current.intake_open===1?{intake:{schema:'augnes.public-request-intake.v1',url:responseOrigin+'/apply/'+publicId}}:{}),
+    ...(status === 'active' && current.intake_open === 1 ? {
+      intake: {
+        schema: 'augnes.public-request-intake.v1',
+        url: responseOrigin + '/apply/' + publicId,
+        sign_in: emailOnly ? 'verified_email' : 'configured_account',
+        requester_seat_required: false,
+        shared_with_owner: ['offer', 'verified_email'],
+      },
+    } : {}),
     reply:p.grant_id===null ? null : {url:responseOrigin+'/participate/'+p.grant_id,can_submit:status==='active',
       requirements:'This link is for its designated authenticated recipient. Each recipient uses their own grant, and the request accepts one answer. Reading the public page grants no private access.'},
     boundary:'Owner-selected authored public summary, not independently verified findings or native accepted state. No spending, execution or new obligation is authorized. Withdrawal stops current service disclosure; it cannot recall copies already obtained.'};
