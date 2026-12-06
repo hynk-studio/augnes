@@ -233,6 +233,8 @@ try {
  await group('cross-work-notes',()=>checkCrossWorkNotes({start,client,passed}));
  await group('note-source',()=>checkNoteSource({start,root,passed}));
  await group('search',()=>checkWorkSearch({start,client,newWork,save,root,passed}));
+ // Directory discovery owns its fixture and can share the work-search segment.
+ await group('public-project-directory',()=>checkProjectDirectory({root,passed}));
  await group('incoming-occurrences',()=>checkIncomingOccurrences({start,client,passed}));
  await group('historical-incorporation',()=>checkHistoricalIncorporation({start,client,passed,root,open}));
  await group('branching',()=>checkBranching({start,client,newWork,save,edit,passed,open}));
@@ -246,7 +248,6 @@ try {
  await group('release-wait-agent',()=>checkReleaseWaitAgent({start,root,passed}));
  await group('participation',()=>checkParticipation({start,client,newWork,save,passed}));
  await group('public-requests',()=>checkPublicRequests({start,client,newWork,save,passed}));
- await group('public-project-directory',()=>checkProjectDirectory({root,passed}));
  await group('contributions',()=>checkCrossProjectContributions({start,root,passed}));
  await group('method-derivation',()=>checkSelectedMethodDerivation({start,root,passed}));
  await group('need-request',()=>checkNeedDrivenRequest({start,root,passed}));
