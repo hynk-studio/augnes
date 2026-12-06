@@ -76,26 +76,38 @@ export async function dispatchRequestHeaders(server,url,init={}) {
     req.flushHeaders();
   });
 }
+// Wrangler owns direct D1's schema and ledger. Return only after its local
+// child has settled so the Worker can safely open this same physical store.
+export async function applyDirectLocalMigrations({ root, runtimeConfig, migrationsFolder }) {
+  const owned = process.env.AUGNES_CANONICAL_TEMP_ROOT;
+  if (!owned || !path.resolve(root).startsWith(path.resolve(owned) + path.sep)) {
+    throw new Error('owned_direct_runtime_required');
+  }
+  await mkdir(root, { recursive: true });
+  const config = path.join(root, 'wrangler.local.json');
+  const databases = runtimeConfig.d1_databases.map(db => ({ ...db, migrations_dir: migrationsFolder }));
+  await writeFile(config, JSON.stringify({ ...runtimeConfig, d1_databases: databases }));
+  const migrated = await runCanonicalChild({
+    suite: 'web-planning', label: 'direct-local-migrations', command: process.execPath,
+    args: [
+      path.join(path.dirname(localRequire.resolve('wrangler/package.json')), 'bin/wrangler.js'),
+      'd1', 'migrations', 'apply', 'DB', '--local', '--config', config, '--persist-to', path.join(root, 'state'),
+    ],
+    cwd: webRoot,
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' },
+    timeoutMs: 30000,
+  });
+  const failure = canonicalChildAcceptanceFailure(migrated, { requireNaturalExit: true });
+  if (failure) throw failure;
+}
+
 export async function startLocal({root,port,production=false,direct=false,access=accessSimulation,bindings={},code,initialize=true,seedMapping=!direct,
   migrationsFolder=path.join(webRoot,'drizzle'),runtimeConfig=direct?directConfig:workerConfig,handleStructuredLogs}={}) {
   port??=await availablePort();const origin=`${direct?'https':'http'}://127.0.0.1:${port}`;
   const env={APP_ORIGIN:origin,OWNER_EMAIL:'synthetic-owner@example.test',WORKSPACE_ID:fixtureScope.workspace_id,PROJECT_ID:fixtureScope.project_id,AUTHOR_REF:fixtureScope.author_ref,
     REQUEST_SECRET:randomUUID()+randomUUID(),...(direct?{ACCESS_AUDIENCE:accessSimulation.aud}:{LOCAL_SESSION:randomUUID(),LOCAL_LOGIN:'synthetic-owner@example.test'}),RECONSTRUCTION_MODE:'quiesced-empty-store',...bindings};
   const built=code??(await bundleWebPlanning(direct?path.join(webRoot,'src/cloudflare-worker.ts'):production?undefined:path.resolve(webRoot,'../../scripts/web-planning-local-ingress.ts'))).code;
-  // Direct deployment has one migration owner: the pinned Wrangler CLI. Its
-  // local D1 layout is shared with that exact Wrangler's Miniflare, never a
-  // second Drizzle ledger. Tests cannot consult the operator's cloud session.
-  if(direct&&initialize){
-    const owned=process.env.AUGNES_CANONICAL_TEMP_ROOT;
-    if(!owned||!path.resolve(root).startsWith(path.resolve(owned)+path.sep))throw new Error('owned_direct_runtime_required');
-    await mkdir(root,{recursive:true});
-    const config=path.join(root,'wrangler.local.json');
-    await writeFile(config,JSON.stringify({...runtimeConfig,d1_databases:runtimeConfig.d1_databases.map(db=>({...db,migrations_dir:migrationsFolder}))}));
-    const migrated=await runCanonicalChild({suite:'web-planning',label:'direct-local-migrations',command:process.execPath,
-      args:[path.join(path.dirname(localRequire.resolve('wrangler/package.json')),'bin/wrangler.js'),'d1','migrations','apply','DB','--local','--config',config,'--persist-to',path.join(root,'state')],cwd:webRoot,
-      env:{...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false'},timeoutMs:30000});
-    const failure=canonicalChildAcceptanceFailure(migrated,{requireNaturalExit:true});if(failure)throw new Error(failure);
-  }
+  if (direct && initialize) await applyDirectLocalMigrations({ root, runtimeConfig, migrationsFolder });
   let externalRequests=0;
   const Runtime=direct?wranglerRequire('miniflare').Miniflare:Miniflare;
   let runtimeOptions={modules:true,script:built,compatibilityDate:runtimeConfig.compatibility_date,compatibilityFlags:runtimeConfig.compatibility_flags,

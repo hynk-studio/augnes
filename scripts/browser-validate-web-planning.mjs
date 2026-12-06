@@ -29,7 +29,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocal as startLocalOperation, availablePort, accessSimulation } from './web-planning-local-runtime.mjs';
+import { startLocal as startLocalOperation, availablePort, accessSimulation, applyDirectLocalMigrations } from './web-planning-local-runtime.mjs';
+import { prepareBrowserDirectStores } from './web-planning-browser-stores.mjs';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { registerOwnedChild, terminateOwnedProcessTree } from './test-harness-process-lifecycle.mjs';
 import { browserCapacityJourney as browserCapacityJourneyOperation, browserNavigationCapacity as browserNavigationCapacityOperation, browserNavigateWithCapacity as browserNavigateWithCapacityOperation } from './browser-web-planning-capacity.mjs';
@@ -64,6 +65,7 @@ async function browserBranchJourney(...args){return observeStage('journey.browse
 const root=process.env.AUGNES_CANONICAL_TEMP_ROOT;if(!root)throw new Error('owned_browser_root_required');
 const chrome=selectBrowserPath([process.env.AUGNES_BROWSER_EXECUTABLE_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/google-chrome']);
 assert(chrome,'real_browser_unavailable');
+let directStores;
 const owned=new Set(),clients=[];let processRecord,local;let external=0,exceptions=0,saveRequests=0,lostResponse=false,unexpectedFailures=0;const expectedFailures=new Set();
 const requests=[],responses=[],interceptionErrors=[],acknowledgementChecks=[];
 const requestSources=new WeakMap();
@@ -311,6 +313,28 @@ try {
    const result=await browserConsumerReassessment({c:a,fresh,origin,env:{...process.env,AUGNES_WEB_ORIGIN:origin,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+local.env.LOCAL_SESSION},root,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks});
    await browserReassessmentSafety({observe:observeStage,failure:observation.failure,c:a,seed:result.seed,root,newPage:origin=>page(debug,origin),login,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests});
  }else{
+ const artifact = path.join(root, 'direct-artifact');
+ await buildCloudflarePlanning(artifact);
+ const directOptions = {
+   root: path.join(root, 'direct-runtime'),
+   direct: true,
+   code: await readFile(path.join(artifact, 'worker.js'), 'utf8'),
+   runtimeConfig: JSON.parse(await readFile(path.join(artifact, 'wrangler.json'), 'utf8')),
+   migrationsFolder: path.join(artifact, 'migrations'),
+ };
+ const storyRoot = recovered => path.join(root, recovered ? 'story-recovered' : 'story-original');
+ const sceneRoot = generation => path.join(root, generation ? 'scenes-recovered-' + generation : 'scenes-original');
+ const fileRoot = generation => path.join(root, 'ordinary-files-' + generation);
+ // Prepare independent databases while the browser exercises local ingress.
+ // A new destination added to a journey can still be prepared on demand.
+ directStores = prepareBrowserDirectStores(root, [
+   directOptions.root, storyRoot(false), storyRoot(true),
+   ...[0, 1, 2, 3].map(sceneRoot), ...[0, 1, 2].map(fileRoot),
+ ], databaseRoot => applyDirectLocalMigrations({ ...directOptions, root: databaseRoot }));
+ async function startDirect(options) {
+   await directStores.ready(options.root);
+   return startLocal({ ...options, initialize: false });
+ }
  await browserNavigationCapacity({c:a,click,set,wait,navigate,origin,checks});
  await a.send('Page.bringToFront');await a.eval("document.getElementById('new-work').focus()");await a.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});await a.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  await wait(()=>a.eval("document.activeElement.id==='goal'"),'keyboard new work');
@@ -450,14 +474,11 @@ try {
  // The same complete product journey now enters the compiled direct Worker
  // through workerd's platform Access simulation, without local login cookies.
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
- const artifact=path.join(root,'direct-artifact');await buildCloudflarePlanning(artifact);
- const directOptions={root:path.join(root,'direct-runtime'),direct:true,code:await readFile(path.join(artifact,'worker.js'),'utf8'),
-   runtimeConfig:JSON.parse(await readFile(path.join(artifact,'wrangler.json'),'utf8')),migrationsFolder:path.join(artifact,'migrations')};
- local=await startLocal(directOptions);const directOrigin=local.origin;
+ local=await startDirect(directOptions);const directOrigin=local.origin;
  async function accessLogin(c){await local.setOptions({access:accessSimulation});await navigate(c,directOrigin+'/');await wait(()=>c.eval("!!document.getElementById('new-work')&&document.getElementById('list-state')?.textContent!=='Reading saved work…'"),'Access workspace');}
  const d=await page(debug,directOrigin);await accessLogin(d);const directStart=checks.length;
  await browserBranchJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,visible,navigate,login:accessLogin,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,checks,
-   restart:async()=>{const bindings=local.env;await closeLocalRuntime();local=null;local=await startLocal({...directOptions,port:Number(new URL(directOrigin).port),bindings});}});
+   restart:async()=>{const bindings=local.env;await closeLocalRuntime();local=null;local=await startDirect({...directOptions,port:Number(new URL(directOrigin).port),bindings});}});
  for(let i=directStart;i<checks.length;i++)checks[i]='direct Access simulation: '+checks[i];
  console.log('web-planning-browser: direct complete branch and comparison-recovery journey');
  await browserCapacityJourney({a:d,click,set,settled,saved,wait,navigate,origin:directOrigin,downloads:path.join(root,'capacity-downloads'),requests,responses,checks});
@@ -468,7 +489,7 @@ try {
  await browserConflictSource({a:d,b:competing,click,set,settled,saved,wait,checks,trace:noteTrace});
  await browserHistoryJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,navigate,checks,
    restart:async()=>{for(const c of clients)await navigate(c,'about:blank');const bindings=local.env;await closeLocalRuntime();local=null;
-     local=await startLocal({...directOptions,port:Number(new URL(directOrigin).port),bindings,code:advancedClock(directOptions.code)});}});
+     local=await startDirect({...directOptions,port:Number(new URL(directOrigin).port),bindings,code:advancedClock(directOptions.code)});}});
  for(const boundary of ['redirect','challenge']){
    d.accessBoundary=boundary;await click(d,boundary==='challenge'?'history':'saved-context');await settled(d);
    assert.equal(await d.eval("accessLost&&work===null&&saved===null&&comparison===null&&!document.getElementById('context-view')&&!document.body.innerText.includes('Access login challenge')"),true);
@@ -484,26 +505,26 @@ try {
  checks.push('direct sign-out clears tab before navigating to Access logout; actual missing ctx.access refuses subsequent reads; login redirect/HTML challenge clears and latches private state; provider cookie revocation requires hosted acceptance');
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
  let storyDestination=false;const storyPort=await availablePort();
- const storyOptions=()=>({...directOptions,root:path.join(root,storyDestination?'story-recovered':'story-original'),port:storyPort});
- local=await startLocal(storyOptions());const storyOrigin=local.origin;const story=await page(debug,storyOrigin);
+ const storyOptions=()=>({...directOptions,root:storyRoot(storyDestination),port:storyPort});
+ local=await startDirect(storyOptions());const storyOrigin=local.origin;const story=await page(debug,storyOrigin);
  await browserStoryJourney({a:story,debug,origin:storyOrigin,page,click,set,settled,saved,wait,navigate,root,checks,
-   replaceRuntime:async replacement=>{for(const c of clients)await navigate(c,'about:blank');const bindings=local.env;await closeLocalRuntime();local=null;if(replacement)storyDestination=true;local=await startLocal({...storyOptions(),bindings});},
+   replaceRuntime:async replacement=>{for(const c of clients)await navigate(c,'about:blank');const bindings=local.env;await closeLocalRuntime();local=null;if(replacement)storyDestination=true;local=await startDirect({...storyOptions(),bindings});},
    countRows:async()=>({revisions:(await local.db.prepare('SELECT count(*) n FROM web_planning_revision').first()).n,files:(await local.db.prepare('SELECT count(*) n FROM web_planning_file').first()).n})});
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
  let sceneDestination=0;const scenePort=await availablePort();
- const sceneOptions=()=>({...directOptions,root:path.join(root,sceneDestination?'scenes-recovered-'+sceneDestination:'scenes-original'),port:scenePort});
- local=await startLocal(sceneOptions());const sceneOrigin=local.origin;const scene=await page(debug,sceneOrigin);
+ const sceneOptions=()=>({...directOptions,root:sceneRoot(sceneDestination),port:scenePort});
+ local=await startDirect(sceneOptions());const sceneOrigin=local.origin;const scene=await page(debug,sceneOrigin);
  await browserSceneResponseJourney({a:scene,debug,origin:sceneOrigin,page,click,set,settled,saved,wait,navigate,root,checks,requests,barrier:sceneResponseBarrier});
  await browserSceneJourney({a:scene,debug,origin:sceneOrigin,page,click,set,settled,saved,wait,navigate,root,checks,requestsOnly,
    barrier:sceneResponseBarrier,
-   replaceRuntime:async replacement=>{for(const c of clients)await navigate(c,'about:blank');const bindings=local.env;await closeLocalRuntime();local=null;if(replacement)sceneDestination++;local=await startLocal({...sceneOptions(),bindings});},
+   replaceRuntime:async replacement=>{for(const c of clients)await navigate(c,'about:blank');const bindings=local.env;await closeLocalRuntime();local=null;if(replacement)sceneDestination++;local=await startDirect({...sceneOptions(),bindings});},
    countRows:async()=>({revisions:(await local.db.prepare('SELECT count(*) n FROM web_planning_revision').first()).n,files:(await local.db.prepare('SELECT count(*) n FROM web_planning_file').first()).n})});
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
  let ordinaryDestination=0;const ordinaryPort=await availablePort();
- const ordinaryOptions=()=>({...directOptions,root:path.join(root,'ordinary-files-'+ordinaryDestination),port:ordinaryPort});
- local=await startLocal(ordinaryOptions());const ordinaryOrigin=local.origin,ordinary=await page(debug,ordinaryOrigin);
+ const ordinaryOptions=()=>({...directOptions,root:fileRoot(ordinaryDestination),port:ordinaryPort});
+ local=await startDirect(ordinaryOptions());const ordinaryOrigin=local.origin,ordinary=await page(debug,ordinaryOrigin);
  await browserOrdinaryFileJourney({a:ordinary,debug,origin:ordinaryOrigin,page,click,set,settled,saved,wait,navigate,root,checks,requests,requestsOnly,barrier:sceneResponseBarrier,
-   replaceRuntime:async replacement=>{for(const c of clients)await navigate(c,'about:blank');const bindings=local.env;await closeLocalRuntime();local=null;if(replacement)ordinaryDestination++;local=await startLocal({...ordinaryOptions(),bindings});},
+   replaceRuntime:async replacement=>{for(const c of clients)await navigate(c,'about:blank');const bindings=local.env;await closeLocalRuntime();local=null;if(replacement)ordinaryDestination++;local=await startDirect({...ordinaryOptions(),bindings});},
    countRows:async()=>({revisions:(await local.db.prepare('SELECT count(*) n FROM web_planning_revision').first()).n,files:(await local.db.prepare('SELECT count(*) n FROM web_planning_file').first()).n})});
  await browserFileExchanges({c:ordinary,origin:ordinaryOrigin,click,set,saved,settled,wait,navigate,root,checks,requestsOnly,barrier:sceneResponseBarrier,requests});
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
@@ -523,10 +544,20 @@ try {
  for(const tab of clients)await navigate(tab,'about:blank');await closeLocalRuntime();local=await startLocal({root:path.join(root,'release-waits')});
  const releasePage=await page(debug,local.origin);await login(releasePage,local.origin);await releaseWaitJourney(releasePage);
  }
+ await directStores?.close();
  assert.deepEqual(interceptionErrors,[]);
  assert.equal(exceptions,0);assert.equal(external,0);assert.equal(unexpectedFailures,0);assert.equal(expectedFailures.size,0);
  console.log(JSON.stringify({web_planning_browser_checks:checks,acknowledgement_checks:acknowledgementChecks,actual_agent_read:false,sites_ingress_verified:false,cloudflare_access_hosted_verified:false,external_requests:external,script_exceptions:exceptions}));
-} catch(error){primaryError=error;observation.failure('owner',error);throw error;}
+} catch (error) {
+  primaryError = error;
+  try {
+    await directStores?.close(error);
+  } catch (combinedFailure) {
+    primaryError = combinedFailure;
+  }
+  observation.failure('owner', primaryError);
+  throw primaryError;
+}
 finally {
   let cleanupFailure;
   try {

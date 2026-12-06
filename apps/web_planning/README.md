@@ -1464,6 +1464,60 @@ in another private work. The feedback cursor conceals destination identifiers.
 No feedback means no shared committed decision is available, not rejection.
 Feedback reading changes no use, readback, acceptance or execution state.
 
+### Remote MCP lookup of a participant's file return
+
+An invited participant can use a 2026-07-28 Streamable HTTP client to look up a
+return by its original key. The recipient Worker exposes one read tool at
+`POST /mcp/participant` when `PARTICIPANT_MCP_MODE=workos-return-read-v1`
+is explicitly configured on the existing verified-recipient beta entry.
+The advertised resource metadata is at `/.well-known/oauth-protected-resource/mcp/participant`.
+The default deployment configuration leaves the endpoint disabled.
+
+For an authorized AuthKit test environment, select a pre-registered public
+OAuth client, its loopback redirect URI and the custom `augnes:read-return`
+scope. Set `WORKOS_PARTICIPANT_MCP_CLIENT_ID` to that client and
+`WORKOS_PARTICIPANT_MCP_ISSUER` to its HTTPS AuthKit domain. Register the exact
+HTTPS endpoint URL, including `/mcp/participant`, as the resource indicator.
+This produces an access token whose audience is this resource. The steady
+participant identity is the verified WorkOS account email used by the invitation.
+The issuer must supply the following signed claim from its verified user context.
+
+```text
+"augnes_participant": {
+  "user_id": {{ user.id }},
+  "email": {{ user.email }},
+  "email_verified": {{ user.email_verified }}
+}
+```
+
+A WorkOS JWT template applies across the environment and discloses these
+fields to its other user-token recipients. Use an environment selected for that
+disclosure. [WorkOS resource indicators](https://workos.com/docs/authkit/mcp)
+and [Connect user claims](https://workos.com/docs/authkit/connect/token-claims)
+describe the issuer settings.
+
+Select `--transport http --protocol-era modern` in MCP Inspector 2.18.0.
+For a session that must reconnect after token expiry, set the Inspector
+server entry's `oauth.scopes` to `augnes:read-return offline_access` before
+sign-in. WorkOS treats `offline_access` as a standard authorization-request
+scope. Only `augnes:read-return` is registered as an application permission
+and advertised by the Worker. [AuthKit MCP refresh tokens](https://workos.com/docs/authkit/mcp)
+Authorize the account through its OAuth code flow with PKCE and call
+`augnes_lookup_participant_file_return` with `grant_id` and `request_key`.
+A saved response contains the revision and file manifest. An unknown outcome
+leaves the original return unconfirmed. A renewed connection uses the same
+grant and return key. In Inspector 2.18.0, the verified renewal path used
+`--stored-auth-only` in a new process after the first access token expired.
+Revoking the Augnes grant ends access on the next lookup.
+The Worker checks signed access tokens locally through their expiry, so a
+provider-side consent withdrawal alone can leave an issued token valid until
+that time. [WorkOS revocation semantics](https://workos.com/docs/authkit/mcp#revoking-access)
+
+The local integration check takes the installed `@modelcontextprotocol/inspector@2.18.0`
+package directory as its final argument. From the root, run
+`node --import tsx scripts/test-mcp-participant-return.mjs /absolute/path/to/node_modules/@modelcontextprotocol/inspector`.
+It runs the published client against a controlled issuer and a local recipient Worker with D1.
+
 ### Browser agent reads on a participant invitation
 
 In the signed-in public recipient Worker, **Let my browser agent read this

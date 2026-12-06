@@ -12,7 +12,7 @@ import applicantClient from './application-client.js.txt?raw';
 import applicationOwnerClient from './application-owner.js.txt?raw';
 import { applicationStatus, configureIntake, decideApplication, expressAgentInterest, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
 import { PARTICIPATION_EXPORT } from "./participation-contract";
-import { activeGrant, knownRecipient, createGrant, listGrants, participantContext, participantFeedbackView, participantFile, participantView, participantWrite, revokeGrant } from "./participation";
+import { activeGrant, knownRecipient, createGrant, listGrants, participantContext, participantFeedbackView, participantFile, participantView, participantWrite, readParticipantReturnStatus, revokeGrant } from "./participation";
 import { participantPage, participantRecoveryPage } from "./participation-page";
 import participantRecoveryClient from "./participation-recovery.js.txt?raw";
 import participantJournal from "./participation-journal.js.txt?raw";
@@ -264,8 +264,9 @@ export async function handle(request:Request,env:Environment,principal:Principal
       }
       const lookupKey=participant[1]==='api/participation' && suffix==='/return-status' && !url.search && request.method==='POST'
         ? await returnStatusKey(access,request) : null;
+      if(lookupKey)return json(await readParticipantReturnStatus(access,id,lookupKey));
       let c;
-      try{c=await participantContext(access,id,lookupKey?readEnvelopes:readWork);}catch(e){
+      try{c=await participantContext(access,id);}catch(e){
         if(e instanceof Refusal&&['participation_unavailable','work_erased','exchange_request_unavailable'].includes(e.code)&&
           participant[1]==='participate'&&!suffix&&!url.search&&request.method==='GET'){
           await knownRecipient(access,id);
@@ -278,7 +279,6 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         result=html(participantPage(csrf,id,access,participantToolSession(env,principal,id)),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(participant[1]!=='api/participation')fail('scope_denied',403);
-      else if(lookupKey)result=json(fileReturnStatus(c.g.work_id,lookupKey,c.answer?[c.answer]:[]));
       else if(request.method==='GET' && !url.search && suffix==='/client.js')result=new Response(participantJournal+"\n"+participantTools+"\n"+participantClient+"\n"+originalImageScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/exchange-text.mjs')result=new Response(exchangeTextModule,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/style.css')result=new Response(style,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});

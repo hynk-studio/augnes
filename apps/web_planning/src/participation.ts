@@ -4,9 +4,9 @@ import { Buffer } from 'node:buffer';
 import { binding, boundedText, canonical, exact, fail, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type Revision, type WorkRef } from './contract';
 import { login, type Access } from './access';
 import { betaEnabled, betaSchemaReady } from './beta-enrollment';
-import { exchangeView, type ExchangeFile } from './exchange';
+import { exchangeView, fileReturnStatus, type ExchangeFile } from './exchange';
 import { writeExchange } from './exchange-write';
-import { downloadFile, headsCurrent, readWork } from './store';
+import { downloadFile, headsCurrent, readEnvelopes, readWork } from './store';
 import { exactReturn, returnUse } from './return-use';
 import type { Contributor } from './participation-contract';
 
@@ -147,6 +147,12 @@ export async function participantContext(s:Access,id:string,readHistory=readWork
   return {g,d,chain,r,answer:ownAnswer,canSubmit:!answer&&sameBinding(headBinding(chain.at(-1)),d.expected)};
 }
 export type ParticipantContext=Awaited<ReturnType<typeof participantContext>>;
+export async function readParticipantReturnStatus(access:Access, grantId:string, requestKey:string) {
+  const context=await participantContext(access,grantId,readEnvelopes);
+  const status=fileReturnStatus(context.g.work_id,requestKey,context.answer?[context.answer]:[]);
+  await activeGrant(access,grantId);
+  return status;
+}
 function participantItem(s:Access,c:ParticipantContext,r:Revision) {
   const v=exchangeView(r),original=r===c.r;
   return {...v,message:original?c.d.brief:v.message,next_action:original?c.d.next_action:v.next_action,

@@ -12,6 +12,7 @@ export interface Environment {
   PUBLIC_BETA_MODE?: string; BETA_ENROLLMENT?: string; BETA_AUTHOR_LIMIT?: string;
   PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string;
+  PARTICIPANT_MCP_MODE?: string; WORKOS_PARTICIPANT_MCP_ISSUER?: string; WORKOS_PARTICIPANT_MCP_CLIENT_ID?: string;
 }
 export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient"; sessionId?: string };
 export function participantToolSession(env:Environment, principal:Principal, grantId:string):string|null {
