@@ -40,7 +40,9 @@ export async function verifyParticipantToken(request: Request, policy: ReturnTyp
     /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(authorization);
   if (!bearer) fail('participant_token_invalid', 401);
   if (jwks?.issuer !== policy.issuer) {
-    jwks = { issuer: policy.issuer, keys: createRemoteJWKSet(new URL('/oauth2/jwks', policy.issuer)) };
+    // A cold AuthKit signing-key response can take more than five seconds.
+    const keys = createRemoteJWKSet(new URL('/oauth2/jwks', policy.issuer), { timeoutDuration: 10_000 });
+    jwks = { issuer: policy.issuer, keys };
   }
   let verified;
   try {

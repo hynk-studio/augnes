@@ -83,6 +83,8 @@ export function authorizationServer(email) {
       }
       if (url.pathname === '/oauth2/jwks' && request.method === 'GET') {
         observations.keys++;
+        // Exercise a cold issuer response that exceeds jose's default five-second deadline.
+        if (observations.keys === 1) await delay(5500);
         return Response.json({ keys: [jwk] });
       }
       if (url.pathname === '/authorize' && request.method === 'GET') {
@@ -135,7 +137,8 @@ async function approveFixture(url, issuer, callback, ca) {
     req.once('error', reject); req.on('timeout', () => req.destroy(new Error('fixture_consent_timeout')));
   });
   assert.equal(location.origin + location.pathname, callback);
-  const received = await fetch(location, { signal: AbortSignal.timeout(4000), redirect: 'manual' });
+  // Inspector can finish its first protected request before replying to the browser callback.
+  const received = await fetch(location, { signal: AbortSignal.timeout(12_000), redirect: 'manual' });
   assert.equal(received.status, 200);
   await received.arrayBuffer();
 }
