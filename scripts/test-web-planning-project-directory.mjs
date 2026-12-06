@@ -118,13 +118,13 @@ async function emailLogin(server, provider, email, next = '/') {
   return cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
 }
 
-async function createBetaOwner(server, provider, email = 'new-owner@example.test') {
+async function createBetaOwner(server, provider, email = 'new-owner@example.test', entry = '/') {
   const send = (path, cookie, init = {}) => server.mf.dispatchFetch(publicOrigin + path, { redirect: 'manual', ...init,
     headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
-  const login = () => emailLogin(server, provider, email);
+  const login = () => emailLogin(server, provider, email, entry);
   const session = await login();
   const withCsrf = response => [session, ...response.headers.getSetCookie().map(cookiePair)].join('; ');
-  const home = await send('/', session);
+  const home = await send(entry, session);
   const join = (await home.text()).match(/<form\b[^>]*action="\/beta\/enroll"[^>]*>[\s\S]*?<\/form>/)?.[0];
   assert(join, 'verified beta owner can explicitly enroll');
   const admitted = await send('/beta/enroll', withCsrf(home), { method: 'POST',
@@ -159,6 +159,69 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const names = result => result.projects.map(p => p.name);
     const search = (origin, q) => directory(origin, '?' + new URLSearchParams({ q }));
     const open = origin => directory(origin, '?open=1');
+    const recipient = await bundleWebPlanning(path.join(webRoot, 'src/recipient-worker.ts'), ['workerd']);
+    const publicBindings = { ...server.env, APP_ORIGIN: publicOrigin, PUBLIC_PROJECT_REQUEST_ORIGIN: requestOrigin,
+      WORKOS_CLIENT_ID: fixtureClientId, WORKOS_ISSUER: fixtureIssuer, WORKOS_COOKIE_PASSWORD: randomUUID() + randomUUID() };
+    const emailApplicantBindings = { PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'paused',
+      REQUEST_APPLICATION_MODE: 'verified-email-applicant-v1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
+      PUBLIC_PROJECT_REQUEST_ORIGIN: publicOrigin, PROJECT_ADMITTED_EMAILS: '[]' };
+    const usePublic = variables => server.setOptions({ script: recipient.code, bindings: variables });
+    const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
+    const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
+    const provider = fixtureProvider();
+    const betaBindings = {
+      ...publicBindings, PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'open',
+      BETA_AUTHOR_LIMIT: '1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
+    };
+    const enterOwnerHost = (overrides = {}) => server.setOptions({ script: recipient.code, outboundService: provider.fetch,
+      bindings: { ...betaBindings, ...overrides } });
+    const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
+    await enterOwnerHost(openEmailBeta);
+    const firstHome = await (await visit('/')).text();
+    const directoryLink = firstHome.match(/<a href="([^"]+)">Browse public projects<\/a>/)?.[1];
+    assert(directoryLink, 'the ordinary signed-out home offers the directory');
+    const firstVisit = await visit(directoryLink);
+    assert.equal(firstVisit.status, 200);
+    assert.equal(firstVisit.headers.get('set-cookie'), null);
+    const emptyPage = await firstVisit.text();
+    assert(emptyPage.includes('No projects are listed yet.'));
+    assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });
+    const researchLinks = [...emptyPage.matchAll(/<a href="(\/research\/[^"]+)">/g)].map(link => link[1]);
+    const tasks = new Map([
+      ['/research/openrefine-recipes', 'Try it in OpenRefine'],
+      ['/research/palmer-penguins', 'Repeat the comparison'],
+      ['/research/stories260k', 'Try the predictor'],
+    ]);
+    assert.deepEqual(researchLinks.sort(), [...tasks.keys()].sort());
+    for (const link of researchLinks) {
+      const research = await visit(link);
+      assert.equal(research.status, 200);
+      assert.equal(research.headers.get('set-cookie'), null);
+      assert((await research.text()).includes(tasks.get(link)), link + ' offers a task without signing in');
+    }
+    for (const selection of ['?q=no-match', '?open=1']) {
+      const noMatch = await (await visit(directoryLink + selection)).text();
+      assert(noMatch.includes('No projects match this selection.') && noMatch.includes('Show all projects'));
+      assert(!noMatch.includes('id="public-research"') && !noMatch.includes('href="/projects"'));
+      assert.deepEqual(await directory(publicOrigin, selection), { projects: [], next: null });
+    }
+    const projectEntry = emptyPage.match(/<a href="([^"]+)">Sign in with email to start your own private project<\/a>/)?.[1];
+    assert.equal(projectEntry, '/projects');
+    for (const config of [{ BETA_ENROLLMENT: 'paused' }, { PUBLIC_RECIPIENT_ORIGIN: requestOrigin }, { WORKOS_CLIENT_ID: '' }]) {
+      await enterOwnerHost({ ...openEmailBeta, ...config });
+      const unavailable = await (await visit(directoryLink)).text();
+      assert(unavailable.includes('id="public-research"') && !unavailable.includes('href="/projects"'));
+    }
+    await enterOwnerHost(openEmailBeta);
+    assert.equal(provider.codeExchangeCount, 0);
+    const beta = await createBetaOwner(server, provider, 'new-owner@example.test', projectEntry);
+    const full = await (await visit(directoryLink)).text();
+    assert(full.includes('id="public-research"') && !full.includes('href="/projects"'));
+    assert(!full.includes(beta.email) && !full.includes(beta.project.project_id));
+    assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });
+    passed('directory: a signed-out visitor reaches three usable research tasks from the empty directory, and only an available requester place leads to private project creation');
+
+    await usePrivate();
     const a = await createOwner(server, 'A', 'Private organizer');
     const b = await createOwner(server, 'B', 'Private second organizer');
     const c = await createOwner(server, 'A', 'Private archive');
@@ -196,22 +259,15 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await server.mf.dispatchFetch(server.origin + '/project-listing/' + a.project.project_id,
       { headers: { cookie: b.session.cookies } })).status, 403);
 
-    const recipient = await bundleWebPlanning(path.join(webRoot, 'src/recipient-worker.ts'), ['workerd']);
-    const publicBindings = { ...server.env, APP_ORIGIN: publicOrigin, PUBLIC_PROJECT_REQUEST_ORIGIN: requestOrigin,
-      WORKOS_CLIENT_ID: fixtureClientId, WORKOS_ISSUER: fixtureIssuer, WORKOS_COOKIE_PASSWORD: randomUUID() + randomUUID() };
-    const emailApplicantBindings = { PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'paused',
-      REQUEST_APPLICATION_MODE: 'verified-email-applicant-v1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
-      PUBLIC_PROJECT_REQUEST_ORIGIN: publicOrigin, PROJECT_ADMITTED_EMAILS: '[]' };
-    const usePublic = variables => server.setOptions({ script: recipient.code, bindings: variables });
-    const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
     await usePublic(publicBindings);
-    const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
     const home = await (await visit('/')).text();
     assert(home.includes('href="/public-projects"'), 'signed-out participants can reach the directory without a known URL');
     assert(home.includes('href="/public-projects.json"'), 'a signed-out client can discover the JSON directory from home');
     assert(home.includes('who-can-take-part-in-the-public-beta'), 'the signed-out home links to the participation conditions');
     const browse = await directory(publicOrigin);
     assert.equal(browse.projects.length, 3);
+    const populated = await (await visit('/public-projects')).text();
+    assert(!populated.includes('id="public-research"') && !populated.includes('href="/projects"'));
     const times = browse.projects.map(p => p.listed_at);
     assert.deepEqual(times, [...times].sort().reverse());
     assert.deepEqual(browse, await directory(publicOrigin));
@@ -333,10 +389,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
 
     await usePrivate();
     const chooser = await projectSession(server, 'B');
+    const listingSessions = new Map([[publicB.name, b.session]]);
     for (let index = 1; index <= 21; index++) {
       const { project } = await projectOk(chooser, '/api/projects', projectInput('Pager ' + index));
       const session = await projectSession(server, 'B', project);
       await success(await manage(server, session, 0, listing('Report ' + index, 'Catalog window')));
+      listingSessions.set('Report ' + index, session);
     }
     const first = await search(server.origin, 'Catalog window');
     assert.equal(first.projects.length, 20);
@@ -356,17 +414,17 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(new URL(nextLink, server.origin).searchParams.get('cursor'), first.next);
     const continued = await server.mf.dispatchFetch(server.origin + nextLink);
     assert((await continued.text()).includes(second.projects[0].name));
+    const allProjects = await directory(server.origin);
+    const tailQuery = '?' + new URLSearchParams({ cursor: allProjects.next });
+    const tail = await directory(server.origin, tailQuery);
+    assert(tail.projects.length > 0);
+    for (const item of tail.projects) await success(await manage(server, listingSessions.get(item.name), 1, null));
+    assert.deepEqual(await directory(server.origin, tailQuery), { projects: [], next: null });
+    const emptyTail = await (await server.mf.dispatchFetch(server.origin + '/public-projects' + tailQuery)).text();
+    assert(emptyTail.includes('No projects match this selection.') && !emptyTail.includes('id="public-research"'));
     passed('directory: scoped search continues across a 20-result boundary in the public HTML and JSON');
 
-    const provider = fixtureProvider();
-    const betaBindings = {
-      ...publicBindings, PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'open',
-      BETA_AUTHOR_LIMIT: '1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
-    };
-    const enterOwnerHost = (overrides = {}) => server.setOptions({ script: recipient.code, outboundService: provider.fetch,
-      bindings: { ...betaBindings, ...overrides } });
     await enterOwnerHost();
-    const beta = await createBetaOwner(server, provider);
     const betaForm = await ownerForm(server, beta, 'save', publicOrigin);
     const betaListing = { name: 'Volunteer notes', purpose: 'Share reusable notes.', keywords: 'volunteering', result_url: '', publication_id: '' };
     assert.equal((await betaForm.submit(betaListing)).status, 303);
@@ -421,6 +479,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const disabledHome = await (await visit('/')).text();
     assert(!disabledHome.includes('href="/public-projects"'));
     assert(!disabledHome.includes('href="/public-projects.json"'));
+    assert([401, 403, 404].includes((await visit('/public-projects')).status));
     assert([401, 403, 404].includes((await visit('/public-projects.json')).status));
     assert.equal(server.externalRequests(), 0);
   } finally {
