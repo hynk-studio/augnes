@@ -69,6 +69,18 @@ export function exchangeView(revision: Revision) {
   return { ref, ...(revision.exchange!.contributor?{contributor:revision.exchange!.contributor}:{}), expected:{revision:revision.revision-1,fingerprint:revision.predecessor}, request_key: revision.request_key, kind, basis, message, next_action, files };
 }
 
+// Callers supply only revisions attributable to the authenticated owner or grant.
+// The manifest describes a committed record; this read does not open its files.
+export function fileReturnStatus(workId: string, key: string, permitted: readonly Revision[]) {
+  const saved = permitted.find(r => r.work_id === workId && r.request_key === key);
+  const operation = { work_id: workId, request_key: key };
+  if (!saved || saved.exchange?.kind !== "return") return { ...operation, outcome: "unknown" };
+  const artifacts = saved.exchange.artifacts.map(({file, media_type}) => ({
+    name: file.name, bytes: file.bytes, digest: file.digest, media_type
+  }));
+  return { ...operation, outcome: "saved", ref: reference(saved), artifacts };
+}
+
 export function exchangeList(chain: Revision[]) {
   const head = chain.at(-1);
   if (!head) fail("work_not_found", 404);

@@ -138,8 +138,8 @@ export async function activeGrant(s:Access,id:string) {
   if(g.revoked_at!==null||g.expires<=Date.now())fail('participation_unavailable',403);
   return {g,d:participationDisclosure(g)};
 }
-export async function participantContext(s:Access,id:string) {
-  const {g,d}=await activeGrant(s,id),chain=await readWork(s,g.work_id),r=chain[d.request.revision-1];
+export async function participantContext(s:Access,id:string,readHistory=readWork) {
+  const {g,d}=await activeGrant(s,id),chain=await readHistory(s,g.work_id),r=chain[d.request.revision-1];
   if(!r||r.exchange?.kind!=='request'||canonical(reference(r))!==canonical(d.request)||
     d.files.some(f=>canonical(r.exchange!.artifacts[f.index])!==canonical(f.original)))fail('exchange_request_unavailable',409);
   const answer=chain.find(v=>v.exchange?.basis?.fingerprint===d.request.fingerprint);

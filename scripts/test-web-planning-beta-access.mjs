@@ -274,11 +274,22 @@ try {
   const publicFile = '/api/participation/' + current.grant.id;
   const listed = await send(publicFile, newRecipient); assert.equal(listed.status, 200);
   const view = await listed.json(); assert.deepEqual(view.items[0].files.map(f => f.name), ['notice.txt']);
+  const invite = await send('/participate/' + current.grant.id, newRecipient);
+  assert.equal(invite.status,200);
+  const csrf = (await invite.text()).match(/name="csrf-token" content="([^"]+)"/)[1];
+  const cookies = [newRecipient, ...invite.headers.getSetCookie().map(cookiePair)].join('; ');
+  const lookup = {workspace_id:view.workspace_id, project_id:view.project_id, request_key:randomUUID()};
+  const lookupStatus = () => send(publicFile + '/return-status', cookies, { method:'POST',
+    headers:{origin, 'content-type':'application/json', 'x-csrf-token':csrf}, body:JSON.stringify(lookup) });
+  const status = await lookupStatus();
+  assert.equal(status.status,200);
+  assert.deepEqual(await status.json(),{work_id:view.work_id, request_key:lookup.request_key, outcome:'unknown'});
   const download = view.items[0].files[0].download;
   const original = await send(download, newRecipient); assert.equal(original.status, 200);
   assert.equal(await original.text(), 'Workshop at 18:30.\n');
   const freshAuthor = await projectSessionFor(newOwner, created.project);
   await projectOk(freshAuthor, current.route + '/participation/revoke', { grant_id: current.grant.id });
+  assert.equal((await lookupStatus()).status,403);
   assert.equal((await send(publicFile, newRecipient)).status, 403);
   assert.equal((await send(download, newRecipient)).status, 403);
   assert(!(await (await send('/', newRecipient)).text()).includes('/participate/' + current.grant.id));

@@ -236,8 +236,8 @@ try {
   // Exercise the generated argv/cwd against the installed locked SDK. Only
   // initialize/list run: tool handlers, HTTP, Access login and writes do not.
   for (const [name, selected, expectedTools] of [
-    ["owner", input, ["list_file_requests", "read_exchange_text", "return_text_edit"]],
-    ["participant", participant, ["list_file_requests", "read_exchange_text", "return_text_edit", "read_participant_feedback"]],
+    ["owner", input, ["list_file_requests", "lookup_file_return", "read_exchange_text", "return_text_edit"]],
+    ["participant", participant, ["list_file_requests", "lookup_file_return", "read_exchange_text", "return_text_edit", "read_participant_feedback"]],
   ]) {
     const protocolOutput = path.join(root, name + "-protocol-config");
     await run(webArgs(selected, protocolOutput), 0, path.join(sourceRoot, "scripts/prepare-llama-connection.mjs"));
@@ -260,6 +260,9 @@ try {
     assert.deepEqual(catalog.tools.map(tool => tool.name).sort(), expectedTools.sort());
     assert.equal(catalog.nextCursor, undefined);
     assert.equal(catalog.tools.find(tool => tool.name === "return_text_edit").annotations.readOnlyHint, false);
+    const lookup = catalog.tools.find(tool => tool.name === "lookup_file_return");
+    assert.deepEqual(lookup.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(Object.keys(lookup.inputSchema.properties), ["request_key"]);
     assert.deepEqual(readdirSync(root).sort(), before, "discovery must not create login, runtime or recovery state");
     assert.deepEqual(readFileSync(input), original);
     count += 1;

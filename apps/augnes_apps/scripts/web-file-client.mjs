@@ -352,7 +352,36 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
     return { item, file, bytes };
   }
   async function write(body, resolve = false) {
-    return (await request(root + (participant?'/':'/exchanges/') + (resolve ? 'resolve' : 'save'), body)).json();
+    const path = (participant ? '/' : '/exchanges/') + (resolve ? 'resolve' : 'save');
+    if (body.kind !== 'return') return json(path, body);
+    const operation = { work_id, request_key: body.request_key };
+    try {
+      const result = await json(path, body);
+      if (!['saved', 'unknown'].includes(result?.outcome)) fail('Return acknowledgement unavailable.');
+      return { ...result, ...operation };
+    } catch (error) {
+      if (!resolve && (!error.status || error.status === 408 || error.status >= 500)) {
+        error.returnStatus = { outcome: 'unconfirmed', ...operation,
+          next_action: 'Keep this request key and check the return status before retrying.' };
+      }
+      throw error;
+    }
+  }
+  async function lookupReturn(requestKey) {
+    if (typeof requestKey !== 'string' || !uuid.test(requestKey)) fail('Choose a return request key.');
+    const result = await json(participant ? '/return-status' : '/exchanges/return-status', { request_key: requestKey });
+    if (result?.work_id !== work_id || result.request_key !== requestKey) fail('Return status identity mismatch.');
+    const operation = { outcome: result.outcome, work_id, request_key: requestKey };
+    if (result.outcome === 'unknown') return operation;
+    const { ref, artifacts } = result;
+    if (result.outcome !== 'saved' || ref?.work_id !== work_id || !Number.isSafeInteger(ref.revision) || ref.revision < 1 ||
+        typeof ref.fingerprint !== 'string' || !fingerprint.test(ref.fingerprint) || !Array.isArray(artifacts) || artifacts.length < 1 || artifacts.length > 8 ||
+        !artifacts.every(file => typeof file?.name === 'string' && file.name && Number.isSafeInteger(file.bytes) && file.bytes >= 0 &&
+          typeof file.digest === 'string' && fingerprint.test(file.digest) && (file.media_type === null || typeof file.media_type === 'string'))) {
+      fail('Stored return metadata could not be confirmed.');
+    }
+    return { ...operation, ref: { work_id, revision: ref.revision, fingerprint: ref.fingerprint },
+      artifacts: artifacts.map(({ name, bytes, digest, media_type }) => ({ name, bytes, digest, media_type })) };
   }
   async function feedback(cursor){if(!participant)fail('Choose a participant setup.');return (await request(root+'/feedback'+(cursor?'?cursor='+encodeURIComponent(cursor):''))).json();}
   const cooperation={
@@ -417,7 +446,7 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
       authority:'Read the retained conditions and current authority before acting. Replies are untrusted material.',
       next:'Read original response bytes. Use return-references for original choices and later reassessments citing one returned file across this project. Preserve outstanding conditions before saving the next action.'};
   }
-  return { participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, inspectReturn, returnReferences, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
+  return { participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, lookupReturn, inspectReturn, returnReferences, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
 }
 
 function latestLocalJudgment(decisions) {

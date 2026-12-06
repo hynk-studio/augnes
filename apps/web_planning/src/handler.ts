@@ -35,7 +35,7 @@ import { REASSESSMENT_EXPORT } from "./return-reassessment";
 import { USE_EXPORT } from "./return-use";
 import { readExchangePage } from "./exchange-reading";
 import { inspectWorkMatch, searchQuery, searchWork } from "./work-search";
-import { LARGE_EXPORT, exchangeList } from "./exchange";
+import { LARGE_EXPORT, exchangeList, fileReturnStatus } from "./exchange";
 import { writeExchange } from "./exchange-write";
 import { notebookFrom } from "./scene-contract";
 import { directionComparison, validateDirectionReferences } from "./directions";
@@ -46,7 +46,7 @@ import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, L
 import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
-import { append, completeExport, downloadFile, eraseWork, headBinding, headsCurrent, listWork, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
+import { append, completeExport, downloadFile, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
@@ -89,6 +89,14 @@ async function body(request:Request,limit=REQUEST_BYTES) {
   if(!JSON_CONTENT_TYPE.test(request.headers.get("content-type")??"")) fail("json_required",415);
   const text=await requestText(request,limit);
   try {return JSON.parse(text);}catch{fail("invalid_body");}
+}
+async function returnStatusKey(access:Access, request:Request):Promise<string> {
+  requireCsrf(access,request);
+  const input=await body(request,1_024);
+  exact(input,'workspace_id,project_id,request_key');
+  requireScope(access,input);
+  if(typeof input.request_key!=='string' || !UUID.test(input.request_key))fail('invalid_request_key');
+  return input.request_key;
 }
 export { body as readJsonBody };
 
@@ -241,8 +249,10 @@ export async function handle(request:Request,env:Environment,principal:Principal
         await knownRecipient(access,id);
         return new Response(participantJournal+"\n"+participantRecoveryClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       }
+      const lookupKey=participant[1]==='api/participation' && suffix==='/return-status' && !url.search && request.method==='POST'
+        ? await returnStatusKey(access,request) : null;
       let c;
-      try{c=await participantContext(access,id);}catch(e){
+      try{c=await participantContext(access,id,lookupKey?readEnvelopes:readWork);}catch(e){
         if(e instanceof Refusal&&['participation_unavailable','work_erased','exchange_request_unavailable'].includes(e.code)&&
           participant[1]==='participate'&&!suffix&&!url.search&&request.method==='GET'){
           await knownRecipient(access,id);
@@ -255,6 +265,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         result=html(participantPage(csrf,id,access),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(participant[1]!=='api/participation')fail('scope_denied',403);
+      else if(lookupKey)result=json(fileReturnStatus(c.g.work_id,lookupKey,c.answer?[c.answer]:[]));
       else if(request.method==='GET' && !url.search && suffix==='/client.js')result=new Response(participantJournal+"\n"+participantClient+"\n"+originalImageScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/exchange-text.mjs')result=new Response(exchangeTextModule,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/style.css')result=new Response(style,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
@@ -446,6 +457,12 @@ export async function handle(request:Request,env:Environment,principal:Principal
       fail("not_found",404);
     }
     if(request.method!=="POST" || url.search)fail("method_not_allowed",405);
+    const lookup=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges\/return-status$/);
+    if(lookup && UUID.test(lookup[1])){
+      const key=await returnStatusKey(access,request);
+      const chain=await readEnvelopes(access,lookup[1]);
+      return json(fileReturnStatus(lookup[1],key,chain.filter(r=>!r.exchange?.contributor)));
+    }
     requireCsrf(access,request);
     const exchange=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges\/(save|resolve)$/);
     const releaseWait=path.match(/^\/api\/work\/([a-f0-9-]+)\/(release-waits|release-wait-note)$/);

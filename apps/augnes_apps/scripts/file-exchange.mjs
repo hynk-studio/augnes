@@ -164,6 +164,10 @@ async function run() {
   }
   if (!setup) throw new Error('List tasks or choose a private task setup.');
   const client = await openFileTask(setup);
+  if (action === 'return-status') {
+    if (args.length !== 1) throw new Error('Use return-status REQUEST_KEY.');
+    return client.lookupReturn(args[0]);
+  }
   if(action==='inspect-use' && (args.length===1||args.length===6)){
     const [version,evidenceSetup,evidenceVersion,name,kind,observation]=args;
     const pick=evidenceSetup?await (await openFileTask(evidenceSetup)).evidenceFile(Number(evidenceVersion),name,kind):null;
@@ -379,6 +383,7 @@ async function run() {
   return result;
 }
 try { print(await run()); } catch (error) {
-  console.error(error.code ? 'File operation failed (' + error.code + '). Check the task and destination.' : error.message);
+  if (error.returnStatus) console.error(JSON.stringify(error.returnStatus));
+  else console.error(error.code ? 'File operation failed (' + error.code + '). Check the task and destination.' : error.message);
   process.exitCode = 1;
 }

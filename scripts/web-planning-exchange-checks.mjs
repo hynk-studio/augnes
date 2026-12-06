@@ -88,7 +88,7 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
   let returned;
   try {
     await host.connect(transport);
-    assert.deepEqual((await host.listTools()).tools.map(t=>t.name).sort(),['list_file_requests','read_exchange_text','return_text_edit']);
+    assert.deepEqual((await host.listTools()).tools.map(t=>t.name).sort(),['list_file_requests','lookup_file_return','read_exchange_text','return_text_edit']);
     assert.equal((await host.callTool({name:'search_work',arguments:{query:'Separate reading task'}})).isError,true);
     const call = async (name,args) => { const r=await host.callTool({name,arguments:args});assert.ok(!r.isError,r.content[0]?.text);return JSON.parse(r.content[0].text); };
     const inbox = await call('list_file_requests',{});assert.equal(inbox.items.length,1);assert.equal(inbox.task,task.definition.goal);
@@ -100,6 +100,14 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
       find:'수량 확인.',replacement:'진행 '+(Number(total)-Number(held))+'건, 보류 '+held+'건.',review:'보류를 제외한 수량을 계산했습니다.',next_action:'보류 2건의 사유 확인'};
     returned=(await call('return_text_edit',edit)).item;
     assert.deepEqual(returned.basis,sent.ref);
+    const stored={outcome:'saved',work_id:task.work_id,request_key:returned.request_key,ref:returned.ref,
+      artifacts:returned.files.map(({name,bytes,digest,media_type})=>({name,bytes,digest,media_type}))};
+    assert.deepEqual(await call('lookup_file_return',{request_key:returned.request_key}),stored);
+    assert.deepEqual(await cli('return-status',['return-status',returned.request_key],true,alternate),stored);
+    assert.deepEqual(JSON.parse(await readFile(collisionPath)),collision,'a status lookup leaves other CLI journals intact');
+    const missing=randomUUID();
+    assert.deepEqual(await cli('unknown-return-status',['return-status',missing]),{outcome:'unknown',work_id:task.work_id,request_key:missing});
+    assert.match(await cli('invalid-return-status',['return-status','invalid-key'],false),/return request key/);
     assert.deepEqual((await call('return_text_edit',{...edit,check_only:true})).item,returned);
     assert.deepEqual((await call('return_text_edit',edit)).item,returned);
     assert.ok((await host.callTool({name:'return_text_edit',arguments:{...edit,replacement:'conflicting edit'}})).isError);
