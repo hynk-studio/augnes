@@ -7803,7 +7803,9 @@ a bounded part is implemented:
   store/world model. The v0.2 ecosystem integration leaves G1 Later: a shared
   method, a direction parent, a sponsor and an adoption relationship do not
   become one authority graph. Existing scoped reuse remains available without
-  waiting for a general cross-project organizer;
+  waiting for a general cross-project organizer. The
+  [G1 follow-up](#g1-follow-up-on-cross-project-cooperation) studies the Augnes
+  operating project's own judgment about cooperation.
 - provider-backed shared-resource allocation: consider a concrete slice only
   with an actual participating provider and repeated allocation need. Follow the
   [v0.2 development sequence](#development-and-operation-sequence--2026-10-25)
@@ -7839,6 +7841,28 @@ a bounded part is implemented:
 
 These directions do not imply a completed route, schema, engine, record,
 surface, or user experience.
+
+### G1 follow-up on cross-project cooperation
+
+Under [#1213](https://github.com/hynk-studio/augnes/issues/1213) and
+[#1214](https://github.com/hynk-studio/augnes/issues/1214), study whether the
+Augnes operating project can improve its own Perspective on when two independent
+projects would benefit from working together. Use public information or evidence
+the projects have chosen to share for this purpose. For one opportunity, predict
+the effect on each project before the outcome is known. Use what each actually
+gained or spent to revise or retain the judgment for a later opportunity. The
+[evaluation criteria](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#evidence-for-g1-cooperation-judgments)
+cover the comparison and the operator's own contribution.
+
+An operator may suggest a connection using public information. Joint operation,
+private sharing or integration requires consent to that scope from each affected
+project's authorized decision-maker. Each can decline or withdraw from further
+cooperation without penalty to visibility, search order or participation
+eligibility. Existing commitments follow their agreed terms. Even when one
+operator holds both roles, cooperation support and platform rule enforcement
+each require their own authority. Public project listing, sorting and search
+under [#1790](https://github.com/hynk-studio/augnes/issues/1790) proceed
+independently of this Later research.
 
 ## Research status
 
