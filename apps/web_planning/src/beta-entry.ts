@@ -37,7 +37,7 @@ export function betaPublicationRoute(path:string,env:Environment):boolean {
 export function betaFileRoute(match:RegExpMatchArray):boolean {
   if(!UUID.test(match[2]))return false;
   if(match[1]==='participate')return match[3]==='';
-  return ['', '/client.js', '/exchange-text.mjs', '/style.css', '/recovery.js', '/feedback', '/save', '/resolve'].includes(match[3])
+  return ['', '/client.js', '/exchange-text.mjs', '/style.css', '/recovery.js', '/feedback', '/save', '/resolve', '/return-status'].includes(match[3])
     || /^\/files\/[1-9][0-9]{0,15}\/[a-f0-9]{64}\/[0-7](?:\/text)?$/.test(match[3]);
 }
 

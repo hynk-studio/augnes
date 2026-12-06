@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { digest, openFileTask } from './web-file-client.mjs';
+import { fileReturnOutputSchema, renderFileReturn } from './file-return-result.mjs';
 import { decodeExchangeText, editableExchangeName, replaceExchangePassage } from './exchange-text.mjs';
 import originalPng from './exchange-image.cjs';
 
@@ -19,12 +20,15 @@ const version = z.number().int().positive();
 const identity = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const file = { version, filename: z.string().min(1).max(160) };
 const text = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
-function tool(name, description, inputSchema, readOnlyHint, handle) {
-  server.registerTool(name, { description, inputSchema,
+function tool(name, description, inputSchema, readOnlyHint, handle, outputSchema) {
+  server.registerTool(name, { description, inputSchema, outputSchema,
     annotations: { readOnlyHint, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   async args => {
     try { return await handle(await openFileTask(setup, setupDigest), args); }
-    catch (error) { return { isError: true, content: [{ type: 'text', text: error.code ? 'Private connection unavailable.' : error.message }] }; }
+    catch (error) {
+      if (error.returnStatus) return { isError: true, ...text(error.returnStatus) };
+      return { isError: true, content: [{ type: 'text', text: error.code ? 'Private connection unavailable.' : error.message }] };
+    }
   });
 }
 tool('list_file_requests', 'Find file requests, returned versions and next actions for the permitted task. File bodies are omitted.', { offset:z.number().int().nonnegative().optional() }, true,
@@ -60,7 +64,10 @@ if (option === '--images') tool('read_exchange_image', 'Inspect a listed static 
     const source = { ref: item.ref, file: { name: file.name, bytes: file.bytes, digest: file.digest }, ...size };
     return { content: [{ type: 'text', text: JSON.stringify(source) }, { type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }] };
   });
-tool('return_text_edit', 'Return one unique literal edit to a listed original. Omit check_only to submit. After a lost response, check the same arguments before retrying. Only outcome "saved" confirms a return.',
+tool('lookup_file_return', 'Look up a return in this task by its request_key. Saved reports the stored revision and file manifest. File bytes are not downloaded or verified. Unknown means no matching return was confirmed.', {
+  request_key: z.string().uuid().describe('The original return request key from its result, prior exact check or recovery journal.'),
+}, true, async (client, { request_key }) => renderFileReturn(await client.lookupReturn(request_key)), fileReturnOutputSchema);
+tool('return_text_edit', 'Return one unique literal edit to a listed original. Omit check_only to submit. An exact check also supplies the stable request_key before submission. After a lost response use lookup_file_return with that key. Only outcome "saved" confirms a return.',
   { ...file, source_digest: identity.describe('Copy file.digest from the selected original file.'),
     save_base: z.object({ revision: version, fingerprint: identity }).describe('Copy save_base from the full file read or head from the request list.'),
     find: z.string().min(1).max(32768), replacement: z.string().max(32768), review: z.string().min(1).max(500),

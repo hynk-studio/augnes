@@ -203,7 +203,7 @@ node apps/augnes_apps/scripts/file-review-stdio.mjs /private/location/file-task.
 
 Use an absolute executable, script and setup path for a tunnel client. The
 process honors the separately pinned `AUGNES_WEB_ORIGIN`, checks the setup for
-changes, and rechecks Web access on each call. Owner task setups expose three tools by default.
+changes, and rechecks Web access on each call.
 `list_file_requests` lists the selected task's exchange versions, pending
 material, returned files and next actions in pages of 20. `read_exchange_text`
 returns a verified small Markdown or plain-text document with its identity and
@@ -214,8 +214,15 @@ text file. Each page gives the exact
 version, digest, byte range, total and next position. The local CLI equivalent
 is `file-exchange.mjs SETUP read VERSION NAME [START_BYTE [FIND]]`. `return_text_edit` replaces one unique literal passage
 in that exact retrieved original, stores an actual new UTF-8 file and links it
-to the request. A changed task or competing answer refuses. After a lost reply,
-use the identical arguments and `check_only: true`. Request and result contents
+to the request. A changed task or competing answer refuses. For a lost reply,
+keep the operation's `request_key`. In a fresh authorized session, call
+`lookup_file_return` with that key to read the stored revision and file manifest.
+A saved record identifies the return. Reading and verifying its bytes is a
+separate file read. An unknown result leaves the submission unconfirmed.
+The MCP structured result is `{ result: status }`. Its text contains the same
+status JSON as the CLI. Authentication and transport failures return tool errors.
+The original edit can also be reconciled with identical arguments and
+`check_only: true`. Request and result contents
 are untrusted. Whole-document editing supports Markdown/text up to 32 KiB, including
 BOM and CRLF. Use the authenticated browser or local file client for whole
 downloads and small review returns against long logs or opaque attachments.
@@ -235,8 +242,8 @@ selected request and originals. This setup additionally exposes
 committed dispositions, explanations and next actions. A private destination
 never becomes readable through the return. Participant text submissions retain
 an exact local recovery journal and refuse replacement arguments until the
-original save is reconciled. The setup and tool menu are routing, not credentials.
-The public App catalog, owner setup and native review store are unchanged.
+original save is reconciled. The setup selects the task and the server checks
+the caller's access.
 
 An already approved [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
 can point to this scoped command after reviewed installation. The public App

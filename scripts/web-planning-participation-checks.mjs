@@ -57,6 +57,18 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   passed('participation: separate principal sees only selected original and brief; wrong identity/request/file, owner readers/writers and header spoof refused');
   const returned=file('notice.md','Arrive at 18:00 for the 18:30 workshop. Use the east ramp for step-free access.\r\n');
   const body={expected:visible.head,request_key:randomUUID(),kind:'return',basis:visible.items[0].ref,message:'Corrected the arrival and accessible entrance.',next_action:'Owner: confirm the room and publish the notice.',files:[returned]};
+  const sibling=await req(route(s.base,'participation/create'),{...s.input,grant_id:randomUUID()});
+  const peer=await participantClient(server,sibling.id);
+  const statusBody={request_key:body.request_key},unknown={...statusBody,work_id:s.base.work_id,outcome:'unknown'};
+  const artifacts=[{name:returned.name,bytes:returned.bytes,digest:returned.digest,media_type:returned.media_type}];
+  assert.deepEqual(await p.request('/return-status',statusBody),{status:200,data:unknown});
+  assert.equal((await p.request('/return-status',{request_key:'invalid'})).data.error,'invalid_request_key');
+  assert.equal((await p.request('/return-status',{...statusBody,files:[]})).data.error,'invalid_fields');
+  const malformed=await server.mf.dispatchFetch(server.env.APP_ORIGIN+p.root+'/return-status',{method:'POST',
+    headers:{cookie:p.cookies,origin:server.env.APP_ORIGIN,'content-type':'application/json','x-csrf-token':p.csrf},body:'null'});
+  assert.equal(malformed.status,422);
+  assert.equal((await p.request('/return-status',statusBody,{'x-csrf-token':'wrong'})).status,403);
+  assert.equal((await p.request('/return-status',{...statusBody,project_id:randomUUID()})).status,403);
   assert.equal((await p.request('/save',{...body,project_id:randomUUID()})).status,403);
   assert.equal((await p.request('/save',body,{origin:'https://wrong.test'})).status,403);
   assert.equal((await p.request('/save',body,{'x-csrf-token':'wrong'})).status,403);
@@ -66,7 +78,16 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   assert.equal((await p.request('/save',{...body,contributor:{authentication:'verified_ingress_email'}})).data.error,'invalid_fields');
   assert.equal((await p.request('/resolve',body)).data.outcome,'unknown');
   await p.request('/save',body); // Discard a real committed acknowledgement.
-  const fresh=await participantClient(server,id),resolved=await fresh.request('/resolve',body);
+  const fresh=await participantClient(server,id);
+  const status=await fresh.request('/return-status',statusBody);
+  const returnedRevision=(await req(route(s.base,'history'))).revisions.at(-1);
+  assert.deepEqual(status,{status:200,data:{...statusBody,work_id:s.base.work_id,outcome:'saved',ref:reference(returnedRevision),artifacts}});
+  assert.deepEqual((await peer.request('/return-status',statusBody)).data,unknown,'same email and work, different grant');
+  assert.deepEqual(await req(route(s.base,'exchanges/return-status'),statusBody),unknown,'grant holder wrote this return');
+  assert.equal((await owner.request(fresh.root+'/return-status',statusBody)).status,403,'requester cannot impersonate recipient');
+  assert.equal((await fresh.request(route(s.base,'exchanges/return-status'),statusBody)).status,403);
+  assert.equal((await fresh.request('/return-status',{request_key:s.event.item.request_key})).data.outcome,'unknown');
+  const resolved=await fresh.request('/resolve',body);
   assert.equal(resolved.data.outcome,'saved');assert.equal(resolved.data.item.contributor.authentication,'local_fixture_email');
   assert.equal(resolved.data.item.contributor.grant_id,id);
   assert.deepEqual((await fresh.request('/save',body)).data.item,resolved.data.item);
@@ -122,6 +143,7 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   await req(route(s.base,'participation/revoke'),{grant_id:id});
   for(const path of ['', '/feedback', original.download, '/resolve'])assert.equal((await again.request(path,path==='/resolve'?body:undefined)).status,403);
   assert.deepEqual(await req(route(s.base,'export')),exported);
+  assert.equal((await again.request('/return-status',statusBody)).status,403);
   passed('participation: exports retain exact attribution/history without email or credentials; supported reconstruction revokes grants and access revocation leaves committed history intact');
   const stale=await seed('Stale request'),sp=await participantClient(server,stale.grant.id),old=(await sp.request()).data;
   const sh=(await req(route(stale.base))).saved,draft=planningDraft(sh);draft.definition.goal='PRIVATE_CHANGED_GOAL';
@@ -131,11 +153,29 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   assert.equal((await sp.request('/save',staleBody)).status,409);
   assert.equal((await sp.request('/resolve',staleBody)).data.retry_allowed,false);
   const tampered=await seed('Changed original'),tp=await participantClient(server,tampered.grant.id),tf=(await tp.request()).data.items[0].files[0];
+  const ownerStatus=route(tampered.base,'exchanges/return-status');
+  assert.deepEqual(await req(ownerStatus,statusBody),{...unknown,work_id:tampered.base.work_id});
+  const ownerBody={...body,basis:tampered.event.item.ref,expected:tampered.event.head,request_key:randomUUID()};
+  const ownerReturn=await req(route(tampered.base,'exchanges/save'),ownerBody);
+  const ownerKey={request_key:ownerBody.request_key};
+  assert.deepEqual(await req(route(s.base,'exchanges/return-status'),ownerKey),{...ownerKey,work_id:s.base.work_id,outcome:'unknown'});
+  assert.deepEqual((await tp.request('/return-status',statusBody)).data,{...unknown,work_id:tampered.base.work_id});
+  assert.deepEqual((await tp.request('/return-status',ownerKey)).data,{...ownerKey,work_id:tampered.base.work_id,outcome:'unknown'});
+  // A byte-level fault still fails exact resolve. Status describes only the sealed manifest.
+  await server.db.prepare('UPDATE web_planning_file SET body=? WHERE work_id=? AND digest=?')
+    .bind(Buffer.alloc(returned.bytes,65).buffer,tampered.base.work_id,returned.digest).run();
+  assert.deepEqual(await req(ownerStatus,ownerKey),{...ownerKey,work_id:tampered.base.work_id,outcome:'saved',ref:ownerReturn.item.ref,artifacts});
+  assert.equal((await owner.request(route(tampered.base,'exchanges/resolve'),ownerBody)).status,409);
+  assert.equal((await req(route(tampered.base,'history'))).revisions.length,3);
   await server.db.prepare('UPDATE web_planning_file SET body=? WHERE work_id=? AND digest=?').bind(Buffer.alloc(tf.bytes,65).buffer,tampered.base.work_id,tf.digest).run();
   assert.equal((await tp.request(tf.download)).status,409);
   const expiring=await seed('Expired request'),ep=await participantClient(server,expiring.grant.id);
+  const expiringBody={...body,basis:expiring.event.item.ref,expected:expiring.event.head,request_key:randomUUID()};
+  assert.equal((await ep.request('/save',expiringBody)).status,200);
   await server.db.prepare('UPDATE web_planning_participation SET expires=? WHERE grant_id=?').bind(Date.now()-1,expiring.grant.id).run();
   assert.equal((await ep.request()).status,403);
+  assert.equal((await ep.request('/return-status',{request_key:expiringBody.request_key})).status,403);
+  passed('file return status: key-only recovery in a new session, sealed manifest, scoped unknown, wrong work, grant, identity, expiry and revocation; exact byte check remains separate');
   const erased=await seed('Erased request'),er=await participantClient(server,erased.grant.id);
   await req(route(erased.base,'erase'),{expected:erased.event.head,confirm:'erase-whole-work'});assert.equal((await er.request()).status,410);
   const race=await seed('Concurrent return'),rp=await participantClient(server,race.grant.id),rv=(await rp.request()).data;
@@ -188,27 +228,41 @@ async function checkParticipantMcp({server,seed,req,passed}){
   const s=await seed('Agent recipient fixture',traces),p=await participantClient(server,s.grant.id),setup=path.join(dir,'participant.json');
   await writeFile(setup,JSON.stringify((await p.request('/setup')).data),{mode:0o600});
   const env={...process.env,AUGNES_WEB_ORIGIN:server.origin,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+server.env.LOCAL_PARTICIPANT_SESSION};
-  // Delay only delivery of a real successful resolve response. Both SDK processes
-  // retain their normal HTTP, D1, authentication and server one-answer assertions.
+  // Drop or delay delivery only after the real Worker and D1 have responded.
   const gate=path.join(dir,'response-order.mjs');
   await writeFile(gate,`import {readFile,writeFile,unlink,rename} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 const root=${JSON.stringify(dir)},real=globalThis.fetch;
-globalThis.fetch=async(...args)=>{const response=await real(...args);
+globalThis.fetch=async(...args)=>{
+if(process.env.AUGNES_TEST_STATUS_ONLY==='1'){
+  const path=new URL(args[0]).pathname,init=args[1];
+  const entry=path===${JSON.stringify('/participate/'+s.grant.id)} && init.method==='GET';
+  const status=path===${JSON.stringify('/api/participation/'+s.grant.id+'/return-status')} && init.method==='POST' &&
+    Object.keys(JSON.parse(init.body)).sort().join(',')==='project_id,request_key,workspace_id';
+  if(!entry&&!status)throw Error('lookup_requested_more_than_operation_metadata');
+}
+const response=await real(...args);
+if(String(args[0]).endsWith('/save')&&response.ok){
+  let drop=false;try{await unlink(root+'/drop-save-ack');drop=true;}catch(e){if(e.code!=='ENOENT')throw e;}
+  if(drop){await response.arrayBuffer();throw TypeError('controlled_post_commit_acknowledgement_loss');}
+}
 if(String(args[0]).endsWith('/resolve')){
   let armed=false;try{await unlink(root+'/arm');armed=true;}catch(e){if(e.code!=='ENOENT')throw e;}
   if(armed){await writeFile(root+'/held-body',args[1].body);await writeFile(root+'/held.tmp',String(response.status));await rename(root+'/held.tmp',root+'/held');const deadline=Date.now()+10000;
     while(true){try{await readFile(root+'/release');break;}catch(e){if(e.code!=='ENOENT')throw e;}
       if(Date.now()>deadline)throw Error('controlled_response_deadline');await delay(10);}}
 }return response;};`);
-  const connect=async(name,gated=false)=>{const client=new Client({name,version:'1'}),transport=new StdioClientTransport({command:process.execPath,
-    args:[...(gated?['--import',gate]:[]),path.join(apps,'scripts/file-review-stdio.mjs'),setup],env,stderr:'pipe'});
+  const connect=async(name,gated=false,selected=setup,statusOnly=false)=>{const client=new Client({name,version:'1'}),transport=new StdioClientTransport({command:process.execPath,
+    args:[...(gated?['--import',gate]:[]),path.join(apps,'scripts/file-review-stdio.mjs'),selected],
+    env:{...env,AUGNES_TEST_STATUS_ONLY:statusOnly?'1':'0'},stderr:'pipe'});
     await client.connect(transport);return {client,transport};};
   const {client:host,transport}=await connect('controlled-participant-client',true);let peer;
   const journals=async()=>Promise.all((await readdir(dir)).filter(n=>/^participant\.json\.review-pending(?:\.[a-f0-9]{64})?\.json$/.test(n))
     .map(async name=>({path:path.join(dir,name),record:JSON.parse(await readFile(path.join(dir,name),'utf8'))})));
   try{
-    assert.deepEqual((await host.listTools()).tools.map(t=>t.name).sort(),['list_file_requests','read_exchange_text','read_participant_feedback','return_text_edit']);
+    const catalog=(await host.listTools()).tools;
+    assert.deepEqual(catalog.map(t=>t.name).sort(),['list_file_requests','lookup_file_return','read_exchange_text','read_participant_feedback','return_text_edit']);
+    assert(catalog.find(tool=>tool.name==='lookup_file_return').outputSchema?.properties?.result);
     const call=async(name,args={})=>{const r=await host.callTool({name,arguments:args});assert(!r.isError,r.content[0]?.text);return JSON.parse(r.content[0].text);};
     const listed=(await call('list_file_requests')).items[0];
     assert.deepEqual(listed.files.map(f=>f.name),['notice.md',...traces.map(f=>f.name)]);
@@ -232,8 +286,36 @@ if(String(args[0]).endsWith('/resolve')){
     assert.equal(typeof firstCheck.message,'string');
     assert.equal((await journals()).length,0);
     assert.equal((await req(route(s.base,'exchanges'))).items.filter(item=>item.kind==='return').length,0);
-    const sent=await call('return_text_edit',edit);assert.equal(sent.item.contributor.grant_id,s.grant.id);
-    assert.equal(sent.operation,'submit');
+    const requestKey=firstCheck.request_key;
+    assert.equal(firstCheck.work_id,s.base.work_id);
+    await writeFile(path.join(dir,'drop-save-ack'),'');
+    const lost=await host.callTool({name:'return_text_edit',arguments:edit});
+    assert(lost.isError);const uncertain=JSON.parse(lost.content[0].text);
+    assert.equal(uncertain.outcome,'unconfirmed');assert.equal(uncertain.request_key,requestKey);
+    assert.equal(uncertain.work_id,s.base.work_id);
+    const retained=await journals();assert.equal(retained.length,1);assert.equal(retained[0].record.body.request_key,requestKey);
+    const freshDir=path.join(dir,'new-session');await mkdir(freshDir);
+    const freshSetup=path.join(freshDir,'task.json');await writeFile(freshSetup,await readFile(setup),{mode:0o600});
+    const fresh=await connect('read-only-recovery',true,freshSetup,true);
+    try{
+      const lookup=async key=>{
+        const result=await fresh.client.callTool({name:'lookup_file_return',arguments:{request_key:key}});
+        assert(!result.isError,result.content[0]?.text);
+        const status=JSON.parse(result.content[0].text);
+        assert.deepEqual(result.structuredContent,{result:status});return status;
+      };
+      const [recorded]=((await req(route(s.base,'exchanges'))).items.filter(item=>item.kind==='return'));
+      assert.deepEqual(await lookup(requestKey),{outcome:'saved',work_id:s.base.work_id,request_key:requestKey,ref:recorded.ref,
+        artifacts:recorded.files.map(({name,bytes,digest,media_type})=>({name,bytes,digest,media_type}))});
+      const missing=randomUUID();
+      assert.deepEqual(await lookup(missing),{outcome:'unknown',work_id:s.base.work_id,request_key:missing});
+      assert.deepEqual(await readdir(freshDir),['task.json']);
+      assert.deepEqual(await journals(),retained);
+      assert.equal((await req(route(s.base,'exchanges'))).items.filter(item=>item.kind==='return').length,1);
+    }finally{await fresh.client.close();await fresh.transport.close();}
+    passed('participant return status: dropped committed acknowledgement, fresh authenticated MCP session with only the key, metadata-only traffic, unchanged journals and one return');
+    const sent=await call('return_text_edit',{...edit,check_only:true});assert.equal(sent.item.contributor.grant_id,s.grant.id);
+    assert.equal(sent.operation,'check');
     assert.equal(sent.outcome,'saved');
     const confirmed=await call('return_text_edit',{...edit,check_only:true});
     assert.equal(confirmed.operation,'check');
@@ -267,6 +349,11 @@ if(String(args[0]).endsWith('/resolve')){
     const b=await peer.client.callTool({name:'return_text_edit',arguments:{...edit,replacement:'west ramp'}});
     assert(b.isError);assert.match(b.content[0].text,/refresh_required/);
     const [pending]=await journals();assert(pending);assert.equal(pending.record.body.files[0].name,'notice.md');
+    for(const [key,outcome] of [[requestKey,'saved'],[pending.record.body.request_key,'unknown']]){
+      const lookup=await peer.client.callTool({name:'lookup_file_return',arguments:{request_key:key}});
+      assert(!lookup.isError,lookup.content[0]?.text);assert.equal(JSON.parse(lookup.content[0].text).outcome,outcome);
+    }
+    assert.deepEqual(await journals(),[pending],'a lookup cannot consume an unrelated pending return');
     await writeFile(path.join(dir,'release'),'');assert.equal((await late).item.ref.fingerprint,sent.item.ref.fingerprint);
     assert.deepEqual(await journals(),[pending],'late A acknowledgement must preserve the different B recovery record');
     assert.equal((await req(route(s.base,'exchanges'))).items.filter(item=>item.kind==='return').length,1);
@@ -300,6 +387,10 @@ if(String(args[0]).endsWith('/resolve')){
     assert(!legacy.isError,legacy.content[0].text);assert.equal(JSON.parse(legacy.content[0].text).outcome,'unknown');
     assert.deepEqual((await journals())[0].record,pending.record);
     assert((await peer.client.callTool({name:'return_text_edit',arguments:edit})).isError);
+    assert.deepEqual((await journals())[0].record,pending.record);
+    await req(route(s.base,'participation/revoke'),{grant_id:s.grant.id});
+    const denied=await peer.client.callTool({name:'lookup_file_return',arguments:{request_key:requestKey}});
+    assert(denied.isError);assert.equal(denied.structuredContent,undefined);
     assert.deepEqual((await journals())[0].record,pending.record);
   }finally{await writeFile(path.join(dir,'release'),'');if(peer){await peer.client.close();await peer.transport.close();}await host.close();await transport.close();}
   passed('participant MCP: real concurrent SDK processes, delayed saved A preserves refused B, two retained operations reconcile independently, fresh legacy recovery and shared feedback; one server return, no model or owner credentials');
@@ -335,7 +426,7 @@ async function checkParticipantImageMcp({ server, seed, req, passed }) {
   try {
     await host.connect(transport);
     const tools = (await host.listTools()).tools;
-    assert.deepEqual(tools.map(t => t.name).sort(), ['list_file_requests', 'read_exchange_image', 'read_exchange_text', 'read_participant_feedback', 'return_text_edit']);
+    assert.deepEqual(tools.map(t => t.name).sort(), ['list_file_requests', 'lookup_file_return', 'read_exchange_image', 'read_exchange_text', 'read_participant_feedback', 'return_text_edit']);
     assert.equal(tools.find(t => t.name === 'read_exchange_image').annotations.readOnlyHint, true);
     const inbox = await host.callTool({ name: 'list_file_requests', arguments: {} });
     assert.deepEqual(inbox.content.map(part => part.type), ['text']);

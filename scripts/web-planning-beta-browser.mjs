@@ -96,11 +96,14 @@ async function submitWithLostAcknowledgement(page, link) {
   });
   await Promise.all([interrupted, click(page, '#send')]);
   await ready(page, 'document.querySelector("#recovery")?.checkVisibility() && !busy', 'pending return after real committed response was lost');
+  const returnKey = await page.eval('document.getElementById("pending-choice").value');
+  assert.ok(returnKey, 'the disconnected participant can keep the original return key');
   await page.send('Fetch.disable');
   await page.send('Page.navigate', {url:link});
   await ready(page, 'document.querySelector("#returned")?.innerText.includes("Replaced the entrance line.") && !busy && !pending', 'saved return reconciliation after navigation');
   assert.deepEqual({saves,resolutions}, {saves:1,resolutions:1});
   await readParticipantFile(page, '#returned', corrected);
+  return returnKey;
 }
 
 async function decide(page, projectURL) {
@@ -171,7 +174,7 @@ try {
   assert.match(link.slice(origin.length), /^\/participate\/[0-9a-f-]{36}$/);
   assert.equal(new URL(link).origin, origin);
   const b = await browser.signIn(contributor, link);
-  await submitWithLostAcknowledgement(b, link);
+  const returnKey = await submitWithLostAcknowledgement(b, link);
   await decide(owner, projectURL);
 
   const aFresh = await browser.signIn(author, projectURL);
@@ -193,6 +196,7 @@ try {
   assert((await readText(bFresh, '#feedback strong')).includes('shared with you'));
   assert(!(await readText(bFresh, 'body')).includes(privateReason));
   assert((await readText(bFresh, '#returned')).includes(proposed));
+  const located = await bFresh.eval("json('/return-status', {request_key:" + JSON.stringify(returnKey) + "})");
   await readParticipantFile(bFresh, '#files', original);
   await readParticipantFile(bFresh, '#returned', corrected);
 
@@ -215,12 +219,17 @@ try {
   assert.equal(returned.exchange.contributor.authentication,'verified_ingress_email');
   assert.equal(request.exchange.artifacts[0].file.digest, digest(original));
   assert.equal(returned.exchange.artifacts[0].file.digest, digest(corrected));
+  assert.deepEqual(located, {
+    outcome:'saved', work_id:returned.work_id, request_key:returnKey,
+    ref:{work_id:returned.work_id, revision:returned.revision, fingerprint:returned.fingerprint},
+    artifacts:[{name:'notice.txt', bytes:Buffer.byteLength(corrected), digest:digest(corrected), media_type:returned.exchange.artifacts[0].media_type}],
+  }, 'fresh permitted login locates the lost response using only its key');
   assert.equal(adopted.return_use.output.digest, digest(corrected));
   assert.equal(adopted.return_use.returned.fingerprint, returned.fingerprint);
   await checkSignInRecovery(aFresh, origin, projectURL, provider);
   assert.deepEqual(Object.fromEntries(browser.actors), {[author]:3,[contributor]:2,[visitor]:1});
   console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:6, accounts:3, requests:1, attributed_returns:1,
-    saved_dispositions:1, lost_save_resolutions:1, original_bytes:Buffer.byteLength(original), returned_bytes:Buffer.byteLength(corrected),
+    saved_dispositions:1, lost_save_resolutions:1, fresh_key_lookups:1, original_bytes:Buffer.byteLength(original), returned_bytes:Buffer.byteLength(corrected),
     browser:browser.version, hosted_acceptance:false}}));
 } finally {
   try { if (browser) await browser.close(); }

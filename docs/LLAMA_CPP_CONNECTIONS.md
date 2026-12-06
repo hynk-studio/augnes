@@ -95,9 +95,10 @@ environment contains `AUGNES_WEB_ORIGIN`, not tokens or the parent environment.
 Only the setup path is referenced; the setup bytes are not copied. The adapter
 continues to check its exact setup and current server permissions on use.
 
-The catalog has three tools for owner tasks and a fourth for participant
-feedback. It can list requests, read exact text versions, and return one unique
-literal-passage edit in a small Markdown/text file. It does not expose arbitrary
+The task catalog can list requests, read exact text versions, return one unique
+literal-passage edit in a small Markdown/text file, and look up a recorded
+return using its original request key. Participant setups also expose shared
+feedback. It does not expose arbitrary
 filesystem execution, project creation or all Web planning operations. Existing
 source digests, save bases, scope checks and idempotency remain in force.
 

@@ -806,8 +806,8 @@ before creating a new private task setup. `context` explicitly reads the current
 save base; use the existing planning draft/ticket/save methods below to continue.
 The same methods are available as `openFileProject().search(query, cursor)` and
 `.inspectMatch(selection)`, and on a task client's `planning` object. The tokens
-are read locators, not authentication or permission to write. The task-bound
-file reviewer keeps its existing three tools and gains no project search.
+are read locators, not authentication or permission to write. Project search
+is available through the project client.
 
 The HTTP routes are `GET /api/works/search?q=...&cursor=...` and
 `GET /api/works/match?selection=...`. Omit the cursor for a new search. Unknown
@@ -1480,24 +1480,32 @@ node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json list
 node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json read 2 notice.md
 node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json get 2 notice.md ./original.md
 node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json return 2 "Corrected arrival details" "Confirm the room" ./notice.md
-node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json check
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json return-status REQUEST_KEY
 node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json feedback
 ```
 
-The normal CLI journal preserves exact pending files after a refusal or unknown
-response. Use `check`, then `retry` for the same submission, or
+After a lost acknowledgement, use the original return's `request_key` with
+`return-status` or the private `lookup_file_return` tool. A fresh authorized
+session can use the same key. A saved result contains the revision reference and
+the stored file names, byte counts, digests and media types. To check the file
+bytes, read that version with `get`. An unknown result leaves the operation
+unconfirmed. A revoked or expired grant can no longer look up its return.
+
+The CLI journal also preserves exact pending files after a refusal or unknown
+response. Use `check` to reconcile that submission. Use `retry` for a permitted
+identical resubmission, or
 `recover NEW_DIRECTORY` after a confirmed stale noncommit. Access loss leaves
 the journal intact; it cannot prove noncommit or authorize a new answer.
 A permitted owner can reconcile the original request key in committed history.
-The opt-in `file-review-stdio.mjs` accepts this same setup, retains its three
-file tools and adds `read_participant_feedback`. Participant text returns also
+The opt-in `file-review-stdio.mjs` accepts this same setup. Participant setups
+also offer `read_participant_feedback`. Participant text returns
 retain private `.review-pending.<body-hash>.json` files alongside the setup.
 Each immutable file belongs to one exact operation, so a delayed acknowledgement
 from another SDK call or process cannot clear its bytes. Existing single
 `.review-pending.json` records remain readable and clear only when their original
 arguments reconcile as saved. Reuse those arguments with `check_only: true`;
 changed arguments cannot replace an unknown submission. Preserve the recovery file when a stale/refused return needs human
-reconciliation. The public App catalog and the owner task setup remain unchanged.
+reconciliation.
 
 ### Authorization, data and activation
 
@@ -1664,6 +1672,9 @@ before keeping a pending request. If an older client kept text that the server
 refuses, `check` identifies the invalid draft. Use `recover NEW_DIRECTORY` to
 preserve the original text, request key, version and files before editing it.
 Recovery does not send a request or return.
+With a return's request key, `return-status REQUEST_KEY` locates the recorded
+return in the current task without a local journal or edited file. The JS task
+client exposes the same read as `lookupReturn(requestKey)`.
 After a lost acknowledgement, `check` reads that same request and `retry`
 resends it unchanged. For an unrecorded request whose task moved on, `check` preserves the message and files.
 Use `recover NEW_DIRECTORY` to save its request as `request.json` and its original
