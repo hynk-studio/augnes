@@ -1,4 +1,4 @@
-import type { Environment } from './access';
+import { requestOrigin, type Environment } from './access';
 import { fail, Refusal, UUID } from './contract';
 import { style } from './page';
 import { directoryEnabled, directoryHasRequest, readDirectory } from './project-directory';
@@ -30,17 +30,6 @@ export function researchResponse(request:Request, url:URL):Response|undefined {
   const page=publicResearchPages.get(url.pathname);
   if(page) return request.method==='GET' || request.method==='HEAD'
     ? readResponse(request,page,'text/html; charset=utf-8') : readOnly();
-}
-
-// The email Worker can serve the public brief. The existing authenticated
-// request ingress owns applicant eligibility, submissions and recipient grants.
-function requestOrigin(env:Environment):string|null {
-  const value=env.PUBLIC_PROJECT_REQUEST_ORIGIN;
-  if(!value || value===env.APP_ORIGIN) return null;
-  try {
-    const url=new URL(value);
-    return url.protocol==='https:' && url.origin===value ? value : null;
-  } catch { return null; }
 }
 
 export async function directoryResponse(

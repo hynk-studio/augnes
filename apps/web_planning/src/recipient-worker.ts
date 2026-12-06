@@ -3,6 +3,7 @@ import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, 
   type HeadersBag } from '@workos/authkit-session';
 import { listingProjectId, login, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
+import { betaPublicationEntry } from './beta-entry';
 import { UUID } from './contract';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
@@ -59,7 +60,7 @@ function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(['/','/projects','/shared-work'].includes(value))return true;
   const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
   if(uuidAfter('/continue/'))return true;
-  return betaEnabled(env) && (directoryEnabled(env) && listingProjectId(value)!==null ||
+  return betaEnabled(env) && (betaPublicationEntry(value,env) || directoryEnabled(env) && listingProjectId(value)!==null ||
     value==='/file-requests' || uuidAfter('/file-requests?cursor=') ||
     uuidAfter('/participate/') || uuidAfter('/?project='));
 }

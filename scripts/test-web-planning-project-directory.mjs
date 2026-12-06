@@ -7,6 +7,7 @@ import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { startLocal } from './web-planning-local-runtime.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
+import { checkFirstContributor } from './web-planning-first-contributor-checks.mjs';
 
 const publicOrigin = 'https://recipient.example.test';
 const requestOrigin = 'https://requests.example.test';
@@ -74,11 +75,11 @@ function hidden(form, name) {
   assert.notEqual(value, undefined, 'missing form field ' + name);
   return value;
 }
-async function ownerForm(server, owner, action, origin = server.origin) {
+async function ownerForm(server, owner, action, origin = server.origin, selectionPath = '') {
   const route = '/project-listing/' + owner.project.project_id;
   assert(owner.session.html.includes(`href="${route}"`), 'ordinary project links to its listing form');
   const auth = owner.session.cookies.split('; ')[0];
-  const response = await server.mf.dispatchFetch(origin + route, { headers: { cookie: auth } });
+  const response = await server.mf.dispatchFetch(origin + route + selectionPath, { headers: { cookie: auth } });
   const html = await response.text();
   assert.equal(response.status, 200, html);
   const form = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gi)].map(m => m[0])
@@ -101,14 +102,17 @@ async function createBetaOwner(server, provider) {
   const send = (path, cookie, init = {}) => server.mf.dispatchFetch(publicOrigin + path, { redirect: 'manual', ...init,
     headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
   const cookiePair = value => value.split(';')[0];
-  const start = await send('/auth/login', '', { method: 'POST', headers: { origin: publicOrigin } });
-  assert.equal(start.status, 303);
-  const challenge = new URL(start.headers.get('location')).searchParams;
-  const code = provider.issue(challenge.get('code_challenge'), 'new-owner@example.test');
-  const callback = await send('/auth/callback?' + new URLSearchParams({ code, state: challenge.get('state') }),
-    cookiePair(start.headers.getSetCookie()[0]));
-  assert.equal(callback.status, 303);
-  const session = cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
+  async function login() {
+    const start = await send('/auth/login', '', { method: 'POST', headers: { origin: publicOrigin } });
+    assert.equal(start.status, 303);
+    const challenge = new URL(start.headers.get('location')).searchParams;
+    const code = provider.issue(challenge.get('code_challenge'), 'new-owner@example.test');
+    const callback = await send('/auth/callback?' + new URLSearchParams({ code, state: challenge.get('state') }),
+      cookiePair(start.headers.getSetCookie()[0]));
+    assert.equal(callback.status, 303);
+    return cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
+  }
+  const session = await login();
   const withCsrf = response => [session, ...response.headers.getSetCookie().map(cookiePair)].join('; ');
   const home = await send('/', session);
   const join = (await home.text()).match(/<form\b[^>]*action="\/beta\/enroll"[^>]*>[\s\S]*?<\/form>/)?.[0];
@@ -125,7 +129,7 @@ async function createBetaOwner(server, provider) {
     body: JSON.stringify(projectInput('Beta owner')) }));
   const editor = await send('/?project=' + created.project.project_id, session);
   assert.equal(editor.status, 200);
-  return { project: created.project, session: { html: await editor.text(), cookies: session } };
+  return { project: created.project, saved: created.saved, login, session: { html: await editor.text(), cookies: session } };
 }
 
 export async function checkProjectDirectory({ root: owned, passed }) {
@@ -328,10 +332,13 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     passed('directory: scoped search continues across a 20-result boundary in the public HTML and JSON');
 
     const provider = fixtureProvider();
-    await server.setOptions({ script: recipient.code, outboundService: provider.fetch, bindings: {
+    const betaBindings = {
       ...publicBindings, PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'open',
       BETA_AUTHOR_LIMIT: '1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
-    } });
+    };
+    const enterOwnerHost = (overrides = {}) => server.setOptions({ script: recipient.code, outboundService: provider.fetch,
+      bindings: { ...betaBindings, ...overrides } });
+    await enterOwnerHost();
     const beta = await createBetaOwner(server, provider);
     const betaForm = await ownerForm(server, beta, 'save', publicOrigin);
     const betaListing = { name: 'Volunteer notes', purpose: 'Share reusable notes.', keywords: 'volunteering', result_url: '', publication_id: '' };
@@ -341,6 +348,27 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.deepEqual(names(await search(publicOrigin, 'volunteering')), []);
     assert.equal(provider.codeExchangeCount, 1);
     passed('directory: a fresh verified beta fixture account enrolls and publishes and withdraws its own private project from the ordinary editor');
+
+    const sites = await bundleWebPlanning(path.join(webRoot, 'src/worker.ts'));
+    const enterApplicantHost = (overrides = {}) => server.setOptions({ script: sites.code, bindings: {
+      ...betaBindings, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites', ...overrides,
+    } });
+    // This beta member owns just the newly created project. A valid public
+    // request under a different owner's private project confers no management access.
+    for (const route of ['/publications/' + a.project.project_id + '/' + a.saved.work_id,
+      '/project-listing/' + beta.project.project_id + '/request/' + a.saved.work_id + '/' + linked.id]) {
+      const refused = await server.mf.dispatchFetch(publicOrigin + route, { headers: { cookie: beta.session.cookies } });
+      assert([403, 404].includes(refused.status), 'cross-project publication management must refuse');
+    }
+    async function submitListing(id, fields) {
+      const selection = '/request/' + beta.saved.work_id + '/' + id;
+      const form = await ownerForm(server, beta, 'save', publicOrigin, selection);
+      const selected = hidden(form.form, 'publication_id');
+      assert.equal(selected, id, 'the editor opens the listing form with the saved request already selected');
+      const response = await form.submit({ ...fields, publication_id: selected });
+      assert.equal(response.status, 303, await response.clone().text());
+    }
+    await checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, submitListing, passed });
 
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_DIRECTORY_MODE: '' });
     assert(!(await (await visit('/')).text()).includes('href="/public-projects"'));

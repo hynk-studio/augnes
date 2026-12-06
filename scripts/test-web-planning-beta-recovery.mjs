@@ -14,6 +14,8 @@ import { digestBytes } from '../apps/web_planning/src/files.ts';
 import { activeGrant, createGrant, participantContext, participantWrite, revokeGrant } from '../apps/web_planning/src/participation.ts';
 import { ownerListing, readDirectory, saveListing } from '../apps/web_planning/src/project-directory.ts';
 import { createProject, listProjects } from '../apps/web_planning/src/projects.ts';
+import { createPublicRequest, revokePublicRequest } from '../apps/web_planning/src/public-requests.ts';
+import { applicationStatus, configureIntake, decideApplication, submitApplication } from '../apps/web_planning/src/request-applications.ts';
 import { downloadFile, readWork } from '../apps/web_planning/src/store.ts';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
@@ -28,6 +30,8 @@ const beta = {PUBLIC_BETA_MODE:'capped-email-v1', BETA_AUTHOR_LIMIT:'2', BETA_EN
   PUBLIC_RECIPIENT_ORIGIN:'https://public.example.test', PARTICIPATION_MODE:'verified-recipient-v1',
   PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1'};
 const principalHash = hash('requester@example.test'), recipient = 'recipient@example.test';
+const applicationModes = {PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_REQUEST_MODE:'selected-public-request-v1',
+  REQUEST_APPLICATION_MODE:'verified-applicant-v1',PARTICIPATION_MODE:'verified-recipient-v1'};
 // D1 enforces foreign keys during import. Load saved revisions before file
 // bodies as the file-quota trigger also consults the revision format.
 const dataGroups = [
@@ -66,6 +70,27 @@ async function issue(server, created, text) {
     recipient,brief:'Review the selected notice.',next_action:'Return the correction.',indices:[0],expires:Date.now()+86400000});
   return {scope, grant, event, work:created.saved.work_id};
 }
+async function legacyPublication(server, project, issued) {
+  const env = {...server.env, ...applicationModes, DB:server.db};
+  const publisher = {...owner(server,project), env}, publicationId = randomUUID();
+  const input = {...issued.scope, publication_id:publicationId, request:issued.event.item.ref, expected:issued.event.head,
+    grant_id:issued.grant.id, expires:issued.grant.expires, confirm:'publish-selected-request',
+    summary:{project:'Library notices', title:'Review a notice', purpose:'Help visitors', need:'Check opening hours',
+      reason:'Hours have changed', evidence:'Selected notice', expected_return:'Corrected notice', checking_use:'Compare the timetable'}};
+  await createPublicRequest(publisher,issued.work,input);
+  await configureIntake(publisher,issued.work,publicationId,{...issued.scope,operation_id:randomUUID(),expected_version:0,enabled:true});
+  for (const decision of ['approve','decline','pending']) {
+    const login = decision + '@example.test', applicationId = randomUUID();
+    const applicant = {env,DB:server.db,publicationId,login,principalHash:hash(login)};
+    const available = await applicationStatus(applicant);
+    await submitApplication(applicant,{operation_id:applicationId,publication_fingerprint:available.publication_fingerprint,offer:'Review the weekday hours.'});
+    if (decision !== 'pending') {
+      const selection = decision === 'approve' ? {brief:'Check the notice.',next_action:'Return a correction.',indices:[0],expires:issued.grant.expires} : {};
+      await decideApplication(publisher,issued.work,publicationId,{...issued.scope,application_id:applicationId,operation_id:randomUUID(),decision,...selection});
+    }
+  }
+  return publicationId;
+}
 async function snapshot(db) {
   const rows = (await db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'web_planning_*' ORDER BY name").all()).results;
   const digests = {};
@@ -97,6 +122,7 @@ try {
   server = await startLocal({root:sourceRuntime,direct:true,bindings:{PARTICIPATION_MODE:'verified-recipient-v1'},migrationsFolder:oldMigrations});
   const old = await createProject(owner(server),projectInput('A'));
   const retired = await issue(server,old,'Original; legacy notice.');
+  const legacyId = await legacyPublication(server,old.project,retired);
   await revoke(server,old.project,retired);
   const before = await snapshot(server.db);
   assert.equal(before.web_planning_beta_author,undefined);
@@ -107,6 +133,10 @@ try {
   for (const [table,digest] of Object.entries(before)) assert.equal(upgraded[table],digest,table+' changed during migration');
   assert.equal(upgraded.web_planning_beta_author,hash(canonical([])));
   assert.equal(upgraded.web_planning_project_listing,hash(canonical([])));
+  for (const column of ['grant_id','grant_fingerprint']) {
+    await assert.rejects(server.db.prepare('UPDATE web_planning_public_request SET '+column+'=NULL WHERE publication_id=?')
+      .bind(legacyId).run(),/web_planning_public_request_grant_pair/);
+  }
   assert.equal((await enrollBetaAuthor(server.env,server.db,principalHash)).status,'enrolled');
   const betaEntry = {...owner(server),betaAuthor:true};
   const current = await createProject(betaEntry,projectInput('B'));
@@ -154,6 +184,11 @@ try {
   assert.deepEqual((await server.db.prepare(schemaQuery).all()).results,sourceSchema);
   assert.deepEqual((await server.db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
   assert.deepEqual((await server.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
+  const publisher = {...owner(server,old.project),env:{...server.env,...applicationModes,DB:server.db}};
+  await revokePublicRequest(publisher,retired.work,{...retired.scope,publication_id:legacyId});
+  const decisions = await server.db.prepare('SELECT decision, invalidated_at IS NOT NULL AS invalidated FROM web_planning_request_application WHERE publication_id=? ORDER BY decision')
+    .bind(legacyId).all();
+  assert.deepEqual(decisions.results,[{decision:null,invalidated:1},{decision:'approved',invalidated:0},{decision:'declined',invalidated:0}]);
   assert.deepEqual(await betaEnrollment(server.env,server.db,principalHash),{status:'enrolled',projectId:current.project.project_id});
   assert.equal((await enrollBetaAuthor(server.env,server.db,hash('new@example.test'))).status,'paused');
   assert.deepEqual((await listProjects({...owner(server),betaAuthor:true})).projects,[current.project]);
@@ -176,7 +211,7 @@ try {
   assert.equal((await readWork(owner(server,old.project),old.saved.work_id))[0].fingerprint,old.saved.fingerprint);
   await revoke(server,current.project,issued);
   await assert.rejects(activeGrant(restoredGuest,issued.grant.id),error=>error.code==='participation_unavailable');
-  console.log('Beta recovery passed: nonempty 0012 upgrade, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.');
+  console.log('Beta recovery passed: nonempty 0012 upgrade through 0016, existing publication and pending, approved and declined applications preserved, withdrawal invalidates pending applications, partial grant pairs refused, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.');
 } finally {
   await stop();
 }

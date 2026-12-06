@@ -23,6 +23,8 @@ export function publicationScopeValues(env:Environment) {
 
 // These expressions run inside the same SQLite statement as each change. A
 // reader's earlier observation cannot authorize a grant once its basis moves.
+// An open call records an explicit null in its published material. A named
+// call always depends on its original live grant and disclosure fingerprint.
 export const publicationScope = 'WITH config(workspace,project,author,owner,multi) AS (VALUES (?,?,?,?,?))';
 export const publications = `${publicationScope},
 scoped AS NOT MATERIALIZED (
@@ -33,10 +35,12 @@ scoped AS NOT MATERIALIZED (
     (w.singleton!=1 OR (p.project_id=c.project AND w.author_ref=c.author AND w.owner_login_hash=c.owner))
 ),
 live AS NOT MATERIALIZED (
-  SELECT p.*,g.recipient_hash AS original_recipient FROM scoped p JOIN web_planning_participation g
+  SELECT p.*,g.recipient_hash AS original_recipient FROM scoped p LEFT JOIN web_planning_participation g
     ON g.workspace_id=p.workspace_id AND g.project_id=p.project_id AND g.work_id=p.work_id AND g.grant_id=p.grant_id
-  WHERE p.revoked_at IS NULL AND p.expires>${now} AND g.revoked_at IS NULL AND g.expires>=p.expires
-    AND g.disclosure_fingerprint=p.grant_fingerprint
+  WHERE p.revoked_at IS NULL AND p.expires>${now}
+    AND ((p.grant_id IS NULL AND p.grant_fingerprint IS NULL AND json_type(p.material,'$.grant_id')='null')
+      OR (json_extract(p.material,'$.grant_id')=g.grant_id AND g.disclosure_fingerprint=p.grant_fingerprint
+        AND g.revoked_at IS NULL AND g.expires>=p.expires))
     AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id AND e.work_id=p.work_id)
     AND EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=p.workspace_id AND r.project_id=p.project_id AND r.work_id=p.work_id
       AND r.revision=json_extract(p.material,'$.request.revision') AND r.fingerprint=json_extract(p.material,'$.request.fingerprint')
@@ -91,7 +95,7 @@ function identifier(value:unknown):string {
 async function readApplicant(s:ApplicantAccess) {
   const row=await s.DB.prepare(`${publications}
     SELECT p.material_fingerprint AS publication_fingerprint,${applicationColumns},EXISTS(
-      SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient!=?
+      SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient IS NOT ?
     ) AND a.application_id IS NULL AND ${capacity} AS available
     FROM scoped p LEFT JOIN web_planning_request_application a ON a.publication_id=p.publication_id AND a.applicant_hash=?
     WHERE p.publication_id=?`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,s.principalHash,s.publicationId)
@@ -120,13 +124,13 @@ export async function submitApplication(s:ApplicantAccess,input:Input) {
   const prior=await readApplicant(s);
   if(prior.application_id)return replay(prior);
   if(!prior.available || prior.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
-  // Reuse the published material and original disclosure integrity reader.
+  // Validate the published material and, for a named route, its original disclosure.
   const published=await readPublicRequest(s.env,s.publicationId);
   if(!published.available || !published.intake || published.source.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
   await s.DB.prepare(`${publications} INSERT INTO web_planning_request_application
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires)
     SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})
-    FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient!=?
+    FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient IS NOT ?
       AND ${capacity} ON CONFLICT DO NOTHING`)
     .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash).run();
@@ -186,11 +190,12 @@ export async function listApplications(s:Access,workId:string,pub:string,cursor:
   return {intake:intakeView(current),applications:page.map(row=>ownerView(s.env,row)),
     next:results.length>page.length?page[page.length-1].application_id:null};
 }
+const betaEnrollmentTable="SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_author'";
 async function ownerApplication(s:Access,workId:string,pub:string,id:string) {
-  const row=await s.DB.prepare(`${publications} SELECT ${applicationColumns} FROM scoped p
+  const row=await s.DB.prepare(`${publications} SELECT ${applicationColumns},EXISTS(${betaEnrollmentTable}) AS has_beta_enrollment FROM scoped p
     JOIN web_planning_request_application a ON a.publication_id=p.publication_id
     WHERE p.publication_id=? AND p.work_id=? AND p.project_id=? AND p.issuer_hash=? AND a.application_id=?`)
-    .bind(...publicationScopeValues(s.env),pub,workId,s.project_id,s.principalHash,id).first<ApplicationRow>();
+    .bind(...publicationScopeValues(s.env),pub,workId,s.project_id,s.principalHash,id).first<ApplicationRow & {has_beta_enrollment:number}>();
   if(!row)fail('application_unavailable',404);
   return row;
 }
@@ -200,6 +205,15 @@ export async function resolveApplicationDecision(s:Access,workId:string,pub:stri
   await ownerPublication(s,workId,pub);
   const row=await ownerApplication(s,workId,pub,id);
   return row.decision_operation_id===op?{outcome:'decided',application:ownerView(s.env,row)}:{outcome:'unknown',application:null};
+}
+function approvalQuotaCondition(s:Access,hasEnrollment:number) {
+  const quota="EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='web_planning_beta_grant_quota' AND tbl_name='web_planning_participation')";
+  if(s.betaAuthor)return quota;
+  // A private ingress can serve both beta projects and databases predating
+  // enrollment. Select valid SQL for this schema and recheck it in the write.
+  if(!hasEnrollment)return `NOT EXISTS(${betaEnrollmentTable})`;
+  return `(${quota} OR NOT EXISTS(SELECT 1 FROM web_planning_beta_author b
+    WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id))`;
 }
 export async function decideApplication(s:Access,workId:string,pub:string,input:Input) {
   const approve=input.decision==='approve';
@@ -226,6 +240,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
     await verifyGrantSelection(s,prepared);
   }
   const decision=approve?'approved':'declined',table=approve?'accepting':'live';
+  const quota=approve?approvalQuotaCondition(s,prior.has_beta_enrollment):'1';
   const update=s.DB.prepare(`${publications} UPDATE web_planning_request_application AS a
     SET decision=?,decision_operation_id=?,decision_fingerprint=?,grant_id=?
     WHERE a.publication_id=? AND a.application_id=? AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now}
@@ -233,7 +248,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
       AND NOT EXISTS(SELECT 1 FROM web_planning_request_application other WHERE other.publication_id=a.publication_id AND other.decision_operation_id=?)
       AND EXISTS(SELECT 1 FROM ${table} p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
         AND p.material_fingerprint=a.material_fingerprint AND p.material_fingerprint=? AND p.issuer_hash=?
-        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient!=a.applicant_hash)`)
+        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash AND ${quota})`)
     .bind(...publicationScopeValues(s.env),decision,op,digest,grantId,pub,id,prior.applicant_hash,prior.applicant_login,
       approve?input.expires:prior.expires,op,workId,s.project_id,publication.row.material_fingerprint,s.principalHash);
   if(approve && prepared) {
@@ -249,6 +264,10 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
     await s.DB.batch([update,insert]);
   } else await update.run();
   const saved=await ownerApplication(s,workId,pub,id);
-  if(!saved.decision)fail('application_unavailable',409);
+  if(!saved.decision) {
+    if(approve && !await s.DB.prepare(`SELECT 1 FROM web_planning_public_request p WHERE p.publication_id=? AND ${quota}`).bind(pub).first())
+      fail('beta_grant_quota_unavailable',503);
+    fail('application_unavailable',409);
+  }
   return committed(saved);
 }

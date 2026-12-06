@@ -47,10 +47,16 @@ function projectAuthorAdmitted(env:Environment,email:string,refuse:(reason:strin
   if(!Array.isArray(admitted)||admitted.length>100||admitted.some(value=>!login(value)))refuse('admission_configuration','workspace_not_configured',503);
   return email===login(env.OWNER_EMAIL)||admitted.some(value=>login(value)===email);
 }
+export function listingSelection(path:string):{project:string;work:string;publication:string}|null {
+  const parts=path.split('/');
+  if(parts.length!==6 || parts[0]!=='' || parts[1]!=='project-listing' || parts[3]!=='request' ||
+    !UUID.test(parts[2]) || !UUID.test(parts[4]) || !UUID.test(parts[5])) return null;
+  return {project:parts[2],work:parts[4],publication:parts[5]};
+}
 export function listingProjectId(path:string):string|null {
   const prefix='/project-listing/';
   const id=path.startsWith(prefix)?path.slice(prefix.length):'';
-  return UUID.test(id)?id:null;
+  return UUID.test(id)?id:listingSelection(path)?.project??null;
 }
 export function selectedProject(request:Request):string|null {
   const url=new URL(request.url),management=url.pathname.match(/^\/(?:delegations|publications)\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
@@ -62,6 +68,23 @@ export function selectedProject(request:Request):string|null {
 export function applicationMode(env:Environment) {
   return env.REQUEST_APPLICATION_MODE==='verified-applicant-v1' &&
     env.PUBLIC_REQUEST_MODE==='selected-public-request-v1' && env.PARTICIPATION_MODE==='verified-recipient-v1';
+}
+
+export function directoryEnabled(env:Environment) {
+  return env.PUBLIC_PROJECT_DIRECTORY_MODE==='owner-listed-v1';
+}
+// A public email host can show the brief and send applicants to the ingress
+// that authenticates and serves their private applications.
+export function requestOrigin(env:Environment):string|null {
+  const value=env.PUBLIC_PROJECT_REQUEST_ORIGIN;
+  if(!value || value===env.APP_ORIGIN) return null;
+  try {
+    const url=new URL(value);
+    return url.protocol==='https:' && url.origin===value ? value : null;
+  } catch { return null; }
+}
+export function openRequestEnabled(env:Environment,publicRecipient:boolean) {
+  return directoryEnabled(env) && applicationMode(env) && (!publicRecipient || requestOrigin(env)!==null);
 }
 
 // This context cannot be passed to a private work, project, or recipient reader.

@@ -115,6 +115,8 @@ From your own project, open **Manage public listing**. Write the public name
 and purpose, optionally add keywords and a result link, and review the fields
 before choosing **Publish listing**. To invite contributions through the
 directory, select a public request from this project that accepts applications.
+You can open the listing form from a publication with that request already
+selected. Review the public fields and confirm the listing.
 Closing that intake removes the request link. The published result stays
 discoverable until you edit or withdraw the listing. Withdrawal takes effect
 on fresh HTML and JSON reads. If another session changes the listing, review
@@ -151,6 +153,13 @@ invitation uses no requester place. After a return, reopen the original and
 returned files, record the decision, and choose which feedback to share. Each
 person can reopen their own view after signing in again.
 
+To recruit a first contributor, save a file request, open **Manage public
+requests** and choose its unanswered request. Write and preview the public
+brief, publish it, then open applications. Select the notice in the project's
+public listing for discovery. From the same publication, review incoming offers,
+choose the files to share and approve the person who will return the work.
+This route requires the public directory and a configured applicant origin.
+
 Use the two-worker configuration above and the existing
 [direct release and migration procedure](#direct-cloudflare-adapter-1356).
 The checked-in bundles have no active beta bindings. The D1 migration owner
@@ -171,8 +180,9 @@ remain available. Once those prerequisites are in place, a missing or
 mismatched public invitation origin pauses new enrollment until it is corrected.
 
 Each beta project has at most 16 distinct work IDs, including its first work
-and erased IDs, and 64 named file grants, including revoked and expired
-grants. Existing work can receive later revisions. The ordinary
+and erased IDs, and 64 recipient file grants in total. Named invitations and
+approved applications use the same allowance, including revoked and expired
+grants. Publishing a brief and receiving an offer each use zero grants. The ordinary
 [file exchange limits](#ask-for-work-on-files-and-collect-the-return) still
 bound attachments and retained bytes. An uncertain return can be checked
 against its original request key before the recipient takes another action.
@@ -1127,13 +1137,16 @@ public ingress and deliberately selected material; the checked-in default is off
 
 On a schema-6 installation with migration `0009_public_requests.sql`, set
 `PUBLIC_REQUEST_MODE=selected-public-request-v1` only under that activation
-authority. Creating a publication also requires the existing
-`PARTICIPATION_MODE=verified-recipient-v1` and a current participant grant.
+authority. A publication with a named recipient uses the existing
+`PARTICIPATION_MODE=verified-recipient-v1` and that recipient's current grant.
+To publish a request before choosing a recipient, apply
+`0016_first_contributor_requests.sql`, enable the [project directory](#public-project-directory)
+and [verified applications](#apply-to-participate-in-a-public-request), and
+configure the recipient Worker's authenticated request origin.
 In saved work, **Manage public requests** opens
-`/publications/<project-id>/<work-id>`. First create a request and an explicitly
-scoped participant grant in the existing file-request view. The publication
-form selects that grant and its exact request; all eight public text fields
-start blank. Review the project label, title, purpose, need, reason, selected
+`/publications/<project-id>/<work-id>`. Select an unanswered file request to
+invite applicants, or select an existing grant to publish a named request.
+All eight public text fields start blank. Review the project label, title, purpose, need, reason, selected
 evidence/uncertainty, expected return, and checking/use responsibility before
 confirming disclosure. Each field is required and bounded to 500 Unicode
 codepoints. Local/private paths, email addresses and known credential/raw-payload
@@ -1150,8 +1163,11 @@ have no private session cookie, render authored text inertly, and request
 noindex/nofollow; this slice is link-based public reading, not search promotion.
 The anonymous exception covers only these two exact GET paths, not private APIs.
 
-The linked `/participate/<grant-id>` still requires that separately authenticated
-designated recipient. Reading the public request or possessing its URL grants
+For a publication with a designated recipient, the v1 projection links to
+`/participate/<grant-id>` for that identity. An open call uses
+`augnes.public-request.v2` with `reply: null`. Once the owner opens intake,
+its `intake.url` takes an applicant to verified sign-in and their own status.
+Only the approved applicant sees their file grant there. Reading the public request or possessing its URL grants
 no submission, other-work access, external contact, spending, execution or
 commitment authority. The existing request-bound return, origin checks,
 use/adapt/defer/decline and deliberately shared participant feedback are unchanged.
@@ -1168,8 +1184,9 @@ CSRF and scope fields:
   (a retained UUID), exact `request` and `expected`, `grant_id`,
   `summary={project,title,purpose,need,reason,evidence,expected_return,checking_use}`,
   `expires` (Unix milliseconds), and `confirm:"publish-selected-request"`.
-  Expiry is at most 90 days and no later than the response grant. Authentication
-  supplies issuer attribution; callers cannot select it.
+  Set `grant_id` to a current grant ID for a named request or explicitly to
+  `null` for an open call. Expiry is at most 90 days and, for a named request,
+  no later than the response grant. Authentication supplies issuer attribution.
 - `POST .../resolve` and `POST .../revoke` take only those scope fields and
   `publication_id`. Resolve is read-only and returns `created` or `unknown`;
   absence at one read is not proof that an uncertain creation cannot commit.
@@ -1190,17 +1207,19 @@ withdrawal/expiry, source erasure, or unavailable response authority serves only
 a minimal status tombstone, never the selected summary. Currentness is a
 point-in-time observation, not a reserved future right. To revise the public
 text, deliberately withdraw the old publication and select a new one.
-Withdrawal cannot recall copies already obtained. Disabling participation stops
-new publication/response eligibility but leaves owner list/resolve/revoke usable.
+Withdrawal cannot recall copies already obtained. On the ordinary private
+ingress, owners can still list, resolve and revoke notices when participation
+is disabled. Email-beta project access requires its participation mode. While
+that access is enabled, the owner can close intake or withdraw a notice even
+if directory discovery is paused or the paired request origin is removed.
 Disabling public-request mode stops the entire optional surface.
 
-The new table is operational metadata, excluded from work exports. The existing
-schema-6 marker, all sealed revision/file bytes, and v0.10-compatible work
-readers/writers remain unchanged. Apply the migration with writers quiesced
-and a complete database backup through the existing migration owner; it adds
-only this optional table/index. No runtime DDL or destructive downmigration is
-provided. Roll back exposure by disabling the mode, retaining data and a
-compatible worker. Work erasure stops public serving; operational publication
+Publication rows are operational metadata excluded from work exports.
+Apply migrations with writers quiesced and a complete database backup through
+the existing migration owner. Migration 0016 preserves existing grant-backed
+notices and their application history. After publishing an open call, retain
+a v2-compatible reader for those rows. Operators can disable public-request
+mode to stop serving notices while retaining the data. Work erasure stops public serving; operational publication
 metadata and the authored summary remain retained like prior access records.
 Selected-project reconstruction revokes its retained publications in the same
 transaction as existing grants, never restoring live publication authority.
@@ -1226,8 +1245,8 @@ A project owner can invite offers for one already-published request. In **Manage
 public requests**, review that publication's participation applications and open
 intake. Eligible readers then see a sign-in link on the public page. The matching
 JSON includes an optional `intake` descriptor with schema
-`augnes.public-request-intake.v1` and the same URL. The frozen summary,
-fingerprint and original recipient link keep their original meanings.
+`augnes.public-request-intake.v1` and the same URL. Each offer names the
+fingerprint of the public brief the applicant read.
 
 A reader opens `/apply/<publication-id>`, signs in with their own supported
 identity, and submits a short offer. Bookmark that URL to check the decision
@@ -2370,7 +2389,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0015). The artifact's complete migration inventory is not
+(currently 0000 through 0016). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -2411,8 +2430,9 @@ from those retained records; do not create resources or repeat initial setup.
    its own activation settings. The public requester beta requires 0013 and its
    [enrollment and invitation settings](#capped-browser-beta). Direct citation lookup
    requires the reassessment evidence index added in 0014. The optional public
-   project directory requires 0015. Readers must also support every retained
-   envelope/file/story format and complete history within current budgets:
+   project directory requires 0015. Open calls without a named participant
+   require 0016. Readers must also support every retained envelope/file/story
+   format and complete history within current budgets:
    contribution records require v0.11 support even though the schema remains 6.
    Accepting a marker alone does not prove compatibility. Retain the preceding
    artifact and its actual compatibility limits privately.
@@ -2460,7 +2480,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0015. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0016. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -2469,6 +2489,8 @@ from those retained records; do not create resources or repeat initial setup.
    beta author/project binding, project quotas and recipient file-request index.
    Migration 0014 indexes exact returned-file references in saved reassessments.
    Migration 0015 adds an empty table for owner-selected directory entries.
+   Migration 0016 permits a publication with no prior recipient grant, preserving
+   existing publication IDs, intake history and application decisions.
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -2494,7 +2516,10 @@ from those retained records; do not create resources or repeat initial setup.
    removes their ordinary entry; it is not a data downgrade. Disable optional
    participation/public exposure only through separately approved configuration
    changes. After v0.10 succession or v0.11 contribution writes, a rollback reader
-   must understand those records too. If database recovery is required, preserve
+   must understand those records too. Once an open call is stored, recovery
+   requires a publication reader that accepts an absent original grant,
+   including for withdrawn calls in the owner's history.
+   If database recovery is required, preserve
    the failed state and all later work before any separately approved replacement,
    use the existing provider recovery owner/checkpoint, and pair the recovered
    database with compatible code. Keep intake, participation and publication
@@ -2530,10 +2555,10 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0015 keep the existing marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013 and the public project directory 0015. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0015. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0015 | Preserve existing history. Apply only the missing suffix through 0015. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0016 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015 and open calls without a named participant 0016. Each feature also requires its configured ingress and mode. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0016. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0016 | Preserve existing history. Apply only the missing suffix through 0016. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -2544,7 +2569,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
 publication/application/beta tables, indexes and triggers with the applicable
-shipped migrations through 0015.
+shipped migrations through 0016.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

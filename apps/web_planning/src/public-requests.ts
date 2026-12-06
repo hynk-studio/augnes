@@ -1,22 +1,22 @@
-import { applicationMode, login, projectEntryEnabled, requireScope, type Access, type Environment } from './access';
-import { binding, boundedText, canonical, exact, fail, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
+import { applicationMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, type Access, type Environment } from './access';
+import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
 import { detectPrivacyRedactionRuntimeGuardFindingsV01 } from '../../../lib/privacy/redaction-guard';
 
 const MODE = 'selected-public-request-v1';
-const SCHEMA = 'augnes.public-request.v1';
+const schemaFor = (p:Publication) => p.grant_id===null ? 'augnes.public-request.v2' : 'augnes.public-request.v1';
 const SUMMARY_KEYS = 'project,title,purpose,need,reason,evidence,expected_return,checking_use';
 export interface PublicRequestSummary {
   project:string; title:string; purpose:string; need:string; reason:string;
   evidence:string; expected_return:string; checking_use:string;
 }
 interface Material {
-  request:WorkRef; expected:Binding; grant_id:string; summary:PublicRequestSummary;
+  request:WorkRef; expected:Binding; grant_id:string|null; summary:PublicRequestSummary;
   issuer_ref:string; authentication:'local_fixture_email'|'verified_ingress_email'; expires:number;
 }
 interface Publication {
   publication_id:string; workspace_id:string; project_id:string; work_id:string;
-  issuer_hash:string; grant_id:string; grant_fingerprint:string;
+  issuer_hash:string; grant_id:string|null; grant_fingerprint:string|null;
   material:string; material_fingerprint:string; created_at:string; expires:number; revoked_at:string|null;
 }
 interface Grant {
@@ -71,7 +71,8 @@ function material(p:Publication):Material {
   try { m=JSON.parse(p.material); } catch { fail('public_request_integrity',503); }
   exact(m,'request,expected,grant_id,summary,issuer_ref,authentication,expires');
   if(hash(canonical(m))!==p.material_fingerprint || m.request?.work_id!==p.work_id || m.grant_id!==p.grant_id ||
-    !UUID.test(m.grant_id) || !UUID.test(m.issuer_ref) || !['local_fixture_email','verified_ingress_email'].includes(m.authentication) ||
+    (p.grant_id===null ? p.grant_fingerprint!==null : !UUID.test(p.grant_id) || !FINGERPRINT.test(p.grant_fingerprint??'')) ||
+    !UUID.test(m.issuer_ref) || !['local_fixture_email','verified_ingress_email'].includes(m.authentication) ||
     m.expires!==p.expires || !Number.isSafeInteger(p.expires) ||
     !Number.isFinite(Date.parse(p.created_at))) fail('public_request_integrity',503);
   workRef(m.request);binding(m.expected);summary(m.summary);
@@ -79,9 +80,10 @@ function material(p:Publication):Material {
 }
 function ownerView(s:Access,p:Publication) {
   const m=material(p);
+  const origin=s.betaAuthor ? requestOrigin(s.env) : s.env.APP_ORIGIN;
   return {id:p.publication_id,work_id:p.work_id,request:m.request,expected:m.expected,grant_id:p.grant_id,
     summary:m.summary,issuer_ref:m.issuer_ref,created_at:p.created_at,expires:p.expires,revoked_at:p.revoked_at,
-    link:s.env.APP_ORIGIN+'/public-requests/'+p.publication_id};
+    link:origin ? origin+'/public-requests/'+p.publication_id : null};
 }
 async function find(s:Access,id:string,publicationId:string) {
   return s.DB.prepare(`SELECT * FROM web_planning_public_request WHERE ${where}`).bind(...scope(s),id,publicationId).first<Publication>();
@@ -107,26 +109,38 @@ export async function createPublicRequest(s:Access,id:string,input:Record<string
   owner(s);await publicRequestsAvailable(s);
   exact(input,'workspace_id,project_id,publication_id,request,expected,grant_id,summary,expires,confirm');
   const publicationId=locator(s,id,input),request=workRef(input.request),expected=binding(input.expected);
-  if(request.work_id!==id || !UUID.test(String(input.grant_id))) fail('invalid_public_request');
+  const grantId=input.grant_id;
+  if(request.work_id!==id || grantId!==null && (typeof grantId!=='string' || !UUID.test(grantId))) fail('invalid_public_request');
   if(input.confirm!=='publish-selected-request') fail('confirmation_required');
   if(!Number.isSafeInteger(input.expires)) fail('invalid_public_request_expiry');
-  const m:Material={request,expected,grant_id:String(input.grant_id),summary:summary(input.summary),issuer_ref:s.author_ref,
+  const m:Material={request,expected,grant_id:grantId,summary:summary(input.summary),issuer_ref:s.author_ref,
     authentication:s.local?'local_fixture_email':'verified_ingress_email',expires:Number(input.expires)};
   const encoded=canonical(m),fingerprint=hash(encoded),prior=await find(s,id,publicationId);
   if(prior) {
     if(prior.material_fingerprint!==fingerprint || prior.issuer_hash!==s.principalHash) fail('altered_replay',409);
     return ownerView(s,prior);
   }
-  if(s.env.PARTICIPATION_MODE!=='verified-recipient-v1') fail('public_response_route_unavailable',409);
+  if(s.env.PARTICIPATION_MODE!=='verified-recipient-v1' || s.betaAuthor && !requestOrigin(s.env))
+    fail('public_response_route_unavailable',409);
+  if(grantId===null) {
+    if(!openRequestEnabled(s.env,Boolean(s.betaAuthor))) fail('public_response_route_unavailable',409);
+    const ready=await s.DB.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_public_request'
+      AND instr(sql,'web_planning_public_request_grant_pair')>0`).first();
+    if(!ready) fail('public_request_migration_required',503);
+  }
   if(m.expires<=Date.now() || m.expires>Date.now()+90*86400000) fail('invalid_public_request_expiry');
   const chain=await readWork(s,id),r=chain[request.revision-1];
   if(!r || r.exchange?.kind!=='request' || canonical(reference(r))!==canonical(request)) fail('exchange_request_unavailable',409);
   if(!sameBinding(headBinding(chain.at(-1)),expected)) fail('refresh_required',409);
   if(chain.some(v=>v.exchange?.basis?.fingerprint===request.fingerprint)) fail('exchange_already_answered',409);
-  const grant=await s.DB.prepare('SELECT * FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?')
-    .bind(...scope(s),id,m.grant_id).first<Grant>();
-  if(!grant || grant.revoked_at!==null || grant.expires<=Date.now() || !validDisclosure(grant,m)) fail('public_response_route_unavailable',409);
-  if(m.expires>grant.expires) fail('invalid_public_request_expiry');
+  let grantFingerprint:string|null=null;
+  if(grantId!==null) {
+    const grant=await s.DB.prepare('SELECT * FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?')
+      .bind(...scope(s),id,grantId).first<Grant>();
+    if(!grant || grant.revoked_at!==null || grant.expires<=Date.now() || !validDisclosure(grant,m)) fail('public_response_route_unavailable',409);
+    if(m.expires>grant.expires) fail('invalid_public_request_expiry');
+    grantFingerprint=grant.disclosure_fingerprint;
+  }
   const createdAt=new Date().toISOString();
   // Currentness, reply authority and erasure are checked by the committing SQL,
   // not only by the preceding read. The public summary never changes work bytes.
@@ -139,13 +153,13 @@ export async function createPublicRequest(s:Access,id:string,input:Record<string
       AND EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=? AND fingerprint=?)
       AND EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=? AND fingerprint=? AND json_extract(envelope,'$.exchange.kind')='request')
       AND NOT EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND json_extract(envelope,'$.exchange.basis.fingerprint')=?)
-      AND EXISTS(SELECT 1 FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?
-        AND disclosure_fingerprint=? AND revoked_at IS NULL AND expires>=? AND expires>${nowSql})
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?
+        AND disclosure_fingerprint=? AND revoked_at IS NULL AND expires>=? AND expires>${nowSql}))
       AND ?>${nowSql}
-    ON CONFLICT DO NOTHING`).bind(publicationId,...scope(s),id,s.principalHash,m.grant_id,grant.disclosure_fingerprint,encoded,fingerprint,createdAt,m.expires,
+    ON CONFLICT DO NOTHING`).bind(publicationId,...scope(s),id,s.principalHash,grantId,grantFingerprint,encoded,fingerprint,createdAt,m.expires,
       ...scope(s),id,...scope(s),s.principalHash,s.author_ref,...scope(s),id,expected.revision,...scope(s),id,expected.revision,expected.fingerprint,
       ...scope(s),id,request.revision,request.fingerprint,...scope(s),id,request.fingerprint,
-      ...scope(s),id,m.grant_id,grant.disclosure_fingerprint,m.expires,m.expires).run();
+      grantId,...scope(s),id,grantId,grantFingerprint,m.expires,m.expires).run();
   const saved=await find(s,id,publicationId);
   if(!saved) fail('refresh_required',409);
   if(saved.material_fingerprint!==fingerprint || saved.issuer_hash!==s.principalHash) fail('altered_replay',409);
@@ -173,7 +187,7 @@ export async function revokePublicRequest(s:Access,id:string,input:Record<string
   return ownerView(s,p);
 }
 type PublicStatus='withdrawn'|'expired'|'source_unavailable'|'response_unavailable';
-function tombstone(id:string,status:PublicStatus) { return {schema:SCHEMA,id,status,available:false as const}; }
+function tombstone(p:Publication,status:PublicStatus) { return {schema:schemaFor(p),id:p.publication_id,status,available:false as const}; }
 export async function readPublicRequest(env:Environment,publicId:string,responseOrigin=env.APP_ORIGIN) {
   if(env.PUBLIC_REQUEST_MODE!==MODE || !UUID.test(publicId)) fail('public_request_unavailable',404);
   let origin:URL;
@@ -187,23 +201,25 @@ export async function readPublicRequest(env:Environment,publicId:string,response
     FROM web_planning_public_request p JOIN web_planning_workspace w ON w.workspace_id=p.workspace_id AND w.project_id=p.project_id
     WHERE p.publication_id=? AND p.workspace_id=?`).bind(publicId,env.WORKSPACE_ID).first<Joined>();
   const p=await read();if(!p) fail('public_request_unavailable',404);
-  if(p.revoked_at!==null) return tombstone(publicId,'withdrawn');
-  if(p.expires<=Date.now()) return tombstone(publicId,'expired');
+  if(p.revoked_at!==null) return tombstone(p,'withdrawn');
+  if(p.expires<=Date.now()) return tombstone(p,'expired');
   const m=material(p);
   if(p.mapped_owner!==p.issuer_hash || p.mapped_author!==m.issuer_ref ||
     (!projectEntryEnabled(env)&&p.project_id!==env.PROJECT_ID) ||
     p.singleton===1&&(p.project_id!==env.PROJECT_ID || p.mapped_author!==env.AUTHOR_REF || p.mapped_owner!==hash(login(env.OWNER_EMAIL)!)))
-    return tombstone(publicId,'source_unavailable');
-  if(env.PARTICIPATION_MODE!=='verified-recipient-v1') return tombstone(publicId,'response_unavailable');
+    return tombstone(p,'source_unavailable');
+  if(env.PARTICIPATION_MODE!=='verified-recipient-v1' || p.grant_id===null && !applicationMode(env)) return tombstone(p,'response_unavailable');
   const store:Store={DB,workspace_id:p.workspace_id,project_id:p.project_id,author_ref:m.issuer_ref,historyRead:{rows:0,bytes:0}};
   if(await DB.prepare('SELECT 1 FROM web_planning_erased WHERE workspace_id=? AND project_id=? AND work_id=?')
-    .bind(p.workspace_id,p.project_id,p.work_id).first()) return tombstone(publicId,'source_unavailable');
+    .bind(p.workspace_id,p.project_id,p.work_id).first()) return tombstone(p,'source_unavailable');
   const chain=await readWork(store,p.work_id),r=chain[m.request.revision-1];
-  if(!r || r.exchange?.kind!=='request' || canonical(reference(r))!==canonical(m.request)) return tombstone(publicId,'source_unavailable');
-  const g=await DB.prepare('SELECT * FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?')
-    .bind(p.workspace_id,p.project_id,p.work_id,p.grant_id).first<Grant>();
-  if(!g || g.revoked_at!==null || g.expires<=Date.now() || g.disclosure_fingerprint!==p.grant_fingerprint || !validDisclosure(g,m))
-    return tombstone(publicId,'response_unavailable');
+  if(!r || r.exchange?.kind!=='request' || canonical(reference(r))!==canonical(m.request)) return tombstone(p,'source_unavailable');
+  if(p.grant_id!==null) {
+    const g=await DB.prepare('SELECT * FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?')
+      .bind(p.workspace_id,p.project_id,p.work_id,p.grant_id).first<Grant>();
+    if(!g || g.revoked_at!==null || g.expires<=Date.now() || g.disclosure_fingerprint!==p.grant_fingerprint || !validDisclosure(g,m))
+      return tombstone(p,'response_unavailable');
+  }
   const answered=chain.some(v=>v.exchange?.basis?.fingerprint===m.request.fingerprint);
   const status=answered?'answered':sameBinding(headBinding(chain.at(-1)),m.expected)?'active':'stale';
   // Recheck the complete disclosure eligibility immediately before returning a
@@ -211,6 +227,7 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   const intakeTables=applicationMode(env) && await DB.prepare(
     "SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('web_planning_intake_event','web_planning_request_application')"
   ).first<{count:number}>();
+  if(p.grant_id===null && (!intakeTables || intakeTables.count!==2)) return tombstone(p,'response_unavailable');
   const intakeColumn=intakeTables && intakeTables.count===2
     ? "(SELECT enabled FROM web_planning_intake_event WHERE publication_id=p.publication_id ORDER BY version DESC LIMIT 1)"
     : "NULL";
@@ -218,22 +235,25 @@ export async function readPublicRequest(env:Environment,publicId:string,response
       EXISTS(SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id AND e.work_id=p.work_id) AS erased,
       (SELECT MAX(v.revision) FROM web_planning_revision v WHERE v.workspace_id=p.workspace_id AND v.project_id=p.project_id AND v.work_id=p.work_id) AS revision,
       (SELECT v.fingerprint FROM web_planning_revision v WHERE v.workspace_id=p.workspace_id AND v.project_id=p.project_id AND v.work_id=p.work_id ORDER BY v.revision DESC LIMIT 1) AS head_fingerprint
-    FROM web_planning_public_request p JOIN web_planning_participation g ON g.workspace_id=p.workspace_id AND g.project_id=p.project_id AND g.work_id=p.work_id AND g.grant_id=p.grant_id
+    FROM web_planning_public_request p LEFT JOIN web_planning_participation g ON g.workspace_id=p.workspace_id AND g.project_id=p.project_id AND g.work_id=p.work_id
+      AND g.grant_id=p.grant_id AND g.disclosure_fingerprint=p.grant_fingerprint
     JOIN web_planning_workspace w ON w.workspace_id=p.workspace_id AND w.project_id=p.project_id AND w.owner_login_hash=p.issuer_hash
-    WHERE p.publication_id=? AND p.material_fingerprint=? AND g.disclosure_fingerprint=? AND w.author_ref=?`)
-    .bind(publicId,p.material_fingerprint,p.grant_fingerprint,m.issuer_ref).first<{revoked_at:string|null;expires:number;grant_revoked:string|null;grant_expires:number;intake_open:number|null;erased:number;revision:number|null;head_fingerprint:string|null}>();
-  if(!current || current.erased) return tombstone(publicId,'source_unavailable');
-  if(current.revoked_at!==null) return tombstone(publicId,'withdrawn');
-  if(current.expires<=Date.now()) return tombstone(publicId,'expired');
-  if(current.grant_revoked!==null || current.grant_expires<=Date.now()) return tombstone(publicId,'response_unavailable');
+    WHERE p.publication_id=? AND p.workspace_id=? AND p.project_id=? AND p.work_id=? AND p.issuer_hash=? AND p.material_fingerprint=?
+      AND p.grant_id IS ? AND p.grant_fingerprint IS ? AND w.author_ref=?`)
+    .bind(publicId,p.workspace_id,p.project_id,p.work_id,p.issuer_hash,p.material_fingerprint,p.grant_id,p.grant_fingerprint,m.issuer_ref)
+    .first<{revoked_at:string|null;expires:number;grant_revoked:string|null;grant_expires:number|null;intake_open:number|null;erased:number;revision:number|null;head_fingerprint:string|null}>();
+  if(!current || current.erased) return tombstone(p,'source_unavailable');
+  if(current.revoked_at!==null) return tombstone(p,'withdrawn');
+  if(current.expires<=Date.now()) return tombstone(p,'expired');
+  if(p.grant_id!==null && (current.grant_revoked!==null || current.grant_expires===null || current.grant_expires<=Date.now())) return tombstone(p,'response_unavailable');
   if(current.revision!==chain.at(-1)!.revision || current.head_fingerprint!==chain.at(-1)!.fingerprint) fail('public_request_changed',409);
-  return {schema:SCHEMA,id:publicId,status,available:true as const,summary:m.summary,
+  return {schema:schemaFor(p),id:publicId,status,available:true as const,summary:m.summary,
     source:{request:m.request,publication_fingerprint:p.material_fingerprint,published_at:p.created_at},
     issuer:{author_ref:m.issuer_ref,authentication:m.authentication,
       boundary:'This request was published by the authenticated project principal. This is attribution, not independently verified real-world or agent identity.'},
     expires:p.expires,observed_at:new Date().toISOString(),
     ...(status==='active'&&current.intake_open===1?{intake:{schema:'augnes.public-request-intake.v1',url:responseOrigin+'/apply/'+publicId}}:{}),
-    reply:{url:responseOrigin+'/participate/'+p.grant_id,can_submit:status==='active',
+    reply:p.grant_id===null ? null : {url:responseOrigin+'/participate/'+p.grant_id,can_submit:status==='active',
       requirements:'This link is for its designated authenticated recipient. Each recipient uses their own grant, and the request accepts one answer. Reading the public page grants no private access.'},
     boundary:'Owner-selected authored public summary, not independently verified findings or native accepted state. No spending, execution or new obligation is authorized. Withdrawal stops current service disclosure; it cannot recall copies already obtained.'};
 }

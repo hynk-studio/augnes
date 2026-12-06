@@ -4,19 +4,36 @@ const scope={workspace_id:meta('workspace'),project_id:meta('project')},work=met
 const pointer='augnes-publication-pending:'+scope.project_id+':'+work;
 const responseEnabled=meta('public-response-enabled')==='true';
 const applicationsEnabled=meta('applications-enabled')==='true';
+const openRequestsEnabled=meta('open-requests-enabled')==='true';
+const directoryEnabled=meta('directory-enabled')==='true';
 const keys=['project','title','purpose','need','reason','evidence','expected_return','checking_use'];
-let current=null,requests=[],grants=[],grantCursor=null,cursor=null,busy=false,lost=false,pending=null,confirmedAbsent=false,dirty=false;
+let current=null,requests=[],grants=[],grantCursor=null,cursor=null,busy=false,lost=false,pending=null,confirmedAbsent=false,dirty=false,reviewed=null;
 const status=text=>{$('status').textContent=text;};
-function selected(){return grants.find(g=>g.id===$('grant').value);}
 function eligible(g){return responseEnabled&&!!g&&!g.revoked_at&&g.expires>Date.now()&&current&&g.disclosure.expected.revision===current.revision&&g.disclosure.expected.fingerprint===current.fingerprint;}
+function unansweredRequests(){
+  if(!openRequestsEnabled || !current)return [];
+  const answered=new Set(requests.filter(item=>item.kind==='return').map(item=>item.basis?.fingerprint));
+  return requests.filter(item=>item.kind==='request' && item.files?.length && !answered.has(item.ref.fingerprint));
+}
+function selection(){
+  const value=$('grant').value;
+  if(value.startsWith('request:')){
+    const item=unansweredRequests().find(item=>'request:'+item.ref.fingerprint===value);
+    return item?{request:item.ref,grant_id:null}:null;
+  }
+  const grant=grants.find(g=>g.id===value);
+  return eligible(grant)?{request:grant.disclosure.request,grant_id:grant.id}:null;
+}
 function controls(){
   const blocked=busy||lost||!current||!!pending&&!confirmedAbsent;
-  $('publication-fields').disabled=blocked;$('publication-submit').disabled=blocked||!eligible(selected());
+  $('publication-fields').disabled=blocked||!responseEnabled;
+  $('confirm-publication').disabled=blocked||!reviewed;
+  $('publication-submit').disabled=blocked||!selection()||!reviewed||!$('confirm-publication').checked;
   $('publication-resolve').hidden=!pending;$('publication-resolve').disabled=busy||lost;
   $('refresh').disabled=busy||lost;$('publications-more').disabled=busy||lost;
 }
 function deny(){
-  lost=true;current=null;requests=[];grants=[];dirty=false;
+  lost=true;current=null;requests=[];grants=[];dirty=false;reviewed=null;
   for(const id of ['source-context','grant-context','public-preview','publications'])$(id).replaceChildren();
   $('grant').replaceChildren();
   for(const input of document.querySelectorAll('textarea,input')){input.value='';input.checked=false;}
@@ -35,74 +52,119 @@ async function api(path,body){
   if(!r.ok)throw Object.assign(Error(value.error??'storage_unavailable'),{httpStatus:r.status});return value;
 }
 function paragraph(parent,text){const p=document.createElement('p');p.textContent=text;parent.append(p);}
-function summary(){return Object.fromEntries(keys.map(k=>[k,$('summary-'+k).value]));}
-function invalidatePreview(){dirty=true;$('confirm-publication').checked=false;$('public-preview').textContent='';}
+function summary(){return Object.fromEntries(keys.map(k=>[k,$('summary-'+k).value.trim()]));}
+function resetPreview(){reviewed=null;$('confirm-publication').checked=false;$('public-preview').textContent='';}
+function invalidatePreview(){dirty=true;resetPreview();controls();}
 function showGrant(){
-  const g=selected();$('grant-context').textContent=g?
-    'Private selection only: '+g.disclosure.brief+' · Recipient '+g.recipient+' · Request revision '+g.disclosure.request.revision+
-    (eligible(g)?' · Current response basis':' · Not available for new publication'):'Choose an existing request. Create its participant grant in the private file-request view if none is listed.';
+  const source=selection();
+  let message=openRequestsEnabled?'Choose a saved, unanswered file request or an existing recipient grant.':'Choose a request with an active participant grant.';
+  if(source?.grant_id===null){
+    const item=requests.find(item=>item.ref.fingerprint===source.request.fingerprint);
+    message='Private source: '+item.message+' · Request revision '+item.ref.revision+'. Publishing shares the public brief. File access begins only when you approve an applicant.';
+  }else if(source){
+    const g=grants.find(g=>g.id===source.grant_id);
+    message='Private selection only: '+g.disclosure.brief+' · Recipient '+g.recipient+' · Request revision '+g.disclosure.request.revision;
+  }
+  $('grant-context').textContent=message;
   controls();
 }
+function sourceOption(value,label,disabled=false){
+  const option=document.createElement('option');
+  option.value=value;option.textContent=label;option.disabled=disabled;$('grant').append(option);
+}
 async function readGrants(more=false){
-  if(!responseEnabled){grants=[];$('grant').replaceChildren();$('grants-more').hidden=true;$('grant-context').textContent='Participant response access is disabled. Existing publications can still be checked or withdrawn; new publication is unavailable.';return;}
+  if(!responseEnabled){grants=[];$('grant').replaceChildren();$('grants-more').hidden=true;$('grant-context').textContent='New publication is unavailable because the authenticated response route is disabled or unconfigured. You can still check and withdraw existing publications.';return;}
   const value=await api('/api/work/'+work+'/participation'+(more&&grantCursor?'?cursor='+grantCursor:''));
   grantCursor=value.next;
   if(!more)grants=[];
   grants.push(...value.grants);const prior=$('grant').value;$('grant').replaceChildren();
-  const blank=document.createElement('option');blank.value='';blank.textContent='Choose a current participant request';$('grant').append(blank);
-  for(const g of grants){const o=document.createElement('option');o.value=g.id;o.textContent=g.disclosure.brief+' — '+g.recipient;o.disabled=!eligible(g);$('grant').append(o);}
-  $('grant').value=grants.some(g=>g.id===prior)?prior:'';$('grants-more').hidden=!grantCursor;showGrant();
+  sourceOption('','Choose a request');
+  const open=unansweredRequests();
+  for(const item of open)sourceOption('request:'+item.ref.fingerprint,'Open call · revision '+item.ref.revision+' · '+item.message);
+  for(const g of grants)sourceOption(g.id,'Existing grant · '+g.disclosure.brief+' — '+g.recipient,!eligible(g));
+  const canKeep=open.some(item=>'request:'+item.ref.fingerprint===prior) || grants.some(g=>g.id===prior && eligible(g));
+  $('grant').value=canKeep?prior:'';$('grants-more').hidden=!grantCursor;showGrant();
 }
 async function publications(more=false){
   const value=await api(root+(more&&cursor?'?cursor='+cursor:''));cursor=value.next;
   if(!more)$('publications').replaceChildren();
   for(const p of value.publications){
     const row=document.createElement('section');paragraph(row,p.summary.title+' · '+(p.revoked_at?'Withdrawn':p.expires<=Date.now()?'Expired':'Published; open the public view for current response status'));
-    const link=document.createElement('a');link.href=p.link;link.textContent=p.link;row.append(link);
-    const json=document.createElement('a');json.href=p.link+'.json';json.textContent=' JSON';row.append(json);
+    if(p.link){
+      const link=document.createElement('a');link.href=p.link;link.textContent=p.link;row.append(link);
+      const json=document.createElement('a');json.href=p.link+'.json';json.textContent=' JSON';row.append(json);
+    }else paragraph(row,'The public request address is unavailable.');
     const revoke=document.createElement('button');revoke.textContent='Withdraw public material';revoke.disabled=!!p.revoked_at;
     revoke.onclick=()=>run(async()=>{await api(root+'/revoke',{publication_id:p.id});await publications();status('Withdrawn from this service. Previously shared copies cannot be recalled.');});
     row.append(revoke);
     if(applicationsEnabled)manageApplications(row,p);
+    if(directoryEnabled && p.link && !p.revoked_at && p.expires>Date.now()){
+      const listing=document.createElement('a');
+      listing.href='/project-listing/'+scope.project_id+'/request/'+work+'/'+p.id;
+      listing.textContent='Select this request for the public project listing';row.append(listing);
+    }
     $('publications').append(row);
   }
   $('publications-more').hidden=!cursor;return value.publications;
 }
 async function read(){
-  const value=await api('/api/work/'+work);current=value.saved;requests=value.exchanges?.items??[];$('source-context').replaceChildren();
-  paragraph($('source-context'),'Private work: '+current.definition.goal+' · revision '+current.revision);
-  paragraph($('source-context'),'The public summary below starts blank. Private source content is not selected automatically.');
-  await readGrants();
+  try{
+    const value=await api('/api/work/'+work);current=value.saved;requests=value.exchanges?.items??[];$('source-context').replaceChildren();
+    paragraph($('source-context'),'Private work: '+current.definition.goal+' · revision '+current.revision);
+    paragraph($('source-context'),'The public summary below starts blank. Private source content is not selected automatically.');
+    await readGrants();
+  }catch(error){resetPreview();throw error;}
+  // An exact retry can reuse this tab's explicit review only while the
+  // refreshed source, disclosure, expiry and selected text are still identical.
+  if(reviewed){
+    try{if(reviewed!==JSON.stringify(draft()))resetPreview();}
+    catch{resetPreview();}
+  }
 }
+function locationMessage(link){return link?': '+link:'. The public request address is unavailable';}
 function remember(value){sessionStorage.setItem(pointer,JSON.stringify(value));pending=value;controls();}
 function clearPending(){sessionStorage.removeItem(pointer);pending=null;confirmedAbsent=false;controls();}
-function clearForm(){for(const k of keys)$('summary-'+k).value='';$('expires').value='';$('confirm-publication').checked=false;$('public-preview').textContent='';dirty=false;}
+function clearForm(){for(const k of keys)$('summary-'+k).value='';$('expires').value='';resetPreview();dirty=false;}
 async function run(fn){if(busy||lost)return;busy=true;controls();try{await fn();}catch(e){status(e.message);}finally{busy=false;if(!lost)controls();}}
-$('publication-form').oninput=e=>{if(e.target!==$('confirm-publication'))invalidatePreview();};
+$('publication-form').oninput=e=>{if(e.target===$('confirm-publication'))controls();else invalidatePreview();};
 $('grant').onchange=()=>{invalidatePreview();showGrant();};
+function draft(){
+  const source=selection(),expires=new Date($('expires').value).getTime(),text=summary();
+  if(!source)throw Error('Choose a current request.');
+  if(keys.some(key=>!text[key]))throw Error('Complete each public text field before reviewing it.');
+  const grant=grants.find(g=>g.id===source.grant_id);
+  if(!Number.isSafeInteger(expires) || expires<=Date.now() || expires>Date.now()+90*86400000 || grant && expires>grant.expires)
+    throw Error('Choose a future expiry within 90 days and within any selected grant.');
+  return {...source,expected:{revision:current.revision,fingerprint:current.fingerprint},summary:text,expires};
+}
 $('preview').onclick=()=>{
-  const g=selected();if(!eligible(g)){status('Read and select a current participant request first.');return;}
-  $('public-preview').textContent=JSON.stringify({summary:summary(),request:g.disclosure.request,
-    response:'This response link is for its designated recipient. Other approved participants use their own grants. The request accepts one answer.',expires:new Date($('expires').value).toString()},null,2);
+  resetPreview();
+  try{
+    const input=draft();reviewed=JSON.stringify(input);
+    $('public-preview').textContent=JSON.stringify({summary:input.summary,request:input.request,expires:new Date(input.expires).toISOString(),
+      response:input.grant_id===null?'Applicants may ask to participate when you open applications. You choose which files to share on approval.':
+        'This response link is for its designated recipient. Other approved participants use their own grants. The request accepts one answer.'},null,2);
+    status('Review the public text and request reference, then confirm to publish.');
+  }catch(error){status(error.message);}
+  controls();
 };
 $('publication-form').onsubmit=e=>{e.preventDefault();run(async()=>{
-  const g=selected();if(!eligible(g)||!$('confirm-publication').checked)throw Error('Review a current request and explicitly confirm the public selection.');
-  const input={publication_id:pending?.publication_id??crypto.randomUUID(),request:g.disclosure.request,
-    expected:{revision:current.revision,fingerprint:current.fingerprint},grant_id:g.id,summary:summary(),
-    expires:new Date($('expires').value).getTime(),confirm:'publish-selected-request'};
+  const prepared=draft();
+  if(reviewed!==JSON.stringify(prepared)||!$('confirm-publication').checked)throw Error('Preview the current request and explicitly confirm the public selection.');
+  const input={...prepared,publication_id:pending?.publication_id??crypto.randomUUID(),confirm:'publish-selected-request'};
   confirmedAbsent=false;remember({publication_id:input.publication_id});
   const saved=await api(root+'/create',input);clearPending();clearForm();
-  status('Publication saved: '+saved.link);
-  try{await publications();}catch(e){if(lost)throw e;status('Publication saved: '+saved.link+'. The list refresh failed; read current publications. Do not publish it again.');}
+  status('Publication saved'+locationMessage(saved.link)+(input.grant_id===null?'. Open applications below, then select this request for the public project listing.':''));
+  try{await publications();}catch(e){if(lost)throw e;status('Publication saved'+locationMessage(saved.link)+'. The list refresh failed; read current publications. Do not publish it again.');}
 });};
 $('publication-resolve').onclick=()=>run(async()=>{
   const resolved=await api(root+'/resolve',pending);
   if(resolved.outcome==='created'){
-    const link=resolved.publication.link;clearPending();clearForm();status('The publication already exists: '+link+'. Its expiry was not renewed.');
-    try{await publications();}catch(e){if(lost)throw e;status('The publication already exists: '+link+'. Refresh the list separately.');}
+    const link=resolved.publication.link;clearPending();clearForm();status('The publication already exists'+locationMessage(link)+'. Its expiry was not renewed.');
+    try{await publications();}catch(e){if(lost)throw e;status('The publication already exists'+locationMessage(link)+'. Refresh the list separately.');}
   }else{
     confirmedAbsent=false;await read();const found=(await publications()).find(p=>p.id===pending.publication_id);
-    if(found){clearPending();clearForm();status('The earlier publication is now visible: '+found.link+'. Do not publish it again.');return;}
+    if(found){clearPending();clearForm();status('The earlier publication is now visible'+locationMessage(found.link)+'. Do not publish it again.');return;}
     confirmedAbsent=true;
     status('No committed publication was visible at this read. Its outcome remains unknown. You may explicitly review and prepare again with the same operation key; no new publication key will be allocated.');
   }
