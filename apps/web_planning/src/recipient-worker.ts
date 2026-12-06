@@ -67,13 +67,22 @@ function entryPath(value:unknown,env:RecipientEnvironment):value is string {
     value==='/file-requests' || uuidAfter('/file-requests?cursor=') ||
     uuidAfter('/participate/') || uuidAfter('/?project='));
 }
+const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta feedback</summary>
+  <p>If your email code hasn't arrived, check the address you entered and your spam folder.
+  After an interrupted sign-in, open the home page in the same browser to check your session.
+  Once signed in, reopen your original invitation or request.</p>
+  <p>If a private invitation still won't open, ask the sender to check the recipient and expiry.</p>
+  <p><a href="https://github.com/hynk-studio/augnes/issues" rel="noreferrer">Find or report a beta problem on GitHub</a>.
+  Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
+</details>`;
+
 function form(title:string,action:string,button:string,failureStatus?:400|403,home='') {
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
     title+' · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main><h1>'+title+'</h1>'+
-    homeLink+'<form method="post" action="'+action+'"><button>'+button+'</button></form>'+home+'</main></body></html>',
+    homeLink+'<form method="post" action="'+action+'"><button>'+button+'</button></form>'+signInHelp+home+'</main></body></html>',
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8'}});
 }
 function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {

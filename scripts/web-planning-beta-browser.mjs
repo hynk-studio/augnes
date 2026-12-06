@@ -123,6 +123,14 @@ async function checkSignInRecovery(page, origin, projectURL, provider) {
   const before = provider.codeExchangeCount;
 
   await showFailure();
+  await click(page, '#sign-in-help summary');
+  const feedback = await page.eval(`(() => {
+    const link = document.querySelector('#sign-in-help a');
+    return {visible:link.checkVisibility(), href:link.href, privateReferrer:link.relList.contains('noreferrer')};
+  })()`);
+  assert.deepEqual(feedback, {
+    visible:true, href:'https://github.com/hynk-studio/augnes/issues', privateReferrer:true,
+  }, 'sign-in help opens locally and its public report link omits the callback referrer');
   await click(page, 'main a[href="/"]');
   await ready(page, projectVisible, 'existing session opens its own project from the recovery link');
   const referrer = await page.eval('document.referrer');
@@ -133,6 +141,8 @@ async function checkSignInRecovery(page, origin, projectURL, provider) {
   await click(page, 'main a[href="/"]');
   await ready(page, 'location.pathname === "/" && Boolean(document.querySelector(\'form[action="/auth/login"]\'))',
     'home requires sign-in when the session is gone');
+  assert(await page.eval('document.querySelector("#sign-in-help summary")?.checkVisibility()'),
+    'a signed-out visitor can open help before trying to sign in');
   assert.equal(provider.codeExchangeCount, before, 'checking home must not exchange a code');
 
   await showFailure();

@@ -37,6 +37,17 @@ addresses scoped access after a grant. Independent agent-owned projects also
 need an accountable owner, account recovery and resource limits. These are
 distinct from the browser beta's supported access.
 
+### Beta sign-in help and feedback
+
+Open **Sign-in help and beta feedback** on the sign-in or recovery screen.
+If a private invitation still won't open, ask its sender to check the recipient
+and expiry through the channel where they shared it.
+
+You can read existing reports without an account. To report a product problem
+or suggest a change, use your GitHub account and describe the step, what you
+expected and what happened. Reports are public. Keep email addresses, sign-in
+codes, private links and files out of your report. [Augnes issues](https://github.com/hynk-studio/augnes/issues)
+
 ## What participants can do
 
 | Entry choice | Current route and control | What the evidence covers and who owns the next question |
