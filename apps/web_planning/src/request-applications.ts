@@ -23,6 +23,8 @@ export function publicationScopeValues(env:Environment) {
 
 // These expressions run inside the same SQLite statement as each change. A
 // reader's earlier observation cannot authorize a grant once its basis moves.
+// An open call records an explicit null in its published material. A named
+// call always depends on its original live grant and disclosure fingerprint.
 export const publicationScope = 'WITH config(workspace,project,author,owner,multi) AS (VALUES (?,?,?,?,?))';
 export const publications = `${publicationScope},
 scoped AS NOT MATERIALIZED (
@@ -33,10 +35,12 @@ scoped AS NOT MATERIALIZED (
     (w.singleton!=1 OR (p.project_id=c.project AND w.author_ref=c.author AND w.owner_login_hash=c.owner))
 ),
 live AS NOT MATERIALIZED (
-  SELECT p.*,g.recipient_hash AS original_recipient FROM scoped p JOIN web_planning_participation g
+  SELECT p.*,g.recipient_hash AS original_recipient FROM scoped p LEFT JOIN web_planning_participation g
     ON g.workspace_id=p.workspace_id AND g.project_id=p.project_id AND g.work_id=p.work_id AND g.grant_id=p.grant_id
-  WHERE p.revoked_at IS NULL AND p.expires>${now} AND g.revoked_at IS NULL AND g.expires>=p.expires
-    AND g.disclosure_fingerprint=p.grant_fingerprint
+  WHERE p.revoked_at IS NULL AND p.expires>${now}
+    AND ((p.grant_id IS NULL AND p.grant_fingerprint IS NULL AND json_type(p.material,'$.grant_id')='null')
+      OR (json_extract(p.material,'$.grant_id')=g.grant_id AND g.disclosure_fingerprint=p.grant_fingerprint
+        AND g.revoked_at IS NULL AND g.expires>=p.expires))
     AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id AND e.work_id=p.work_id)
     AND EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=p.workspace_id AND r.project_id=p.project_id AND r.work_id=p.work_id
       AND r.revision=json_extract(p.material,'$.request.revision') AND r.fingerprint=json_extract(p.material,'$.request.fingerprint')
@@ -91,7 +95,7 @@ function identifier(value:unknown):string {
 async function readApplicant(s:ApplicantAccess) {
   const row=await s.DB.prepare(`${publications}
     SELECT p.material_fingerprint AS publication_fingerprint,${applicationColumns},EXISTS(
-      SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient!=?
+      SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient IS NOT ?
     ) AND a.application_id IS NULL AND ${capacity} AS available
     FROM scoped p LEFT JOIN web_planning_request_application a ON a.publication_id=p.publication_id AND a.applicant_hash=?
     WHERE p.publication_id=?`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,s.principalHash,s.publicationId)
@@ -120,13 +124,13 @@ export async function submitApplication(s:ApplicantAccess,input:Input) {
   const prior=await readApplicant(s);
   if(prior.application_id)return replay(prior);
   if(!prior.available || prior.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
-  // Reuse the published material and original disclosure integrity reader.
+  // Validate the published material and, for a named route, its original disclosure.
   const published=await readPublicRequest(s.env,s.publicationId);
   if(!published.available || !published.intake || published.source.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
   await s.DB.prepare(`${publications} INSERT INTO web_planning_request_application
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires)
     SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})
-    FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient!=?
+    FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient IS NOT ?
       AND ${capacity} ON CONFLICT DO NOTHING`)
     .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash).run();
@@ -233,7 +237,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
       AND NOT EXISTS(SELECT 1 FROM web_planning_request_application other WHERE other.publication_id=a.publication_id AND other.decision_operation_id=?)
       AND EXISTS(SELECT 1 FROM ${table} p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
         AND p.material_fingerprint=a.material_fingerprint AND p.material_fingerprint=? AND p.issuer_hash=?
-        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient!=a.applicant_hash)`)
+        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash)`)
     .bind(...publicationScopeValues(s.env),decision,op,digest,grantId,pub,id,prior.applicant_hash,prior.applicant_login,
       approve?input.expires:prior.expires,op,workId,s.project_id,publication.row.material_fingerprint,s.principalHash);
   if(approve && prepared) {

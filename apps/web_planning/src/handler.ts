@@ -5,7 +5,7 @@ import { CONTINUATION_EXPORT } from './continuation-contract';
 import { activeContinuation, continuationContext, continuationView, createContinuation, listContinuations, revokeContinuation, resolveContinuation, writeContinuation } from './continuation';
 import { continuationPage } from './continuation-page';
 import continuationClient from './continuation-client.js.txt?raw';
-import { createPublicRequest, listPublicRequests, readPublicRequest, resolvePublicRequest, revokePublicRequest } from './public-requests';
+import { createPublicRequest, listPublicRequests, ownedPublication, readPublicRequest, resolvePublicRequest, revokePublicRequest } from './public-requests';
 import { applicationPage, publicationPage, publicRequestResponse } from './public-request-page';
 import publicationClient from './publication-client.js.txt?raw';
 import applicantClient from './application-client.js.txt?raw';
@@ -21,7 +21,7 @@ import projectsClient from './projects-client.js.txt?raw';
 import { projectEntryPage } from './project-entry';
 import { receivedWork, sharedHomePage, sharedSection } from './shared-work';
 import { betaEnabled, betaEnrollment, betaQuotaRefusal, betaSchemaReady, enrollBetaAuthor } from './beta-enrollment';
-import { betaFileRoute, betaProjectRoute, betaStartSection } from './beta-entry';
+import { betaFileRoute, betaProjectRoute, betaPublicationRoute, betaStartSection } from './beta-entry';
 import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
 import { directoryEnabled, ownerListing, saveListing } from './project-directory';
@@ -42,7 +42,7 @@ import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
 import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, LARGE_PAIR_REQUEST_BYTES, EXCHANGE_REQUEST_BYTES, historyFiles, selectedFiles, validateFileExport } from "./files";
-import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, enrollmentForm, listingProjectId, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
+import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, enrollmentForm, listingProjectId, listingSelection, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { append, completeExport, downloadFile, eraseWork, headBinding, headsCurrent, listWork, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
@@ -90,7 +90,9 @@ async function body(request:Request,limit=REQUEST_BYTES) {
 }
 
 async function manageListing(request:Request, access:Access, asPage:boolean):Promise<Response> {
-  if(new URL(request.url).search) fail('invalid_directory_query');
+  const url=new URL(request.url), selected=listingSelection(url.pathname);
+  if(url.search) fail('invalid_directory_query');
+  if(selected && request.method!=='GET') fail('method_not_allowed',405);
   if(request.method!=='GET' && request.method!=='POST') fail('method_not_allowed',405);
   if(!asPage) {
     if(!request.headers.has('x-web-planning-project')) fail('scope_denied',403);
@@ -100,8 +102,11 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
   }
   const csrf=csrfToken(access,request);
   const formHeaders={...headers,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin','Set-Cookie':csrfCookie(access,csrf)};
-  if(request.method==='GET')
-    return new Response(listingPage(access,csrf,await ownerListing(access)),{headers:formHeaders});
+  if(request.method==='GET') {
+    const state=await ownerListing(access);
+    if(selected)await ownedPublication(access,selected.work,selected.publication);
+    return new Response(listingPage(access,csrf,state,undefined,selected?.publication),{headers:formHeaders});
+  }
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')
     fail('invalid_form',415);
   const form=new URLSearchParams(await requestText(request,32_768));
@@ -149,7 +154,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     const publicHome=path==='/'&&!url.search&&!request.headers.has('x-web-planning-project') || path==='/projects';
     const receivedPage=path==='/shared-work' || path==='/api/shared-work';
     const sharedEntry=sharedHomeEnabled(env) && (publicHome||receivedPage||path==='/continuation.js'||path==='/style.css');
-    const betaPath=publicHome || listingRoute || path==='/beta/enroll' || path==='/file-requests' || (participant && betaFileRoute(participant)) || betaProjectRoute(path);
+    const betaPath=publicHome || listingRoute || betaPublicationRoute(path,env) || path==='/beta/enroll' || path==='/file-requests' || (participant && betaFileRoute(participant)) || betaProjectRoute(path);
     const beta=principal.ingress==='public-recipient' && betaPath && sharedHomeEnabled(env) && betaEnabled(env)
       && env.PARTICIPATION_MODE==='verified-recipient-v1' && await betaSchemaReady(env.DB);
     const canIssueBetaLinks=env.PUBLIC_RECIPIENT_ORIGIN===env.APP_ORIGIN;

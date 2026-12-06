@@ -1,3 +1,4 @@
+import type { Environment } from './access';
 import type { BetaEnrollment } from './beta-enrollment';
 import { UUID } from './contract';
 import { escape } from './page';
@@ -20,6 +21,17 @@ export function betaProjectRoute(path:string):boolean {
   if(projectRoutes.has(path))return true;
   const work=path.match(/^\/api\/work\/([^/]+)(?:\/([^/]+)(?:\/.*)?)?$/);
   return !!work && UUID.test(work[1]) && workRoutes.has(work[2]??'');
+}
+export function betaPublicationEntry(path:string,env:Environment):boolean {
+  if(env.PUBLIC_REQUEST_MODE!=='selected-public-request-v1')return false;
+  const parts=path.split('/');
+  return parts.length===4 && parts[0]==='' && parts[1]==='publications' && UUID.test(parts[2]) && UUID.test(parts[3]);
+}
+export function betaPublicationRoute(path:string,env:Environment):boolean {
+  if(env.PUBLIC_REQUEST_MODE!=='selected-public-request-v1')return false;
+  if(path==='/publications.js' || betaPublicationEntry(path,env))return true;
+  const match=path.match(/^\/api\/work\/([^/]+)\/public-requests(?:\/(?:create|resolve|revoke)|\/([^/]+)\/applications(?:\/(?:intake|decide|resolve))?)?$/);
+  return !!match && UUID.test(match[1]) && (match[2]===undefined || UUID.test(match[2]));
 }
 export function betaFileRoute(match:RegExpMatchArray):boolean {
   if(!UUID.test(match[2]))return false;

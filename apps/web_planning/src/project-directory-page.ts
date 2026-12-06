@@ -54,7 +54,7 @@ export function directoryPage(data: Directory, params: URLSearchParams): string 
   </main></body></html>`;
 }
 
-export function listingPage(access: Access, csrf: string, state: OwnerListing, feedback?: ListingFeedback): string {
+export function listingPage(access: Access, csrf: string, state: OwnerListing, feedback?: ListingFeedback, selectedRequest?:string): string {
   const { listing, revision } = state;
   const fields = feedback?.kind === 'validation' && feedback.draft ? feedback.draft : listing;
   const unsaved = feedback?.kind === 'conflict' ? feedback.draft : null;
@@ -87,7 +87,7 @@ export function listingPage(access: Access, csrf: string, state: OwnerListing, f
     <p id="result-hint" class="hint">Use a public HTTPS link or a published Augnes research example.</p>
     <label for="listing-request">Published request link or ID (optional)</label>
     <input id="listing-request" name="publication_id" autocapitalize="none" spellcheck="false"
-      maxlength="1000" value="${escape(fields?.publication_id)}" aria-describedby="request-hint">
+      maxlength="1000" value="${escape(selectedRequest??fields?.publication_id)}" aria-describedby="request-hint">
     <p id="request-hint" class="hint">Paste a public request link from this project on this site, or its ID. The directory links to the request while it accepts applications.</p>
     <p>Review the text and links above. Publishing makes these details searchable by anyone, including through the public JSON feed.</p>
     <button class="primary" type="submit">${listing ? 'Update public listing' : 'Publish listing'}</button>

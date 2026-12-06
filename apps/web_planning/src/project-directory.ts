@@ -1,4 +1,4 @@
-import { applicationMode, login, seal, unseal, type Access, type Environment } from './access';
+import { applicationMode, directoryEnabled, login, seal, unseal, type Access, type Environment } from './access';
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
 import { requirePublishableText } from './public-requests';
@@ -17,9 +17,7 @@ interface StoredListing { revision:number; material:string|null }
 interface Cursor { rank:number; listed_at:string; id:string }
 
 const pageSize=20;
-export function directoryEnabled(env:Environment) {
-  return env.PUBLIC_PROJECT_DIRECTORY_MODE==='owner-listed-v1';
-}
+export { directoryEnabled };
 
 function requireOwner(access:Access) {
   if(!directoryEnabled(access.env))fail('directory_unavailable',404);
