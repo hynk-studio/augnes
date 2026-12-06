@@ -1497,6 +1497,11 @@ and [Connect user claims](https://workos.com/docs/authkit/connect/token-claims)
 describe the issuer settings.
 
 Select `--transport http --protocol-era modern` in MCP Inspector 2.18.0.
+For a session that must reconnect after token expiry, set the Inspector
+server entry's `oauth.scopes` to `augnes:read-return offline_access` before
+sign-in. WorkOS treats `offline_access` as a standard authorization-request
+scope. Only `augnes:read-return` is registered as an application permission
+and advertised by the Worker. [AuthKit MCP refresh tokens](https://workos.com/docs/authkit/mcp)
 Authorize the account through its OAuth code flow with PKCE and call
 `augnes_lookup_participant_file_return` with `grant_id` and `request_key`.
 A saved response contains the revision and file manifest. An unknown outcome
