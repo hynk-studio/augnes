@@ -885,6 +885,43 @@ changed, include the next action, and save. Reopen that work to read the new
 judgment. For a decision about an existing returned file, use
 [Reconsider current use](#reconsider-an-existing-returned-file-use-1593).
 
+#### Wait for a public Python package release
+
+In a saved private task, open **Wait for a PyPI release**. Enter the public
+package name, the stable version you already considered, the decision on hold
+and the next check. Add the condition to Selected context, review it and save.
+For example, a maintainer can defer widening the Gensim dependency past 4.3.2
+and ask the next reviewer to run the project's import and compatibility tests
+when a newer stable release ships.
+
+Opening the project work list or the saved task checks the selected conditions.
+Each match shows the prior decision, its original revision, the latest eligible
+version, the official release page, its first non-yanked upload time and the
+next check. A completed lookup with no eligible release shows **waiting**.
+A failed or incomplete lookup shows **unavailable**. The lookup sends the
+public package name to PyPI. It does not send the decision text or run the
+compatibility tests. The owner can add the observation to a draft and record
+the resulting judgment through an ordinary save. To stop checking, deselect
+the condition note and save. Checks run when work is opened. When you reuse
+notes from another task, use **Wait for a PyPI release** in your own task to
+start a check for its decision.
+
+With the [authenticated file client](#connect-a-local-or-hosted-assistant),
+put `package_name`, `after_version`, `decision` and `next_check` in a JSON
+object. The normal task list, project continuation and explicit task resume
+return the matching observations. The existing `context` command reads the
+saved revision.
+
+```sh
+FILE_CLIENT=apps/augnes_apps/scripts/file-exchange.mjs
+node "$FILE_CLIENT" ./task.json prepare-release-wait ./condition.json ./pending.json
+node "$FILE_CLIENT" ./task.json commit-release-wait ./pending.json
+node "$FILE_CLIENT" ./task.json resume
+```
+
+If the save acknowledgement is lost, use
+`check-release-wait ./pending.json` on the same task before retrying.
+
 ### Read and prepare the same draft from a local client
 
 Use the existing [authenticated task setup](#connect-a-local-or-hosted-assistant).

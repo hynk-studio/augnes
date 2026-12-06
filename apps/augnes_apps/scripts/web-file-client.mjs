@@ -1,4 +1,4 @@
-import { compareNoteContext, prepareReturnDraft } from './planning-notes.mjs';
+import { compareNoteContext, planningDraft, prepareReturnDraft } from './planning-notes.mjs';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify, isDeepStrictEqual } from 'node:util';
@@ -9,6 +9,41 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 const fingerprint = /^sha256:[a-f0-9]{64}$/;
 const accessToken = promisify(execFile);
 const fail = message => { throw new Error(message); };
+
+function confirmedReleaseWait(wait, work) {
+  const basis = wait?.basis, observation = wait?.observation;
+  if (!fingerprint.test(wait?.note_ref) || basis?.work_id !== work.work_id || !fingerprint.test(basis.fingerprint) ||
+      !Number.isSafeInteger(basis.revision) || basis.revision < 1 || basis.revision >= work.revision ||
+      !['package_name','after_version','decision','next_check'].every(key => typeof wait[key] === 'string' && wait[key]) ||
+      !['available','waiting','unavailable'].includes(observation?.status)) return false;
+  const source = 'https://pypi.org/project/'+wait.package_name+'/';
+  if (observation.source_url !== source || !Number.isFinite(Date.parse(observation.checked_at))) return false;
+  const release = observation.release;
+  return observation.status === 'available'
+    ? !!release?.version && typeof release.url === 'string' && release.url.startsWith(source) && Number.isFinite(Date.parse(release.published_at))
+    : release === null;
+}
+
+async function releaseWaitFields(request, work, count) {
+  if (count === undefined || count === 0) return {};
+  if (!Number.isSafeInteger(count) || count < 1 || !uuid.test(work?.work_id) ||
+      !Number.isSafeInteger(work.revision) || work.revision < 1 || !fingerprint.test(work.fingerprint))
+    fail('Invalid release wait selection.');
+  const expected = {revision:work.revision, fingerprint:work.fingerprint};
+  let view;
+  try {
+    view = await (await request('/api/work/'+work.work_id+'/release-waits', {expected})).json();
+  } catch (error) {
+    const advanced = error.status === 409 || error.status === 404;
+    if (!advanced && !(error.status >= 500) && error.name !== 'TimeoutError' && error.name !== 'TypeError') throw error;
+    return {release_wait_count:count, release_wait_check:{status:'unavailable', reason:advanced?'refresh_required':'check_failed'}};
+  }
+  if (!isDeepStrictEqual(view?.work, {work_id:work.work_id, ...expected}) ||
+      !Array.isArray(view.release_waits) || view.release_waits.length !== count ||
+      !view.release_waits.every(wait => confirmedReleaseWait(wait, work)))
+    fail('Release waits could not be confirmed for the selected revision.');
+  return {release_wait_count:count, release_waits:view.release_waits};
+}
 
 export async function openFileProject(origin = process.env.AUGNES_WEB_ORIGIN,projectId=process.env.AUGNES_WEB_PROJECT_ID) {
   if(projectId&&!uuid.test(projectId))fail('Choose a listed project ID.');
@@ -58,15 +93,28 @@ async function openFileConnection(origin,entryPath='/',selectedScope,projectId,a
     if (response.headers.get('x-web-planning-response') !== '1') fail('Private project login or supported Web deployment required.');
     if (!response.ok) {
       const refusal = (await response.json().catch(() => ({}))).error;
-      fail(typeof refusal === 'string' && /^[a-z_]+$/.test(refusal) ? refusal : 'file_exchange_unavailable');
+      const error = new Error(typeof refusal === 'string' && /^[a-z_]+$/.test(refusal) ? refusal : 'file_exchange_unavailable');
+      error.status = response.status;
+      throw error;
     }
     return response;
   }
   project ??= await (await request('/api/project')).json();
   if (!account&&![project.workspace_id,project.project_id].every(id => typeof id === 'string' && uuid.test(id))) fail('Private project identity unavailable.');
-  async function tasks(cursor) {
+  async function tasks(cursor, {observeReleases = true} = {}) {
     if (cursor && !uuid.test(cursor)) fail('Invalid task cursor.');
-    return (await request('/api/works'+(cursor?'?cursor='+cursor:''))).json();
+    const page = await (await request('/api/works'+(cursor?'?cursor='+cursor:''))).json();
+    if (observeReleases) {
+      for (const item of page.items)
+        Object.assign(item, await releaseWaitFields(request, item, item.release_wait_count));
+    }
+    return page;
+  }
+  async function continuation() {
+    const {saved, release_wait_count} = await (await request('/api/project/continuation')).json();
+    if (!saved || saved.workspace_id !== project.workspace_id || saved.project_id !== project.project_id)
+      fail('Project continuation unavailable.');
+    return {saved, ...await releaseWaitFields(request, saved, release_wait_count)};
   }
   async function search(query,cursor) {
     if(typeof query!=='string' || !query.trim() || Buffer.byteLength(query)>256 || /[\u0000-\u001f\u007f]/u.test(query))
@@ -87,7 +135,7 @@ async function openFileConnection(origin,entryPath='/',selectedScope,projectId,a
       result.current?.work_id!==result.observed?.work_id || !['current','advanced'].includes(result.status))fail('Matched basis could not be confirmed.');
     return result;
   }
-  return { project, request, tasks, search, inspectMatch,continuation:async()=>(await request('/api/project/continuation')).json() };
+  return { project, request, tasks, search, inspectMatch, continuation };
 }
 export async function openFileTask(setupPath, expectedSetupDigest) {
   const selected = await readFile(setupPath);
@@ -101,8 +149,39 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
   if (project.workspace_id !== setup.workspace_id || project.project_id !== setup.project_id) fail('Project selection changed.');
   const work_id = setup.work_id, root = participant?'/api/participation/'+setup.grant_id:'/api/work/'+work_id;
   const json = async (path, body) => (await request(root+path, body)).json();
+  async function ownerWork() {
+    if (participant) fail('Open the private owner task to review its release waits.');
+    const detail = await json('');
+    const {saved} = detail;
+    if (saved?.work_id !== work_id || saved.workspace_id !== setup.workspace_id || saved.project_id !== setup.project_id)
+      fail('Task selection changed.');
+    return detail;
+  }
   const planning = {
     async current() { return (await json('')).saved; },
+    async resume() {
+      const {saved, release_wait_count} = await ownerWork();
+      return {saved, ...await releaseWaitFields(request, saved, release_wait_count)};
+    },
+    async prepareReleaseWait(condition) {
+      const {saved} = await ownerWork();
+      if (!condition || typeof condition !== 'object' || Array.isArray(condition)) fail('Choose a release wait condition file.');
+      const expected = {revision:saved.revision, fingerprint:saved.fingerprint};
+      const {package_name, after_version, decision, next_check} = condition;
+      if (condition.expected !== undefined && !isDeepStrictEqual(condition.expected, expected)) fail('refresh_required');
+      const {note} = await json('/release-wait-note', {expected, package_name, after_version, decision, next_check});
+      const draft = planningDraft(saved);
+      draft.notes.push(note);
+      draft.material_edits.push({adapts:null, dependencies:[]});
+      return {work_id, expected, body:await planning.prepare(expected, draft)};
+    },
+    async sendReleaseWait(pending, checkOnly) {
+      if (participant || pending?.work_id !== work_id || !pending.body?.ticket) fail('Choose a release wait prepared for this task.');
+      const state = await planning.resolve(pending.body);
+      if (checkOnly || state.outcome === 'saved') return state;
+      if (state.outcome !== 'unknown' || !isDeepStrictEqual(state.head, pending.expected)) fail('refresh_required');
+      return planning.save(pending.body);
+    },
     tasks,
     search, inspectMatch,
     async history(sourceWork=work_id) {

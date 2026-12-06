@@ -17,7 +17,7 @@ let capacityEpoch=0,capacityTimer=null,capacityInFlight=false,capacityQueued=fal
 const binding=r=>r?{revision:r.revision,fingerprint:r.fingerprint}:{revision:0,fingerprint:null};
 function status(text){$('status').textContent=text;}
 function reportError(text,focus=true){status(text);if(accessLost||!focus)return;const target=$('status');target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
-function deny(){clearExchange();showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
+function deny(){clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
 async function request(path,body){
   if(accessLost)throw new Error('access_denied');
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',
@@ -87,7 +87,7 @@ function reviewChanges(){const d=draft();const lines=[];
     if(!lines.length)lines.push('No definition or selection edits. An unchanged save acknowledges the existing revision.');}
   $('change-list').textContent=lines.join(' ');
 }
-async function show(r=null,exchanges=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+async function show(r=null,exchanges=null,releaseWaitCount){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   $('editor').hidden=false;document.querySelector('.intro').hidden=true;
   $('goal').value=r?.definition.goal??'';$('criteria').value=(r?.definition.success_criteria??[]).join('\n');$('non-goals').value=(r?.definition.non_goals??[]).join('\n');
   criteriaError();
@@ -98,6 +98,7 @@ async function show(r=null,exchanges=null){const generation=++showEpoch,edits=in
   for(const id of ['context-view','conflict-latest','history-view','search-view'])$(id).replaceChildren();
   $('search-view').hidden=true;
   $('edit-fields').disabled=false;$('save').disabled=false;reviewChanges();queueCapacity();
+  showReleaseWaitEditor(r,releaseWaitCount);
   openExchanges(r,exchanges);
   if(r)await restoreReassessments(r.work_id);
   if(!current())return;
@@ -105,7 +106,7 @@ async function show(r=null,exchanges=null){const generation=++showEpoch,edits=in
   if(!current())return;
   await loadScenes(r);
 }
-function mayLeave(){return !reassessmentRows.length && (!(reassessmentEdited||reassessmentPrepared)||confirm('Discard the unsaved consumer decision?')) && !returnMarker && (!(returnEdited||returnPrepared) || confirm('Discard the unsaved return decision?')) && !exchangePending && (!exchangeDraft || confirm("Discard the unsent file request or return?")) && !pending && !relationPending && !sceneReviewPending && (!(dirty||directionDirty) || confirm('Discard the unsaved edits in this tab?'));}
+function mayLeave(){return !reassessmentRows.length && (!(reassessmentEdited||reassessmentPrepared)||confirm('Discard the unsaved consumer decision?')) && !returnMarker && (!(returnEdited||returnPrepared) || confirm('Discard the unsaved return decision?')) && !exchangePending && (!exchangeDraft || confirm("Discard the unsent file request or return?")) && !pending && !relationPending && !sceneReviewPending && (!(dirty||directionDirty||releaseWaitFormHasInput()) || confirm('Discard the unsaved edits in this tab?'));}
 const number=value=>value.toLocaleString('en-US');
 function capacityQuantity(name,q,unit='bytes') {return q.used===null?`${name}: unavailable until the invalid material is corrected.`:
   `${name}: ${number(q.used)} / ${number(q.limit)} ${unit} · ${number(Math.abs(q.remaining))} ${q.remaining<0?'over':'remaining'}.`;}
@@ -187,7 +188,7 @@ async function openWork(id,listed=null,record=null){
     (record&&!data.exchanges.items.some(x=>x.ref.work_id===id&&x.ref.revision===record.revision&&x.ref.fingerprint===record.fingerprint))){
     status('The selected version could not be confirmed. Refresh the work list.');return;
   }
-  work=id;await show(data.saved,data.exchanges);
+  work=id;await show(data.saved,data.exchanges,data.release_wait_count??0);
   if(accessLost||epoch!==openEpoch)return;
   if(record)$('exchange-version-'+record.revision)?.focus();
   else if(listed)$('editor-title').focus();
@@ -195,13 +196,17 @@ async function openWork(id,listed=null,record=null){
     'This work changed since it was listed. Showing its saved revision '+data.saved.revision+'.':
     'Reopened from the server. Select Saved context for a fresh exact-revision read.');
 }
-function workListRow(item){
+function workListRow(item,releaseChecks){
   const li=document.createElement('li');
   function element(tag,text,parent=li){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
   function openButton(text,parent,ref){const b=element('button',text,parent);b.type='button';b.onclick=()=>run(()=>openWork(item.work_id,item,ref));return b;}
   openButton(item.goal,li);
   const time=element('time','Version '+item.revision+' · '+new Date(item.recorded_at).toLocaleString());
   time.dateTime=item.recorded_at;
+  if(hasReleaseWaits(item.release_wait_count)){
+    const host=document.createElement('div');host.dataset.releaseWaitSummary='';li.append(host);
+    releaseChecks.push({item,host});
+  }
   const info=item.overview;
   if(!info || !Number.isSafeInteger(info.awaiting_count)||info.awaiting_count<0||
      !Number.isSafeInteger(info.return_count)||info.return_count<0||
@@ -237,13 +242,17 @@ async function list(append=false){
     if(epoch!==listEpoch||accessLost)return false;
     if(!Array.isArray(data.items)||data.items.length>10||(data.next!==null&&
        (!data.items.length||data.items.at(-1).work_id!==data.next)))throw new Error('work_list_incomplete');
-    const rows=document.createDocumentFragment();let last=cursor??'';
+    const rows=document.createDocumentFragment(),releaseChecks=[];let last=cursor??'';
     for(const item of data.items){
       if(typeof item.work_id!=='string'||item.work_id<=last||typeof item.goal!=='string'||!item.goal)throw new Error('work_list_incomplete');
-      rows.append(workListRow(item));last=item.work_id;
+      rows.append(workListRow(item,releaseChecks));last=item.work_id;
     }
     const target=$('work-list');
     if(append)target.append(rows);else target.replaceChildren(rows);
+    for(const {item,host} of releaseChecks){
+      void displayReleaseWaits(item,host,false);
+      if(sameReleaseWaitBasis(saved,item))showReleaseWaitEditor(saved,item.release_wait_count);
+    }
     next=data.next;$('more-work').hidden=!next;
     $('list-state').textContent=target.children.length?'Saved on the server':'No saved work yet.';
     return true;
@@ -300,8 +309,8 @@ $('saved-context').onclick=()=>run(async()=>{ $('context-view').replaceChildren(
 $('refresh-work').onclick=()=>run(()=>openWork(work));
 $('resolve-save').onclick=()=>runWorkChange(async()=>{const r=await api('/api/work/'+work+'/resolve',pending);if(r.outcome==='saved')await acknowledged(r.saved);else status('The original request is not visible yet. Its outcome remains unknown; any explicit retry uses the same request and material.');});
 $('retry-save').onclick=()=>runWorkChange(dispatch);
-$('review-latest').onclick=()=>run(async()=>{const r=await api('/api/work/'+work);reviewed=r.saved;const html=await readPrivate(await request('/api/work/'+work+'/context',{expected:binding(reviewed)}),'text');showSavedContext($('conflict-latest'),html);await compareAuthored(reviewed);$('rebase-draft').hidden=false;status('Compare this saved version with your retained draft before choosing a new base.');});
-$('rebase-draft').onclick=()=>{if(!reviewed)return;if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}invalidateSceneContext();invalidateSceneReview();saved=reviewed;if(activeScene){selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);const f=saved.files?.find(f=>f.name===sceneFile);if(f)selectedFiles.push({...f});sceneModified=true;}reviewed=null;saveTicket=null;pending=null;$('conflict').hidden=true;$('context-view').replaceChildren();changed();status('Reviewed base selected. Your draft remains unsaved; review its changes and press Save deliberately.');};
+$('review-latest').onclick=()=>run(async()=>{const r=await api('/api/work/'+work);reviewed=r.saved;reviewedReleaseWaitCount=r.release_wait_count??0;const html=await readPrivate(await request('/api/work/'+work+'/context',{expected:binding(reviewed)}),'text');showSavedContext($('conflict-latest'),html);await compareAuthored(reviewed);$('rebase-draft').hidden=false;status('Compare this saved version with your retained draft before choosing a new base.');});
+$('rebase-draft').onclick=()=>{if(!reviewed)return;if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}invalidateSceneContext();invalidateSceneReview();saved=reviewed;showReleaseWaitEditor(saved,reviewedReleaseWaitCount);if(activeScene){selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);const f=saved.files?.find(f=>f.name===sceneFile);if(f)selectedFiles.push({...f});sceneModified=true;}reviewed=null;saveTicket=null;pending=null;$('conflict').hidden=true;$('context-view').replaceChildren();changed();status('Reviewed base selected. Your draft remains unsaved; review its changes and press Save deliberately.');};
 $('export').onclick=()=>run(async()=>{const response=await request('/api/work/'+work+'/export');const url=URL.createObjectURL(await readPrivate(response,'blob'));const a=document.createElement('a');a.href=url;a.download='planning-work.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Export download requested. Confirm that planning-work.json is saved in your browser before relying on it. Keep exports private.');});
 function showEraseOutcome(operation,message){operation.message=message;eraseOutcome=operation;$('erase-recovery').hidden=false;$('erase-outcome').textContent='Work '+operation.work_id+': '+message;$('erase-reconcile').hidden=operation.kind==='erased';status(message);}
 async function confirmedErasure(operation){
@@ -350,7 +359,7 @@ $('signout').onclick=event=>{if(!mayLeave()){event.preventDefault();status('Sign
 if($('change-project'))$('change-project').onclick=event=>{if(!mayLeave()){event.preventDefault();status('Resolve pending operations or retain unsaved edits before selecting another project.');}};
 if($('continue-project'))$('continue-project').onclick=()=>run(()=>openWork(document.querySelector('meta[name=continuation-work]').content));
 window.addEventListener('beforeunload',e=>{
-  if(dirty||pending||directionDirty||relationPending||sceneReviewPending||exchangeDraft||exchangePending||returnEdited||returnMarker||reassessmentBlocks()){
+  if(dirty||pending||directionDirty||relationPending||sceneReviewPending||exchangeDraft||exchangePending||returnEdited||returnMarker||reassessmentBlocks()||releaseWaitFormHasInput()){
     e.preventDefault();e.returnValue='';
   }
 });

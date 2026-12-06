@@ -1,0 +1,165 @@
+const releaseWaitReads=new Map();
+let releaseWaitWork=null,releaseWaitMayBeSaved=false,reviewedReleaseWaitCount=0;
+
+function hasReleaseWaits(count){return Number.isSafeInteger(count)&&count>0&&count<=8;}
+function sameReleaseWaitBasis(a,b){return !!a&&!!b&&a.work_id===b.work_id&&a.revision===b.revision&&a.fingerprint===b.fingerprint;}
+function releaseWaitFormHasInput(){
+  const form=$('release-wait-form');
+  return !!form&&Array.from(new FormData(form).values()).some(value=>value.trim());
+}
+function releaseWaitDraftOpen(){return !accessLost&&saved&&work===saved.work_id&&!pending&&!relationPending&&!sceneReviewPending&&!exchangePending&&!workChangeActive&&!$('edit-fields').disabled;}
+
+function showReleaseWaitEditor(head,count){
+  const form=$('release-wait-form'),compose=$('release-wait-compose'),results=$('release-wait-results');
+  if(releaseWaitWork!==head?.work_id){
+    form.reset();compose.open=false;$('release-wait-form-status').textContent='';releaseWaitMayBeSaved=false;
+  }
+  releaseWaitWork=head?.work_id??null;compose.hidden=!head;
+  results.replaceChildren();results.hidden=true;
+  if(!head)return;
+  const host=document.createElement('div');results.append(host);
+  function showCount(currentCount){
+    if(!host.isConnected||accessLost||!sameReleaseWaitBasis(saved,head))return;
+    releaseWaitMayBeSaved=hasReleaseWaits(currentCount);
+    if(releaseWaitMayBeSaved){results.hidden=false;void displayReleaseWaits(head,host,true);}
+  }
+  if(count!==undefined){showCount(count);return;}
+  // A save acknowledgement contains the revision, while the owner read also
+  // reports its typed conditions. Only re-read if this work had or staged one.
+  if(releaseWaitMayBeSaved)void api('/api/work/'+head.work_id).then(data=>{
+    if(sameReleaseWaitBasis(data.saved,head))showCount(data.release_wait_count);
+    else if(host.isConnected&&!accessLost&&sameReleaseWaitBasis(saved,head)){
+      results.hidden=false;host.textContent='This saved work changed. Reopen it to check its current release conditions.';
+    }
+  }).catch(()=>{if(!accessLost&&host.isConnected&&sameReleaseWaitBasis(saved,head)){
+    results.hidden=false;host.textContent='The saved release conditions could not be read. Reopen this work to check again.';
+  }});
+}
+
+function officialReleaseUrl(value){
+  try{
+    const url=new URL(value);
+    if(url.origin==='https://pypi.org'&&!url.username&&!url.password&&url.pathname.startsWith('/project/'))return url.href;
+  }catch{}
+  return null;
+}
+function releaseWaitText(parent,tag,text){
+  const child=document.createElement(tag);child.textContent=text;parent.append(child);return child;
+}
+function releaseWaitLink(parent,url,text){
+  const link=releaseWaitText(parent,'a',text);
+  link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+}
+function releaseWaitHistory(parent,head,basis){
+  const button=releaseWaitText(parent,'button','Open decision revision');
+  button.type='button';button.dataset.releaseDecision='';
+  button.onclick=()=>run(async()=>{
+    if(!sameReleaseWaitBasis(saved,head))return;
+    $('history-tools').open=true;
+    await inspectNoteHistory(basis.work_id,basis);
+    if(!accessLost&&sameReleaseWaitBasis(saved,head))$('history-revision')?.focus();
+  });
+}
+function readReleaseWaits(head){
+  const key=JSON.stringify([head.work_id,head.revision,head.fingerprint]);
+  if(releaseWaitReads.has(key))return releaseWaitReads.get(key);
+  const read=api('/api/work/'+head.work_id+'/release-waits',{expected:binding(head)}).then(data=>{
+    if(!sameReleaseWaitBasis(data.work,head)||!Array.isArray(data.release_waits)||!data.release_waits.length||data.release_waits.length>8)
+      throw Error('release_wait_read_incomplete');
+    for(const entry of data.release_waits){
+      const o=entry.observation;
+      if(!entry.basis||entry.basis.work_id!==head.work_id||!Number.isSafeInteger(entry.basis.revision)||entry.basis.revision<1||
+        entry.basis.revision>=head.revision||!entry.basis.fingerprint||!entry.note_ref||!entry.package_name||!entry.after_version||!entry.decision||!entry.next_check||
+        !o||!['available','waiting','unavailable'].includes(o.status)||!officialReleaseUrl(o.source_url)||!o.checked_at||
+        (o.status==='available'?(!o.release?.version||!officialReleaseUrl(o.release.url)||!o.release.published_at):o.release!==null))
+        throw Error('release_wait_read_incomplete');
+    }
+    return data.release_waits;
+  }).finally(()=>releaseWaitReads.delete(key));
+  releaseWaitReads.set(key,read);return read;
+}
+
+function addReleaseEvidence(head,entry){
+  if(!releaseWaitDraftOpen()||!sameReleaseWaitBasis(saved,head))return;
+  const fields=draft(false).notes,rows=[...$('notes').children];
+  const index=rows.findIndex(row=>row._original===entry.note_ref);
+  if(index<0||Object.keys(rows[index]._note).some(key=>rows[index]._note[key]!==fields[index][key])){
+    status('This condition has been edited or removed from the draft. Save and reopen to use its current release check.');return;
+  }
+  const observation=entry.observation,release=observation.release;
+  if(fields.some(note=>note.source===release.url)){status('This release URL is already in Selected context.');return;}
+  if(fields.length>=8){status('Eight whole notes are already selected. Remove one before adding release evidence.');return;}
+  noteRow({text:entry.package_name+' '+release.version+' was published on PyPI at '+release.published_at+'. Previously considered version: '+entry.after_version+'.',
+    source:release.url,observed_at:observation.checked_at,provenance:'imported_unverified',label:'New candidate'});
+  syncDependencies();changed();
+  status('Release evidence added to Selected context. Record your judgment in the draft and save when ready.');
+}
+
+async function displayReleaseWaits(head,host,detail){
+  const current=()=>!accessLost&&host.isConnected&&(!detail||sameReleaseWaitBasis(saved,head));
+  host.textContent='Checking saved release conditions on PyPI…';
+  try{
+    const entries=await readReleaseWaits(head);
+    if(!current())return;
+    const output=document.createDocumentFragment(),available=entries.filter(e=>e.observation.status==='available');
+    const remaining=entries.filter(e=>e.observation.status!=='available');
+    if(detail)releaseWaitText(output,'h2','Release checks for revision '+head.revision);
+    for(const entry of available){
+      const row=document.createElement(detail?'section':'div'),o=entry.observation;
+      row.className='callout';output.append(row);
+      releaseWaitText(row,detail?'h3':'strong','Decision to revisit: '+entry.decision);
+      const release=releaseWaitText(row,'p',entry.package_name+' '+o.release.version+' is available after '+entry.after_version+'.');
+      if(detail){
+        release.append(' ');releaseWaitLink(release,o.release.url,'View PyPI release');
+        releaseWaitText(row,'small','Condition based on revision '+entry.basis.revision+' · Published '+o.release.published_at+' · Checked '+o.checked_at);
+      }
+      releaseWaitText(row,'p','Next check: '+entry.next_check);
+      if(detail){
+        releaseWaitHistory(row,head,entry.basis);
+        const button=releaseWaitText(row,'button','Add release evidence to draft');
+        button.type='button';button.dataset.releaseEvidence='';button.onclick=()=>run(()=>addReleaseEvidence(head,entry));
+      }
+    }
+    for(const entry of remaining){
+      const o=entry.observation;
+      const message=o.status==='waiting'?'Waiting for a stable '+entry.package_name+' release after '+entry.after_version+'.':
+        'Could not check '+entry.package_name+' on PyPI. Release status is unknown.';
+      const line=releaseWaitText(output,detail?'p':'small',message);
+      if(detail){
+        line.append(' '+entry.decision+' · Next check: '+entry.next_check+' · ');
+        releaseWaitLink(line,o.source_url,'PyPI project');
+        line.append(' · Condition based on revision '+entry.basis.revision+' · Checked '+o.checked_at);
+        releaseWaitHistory(line,head,entry.basis);
+      }
+    }
+    host.replaceChildren(output);
+  }catch(error){
+    if(current())host.textContent=error.message==='refresh_required'?'This saved work changed. Refresh to check its current conditions.':
+      'The saved release conditions could not be checked. Refresh to try again.';
+  }
+}
+
+$('release-wait-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  void run(async()=>{
+    if(!releaseWaitDraftOpen())return;
+    const head=saved,epoch=inputEpoch,form=$('release-wait-form'),feedback=$('release-wait-form-status');
+    if($('notes').children.length>=8){feedback.textContent='Eight whole notes are already selected. Remove one before adding this condition.';return;}
+    const values=Object.fromEntries(Array.from(new FormData(form),([key,value])=>[key,value.trim()]));
+    let note;
+    try{({note}=await api('/api/work/'+head.work_id+'/release-wait-note',{expected:binding(head),...values}));}
+    catch(error){
+      const reason={refresh_required:'The saved work changed. Review its current version before adding this condition.',
+        invalid_release_condition:'Enter a public PyPI package name and a stable release version.',
+        invalid_relation_text:'Enter a decision and a next check, each up to 500 characters.',
+        release_wait_note_too_large:'Shorten the condition to fit the selected note.'};
+      if(!accessLost&&sameReleaseWaitBasis(saved,head))feedback.textContent=reason[error.message]??'Could not prepare this condition. Your fields are retained.';
+      return;
+    }
+    if(!releaseWaitDraftOpen()||!sameReleaseWaitBasis(saved,head)||!feedback.isConnected)return;
+    if(epoch!==inputEpoch){feedback.textContent='The draft changed while preparing this condition. Review the fields and add it again.';return;}
+    if(draft(false).notes.some(n=>n.source===note.source&&n.text===note.text)){feedback.textContent='This release condition is already in Selected context.';return;}
+    noteRow(note);syncDependencies();changed();releaseWaitMayBeSaved=true;form.reset();
+    feedback.textContent='Condition added to Selected context. Save to start checking this package when you return.';
+  });
+});
