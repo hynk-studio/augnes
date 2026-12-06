@@ -197,6 +197,24 @@ function pure() {
   const unrelatedReport = buildSelectedWorkSourceEntry(scope, { ...note({ ...result, agenda_ref: hash("unrelated-agenda") }), observed_at: at(8_000) });
   const mismatch = projectProspectiveConditionPreview({ ...packet, selected_context: [...packet.selected_context, unrelatedReport] }, at(10_000));
   assert(!canonical(mismatch).includes(unrelatedReport.source_ref!));
+  const directlyCited = buildSelectedWorkSourceEntry(scope, { ...note({
+    ...result, observations: [observation("another_cue", true, 6_000)],
+  }), observed_at: at(8_000) });
+  const conflictingReport = buildSelectedWorkSourceEntry(scope, { ...note({
+    ...result, observations: [observation("another_cue", false, 6_500)],
+  }), observed_at: at(8_500) });
+  const methodWithReports = { ...firstMethod, support_refs: [unrelatedReport.source_ref!, directlyCited.source_ref!],
+    conflict_refs: [unrelatedReport.source_ref!, conflictingReport.source_ref!] };
+  const reportsPacket = { ...packet, selected_context: [...entries(agenda, methodWithReports), directlyCited, conflictingReport, unrelatedReport] };
+  const reports = projectProspectiveConditionPreview(reportsPacket, at(10_000))!;
+  assert.deepEqual(reports.methods[0]!.support_refs, [directlyCited.source_ref]);
+  assert.deepEqual(reports.methods[0]!.conflict_refs, [conflictingReport.source_ref]);
+  assert(reports.methods[0]!.missing_support && reports.methods[0]!.missing_conflict_source);
+  assert(!canonical(reports).includes(unrelatedReport.source_ref!));
+  assert.deepEqual(reports.methods[0]!.conditions[0]!.observation_refs, []);
+  assert.equal(reports.clocks.conditions.find(fact => fact.ref === directlyCited.source_ref && fact.field === "observed_at")?.seconds, 2);
+  assert.equal(reports.clocks.conditions.find(fact => fact.ref === conflictingReport.source_ref && fact.field === "observed_at")?.seconds, 1.5);
+  assert(readAgendaInput(reportsPacket.selected_context, packet.generated_at)!.source_refs.includes(unrelatedReport.source_ref!));
   const dualRole = buildSelectedWorkSourceEntry(scope, note({ ...firstMethod, support_refs: [] }));
   const full = { ...packet, selected_context: [
     dualRole, buildSelectedWorkSourceEntry(scope, note({ ...agenda, direction_ref: dualRole.source_ref, support_refs: [] })),

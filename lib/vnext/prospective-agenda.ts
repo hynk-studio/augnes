@@ -107,7 +107,14 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
   a.inspections.forEach(assertInspection);
   const agenda = a as unknown as Agenda;
   if (new Set(agenda.inspections.map(v => v.key)).size !== agenda.inspections.length) throw new Error("prospective_duplicate_inspection");
-  const available = (ref: string) => entries.some(e => e.source_ref === ref && (!e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) <= Date.parse(at)));
+  const otherAgendaResults = new Set(options.matching_result_agenda_only
+    ? notes.filter(({ value }) => value.kind === "inspection_result" && sha(value.agenda_ref) && value.agenda_ref !== entry.source_ref)
+      .map(note => note.entry)
+    : []);
+  const visibleSourceRefs = entries.filter(e => !otherAgendaResults.has(e) &&
+    (!e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) <= Date.parse(at)))
+    .map(e => e.source_ref!).filter(Boolean);
+  const available = (ref: string) => visibleSourceRefs.includes(ref);
   const direction = entries.find(e => e.source_ref === agenda.direction_ref);
   let projectedDirection = false;
   try {
@@ -124,6 +131,7 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
   let hasPreparationReport = false;
   const uncertainty = ["Selected interpretation is a candidate, not accepted fact, a causal model or execution permission.", "Cost descriptions are declarations; unknown costs remain unknown. No calibrated utility or probability is inferred."];
   for (const { value, entry: e } of notes.filter(n => n.value.kind !== "agenda")) {
+    if (otherAgendaResults.has(e)) continue;
     if (value.kind === "method") {
       if (e.external_ref?.observed_at && Date.parse(e.external_ref.observed_at) > Date.parse(at)) { uncertainty.push("A selected method is not yet available at this cutoff."); continue; }
       if (!exact(value, ["profile", "kind", "id", "action", "context", "premises", "support_refs", "conflict_refs"]) || !key(value.id) || !text(value.action) || !conditions(value.context) || !conditions(value.premises) || !refs(value.support_refs) || !refs(value.conflict_refs)) throw new Error("prospective_method_invalid");
@@ -132,7 +140,6 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
     } else if (value.kind === "inspection_result") {
       if (!exact(value, ["profile", "kind", "agenda_ref", "receipt_id", "receipt_fingerprint", "observations"]) || !sha(value.agenda_ref) || !sha(value.receipt_fingerprint) || !text(value.receipt_id, 160) ||
         !Array.isArray(value.observations) || value.observations.length > 2 || !e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) > Date.parse(at)) throw new Error("prospective_result_note_invalid");
-      if (options.matching_result_agenda_only && value.agenda_ref !== entry.source_ref) continue;
       if (value.agenda_ref === entry.source_ref) hasPreparationReport = true;
       for (const raw of value.observations) {
         if (!object(raw) || !exact(raw, ["key", "availability", "value", "source_ref", "observed_at", "reason"]) || !key(raw.key) || !sha(raw.source_ref) || !time(raw.observed_at) || !text(raw.reason, 160) ||
@@ -151,7 +158,7 @@ export function readAgendaInput(entries: TaskContextPacketSelectedEntryV01[], at
   }
   if (methods.length > 2 || new Set(methods.map(m => m.id)).size !== methods.length) throw new Error("prospective_methods_bound");
   if (agenda.support_refs.some(ref => !available(ref))) uncertainty.push("Essential agenda support is missing at this cutoff.");
-  return { agenda, source_ref: entry.source_ref!, methods, method_refs: methodRefs, observations, has_preparation_report: hasPreparationReport, source_refs: entries.filter(e => !e.external_ref?.observed_at || Date.parse(e.external_ref.observed_at) <= Date.parse(at)).map(e => e.source_ref!).filter(Boolean), uncertainty };
+  return { agenda, source_ref: entry.source_ref!, methods, method_refs: methodRefs, observations, has_preparation_report: hasPreparationReport, source_refs: visibleSourceRefs, uncertainty };
 }
 
 function conditionEvidence(observations: Observation[], key: string, currentContext: boolean) {

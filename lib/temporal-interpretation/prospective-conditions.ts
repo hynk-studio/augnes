@@ -27,25 +27,26 @@ export function projectProspectiveConditionPreview(packet: TaskContextPacketV01,
       .map(({ kind, key, expected, availability, value, observation_refs }) =>
         ({ kind, key, expected, availability, value, observation_refs })),
   }));
-  const observationRefs = new Set(methods.flatMap(method => method.conditions.flatMap(condition => condition.observation_refs)));
+  const evidenceRefs = new Set(methods.flatMap(method => [
+    ...method.support_refs, ...method.conflict_refs, ...method.conditions.flatMap(condition => condition.observation_refs),
+  ]));
   // observed_at belongs to the selected report. Nested observations can
   // refer to earlier events; they do not share this clock.
-  const records = [
-    { ref: packet.integrity.fingerprint, recorded_at: cutoff, valid_until: packet.expires_at },
-    { ref: input.source_ref, recorded_at: cutoff, valid_until: input.agenda.premise_until, deadline_at: input.agenda.deadline },
-    ...entries.filter(entry => observationRefs.has(entry.source_ref!)).map(entry =>
-      ({ ref: entry.source_ref, recorded_at: cutoff, observed_at: entry.external_ref?.observed_at })),
-  ];
+  const reports = entries.filter(entry => entry.external_ref?.observed_at && evidenceRefs.has(entry.source_ref!))
+    .map(entry => ({ ref: entry.source_ref!, recorded_at: cutoff, observed_at: entry.external_ref!.observed_at }));
   const clock = (ref: string, field: string, direction: string, op: string) =>
     ({ ref, field, direction, op, threshold_s: 0 });
-  const snapshot = { decision_at: decisionAt, information_cutoff: cutoff, records };
-  const clocks = projectTemporalConditions({ ...snapshot, conditions: [
+  const snapshot = { decision_at: decisionAt, information_cutoff: cutoff };
+  const clocks = projectTemporalConditions({ ...snapshot, records: [
+    { ref: packet.integrity.fingerprint, recorded_at: cutoff, valid_until: packet.expires_at },
+    { ref: input.source_ref, recorded_at: cutoff, valid_until: input.agenda.premise_until, deadline_at: input.agenda.deadline },
+  ], conditions: [
     clock(packet.integrity.fingerprint, "valid_until", "remaining", "gt"),
     clock(input.source_ref, "valid_until", "remaining", "gt"),
     clock(input.source_ref, "deadline_at", "remaining", "gte"),
   ] });
-  const reportClocks = projectTemporalConditions({ ...snapshot, conditions:
-    Array.from(observationRefs, ref => clock(ref, "observed_at", "elapsed", "gte")) });
+  const reportClocks = projectTemporalConditions({ ...snapshot, records: reports, conditions:
+    reports.map(report => clock(report.ref, "observed_at", "elapsed", "gte")) });
   clocks.conditions.push(...reportClocks.conditions);
   return { provenance: "selected_packet_excerpts" as const, inspection_result_scope: "same_agenda" as const,
     packet_ref: packet.integrity.fingerprint, agenda_ref: input.source_ref, clocks, methods };
