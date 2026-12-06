@@ -1533,6 +1533,56 @@ arguments reconcile as saved. Reuse those arguments with `check_only: true`;
 changed arguments cannot replace an unknown submission. Preserve the recovery file when a stale/refused return needs human
 reconciliation.
 
+#### Return a file from a local MCP exporter
+
+An invited CLI participant can return a revised copy of one disclosed file
+directly from a local export tool. Install the optional client from the
+repository root with `npm ci --prefix apps/augnes_apps/scripts/mcp-files`.
+Use `list` to select an open request and the original filename. Create a local
+`selection.json` that names the peer, its tool, the arguments you want to send
+and the file you expect back. For the test exporter the selection is
+
+```json
+{
+  "endpoint": "http://127.0.0.1:8766/mcp",
+  "tool": "export_orders",
+  "arguments": { "available": true },
+  "filename": "orders.csv"
+}
+```
+
+Use the port printed by your exporter. With the participant setup and login
+described above, run
+
+```sh
+node apps/augnes_apps/scripts/file-exchange.mjs ./participant.json return-mcp 2 "Corrected the totals" "Review the figures" ./selection.json
+```
+
+The experimental client uses MCP `2026-07-28` and the initial
+`io.modelcontextprotocol/files` download format. It accepts one SHA-256-bound
+file of up to 6 MiB from a path beneath the selected loopback endpoint, using
+`credentials: "omit"`. The tool receives the arguments from the selection.
+The existing participant grant and the request revision govern the Augnes
+save. `transfer.outcome: downloaded_verified` confirms the received bytes.
+`outcome: saved` identifies the recorded return. After an uncertain response,
+the original participant can run `return-status REQUEST_KEY` in a fresh session
+with the same live grant. If the grant has ended, the request owner can match
+the key to the attributed return in their own work history. Requester adoption
+remains a separate recorded decision.
+
+The compatibility test uses the TypeScript SDK server at commit
+`f5f1a2df29740d98bb032cfcc31b60c79bee02ef` of the
+[Files fixture](https://github.com/martensbruce/experimental-ext-file-uploads/tree/f5f1a2df29740d98bb032cfcc31b60c79bee02ef/conformance).
+
+With that checkout in `../files-peer` and the usual local Web test dependencies
+installed, reproduce the transfer and recovery from the Augnes repository root
+
+```sh
+npm ci --prefix ../files-peer/conformance
+node --test apps/augnes_apps/scripts/mcp-files/download.test.mjs
+CLOUDFLARE_CF_FETCH_ENABLED=false node --import tsx scripts/test-mcp-file-return.mjs ../files-peer
+```
+
 ### Authorization, data and activation
 
 `PARTICIPATION_MODE=verified-recipient-v1` is required and absent by default.
