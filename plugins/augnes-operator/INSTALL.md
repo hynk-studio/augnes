@@ -229,6 +229,10 @@ and an exact request-bound one-time nonce; the MCP proxy, runtime manifest, and
 Companion access record do not expose either capability. Forged Browser-shaped
 headers, a model-supplied literal, or a tool annotation cannot issue a grant.
 
+For a client that uses the 2026-07-28 MCP Tasks extension, the
+[managed delegation Tasks profile](mcp/managed-delegation-tasks/README.md)
+exposes one Browser-granted repository run over a dedicated stdio connection.
+
 CDX2B2B adds `augnes_request_repository_delegation`,
 `augnes_start_repository_delegation`, and
 `augnes_cancel_repository_delegation`. Request creates one exact start decision

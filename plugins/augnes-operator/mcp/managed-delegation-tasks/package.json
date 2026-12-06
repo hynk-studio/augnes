@@ -1,0 +1,16 @@
+{
+  "name": "augnes-managed-delegation-tasks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/ext-tasks": "0.2.3",
+    "@modelcontextprotocol/server": "2.4.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  },
+  "scripts": {
+    "test": "node --test test.mjs"
+  }
+}

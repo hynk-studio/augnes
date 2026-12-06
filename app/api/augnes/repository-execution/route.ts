@@ -24,6 +24,10 @@ import {
   startRepositoryManagedDelegationV01,
 } from "@/lib/vnext/repository-execution/repository-managed-delegation";
 import {
+  invokeManagedDelegationTaskV01,
+  ManagedDelegationTaskErrorV01,
+} from "@/lib/vnext/repository-execution/managed-delegation-task";
+import {
   prepareRepositoryManagedResumeV01,
   RepositoryManagedResumeErrorV01,
   resumeRepositoryManagedDelegationV01,
@@ -69,6 +73,10 @@ export async function POST(request: Request) {
     return routeError("invalid_json", 400);
   }
 
+  if (body.action === "managed_task" && Object.entries(runtimeIdentityHeadersV01()).some(
+    ([header, expected]) => request.headers.get(header) !== expected,
+  )) return managedTaskError("task_runtime_changed", 409);
+
   const db = openDatabase();
   try {
     const result = await dispatchV01(db, body);
@@ -81,6 +89,20 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
+    if (body.action === "managed_task") {
+      if (error instanceof ManagedDelegationTaskErrorV01) return managedTaskError(error.code, error.status);
+      if (error instanceof RepositoryExecutionErrorV01 && error.code === "repository_execution_request_invalid") {
+        return managedTaskError("task_request_invalid", 400);
+      }
+      if (error instanceof RepositoryManagedDelegationErrorV01) {
+        if (TYPED_START_REFUSAL_STATUS_V01.get(error.code) === error.status) {
+          return managedTaskError(error.code, error.status);
+        }
+        // A conflict after admission can leave an existing run to reconcile.
+        return managedTaskError("task_operation_unconfirmed", 409);
+      }
+      return managedTaskError("task_operation_unconfirmed", 503);
+    }
     const typedRefusal = repositoryExecutionTypedRefusalResponseV01(
       body.action,
       error,
@@ -115,6 +137,31 @@ export function repositoryExecutionTypedRefusalResponseV01(
 }
 
 async function dispatchV01(db: ReturnType<typeof openDatabase>, body: Record<string, unknown>) {
+  if (body.action === "managed_task") {
+    const kind = body.task_action;
+    if (kind !== "start" && kind !== "get" && kind !== "cancel" && kind !== "update") {
+      throw new RepositoryExecutionErrorV01("repository_execution_request_invalid", 400);
+    }
+    exactKeys(body, [
+      "action", "task_action", "workspace_id", "project_id", "attachment_id",
+      "expected_attachment_binding_fingerprint", "expected_execution_envelope_fingerprint",
+      "decision_request_fingerprint", "decision_grant_fingerprint", ...(kind === "start" ? [] : ["task_id"]),
+    ]);
+    const binding = {
+      workspace_id: requiredString(body.workspace_id),
+      project_id: requiredString(body.project_id),
+      attachment_id: requiredString(body.attachment_id),
+      expected_attachment_binding_fingerprint: requiredString(body.expected_attachment_binding_fingerprint),
+      expected_execution_envelope_fingerprint: requiredString(body.expected_execution_envelope_fingerprint),
+      decision_request_fingerprint: requiredString(body.decision_request_fingerprint),
+      decision_grant_fingerprint: requiredString(body.decision_grant_fingerprint),
+    };
+    const config = readVNextLocalOperatorPilotConfigV01();
+    // The local operator may work on multiple projects in the configured workspace.
+    // The owner checks this exact project's current packet, attachment and grant.
+    return invokeManagedDelegationTaskV01(db, { ...config, project_id: binding.project_id }, binding,
+      kind === "start" ? { kind } : { kind, taskId: requiredString(body.task_id) }, getLiveNativeHostRunServiceV01());
+  }
   if (body.action === "request_resume") {
     exactKeys(body, ["action", "workspace_id", "project_id"]);
     const workspaceId = requiredString(body.workspace_id);
@@ -387,6 +434,12 @@ function runtimeIdentityHeadersV01(): Record<string, string> {
     "x-augnes-runtime-generation": process.env.AUGNES_RUNTIME_GENERATION_ID!,
     "x-augnes-runtime-repository": process.env.AUGNES_RUNTIME_REPOSITORY_FINGERPRINT!,
   };
+}
+
+function managedTaskError(code: string, status: number) {
+  return NextResponse.json({ error: { code } }, { status, headers: {
+    "cache-control": "no-store", "x-augnes-repository-execution": ROUTE_MARKER, ...runtimeIdentityHeadersV01(),
+  } });
 }
 
 function routeError(

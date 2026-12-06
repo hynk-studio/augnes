@@ -36,11 +36,14 @@ import {
   listRepositoryManagedResumeAttemptsV01,
   listRepositoryRunResumeCheckpointsV01,
   readRepositoryExecutionAttachmentV01,
+  readRepositoryExecutionDecisionRequestV01,
   readRepositoryManagedResumeCancellationV01,
   readRepositoryManagedResumeRuntimeClaimV01,
+  updateRepositoryExecutionDecisionInsideTransactionV01,
 } from "../lib/vnext/persistence/repository-execution-store";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../lib/vnext/protocol-primitives";
 import {
+  createRepositoryExecutionDecisionRequestV01,
   grantRepositoryExecutionDecisionFromBrowserSessionV01,
   prepareRepositoryExecutionV01,
   readExpectedDatabaseAdmissionStateV01,
@@ -51,6 +54,9 @@ import {
   RepositoryManagedDelegationErrorV01,
   startRepositoryManagedDelegationV01,
 } from "../lib/vnext/repository-execution/repository-managed-delegation";
+import { invokeManagedDelegationTaskV01, ManagedDelegationTaskErrorV01,
+  type ManagedDelegationTaskActionV01, type ManagedDelegationTaskBindingV01,
+} from "../lib/vnext/repository-execution/managed-delegation-task";
 import {
   prepareRepositoryManagedResumeV01,
   resumeRepositoryManagedDelegationV01,
@@ -124,6 +130,15 @@ async function main(): Promise<void> {
     now: () => "2026-08-04T01:00:20.000Z",
   });
   try {
+    if (process.argv.includes("--mcp-task-client")) {
+      const { observeTaskClient } = await import("./task-client-observation.mjs");
+      await withManagedTaskFixture(db, "mcp-client", observeTaskClient);
+      return;
+    }
+    if (process.argv.includes("--mcp-task-only")) {
+      await assertManagedTasks(db);
+      return;
+    }
     if (process.env.AUGNES_CDX2B3B_WINDOWS_ONLY === "1") {
       await assertWindowsManagedDelegationV01(db);
       console.log(JSON.stringify({
@@ -291,6 +306,7 @@ async function main(): Promise<void> {
       service,
     );
     assertExactReplayProjectionV01(completedReplay, "completed");
+    await assertManagedTasks(db);
 
     console.log(JSON.stringify({
       status: "pass",
@@ -2866,6 +2882,7 @@ type ManagedCancellationCountersV01 = {
 function createCancellableRepositoryServiceV01(
   now: () => string,
   counters: ManagedCancellationCountersV01,
+  holdUntil?: (finish: () => void) => void,
 ): LiveNativeHostRunServiceV01 {
   return new LiveNativeHostRunServiceV01({
     open_database: () => openDatabaseV01(),
@@ -2898,8 +2915,9 @@ function createCancellableRepositoryServiceV01(
           };
           const observeCancellation = () => {
             counters.cancellation_signals += 1;
-            finish();
+            if (!holdUntil) finish();
           };
+          holdUntil?.(finish);
           control.cancellation_signal.addEventListener(
             "abort",
             observeCancellation,
@@ -2909,13 +2927,167 @@ function createCancellableRepositoryServiceV01(
           return {
             result,
             settled: result.then(() => undefined, () => undefined),
-            request_stop: async () => { finish(); },
+            request_stop: async () => { if (!holdUntil) finish(); },
           };
         },
       };
     },
     now,
   });
+}
+
+type ManagedTaskFixture = {
+  db: Database.Database; config: VNextLocalOperatorPilotConfigV01; binding: ManagedDelegationTaskBindingV01;
+  counters: ManagedCancellationCountersV01; service: LiveNativeHostRunServiceV01; now: () => string;
+  invoke(action: ManagedDelegationTaskActionV01): ReturnType<typeof invokeManagedDelegationTaskV01>;
+  finish(): Promise<void>; advanceToExpiry(): void;
+};
+
+async function withManagedTaskFixture(db: Database.Database, name: string, observe: (fixture: ManagedTaskFixture) => Promise<void>,
+  grant: typeof grantDecisionV01 = grantDecisionV01) {
+  const start = Date.now() - 10_000;
+  let clock = start + 8_000;
+  const now = () => new Date(clock).toISOString();
+  const counters = { invocations: 0, cancellation_signals: 0 };
+  let release: (() => void) | undefined;
+  const service = createCancellableRepositoryServiceV01(now, counters, finish => { release = finish; });
+  try {
+    const fixture = await createPreparedFixtureV01(db, name, "Task fixture " + name, new Date(start).toISOString());
+    const request = await requestAndGrantV01(db, service, fixture, new Date(start + 4000).toISOString(), grant);
+    const { config, ...binding } = startInputV01(fixture, request);
+    const invoke = (action: ManagedDelegationTaskActionV01) => invokeManagedDelegationTaskV01(db, config, binding, action, service, { now, platform: "darwin" });
+    await observe({ db, config, binding, service, now, counters, invoke,
+      async finish() {
+        const run = readRepositoryExecutionAttachmentV01(db, binding.attachment_id)?.consumed_run_id;
+        assert(release && run, "the granted task must have started once before settlement");
+        release();
+        await waitForTerminalV01(db, run);
+      },
+      advanceToExpiry() { clock = Date.parse(request.granted.expires_at); },
+    });
+  } finally {
+    release?.();
+    await service.shutdown();
+  }
+}
+
+async function assertManagedTasks(db: Database.Database) {
+  const denied = (error: unknown) => error instanceof ManagedDelegationTaskErrorV01 && error.code === "managed_task_unavailable";
+  await withManagedTaskFixture(db, "mcp-task-completion", async f => {
+    const missing = { kind: "get", taskId: "unissued" } as const;
+    await assert.rejects(f.invoke(missing), denied);
+    const dependencies = { now: f.now, platform: "darwin" as const };
+    const otherOperator = (action: ManagedDelegationTaskActionV01) =>
+      invokeManagedDelegationTaskV01(db, { ...f.config, operator_id: "another-operator" }, f.binding, action, f.service, dependencies);
+    await assert.rejects(invokeManagedDelegationTaskV01(db, { ...f.config, workspace_id: "workspace:another" }, f.binding,
+      { kind: "start" }, f.service, dependencies), denied);
+    await assert.rejects(otherOperator({ kind: "start" }), denied);
+    await assert.rejects(otherOperator(missing), denied);
+    assert.equal(f.counters.invocations, 0);
+    const runsBefore = count(db, "autonomy_runs");
+    const started = await f.invoke({ kind: "start" });
+    assert.equal(started.status, "working");
+    assert.match(started.taskId, /^task-[a-f0-9]{64}$/);
+    assert(started.ttlMs > 0 && started.ttlMs <= 15 * 60_000);
+    const get = { kind: "get", taskId: started.taskId } as const;
+    assert.deepEqual(await f.invoke({ kind: "start" }), started);
+    assert.deepEqual(await f.invoke({ ...get, kind: "update" }), started);
+    await assert.rejects(f.invoke(missing), denied);
+    await assert.rejects(invokeManagedDelegationTaskV01(db, f.config, { ...f.binding, decision_grant_fingerprint: "sha256:" + "0".repeat(64) }, get, f.service, dependencies), denied);
+    for (const action of [{ kind: "start" }, get, { ...get, kind: "cancel" }, { ...get, kind: "update" }] as const) {
+      await assert.rejects(otherOperator(action), denied);
+    }
+    const reopened = openDatabaseV01();
+    try {
+      assert.deepEqual(await invokeManagedDelegationTaskV01(reopened, f.config, f.binding, get, f.service, dependencies), started);
+    } finally { reopened.close(); }
+    // A missing registered root makes the matching current work unavailable even with the original grant.
+    const attachment = readRepositoryExecutionAttachmentV01(db, f.binding.attachment_id)!;
+    const root = path.join(ROOT, "mcp-task-completion");
+    renameSync(root, root + "-offline");
+    try { await assert.rejects(f.invoke(get), denied); } finally { renameSync(root + "-offline", root); }
+    await f.finish();
+    const done = await f.invoke(get);
+    assert.equal(done.status, "completed");
+    assert.equal(done.result?.resultType, "complete");
+    assert.equal(done.result?.isError, false);
+    assert.equal(done.result?.structuredContent.run_status, "completed");
+    assert.equal(done.result?.structuredContent.requester_adoption, "not_checked");
+    assert.equal(done.ttlMs, started.ttlMs);
+    const budget = readAutonomyRunLedgerRecord(attachment.consumed_run_id!, { db })!.budget_snapshot;
+    const requestAnotherDecision = (i: number) => createRepositoryExecutionDecisionRequestV01(db, {
+      workspace_id: f.config.workspace_id, project_id: f.config.project_id,
+      action: "revoke_attachment", expected_state: { fixture_decision_index: i },
+    }, { now: f.now });
+    // Superseding more than the native 16-row history limit must retain a live task's consumed grant.
+    for (let i = 0; i < 20; i++) requestAnotherDecision(i);
+    assert.deepEqual(await f.invoke(get), done);
+    f.advanceToExpiry();
+    for (const action of [get, { kind: "cancel", taskId: get.taskId }, { kind: "start" }] as const) {
+      await assert.rejects(f.invoke(action), (e: unknown) => e instanceof ManagedDelegationTaskErrorV01 && e.code === "managed_task_expired");
+    }
+    requestAnotherDecision(20);
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, f.binding.decision_request_fingerprint), null);
+    assert.deepEqual(readAutonomyRunLedgerRecord(attachment.consumed_run_id!, { db })!.budget_snapshot, budget);
+    assert.equal(count(db, "autonomy_runs"), runsBefore + 1);
+    assert.deepEqual(f.counters, { invocations: 1, cancellation_signals: 0 });
+  });
+  await withManagedTaskFixture(db, "mcp-task-cancel", async f => {
+    const { taskId } = await f.invoke({ kind: "start" });
+    const cancel = { kind: "cancel", taskId } as const;
+    const intent = await f.invoke(cancel);
+    assert.equal(intent.status, "working");
+    assert.match(intent.statusMessage!, /Cancellation has been requested/);
+    assert.equal((await f.invoke(cancel)).status, "working");
+    await f.finish();
+    assert.equal((await f.invoke({ kind: "get", taskId })).status, "cancelled");
+    assert.deepEqual(f.counters, { invocations: 1, cancellation_signals: 1 });
+  });
+  await withManagedTaskFixture(db, "mcp-task-blocked", async f => {
+    const blocked = await invokeManagedDelegationTaskV01(db, f.config, f.binding, { kind: "start" }, f.service, {
+      now: f.now, platform: "darwin",
+      after_start_transaction_commit() { throw new Error("fixture_launch_unavailable"); },
+    });
+    assert.equal(blocked.status, "completed");
+    assert.equal(blocked.result?.resultType, "complete");
+    assert.equal(blocked.result?.isError, true);
+    assert.equal(blocked.result?.structuredContent.run_status, "blocked");
+    assert.deepEqual(await f.invoke({ kind: "get", taskId: blocked.taskId }), blocked);
+    assert.deepEqual(f.counters, { invocations: 0, cancellation_signals: 0 });
+  });
+  await withManagedTaskFixture(db, "mcp-task-legacy", async f => {
+    const unattributed = (error: unknown) => error instanceof ManagedDelegationTaskErrorV01 &&
+      error.code === "managed_task_grant_unattributed";
+    const start = { kind: "start" } as const;
+    await assert.rejects(f.invoke(start), unattributed);
+    assert.equal(f.counters.invocations, 0);
+    const nativeStart = () => startRepositoryManagedDelegationV01(db, { config: f.config, ...f.binding }, f.service,
+      { now: f.now, platform: "darwin" });
+    const started = await nativeStart();
+    assert.equal(started.status, "accepted");
+    await f.finish();
+    const replay = await nativeStart();
+    assert.equal(replay.status, "exact_replay");
+    assert.equal(replay.run_id, started.run_id);
+    await assert.rejects(f.invoke(start), unattributed);
+    assert.deepEqual(f.counters, { invocations: 1, cancellation_signals: 0 });
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, f.binding.decision_request_fingerprint)?.grant_fingerprint,
+      f.binding.decision_grant_fingerprint);
+  }, (db, request, now) => {
+    // Materialize the original persisted record from a pending request, as an older installation did.
+    const fingerprint = createProtocolSha256V01(canonicalizeProtocolValueV01({
+      grant_version: "repository_execution_decision_grant.v0.1",
+      request_fingerprint: request.request_fingerprint, confirmation_source: "browser_same_origin_button",
+    }));
+    db.transaction(() => assert(updateRepositoryExecutionDecisionInsideTransactionV01(db, {
+      request_fingerprint: request.request_fingerprint, from: ["pending"], to: "granted", granted_at: now,
+      grant_fingerprint: fingerprint, confirmation_source: "browser_same_origin_button",
+    }))).immediate();
+    return { ...request, status: "granted", grant_fingerprint: fingerprint };
+  });
+  console.log(JSON.stringify({ managed_delegation_tasks: "pass", operations: 4, worker_starts: 3, cancellation_signals: 1,
+    reconnect_and_grant_checks: true, historical_native_replay: true, blocked_tool_errors: 1, ttl_expiry: true,
+    retained_through_decision_churn: true, provider_calls: 0 }));
 }
 
 async function assertExactReplayStateMatrixV01(
@@ -4127,6 +4299,7 @@ async function requestAndGrantV01(
   service: LiveNativeHostRunServiceV01,
   fixture: PreparedFixtureV01,
   now: string,
+  grant: typeof grantDecisionV01 = grantDecisionV01,
 ) {
   const preparation = await prepareRepositoryManagedDelegationV01(db, {
     workspace_id: fixture.workspace_id,
@@ -4137,7 +4310,7 @@ async function requestAndGrantV01(
   assert(preparation.decision_request && preparation.execution_envelope);
   return {
     preparation,
-    granted: grantDecisionV01(
+    granted: grant(
       db,
       preparation.decision_request,
       new Date(Date.parse(now) + 1_000).toISOString(),

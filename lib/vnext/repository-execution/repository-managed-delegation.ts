@@ -170,7 +170,7 @@ export async function startRepositoryManagedDelegationV01(
   }
   const replayAttachment = readRepositoryExecutionAttachmentV01(db, input.attachment_id);
   if (replayAttachment?.lifecycle === "consumed") {
-    return exactConsumedReplayV01(db, input, replayAttachment, service);
+    return readConsumedRepositoryManagedDelegationV01(db, input, replayAttachment, service);
   }
 
   const now = strictNowV01(dependencies.now);
@@ -668,7 +668,8 @@ function buildNativeHostContextV01(
   };
 }
 
-function exactConsumedReplayV01(
+/** Project an already-consumed grant and its exact run without dispatching a worker. */
+export function readConsumedRepositoryManagedDelegationV01(
   db: Database.Database,
   input: {
     config: VNextLocalOperatorPilotConfigV01;
@@ -690,6 +691,7 @@ function exactConsumedReplayV01(
     input.decision_request_fingerprint,
   );
   if (
+    attachment.lifecycle !== "consumed" ||
     !runId ||
     !run ||
     attachment.workspace_id !== input.workspace_id ||
