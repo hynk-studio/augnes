@@ -5,7 +5,8 @@ import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import { parseWorkHandoff, readWorkHandoff, handoffCheck } from "../work-handoff";
 import { rootBinding } from "./stateless-source-review";
 import { effectiveDirection, assertPacketDirectionCurrent, readPacketDirectionInterpretation } from "../persistence/project-direction-store";
-import { hasProspectiveInput, readProspectiveHandoff, SELECTED_SOURCE_INSPECTION } from "../prospective-agenda";
+import { hasProspectiveInput, SELECTED_SOURCE_INSPECTION } from "../prospective-agenda";
+import { readProspectiveReviewEvidence } from "@/lib/temporal-interpretation/prospective-conditions";
 import { accessSync, constants, statSync } from "node:fs";
 
 import type Database from "better-sqlite3";
@@ -100,8 +101,7 @@ export function readProjectWorkForReviewV01(db: Database.Database, scope: { work
   if (!packet || !hasProspectiveInput(packet)) return projection;
   try {
     const direction = readPacketDirectionInterpretation(db, packet, at);
-    const criteria = readProspectiveHandoff(packet, at, direction)?.decision_criteria;
-    return criteria ? { ...projection, decision_criteria: criteria } : projection;
+    return { ...projection, ...readProspectiveReviewEvidence(packet, at, direction) };
   } catch {
     // Optional interpretation requires a known direction. The selected notes
     // and the ordinary work definition remain available if it cannot be read.

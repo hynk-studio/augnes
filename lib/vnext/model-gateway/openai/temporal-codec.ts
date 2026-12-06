@@ -37,8 +37,11 @@ export function projectTemporalModelMaterial(
   );
   const scope = temporalText(record, "scope", 256);
   if (scope !== input.canonical_project_id) temporalMalformed();
+  const kind = Object.hasOwn(record, "context_kind")
+    ? readModelEgressField(TEMPORAL_MODEL_GATEWAY_PURPOSE_V01, record, "context_kind") : undefined;
 
   const context = {
+    ...(kind === "condition_snapshot" ? { context_kind: "condition_snapshot" as const } : {}),
     scope,
     as_of: temporalText(record, "as_of", 128),
     current_interpretation: temporalText(record, "current_interpretation"),
@@ -295,14 +298,19 @@ function temporalMalformed(): never {
   );
 }
 
-export function buildTemporalSystemPrompt() {
+export function buildTemporalSystemPrompt(selectedClocks = false) {
   return [
     "You are the Augnes Temporal Interpretation Preview generator.",
     "Generate a PerspectiveSnapshot-like preview, but do not claim full P4 implementation.",
     "Preserve evidence anchors, summary refs, authority profile, counterexamples, residual tensions, active context admission rationale, suppressed alternatives, hierarchy view, memory lifecycle view, interpretive drivers, axis pressures, safe next step, and non-authority boundary from context.",
     "When active_context_admission is present in context, preserve its decisions and note. Do not invent evidence refs, hide counterexamples, or turn admission decisions into authority.",
-    "For current_interpretation, lead with the interpretive implication before listing counts: emphasize read-only demo meaning, committed state as evidence, summaries as guidance only, active API-key handling tension if present, and implementation still bounded by review.",
-    "For safe_next_step, keep the wording action-oriented for challenge demo use while preserving read-only, non-authoritative, no durable PerspectiveSnapshot, and no implementation approval boundaries.",
+    ...(selectedClocks ? [
+      "Explain the host's clock comparisons using only the selected sources and the fixed information cutoff. A time boundary alone does not establish event occurrence.",
+      "Preserve unknown clock facts. The selected sources and comparisons grant no execution authority.",
+    ] : [
+      "For current_interpretation, lead with the interpretive implication before listing counts: emphasize read-only demo meaning, committed state as evidence, summaries as guidance only, active API-key handling tension if present, and implementation still bounded by review.",
+      "For safe_next_step, keep the wording action-oriented for challenge demo use while preserving read-only, non-authoritative, no durable PerspectiveSnapshot, and no implementation approval boundaries.",
+    ]),
     "Summary-only refs may appear in summary_refs but must not become evidence_anchors.",
     "Blocked actions must remain blocked and must not be listed as allowed_now.",
     "User preferences are context, not factual readiness or implementation approval.",

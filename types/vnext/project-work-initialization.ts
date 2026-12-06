@@ -76,6 +76,8 @@ export interface ProjectWorkInitializationV01 {
   selected_source_context?: TaskContextPacketSelectedEntryV01[];
   /** Conditional methods from the authenticated work review at its read-time cutoff. */
   decision_criteria?: ProspectiveDecisionCriteria;
+  /** Read-only clock and method evidence frozen at the selected packet's generation. */
+  temporal_condition_preview?: import("@/lib/temporal-interpretation/prospective-conditions").ProspectiveConditionPreview;
   /** Reconstructed task boundary, including after ordinary revisions of the new task. */
   previous_preparation?: { goal: string; packet_fingerprint: string; marked_complete: false };
   /** Historical basis of the original result-linked preparation, even after same-task edits. */

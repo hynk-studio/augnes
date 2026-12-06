@@ -13,7 +13,7 @@ const methodStatus = {
   withdrawn: "Withdrawn",
 };
 
-function observationLabel(condition: Condition) {
+function observationLabel(condition: Pick<Condition, "availability" | "value">) {
   switch (condition.availability) {
     case "observed": return condition.value ? "Observed true" : "Observed false";
     case "checked_absent": return "Checked and absent";
@@ -93,4 +93,39 @@ export function WorkDecisionCriteria({ criteria, notes }: {
       {sources("Decision support", criteria.agenda_support_refs)}
     </div>
   </section>;
+}
+
+export function WorkConditionPreview({ preview, notes }: {
+  preview: NonNullable<ProjectWorkInitializationV01["temporal_condition_preview"]>;
+  notes: TaskContextPacketSelectedEntryV01[];
+}) {
+  return <details data-temporal-condition-preview>
+    <summary>Clock facts at review time</summary>
+    <p>Decision time <time>{preview.clocks.decision_at}</time>. Evidence frozen at packet creation
+      {" "}<time>{preview.clocks.information_cutoff}</time>. Inspection results in this snapshot belong to the selected agenda.</p>
+    <ul>{preview.clocks.conditions.map(fact => {
+      const note = notes.find(note => note.source_ref === fact.ref);
+      const methods = preview.methods.filter(method => method.support_refs.includes(fact.ref) ||
+        method.conflict_refs.includes(fact.ref) || method.conditions.some(condition => condition.observation_refs.includes(fact.ref)));
+      const label = fact.ref === preview.packet_ref ? "Packet validity" : fact.field === "valid_until" ? "Agenda premise validity" :
+        fact.field === "deadline_at" ? "Agenda deadline" : "Time since the selected report was observed";
+      const status = fact.status === "unknown" ? "Unknown" : fact.field === "deadline_at"
+        ? (fact.status === "met" ? "Within deadline" : "Past deadline") : (fact.status === "met" ? "Valid" : "Expired");
+      return <li key={`${fact.ref}/${fact.field}`}>
+        {label} · {fact.seconds === null ? "Unknown" : `${fact.seconds} s ${fact.direction}`}
+        {fact.field !== "observed_at" && fact.seconds !== null && ` · ${status}`}
+        {!!methods.length && ` · ${methods.map(method => method.id).join(", ")}`}
+        {note && <span className={styles.criterionSources}><a href={`#${note.entry_id}`}>Selected source</a></span>}
+      </li>;
+    })}</ul>
+    <ul aria-label="Method dependencies at the packet cutoff">{preview.methods.map(method => {
+      const source = notes.find(note => note.source_ref === method.source_ref);
+      return <li key={method.id}>
+        {source ? <a href={`#${source.entry_id}`}>{method.id}</a> : method.id}
+        {" · "}{method.conditions.map(c => `${c.key} must be ${c.expected} (${observationLabel(c)})`).join(", ") || "No declared conditions"}
+        {method.missing_support && " · A supporting source was unavailable at the cutoff"}
+        {method.missing_conflict_source && " · A conflicting source was unavailable at the cutoff"}
+      </li>;
+    })}</ul>
+  </details>;
 }

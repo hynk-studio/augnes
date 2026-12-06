@@ -45,6 +45,8 @@ import { buildMockRecommendations } from "../lib/planner/planner";
 import { createPlannerPostHandlerV01 } from "../lib/planner/planner-route-handler";
 import { buildStateBrief } from "../lib/state/brief";
 import { buildTemporalPreviewContext } from "../lib/temporal-interpretation/context";
+import { projectTemporalConditions } from "../lib/temporal-interpretation/conditions";
+import { buildConditionPreviewContext } from "../lib/temporal-interpretation/condition-context";
 import { buildMockTemporalPreview } from "../lib/temporal-interpretation/mock";
 import { createTemporalPreviewPostHandlerV01 } from "../lib/temporal-interpretation/preview-route-handler";
 import type { TemporalPreviewContext } from "../lib/temporal-interpretation/types";
@@ -1795,6 +1797,7 @@ async function runRemainingCallerCases(fixture: Fixture) {
   );
   assert.equal(temporalDynamic.project_id, fixture.projectAId);
   assert.equal(temporalDynamic.context.scope, fixture.projectAId);
+  await verifySelectedTemporalPreview(fixture);
 
   const temporalNoCredential = await createTemporalPreviewPostHandlerV01({
     gateway_dependencies: { adapter: noCredentialAdapter },
@@ -2355,6 +2358,91 @@ function plannerRequestBody(
     execution_mode: "live",
     ...overrides,
   };
+}
+
+async function verifySelectedTemporalPreview(fixture: Fixture) {
+  const cutoff = "2026-01-01T00:00:00Z";
+  const due = "2026-01-01T10:00:00+09:00";
+  const hidden = "future_source";
+  const selector = { ref: "agenda", field: "deadline_at", direction: "remaining", op: "gt", threshold_s: 0 };
+  const snapshot = {
+    decision_at: due, information_cutoff: cutoff,
+    records: [
+      { ref: "agenda", recorded_at: cutoff, deadline_at: due, change_at: due, occurred_at: due,
+        modality: "forecast", next_action: "UNTRUSTED_ACTION" },
+      { ref: "duration", recorded_at: cutoff, duration_s: 5 },
+      { ref: hidden, recorded_at: due, duration_s: 7654321 },
+    ],
+    conditions: [
+      selector, ...["gte", "lt", "lte"].map(op => ({ ...selector, op })),
+      { ...selector, field: "occurred_at" },
+      { ...selector, field: "change_at", threshold_ref: "duration", threshold_field: "duration_s" },
+      { ...selector, threshold_s: 7654321, threshold_ref: hidden, threshold_field: "duration_s" },
+      { ...selector, ref: hidden },
+    ],
+  };
+  const facts = projectTemporalConditions(snapshot);
+  assert.deepEqual(facts.conditions.map(row => [row.seconds, row.status]), [
+    [0, "not_met"], [0, "met"], [0, "not_met"], [0, "met"], [null, "unknown"], [0, "not_met"], [0, "unknown"],
+  ]);
+  assert.equal(facts.conditions[5]!.threshold_ref, "duration");
+  assert.equal(facts.conditions[6]!.threshold_s, null);
+  assert(!JSON.stringify(facts).includes(hidden));
+  const interval = projectTemporalConditions({
+    decision_at: due, information_cutoff: cutoff,
+    records: [
+      { ref: "r", recorded_at: cutoff, occurrence_earliest: "2025-12-31T23:00:00Z", occurrence_latest: cutoff },
+      { ref: "u", recorded_at: cutoff, occurred_at: cutoff, modality: "unknown" },
+      { ref: "late_observation", recorded_at: cutoff, observed_at: due },
+      { ref: "late_occurrence", recorded_at: cutoff, occurred_at: due },
+    ],
+    conditions: [
+      { ...selector, ref: "r", field: "occurrence_earliest", direction: "elapsed" },
+      { ...selector, ref: "r", field: "occurrence_latest" },
+      { ...selector, ref: "u", field: "occurred_at" },
+      { ...selector, ref: "r", field: "recorded_at", threshold_ref: "u", threshold_field: "duration_s" },
+      { ...selector, ref: "late_occurrence", field: "occurred_at" },
+      { ...selector, ref: "late_observation", field: "observed_at" },
+    ],
+  });
+  assert.deepEqual(interval.conditions.map(row => [row.seconds, row.status]),
+    [[7200, "met"], [-3600, "not_met"], [null, "unknown"], [-3600, "unknown"]]);
+  const context = buildConditionPreviewContext(fixture.projectAId, facts);
+  const firstRequest = temporalRequest(fixture, context, "deterministic");
+  const { context: _context, ...scope } = await firstRequest.json();
+  const request = (payload: object) => jsonRequest(firstRequest.url, { ...scope, condition_snapshot: snapshot, ...payload });
+  const calls: string[] = [];
+  const handler = createTemporalPreviewPostHandlerV01({ gateway_dependencies: { adapter: createOpenAIResponsesAdapterV01({
+    environment: { OPENAI_API_KEY: CREDENTIAL_SENTINEL, OPENAI_MODEL: "fixture" },
+    transport: async input => {
+      calls.push(input.body);
+      return providerJsonSuccess(buildMockTemporalPreview(context));
+    },
+  }) } });
+  for (const mode of ["deterministic", "live"]) {
+    const response = await handler(request({ execution_mode: mode }));
+    const body = await response.json();
+    assert.equal(response.status, 200, `condition preview (${mode}): ${JSON.stringify(body)}`);
+    assert.equal(body.as_of, "2026-01-01T01:00:00.000Z");
+    assert.deepEqual(body.temporal_conditions, facts);
+    assert.equal(body.guardrails.passed, true);
+    assert.equal(body.generator, mode === "deterministic" ? "mock" : "openai");
+  }
+  assert.equal(calls.length, 1);
+  const providerBody = JSON.parse(calls[0]!);
+  const material = JSON.parse(providerBody.input[1].content[0].text);
+  assert.equal(material.context.context_kind, "condition_snapshot");
+  assert.deepEqual(JSON.parse(material.context.evidence_anchors[0].claim), facts.conditions);
+  assert.match(providerBody.input[0].content[0].text, /fixed information cutoff/i);
+  for (const omitted of [hidden, "7654321", "UNTRUSTED_ACTION", "challenge demo", "Cockpit screenshot"]) {
+    assert(!calls[0]!.includes(omitted), omitted);
+  }
+  for (const payload of [{ context }, { temporal_conditions: facts },
+    { condition_snapshot: { ...snapshot, conditions: [{ ...selector, op: ["gte"] }] } },
+    { condition_snapshot: { ...snapshot, decision_at: "2026-02-30T00:00:00Z" } },
+    { condition_snapshot: { ...snapshot, information_cutoff: "2026-01-01T02:00:00Z" } },
+  ]) assert.equal((await handler(request(payload))).status, 400);
+  assert.equal(calls.length, 1);
 }
 
 function temporalRequest(

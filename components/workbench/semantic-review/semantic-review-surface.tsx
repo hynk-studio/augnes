@@ -8,7 +8,7 @@ import { readWorkExpectationDraft, workExpectationScopeKey } from "./work-expect
 import { ProjectClientScopeProvider, useProjectClientFetch, useProjectClientScope } from "./project-client-scope";
 import { RetainedReviewLookupPanel } from "./retained-review-lookup";
 import { CurrentWorkSourceComparison, CurrentWorkSourceExcerpt } from "./current-work-source-comparison";
-import { WorkDecisionCriteria } from "./decision-criteria";
+import { WorkConditionPreview, WorkDecisionCriteria } from "./decision-criteria";
 import { REVIEW_LOOKUP_NOTE_MARKER } from "@/types/vnext/review-lookup";
 
 import { useRouter } from "next/navigation";
@@ -1083,6 +1083,7 @@ function ScopedSemanticReviewSurface({
                   headingRef={focusLinkedWorkHeading}
                   definition={firstWorkInitialization.current_work}
                   decisionCriteria={firstWorkInitialization.decision_criteria}
+                  conditionPreview={firstWorkInitialization.temporal_condition_preview}
                   selectedSources={firstWorkInitialization.selected_source_context}
                   packetFingerprint={firstWorkInitialization.current_packet?.packet_fingerprint} onAccessRefused={locked}
                   previousPreparation={firstWorkInitialization.previous_preparation}
@@ -1293,6 +1294,7 @@ function CurrentWorkDefinitionPanel({
   projectId, resultBasis,
   definition,
   decisionCriteria,
+  conditionPreview,
   selectedSources,
   packetFingerprint, onAccessRefused,
   snapshotExport,
@@ -1309,6 +1311,7 @@ function CurrentWorkDefinitionPanel({
   onPrepareNew: () => void;
   definition: ProjectWorkDefinitionV01;
   decisionCriteria: ProjectWorkInitializationV01["decision_criteria"];
+  conditionPreview: ProjectWorkInitializationV01["temporal_condition_preview"];
   selectedSources: ProjectWorkInitializationV01["selected_source_context"];
   packetFingerprint?: string;
   onAccessRefused: (code?: string) => void;
@@ -1341,6 +1344,7 @@ function CurrentWorkDefinitionPanel({
         <p data-current-work-goal>{definition.goal}</p>
       </div>
       {decisionCriteria && <WorkDecisionCriteria criteria={decisionCriteria} notes={selectedSources ?? []} />}
+      {conditionPreview && <WorkConditionPreview preview={conditionPreview} notes={selectedSources ?? []} />}
       <div className={styles.materialCard}>
         <strong>Success criteria</strong>
         <ul>

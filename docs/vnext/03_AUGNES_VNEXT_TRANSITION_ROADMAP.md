@@ -919,6 +919,34 @@ judgments. When a request omits its context,
 When reusing a caller, check whether its inputs and permitted results fit the
 actual task. See [selective model application](#selective-model-application-across-local-and-web-work).
 
+For a historical decision, `POST /api/temporal-interpretation/preview` accepts
+an optional `condition_snapshot` alongside the ordinary project selection and
+execution mode. Provide `decision_at`, a fixed `information_cutoff`, up to 128
+`records` and up to eight `conditions`. Each record has a unique `ref` and
+`recorded_at`. A selector names its `ref`, timestamp `field`, `direction`
+(`elapsed` or `remaining`), `op` (`lt`, `lte`, `gt`, `gte`) and
+`threshold_s` in seconds. For a duration declared by a record use
+`threshold_ref` and `threshold_field: "duration_s"`. The host returns signed
+`seconds` and `met`, `not_met` or `unknown` in `temporal_conditions`.
+A future record stays unavailable as the decision clock advances. A deadline
+can already be known. An occurrence field requires a reported event, with
+modality omitted or set to `observed`. The caller selects the sources and
+the host performs the comparisons. `execution_mode: "deterministic"` exercises
+the route locally. The [projector](../../lib/temporal-interpretation/conditions.ts)
+also runs independently of the gateway.
+
+Authenticated [work review](../../lib/temporal-interpretation/prospective-conditions.ts)
+uses the same projector on the selected, project-scoped packet. Its
+`temporal_condition_preview` freezes evidence at packet generation, compares
+the packet expiry, agenda premise expiry and deadline at review time, and
+links report ages to the methods that name their evidence. Expiry uses an
+exclusive upper boundary. A deadline includes equality. Each alternative
+retains its declared conditions and visible source references. A report's
+age uses the time the selected report was observed. Inspection results in
+this snapshot must name the same agenda. The ordinary decision handoff also
+considers retained evidence under its existing rules. Each excerpt retains
+its declared provenance and the preview confers no execution authority.
+
 #### Platform responsibilities across local, web and external participants
 
 These logical responsibilities connect the customer-facing direction to current
