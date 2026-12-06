@@ -42,7 +42,7 @@ import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
 import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, LARGE_PAIR_REQUEST_BYTES, EXCHANGE_REQUEST_BYTES, historyFiles, selectedFiles, validateFileExport } from "./files";
-import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, enrollmentForm, listingProjectId, listingSelection, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
+import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { append, completeExport, downloadFile, eraseWork, headBinding, headsCurrent, listWork, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
@@ -151,10 +151,12 @@ export async function handle(request:Request,env:Environment,principal:Principal
     if(listingRoute && !directoryEnabled(env)) fail('not_found',404);
     const successor=path.match(/^\/(continue|api\/continuation)\/([a-f0-9-]{36})(.*)$/);
     const participant=path.match(/^\/(participate|api\/participation)\/([a-f0-9-]{36})(.*)$/);
+    const applicant=path.match(/^\/(apply|api\/applications)\/([a-f0-9-]{36})(\/[a-z.]+)?$/);
+    const emailApplication=applicant && UUID.test(applicant[2]) && emailApplicantMode(env);
     const publicHome=path==='/'&&!url.search&&!request.headers.has('x-web-planning-project') || path==='/projects';
     const receivedPage=path==='/shared-work' || path==='/api/shared-work';
     const sharedEntry=sharedHomeEnabled(env) && (publicHome||receivedPage||path==='/continuation.js'||path==='/style.css');
-    const betaPath=publicHome || listingRoute || betaPublicationRoute(path,env) || path==='/beta/enroll' || path==='/file-requests' || (participant && betaFileRoute(participant)) || betaProjectRoute(path);
+    const betaPath=publicHome || listingRoute || betaPublicationRoute(path,env) || path==='/beta/enroll' || path==='/file-requests' || (participant && betaFileRoute(participant)) || emailApplication || betaProjectRoute(path);
     const beta=principal.ingress==='public-recipient' && betaPath && sharedHomeEnabled(env) && betaEnabled(env)
       && env.PARTICIPATION_MODE==='verified-recipient-v1' && await betaSchemaReady(env.DB);
     const canIssueBetaLinks=env.PUBLIC_RECIPIENT_ORIGIN===env.APP_ORIGIN;
@@ -186,7 +188,6 @@ export async function handle(request:Request,env:Environment,principal:Principal
         return publicRequestResponse({error:e instanceof Refusal?e.code:'storage_unavailable'},true,e instanceof Refusal?e.status:503);
       }
     }
-    const applicant=path.match(/^\/(apply|api\/applications)\/([a-f0-9-]{36})(\/[a-z.]+)?$/);
     if(applicant&&UUID.test(applicant[2])){
       const access=authorizeApplicant(request,env,principal,applicant[2]),suffix=applicant[3]??'';
       if(applicant[1]==='apply' && !suffix && request.method==='GET'){

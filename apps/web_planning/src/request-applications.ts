@@ -1,4 +1,5 @@
-import { applicationMode, login, projectEntryEnabled, requireScope, type Access, type ApplicantAccess, type Environment } from './access';
+import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicantAccess, type Environment } from './access';
+import { betaPublicationOwner } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
 import { prepareGrantDisclosure, verifyGrantSelection } from './participation';
 import { ownedPublication, readPublicRequest } from './public-requests';
@@ -92,13 +93,18 @@ function identifier(value:unknown):string {
   if(typeof value!=='string'||!UUID.test(value)) fail('invalid_application');
   return value;
 }
+function applicantProject(env:Environment):string {
+  // Scope the target publication, leaving all live offers in the workspace
+  // counted against the verified person's existing pending-offer limit.
+  return emailApplicantMode(env) ? ' AND '+betaPublicationOwner : '';
+}
 async function readApplicant(s:ApplicantAccess) {
   const row=await s.DB.prepare(`${publications}
     SELECT p.material_fingerprint AS publication_fingerprint,${applicationColumns},EXISTS(
       SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient IS NOT ?
     ) AND a.application_id IS NULL AND ${capacity} AS available
     FROM scoped p LEFT JOIN web_planning_request_application a ON a.publication_id=p.publication_id AND a.applicant_hash=?
-    WHERE p.publication_id=?`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,s.principalHash,s.publicationId)
+    WHERE p.publication_id=?${applicantProject(s.env)}`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,s.principalHash,s.publicationId)
     .first<ApplicationRow & {publication_fingerprint:string;available:number}>();
   if(!row) fail('application_unavailable',404);
   return row;
@@ -131,7 +137,7 @@ export async function submitApplication(s:ApplicantAccess,input:Input) {
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires)
     SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})
     FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient IS NOT ?
-      AND ${capacity} ON CONFLICT DO NOTHING`)
+      AND ${capacity}${applicantProject(s.env)} ON CONFLICT DO NOTHING`)
     .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash).run();
   const saved=await readApplicant(s);
@@ -248,7 +254,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
       AND NOT EXISTS(SELECT 1 FROM web_planning_request_application other WHERE other.publication_id=a.publication_id AND other.decision_operation_id=?)
       AND EXISTS(SELECT 1 FROM ${table} p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
         AND p.material_fingerprint=a.material_fingerprint AND p.material_fingerprint=? AND p.issuer_hash=?
-        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash AND ${quota})`)
+        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash AND ${quota}${approve?applicantProject(s.env):''})`)
     .bind(...publicationScopeValues(s.env),decision,op,digest,grantId,pub,id,prior.applicant_hash,prior.applicant_login,
       approve?input.expires:prior.expires,op,workId,s.project_id,publication.row.material_fingerprint,s.principalHash);
   if(approve && prepared) {

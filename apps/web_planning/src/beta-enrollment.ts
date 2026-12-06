@@ -22,6 +22,14 @@ export function betaEnabled(env:Environment):boolean {
   return env.PUBLIC_BETA_MODE === 'capped-email-v1';
 }
 
+// For queries with a publication row named p. An email applicant can only
+// receive a usable return grant for a project enrolled by its current owner.
+export const betaPublicationOwner=`EXISTS(SELECT 1 FROM web_planning_beta_author b
+  JOIN web_planning_workspace w ON w.workspace_id=b.workspace_id AND w.project_id=b.project_id
+    AND w.owner_login_hash=b.principal_hash AND w.singleton<>1
+  WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id AND b.principal_hash=p.issuer_hash
+    AND w.author_ref=json_extract(p.material,'$.issuer_ref'))`;
+
 export async function betaSchemaReady(db:Database):Promise<boolean> {
   const ready=await db.prepare(`SELECT 1 AS ready WHERE (SELECT COUNT(*) FROM sqlite_master WHERE
     (type='table' AND name='web_planning_beta_author') OR

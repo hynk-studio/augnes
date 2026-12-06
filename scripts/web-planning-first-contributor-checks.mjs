@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
+import { checkEmailApprovalWithdrawal } from './web-planning-application-races.mjs';
 
 function file(name, text) {
   const bytes = Buffer.from(text);
@@ -35,7 +36,7 @@ async function sessionAt(server, url, identity, project) {
   } };
 }
 
-export async function checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, submitListing, passed }) {
+export async function checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, emailApplicantLogin, emailBindings, submitListing, passed }) {
   const { project, saved } = beta;
   const scope = { workspace_id: project.workspace_id, project_id: project.project_id };
   const work = '/api/work/' + saved.work_id;
@@ -43,6 +44,7 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   const managePage = '/publications/' + project.project_id + '/' + saved.work_id;
   const author = cookie => sessionAt(server, publicOrigin + managePage, { cookie }, project);
   const owner = await author(beta.session.cookies);
+  const publicRead = async path => read(await server.mf.dispatchFetch(new URL(path, publicOrigin).href));
   assert.match(beta.session.html, /id="manage-publication"/);
   assert.match(owner.html, /id="preview"/);
   assert.match(owner.html, /id="confirm-publication"/);
@@ -70,15 +72,21 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   await owner.request(pub + '/create', { ...selection, confirm: '' }, 422);
   await owner.request(pub + '/create', { ...selection, expected: headBinding(saved) }, 409);
   assert.equal((await owner.request(pub + '/resolve', { ...scope, publication_id: id })).outcome, 'unknown');
-  assert.equal((await owner.request(pub + '/create', selection)).id, id);
+  const created = await owner.request(pub + '/create', selection);
+  assert.equal(created.id, id);
   assert.equal((await owner.request(pub + '/create', selection)).id, id);
   assert.deepEqual(await grants(), []);
+  if (emailApplicantLogin) {
+    assert.equal(created.link, publicOrigin + '/public-requests/' + id);
+    const unlisted = await publicRead(created.link + '.json');
+    assert.deepEqual(unlisted.summary, summary);
+    assert.equal(unlisted.intake, undefined);
+  }
 
-  const listing = { name: 'First contributor garden', purpose: summary.purpose, keywords: 'garden count',
+  const listing = { name: emailApplicantLogin ? 'Email applicant garden' : 'First contributor garden', purpose: summary.purpose, keywords: 'garden count',
     result_url: '/research/openrefine-recipes', publication_id: id };
-  await submitListing(id, listing);
-  const browse = (open = true) => '/public-projects.json?q=First+contributor+garden' + (open ? '&open=1' : '');
-  const publicRead = async path => read(await server.mf.dispatchFetch(new URL(path, publicOrigin).href));
+  await submitListing(beta, id, listing);
+  const browse = (open = true) => '/public-projects.json?' + new URLSearchParams({ q: listing.name, ...(open ? { open: '1' } : {}) });
   assert.deepEqual((await publicRead(browse())).projects, []);
   const intake = async (enabled, expected_version) => owner.request(management + '/intake',
     { ...scope, enabled, expected_version, operation_id: randomUUID() });
@@ -96,20 +104,44 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   assert.equal(applyUrl, requestOrigin + '/apply/' + id);
   assert(publicPage.includes(applyUrl));
   for (const material of [publicPage, JSON.stringify(projection), directory])
-    for (const value of ['PRIVATE_', 'owner-only.txt', 'count.txt', 'new-owner@example.test', '/participate/'])
+    for (const value of ['PRIVATE_', 'owner-only.txt', 'count.txt', beta.email, '/participate/'])
       assert(!material.includes(value), 'the public view omitted ' + value);
   passed('first contributor: a self-enrolled requester confirms a current grantless brief; only its accepting listing exposes a verified application link in HTML and JSON');
 
-  await enterApplicantHost();
-  const identity = email => ({ 'oai-authenticated-user-email': email });
+  const applicantHost = emailApplicantLogin ? enterOwnerHost : enterApplicantHost;
+  await applicantHost();
+  const sessions = new Map();
+  async function identity(email, fresh = false) {
+    if (!emailApplicantLogin) return { 'oai-authenticated-user-email': email };
+    const previous = sessions.get(email);
+    if (previous && !fresh) return { cookie: previous };
+    const cookie = await emailApplicantLogin(email, new URL(applyUrl).pathname);
+    assert.notEqual(cookie, previous);
+    sessions.set(email, cookie);
+    return { cookie };
+  }
   const approvedEmail = 'volunteer-one@example.test', declinedEmail = 'volunteer-two@example.test', stranger = 'observer@example.test';
-  const asApplicant = email => sessionAt(server, applyUrl, identity(email));
+  const asApplicant = async (email, fresh) => sessionAt(server, applyUrl, await identity(email, fresh));
   const api = '/api/applications/' + id;
   const denied = async (url, email) => {
-    const response = await server.mf.dispatchFetch(url, { headers: email ? identity(email) : {} });
+    const response = await server.mf.dispatchFetch(url, { headers: email ? await identity(email) : {} });
     await read(response, 403);
   };
-  await denied(applyUrl);
+  if (emailApplicantLogin) {
+    const unsigned = await server.mf.dispatchFetch(requestOrigin + api, {
+      headers: { 'oai-authenticated-user-email': approvedEmail },
+    });
+    await read(unsigned, 401);
+    const headers = await identity(approvedEmail);
+    for (const asset of ['/client.js', '/style.css'])
+      await read(await server.mf.dispatchFetch(requestOrigin + api + asset, { headers }));
+    const unsignedWrite = await server.mf.dispatchFetch(requestOrigin + api + '/apply', {
+      method: 'POST', headers: { ...headers, origin: requestOrigin, 'content-type': 'application/json' }, body: '{}',
+    });
+    await read(unsignedWrite, 403);
+  } else {
+    await denied(applyUrl);
+  }
   async function offer(email, text) {
     const client = await asApplicant(email);
     const before = await client.request(api);
@@ -118,7 +150,7 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     const pending = (await client.request(api + '/apply', body)).application;
     assert.equal(pending.status, 'pending');
     assert.equal(pending.grant_url, null);
-    assert.deepEqual((await (await asApplicant(email)).request(api)).application, pending);
+    assert.deepEqual((await (await asApplicant(email, true)).request(api)).application, pending);
     return pending;
   }
   const accepted = await offer(approvedEmail, 'I can independently count the rows.');
@@ -142,25 +174,30 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   assert.deepEqual(await grants(), []);
   const approval = { ...scope, application_id: accepted.id, operation_id: randomUUID(), decision: 'approve',
     indices: [0], expires: Date.now() + 3_600_000, brief: 'Recount the selected rows.', next_action: 'Return the counted total.' };
+  if (emailApplicantLogin) {
+    await checkEmailApprovalWithdrawal(server.db, emailBindings, beta, id, approval);
+    passed('first contributor: losing the enrolled owner immediately before approval leaves the offer undecided and issues no grant');
+  }
   // The same project owner may also be admitted to the private ingress. An
   // incomplete beta restore must keep its grant budget in force there, too.
-  const ownerEmail = 'new-owner@example.test';
-  await enterApplicantHost({ PROJECT_ADMITTED_EMAILS: JSON.stringify([ownerEmail]), PUBLIC_BETA_MODE: '' });
-  const privateOwner = await sessionAt(server, requestOrigin + managePage, identity(ownerEmail), project);
-  const trigger = await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_grant_quota'").first();
-  await server.db.prepare('DROP TRIGGER web_planning_beta_grant_quota').run();
-  try {
-    const blocked = await privateOwner.request(management + '/decide', approval, 503);
-    assert.equal(blocked.error, 'beta_grant_quota_unavailable');
-    const { application_id, operation_id } = approval;
-    const unresolved = await privateOwner.request(management + '/resolve', { ...scope, application_id, operation_id });
-    assert.equal(unresolved.outcome, 'unknown');
-    assert.equal((await privateOwner.request(management + '/decide', declineOperation)).status, 'declined');
-    assert.deepEqual((await privateOwner.request(work + '/participation')).grants, []);
-  } finally {
-    await server.db.prepare(trigger.sql).run();
+  if (!emailApplicantLogin) {
+    await enterApplicantHost({ PROJECT_ADMITTED_EMAILS: JSON.stringify([beta.email]), PUBLIC_BETA_MODE: '' });
+    const privateOwner = await sessionAt(server, requestOrigin + managePage, await identity(beta.email), project);
+    const trigger = await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_grant_quota'").first();
+    await server.db.prepare('DROP TRIGGER web_planning_beta_grant_quota').run();
+    try {
+      const blocked = await privateOwner.request(management + '/decide', approval, 503);
+      assert.equal(blocked.error, 'beta_grant_quota_unavailable');
+      const { application_id, operation_id } = approval;
+      const unresolved = await privateOwner.request(management + '/resolve', { ...scope, application_id, operation_id });
+      assert.equal(unresolved.outcome, 'unknown');
+      assert.equal((await privateOwner.request(management + '/decide', declineOperation)).status, 'declined');
+      assert.deepEqual((await privateOwner.request(work + '/participation')).grants, []);
+    } finally {
+      await server.db.prepare(trigger.sql).run();
+    }
+    await enterOwnerHost();
   }
-  await enterOwnerHost();
   const decision = await owner.request(management + '/decide', approval);
   assert.equal((await owner.request(management + '/decide', approval)).grant_id, decision.grant_id);
   assert.deepEqual((await grants()).map(g => [g.id, g.recipient, g.expires]), [[decision.grant_id, approvedEmail, approval.expires]]);
@@ -182,8 +219,13 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   assert.equal(resultOnly.result_url, listing.result_url);
   assert.equal(resultOnly.request_url, null);
 
-  await enterApplicantHost();
-  const approved = (await (await asApplicant(approvedEmail)).request(api)).application;
+  if (emailApplicantLogin) {
+    const closed = await publicRead(created.link + '.json');
+    assert.deepEqual(closed.summary, summary);
+    assert.equal(closed.intake, undefined);
+  }
+  await applicantHost();
+  const approved = (await (await asApplicant(approvedEmail, true)).request(api)).application;
   assert.equal(approved.status, 'approved');
   const grantUrl = new URL(approved.grant_url);
   assert.equal(grantUrl.href, requestOrigin + '/participate/' + decision.grant_id);
@@ -191,7 +233,7 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   assert.equal(declined.status, 'declined');
   assert.equal(declined.grant_url, null);
   const grantApi = '/api/participation/' + decision.grant_id;
-  const contributor = await sessionAt(server, grantUrl.href, identity(approvedEmail));
+  const contributor = await sessionAt(server, grantUrl.href, await identity(approvedEmail));
   const view = await contributor.request(grantApi);
   assert.equal(view.items[0].message, approval.brief);
   assert.deepEqual(view.items[0].files.map(f => f.name), ['count.txt']);
@@ -226,7 +268,10 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   assert.equal(await ownerApi(checked.decisions[0].download), resultBytes);
   await ownerApi(pub + '/revoke', { publication_id: id });
   await ownerApi(work + '/participation/revoke', { grant_id: decision.grant_id });
-  await enterApplicantHost();
+  if (emailApplicantLogin) {
+    assert.deepEqual(await publicRead(created.link + '.json'), { schema: 'augnes.public-request.v2', id, status: 'withdrawn', available: false });
+  }
+  await applicantHost();
   assert.equal((await (await asApplicant(approvedEmail)).request(api)).application.grant_url, null);
   await denied(requestOrigin + download, approvedEmail);
   passed('first contributor: a new owner login records checked use of the exact returned bytes; publication withdrawal and recipient revocation remain available');
