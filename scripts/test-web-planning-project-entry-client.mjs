@@ -6,13 +6,20 @@ import { pathToFileURL } from 'node:url';
 
 export async function checkProjectEntryClient(){
   const source=await readFile(new URL('../apps/web_planning/src/projects-client.js.txt',import.meta.url),'utf8');
-  const elements=new Map(),calls=[],responses=[],locations=[];
+  const elements=new Map(),calls=[],responses=[],locations=[],planReads=[];
   let beta=false,listedProjects=[];
   const element=id=>{if(!elements.has(id))elements.set(id,{value:id==='project-name'?'   ':'test '+id,disabled:false,hidden:false,textContent:'',children:[],
-    hasAttribute:name=>beta&&id==='project-entry'&&name==='data-beta-author',replaceChildren(){this.children=[];},append(child){this.children.push(child);}});return elements.get(id);};
+    hasAttribute:name=>beta&&id==='project-entry'&&name==='data-beta-author',setAttribute(name,value){this[name]=value;},
+    get isConnected(){return id==='project-entry'||!!this.parent?.isConnected;},
+    replaceChildren(...items){for(const child of this.children){child.parent=null;child.detachments=(child.detachments??0)+1;}this.children=[];this.append(...items);},
+    append(...items){for(const child of items){child.parent=this;this.children.push(child);}}});return elements.get(id);};
+  element('project-entry').append(element('projects'));
   const context=vm.createContext({console,crypto,AbortSignal,Error,JSON,location:{assign:url=>locations.push(url)},
     window:{addEventListener(){}},document:{querySelector:()=>({content:'csrf'}),getElementById:element,createElement:()=>element(crypto.randomUUID())},
     fetch:async(path,options)=>{
+      if(path==='/api/project/continuation')return new Promise(resolve=>{
+        planReads.push({options,reply:(data,status=200)=>resolve(new Response(JSON.stringify(data),{status,headers:{'X-Web-Planning-Response':'1'}}))});
+      });
       if(options.method==='POST'){calls.push(JSON.parse(options.body));const status=responses.shift();return new Response(JSON.stringify(status===200?{project:{project_id:'11111111-1111-4111-8111-111111111111'}}:{error:status===422?'invalid_relation_text':status===409?'beta_project_limit':'storage_unavailable'}),{status,headers:{'X-Web-Planning-Response':'1'}});}
       return new Response(JSON.stringify({projects:listedProjects,next:null}),{headers:{'X-Web-Planning-Response':'1'}});
     },
@@ -49,5 +56,51 @@ export async function checkProjectEntryClient(){
   assert.equal(element('projects').children[0].children[0].href,locations[0]);
   assert.match(element('project-status').textContent,/Open it from your project list/);
   console.log('beta project entry: empty home opens creation and a concurrent creation reopens the existing project list');
+
+  beta=false;
+  const first={workspace_id:crypto.randomUUID(),project_id:crypto.randomUUID(),author_ref:crypto.randomUUID(),
+    continuation_work_id:crypto.randomUUID(),name:'Workshop'};
+  listedProjects=[first,{...first,project_id:crypto.randomUUID(),continuation_work_id:null,name:'Earlier project'}];
+  await vm.runInContext('projects()',context);
+  const [current,legacy]=element('projects').children;
+  assert.equal(legacy.children.length,1);
+  assert.equal(planReads.length,0);
+  const preview=current.children[1];
+  const toggle=open=>{preview.open=open;return preview.ontoggle();};
+  const text=node=>[node.textContent,...node.children.map(text)].join(' ');
+  const saved={workspace_id:first.workspace_id,project_id:first.project_id,author_ref:first.author_ref,work_id:first.continuation_work_id,
+    revision:2,fingerprint:'sha256:'+'b'.repeat(64),definition:{goal:'Correct the notice'},sources:[
+      {why_included:'Open question',bounded_summary:'Which entrance?',compatibility_source_ref:{external_id:'venue reply'}},
+      {why_included:'Next check',bounded_summary:'Read the venue map',compatibility_source_ref:{external_id:'map v2'}},
+      {why_included:'New candidate',bounded_summary:'Separate interpretation'},
+    ]};
+  const old=toggle(true);
+  assert.deepEqual(Object.keys(planReads[0].options.headers),['X-Web-Planning-Project']);
+  assert.equal(planReads[0].options.headers['X-Web-Planning-Project'],first.project_id);
+  assert.equal(planReads[0].options.method,'GET');
+  await toggle(false);
+  const fresh=toggle(true);
+  planReads[1].reply({saved});await fresh;
+  planReads[0].reply({saved:{...saved,revision:1,definition:{goal:'Old goal'}}});await old;
+  assert.equal(preview.children[0].detachments??0,0,'leave the keyboard-focused summary attached while opening and closing');
+  const visible=text(preview);
+  for(const value of ['revision 2',saved.fingerprint,saved.work_id,'Correct the notice','Which entrance?','map v2','Read the venue map'])assert(visible.includes(value),value);
+  assert.doesNotMatch(visible,/Old goal|Separate interpretation/);
+  await toggle(false);
+  const noNotes=toggle(true);
+  planReads.at(-1).reply({saved:{...saved,sources:[saved.sources[2]]}});await noNotes;
+  assert.match(text(preview),/None labeled in this revision/);
+  assert.doesNotMatch(text(preview),/Read the venue map|Separate interpretation/);
+  await toggle(false);
+  const mismatched=toggle(true);
+  planReads.at(-1).reply({saved:{...saved,work_id:crypto.randomUUID(),definition:{goal:'Other work'}}});await mismatched;
+  assert.match(text(preview),/could not be read/);
+  assert.doesNotMatch(text(preview),/Other work|Correct the notice/);
+  await toggle(false);
+  const lost=toggle(true);
+  planReads.at(-1).reply({error:'access_denied'},403);await lost;
+  assert.match(text(element('project-entry')),/Access unavailable/);
+  assert.doesNotMatch(text(element('project-entry')),/Workshop|venue/);
+  console.log('project plan previews: explicit scoped reads, exact saved fields and reference, legacy navigation, stale resolution, wrong-work refusal and access loss');
 }
 if(import.meta.url===pathToFileURL(process.argv[1]).href)await checkProjectEntryClient();

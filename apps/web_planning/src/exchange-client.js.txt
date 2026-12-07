@@ -437,7 +437,10 @@ function addReturnReferences(container, returned, index, file) {
     const rows = table.createTBody(), message = document.createElement('p'), more = document.createElement('button');
     message.setAttribute('role', 'status');
     more.type = 'button'; more.hidden = true; table.hidden = true;
-    panel.append(table, message, more);
+    const scope = document.createElement('p'), workList = document.createElement('a');
+    workList.href = '#project-work-heading'; workList.textContent = 'Check other saved work in this project';
+    scope.append('This table covers decisions that directly cite this file version. ', workList, ' to look for other dependencies.');
+    panel.append(table, message, more, scope);
     let after = null;
     async function readPage() {
       more.disabled = true;

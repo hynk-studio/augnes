@@ -176,6 +176,8 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await c.eval(panel + '.querySelector("tbody summary").click()');
   const text = await c.eval(panel + '.querySelector("tbody").innerText');
   for (const expected of [later, 'Reassessment evidence', 'retained', cited.fingerprint, 'Label the six kits.']) assert(text.includes(expected));
+  await c.eval(panel + '.querySelector(\'a[href="#project-work-heading"]\').click()');
+  assert.equal(await c.eval('document.activeElement.id'), 'project-work-heading');
   checks.push('Exact venue return leads the owner CLI and browser to the saved reassessment of a different adopted file');
   // A fresh browser finds the new work by title. Read both sets of bytes
   // in visible controls, while a later inspection preserves an unrelated draft.

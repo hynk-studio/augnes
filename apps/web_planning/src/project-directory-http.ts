@@ -1,17 +1,33 @@
 import { emailApplicantMode, requestOrigin, type Environment } from './access';
+import { betaEnabled } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
 import { style } from './page';
 import { directoryEnabled, directoryHasRequest, readDirectory } from './project-directory';
 import { directoryPage, hasDirectorySelection } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { readPublicRequest } from './public-requests';
-import { publicResearchPages, publicResearchStyle } from './public-research';
+import { publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
 
-export const browseDirectoryLink = `<p>You can read public projects without an account. Applying to an open request uses no requester place. Enrolling to start your own project uses one.
-  <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide for people and agents</a></p>
-  <p><a href="/public-projects">Browse public projects</a>
-  · <a href="/public-projects.json" type="application/json">Project directory (JSON)</a></p>`;
+export const publicEntryPath = '/public-entry.json';
+const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
+const participation = 'Each public request lists what to return, who will check it and how to participate. An offer uses no requester place. Private files require a separate grant.';
+export const browseDirectoryLink = `<section aria-label="Public projects">
+  <p><a href="${directoryLinks.html}">Browse public projects</a>
+  · <a href="${directoryLinks.json}" type="application/json">Project directory (JSON)</a></p>
+  <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide for people and agents</a></p></section>`;
+
+export function publicEntry(env: Environment) {
+  const enrollment = betaEnabled(env) ? (env.BETA_ENROLLMENT === 'open'
+    ? { status: 'check_after_sign_in', message: 'Sign in to check whether a place is available for a new private project.' }
+    : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
+  return {
+    schema: 'augnes.public-entry.v1', access: 'public_read',
+    title: 'Explore project evidence', description: 'Follow a result back to its sources and see how the project reached its decision. Public reading is open without an account.',
+    examples: publicResearchExamples, directory: directoryEnabled(env) ? directoryLinks : null,
+    participation, requester_enrollment: enrollment,
+  };
+}
 
 const headers = {
   'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
@@ -26,8 +42,11 @@ function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
 }
 
-export function researchResponse(request:Request, url:URL):Response|undefined {
+export function researchResponse(request:Request, url:URL, recipientEnv?:Environment):Response|undefined {
   if(url.search) return;
+  if(recipientEnv && url.pathname===publicEntryPath)
+    return request.method==='GET' || request.method==='HEAD'
+      ? readResponse(request,JSON.stringify(publicEntry(recipientEnv)),'application/json; charset=utf-8') : readOnly();
   if(url.pathname==='/auth/style.css' && request.method==='GET')
     return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
   const page=publicResearchPages.get(url.pathname);
