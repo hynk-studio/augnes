@@ -97,7 +97,7 @@ ${!a.betaAuthor && a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'?'<button id=
 <form id="exchange-form" hidden><fieldset id="exchange-fields"><legend id="exchange-legend">New file request</legend>
 <label for="exchange-message" id="exchange-message-label">What would you like done?</label><textarea id="exchange-message" required maxlength="500" rows="2"></textarea>
 <div id="exchange-file-fields"><label for="exchange-upload">Files to send</label><input id="exchange-upload" type="file" multiple required><p class="hint">Up to 8 files, 6 MiB each and 7 MiB together. This task retains up to 16 distinct files and 8 MiB across exchanges. A short review file can answer a large original.</p><label id="exchange-review-field" for="exchange-review" hidden>Or write a review to return as review.md (up to 32 KiB)<textarea id="exchange-review"></textarea></label></div>
-<div id="timing-compose" hidden><label><input id="timing-enable" type="checkbox">Set receipt and release terms</label>
+<div id="timing-compose" hidden><label for="timing-enable"><input id="timing-enable" type="checkbox">Set receipt and release terms</label>
 <fieldset id="timing-terms" hidden disabled><legend class="sr-only">Receipt and release terms</legend>
 <p class="hint">Adds augnes-return-terms.v1.json to the request. You can attach seven other files. Select the terms file separately if you want to share it with a participant.</p>
 <label for="timing-filename">Expected returned filename</label><input id="timing-filename" required maxlength="160" placeholder="e.g. approved-copy.md">
