@@ -1,0 +1,114 @@
+const returnTermsFilename = 'augnes-return-terms.v1.json';
+
+function updateReturnTimingForm() {
+  const request = !!exchangeDraft && !exchangeDraft.basis;
+  const enabled = request && $('timing-enable').checked;
+  $('timing-compose').hidden = !request;
+  $('timing-terms').hidden = $('timing-terms').disabled = !enabled;
+  const scheduled = enabled && $('timing-publish').value === 'not_before';
+  $('timing-not-before-field').hidden = $('timing-not-before').disabled = !scheduled;
+}
+$('timing-enable').onchange = updateReturnTimingForm;
+$('timing-publish').oninput = updateReturnTimingForm;
+
+function utcTimingField(id) {
+  const value = $(id).value;
+  const time = Date.parse(value + 'Z');
+  if (!/^\d{4}-\d\d-\d\dT/.test(value) || !Number.isFinite(time))
+    throw Error('Enter a complete UTC date and time.');
+  return new Date(time).toISOString();
+}
+
+function addDeclaredReturnTerms(files) {
+  if (!$('timing-enable').checked) return;
+  if (files.some(file => file.name === returnTermsFilename))
+    throw Error('Choose either the attached terms file or the timing form to supply the terms.');
+  if (files.length >= 8) throw Error('The timing terms use one file slot. Choose up to seven other files.');
+  const filename = $('timing-filename').value, sha256 = $('timing-sha').value || null;
+  if (!filename.trim() || !filename.isWellFormed() || new TextEncoder().encode(filename).length > 160 ||
+      /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069/\\]/u.test(filename) ||
+      ['.', '..', returnTermsFilename].includes(filename))
+    throw Error('Enter the exact returned filename (up to 160 UTF-8 bytes, without a path).');
+  if (sha256 !== null && !/^sha256:[0-9a-f]{64}$/.test(sha256))
+    throw Error('Use sha256: followed by 64 lowercase hex digits or leave the digest blank.');
+  const publish = $('timing-publish').value;
+  const terms = {
+    profile: 'augnes.return-terms.v1', filename, sha256,
+    receipt_deadline: utcTimingField('timing-deadline'), publish,
+    not_before: publish === 'not_before' ? utcTimingField('timing-not-before') : null,
+  };
+  files.push(new File([JSON.stringify(terms)], returnTermsFilename, {type: 'application/json'}));
+}
+
+function exchangeRecoveryFiles(marker) {
+  let instruction = marker.files.map(file => file.name).join(', ');
+  if (marker.basis) instruction += '. For an in-page edit, reopen the original text.';
+  else if (marker.files.some(file => file.name === returnTermsFilename))
+    instruction += '. Re-enter the same timing terms or attach their exact JSON file.';
+  return instruction;
+}
+
+function showReturnTiming(box, data, request, selection, selectedFile) {
+  const answers = {yes: 'Yes', no: 'No', unknown: 'Unknown'};
+  const marks = [data.deadline_passed, data.timely_return, data.release_eligible];
+  if (!sameExchangeRef(data.request, request) || data.ledger?.work_id !== request.work_id ||
+      (selection === null ? data.selection !== null :
+        !sameExchangeRef(data.selection?.returned, selection.returned) || data.selection.index !== selection.index ||
+        !sameExchangeRef(data.receipt?.ref, selection.returned) || data.receipt.file?.name !== selectedFile.name ||
+        data.receipt.file.digest !== selectedFile.digest) ||
+      !['declared', 'missing', 'invalid'].includes(data.terms_status) || marks.some(mark => !Object.hasOwn(answers, mark)))
+    throw Error('timing_record_unavailable');
+  const list = document.createElement('dl');
+  const add = (label, value) => {
+    const term = document.createElement('dt'), detail = document.createElement('dd');
+    term.textContent = label; detail.textContent = value; list.append(term, detail);
+  };
+  add('Receipt deadline passed', answers[data.deadline_passed]);
+  add('Matching file received by deadline', answers[data.timely_return]);
+  add('Release condition satisfied now', answers[data.release_eligible]);
+  add('Decision time', data.decision_at);
+  add('Evidence cutoff', data.information_cutoff);
+  add('Original request', returnRef(data.request));
+  add('Work history checked through', returnRef(data.ledger));
+  if (data.terms_file) add('Terms file', data.terms_file.name + ' · ' + data.terms_file.digest);
+  if (data.terms_status === 'declared') {
+    const terms = data.terms;
+    const option = [...$('timing-publish').options].find(entry => entry.value === terms.publish);
+    if (!option) throw Error('timing_record_unavailable');
+    add('Required return', terms.filename + ' · ' + (terms.sha256 || 'any version with this exact filename'));
+    add('Inclusive receipt deadline', terms.receipt_deadline);
+    add('Declared release condition', option.textContent + (terms.not_before ? ' · ' + terms.not_before : ''));
+  } else {
+    add('Declared terms', data.terms_status === 'missing' ?
+      'The request has no structured timing terms.' : 'The saved terms could not be interpreted.');
+  }
+  if (data.receipt) {
+    add('Recorded return', returnRef(data.receipt.ref) + ' · ' + data.receipt.recorded_at);
+    if (data.receipt.file) add('Returned file', data.receipt.file.name + ' · ' + data.receipt.file.digest);
+    else add('Returned file', 'No matching file identity established for this view.');
+  } else add('Recorded return', 'No returned version in the work history checked at this cutoff.');
+  box.replaceChildren(list);
+}
+
+function addReturnTiming(container, request, selection = null, selectedFile = null) {
+  const panel = document.createElement('details'), summary = document.createElement('summary');
+  const result = document.createElement('div'), refresh = document.createElement('button');
+  panel.className = 'return-timing'; summary.textContent = 'Check receipt and release timing';
+  result.setAttribute('aria-live', 'polite'); refresh.type = 'button'; refresh.textContent = 'Refresh timing';
+  panel.append(summary, result, refresh);
+  returnText(panel, 'This check reads the saved request and returns. Adoption and publication require separate decisions.');
+  container.append(panel);
+  async function read() {
+    if (refresh.disabled) return;
+    refresh.disabled = true; result.textContent = 'Checking the saved request and returns…';
+    try {
+      const data = await api('/api/work/' + request.work_id + '/return-timing', {request, selection});
+      if (!accessLost && panel.isConnected) showReturnTiming(result, data, request, selection, selectedFile);
+    } catch {
+      if (!accessLost && panel.isConnected)
+        result.textContent = 'Unknown. Timing records could not be read. Receipt and release remain unconfirmed.';
+    } finally { refresh.disabled = false; }
+  }
+  panel.ontoggle = () => { if (panel.open) read(); };
+  refresh.onclick = read;
+}

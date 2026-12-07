@@ -4,6 +4,130 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+export async function browserReturnTiming({c, origin, root, click, set, saved, settled, wait, navigate, checks, requests}) {
+  const goal = 'Gallery caption timing', filename = 'caption.md', termsFile = 'augnes-return-terms.v1.json';
+  const dir = path.join(root, 'caption-timing'), returned = path.join(dir, 'returned');
+  await mkdir(returned, {recursive: true});
+  const original = path.join(dir, filename), correct = path.join(returned, filename), other = path.join(returned, 'notes.txt');
+  const corrected = 'Approved caption.\n', requiredHash = 'sha256:' + createHash('sha256').update(corrected).digest('hex');
+  await Promise.all([writeFile(original, 'Draft caption.\n'), writeFile(correct, corrected), writeFile(other, 'Review notes')]);
+  const cutoff = new Date(Date.now() + 86400000).toISOString(), embargo = new Date(Date.now() + 172800000).toISOString();
+  async function pick(files) {
+    const {root: dom} = await c.send('DOM.getDocument');
+    const {nodeId} = await c.send('DOM.querySelector', {nodeId: dom.nodeId, selector: '#exchange-upload'});
+    await c.send('DOM.setFileInputFiles', {nodeId, files});
+  }
+  async function setTerms() {
+    await click(c, 'timing-enable');
+    await set(c, 'timing-filename', filename); await set(c, 'timing-sha', requiredHash);
+    await set(c, 'timing-deadline', cutoff.slice(0, -1));
+    await set(c, 'timing-publish', 'not_before'); await set(c, 'timing-not-before', embargo.slice(0, -1));
+  }
+  const article = revision => "$('exchange-version-" + revision + "').closest('article')";
+  const panel = root => root + ".querySelector('.return-timing')";
+  async function facts(root, refresh = false) {
+    const target = panel(root);
+    await c.eval(refresh ? target + ".querySelector('button').click()" : target + '.open=true');
+    await wait(() => c.eval(target + ".querySelector('dl')!==null && !" + target + ".querySelector('button').disabled"), 'timing evidence');
+    return c.eval("Object.fromEntries([..." + target + ".querySelectorAll('dt')].map(t=>[t.textContent,t.nextElementSibling.textContent]))");
+  }
+  const marks = facts => ['Receipt deadline passed', 'Matching file received by deadline', 'Release condition satisfied now'].map(key => facts[key]);
+  const writes = () => requests.filter(r => r.path.endsWith('/exchanges/save'));
+  await navigate(c, origin + '/'); await wait(() => c.eval("!!$('new-work') && !busy"), 'private workspace');
+  const legacyJSON = '{"legacy":"ordinary attachment with its original bytes"}';
+  const legacyPath = path.join(dir, termsFile); await writeFile(legacyPath, legacyJSON);
+  await click(c, 'new-work'); await set(c, 'goal', 'Read an older attachment'); await set(c, 'criteria', 'Read its saved bytes');
+  await click(c, 'save'); await saved(c, 1);
+  await click(c, 'exchange-new'); await set(c, 'exchange-message', 'Read the supplied JSON.'); await pick([legacyPath]);
+  await click(c, 'exchange-submit'); await saved(c, 2);
+  assert.deepEqual(marks(await facts(article(2))), ['Unknown', 'Unknown', 'Unknown']);
+  await c.eval(article(2) + ".querySelector('[aria-label=\"Read " + termsFile + " as text\"]').click()"); await settled(c);
+  assert.equal(await c.eval(article(2) + ".querySelector('pre').textContent"), legacyJSON);
+
+  await click(c, 'new-work'); await set(c, 'goal', goal); await set(c, 'criteria', 'Review the approved version');
+  await click(c, 'save'); await saved(c, 1);
+  await click(c, 'exchange-new'); await set(c, 'exchange-message', 'Legacy request. The old note mentioned a Friday deadline.');
+  await pick([original]); await click(c, 'exchange-submit'); await saved(c, 2);
+  assert.deepEqual(marks(await facts(article(2))), ['Unknown', 'Unknown', 'Unknown']);
+
+  await click(c, 'exchange-new'); await set(c, 'exchange-message', 'Check the caption and hold for its release.');
+  await setTerms();
+  const extra = Array.from({length: 7}, (_, i) => path.join(dir, 'note-' + i + '.txt'));
+  await Promise.all(extra.map(file => writeFile(file, 'working note')));
+  await pick([original, ...extra]); const before = writes().length;
+  await click(c, 'exchange-submit'); await settled(c);
+  assert.equal(writes().length, before); assert.equal(await c.eval("$('exchange-upload').files.length"), 8);
+  await pick([original]);
+  const workId = await c.eval('work');
+  c.beforeRequest = {method: 'POST', path: '/api/work/' + workId + '/exchanges/save', unavailable: true};
+  await click(c, 'exchange-submit'); await settled(c);
+  const journal = await c.eval('JSON.parse(sessionStorage.getItem(exchangeStoragePrefix+work))');
+  assert.deepEqual(journal.files.map(file => file.name), [filename, termsFile]);
+  for (const secret of [cutoff, embargo, requiredHash, 'receipt_deadline']) assert(!JSON.stringify(journal).includes(secret));
+
+  // Reopen after a lost response and a fresh read of the unchanged head.
+  const confirmReload = event => { if (event.method === 'Page.javascriptDialogOpening') c.send('Page.handleJavaScriptDialog', {accept: true}).catch(() => {}); };
+  c.handlers.push(confirmReload);
+  try { await navigate(c, origin + '/'); } finally { c.handlers.splice(c.handlers.indexOf(confirmReload), 1); }
+  const task = "[...document.querySelectorAll('#work-list li > button')].find(b=>b.textContent===" + JSON.stringify(goal) + ")";
+  await wait(() => c.eval('!!' + task), 'saved caption task'); await c.eval(task + '.click()'); await settled(c);
+  await click(c, 'exchange-check'); await settled(c);
+  assert.equal(await c.eval("$('timing-enable').checked"), false);
+  await pick([original]); await setTerms(); await click(c, 'exchange-submit'); await saved(c, 3);
+  const retried = JSON.parse(writes().at(-1).body);
+  assert.equal(retried.request_key, journal.request_key);
+  const declared = JSON.parse(Buffer.from(retried.files[1].data, 'base64'));
+  assert.deepEqual(declared, {profile: 'augnes.return-terms.v1', filename, sha256: requiredHash, receipt_deadline: cutoff, publish: 'not_before', not_before: embargo});
+  const upcoming = await facts(article(3));
+  assert.deepEqual(marks(upcoming), ['No', 'No', 'No']); assert.match(upcoming['Recorded return'], /No returned version/);
+  if (await c.eval("document.querySelector('meta[name=participation-enabled]').content==='true'")) {
+    await c.eval("[..." + article(3) + ".querySelectorAll('summary')].find(e=>e.textContent==='Participant access for this request').click()");
+    const inputs = article(3) + ".querySelectorAll('input[type=checkbox]')";
+    await wait(() => c.eval(inputs + '.length===2'), 'grant file choices');
+    assert.deepEqual(await c.eval("Array.from(" + inputs + ",e=>e.checked)"), [true, false]);
+    await settled(c);
+  }
+  await c.eval(article(3) + ".querySelector('[aria-label=\"Read caption.md as text\"]').click()"); await settled(c);
+  const control = (root, label) => "[..." + root + ".querySelectorAll('button')].find(b=>b.textContent===" + JSON.stringify(label) + ")";
+  await c.eval(control(article(3), 'Edit this text') + '.click()');
+  assert.equal(await c.eval("$('exchange-text-fields').checkVisibility()"), true);
+  await click(c, 'exchange-cancel'); await c.eval(control(article(3), 'Return edited files') + '.click()');
+  assert.equal(await c.eval("$('timing-compose').checkVisibility()"), false);
+  await set(c, 'exchange-message', 'Caption verified'); await set(c, 'exchange-next', 'Hold for the public opening');
+  await pick([other, correct]); await click(c, 'exchange-submit'); await saved(c, 4);
+  const expected = await facts(article(3));
+  assert.deepEqual(marks(expected), ['No', 'Yes', 'No']); assert(expected['Returned file'].includes(requiredHash));
+  const inspect = async name => {
+    const file = "[..." + article(3) + ".querySelectorAll('li')].find(li=>li.querySelector('a')?.download===" +
+      JSON.stringify(name) + "&&[...li.querySelectorAll('button')].some(b=>b.textContent==='Inspect return and decide'))";
+    await c.eval(control(file, 'Inspect return and decide') + '.click()'); await settled(c);
+    return facts("$('return-basis')");
+  };
+  const readStart = requests.length, wrong = await inspect('notes.txt');
+  assert.deepEqual(marks(wrong), ['No', 'No', 'No']); assert.match(wrong['Returned file'], /notes\.txt/);
+  const right = await inspect(filename); assert.deepEqual(marks(right), ['No', 'Yes', 'No']);
+  assert(right['Returned file'].includes(requiredHash)); assert(right['Recorded return'].includes('revision 4'));
+  assert(right['Original request'].includes('revision 3')); assert(right['Work history checked through'].includes('revision 4'));
+  assert(Number.isFinite(Date.parse(right['Decision time'])) && Number.isFinite(Date.parse(right['Evidence cutoff'])));
+  await set(c, 'return-reason', 'Retain the editor’s choice until opening.');
+  c.beforeRequest = {method: 'POST', path: '/api/work/' + workId + '/return-timing', unavailable: true};
+  const inspector = panel("$('return-basis')");
+  await c.eval(inspector + ".querySelector('button').click()");
+  await wait(() => c.eval(inspector + ".innerText.includes('remain unconfirmed')"), 'unavailable timing evidence');
+  assert.equal(await c.eval(inspector + ".querySelector('dl')===null"), true);
+  const otherEvidence = await c.eval("api('/api/work/'+work+'/return-timing',{request:returnView.request.ref,selection:{returned:returnView.selection.returned,index:0}})");
+  for (const data of [otherEvidence, {...otherEvidence, selection:{returned:otherEvidence.selection.returned, index:1}}]) {
+    c.beforeRequest = {method:'POST', path:'/api/work/' + workId + '/return-timing', response:{status:200, data}};
+    await c.eval(inspector + ".querySelector('button').click()");
+    await wait(() => c.eval(inspector + ".innerText.includes('remain unconfirmed')"), 'mismatched selected file ignored');
+    assert.equal(await c.eval(inspector + ".querySelector('dl')===null"), true);
+  }
+  assert.deepEqual(marks(await facts("$('return-basis')", true)), marks(right));
+  assert.equal(await c.eval("$('return-reason').value"), 'Retain the editor’s choice until opening.');
+  assert.equal(requests.slice(readStart).some(r => /\/(?:save|ticket|drafts)$/.test(r.path)), false);
+  checks.push('File timing: legacy JSON stays readable, declared request survives exact retry, share selection, pre-receipt, selected file and embargo are distinct; unavailable or mismatched evidence preserves the requester draft');
+}
+
 export async function browserFileExchanges({ c, origin, click, set, saved, settled, wait, navigate, root, checks, requestsOnly, barrier, requests }) {
   const dir = path.join(root, 'event-plan-files');
   const originalDir = path.join(dir, 'original'), returnDir = path.join(dir, 'returned'), downloads = path.join(dir,'downloads');

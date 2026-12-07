@@ -32,6 +32,7 @@ import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
 import { observeReleaseWaits, prepareReleaseWait, releaseWaitCount, selectedReleaseWaits } from "./release-waits";
+import { inspectReturnTiming } from "./return-timing";
 import { REASSESSMENT_EXPORT } from "./return-reassessment";
 import { USE_EXPORT } from "./return-use";
 import { readExchangePage } from "./exchange-reading";
@@ -51,6 +52,7 @@ import { append, completeExport, downloadFile, erased, eraseWork, headBinding, h
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
+import returnTimingClient from "./return-timing-client.js.txt?raw";
 import pngRules from "../../augnes_apps/scripts/exchange-image.cjs?raw" with { type: "text" };
 import originalImageClient from "./original-image.js.txt?raw";
 import reassessmentClient from "./reassessment-client.js.txt?raw";
@@ -401,7 +403,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
-      if(path==="/client.js" && !url.search) return new Response(client+"\n"+exchangeClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(client+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
@@ -479,12 +481,14 @@ export async function handle(request:Request,env:Environment,principal:Principal
     requireCsrf(access,request);
     const exchange=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges\/(save|resolve)$/);
     const releaseWait=path.match(/^\/api\/work\/([a-f0-9-]+)\/(release-waits|release-wait-note)$/);
+    const timing=path.match(/^\/api\/work\/([a-f0-9-]+)\/return-timing$/);
     const extendedRestore=path==="/api/reconstruct-exchange" || path==="/api/reconstruct-directions";
     if(extendedRestore && env.RECONSTRUCTION_MODE!=="quiesced-empty-store")fail("reconstruction_disabled",403);
-    const limit=releaseWait?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
+    const limit=releaseWait||timing?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
+    if(timing && UUID.test(timing[1]))return json(await inspectReturnTiming(access,timing[1],input));
     if(releaseWait && UUID.test(releaseWait[1])){
       const chain=await readWork(access,releaseWait[1]),head=chain.at(-1);
       if(!head)fail("work_not_found",404);

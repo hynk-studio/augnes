@@ -14,7 +14,7 @@ import { CDP, downloadBrowserFiles } from './web-planning-cdp.mjs';
 import { observeWebPlanningInterceptions } from './web-planning-interception.mjs';
 import { browserStoryJourney as browserStoryJourneyOperation } from './browser-web-planning-story.mjs';
 import { browserFileJourney as browserFileJourneyOperation } from './browser-web-planning-files.mjs';
-import { browserFileExchanges as browserFileExchangesOperation } from './browser-web-planning-exchanges.mjs';
+import { browserFileExchanges as browserFileExchangesOperation, browserReturnTiming } from './browser-web-planning-exchanges.mjs';
 import { browserConsumerReassessment as browserConsumerReassessmentOperation } from './browser-web-planning-reassessment.mjs';
 import { browserReassessmentSafety as browserReassessmentSafetyOperation } from './browser-web-planning-reassessment-safety.mjs';
 import { browserReturnedFiles as browserReturnedFilesOperation } from './browser-web-planning-returns.mjs';
@@ -118,7 +118,7 @@ async function intercept(c,p,origin){
    assert.equal(c.sceneResponseBarrier.response,null);c.sceneResponseBarrier.response=p;return;
  }
  if(c.beforeRequest&&u===origin+c.beforeRequest.path&&p.request.method===c.beforeRequest.method){const before=c.beforeRequest;c.beforeRequest=null;
-   if(before.response)return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:before.response.status,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'X-Web-Planning-Response',value:'1'}],body:Buffer.from(JSON.stringify({error:before.response.error})).toString('base64')});
+   if(before.response)return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:before.response.status,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'X-Web-Planning-Response',value:'1'}],body:Buffer.from(JSON.stringify(before.response.data??{error:before.response.error})).toString('base64')});
    if(before.unavailable)return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:503,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'X-Web-Planning-Response',value:'1'}],body:Buffer.from('{"error":"storage_unavailable"}').toString('base64')});
    await before.run();}
  if(c.direct&&u===origin+'/cdn-cgi/access/logout'){
@@ -267,11 +267,12 @@ async function reopen(c){await wait(()=>c.eval("document.querySelectorAll('#work
 let checks=[], browserUse,primaryError;
 try {
  const releaseWaitOnly=process.argv[2]==='--release-waits';
+ const returnTimingOnly=process.argv[2]==='--return-timing';
  const cooperationOnly=process.argv[2]==='--cooperation';
  const recoveryOnly=process.argv[2]==='--participation-recovery',publicOnly=process.argv[2]==='--public-requests',reassessmentOnly=process.argv[2]==='--reassessment',draftSafetyOnly=process.argv[2]==='--draft-safety',successionOnly=process.argv[2]==='--succession';
- assert(process.argv.length===2||(releaseWaitOnly||cooperationOnly||recoveryOnly||publicOnly||reassessmentOnly||draftSafetyOnly||successionOnly)&&process.argv.length===3);
+ assert(process.argv.length===2||(releaseWaitOnly||returnTimingOnly||cooperationOnly||recoveryOnly||publicOnly||reassessmentOnly||draftSafetyOnly||successionOnly)&&process.argv.length===3);
  testReadOnlyRequestWindow();
- local=await startLocal({root:path.join(root,'runtime')});const origin=local.origin;
+ local=await startLocal({root:path.join(root,'runtime'),...(returnTimingOnly?{bindings:participantBindings()}:{})});const origin=local.origin;
  const debug=await availablePort();const profile=path.join(root,'chrome-profile'),downloads=path.join(root,'downloads');await mkdir(downloads);
  browserUse=beginBrowserUse(chrome,{consumer:"web-planning"});
  const child=spawn(chrome,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-default-apps','--disable-domain-reliability','--disable-extensions','--disable-sync','--metrics-recording-only','--no-pings','--password-store=basic','--use-mock-keychain','--remote-debugging-address=127.0.0.1',`--remote-debugging-port=${debug}`,`--user-data-dir=${profile}`,'about:blank'],{stdio:'ignore',detached:true});processRecord=registerOwnedChild(owned,child,{label:'web-planning-browser'});
@@ -289,7 +290,9 @@ try {
    return browserPublicRequest({publisher:await page(debug,local.origin,true),visitor:await page(debug,local.origin,true),newContext:()=>page(debug,local.origin,true),local,root,seed,grant,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks});
  }
  async function releaseWaitJourney(c){await observeStage('journey.browserReleaseWaits',()=>browserReleaseWaits({c,local,click,set,saved,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests}));}
- if(releaseWaitOnly){await releaseWaitJourney(a);
+ async function returnTimingJourney(c){await observeStage('journey.browserReturnTiming',()=>browserReturnTiming({c,origin:local.origin,root,click,set,saved,settled,wait,navigate,checks,requests}));}
+ if(returnTimingOnly){await returnTimingJourney(a);
+ }else if(releaseWaitOnly){await releaseWaitJourney(a);
  }else if(publicOnly){
    await navigate(a,'about:blank');await closeLocalRuntime();local=await startLocal({root:path.join(root,'public-request-browser'),bindings:{
      ...participantBindings(),PUBLIC_REQUEST_MODE:'selected-public-request-v1',REQUEST_APPLICATION_MODE:'verified-applicant-v1',
@@ -542,7 +545,7 @@ try {
  const consumerResult=await browserConsumerReassessment({c:consumer,fresh:freshConsumer,origin:local.origin,env:{...process.env,AUGNES_WEB_ORIGIN:local.origin,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+local.env.LOCAL_SESSION},root,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks});
  await browserReassessmentSafety({observe:observeStage,failure:observation.failure,c:consumer,seed:consumerResult.seed,root,newPage:origin=>page(debug,origin),login,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests});
  for(const tab of clients)await navigate(tab,'about:blank');await closeLocalRuntime();local=await startLocal({root:path.join(root,'release-waits')});
- const releasePage=await page(debug,local.origin);await login(releasePage,local.origin);await releaseWaitJourney(releasePage);
+ const releasePage=await page(debug,local.origin);await login(releasePage,local.origin);await releaseWaitJourney(releasePage);await returnTimingJourney(releasePage);
  }
  await directStores?.close();
  assert.deepEqual(interceptionErrors,[]);
