@@ -1702,6 +1702,31 @@ does not retarget a pending request. The configured project can have a friendly
 instead lets an admitted principal select its own named project. An assistant
 can work within that same authenticated project scope.
 
+For a time-sensitive request, choose **Set receipt and release terms** before
+sending. Enter the exact returned filename and the receipt deadline in UTC.
+A file recorded at the deadline qualifies. Set a SHA-256 to require that
+particular version, or leave it blank to count any version with the same name.
+Choose whether the release condition is unspecified, withheld, met on timely
+receipt, or met after both timely receipt and a specified UTC time. These
+choices concern the returned file. Set a participant's access expiry separately.
+
+The form adds `augnes-return-terms.v1.json` to the original request, leaving
+seven attachment slots. To disclose it to a participant, select it with the
+original files when granting access. A single editable original still offers
+**Edit this text**. If the browser reopens an unresolved request that was never
+saved, reselect the original files and re-enter the same terms to retry the
+same request. Tab recovery retains the file identities without the JSON body.
+
+Open **Check receipt and release timing** on the request to see the named
+return, or under **Inspect return and decide** to check a particular returned
+file. The view gives the decision time, evidence cutoff, last work revision
+checked, and the recorded return time and file digest when available.
+**Refresh timing** takes a fresh reading. A successful check can establish
+that no return had arrived in the recorded work at its cutoff. An unavailable
+read leaves receipt and release unknown. Older requests without declared terms
+keep their original text and show unknown timing. The requester records
+adoption separately, and publishing remains a separate action.
+
 Choose **View image** beside a saved PNG when a screenshot can answer the
 review question. The browser retrieves that file revision when you open it,
 checks its length and SHA-256 and displays its original pixels. The same

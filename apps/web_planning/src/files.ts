@@ -31,10 +31,12 @@ export const FILE_EXPORT_REQUEST_BYTES = 3_000_000;
 export interface FileEntry { name:string; role:"report"|"source"|"results"|"other"; bytes:number; digest:string }
 export interface FileBody { digest:string; bytes:number; data:string }
 export const digestBytes=(bytes:Uint8Array)=>"sha256:"+createHash("sha256").update(bytes).digest("hex");
+export function validFileName(name: unknown): name is string {
+  return typeof name === "string" && !!name.trim() && Buffer.byteLength(name) <= 160 && name.isWellFormed() &&
+    !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069/\\]/u.test(name) && name !== "." && name !== "..";
+}
 function nameRole(value:Record<string,any>) {
-  if(typeof value.name!=="string" || !value.name.trim() || Buffer.byteLength(value.name)>160 ||
-    /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069/\\]/u.test(value.name) || !value.name.isWellFormed() ||
-    [".",".."].includes(value.name) || !["report","source","results","other"].includes(value.role))fail("invalid_file_name_or_role");
+  if (!validFileName(value.name) || !["report","source","results","other"].includes(value.role)) fail("invalid_file_name_or_role");
 }
 export function decodeFile(data:unknown,max=FILE_LIMIT):Uint8Array {
   if(typeof data!=="string" || data.length>Math.ceil(max/3)*4)fail("file_bytes_exceeded");

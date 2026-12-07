@@ -97,6 +97,16 @@ ${!a.betaAuthor && a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'?'<button id=
 <form id="exchange-form" hidden><fieldset id="exchange-fields"><legend id="exchange-legend">New file request</legend>
 <label for="exchange-message" id="exchange-message-label">What would you like done?</label><textarea id="exchange-message" required maxlength="500" rows="2"></textarea>
 <div id="exchange-file-fields"><label for="exchange-upload">Files to send</label><input id="exchange-upload" type="file" multiple required><p class="hint">Up to 8 files, 6 MiB each and 7 MiB together. This task retains up to 16 distinct files and 8 MiB across exchanges. A short review file can answer a large original.</p><label id="exchange-review-field" for="exchange-review" hidden>Or write a review to return as review.md (up to 32 KiB)<textarea id="exchange-review"></textarea></label></div>
+<div id="timing-compose" hidden><label><input id="timing-enable" type="checkbox">Set receipt and release terms</label>
+<fieldset id="timing-terms" hidden disabled><legend class="sr-only">Receipt and release terms</legend>
+<p class="hint">Adds augnes-return-terms.v1.json to the request. You can attach seven other files. Select the terms file separately if you want to share it with a participant.</p>
+<label for="timing-filename">Expected returned filename</label><input id="timing-filename" required maxlength="160" placeholder="e.g. approved-copy.md">
+<label for="timing-sha">Required SHA-256 (optional)</label><input id="timing-sha" placeholder="sha256: followed by 64 lowercase hex digits" pattern="sha256:[0-9a-f]{64}" maxlength="71" aria-describedby="timing-sha-help">
+<p id="timing-sha-help" class="hint">Leave blank to count any version with that exact filename.</p>
+<label for="timing-deadline">Receipt deadline (UTC, inclusive)</label><input id="timing-deadline" type="datetime-local" step="0.001" required>
+<label for="timing-publish">Release condition</label><select id="timing-publish"><option value="unspecified">Unspecified</option><option value="withhold">Withhold release</option><option value="on_timely_receipt">After a matching return is received by the deadline</option><option value="not_before">After timely receipt and at or after a specified time</option></select>
+<div id="timing-not-before-field" hidden><label for="timing-not-before">Earliest release time (UTC, inclusive)</label><input id="timing-not-before" type="datetime-local" step="0.001" required disabled></div>
+</fieldset></div>
 <fieldset id="exchange-text-fields" disabled hidden><legend>Replace a passage in the original</legend><p id="exchange-edit-name"></p>
 <label for="exchange-find">Original passage (must occur once)</label><textarea id="exchange-find" maxlength="32768" required></textarea>
 <label for="exchange-replacement">Replacement (leave blank to remove the passage)</label><textarea id="exchange-replacement" maxlength="32768"></textarea></fieldset>
