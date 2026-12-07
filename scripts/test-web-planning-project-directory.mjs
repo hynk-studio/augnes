@@ -182,6 +182,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const firstHome = await (await visit('/')).text();
     const directoryLink = firstHome.match(/<a href="([^"]+)">Browse public projects<\/a>/)?.[1];
     assert(directoryLink, 'the ordinary signed-out home offers the directory');
+    const entryLink = firstHome.match(/rel="alternate" type="application\/json" href="([^"]+)"/)?.[1];
+    assert(entryLink, 'the home identifies its machine-readable public entry');
+    const entry = await (await visit(entryLink)).json();
+    assert.equal(entry.directory.html, directoryLink);
+    assert.deepEqual(await (await visit(entry.directory.json)).json(), { projects: [], next: null });
+    assert.equal(entry.requester_enrollment.status, 'check_after_sign_in');
     const firstVisit = await visit(directoryLink);
     assert.equal(firstVisit.status, 200);
     assert.equal(firstVisit.headers.get('set-cookie'), null);
@@ -213,11 +219,17 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       await enterOwnerHost({ ...openEmailBeta, ...config });
       const unavailable = await (await visit(directoryLink)).text();
       assert(unavailable.includes('id="public-research"') && !unavailable.includes('href="/projects"'));
+      if (config.BETA_ENROLLMENT === 'paused') {
+        const paused = await (await visit(entryLink)).json();
+        assert.equal(paused.requester_enrollment.status, 'paused');
+        assert((await (await visit('/')).text()).includes(paused.requester_enrollment.message));
+      }
     }
     await enterOwnerHost(openEmailBeta);
     assert.equal(provider.codeExchangeCount, 0);
     const beta = await createBetaOwner(server, provider, 'new-owner@example.test', projectEntry);
     const full = await (await visit(directoryLink)).text();
+    assert.equal((await (await visit(entryLink)).json()).requester_enrollment.status, 'check_after_sign_in');
     assert(full.includes('id="public-research"') && !full.includes('href="/projects"'));
     assert(!full.includes(beta.email) && !full.includes(beta.project.project_id));
     assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });

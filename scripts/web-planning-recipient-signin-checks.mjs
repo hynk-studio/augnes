@@ -92,8 +92,18 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const before=await countWorkspaces();
   const home=await get('/'),homeHtml=await home.text();
   assert.match(homeHtml,/Sign in with email/);
+  const alternate=home.headers.get('link')?.match(/^<([^>]+)>; rel="alternate"; type="application\/json"$/)?.[1];
+  assert(alternate && homeHtml.includes(`rel="alternate" type="application/json" href="${alternate}"`));
+  const index=await get(alternate);
+  assert.equal(index.status,200);assert.equal(index.headers.get('set-cookie'),null);
+  const publicEntry=await index.json();
+  assert.equal(publicEntry.access,'public_read');assert.equal(publicEntry.directory,null);assert.equal(publicEntry.requester_enrollment,null);
   const cases=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
   assert(cases.length>1 && new Set(cases).size===cases.length);
+  assert.deepEqual(publicEntry.examples.map(item=>item.url),cases);
+  for(const item of publicEntry.examples)assert(homeHtml.includes(item.question) && homeHtml.includes(item.subject));
+  assert.equal(await (await get(alternate,'',{method:'HEAD'})).text(),'');
+  assert.equal((await post(alternate)).status,405);
   for(const path of cases) {
     const publicCase=await get(path),caseHtml=await publicCase.text();
     assert.equal(publicCase.status,200);
@@ -111,6 +121,7 @@ export async function checkRecipientSignIn({server,root,passed}) {
   assert.equal((await get(casePath+'?project='+server.env.PROJECT_ID)).status,401);
   assert.equal((await get(casePath,'',{headers:{origin:'https://elsewhere.example'}})).status,403);
   assert(!(await (await get('/continue/'+randomUUID())).text()).includes(casePath));
+  assert.equal((await get('/continue/'+randomUUID())).headers.get('link'),null);
   assert(!(await (await get('/auth/callback?error=access_denied')).text()).includes(casePath));
   assert.equal(provider.calls.length,0);
   assert.equal(home.headers.get('referrer-policy'),'same-origin','the sign-in form must send its Origin on POST');

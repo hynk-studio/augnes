@@ -7,7 +7,7 @@ import { betaPublicationEntry } from './beta-entry';
 import { UUID } from './contract';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
-import { browseDirectoryLink, directoryResponse, researchResponse } from './project-directory-http';
+import { browseDirectoryLink, directoryResponse, publicEntry, publicEntryPath, researchResponse } from './project-directory-http';
 import { publicResearchHome } from './public-research';
 import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
@@ -77,22 +77,30 @@ const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta fe
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
-function form(title:string,action:string,button:string,failureStatus?:400|403,home='') {
+function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:ReturnType<typeof publicEntry>) {
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
+  const loginForm='<form method="post" action="'+action+'"><button>'+button+'</button></form>';
+  const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
+  const body=entry ? `<h1>${entry.title}</h1><p>${entry.description}</p>
+    <p><a href="#private-work">Go to private work</a> · <a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a></p>
+    ${publicResearchHome}${entry.directory ? browseDirectoryLink : ''}
+    <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
+    <p>Use the email for your project or invitation.</p>${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}${loginForm}</section>`
+    : '<h1>'+title+'</h1>'+homeLink+loginForm;
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
-    title+' · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main><h1>'+title+'</h1>'+
-    homeLink+'<form method="post" action="'+action+'"><button>'+button+'</button></form>'+signInHelp+home+'</main></body></html>',
-    {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8'}});
+    (entry?.title??title)+' · Augnes</title>'+alternate+'<link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main>'+
+    body+signInHelp+'</main></body></html>',
+    {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
+      ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
 function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
   if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
-  const browse=directoryEnabled(env)?browseDirectoryLink:'';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
-    undefined,path==='/'?browse+publicResearchHome:'');
+    undefined,path==='/'?publicEntry(env):undefined);
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);
@@ -120,7 +128,7 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
   if (participant) return participant;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
-  const publicRead=researchResponse(request,url) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
+  const publicRead=researchResponse(request,url,env) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
   if(publicRead) return publicRead;
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){

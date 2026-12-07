@@ -14,6 +14,15 @@ To take one original file into later work, use [Download a saved file](#download
 
 ## Start with your own email and resume shared work
 
+An agent arriving at the public recipient home can follow its HTTP `Link`
+header or HTML `rel="alternate"` link to `/public-entry.json`. This public
+read lists the same research questions and example URLs as the home page.
+When the project directory is enabled it also gives its HTML and JSON
+addresses. Follow a listing's `request_url` and its JSON alternate for the
+current brief, source revision and participation terms. An open enrollment
+setting leaves seat availability to the signed-in check. A request advertises
+any supported offer route separately from access to private files.
+
 At the signed-out home, **Public research examples** links to OpenRefine recipe
 compatibility, Palmer penguin measurements and Stories260K neuron predictions.
 Choose any example to inspect the result and try its method. Reading these

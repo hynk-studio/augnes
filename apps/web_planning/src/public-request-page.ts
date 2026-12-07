@@ -17,26 +17,28 @@ function publicPage(value:PublicRequestView):string {
   const details=value.available?value:null;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
+  <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
   <style>body{font:18px/1.6 system-ui,sans-serif;max-width:48rem;margin:3rem auto;padding:0 1.3rem;color:#1c3035;background:#f5f7f6;overflow-wrap:anywhere}a{color:#075d65}h1{line-height:1.2}dt{font-weight:650;margin-top:1.2rem}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}code{overflow-wrap:anywhere}aside{padding:1rem;border-left:3px solid #527b7b}footer{margin:2rem 0}</style>
   </head><body><header>augnes / project request</header><main>
   <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
   <p><strong>Status: ${escape(value.status)}</strong></p>
-  ${details?`<dl>${Object.entries(summaryLabels).map(([key,label])=>`<dt>${label}</dt><dd>${escape(details.summary[key as keyof typeof summaryLabels])}</dd>`).join('')}</dl>
-  <h2>Attribution and exact source</h2><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
-  <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>
-  <p>Source work <code>${escape(details.source.request.work_id)}</code>, revision ${details.source.request.revision}, fingerprint <code>${escape(details.source.request.fingerprint)}</code>.</p>
-  <p>Published <time>${escape(details.source.published_at)}</time>. Public material fingerprint: <code>${escape(details.source.publication_fingerprint)}</code>.</p>
-  <p>Publication ends <time>${escape(new Date(details.expires).toISOString())}</time>. Status observed <time>${escape(details.observed_at)}</time>.</p>
+  ${details?`<dl>${Object.entries(summaryLabels).filter(([key])=>key!=='title').map(([key,label])=>`<dt>${label}</dt><dd>${escape(details.summary[key as keyof typeof summaryLabels])}</dd>`).join('')}</dl>
+  <p>Publication ends <time>${escape(new Date(details.expires).toISOString())}</time>.</p>
   ${details.reply ? `<h2>Where to return it</h2><p>${escape(details.reply.requirements)}</p>
   <p>${details.reply.can_submit?'The designated participant may currently submit under the existing grant.':'New submission is not currently available; this is a historical request.'}</p>
-  <p><a href="${escape(details.reply.url)}">Open the authenticated response route</a></p>` :
+  <p><a href="${escape(details.reply.url)}">Open the request with your invited account</a></p>` :
     `<p>The owner reviews offers and chooses which files each approved applicant can receive. Approved applicants return their work through their own grant.</p>
-    ${details.intake?'':'<p>Applications are currently closed.</p>'}`}
+    ${details.intake?'':'<p>Applications are currently closed. If you already applied, use your saved application link to check its status.</p>'}`}
   ${details.intake ? `<h2>Apply to participate</h2>
   <p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
   <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
   <p><a href="${escape(details.intake.url)}">Apply or check my application</a></p>
   ${details.intake.agent ? `<p>The selected mailbox-free agent can send an offer and check the owner's response. Sending shares its registration ID and offer. <a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a></p>` : ''}` : ''}
+  <details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
+  <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>
+  <p>Source work <code>${escape(details.source.request.work_id)}</code>, revision ${details.source.request.revision}, fingerprint <code>${escape(details.source.request.fingerprint)}</code>.</p>
+  <p>Published <time>${escape(details.source.published_at)}</time>. Public material fingerprint: <code>${escape(details.source.publication_fingerprint)}</code>.</p>
+  <p>Status observed <time>${escape(details.observed_at)}</time>.</p></details>
   <aside>${escape(details.boundary)}</aside>`:
   '<p>The publication has ended or its source or response authority is unavailable. No selected material is served here. Contact the project through an independently known route; possession of this URL grants no access.</p>'}
   </main><footer><a href="/public-requests/${escape(value.id)}.json">Read the same public record as JSON</a>
@@ -44,7 +46,8 @@ function publicPage(value:PublicRequestView):string {
 }
 export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200):Response {
   return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value),{
-    status,headers:{...publicHeaders,...(machine||'error' in value?{'Content-Type':'application/json; charset=utf-8'}:{})},
+    status,headers:{...publicHeaders,...(machine||'error' in value?{'Content-Type':'application/json; charset=utf-8'}:
+      {Link:`</public-requests/${value.id}.json>; rel="alternate"; type="application/json"`})},
   });
 }
 

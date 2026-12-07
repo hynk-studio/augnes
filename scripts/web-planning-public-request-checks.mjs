@@ -73,6 +73,7 @@ export async function checkPublicRequests({ start, client, newWork, save, passed
     for (const key of ['summary', 'source', 'issuer', 'reply']) assert.equal(Object.hasOwn(r.data, key), false, key);
     const html = await readPublic(id, '');
     assert.equal(html.response.status, 200, html.raw);
+    assert.equal(html.response.headers.get('link'),`</public-requests/${id}.json>; rel="alternate"; type="application/json"`);
     assert(!html.raw.includes('Community workshop'), 'ended public projections must not repeat selected material');
     return r.data;
   }
@@ -95,6 +96,8 @@ export async function checkPublicRequests({ start, client, newWork, save, passed
   assert.equal(publicRead.data.reply.can_submit, true);
   const publicHtml = await readPublic(created.id, '');
   assert.equal(publicHtml.response.status, 200, publicHtml.raw);
+  assert(publicHtml.raw.includes(`rel="alternate" type="application/json" href="/public-requests/${created.id}.json"`));
+  assert(publicHtml.raw.indexOf(encode(publicRead.data.reply.url)) < publicHtml.raw.indexOf('<summary>Attribution and exact source</summary>'));
   for (const value of Object.values(s.input.summary)) assert(publicHtml.raw.includes(encode(value)), value);
   assert(!publicHtml.raw.includes('<script>globalThis.publicRequestInjected'));
   for (const secret of ['PRIVATE_', participantEmail, server.env.OWNER_EMAIL, server.env.REQUEST_SECRET, 'budget-private.txt']) {

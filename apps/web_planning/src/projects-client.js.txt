@@ -1,19 +1,77 @@
 'use strict';
 const p=id=>document.getElementById(id),csrf=document.querySelector('meta[name=csrf-token]').content;
 let pending=null,busy=false,next=null,denied=false;
-async function projectRequest(path,body){
+async function projectRequest(path,body,projectId){
   if(denied)throw Error('Access unavailable');
   const r=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(15000),
-    headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    headers:{...(projectId?{'X-Web-Planning-Project':projectId}:{}),...(body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf})},
+    ...(body===undefined?{}:{body:JSON.stringify(body)})});
   if(r.status===401||r.status===403||r.type==='opaqueredirect'||r.headers.get('X-Web-Planning-Response')!=='1'){
     denied=true;pending=null;p('project-entry').replaceChildren();const note=document.createElement('p');note.textContent='Access unavailable. Sign in again to reopen your projects.';p('project-entry').append(note);throw Error('Access unavailable');
   }
   const data=await r.json();if(!r.ok){const e=Error(data.error??'Project request unavailable');e.status=r.status;throw e;}return data;
 }
+
+function savedPlanPreview(project){
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  const content=document.createElement('div');
+  summary.textContent='Preview saved plan';
+  summary.setAttribute('aria-label','Preview saved plan for '+project.name);
+  details.append(summary,content);
+  details.ontoggle=async()=>{
+    content.replaceChildren();
+    if(!details.open)return;
+    const status=document.createElement('p');
+    status.setAttribute('role','status');
+    status.textContent='Reading the saved plan…';
+    content.append(status);
+    try{
+      const {saved}=await projectRequest('/api/project/continuation',undefined,project.project_id);
+      if(denied || !status.isConnected || !details.open)return;
+      if(saved?.workspace_id!==project.workspace_id || saved.project_id!==project.project_id ||
+        saved.author_ref!==project.author_ref || saved.work_id!==project.continuation_work_id ||
+        !Number.isSafeInteger(saved.revision) || saved.revision<1 || !/^sha256:[0-9a-f]{64}$/.test(saved.fingerprint) ||
+        !Array.isArray(saved.sources))throw Error('project_plan_mismatch');
+      const fields=document.createElement('dl');
+      function addField(label,value,source){
+        const term=document.createElement('dt'),description=document.createElement('dd');
+        term.textContent=label;
+        description.textContent=value;
+        description.className='note-text';
+        if(source){
+          const attribution=document.createElement('small');
+          attribution.textContent='Recorded source · '+source;
+          description.append(document.createElement('br'),attribution);
+        }
+        fields.append(term,description);
+      }
+      addField('Goal',saved.definition.goal);
+      const notes=saved.sources.filter(note=>note.why_included==='Open question' || note.why_included==='Next check');
+      for(const note of notes)addField(note.why_included,note.bounded_summary,note.compatibility_source_ref?.external_id);
+      if(!notes.length)addField('Open questions and next checks','None labeled in this revision.');
+      const record=document.createElement('details'),label=document.createElement('summary'),ref=document.createElement('code');
+      label.textContent='Exact saved record';
+      ref.textContent=saved.work_id+' · revision '+saved.revision+' · '+saved.fingerprint;
+      record.append(label,ref);
+      status.textContent='Saved project plan · revision '+saved.revision;
+      content.append(fields,record);
+    }catch{
+      if(!denied && status.isConnected && details.open)
+        status.textContent='This saved plan could not be read. Reopen the preview to try again, or open the project.';
+    }
+  };
+  return details;
+}
+
 async function projects(more=false){
   const data=await projectRequest('/api/projects'+(more&&next?'?cursor='+next:''));
   if(denied)return;if(!more)p('projects').replaceChildren();
-  for(const project of data.projects){const li=document.createElement('li'),a=document.createElement('a');a.href='/?project='+project.project_id;a.textContent=project.name;li.append(a);p('projects').append(li);}
+  for(const project of data.projects){
+    const li=document.createElement('li'),a=document.createElement('a');
+    a.href='/?project='+project.project_id;a.textContent=project.name;li.append(a);
+    if(project.continuation_work_id)li.append(savedPlanPreview(project));
+    p('projects').append(li);
+  }
   if(p('project-entry').hasAttribute('data-beta-author')){
     const empty=!p('projects').children.length;
     p('project-creation').hidden=!empty;

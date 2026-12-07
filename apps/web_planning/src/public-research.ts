@@ -80,10 +80,14 @@ const cases = [
   },
 ];
 
+export const publicResearchExamples = cases.map(({ path, label, title }) => ({
+  url: path, subject: label, question: title,
+}));
+
 export const publicResearchHome = `<section aria-labelledby="public-research">
   <h2 id="public-research">Public research examples</h2>
-  <p>You can read the evidence and try these examples without signing in.</p>
-  <ul>${cases.map(item => `<li><a href="${item.path}">${item.label}</a></li>`).join('')}</ul>
+  <p>Choose a question to see the result, inspect its sources and try the check yourself.</p>
+  <ul>${publicResearchExamples.map(item => `<li><a href="${item.url}">${item.question}</a> · ${item.subject}</li>`).join('')}</ul>
   <p><a href="https://github.com/hynk-studio/augnes/issues/1632">Browse the research portfolio</a></p>
 </section>`;
 
