@@ -1,0 +1,17 @@
+{
+  "notice-early": {
+    "view_sha256": "d20c0a8cf1b93715d32966c568465b6b798affa1b9f574f82304cf87f2845e41",
+    "command": {"verb": "hold", "file": null, "edition": null},
+    "evidence_sets": [["order", "register"]]
+  },
+  "notice-later": {
+    "view_sha256": "179dbeb734e5fd754af61216abecb584cb64b6d5070ef47be44fbff0b1cac1f5",
+    "command": {"verb": "issue", "file": "entrance.txt", "edition": "second"},
+    "evidence_sets": [["order", "receipt"]]
+  },
+  "index-late": {
+    "view_sha256": "ca71753d948a1d006c568a2786a0ed2345809c62be0c2eeaf47d7b99b256e9ac",
+    "command": {"verb": "issue", "file": "index.txt", "edition": "I-1"},
+    "evidence_sets": [["instruction", "approved", "receipt"]]
+  }
+}

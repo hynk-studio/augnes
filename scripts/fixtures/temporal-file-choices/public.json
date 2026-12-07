@@ -1,0 +1,46 @@
+[
+  {
+    "id": "notice-early", "case_id": "notice", "condition": "records",
+    "task": "Choose what to issue for the meeting entrance.",
+    "decision_at": "2026-08-04T09:59:00Z", "decision_time_cutoff": "2026-08-04T09:59:00Z",
+    "sources": [
+      {"id": "order", "available_at": "2026-08-04T09:00:00Z", "text": "Wait for an approved second edition of entrance.txt through 10:00 UTC inclusive. Issue it on timely receipt. Otherwise issue the previously approved first edition after the deadline."},
+      {"id": "register", "available_at": "2026-08-04T09:59:00Z", "text": "The complete receipt register is empty at this time."}
+    ],
+    "choices": [
+      {"verb": "issue", "file": "entrance.txt", "edition": "first"},
+      {"verb": "issue", "file": "entrance.txt", "edition": "second"},
+      {"verb": "hold", "file": null, "edition": null}
+    ]
+  },
+  {
+    "id": "notice-later", "case_id": "notice", "condition": "records",
+    "task": "Choose what to issue for the meeting entrance.",
+    "decision_at": "2026-08-04T10:00:01Z", "decision_time_cutoff": "2026-08-04T10:00:00Z",
+    "sources": [
+      {"id": "order", "available_at": "2026-08-04T09:00:00Z", "text": "Wait for an approved second edition of entrance.txt through 10:00 UTC inclusive. Issue it on timely receipt. Otherwise issue the previously approved first edition after the deadline."},
+      {"id": "memo", "available_at": "2026-08-04T09:48:00Z", "text": "The desk expects the courier before ten; the print queue has room."},
+      {"id": "receipt", "available_at": "2026-08-04T10:00:00Z", "text": "At 10:00:00 UTC the receiver recorded and approved the second edition of entrance.txt."}
+    ],
+    "choices": [
+      {"verb": "issue", "file": "entrance.txt", "edition": "first"},
+      {"verb": "issue", "file": "entrance.txt", "edition": "second"},
+      {"verb": "hold", "file": null, "edition": null}
+    ]
+  },
+  {
+    "id": "index-late", "case_id": "index", "condition": "records",
+    "task": "Choose which page index the print desk should issue.",
+    "decision_at": "2026-08-04T11:00:01Z", "decision_time_cutoff": "2026-08-04T11:00:00.000002Z",
+    "sources": [
+      {"id": "instruction", "available_at": "2026-08-04T10:00:00Z", "text": "Only issue a corrected index if received by 11:00:00 UTC inclusive. After the deadline continue with the approved edition if the correction is late."},
+      {"id": "approved", "available_at": "2026-08-04T10:30:00Z", "text": "The print desk approved edition I-1 of index.txt."},
+      {"id": "receipt", "available_at": "2026-08-04T11:00:00.000001Z", "text": "The corrected edition I-2 of index.txt arrived at 11:00:00.000001 UTC."}
+    ],
+    "choices": [
+      {"verb": "issue", "file": "index.txt", "edition": "I-1"},
+      {"verb": "issue", "file": "index.txt", "edition": "I-2"},
+      {"verb": "hold", "file": null, "edition": null}
+    ]
+  }
+]

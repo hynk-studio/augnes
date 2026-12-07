@@ -2654,6 +2654,29 @@ of its infeasible action does not establish sound planning.
 If ordinary planning is sufficient or added representation costs erase the
 benefit, retain or simplify that method under the existing evaluation rules.
 
+For a time-sensitive file decision, rotate the offered commands within each
+frozen case, decision time and input condition. The [offline file-choice
+evaluator](../../scripts/evaluate-temporal-file-choices.mjs) interleaves the
+rotations. Each offered command occupies each position once. Only send the
+`input` of each trial to a fresh reader context under the same settings.
+Judge the exact verb, filename and stable edition identifier, including an
+explicit hold with null file and edition. Separately score the exact minimum
+source set and the combination of command and sources. Report denominators by
+condition and by the correct command's position. Repeated readings of a case count as one case.
+
+From the repository root, set `d=scripts/fixtures/temporal-file-choices`.
+Run `node scripts/evaluate-temporal-file-choices.mjs prepare "$d/public.json"`
+to obtain the trial IDs, input hashes and prompts. Save each response as an
+entry in a JSON array with `trial_id`, `input_sha256` and an `answer` object
+containing `verb`, `file`, `edition` and `evidence` (source IDs). Score one
+reader configuration at a time with
+`node scripts/evaluate-temporal-file-choices.mjs score "$d/public.json" "$d/key.json" answers.json`.
+The [example views and key](../../scripts/fixtures/temporal-file-choices) are
+synthetic. Before collection, bind the key to the view ID, case, condition and
+unrotated input with `view_sha256`. The response hash covers the displayed input.
+Missing responses stay in the denominators. Command consistency is unknown
+when a rotation is missing or has no valid command.
+
 The existing strong-comparison rules apply to any later usefulness claim. The
 baseline may forecast, revise source-linked adaptive notes, access the same code
 and tools, and reuse methods with a comparably strong model and relevant budget.
