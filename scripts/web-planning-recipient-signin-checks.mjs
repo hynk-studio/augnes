@@ -128,7 +128,14 @@ export async function checkRecipientSignIn({server,root,passed}) {
     assert.equal(publicCase.status,200);
     assert.equal(publicCase.headers.get('set-cookie'),null);
     assert.equal(publicCase.headers.get('referrer-policy'),'no-referrer');
-    assert(!/<script\b|<form\b|csrf-token/i.test(caseHtml));
+    const reviewModule = '<script type="module" src="/agentic/review-ui.js"></script>';
+    const interactive = path === publicEntry.evidence_review.study;
+    if (interactive) {
+      assert(caseHtml.includes(reviewModule));
+      assert.match(publicCase.headers.get('content-security-policy'), /(?:^|;\s*)script-src 'self'(?:;|$)/);
+    }
+    const rest = interactive ? caseHtml.replace(reviewModule, '') : caseHtml;
+    assert(!/<script\b|<form\b|csrf-token/i.test(rest));
     assert.equal(await (await get(path,sessionName+'=invalid')).text(),caseHtml);
     const head=await get(path,'',{method:'HEAD'});
     assert.equal(head.status,200);assert.equal(await head.text(),'');
