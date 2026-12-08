@@ -5,7 +5,7 @@ import { digestBytes, selectedFiles } from '../apps/web_planning/src/files.ts';
 import { publicationTermsFilename } from '../apps/web_planning/src/publication-policy.ts';
 import { inspectReturnTiming } from '../apps/web_planning/src/return-timing.ts';
 import { checkPublicationPolicy } from './web-planning-publication-policy-checks.mjs';
-import { append } from '../apps/web_planning/src/store.ts';
+import { append, headsCurrent } from '../apps/web_planning/src/store.ts';
 import { fixtureScope } from './web-planning-local-runtime.mjs';
 
 export async function checkReturnTiming({ start, client, passed }) {
@@ -99,6 +99,11 @@ export async function checkReturnTiming({ start, client, passed }) {
     edition:{name:'caption.md',digest:digestBytes(Buffer.from('revised'))},
     fallback:{name:'original.md',digest:digestBytes(Buffer.from('Receipt deadline in legacy prose; access and publication are separate.'))}};
   const late = await fixture(editions, opens, publicationTermsFilename);
+  assert.equal(await headsCurrent(store, f.returned, { ...f.returned }), true);
+  assert.equal(await headsCurrent(store, f.returned, late.returned), true);
+  for (const changed of [{work_id:late.id}, {revision:f.returned.revision - 1}, {fingerprint:late.returned.fingerprint}]) {
+    assert.equal(await headsCurrent(store, f.returned, { ...f.returned, ...changed }), false);
+  }
   assert.equal((await late.at(deadline)).edition_policy.eligible, null);
   const previous = await late.at(opens);
   assert.equal(previous.terms_status, 'edition_policy');

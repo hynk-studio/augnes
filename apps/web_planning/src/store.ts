@@ -109,6 +109,8 @@ const sourceGate = `NOT EXISTS (SELECT 1 FROM web_planning_erased WHERE ${where}
   AND EXISTS (SELECT 1 FROM web_planning_revision WHERE ${where} AND revision = ? AND fingerprint = ?)`;
 const sourceArgs = (s:Scope, ref:WorkRef) => [...args(s,ref.work_id),...args(s,ref.work_id),ref.revision,...args(s,ref.work_id),ref.revision,ref.fingerprint];
 export async function headsCurrent(s:Store,target:WorkRef,source:WorkRef):Promise<boolean> {
+  if (target.work_id === source.work_id && target.revision === source.revision && target.fingerprint === source.fingerprint)
+    return !!await s.DB.prepare(`SELECT 1 AS current WHERE ${sourceGate}`).bind(...sourceArgs(s,target)).first();
   return !!await s.DB.prepare(`SELECT 1 AS current WHERE ${sourceGate} AND ${sourceGate}`).bind(...sourceArgs(s,target),...sourceArgs(s,source)).first();
 }
 export async function append(s: Store, chain: Revision[], r: Revision, source?: WorkRef, bodies:FileBody[]=[], selections:WorkRef[]=[], publication?:PublicationGate): Promise<void> {
