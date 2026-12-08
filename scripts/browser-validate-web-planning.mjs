@@ -123,7 +123,7 @@ async function intercept(c,p,origin){
    await before.run();}
  if(c.direct&&u===origin+'/cdn-cgi/access/logout'){
    c.logoutObserved=true;
-   await local.setOptions({access:undefined});
+   await setFixtureAccess(c, undefined);
    return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'},{name:'Cache-Control',value:'no-store'}],body:Buffer.from('<title>Simulated Access logout boundary</title>').toString('base64')});
  }
  if(c.accessBoundary&&u.startsWith(origin+'/api/')){
@@ -142,7 +142,7 @@ async function intercept(c,p,origin){
    const failure=c.compareFailure;c.compareFailure=null;
    if(failure==='transport'){expectedFailures.add(p.networkId);return c.send('Fetch.failRequest',{requestId:p.requestId,errorReason:'ConnectionClosed'});}
    if(failure===503||failure===401)return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:failure,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Cache-Control',value:'no-store'}],body:Buffer.from(JSON.stringify({error:failure===503?'storage_unavailable':'access_denied'})).toString('base64')});
-   if(failure===403){if(c.direct)await local.setOptions({access:undefined});await c.send('Network.clearBrowserCookies');return c.send('Fetch.continueRequest',{requestId:p.requestId,headers:Object.entries(p.request.headers).filter(([name])=>name.toLowerCase()!=='cookie').map(([name,value])=>({name,value}))});}
+   if(failure===403){if(c.direct)await setFixtureAccess(c, undefined);await c.send('Network.clearBrowserCookies');return c.send('Fetch.continueRequest',{requestId:p.requestId,headers:Object.entries(p.request.headers).filter(([name])=>name.toLowerCase()!=='cookie').map(([name,value])=>({name,value}))});}
  }
  if(p.responseStatusCode!==undefined){
    if(c.failListAfterReply){
@@ -237,13 +237,8 @@ async function retainedAcknowledgement(c,n,failure){
  acknowledgementChecks.push({reply:c.acknowledgedReply.path.endsWith('/resolve')?'resolve':'save',failure,revision:n,list_recovery_requests:1,additional_writes:0,stored_revisions:stored});
 }
 async function closeLocalRuntime(){for(const c of clients)c.interceptions.mark('runtime_close_requested',{runtime_origin:local.origin});await observeStage('runtime.dispose',()=>local.close());}
-async function navigate(c,url){
- // Disposal is already complete for an observed blank document. Repeated
- // runtime transitions must not renavigate every previously disposed tab.
- // Live views still settle capacity and verify the new document below.
- if(url==='about:blank'&&await c.eval("location.href==='about:blank'&&document.readyState==='complete'"))return;
- // Navigation destroys the old document's paused Fetch requests. Settle its
- // normal capacity read first; do not cancel, retry or ignore a CDP failure.
+// A pending debounce or a live capacity read still belongs to this document.
+async function settleDraftCapacity(c, label) {
  await wait(()=>c.eval(`(async()=>{
    if(typeof capacityInFlight==='undefined')return true;
    if(capacityInFlight)return false;
@@ -254,7 +249,20 @@ async function navigate(c,url){
    // run on the browser's clock, then require an unchanged epoch and no read.
    const epoch=capacityEpoch;await new Promise(resolve=>setTimeout(resolve,500));
    return epoch===capacityEpoch&&!capacityInFlight;
- })()`),'capacity before navigation');
+ })()`),label);
+}
+async function setFixtureAccess(c, access) {
+ // Miniflare reconfigures the actual loopback listener even for an identity-only change.
+ const sameOrigin = clients.filter(tab => tab.origin === c.origin);
+ await Promise.all(sameOrigin.map(tab => settleDraftCapacity(tab, 'capacity before Access fixture change')));
+ await local.setOptions({access});
+}
+async function navigate(c,url){
+ // Disposal is already complete for an observed blank document. Repeated
+ // runtime transitions must not renavigate every previously disposed tab.
+ // Live views still settle capacity and verify the new document below.
+ if(url==='about:blank'&&await c.eval("location.href==='about:blank'&&document.readyState==='complete'"))return;
+ await settleDraftCapacity(c, 'capacity before navigation');
  const {frameId,loaderId,errorText}=await c.send('Page.navigate',{url});assert.equal(errorText,undefined);
  // The command response can precede document commit. An old complete document,
  // including one at the same URL, cannot satisfy the new navigation.
@@ -478,7 +486,7 @@ try {
  // through workerd's platform Access simulation, without local login cookies.
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
  local=await startDirect(directOptions);const directOrigin=local.origin;
- async function accessLogin(c){await local.setOptions({access:accessSimulation});await navigate(c,directOrigin+'/');await wait(()=>c.eval("!!document.getElementById('new-work')&&document.getElementById('list-state')?.textContent!=='Reading saved work…'"),'Access workspace');}
+ async function accessLogin(c){await setFixtureAccess(c, accessSimulation);await navigate(c,directOrigin+'/');await wait(()=>c.eval("!!document.getElementById('new-work')&&document.getElementById('list-state')?.textContent!=='Reading saved work…'"),'Access workspace');}
  const d=await page(debug,directOrigin);await accessLogin(d);const directStart=checks.length;
  await browserBranchJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,visible,navigate,login:accessLogin,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,checks,
    restart:async()=>{const bindings=local.env;await closeLocalRuntime();local=null;local=await startDirect({...directOptions,port:Number(new URL(directOrigin).port),bindings});}});
