@@ -58,6 +58,13 @@ main { min-width: 0; padding: clamp(1rem,3vw,2rem) clamp(1rem,4vw,3rem); }
 .explore-search .actions { margin: .55rem 0; }
 .entry-feature { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.95fr); gap: clamp(1rem,4vw,3.4rem); align-items: start; margin: .35rem 0 1.45rem; }
 .entry-feature > * { min-width: 0; }
+.entry-routes { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem 1rem; list-style: none; padding: 0; margin: .85rem 0; }
+.entry-routes > li { min-width: 0; }
+.entry-routes a { display: inline-flex; align-items: center; min-height: 44px; font-size: .92rem; }
+.entry-routes > li:first-child > a { border-radius: .45rem; padding: .45rem .8rem; background: var(--action); color: var(--action-ink); font-weight: 600; text-decoration: none; }
+.entry-routes > li:first-child > a:hover { background: #393b52; }
+.entry-routes #request-status { max-width: 32ch; color: var(--muted); font-size: .85rem; }
+.public-entry ul[aria-label="Other public research questions"] { list-style: none; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .75rem 1.35rem; padding: .7rem 0 0; margin: .6rem 0; border-top: 1px solid var(--line); }
 .public-specimen { margin: 0; padding: clamp(1rem,2.3vw,1.6rem); border-radius: .5rem; background: var(--desk); color: var(--desk-ink); overflow-wrap: anywhere; }
 .public-specimen :is(h2,h3,strong) { color: var(--desk-ink); }
 .public-specimen :is(figcaption,dt,small) { color: var(--desk-muted); }
