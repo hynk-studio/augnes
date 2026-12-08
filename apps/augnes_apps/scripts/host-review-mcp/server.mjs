@@ -1,6 +1,7 @@
 import { CLIENT_CAPABILITIES_META_KEY, fromJsonSchema, INVALID_PARAMS, isSpecType,
   PROTOCOL_VERSION_META_KEY, ProtocolError, Server } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { palmerReviewToolNames } from '../host-review-tool-names.mjs';
 
 const object = properties => ({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const revision = {type:'integer',minimum:1,maximum:Number.MAX_SAFE_INTEGER};
@@ -13,13 +14,13 @@ const file = object({name:{type:'string'},role:{const:'source'},bytes:{type:'int
 const hints = {destructiveHint:false,idempotentHint:true,openWorldHint:false};
 const tools = [
   {
-    name:'prepare_palmer_review',
+    name:palmerReviewToolNames.prepare,
     description:'Read the two Palmer draft claims and eight measured fits. Compare their scope, cite row IDs, and keep the binding for this review.',
     inputSchema:object({}), outputSchema:object({evidence:{type:'object'},binding,instructions:{type:'string'}}),
     annotations:{...hints,readOnlyHint:true},
   },
   {
-    name:'return_palmer_review',
+    name:palmerReviewToolNames.return,
     description:'Attach the two checked judgments as a research review source in the originally selected work. Use the exact prepared binding. Repeating the same return recovers its saved receipt.',
     inputSchema:object({binding,claims:{type:'array',items:claim,minItems:2,maxItems:2}}),
     outputSchema:object({outcome:{const:'saved'},revision,fingerprint:digest,file}),
@@ -70,7 +71,7 @@ export function serveHostReview(openBoundTask, describeError, transport) {
       }
       try {
         const task = await openBoundTask();
-        const value = params.name === 'prepare_palmer_review' ? await task.prepare() : await task.submit(args);
+        const value = params.name === palmerReviewToolNames.prepare ? await task.prepare() : await task.submit(args);
         if ((await schema.output.validate(value)).issues) throw new Error();
         return result(value);
       } catch (error) {

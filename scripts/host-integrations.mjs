@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   AUGNES_BRIDGE_TOOL_NAMES, AUGNES_WORK_READ_TOOL_NAMES, PUBLIC_TOOL_NAMES,
 } from '../apps/augnes_apps/src/lib/tool-names.ts';
+import { palmerReviewToolNames } from '../apps/augnes_apps/scripts/host-review-tool-names.mjs';
 import { connectedProjectTool } from '../plugins/augnes-operator/mcp/connected-project-reader.mjs';
 import { requestBoundReviewToolNames } from '../plugins/augnes-operator/mcp/request-bound-review.mjs';
 
@@ -94,6 +95,11 @@ const inventory = {
     request_bound_review: { source: 'plugins/augnes-operator/mcp/request-bound-review.mjs', tools: requestBoundReviewToolNames },
     granted_delegation: { source: 'plugins/augnes-operator/mcp/managed-delegation-tasks/server.mjs' },
     private_web_file_review: { source: 'apps/augnes_apps/scripts/file-review-stdio.mjs' },
+    palmer_host_review: {
+      source: 'apps/augnes_apps/scripts/host-review-stdio.mjs',
+      tools: Object.values(palmerReviewToolNames),
+      pi_extension: 'apps/augnes_apps/scripts/pi-palmer-review.mjs',
+    },
   },
 };
 console.log(JSON.stringify(inventory, null, 2));

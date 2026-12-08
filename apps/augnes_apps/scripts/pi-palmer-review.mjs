@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { StringEnum } from '@earendil-works/pi-ai';
 import { Type } from 'typebox';
 import { HostReviewError, openHostReviewTask } from './host-review-task.mjs';
+import { palmerReviewToolNames } from './host-review-tool-names.mjs';
 
 const exact = { additionalProperties: false };
 const digest = Type.String({ pattern: '^sha256:[0-9a-f]{64}$' });
@@ -39,11 +40,11 @@ export default async function registerPalmerReview(pi) {
     });
   }
 
-  register('prepare_palmer_review', 'Read Palmer evidence',
+  register(palmerReviewToolNames.prepare, 'Read Palmer evidence',
     'Read the published Palmer measurements, two claims, and current binding for the selected Augnes work.',
     Type.Object({}, exact), () => task.prepare());
-  register('return_palmer_review', 'Return Palmer review',
-    'Save both evidence-based assessments to the selected work. Copy the binding from prepare_palmer_review and cite the measured row IDs for each claim.',
+  register(palmerReviewToolNames.return, 'Return Palmer review',
+    `Save both evidence-based assessments to the selected work. Copy the binding from ${palmerReviewToolNames.prepare} and cite the measured row IDs for each claim.`,
     Type.Object({ binding, claims: Type.Array(claim, { minItems: 2, maxItems: 2 }) }, exact),
     input => task.submit(input));
 }
