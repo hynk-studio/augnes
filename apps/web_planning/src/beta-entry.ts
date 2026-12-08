@@ -4,7 +4,7 @@ import { UUID } from './contract';
 import { escape } from './page';
 
 const projectRoutes = new Set([
-  '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/favicon.ico',
+  '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/planning-review.mjs', '/favicon.ico',
   '/api/projects', '/api/project', '/api/project/continuation', '/api/works', '/api/works/search',
   '/api/works/match', '/api/drafts', '/api/capacity',
 ]);

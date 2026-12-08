@@ -1,0 +1,201 @@
+import { createHash, createHmac } from 'node:crypto';
+import { fail, Refusal } from './contract';
+import { readJsonBody } from './request-json';
+import type { Database } from './store';
+
+export interface AgenticInferenceEnvironment {
+  APP_ORIGIN: string;
+  REQUEST_SECRET: string;
+  AGENTIC_REVIEW_INFERENCE?: {fetch(request: Request): Promise<Response>};
+  AGENTIC_REVIEW_CF_ACCOUNT_ID?: string;
+  AGENTIC_REVIEW_CF_API_TOKEN?: string;
+  AGENTIC_REVIEW_BUDGET?: Pick<Database, 'prepare'>;
+  AGENTIC_REVIEW_MODEL?: string;
+  AGENTIC_REVIEW_PEER_INSTRUCTIONS_SHA256?: string;
+  AGENTIC_REVIEW_TOTAL_CALLS?: string;
+  AGENTIC_REVIEW_VISITOR_CALLS?: string;
+}
+
+const route = '/agentic/inference/v1/chat/completions';
+const gatewayUrl = 'https://review-inference.internal/v1/chat/completions';
+const maxInputBytes = 48 * 1024;
+const maxOutputTokens = 1024;
+const maxStreamBytes = 128 * 1024;
+const toolNames = new Set(['evidence_reader', 'website_read_fits', 'scope_review']);
+const headers = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff'};
+
+function inferenceTransport(env: AgenticInferenceEnvironment) {
+  const service = env.AGENTIC_REVIEW_INFERENCE;
+  if (service !== undefined) {
+    if (typeof service?.fetch !== 'function') return null;
+    return {url: gatewayUrl, token: null, send: (req: Request) => service.fetch(req)};
+  }
+  const account = env.AGENTIC_REVIEW_CF_ACCOUNT_ID;
+  const token = env.AGENTIC_REVIEW_CF_API_TOKEN;
+  if (typeof account !== 'string' || !/^[a-f0-9]{32}$/i.test(account) ||
+      typeof token !== 'string' || token.length > 1024 || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) return null;
+  return {
+    url: 'https://api.cloudflare.com/client/v4/accounts/' + account + '/ai/v1/chat/completions',
+    token, send: (req: Request) => fetch(req),
+  };
+}
+
+function callLimit(value: unknown): number {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,5}$/.test(value)) return 0;
+  const number = Number(value);
+  return number <= 100_000 ? number : 0;
+}
+
+function settings(env: AgenticInferenceEnvironment) {
+  const total = callLimit(env.AGENTIC_REVIEW_TOTAL_CALLS);
+  const visitor = callLimit(env.AGENTIC_REVIEW_VISITOR_CALLS);
+  const model = env.AGENTIC_REVIEW_MODEL;
+  const transport = inferenceTransport(env);
+  const budget = env.AGENTIC_REVIEW_BUDGET;
+  const peerDigest = env.AGENTIC_REVIEW_PEER_INSTRUCTIONS_SHA256;
+  if (!total || !visitor || visitor > total || typeof model !== 'string' ||
+      !/^[A-Za-z0-9@][A-Za-z0-9._:/@-]{0,127}$/.test(model) ||
+      (peerDigest !== undefined && (typeof peerDigest !== 'string' || !/^[a-f0-9]{64}$/.test(peerDigest))) ||
+      !transport || typeof budget?.prepare !== 'function' ||
+      typeof env.REQUEST_SECRET !== 'string' || env.REQUEST_SECRET.length < 32) return null;
+  return {total, visitor, model, transport, budget, peerDigest};
+}
+
+export function agenticInferenceModel(env: AgenticInferenceEnvironment): string | null {
+  return settings(env)?.model ?? null;
+}
+
+type Fields = Record<string, unknown>;
+
+function fields(value: unknown, keys: readonly string[]): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) &&
+    Object.keys(value).every(key => keys.includes(key));
+}
+
+function shortText(value: unknown, max = 8192): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= max;
+}
+
+function isCallId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(value);
+}
+
+function isFunctionCall(value: unknown): value is {id: string; function: {name: string}} {
+  if (!fields(value, ['id', 'type', 'function']) || value.type !== 'function' || !isCallId(value.id)) return false;
+  const fn = value.function;
+  return fields(fn, ['name', 'arguments']) && typeof fn.name === 'string' &&
+    toolNames.has(fn.name) && shortText(fn.arguments);
+}
+
+// A review invocation starts with its own published agent instructions and a
+// single input. Subsequent messages are matched tool calls and their results.
+function reviewHistory(messages: unknown, instructions: readonly string[], peerDigest?: string): boolean {
+  if (!Array.isArray(messages) || messages.length < 2 || messages.length > 24) return false;
+  const [system, user, ...history] = messages;
+  if (!fields(system, ['role', 'content']) || system.role !== 'system' || !shortText(system.content)) return false;
+  if (!instructions.includes(system.content) &&
+      (!peerDigest || createHash('sha256').update(system.content, 'utf8').digest('hex') !== peerDigest)) return false;
+  if (!fields(user, ['role', 'content']) || user.role !== 'user' || !shortText(user.content, 16_384)) return false;
+  const pending = new Set<string>();
+  const used = new Set<string>();
+  for (const message of history) {
+    if (fields(message, ['role', 'content', 'tool_calls']) && message.role === 'assistant') {
+      if (pending.size || !(message.content === null || typeof message.content === 'string' && message.content.length <= 8192) ||
+          !Array.isArray(message.tool_calls) || !message.tool_calls.length || message.tool_calls.length > 4) return false;
+      for (const call of message.tool_calls) {
+        if (!isFunctionCall(call) || used.has(call.id)) return false;
+        pending.add(call.id);
+        used.add(call.id);
+      }
+    } else {
+      if (!fields(message, ['role', 'content', 'tool_call_id']) || message.role !== 'tool' ||
+          !shortText(message.content, 16_384) || !isCallId(message.tool_call_id) || !pending.delete(message.tool_call_id)) return false;
+    }
+  }
+  return pending.size === 0;
+}
+
+function reviewTools(tools: unknown): boolean {
+  if (tools === undefined) return true;
+  if (!Array.isArray(tools) || tools.length > toolNames.size) return false;
+  const seen = new Set<string>();
+  for (const tool of tools) {
+    if (!fields(tool, ['type', 'function']) || tool.type !== 'function') return false;
+    const fn = tool.function;
+    if (!fields(fn, ['name', 'description', 'parameters']) || typeof fn.name !== 'string' ||
+        !toolNames.has(fn.name) || seen.has(fn.name) || !shortText(fn.description, 2048) ||
+        !fields(fn.parameters, ['type', 'properties', 'required', 'additionalProperties', 'description']) ||
+        fn.parameters.type !== 'object' || JSON.stringify(fn.parameters).length > 8192) return false;
+    seen.add(fn.name);
+  }
+  return true;
+}
+
+function completion(input: unknown, model: string, instructions: readonly string[], peerDigest?: string) {
+  if (!fields(input, ['model', 'messages', 'stream', 'tools', 'tool_choice', 'parallel_tool_calls', 'max_tokens']) ||
+      input.model !== model || input.stream !== true || !reviewHistory(input.messages, instructions, peerDigest) ||
+      !reviewTools(input.tools) || (input.tool_choice !== undefined && input.tool_choice !== 'auto') ||
+      (input.parallel_tool_calls !== undefined && input.parallel_tool_calls !== false)) fail('invalid_review_completion', 422);
+  const limit = input.max_tokens ?? maxOutputTokens;
+  if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > maxOutputTokens)
+    fail('invalid_review_completion', 422);
+  return {model, stream: true, messages: input.messages, max_tokens: limit,
+    ...(Array.isArray(input.tools) && input.tools.length ? {tools: input.tools, parallel_tool_calls: false} : {})};
+}
+
+// The SELECT and INSERT are a single primary write. Concurrent visitors and
+// Worker isolates spend from the same finite allowance. There is no refund on
+// disconnect, failed delivery or ambiguous provider completion.
+const reserveSql = `INSERT INTO agentic_review_reservations (visitor)
+  SELECT ? WHERE (SELECT count(*) FROM agentic_review_reservations) < ?
+    AND (SELECT count(*) FROM agentic_review_reservations WHERE visitor = ?) < ?`;
+
+export async function agenticInferenceResponse(request: Request, env: AgenticInferenceEnvironment,
+  allowedInstructions: readonly string[]): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    if (url.pathname !== route || url.search) fail('not_found', 404);
+    if (request.method !== 'POST') return Response.json({error: 'method_not_allowed'}, {status: 405, headers: {...headers, Allow: 'POST'}});
+    if (url.origin !== env.APP_ORIGIN || request.headers.get('origin') !== env.APP_ORIGIN ||
+        (request.headers.has('sec-fetch-site') && request.headers.get('sec-fetch-site') !== 'same-origin') ||
+        ['authorization', 'cookie', 'x-web-planning-project', 'x-csrf-token'].some(name => request.headers.has(name)))
+      fail('same_origin_public_review_required', 403);
+    const config = settings(env);
+    if (!config || !allowedInstructions.length) fail('review_inference_unavailable', 503);
+    const input = completion(await readJsonBody(request, maxInputBytes), config.model, allowedInstructions, config.peerDigest);
+    if (request.signal.aborted) fail('review_request_cancelled', 408);
+    const address = request.headers.get('cf-connecting-ip');
+    const visitor = createHmac('sha256', env.REQUEST_SECRET).update(JSON.stringify([
+      'public-review-budget.v1', env.APP_ORIGIN, address && address.length <= 64 ? address : 'unattributed',
+    ])).digest('hex');
+    const spent = await config.budget.prepare(reserveSql).bind(visitor, config.total, visitor, config.visitor).run();
+    if (spent.meta.changes === 0) fail('review_inference_budget_exhausted', 429);
+    if (spent.meta.changes !== 1) fail('review_inference_unavailable', 503);
+
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]);
+    const upstreamHeaders = new Headers({'Content-Type': 'application/json', Accept: 'text/event-stream'});
+    if (config.transport.token) upstreamHeaders.set('Authorization', 'Bearer ' + config.transport.token);
+    const response = await config.transport.send(new Request(config.transport.url, {
+      method: 'POST', redirect: 'manual', signal, body: JSON.stringify(input),
+      headers: upstreamHeaders,
+    }));
+    if (response.status !== 200 || response.redirected || !response.body ||
+        response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'text/event-stream') {
+      await response.body?.cancel();
+      if (response.status === 429) fail('review_inference_temporarily_limited', 429);
+      fail('review_inference_unavailable', 503);
+    }
+    let bytes = 0;
+    const stream = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        bytes += chunk.byteLength;
+        if (bytes > maxStreamBytes) throw new Error('review_stream_limit');
+        controller.enqueue(chunk);
+      },
+    }), {signal});
+    return new Response(stream, {headers: {...headers, 'Content-Type': 'text/event-stream; charset=utf-8'}});
+  } catch (error) {
+    if (error instanceof Refusal) return Response.json({error: error.code}, {status: error.status, headers});
+    return Response.json({error: 'review_inference_unavailable'}, {status: 503, headers});
+  }
+}

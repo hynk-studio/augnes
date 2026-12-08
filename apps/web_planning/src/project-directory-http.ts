@@ -9,6 +9,7 @@ import { publicExplore, publicExplorePage } from './public-explore';
 import { readPublicRequest } from './public-requests';
 import { featuredResearchExample, publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
+import { reviewConfiguration, reviewDiscovery, studyPath } from './agentic-review-site';
 
 export const publicEntryPath = '/public-entry.json';
 const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
@@ -27,7 +28,7 @@ export async function publicEntry(env: Environment) {
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
     title: 'Explore project evidence', description: 'Augnes keeps project decisions, evidence and next steps together. You can explore public results without an account.',
-    featured_example: featuredResearchExample, examples: publicResearchExamples, directory,
+    featured_example: featuredResearchExample, examples: publicResearchExamples, directory, evidence_review:reviewDiscovery,
     open_requests: status ? { status, message: intakeMessages[status],
       html: directoryLinks.html + '?open=1', json: directoryLinks.json + '?open=1' } : null,
     private_work: { url: '/#private-work', sign_in: 'verified_email' },
@@ -93,8 +94,17 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   if(url.pathname==='/auth/style.css' && request.method==='GET')
     return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
   const page=publicResearchPages.get(url.pathname);
-  if(page) return request.method==='GET' || request.method==='HEAD'
-    ? readResponse(request,page(env),'text/html; charset=utf-8') : readOnly();
+  if(page) {
+    if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
+    const response=readResponse(request,page(env),'text/html; charset=utf-8');
+    if(url.pathname===studyPath) {
+      const peer=reviewConfiguration(env).peerUrl;
+      response.headers.set('Content-Security-Policy',headers['Content-Security-Policy']+
+        "; script-src 'self'; connect-src 'self'"+(peer?' '+new URL(peer).origin:''));
+      response.headers.set('Link','<'+reviewDiscovery.manifest+'>; rel="describedby"; type="application/json"');
+    }
+    return response;
+  }
 }
 
 export async function directoryResponse(

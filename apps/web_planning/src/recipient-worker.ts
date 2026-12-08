@@ -15,6 +15,7 @@ import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
 import { workspaceAssetResponse } from './workspace-assets';
+import { agenticReviewResponse } from './agentic-review-http';
 
 type RecipientEnvironment = Environment & { WORKOS_CLIENT_ID: string; WORKOS_ISSUER: string; WORKOS_COOKIE_PASSWORD: string };
 const cookiePrefix='__Host-';
@@ -132,6 +133,8 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
   const url=new URL(request.url),path=url.pathname;
   if(url.protocol!=='https:' || url.origin!==env.APP_ORIGIN || request.headers.has('x-web-planning-local-owner'))return denied(403);
   if(!sharedHomeEnabled(env))return denied(503);
+  const researchAgent=await agenticReviewResponse(request,url,env);
+  if(researchAgent)return researchAgent;
   const origin=request.headers.get('Origin');
   if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
   const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);

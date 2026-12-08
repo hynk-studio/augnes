@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+import { buildCloudflarePlanning } from './build-web-planning.mjs';
+import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
+import { CDP, downloadBrowserFiles } from './web-planning-cdp.mjs';
+import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
+import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
+
+const study = '/research/palmer-penguins';
+const digest = 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93';
+const sourceRows = ['all-birds','recorded-sex','adelie-female','adelie-male',
+  'chinstrap-female','chinstrap-male','gentoo-female','gentoo-male'];
+const expectedFits = [[342,-191.64],[333,-193.01],[73,113.39],[73,54.31],
+  [34,142.95],[34,164.31],[58,193.82],[61,107.11]];
+const comparison = {claims:[
+  {id:'pooled-trend', assessment:'retain', evidence:sourceRows.slice(0,2)},
+  {id:'within-group-trend', assessment:'revise', evidence:sourceRows.slice(2)},
+]};
+const email = 'research-editor@example.test';
+const canary = 'fixture-private-browser-cookie';
+const peerPath = '/agentic/methods/scope_review';
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+
+// Script just the hosted model. Both sites serve the real bundled Worker.
+// The nested agent, site-action handler and peer definition execute in Chrome.
+function modelFixture() {
+  const calls = [], failures = [];
+  let failNext = false;
+  return {calls, failures, failOnce() { failNext = true; }, async fetch(request) {
+    try {
+      const body = await request.json();
+      assert.equal(body.model,'fixture-model');
+      assert.equal(body.stream,true);
+      assert(!request.headers.has('authorization') && !request.headers.has('cookie'));
+      const serialized = JSON.stringify(body);
+      for(const privateValue of [canary,email,'Review desk'])assert(!serialized.includes(privateValue));
+      const tools = (body.tools ?? []).map(tool=>tool.function.name);
+      const results = body.messages.filter(message=>message.role === 'tool');
+      let next, content;
+      if (tools.includes('evidence_reader')) {
+        if (results.length === 0) next = ['evidence_reader', {}];
+        else if (results.length === 1) next = ['scope_review', {input:'Review this public comparison.'}];
+        else content = results.at(-1).content;
+      } else if (tools.includes('website_read_fits')) {
+        if (results.length === 0) next = ['website_read_fits', {}];
+        else content = results[0].content;
+      } else {
+        assert.equal(tools.length,0);
+        const evidence = JSON.parse(body.messages.find(message=>message.role === 'user').content);
+        assert.deepEqual(Object.keys(evidence).sort(),['claims','rows','source_sha256','study']);
+        assert.deepEqual(evidence.rows.map(row=>[row.n,row.slope]), expectedFits);
+        assert.equal(evidence.source_sha256,digest);
+        assert.deepEqual(evidence.rows.map(row=>row.id),sourceRows);
+        content = JSON.stringify(comparison);
+      }
+      calls.push(next?.[0] ?? (tools.includes('evidence_reader') ? 'editor-return' : tools.length ? 'reader-return' : 'peer-review'));
+      if (failNext) { failNext = false; return new Response(null,{status:503}); }
+      const delta = next
+        ? {tool_calls:[{index:0,id:'call_'+calls.length,type:'function',function:{name:next[0],arguments:JSON.stringify(next[1])}}]}
+        : {content};
+      const event = {choices:[{index:0,delta,finish_reason:next ? 'tool_calls' : 'stop'}]};
+      return new Response('data: '+JSON.stringify(event)+'\n\ndata: [DONE]\n\n',
+        {headers:{'Content-Type':'text/event-stream'}});
+    } catch (error) { failures.push(error); return new Response(null,{status:500}); }
+  }};
+}
+
+async function waitFor(check,label) {
+  const until=Date.now()+12000;
+  while(Date.now()<until) { if(await check())return; await delay(40); }
+  throw new Error('Timed out waiting for '+label);
+}
+
+// The beta fixture signs its owner into an incognito context. This separate,
+// fresh default context visits the public product without that account.
+async function publicTab(owner) {
+  const debug='http://'+new URL(owner.ws.url).host;
+  const created=await fetch(debug+'/json/new?about:blank',{method:'PUT'}).then(r=>r.json());
+  const page=await new CDP(created.webSocketDebuggerUrl).open();
+  await page.send('Page.enable');
+  await page.send('Network.enable');
+  await page.send('Security.setIgnoreCertificateErrors',{ignore:true});
+  return page;
+}
+
+async function pick(page, selector, file) {
+  const {root}=await page.send('DOM.getDocument');
+  const {nodeId}=await page.send('DOM.querySelector',{nodeId:root.nodeId,selector});
+  assert(nodeId,'file picker '+selector);
+  await page.send('DOM.setFileInputFiles',{nodeId,files:[file]});
+}
+
+async function graphDigest(page,id) {
+  const result=await page.send('Network.getResponseBody',{requestId:id});
+  return sha256(Buffer.from(result.body,result.base64Encoded?'base64':'utf8'));
+}
+
+test('public evidence and peer review travel into an authorized project revision', {timeout:120000}, async() => {
+  const root=await mkdtemp(path.join(tmpdir(),'augnes-review-journey-'));
+  const provider=fixtureProvider(), model=modelFixture();
+  const portA=await availablePort(), portB=await availablePort();
+  assert.notEqual(portA,portB);
+  const a='https://127.0.0.1:'+portA, b='https://127.0.0.1:'+portB;
+  const bindings={PROJECT_ENTRY_MODE:'admitted-private-v1',PROJECT_ADMITTED_EMAILS:'[]',
+    PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',PARTICIPATION_MODE:'verified-recipient-v1',
+    PUBLIC_BETA_MODE:'capped-email-v1',BETA_ENROLLMENT:'open',BETA_AUTHOR_LIMIT:'1',
+    WORKOS_CLIENT_ID:fixtureClientId,WORKOS_ISSUER:fixtureIssuer,WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID()};
+  let server, peer, browser, page, stale;
+  try {
+    const artifact=path.join(root,'recipient');
+    await buildCloudflarePlanning(artifact,{recipient:true});
+    const code=await readFile(path.join(artifact,'worker.js'),'utf8');
+    server=await startLocal({root:path.join(root,'caller'),port:portA,code,seedMapping:false,bindings:{...bindings,
+      APP_ORIGIN:a,PUBLIC_RECIPIENT_ORIGIN:a,AGENTIC_REVIEW_PEER_URL:b+peerPath,
+      AGENTIC_REVIEW_MODEL:'fixture-model',AGENTIC_REVIEW_TOTAL_CALLS:'80',AGENTIC_REVIEW_VISITOR_CALLS:'40'}});
+    await server.setOptions({https:true,d1Databases:{DB:'web-planning-local-only',AGENTIC_REVIEW_BUDGET:'fixture-budget'},
+      serviceBindings:{AGENTIC_REVIEW_INFERENCE:request=>model.fetch(request)},
+      outboundService:request=>provider.fetch(request)});
+    const budget=await server.mf.getD1Database('AGENTIC_REVIEW_BUDGET');
+    const schema=await readFile(new URL('../apps/web_planning/agentic-review-budget/0001_reservations.sql',import.meta.url),'utf8');
+    for(const statement of schema.split(';').filter(part=>part.trim()))await budget.prepare(statement).run();
+    peer=await startLocal({root:path.join(root,'peer'),port:portB,code,initialize:false,
+      bindings:{...bindings,APP_ORIGIN:b,PUBLIC_RECIPIENT_ORIGIN:b}});
+    await peer.setOptions({https:true});
+
+    browser=await startBetaBrowser(root,a,provider);
+    const owner=await browser.signIn(email,a+'/');
+    await click(owner,'#beta-join');
+    await fill(owner,{'#project-name':'Review desk','#project-purpose':'Review the published wording.',
+      '#project-judgment':'The comparison needs checking.','#project-source':'Editorial note',
+      '#project-unfinished':'Check the claim scope.','#project-next':'Read the study.'});
+    await click(owner,'#project-submit');
+    await ready(owner,'typeof saved !== "undefined" && saved?.revision === 1 && !busy','first project revision');
+    const projectURL=await owner.eval('location.href');
+    page=await publicTab(owner);
+    assert.deepEqual((await page.send('Network.getCookies',{urls:[a,b]})).cookies,[]);
+    await page.send('Network.setCookie',{url:b,name:canary,value:canary,path:'/agentic/methods/',secure:true,httpOnly:true});
+    const peerCookies=await page.send('Network.getCookies',{urls:[b+'/agentic/methods/agent-manifest.json']});
+    assert(peerCookies.cookies.some(cookie=>cookie.name===canary));
+    const peerRequests=[], wireHeaders=new Map();
+    let homeGraph;
+    page.handlers.push(({method,params})=>{
+      if(method==='Network.requestWillBeSent') {
+        const url=new URL(params.request.url);
+        if(url.origin===b)peerRequests.push({id:params.requestId,path:url.pathname+url.search,method:params.request.method});
+        if(url.href===a+'/agentic/augnes_review.network.json')homeGraph=params.requestId;
+      }
+      if(method==='Network.requestWillBeSentExtraInfo')wireHeaders.set(params.requestId,new Headers(params.headers));
+    });
+    await page.send('Page.navigate',{url:a+study});
+    await click(page,'#review-check');
+    await ready(page,'document.querySelectorAll("#review-fits tbody tr").length===8','eight measurements');
+    const fits=await page.eval('Array.from(document.querySelectorAll("#review-fits tbody tr"),r=>Array.from(r.cells).slice(-2).map(c=>Number(c.textContent.trim().replace("−","-"))))');
+    assert.deepEqual(fits,expectedFits);
+    assert.equal(model.calls.length,0);
+    assert.equal(peerRequests.length,0);
+
+    model.failOnce();
+    await click(page,'#review-ask');
+    await ready(page,'document.querySelector("#review-local").checkVisibility()','visible model failure with local comparison available');
+    assert.deepEqual(model.failures,[]);
+    const reservations=await budget.prepare('SELECT count(*) AS n FROM agentic_review_reservations').first('n');
+    assert.equal(model.calls.length,1,(await readText(page,'#review-status'))+' / '+reservations+' reserved');
+    assert.equal(peerRequests.length,0);
+    await click(page,'#review-ask');
+    await ready(page,'document.querySelector("#review-consent").open','first external contact');
+    assert.equal(peerRequests.length,0);
+    await click(page,'#review-deny');
+    await ready(page,'document.querySelector("#review-local").checkVisibility()','declined external review');
+    assert((await readText(page,'#review-status')).includes('was declined'));
+    assert(await page.eval('document.querySelector("#review-save").disabled'));
+    assert.equal(peerRequests.length,0);
+
+    const firstApproved=model.calls.length;
+    await click(page,'#review-ask');
+    await ready(page,'document.querySelector("#review-consent").open','approve external reviewer');
+    assert((await readText(page,'#review-consent')).includes(b));
+    await click(page,'#review-allow-run');
+    await ready(page,'!document.querySelector("#review-ask").disabled','completed review');
+    assert.deepEqual(model.failures,[]);
+    assert.match(await readText(page,'#review-status'),/External review verified against all eight fits/);
+    const successfulCalls=model.calls.slice(firstApproved);
+    assert.deepEqual(successfulCalls,['evidence_reader','website_read_fits','reader-return','scope_review','peer-review','editor-return']);
+    assert.deepEqual(peerRequests.map(r=>r.path),[
+      '/agentic/methods/agent-manifest.json',peerPath+'.network.json','/agentic/methods/links.json']);
+    await waitFor(()=>peerRequests.every(r=>wireHeaders.has(r.id)),'wire request headers for peer');
+    for(const r of peerRequests){
+      const h=wireHeaders.get(r.id);
+      assert.equal(r.method,'GET');
+      assert.equal(h.get('origin'),a);
+      assert(!h.has('cookie') && !h.has('authorization') && !h.has('referer'));
+    }
+    const methodDigest=await graphDigest(page,homeGraph);
+    const peerDigest=await graphDigest(page,peerRequests[1].id);
+    stale=await publicTab(owner);
+    await stale.send('Page.navigate',{url:a+study});
+    await click(stale,'#review-check');
+    await click(stale,'#review-proposals input[value="pooled-trend"]');
+    assert.equal(await stale.eval('document.querySelectorAll("#review-proposals input:checked").length'),1);
+
+    await click(page,'#review-save');
+    await ready(page,'document.querySelector("#review-download").checkVisibility()','confirmed saved review');
+    const receipt=await readText(page,'#review-receipt');
+    assert.match(receipt,/version 1.*external peer review/);
+    await click(page,'#review-save');
+    await ready(page,'!document.querySelector("#review-save").disabled','same review saved again');
+    assert.equal(await readText(page,'#review-receipt'),receipt);
+    await click(stale,'#review-save');
+    await ready(stale,'document.querySelector("#review-receipt").textContent.includes("Another tab saved a review")','stale tab refused');
+
+    const callsAtSave=model.calls.length;
+    await page.send('Page.reload',{ignoreCache:true});
+    await ready(page,'document.querySelector("#review-download")?.checkVisibility()','restored review');
+    assert.equal(model.calls.length,callsAtSave);
+    const downloads=path.join(root,'downloads');
+    await mkdir(downloads);
+    const filename='augnes-palmer-penguins-review.json';
+    await downloadBrowserFiles(page,downloads,[filename],waitFor,()=>click(page,'#review-download'),'review file download');
+    const file=path.join(downloads,filename), original=await readFile(file,'utf8'), review=JSON.parse(original);
+    assert.equal(review.format,'augnes_evidence_review.v1');
+    assert.equal(review.source.sha256,digest);
+    assert.equal(review.method_revision,methodDigest);
+    assert.deepEqual(review.reviewer,{network:b+peerPath,sha256:peerDigest});
+    assert.deepEqual(review.evidence.map(row=>[row.n,row.slope]),expectedFits);
+    assert.deepEqual(review.claims.map(claim=>({id:claim.id,assessment:claim.disposition,evidence:claim.evidence_ids})),comparison.claims);
+    assert(!original.includes(canary));
+
+    await click(owner,'#research-review-import summary');
+    await pick(owner,'#research-review-file',file);
+    await click(owner,'#stage-research-review');
+    await ready(owner,'document.querySelector("#research-review-preview").textContent.includes("Review attached to the draft")','source staged');
+    assert.equal(await owner.eval('saved.revision'),1);
+    await click(owner,'#save');
+    await ready(owner,'saved?.revision===2 && !busy','research review attached as a source file');
+    const fresh=await browser.signIn(email,projectURL);
+    await ready(fresh,'typeof saved !== "undefined" && saved?.revision===2 && !busy','fresh authorized project session');
+    await click(fresh,'#file-selection [data-read-research-review]','Read saved research review');
+    await click(fresh,'#file-selection details summary','Inspect cited evidence and identities');
+    const savedReview=await readText(fresh,'#file-selection');
+    for(const claim of review.claims) {
+      assert(savedReview.includes(claim.before));
+      assert(savedReview.includes(claim.after));
+      assert(savedReview.includes(claim.evidence_ids.join(', ')));
+    }
+    for(const value of [review.next_question,review.recheck_when,digest,methodDigest,peerDigest])assert(savedReview.includes(value));
+    assert.equal(await fresh.eval('saved.revision'),2);
+    const exported=await fresh.eval("api('/api/work/'+work+'/export')");
+    const retained=exported.revisions.at(-1).files.find(f=>f.role==='source' && f.name.startsWith('research-review-'));
+    assert(retained);
+    const attachment=exported.files.find(f=>f.digest===retained.digest);
+    const reading=Buffer.from(attachment.data,'base64').toString('utf8');
+    assert.equal(retained.name,'research-review-'+sha256(original)+'.txt');
+    assert(reading.endsWith(original));
+    assert(reading.includes(exported.revisions[0].fingerprint));
+    assert.equal(exported.revisions.length,2);
+    console.log(JSON.stringify({browser:browser.version,sourceRows:fits.length,peerBeforeConsent:0,peerRequests:peerRequests.length,
+      modelCalls:model.calls.length,successfulCalls,localVersion:1,restoredProjectRevision:2,hostedModel:false}));
+  } finally {
+    try { await stale?.close(); await page?.close(); } finally {
+      try { await browser?.close(); } finally {
+        try { await peer?.close(); } finally {
+          try { await server?.close(); } finally { await rm(root,{recursive:true,force:true}); }
+        }
+      }
+    }
+  }
+});

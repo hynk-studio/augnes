@@ -217,6 +217,25 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       bindings: { ...betaBindings, ...overrides } });
     const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
     await enterOwnerHost(openEmailBeta);
+    const {evidence_review: review} = await success(await visit('/public-entry.json'));
+    const study = await visit(review.study);
+    assert(study.headers.get('link').includes('<' + review.manifest + '>'));
+    const across = (path, init = {}) => server.mf.dispatchFetch(publicOrigin + path, {
+      ...init, headers: {Origin:requestOrigin, ...init.headers},
+    });
+    const manifest = await across(review.manifest);
+    assert.equal(manifest.headers.get('access-control-allow-origin'), '*');
+    assert.equal((await success(manifest)).llm_router.publisher_funded, false);
+    const method = await success(await across(review.review_method));
+    assert.equal(method.tools[0].name, 'reviewer');
+    assert.deepEqual(method.tools[0].tools, []);
+    for (const path of ['/agentic/runtime.js', '/agentic/penguins.csv', '/agentic/inference/v1/chat/completions', '/api/shared-work']) {
+      const refused = await across(path);
+      assert.equal(refused.status, 403);
+      assert.equal(refused.headers.get('access-control-allow-origin'), null);
+    }
+    assert.equal((await across(review.manifest, {headers:{Cookie:'synthetic=1'}})).status, 403);
+    assert.equal((await across(review.manifest, {method:'OPTIONS', headers:{'Access-Control-Request-Headers':'Authorization'}})).status, 403);
     const firstHome = await (await visit('/')).text();
     const directoryLink = firstHome.match(/<a href="([^"]+)">Browse public projects<\/a>/)?.[1];
     assert(directoryLink, 'the ordinary signed-out home offers the directory');

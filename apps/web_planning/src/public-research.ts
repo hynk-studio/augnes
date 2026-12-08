@@ -1,3 +1,4 @@
+import { penguinReviewSection } from './agentic-review-ui';
 import { brandLogo } from './workspace-brand';
 import { projectEntryEnabled, type Environment } from './access';
 
@@ -189,6 +190,7 @@ ${publicHeader(env)}
     <p class="record-binding">${study.source}</p></section>
   <aside class="record-annotation" aria-label="Interpretation"><h2>Interpretation</h2>${notes}</aside>
 </div>
+${study.path==='/research/palmer-penguins'?penguinReviewSection(env,penguinEdition):''}
 <section class="record-handoff"><h2>${study.nextTitle}</h2>${study.next}</section>
 ${study.decision?'<section>'+study.decision+'</section>':''}
 </main></body></html>`;
@@ -205,4 +207,11 @@ export const publicResearchStyle = `
 .research-case .record-annotation details p{margin:.25rem 0}
 .research-case :target{outline:2px solid currentColor;outline-offset:2px}
 .research-case ol{padding-inline-start:1.5rem}
-.research-case li+li{margin-top:.5rem}`;
+.research-case li+li{margin-top:.5rem}
+#review-study{margin-block:1.5rem;padding-block:1rem;border-block:1px solid var(--line)}
+#review-proposals>div+div{margin-top:.75rem}
+#review-selection{margin-block:1rem}
+#review-selection legend,#review-followup dt{font-weight:600}
+#review-followup dd{margin:0 0 .5rem}
+#review-consent{max-width:min(32rem,calc(100% - 2rem));overflow-wrap:anywhere;background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+#review-study [hidden]{display:none}`;

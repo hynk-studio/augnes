@@ -1,0 +1,446 @@
+// A browser host for resolved, data-only Neuro SAN graphs. Site actions are
+// registered by the caller. Peer manifests never supply executable handlers.
+const limits = Object.freeze({
+  agents: 6, models: 8, requests: 24, peerDepth: 1, elapsedMs: 120000,
+  artifactBytes: 98304, modelBytes: 131072, valueBytes: 24576,
+});
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const namePattern = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+const emptyInput = {type:'object', properties:{}, additionalProperties:false};
+const requestInput = {
+  type:'object', properties:{input:{type:'string',maxLength:512}},
+  required:['input'], additionalProperties:false,
+};
+const schemaFields = new Set([
+  '$schema', 'title', 'description', 'type', 'enum', 'const', 'properties',
+  'required', 'additionalProperties', 'items', 'minItems', 'maxItems',
+  'minLength', 'maxLength', 'minimum', 'maximum', 'default', 'examples',
+]);
+const schemaTypes = new Set(['object','array','string','number','integer','boolean','null']);
+
+function requireValue(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function jsonText(value) {
+  const text = JSON.stringify(value);
+  requireValue(typeof text === 'string' && new TextEncoder().encode(text).length <= limits.valueBytes,
+    'The review value exceeds this runtime’s limit.');
+  return text;
+}
+function publicValue(value) {
+  const text = jsonText(value);
+  return JSON.parse(text, (key, entry) => {
+    requireValue(!['sly_data','__proto__','constructor','prototype'].includes(key),
+      'Private context and reserved keys cannot enter this network.');
+    return entry;
+  });
+}
+function schemaSupported(schema, depth = 0) {
+  requireValue(depth <= 12 && object(schema) && Object.keys(schema).every(key => schemaFields.has(key)),
+    'Unsupported invocation schema.');
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  requireValue(types.length && types.every(t => schemaTypes.has(t)), 'An invocation schema needs a supported type.');
+  if (schema.properties !== undefined) {
+    requireValue(object(schema.properties), 'Invalid object schema.');
+    for (const property of Object.values(schema.properties)) schemaSupported(property, depth + 1);
+  }
+  if (schema.items !== undefined) schemaSupported(schema.items, depth + 1);
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') {
+    schemaSupported(schema.additionalProperties, depth + 1);
+  }
+  if (schema.required !== undefined) requireValue(Array.isArray(schema.required) &&
+    schema.required.every(key => typeof key === 'string'), 'Invalid required properties.');
+  if (schema.enum !== undefined) requireValue(Array.isArray(schema.enum) && schema.enum.length, 'Invalid enum.');
+  for (const bound of ['minItems','maxItems','minLength','maxLength','minimum','maximum']) {
+    if (schema[bound] !== undefined) requireValue(Number.isFinite(schema[bound]), 'Invalid schema bound.');
+  }
+}
+function matchesSchema(value, schema) {
+  const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (!types.includes(type) && !(type === 'number' && Number.isInteger(value) && types.includes('integer'))) return false;
+  if (Object.hasOwn(schema, 'const') && JSON.stringify(value) !== JSON.stringify(schema.const)) return false;
+  if (schema.enum && !schema.enum.some(entry => JSON.stringify(value) === JSON.stringify(entry))) return false;
+  if (type === 'object') {
+    if (!(schema.required ?? []).every(key => Object.hasOwn(value, key))) return false;
+    return Object.entries(value).every(([key, v]) => {
+      const property = schema.properties && Object.hasOwn(schema.properties, key) ? schema.properties[key] : schema.additionalProperties;
+      return property === undefined || property === true || (property !== false && matchesSchema(v, property));
+    });
+  }
+  if (type === 'array') return value.length >= (schema.minItems ?? 0) && value.length <= (schema.maxItems ?? Infinity) &&
+    (!schema.items || value.every(item => matchesSchema(item, schema.items)));
+  if (type === 'string') return value.length >= (schema.minLength ?? 0) && value.length <= (schema.maxLength ?? Infinity);
+  if (type === 'number') return Number.isFinite(value) && value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity);
+  return true;
+}
+
+function publicUrl(value, base) {
+  const url = new URL(value, base);
+  const loopback = ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+  requireValue((url.protocol === 'https:' || (loopback && url.protocol === 'http:')) &&
+    !url.username && !url.password && !url.search && !url.hash, 'Invalid public network address.');
+  return url;
+}
+function logicalUrl(value, base) {
+  const url = publicUrl(value, base);
+  const name = url.pathname.split('/').at(-1);
+  requireValue(namePattern.test(name), 'A logical network URL must end in its network name.');
+  return {url, name, base:new URL('./', url)};
+}
+function objectResult(value) {
+  if (typeof value !== 'string') return publicValue(value);
+  try { return publicValue(JSON.parse(value)); } catch (error) {
+    if (error instanceof SyntaxError) return publicValue(value);
+    throw error;
+  }
+}
+function toolDefinition(name, description, parameters) {
+  return {type:'function', function:{name, description, parameters}};
+}
+async function readBody(response, maximum, consume, collectBytes) {
+  requireValue(response.body && Number(response.headers.get('content-length') ?? 0) <= maximum, 'Response too large or missing.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  let bytes = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      bytes += part.value.byteLength;
+      requireValue(bytes <= maximum, 'Response exceeds this runtime’s limit.');
+      collectBytes?.(part.value);
+      consume(decoder.decode(part.value, {stream:true}));
+    }
+    consume(decoder.decode());
+  } finally {
+    try { await reader.cancel(); } finally { reader.releaseLock(); }
+  }
+}
+async function readJson(response, maximum = limits.artifactBytes) {
+  let contents = '';
+  await readBody(response, maximum, text => { contents += text; });
+  return JSON.parse(contents);
+}
+async function readGraph(response) {
+  const bytes = [];
+  let contents = '';
+  await readBody(response,limits.artifactBytes,part => { contents += part; },part => bytes.push(part));
+  const digest = await crypto.subtle.digest('SHA-256',await new Blob(bytes).arrayBuffer());
+  const sha256 = Array.from(new Uint8Array(digest),part => part.toString(16).padStart(2,'0')).join('');
+  return {graph:JSON.parse(contents),sha256};
+}
+async function readEvents(response, onData) {
+  let pending = '';
+  let fields = [];
+  function line(text) {
+    if (!text) {
+      if (fields.length) onData(fields.join('\n'));
+      fields = [];
+    } else if (text.startsWith('data:')) fields.push(text.slice(5).replace(/^ /,''));
+  }
+  await readBody(response, limits.modelBytes, text => {
+    pending += text;
+    let end;
+    while ((end = pending.indexOf('\n')) !== -1) {
+      line(pending.slice(0, end).replace(/\r$/, ''));
+      pending = pending.slice(end + 1);
+    }
+  });
+  if (pending) line(pending.replace(/\r$/, ''));
+  line('');
+}
+async function modelResponse(response) {
+  let content = '';
+  let done = false;
+  let finish = null;
+  const calls = [];
+  if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    await readEvents(response, data => {
+      if (data === '[DONE]') { done = true; return; }
+      requireValue(!done, 'Unexpected data after model completion.');
+      const packet = JSON.parse(data);
+      requireValue(!packet.error && Array.isArray(packet.choices), 'Model streaming failed.');
+      const choice = packet.choices[0];
+      if (!choice) return;
+      const delta = choice.delta ?? {};
+      if (delta.content != null) {
+        requireValue(typeof delta.content === 'string', 'Unsupported model content.');
+        content += delta.content;
+      }
+      for (const part of delta.tool_calls ?? []) {
+        requireValue(Number.isInteger(part.index) && part.index >= 0 && part.index < 8, 'Invalid model call index.');
+        const call = calls[part.index] ??= {id:'',type:'function',function:{name:'',arguments:''}};
+        if (part.id) call.id += part.id;
+        if (part.function?.name) call.function.name += part.function.name;
+        if (part.function?.arguments) call.function.arguments += part.function.arguments;
+      }
+      if (choice.finish_reason != null) finish = choice.finish_reason;
+    });
+    requireValue(done, 'The model stream ended without a complete response.');
+  } else {
+    const packet = await readJson(response, limits.modelBytes);
+    const choice = packet.choices?.[0];
+    requireValue(choice?.message && !packet.error, 'Invalid model reply.');
+    content = choice.message.content ?? '';
+    calls.push(...(choice.message.tool_calls ?? []));
+    finish = choice.finish_reason;
+  }
+  requireValue(typeof content === 'string' && ((finish === 'stop' && !calls.length) ||
+    (finish === 'tool_calls' && calls.length > 0 && calls.length <= 8)), 'Incomplete model reply.');
+  const ids = new Set();
+  for (const call of calls) {
+    requireValue(call?.type === 'function' && typeof call.id === 'string' && call.id.length > 0 && call.id.length <= 128 &&
+      !ids.has(call.id) && namePattern.test(call.function?.name) && typeof call.function.arguments === 'string',
+    'Invalid model tool call.');
+    ids.add(call.id);
+  }
+  return {role:'assistant',content:content || null,...(calls.length ? {tool_calls:calls} : {})};
+}
+
+// Waiting for human consent is cancelable as well as fetch and model streaming.
+function waitFor(promise, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, {once:true});
+    Promise.resolve(promise).then(resolve,reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+// input and site-action results must be public JSON. A linked network receives
+// a fresh value returned by peerInput({network, actions}), never a conversation.
+export async function runReviewNetwork({networkUrl, input, actions = {}, approveContact, peerInput, onEvent, signal}) {
+  const top = logicalUrl(networkUrl, location.href);
+  requireValue(top.url.origin === location.origin, 'Open this network on its own site.');
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new Error('The review time limit was reached.')), limits.elapsedMs);
+  const abort = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+  const hosts = new Set([location.origin]);
+  const deniedHosts = new Set();
+  const sessionApprovals = new Set();
+  const events = [];
+  const peerResults = [];
+  const reads = Object.create(null);
+  let agentCount = 0, modelCount = 0, requestCount = 0;
+  let endpoint, model;
+  function emit(type, details) {
+    const event = Object.freeze({type,...details});
+    events.push(event);
+    onEvent?.(event);
+  }
+  async function contact(url, purpose, options = {}, args) {
+    abort.throwIfAborted();
+    requireValue(hosts.has(url.origin) && !deniedHosts.has(url.origin), 'The caller has not allowed the destination ' + url.origin + '.');
+    if (url.origin !== location.origin) {
+      const scope = purpose.startsWith('MCP') ? null : url.origin;
+      if (!scope || !sessionApprovals.has(scope)) {
+        const record = {origin:url.origin, url:url.href, purpose,...(args === undefined ? {} : {arguments:args})};
+        const answer = typeof approveContact === 'function' && await waitFor(approveContact(record,abort), abort);
+        const allowed = answer === true || answer?.scope === 'session';
+        emit('consent', {origin:url.origin,purpose,allowed});
+        requireValue(allowed, 'Contact with ' + url.origin + ' was declined.');
+        if (scope && answer?.scope === 'session') sessionApprovals.add(scope);
+      }
+    }
+    requireValue(++requestCount <= limits.requests, 'The network request limit was reached.');
+    emit('request',{origin:url.origin,purpose});
+    const response = await fetch(url, {...options, credentials:'omit', redirect:'error', referrerPolicy:'no-referrer', signal:abort});
+    requireValue(response.ok, purpose + ' failed (HTTP ' + response.status + ').');
+    return response;
+  }
+  const artifact = async (url, purpose) => readJson(await contact(url, purpose, {headers:{Accept:'application/json'}}));
+  async function loadNetwork(target, isTop) {
+    const manifest = await artifact(new URL('agent-manifest.json', target.base), 'Read network manifest');
+    requireValue(Array.isArray(manifest.networks), 'Invalid network manifest.');
+    const entries = manifest.networks.filter(n => n?.name === target.name);
+    requireValue(entries.length === 1 && namePattern.test(entries[0].front_man) && typeof entries[0].hocon === 'string',
+      'The manifest does not expose that exact network and front agent.');
+    requireValue(!manifest.coded_tools && (isTop || !manifest.actions), 'This network requires unsupported executable capabilities.');
+    if (isTop) {
+      requireValue(manifest.llm_router?.base_url && manifest.llm_router.mock !== true, 'A working default inference router is required.');
+      const base = publicUrl(manifest.llm_router.base_url, target.base);
+      requireValue(base.origin === location.origin, 'The default inference router must belong to the caller.');
+      endpoint = publicUrl(base.pathname.replace(/\/$/, '') + '/chat/completions', base);
+      requireValue(Array.isArray(manifest.allowed_peers ?? []) && (manifest.allowed_peers ?? []).length <= 16,
+        'Invalid peer origin policy.');
+      for (const origin of manifest.allowed_peers ?? []) hosts.add(publicUrl(origin, target.base).origin);
+      const denied = manifest.peer_policy?.deny_origins ?? [];
+      requireValue(Array.isArray(denied) && denied.length <= 32, 'Invalid denied origin policy.');
+      for (const origin of denied) deniedHosts.add(publicUrl(origin,target.base).origin);
+    }
+    const definition = await contact(publicUrl(entries[0].hocon,target.base),'Read network definition',
+      {headers:{Accept:'application/json'}});
+    const {graph,sha256} = await readGraph(definition);
+    const map = await artifact(new URL('links.json', target.base), 'Read peer links');
+    requireValue(map.version === 1 && object(map.networks) && Array.isArray(graph.tools) &&
+      graph.tools.length > 0 && graph.tools.length <= 32 && !graph.coded_tools, 'Invalid or unsupported network definition.');
+    if (isTop) {
+      model = graph.llm_config?.model_name;
+      requireValue(typeof model === 'string' && model.length > 0 && model.length <= 128, 'The caller network has no default model.');
+    }
+    const agents = new Map();
+    for (const agent of graph.tools) {
+      requireValue(object(agent) && typeof agent.name === 'string' && namePattern.test(agent.name) && !agents.has(agent.name) &&
+        typeof agent.function?.description === 'string' && typeof agent.instructions === 'string' &&
+        Array.isArray(agent.tools) && agent.tools.length <= 32 &&
+        !['class','module','coded_tool','command','code'].some(key => Object.hasOwn(agent,key)),
+      'Invalid, duplicate or executable agent definition.');
+      const parameters = agent.function.parameters ?? {type:'object'};
+      schemaSupported(parameters);
+      const maxSteps = agent.max_steps ?? graph.max_steps ?? limits.models;
+      requireValue(Number.isSafeInteger(maxSteps) && maxSteps > 0, 'Invalid per-agent model limit.');
+      agents.set(agent.name,{...agent,parameters,maxSteps});
+    }
+    const front = agents.get(entries[0].front_man);
+    requireValue(front, 'The declared front agent is missing.');
+    const links = map.networks[target.name] ?? {};
+    requireValue(object(links), 'Invalid named peer bindings.');
+    function reference(ref) {
+      if (typeof ref === 'string' && agents.has(ref)) return {kind:'agent',name:ref};
+      if (object(ref) && typeof ref.url === 'string' && Array.isArray(ref.tools) &&
+        ref.tools.length && ref.tools.every(name => typeof name === 'string' && namePattern.test(name))) {
+        requireValue(isTop, 'This host only enables MCP services declared by its own network.');
+        return {kind:'mcp',url:publicUrl(ref.url, target.base),tools:ref.tools};
+      }
+      requireValue(typeof ref === 'string', 'Unsupported tool descriptor.');
+      const peerUrl = Object.hasOwn(links, ref) ? links[ref] : ref;
+      requireValue(typeof peerUrl === 'string' && /^(?:https?:\/\/|\/)/.test(peerUrl), 'Unknown agent or peer reference: ' + ref);
+      const peer = logicalUrl(peerUrl, target.base);
+      return {kind:'peer',name:peer.name,peer};
+    }
+    for (const agent of agents.values()) agent.references = agent.tools.map(reference);
+    return {target,manifest,agents,front,isTop,sha256};
+  }
+
+  // Anonymous, allow-listed, read-only MCP tools over Streamable HTTP. A
+  // session identifier is retained only for the exact endpoint that issued it.
+  const mcpClients = new Map();
+  async function mcpTools(ref) {
+    let client = mcpClients.get(ref.url.href);
+    if (!client) {
+      let nextId = 0, session = null, version = '2025-06-18';
+      async function rpc(method, params, notification = false) {
+        const id = ++nextId;
+        const headers = {'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
+        if (method !== 'initialize') headers['MCP-Protocol-Version'] = version;
+        if (session) headers['Mcp-Session-Id'] = session;
+        const response = await contact(ref.url, 'MCP ' + method, {method:'POST',headers,
+          body:JSON.stringify({jsonrpc:'2.0',...(notification ? {} : {id}),method,params})},
+          method === 'tools/call' ? params : undefined);
+        if (method === 'initialize') session = response.headers.get('mcp-session-id');
+        if (notification) { await response.body?.cancel(); return; }
+        let packet;
+        if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+          await readEvents(response, text => { const event = JSON.parse(text); if (event.id === id) packet = event; });
+        } else packet = await readJson(response);
+        requireValue(packet?.jsonrpc === '2.0' && packet.id === id && !packet.error && object(packet.result),
+          'The MCP operation returned no valid result.');
+        return packet.result;
+      }
+      const init = await rpc('initialize',{protocolVersion:version,capabilities:{},clientInfo:{name:'Augnes public review',version:'1'}});
+      requireValue(['2025-03-26','2025-06-18','2025-11-25'].includes(init.protocolVersion) && object(init.capabilities?.tools),
+        'Unsupported MCP protocol or capability.');
+      version = init.protocolVersion;
+      await rpc('notifications/initialized',{},true);
+      const list = await rpc('tools/list',{});
+      requireValue(Array.isArray(list.tools) && !list.nextCursor, 'Unsupported MCP tool catalogue.');
+      client = {tools:list.tools,rpc};
+      mcpClients.set(ref.url.href,client);
+    }
+    return ref.tools.map(name => {
+      const matches = client.tools.filter(t => t.name === name);
+      requireValue(matches.length === 1 && matches[0].annotations?.readOnlyHint === true, 'Only declared read-only MCP tools are available.');
+      const descriptor = matches[0];
+      schemaSupported(descriptor.inputSchema);
+      return {definition:toolDefinition(name, descriptor.description ?? name, descriptor.inputSchema), run:async args => {
+        const result = await client.rpc('tools/call',{name,arguments:args});
+        requireValue(!result.isError, 'The MCP tool reported an error.');
+        return publicValue(result.structuredContent ?? result.content);
+      }};
+    });
+  }
+  async function invoke(network, agent, inputValue, chain, peerDepth) {
+    abort.throwIfAborted();
+    const key = network.target.url.href + '#' + agent.name;
+    requireValue(!chain.includes(key), 'A network composition cycle was stopped.');
+    requireValue(++agentCount <= limits.agents && peerDepth <= limits.peerDepth, 'The agent execution limit was reached.');
+    const publicInput = publicValue(inputValue);
+    requireValue(matchesSchema(publicInput, agent.parameters), 'The input does not match ' + agent.name + '.');
+    const label = {network:network.target.name,agent:agent.name,origin:network.target.url.origin};
+    emit('agent_start',label);
+    const path = [...chain,key];
+    const tools = new Map();
+    function offer(definition, run) {
+      const name = definition.function.name;
+      requireValue(!tools.has(name), 'Ambiguous callable name: ' + name);
+      tools.set(name,{definition,run});
+    }
+    for (const ref of agent.references) {
+      if (ref.kind === 'agent') {
+        const child = network.agents.get(ref.name);
+        offer(toolDefinition(ref.name, child.function.description, child.parameters), args => invoke(network, child, args, path, peerDepth));
+      } else if (ref.kind === 'peer') {
+        offer(toolDefinition(ref.name,'Ask this published peer to review the selected public evidence.',requestInput),async () => {
+          requireValue(!path.some(item => item.startsWith(ref.peer.url.href + '#')), 'A network composition cycle was stopped.');
+          requireValue(peerDepth < limits.peerDepth && typeof peerInput === 'function', 'This peer cannot receive a public review input.');
+          const selected = publicValue(await waitFor(peerInput({network:ref.peer.name,actions:structuredClone(reads)}),abort));
+          const remote = await loadNetwork(ref.peer,false);
+          const output = await invoke(remote, remote.front, selected, path, peerDepth + 1);
+          peerResults.push({network:ref.peer.name,origin:ref.peer.url.origin,url:ref.peer.url.href,sha256:remote.sha256,output});
+          return output;
+        });
+      } else for (const entry of await mcpTools(ref)) offer(entry.definition,entry.run);
+    }
+    if (network.isTop) for (const name of network.manifest.actions?.agentTools ?? []) {
+      const action = Object.hasOwn(actions,name) && actions[name];
+      requireValue(namePattern.test(name) && typeof action?.run === 'function' &&
+        (action.effect === undefined || action.effect === 'read'), 'This host lacks the declared read-only site action.');
+      if (action.agents && !action.agents.includes(agent.name)) continue;
+      const parameters = action.parameters ?? emptyInput;
+      schemaSupported(parameters);
+      offer(toolDefinition('website_' + name,action.description ?? name,parameters),async args => {
+        const result = publicValue(await waitFor(action.run(args, {signal:abort}),abort));
+        reads[name] = result;
+        return result;
+      });
+    }
+    const messages = [{role:'system',content:agent.instructions},{role:'user',content:jsonText(publicInput)}];
+    for (let step = 0; step < Math.min(agent.maxSteps, limits.models); step++) {
+      requireValue(++modelCount <= limits.models, 'The model call limit was reached.');
+      requireValue(JSON.stringify(messages).length <= 65536, 'The bounded conversation history is full.');
+      const body = {model,stream:true,messages};
+      if (tools.size) {
+        body.tools = [...tools.values()].map(t => t.definition);
+        body.parallel_tool_calls = false;
+      }
+      const response = await contact(endpoint,'Model inference',{method:'POST',
+        headers:{'Content-Type':'application/json',Accept:'text/event-stream'},body:JSON.stringify(body)});
+      const answer = await modelResponse(response);
+      if (!answer.tool_calls) {
+        const output = objectResult(answer.content ?? '');
+        emit('agent_result',label);
+        return output;
+      }
+      messages.push(answer);
+      for (const call of answer.tool_calls) {
+        const entry = tools.get(call.function.name);
+        requireValue(entry, 'The model requested an undeclared tool.');
+        const args = publicValue(JSON.parse(call.function.arguments));
+        requireValue(matchesSchema(args,entry.definition.function.parameters), 'Tool arguments do not match the published schema.');
+        emit('tool_call',{...label,tool:call.function.name});
+        const result = await entry.run(args);
+        messages.push({role:'tool',tool_call_id:call.id,content:jsonText(result)});
+      }
+    }
+    throw new Error('The per-agent model limit was reached.');
+  }
+  try {
+    const network = await loadNetwork(top,true);
+    const output = await invoke(network,network.front,input,[],0);
+    return {output,events,peerResults,methodRevision:network.sha256};
+  } finally {
+    clearTimeout(timer);
+    timeout.abort();
+  }
+}

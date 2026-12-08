@@ -1,0 +1,111 @@
+import type { Environment } from './access';
+import { agenticInferenceModel } from './agentic-review-inference';
+
+export const studyPath = '/research/palmer-penguins';
+export const agenticBase = '/agentic/';
+const methodBase = agenticBase + 'methods/';
+const studyNetwork = 'augnes_review';
+const methodNetwork = 'scope_review';
+export const reviewDiscovery = {
+  study: studyPath,
+  network: agenticBase + studyNetwork,
+  manifest: agenticBase + 'agent-manifest.json',
+  review_method: methodBase + methodNetwork,
+};
+
+// Only the operator can bind a peer. URLs are data in the manifest and origins
+// in the page CSP, so accept an exact logical network URL in both contexts.
+function publishedPeer(env: Environment): URL | null {
+  if (!env.AGENTIC_REVIEW_PEER_URL) return null;
+  try {
+    const peer = new URL(env.AGENTIC_REVIEW_PEER_URL);
+    const host = new URL(env.APP_ORIGIN);
+    const loopback = (url: URL) => url.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+    if ((peer.protocol !== 'https:' && !(loopback(peer) && loopback(host))) ||
+        peer.username || peer.password || peer.search || peer.hash || peer.href !== env.AGENTIC_REVIEW_PEER_URL ||
+        !/^\/(?:[a-zA-Z0-9_-]+\/)*scope_review$/.test(peer.pathname)) return null;
+    return peer;
+  } catch {
+    return null;
+  }
+}
+
+export function reviewConfiguration(env: Environment) {
+  return {peerUrl: publishedPeer(env)?.href ?? null, model: agenticInferenceModel(env)};
+}
+
+const evidenceAnswer = 'Return a JSON object with a claims array. For each supplied claim return its id, assessment (retain or revise), and evidence (an array of relevant row ids). ' +
+  'For a pooled trend cite both pooled rows when provided. For a claim about every subgroup cite each subgroup, using the same underlying sample. ' +
+  'Cite only the supplied measurements. A recommendation requires human review.';
+const noArguments = {type:'object', properties:{}, additionalProperties:false};
+const publicComparison = {
+  type:'object',
+  properties:{
+    study:{type:'string'}, source_sha256:{type:'string'},
+    claims:{type:'array', items:{type:'object',properties:{id:{type:'string'},text:{type:'string'}},required:['id','text']}},
+    rows:{type:'array', items:{type:'object',properties:{
+      id:{type:'string'},label:{type:'string'},n:{type:'integer'},slope:{type:'number'},unit:{type:'string'},
+    },required:['id','n','slope','unit']}},
+  },
+  required:['study','source_sha256','claims','rows'],
+};
+
+function manifest(env: Environment, method: boolean) {
+  const {peerUrl, model} = reviewConfiguration(env);
+  const name = method ? methodNetwork : studyNetwork;
+  const peer = !method && peerUrl;
+  return {
+    networks:[{name, front_man:method ? 'reviewer' : 'editor', hocon:'./' + name + '.network.json',
+      description:method ? 'Review whether measured comparisons support the scope of a claim.'
+        : 'Check a published study and prepare evidence for the next editor.'}],
+    llm_router:{base_url:new URL('/agentic/inference/v1',env.APP_ORIGIN).href, mock:false, publisher_funded:Boolean(model)},
+    allowed_peers:peer ? [new URL(peer).origin] : [],
+    peer_policy:{mode:'closed',deny_origins:[]},
+    ...(method ? {} : {actions:{version:1,module:'./site-actions.js',agentTools:['read_fits']}}),
+  };
+}
+
+function graph(env: Environment, method: boolean) {
+  const {peerUrl, model} = reviewConfiguration(env);
+  const settings = model ? {llm_config:{model_name:model}} : {};
+  if (method) return {
+    metadata:{description:'Review the scope of claims against a supplied public comparison.'},
+    ...settings,
+    tools:[{name:'reviewer',function:{description:'Return a claim assessment with evidence references.',parameters:publicComparison},
+      instructions:evidenceAnswer,tools:[]}],
+  };
+  return {
+    metadata:{description:'Reread measured evidence and prepare a version-bound review.'},
+    ...settings,
+    tools:[
+      {name:'editor', function:{description:'Review a draft against the study observations.', parameters:{type:'object'}},
+        instructions:'First call evidence_reader. ' +
+          (peerUrl ? 'Then ask the published scope_review peer to review the measured comparison. If it is declined or unavailable report that outcome. ' : '') +
+          evidenceAnswer,
+        tools:peerUrl ? ['evidence_reader',peerUrl] : ['evidence_reader']},
+      {name:'evidence_reader',function:{description:'Measure the public source data on this site.',parameters:noArguments},
+        instructions:'Call website_read_fits once. Return its public measurement table and claim IDs. Report a read failure honestly.',
+        tools:[]},
+    ],
+  };
+}
+
+// A second base exports the method by itself. Independent callers load a
+// data-only graph without importing the study UI or its local action module.
+export function publicAgentArtifact(path: string, env: Environment): object | undefined {
+  if (!path.startsWith(agenticBase)) return;
+  const method = path.startsWith(methodBase);
+  const base = method ? methodBase : agenticBase;
+  const file = path.slice(base.length);
+  if (file === 'agent-manifest.json') return manifest(env,method);
+  const name = method ? methodNetwork : studyNetwork;
+  if (file === name || file === name + '.network.json') return graph(env,method);
+  if (file === 'links.json') {
+    const peer = !method && publishedPeer(env);
+    return {version:1, networks:{[name]:peer ? {[methodNetwork]:peer.href} : {}}};
+  }
+}
+
+export function reviewInstructions(env: Environment) {
+  return [...graph(env,false).tools, ...graph(env,true).tools].map(agent => agent.instructions);
+}
