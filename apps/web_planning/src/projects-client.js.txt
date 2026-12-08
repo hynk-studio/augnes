@@ -1,13 +1,30 @@
 'use strict';
 const p=id=>document.getElementById(id),csrf=document.querySelector('meta[name=csrf-token]').content;
 let pending=null,busy=false,next=null,denied=false;
+
+function showAccessRecovery(needsSignIn){
+  if(denied)return;
+  denied=true;
+  pending=null;
+  const heading=document.createElement('h1');
+  heading.textContent=needsSignIn?'Sign-in required':'Access unavailable';
+  heading.tabIndex=-1;
+  const action=document.createElement('a');
+  action.href=needsSignIn?'/projects':'/';
+  action.textContent=needsSignIn?'Sign in again':'Return to available work';
+  p('project-entry').replaceChildren(heading,action);
+  heading.focus();
+}
+
 async function projectRequest(path,body,projectId){
   if(denied)throw Error('Access unavailable');
   const r=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{...(projectId?{'X-Web-Planning-Project':projectId}:{}),...(body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf})},
     ...(body===undefined?{}:{body:JSON.stringify(body)})});
-  if(r.status===401||r.status===403||r.type==='opaqueredirect'||r.headers.get('X-Web-Planning-Response')!=='1'){
-    denied=true;pending=null;p('project-entry').replaceChildren();const note=document.createElement('p');note.textContent='Access unavailable. Sign in again to reopen your projects.';p('project-entry').append(note);throw Error('Access unavailable');
+  const appResponse=r.type!=='opaqueredirect' && r.headers.get('X-Web-Planning-Response')==='1';
+  if(!appResponse || r.status===401 || r.status===403){
+    showAccessRecovery(appResponse && r.status===401);
+    throw Error('Access unavailable');
   }
   const data=await r.json();if(!r.ok){const e=Error(data.error??'Project request unavailable');e.status=r.status;throw e;}return data;
 }
@@ -87,7 +104,12 @@ p('project-create').onsubmit=async e=>{
   pending??={request_key:crypto.randomUUID(),name:p('project-name').value,purpose:p('project-purpose').value,
     judgment:{text:p('project-judgment').value,source:p('project-source').value},unfinished:p('project-unfinished').value,next_action:p('project-next').value};
   busy=true;p('project-fields').disabled=true;p('project-submit').disabled=true;
-  try{const result=await projectRequest('/api/projects',pending);pending=null;location.assign('/?project='+result.project.project_id);}
+  try{
+    const result=await projectRequest('/api/projects',pending);
+    if(denied)return;
+    pending=null;
+    location.assign('/?project='+result.project.project_id);
+  }
   catch(e){report(e);if(!denied){
     if(e.message==='beta_project_limit'){
       pending=null;

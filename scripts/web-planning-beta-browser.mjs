@@ -121,6 +121,20 @@ async function decide(page, projectURL) {
   await ready(page, 'document.querySelector("#return-status")?.innerText.includes("Saved unchanged") && !busy', 'deliberate adoption and feedback save');
 }
 
+async function followProjectRecovery(page, destination) {
+  await page.send('Page.bringToFront');
+  await ready(page, 'document.activeElement?.matches("#project-entry h1")', 'focus on the access recovery heading');
+  assert.equal(await page.eval('Boolean(document.querySelector("#projects, #project-create, #shared-work"))'), false);
+  async function press(key, code) {
+    for (const type of ['keyDown','keyUp']) {
+      await page.send('Input.dispatchKeyEvent', {type, key, code:key, windowsVirtualKeyCode:code});
+    }
+  }
+  await press('Tab', 9);
+  assert.equal(await page.eval('document.activeElement?.matches("#project-entry a") && document.activeElement.getAttribute("href")'), destination);
+  await press('Enter', 13);
+}
+
 async function checkSignInRecovery(page, origin, projectURL, provider) {
   const cancelled = new URL('/auth/callback?error=access_denied', origin).href;
   const showFailure = () => page.send('Page.navigate', {url:cancelled});
@@ -142,6 +156,10 @@ async function checkSignInRecovery(page, origin, projectURL, provider) {
   assert(referrer === '' || referrer === origin + '/', 'the home link must omit the callback path and query');
 
   await page.send('Network.deleteCookies', {name:'__Host-augnes-recipient', url:origin + '/'});
+  await click(page, '#projects-refresh');
+  await followProjectRecovery(page, '/projects');
+  await ready(page, 'location.pathname === "/projects" && Boolean(document.querySelector(\'form[action="/auth/login?next=%2Fprojects"]\'))',
+    'the signed-out requester can sign in and return to the project list');
   await showFailure();
   await click(page, 'main a[href="/"]');
   await ready(page, 'location.pathname === "/" && Boolean(document.querySelector(\'form[action="/auth/login"]\'))',
@@ -228,12 +246,33 @@ try {
   }, 'fresh permitted login locates the lost response using only its key');
   assert.equal(adopted.return_use.output.digest, digest(corrected));
   assert.equal(adopted.return_use.returned.fingerprint, returned.fingerprint);
+  const projectRefusals = [];
+  aFresh.handlers.push(({method,params}) => {
+    if (method !== 'Network.responseReceived') return;
+    const {url,status} = params.response;
+    if ([401,403].includes(status) && [origin+'/api/projects',origin+'/api/project/continuation'].includes(url)) {
+      projectRefusals.push([new URL(url).pathname, status]);
+    }
+  });
   await checkSignInRecovery(aFresh, origin, projectURL, provider);
   assert.deepEqual(Object.fromEntries(browser.actors), {[author]:3,[contributor]:2,[visitor]:1});
   if (participantTools) await checkNativeParticipantTools({bFresh,b,c,server,link,browser,contributor,returnKey,original,corrected,brief,terms,publicFeedback,privateReason});
   else if (!await bFresh.eval('Boolean(document.modelContext?.registerTool)')) {
     assert(await bFresh.eval('document.getElementById("participant-tools").hidden'));
   }
+  // Remove only the fixture membership after its final use. The browser session is still valid.
+  const removed = await server.db.prepare('DELETE FROM web_planning_beta_author WHERE workspace_id=? AND project_id=?')
+    .bind(server.env.WORKSPACE_ID, new URL(projectURL).searchParams.get('project')).run();
+  assert.equal(removed.meta.changes, 1);
+  const exchanges = provider.codeExchangeCount;
+  await click(aFresh, '#projects summary', 'Preview saved plan');
+  await followProjectRecovery(aFresh, '/');
+  await ready(aFresh, 'location.pathname === "/" && Boolean(document.querySelector("#shared-work"))', 'current account reaches its permitted work');
+  assert.equal(await aFresh.eval('Boolean(document.querySelector("#projects, #project-create, form[action*=login]"))'), false);
+  assert(!(await readText(aFresh, 'main')).includes('Workshop desk'));
+  assert.equal(provider.codeExchangeCount, exchanges);
+  assert.deepEqual(projectRefusals, [['/api/projects',401],['/api/project/continuation',403]]);
+  console.log('project recovery: keyboard reached email sign-in after session loss and available work after membership removal');
   console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:6, accounts:3, requests:1, attributed_returns:1,
     saved_dispositions:1, lost_save_resolutions:1, fresh_key_lookups:1, original_bytes:Buffer.byteLength(original), returned_bytes:Buffer.byteLength(corrected),
     browser:browser.version, hosted_acceptance:false}}));

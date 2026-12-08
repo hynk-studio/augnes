@@ -7,20 +7,22 @@ import { pathToFileURL } from 'node:url';
 export async function checkProjectEntryClient(){
   const source=await readFile(new URL('../apps/web_planning/src/projects-client.js.txt',import.meta.url),'utf8');
   const elements=new Map(),calls=[],responses=[],locations=[],planReads=[];
-  let beta=false,listedProjects=[];
+  let beta=false,listedProjects=[],focused;
   const element=id=>{if(!elements.has(id))elements.set(id,{value:id==='project-name'?'   ':'test '+id,disabled:false,hidden:false,textContent:'',children:[],
     hasAttribute:name=>beta&&id==='project-entry'&&name==='data-beta-author',setAttribute(name,value){this[name]=value;},
     get isConnected(){return id==='project-entry'||!!this.parent?.isConnected;},
+    focus(){focused=this;},
     replaceChildren(...items){for(const child of this.children){child.parent=null;child.detachments=(child.detachments??0)+1;}this.children=[];this.append(...items);},
     append(...items){for(const child of items){child.parent=this;this.children.push(child);}}});return elements.get(id);};
   element('project-entry').append(element('projects'));
   const context=vm.createContext({console,crypto,AbortSignal,Error,JSON,location:{assign:url=>locations.push(url)},
-    window:{addEventListener(){}},document:{querySelector:()=>({content:'csrf'}),getElementById:element,createElement:()=>element(crypto.randomUUID())},
+    window:{addEventListener(){}},document:{querySelector:()=>({content:'csrf'}),getElementById:element,
+      createElement:tag=>Object.assign(element(crypto.randomUUID()),{tag})},
     fetch:async(path,options)=>{
       if(path==='/api/project/continuation')return new Promise(resolve=>{
         planReads.push({options,reply:(data,status=200)=>resolve(new Response(JSON.stringify(data),{status,headers:{'X-Web-Planning-Response':'1'}}))});
       });
-      if(options.method==='POST'){calls.push(JSON.parse(options.body));const status=responses.shift();return new Response(JSON.stringify(status===200?{project:{project_id:'11111111-1111-4111-8111-111111111111'}}:{error:status===422?'invalid_relation_text':status===409?'beta_project_limit':'storage_unavailable'}),{status,headers:{'X-Web-Planning-Response':'1'}});}
+      if(options.method==='POST'){calls.push(JSON.parse(options.body));const status=await responses.shift();return new Response(JSON.stringify(status===200?{project:{project_id:'11111111-1111-4111-8111-111111111111'}}:{error:status===422?'invalid_relation_text':status===409?'beta_project_limit':'storage_unavailable'}),{status,headers:{'X-Web-Planning-Response':'1'}});}
       return new Response(JSON.stringify({projects:listedProjects,next:null}),{headers:{'X-Web-Planning-Response':'1'}});
     },
   });
@@ -97,10 +99,48 @@ export async function checkProjectEntryClient(){
   assert.match(text(preview),/could not be read/);
   assert.doesNotMatch(text(preview),/Other work|Correct the notice/);
   await toggle(false);
+  let completeCreation;
+  responses.push(new Promise(resolve=>{completeCreation=resolve;}));
+  const creation=element('project-create').onsubmit({preventDefault(){}});
+  const priorNavigations=[...locations];
+  const olderRead=toggle(true);
+  const olderResponse=planReads.at(-1);
+  await toggle(false);
   const lost=toggle(true);
   planReads.at(-1).reply({error:'access_denied'},403);await lost;
   assert.match(text(element('project-entry')),/Access unavailable/);
   assert.doesNotMatch(text(element('project-entry')),/Workshop|venue/);
+  const entry=element('project-entry');
+  assert.equal(focused?.tag,'h1','move focus to the recovery heading');
+  assert.equal(focused.isConnected,true);
+  const recoveryLink=entry.children.find(child=>child.tag==='a');
+  assert.equal(recoveryLink?.href,'/');
+  recoveryLink.focus();
+  olderResponse.reply({error:'access_denied'},401);
+  await olderRead;
+  assert.equal(focused,recoveryLink,'a later refusal must not replace the focused recovery action');
+  assert.equal(vm.runInContext('pending',context),null);
+  completeCreation(200);
+  await creation;
+  assert.deepEqual(locations,priorNavigations,'a late creation acknowledgement must not navigate out of recovery');
   console.log('project plan previews: explicit scoped reads, exact saved fields and reference, legacy navigation, stale resolution, wrong-work refusal and access loss');
+
+  // Each case starts a fresh project list. Only a marked app 401 can request sign-in.
+  for(const [response,destination] of [
+    [new Response(null,{status:401,headers:{'X-Web-Planning-Response':'1'}}),'/projects'],
+    [new Response(null,{status:401}),'/'],
+    [new Response('<p>Upstream sign-in</p>'),'/'],
+    [{type:'opaqueredirect',status:0,headers:new Headers()},'/'],
+  ]){
+    entry.replaceChildren(element('projects'));
+    await new vm.Script(source).runInNewContext({
+      document:context.document,window:context.window,AbortSignal,fetch:async()=>response,
+    });
+    assert.equal(focused.tag,'h1');
+    assert.equal(focused.isConnected,true);
+    assert.equal(entry.children.find(child=>child.tag==='a')?.href,destination);
+    assert.doesNotMatch(text(entry),/Workshop|venue|Upstream/);
+  }
+  console.log('project access recovery: app sign-in, scoped refusal, unverified replies and late creation');
 }
 if(import.meta.url===pathToFileURL(process.argv[1]).href)await checkProjectEntryClient();
