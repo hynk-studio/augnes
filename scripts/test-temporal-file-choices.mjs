@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { prepareFileChoices, scoreFileChoices } from "./evaluate-temporal-file-choices.mjs";
+import { readQwenResponse } from "./qwen-temporal-file-completion.mjs";
 
 const fixture = name => JSON.parse(readFileSync(new URL("./fixtures/temporal-file-choices/" + name, import.meta.url), "utf8"));
 const views = fixture("public.json"), key = fixture("key.json");
@@ -109,4 +115,69 @@ test("reject future records at source precision, duplicate identities and unusab
   assert.throws(() => prepareFileChoices([{ ...late, sources: [...late.sources, late.sources[0]] }]), /duplicate source/);
   assert.throws(() => prepareFileChoices([{ ...late, choices: [late.choices[0], late.choices[0]] }]), /duplicate file command/);
   assert.throws(() => prepareFileChoices([{ ...late, choices: [late.choices[0], { verb: "hold" }] }]), /invalid file command/);
+});
+
+const model = "qwen-test";
+const native = (content, finish_reason = "stop", alias = model) => ({
+  http_status: 200, body: JSON.stringify({ model: alias, choices: [{ message: { role: "assistant", content }, finish_reason }] }),
+});
+
+test("distinguish a terminal Qwen file answer from a parsable length-limited object, suffix or incompatible shape", () => {
+  const hold = { verb: "hold", file: null, edition: null, evidence: [] };
+  const raw = JSON.stringify(hold);
+  const status = receipt => readQwenResponse(receipt, model).format_status;
+  assert.deepEqual(readQwenResponse(native(" \n" + raw), model).answer, hold);
+  const escaped = { ...hold, file: 'brace } and quote ": here', evidence: ["a\\b", '"edition":'] };
+  assert.deepEqual(readQwenResponse(native(JSON.stringify(escaped)), model).answer, escaped);
+  assert.deepEqual(readQwenResponse(native(raw + " \n".repeat(768), "length"), model),
+    { format_status: "output_limit", finish_reason: "length", json_object: true, answer: null });
+  assert.equal(status(native(raw + "\n")), "trailing_output");
+  assert.equal(status(native(raw + raw)), "invalid_object");
+  assert.equal(status(native(raw.replace('"hold"', '"hold","verb":"hold"'))), "invalid_shape");
+  assert.equal(status(native(JSON.stringify({ file: null, ...hold }))), "invalid_shape");
+  assert.equal(status(native('{"verb":"hold","file":null,"edition":null}')), "invalid_shape");
+  assert.equal(status(native(raw, "content_filter")), "non_stop");
+  assert.equal(status(native(raw, "stop", "different-model")), "model_mismatch");
+  assert.equal(status({ http_status: 200, body: "invalid body" }), "invalid_response");
+  assert.equal(status({ http_status: 503 }), "http_error");
+  assert.equal(status({ http_status: null }), "transport_error");
+  assert.equal(status(undefined), "missing");
+});
+
+test("offline Qwen commands bind the actual request, retain the native stop reason and grade only structured responses", t => {
+  const script = fileURLToPath(new URL("./evaluate-temporal-file-choices.mjs", import.meta.url));
+  const dir = fileURLToPath(new URL("./fixtures/temporal-file-choices/", import.meta.url));
+  const run = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args], { encoding: "utf8" }));
+  const prepared = run("prepare-qwen", join(dir, "public.json"), model);
+  assert.equal(prepared.length, trials.length);
+  assert.equal(new Set(prepared.map(trial => trial.request_sha256)).size, trials.length);
+  const { request, request_sha256 } = prepared[0];
+  assert.equal(request_sha256, createHash("sha256").update(JSON.stringify(request)).digest("hex"));
+  assert.match(request.grammar.split("\n")[0], /ws "\}"$/);
+  assert.deepEqual(request.messages, [{ role: "user", content: JSON.stringify(trials[0].input) }]);
+  assert.deepEqual([request.model, request.temperature, request.top_k, request.seed, request.max_tokens,
+    request.stream, request.cache_prompt, request.stop], [model, 0, 1, 7919, 768, false, false, undefined]);
+  assert.deepEqual(prepared.map(({ trial_id, input_sha256 }) => [trial_id, input_sha256]),
+    trials.map(({ trial_id, input_sha256 }) => [trial_id, input_sha256]));
+  const replies = prepared.slice(0, 6).map(({ trial_id, view_id, request_sha256 }, index) => {
+    const gold = key[view_id];
+    const answer = { ...gold.command, evidence: gold.evidence_sets[0] };
+    if (index === 1) answer.edition = "unknown } edition";
+    if (index === 2) answer.evidence = [];
+    const raw = JSON.stringify(answer);
+    const outputs = [raw, raw, raw, raw + " \n".repeat(768), raw + " ", "not JSON"];
+    return { trial_id, request_sha256, ...native(outputs[index], index === 3 ? "length" : "stop") };
+  });
+  const temp = mkdtempSync(join(tmpdir(), "qwen-file-choices-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const path = join(temp, "receipts.json");
+  writeFileSync(path, JSON.stringify(replies));
+  const report = run("score-qwen", join(dir, "public.json"), join(dir, "key.json"), path, model);
+  assert.deepEqual([report.total, report.submitted, report.normal_stop, report.output_limit, report.json_objects,
+    report.semantically_scored, report.action_correct, report.minimum_evidence_correct, report.joint_correct], [9, 6, 5, 1, 5, 3, 2, 2, 1]);
+  assert.deepEqual(report.trials.map(row => row.format_status), ["structured_stop", "structured_stop", "structured_stop",
+    "output_limit", "trailing_output", "invalid_object", "missing", "missing", "missing"]);
+  assert.deepEqual(report.trials.map(row => row.joint_correct), [true, false, false, null, null, null, null, null, null]);
+  assert.equal(report.by_condition[0].by_correct_position.reduce((sum, p) => sum + p.semantically_scored, 0), 3);
+  assert.throws(() => scoreFileChoices(views, key, replies, "changed-alias"), /different input or request/);
 });
