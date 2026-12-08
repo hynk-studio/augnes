@@ -89,7 +89,7 @@ p { margin-block: .55rem; }
 .intro p { color: var(--muted); }
 button, input, textarea, select { font: inherit; color: var(--ink); }
 button, input, textarea, select { border: 1px solid var(--control-line); border-radius: .35rem; background: var(--surface); }
-button { padding: .44rem .75rem; min-height: 38px; max-width: 100%; cursor: pointer; overflow-wrap: anywhere; }
+button { padding: .44rem .75rem; min-height: 44px; max-width: 100%; cursor: pointer; overflow-wrap: anywhere; }
 button:hover { background: var(--soft); }
 button:disabled { opacity: .6; cursor: default; }
 .primary { background: var(--action); color: var(--action-ink); font-weight: 600; min-width: 7rem; }
