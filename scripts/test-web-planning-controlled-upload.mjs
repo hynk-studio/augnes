@@ -23,15 +23,41 @@ const inputOwner=createCanonicalTestResourceRoot('ag-resource-test-');beginCanon
 try{
  writeFileSync(path.join(inputOwner.root,'payload.txt'),'synthetic literal',{mode:0o600});
  writeFileSync(path.join(inputOwner.root,'module.mjs'),'export const value=1;',{mode:0o600});
- writeFileSync(path.join(inputOwner.root,'entry.mjs'),"import text from './payload.txt?raw'; import moduleText from './module.mjs?raw' with {type:'text'}; export default text+moduleText;",{mode:0o600});
+ const commonjsBytes = Buffer.from("module.exports = 'Palmer';\r\n");
+ writeFileSync(path.join(inputOwner.root, 'helper.cjs'), commonjsBytes, { mode: 0o600 });
+ const assets = [
+   ['logo.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+   ['font.woff2', Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0xff])],
+ ];
+ for (const [name, bytes] of assets) writeFileSync(path.join(inputOwner.root, name), bytes, { mode: 0o600 });
+ writeFileSync(path.join(inputOwner.root, 'entry.mjs'), [
+   "import text from './payload.txt?raw';",
+   "import moduleText from './module.mjs?raw' with {type:'text'};",
+   "import helperText from './helper.cjs?raw' with {type:'text'};",
+   "import logo from './logo.png?inline' with {type:'bytes'};",
+   "import font from './font.woff2?inline' with {type:'bytes'};",
+   "export { text, moduleText, helperText, logo, font };",
+ ].join('\n'), { mode: 0o600 });
  const built=await build({absWorkingDir:inputOwner.root,entryPoints:['entry.mjs'],bundle:true,write:false,format:'esm',loader:{'.txt':'text'},metafile:true});
  const rows=Object.keys(built.metafile.inputs).map(input=>observeControlledWorkerInput(inputOwner.root,input));
  assert(rows.some(row=>row.input==='payload.txt?raw'&&row.path==='payload.txt'&&row.sha256===digest(readFileSync(path.join(inputOwner.root,'payload.txt')))));
  assert(rows.some(row=>row.input==='entry.mjs'&&row.path==='entry.mjs'));
  assert(rows.some(row=>row.input==='module.mjs?raw'&&row.path==='module.mjs'&&row.sha256===digest(readFileSync(path.join(inputOwner.root,'module.mjs')))));
+ assert.deepEqual(rows.find(row => row.input === 'helper.cjs?raw'), {
+   input: 'helper.cjs?raw', path: 'helper.cjs', byte_size: commonjsBytes.length, sha256: digest(commonjsBytes),
+ });
+ for (const [name, bytes] of assets) {
+   const input = name + '?inline';
+   assert.deepEqual(rows.find(row => row.input === input), {
+     input, path: name, byte_size: bytes.length, sha256: digest(bytes),
+   });
+ }
+ for (const input of ['helper.cjs?inline', 'logo.png?raw', 'font.woff2?inline?inline']) {
+   assert.throws(() => observeControlledWorkerInput(inputOwner.root, input), /ERR_CONTROLLED_WORKER_INPUT/);
+ }
  for(const input of ['../payload.txt','/payload.txt','payload.txt?other','payload.txt?other.txt?raw','payload.txt#raw'])assert.throws(()=>observeControlledWorkerInput(inputOwner.root,input),/ERR_CONTROLLED_WORKER_INPUT/);
  symlinkSync('payload.txt',path.join(inputOwner.root,'link.txt'));assert.throws(()=>observeControlledWorkerInput(inputOwner.root,'link.txt'),/ERR_CONTROLLED_WORKER_INPUT/);
- findings.push('actual pinned esbuild raw-text input keeps its identifier and exact physical bytes; unsupported suffix/outside/symlink inputs refuse');
+ findings.push('pinned esbuild text and inline binary inputs retain their identifiers and exact physical bytes');
 }finally{
  settleCanonicalTestResourceUse(inputOwner,{exit_observed:true,streams_closed:true,cleanup_completed:true,remaining_owned_processes:0});
  assert(cleanupCanonicalTestResources([inputOwner]).every(value=>value.completed));

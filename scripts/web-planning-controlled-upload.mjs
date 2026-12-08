@@ -7,12 +7,18 @@ import path from 'node:path';
 export const CONTROLLED_UPLOAD_CHUNK_BYTES = 65536;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const fault = code => Object.assign(new Error(code), { code });
-// esbuild preserves supported raw-text imports' suffix in their identifier; that
-// suffix is not part of the file it read. Retain both identities explicitly.
+// Keep esbuild's import identifier and hash the file behind it. The supported
+// asset queries are declared in apps/web_planning/src/assets.d.ts.
 export function observeControlledWorkerInput(root,input) {
- if(typeof input!=='string'||path.isAbsolute(input)||input.includes('#')||
-   input.includes('?')&&(!/\.(?:txt|mjs)\?raw$/u.test(input)||input.indexOf('?')!==input.length-4))throw fault('ERR_CONTROLLED_WORKER_INPUT');
- const physical=input.endsWith('?raw')?input.slice(0,-4):input;
+ if (typeof input !== 'string' || path.isAbsolute(input) || input.includes('#')) throw fault('ERR_CONTROLLED_WORKER_INPUT');
+ const queryStart = input.indexOf('?');
+ const physical = queryStart < 0 ? input : input.slice(0, queryStart);
+ if (queryStart >= 0) {
+   const query = input.slice(queryStart);
+   const rawText = query === '?raw' && /\.(?:txt|mjs|cjs)$/u.test(physical);
+   const inlineBytes = query === '?inline' && /\.(?:png|woff2)$/u.test(physical);
+   if (!rawText && !inlineBytes) throw fault('ERR_CONTROLLED_WORKER_INPUT');
+ }
  if(path.normalize(physical)!==physical||physical==='..'||physical.startsWith('../'))throw fault('ERR_CONTROLLED_WORKER_INPUT');
  const file=path.join(root,physical),before=lstatSync(file,{bigint:true});
  if(!before.isFile()||realpathSync(file)!==file)throw fault('ERR_CONTROLLED_WORKER_INPUT');
