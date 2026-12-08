@@ -232,6 +232,10 @@ For a host configuration use absolute executable, script and setup paths and exp
 
 Every host produces the same `augnes_evidence_review.v2` format, including the measured evidence, cited claims, next question and recheck condition. The host label records the user's host selection. Project adoption remains a separate decision. The first supported study is Palmer, with a saved Web work as the return destination.
 
+#### ChatGPT file trial
+
+On 8 December 2026 a separate, signed-in ChatGPT Chat reviewed the request downloaded from revision 1 of a saved Palmer work. Its result retained the pooled claim, revised the within-group claim and cited all eight measurement rows. In an isolated Workbench, the owner checked the downloaded result, added one review source and saved revision 2. After a fresh sign-in, the original work returned the same canonical review and attachment bytes that had been staged. This trial used the file route. [Tested revision](https://github.com/hynk-studio/augnes/commit/ea1ca6ff773016d80405104bcaf0c17c1b7e789b)
+
 ### Enable a public email entry on Cloudflare
 
 The two Workers use separate HTTPS origins and the same D1 workspace. The
