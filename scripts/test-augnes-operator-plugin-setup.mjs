@@ -11,6 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -67,19 +68,42 @@ try {
   assert.equal(addCalls, 1);
   assert.equal(verified.version, "0.5.0");
   assert.equal(verified.stale_cache_versions, 0);
-  assert.equal(verified.reviewed_files_verified, 19);
+  assert.equal(verified.reviewed_files_verified, 20);
   assert.equal(verified.canonical_developer_identity, true);
-  for (const name of ["node-runtime-policy.mjs", "source-lookup.mjs", "manual-contribution.mjs", "operating-profile.mjs", "external-response.mjs", "checkout-identity.mjs", "checkout-identity-darwin.py"]) {
-    const module = path.join(currentCache, "mcp", name);
-    const bytes = readFileSync(module);
-    writeFileSync(module, "# altered reviewed entry\n");
+
+  const manifest = JSON.parse(readFileSync(path.join(sourceRoot, ".codex-plugin/plugin.json"), "utf8"));
+  const { mcpServers } = JSON.parse(readFileSync(path.join(sourceRoot, manifest.mcpServers), "utf8"));
+  const { command, cwd, args } = mcpServers["augnes-live-companion"];
+  assert.equal(command, "node");
+  assert.equal(args.length, 1, "Expected the default Node MCP entry script");
+  const entry = path.join(cwd, args[0]);
+  // Trace the installed entry and its transitive local imports without running any service.
+  // Separately configured optional profiles do not enter this graph.
+  const { buildSync } = createRequire(import.meta.url)("esbuild");
+  const { metafile } = buildSync({
+    absWorkingDir: sourceRoot, entryPoints: [entry], platform: "node", format: "esm",
+    packages: "external", bundle: true, metafile: true, write: false, logLevel: "silent",
+  });
+  const runtimeFiles = Object.keys(metafile.inputs);
+  for (const name of [...runtimeFiles, "mcp/checkout-identity-darwin.py"]) {
+    const relative = path.relative(sourceRoot, path.resolve(sourceRoot, name));
+    assert(relative && !relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative),
+      `Default Operator dependency is outside its package: ${name}`);
+    const file = path.join(currentCache, relative);
+    const bytes = readFileSync(file);
+    writeFileSync(file, Buffer.concat([bytes, Buffer.from("\n")]));
     assert.throws(() => verifyOperatorPluginCache({ cacheRoot, installedPath: currentCache }),
-      error => error?.code === "operator_plugin_cache_content_mismatch");
-    writeFileSync(module, bytes);
+      error => error?.code === "operator_plugin_cache_content_mismatch", `Default Operator dependency was not checked: ${name}`);
+    writeFileSync(file, bytes);
   }
-  // A real cache copy must import without repository-relative dependencies.
-  const copied = await import(pathToFileURL(path.join(currentCache, "mcp/manual-contribution.mjs")).href);
-  assert.equal(typeof copied.prepareManualContribution, "function");
+  const reviewConnection = path.join(currentCache, "mcp/review-connection.mjs");
+  rmSync(reviewConnection);
+  assert.throws(() => verifyOperatorPluginCache({ cacheRoot, installedPath: currentCache }),
+    error => error?.code === "operator_plugin_cache_file_invalid");
+  cpSync(path.join(sourceRoot, "mcp/review-connection.mjs"), reviewConnection);
+  verifyOperatorPluginCache({ cacheRoot, installedPath: currentCache });
+  const copied = await import(pathToFileURL(path.join(currentCache, entry)).href);
+  assert.equal(typeof copied.runStdioV01, "function");
   verifyNoPluginLifecycleHooks(sourceRoot);
   verifyNoPluginLifecycleHooks(currentCache);
   verifyProjectHooks();
@@ -116,6 +140,7 @@ try {
   console.log(JSON.stringify({
     status: "pass",
     reviewed_plugin_version: "0.5.0",
+    default_runtime_modules_checked: runtimeFiles.length,
     canonical_developer_identity: true,
     stale_0_3_0_refused: true,
     plugin_default_hooks_absent: true,
@@ -167,6 +192,18 @@ function verifyProjectHooks() {
   });
   assert.equal(sessionOutput.hookSpecificOutput?.hookEventName, "SessionStart");
   assert.match(sessionOutput.hookSpecificOutput?.additionalContext ?? "", /Augnes operator guardrails/u);
+
+  const shellInput = { hook_event_name: "PreToolUse", tool_name: "Bash" };
+  assert.deepEqual(runProjectHook("augnes-operator-pre-tool-use-policy.mjs", {
+    ...shellInput, tool_input: { command: "gh pr view 123" },
+  }), {});
+  for (const action of ["ready", "merge"]) {
+    const direct = runProjectHook("augnes-operator-pre-tool-use-policy.mjs", {
+      ...shellInput, tool_input: { command: `gh pr ${action} 123`, user_authorized: true },
+    }).hookSpecificOutput;
+    assert.equal(direct.permissionDecision, "deny");
+    assert.ok(direct.permissionDecisionReason);
+  }
 
   for (const prompt of [
     "Fix the Codex script and review the pull request.",

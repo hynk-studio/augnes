@@ -29,6 +29,7 @@ const REVIEWED_FILES = Object.freeze([
   ".codex-plugin/plugin.json",
   ".mcp.json",
   "mcp/companion-proxy.mjs",
+  "mcp/review-connection.mjs",
   "mcp/source-lookup.mjs",
   "mcp/execution-choice.mjs",
   "mcp/manual-contribution.mjs",
@@ -204,8 +205,8 @@ function parseJsonCommand(result, code) {
 
 function safeRegularFile(root, relativePath) {
   const candidate = path.join(root, ...relativePath.split("/"));
-  const stats = lstatSync(candidate);
-  if (!stats.isFile() || stats.isSymbolicLink()) {
+  const stats = lstatSync(candidate, { throwIfNoEntry: false });
+  if (!stats?.isFile() || stats.isSymbolicLink()) {
     throw setupError("operator_plugin_cache_file_invalid");
   }
   return candidate;

@@ -593,8 +593,9 @@ originating readback and native revise/retain decisions, including one after
 restart. Attempt 9 observed actual host subscription dispatch, refused as
 `destination_refused`; its raw callback was not retained and no historical
 predicate defect is asserted. Callback enrollment addresses setup completeness.
-Successful callback verification and event-triggered processing/replies remain
-unverified.
+Attempt 12 subsequently verified a fresh callback subscription and delivered
+an event. ChatGPT replied, and the originating agent reopened the reply and
+saved its decision to retain the original judgment.
 This correction activates no live connection, subscription, provider or install.
 
 The registered `request-bound-review` supporting integration child uses real
@@ -634,16 +635,19 @@ requires current runtime discovery, unchanged decision files, no refusal effects
 or network activity, intact requests/replies, and a fresh signed subscription
 with a later request/reply. It covers the populated predecessor's explicit
 migration and retains the recovery owner's total 330-second bound.
-Actual ChatGPT **event-triggered** receipt/answer/use, Events recovery and a
-matched manual-handoff burden comparison remain **NOT RUN**. Attempt-6 explicit
-reply/use/restart success remains separate positive evidence. No new live
-execution is authorized by this increment (recorded counts: reviewer 6, origin 5).
-Provider cost is unknown; a shorter tool list is not measured burden reduction.
+The fixture increment recorded counts of 6 for the reviewer and 5 for the
+origin before the live Events trials. Attempt 14 completed a second event,
+reply and native decision after a controlled tunnel and reviewer restart with
+the same connection, approval, subscription and host task within the lease.
+Attempt 15 compared Events with agent-operated explicit review on two
+synthetic cases. All four runs completed through native use. The comparison
+was inconclusive about relative burden. Provider cost remains unknown.
 Any authorized comparison must retain the existing usable App/Bridge work reads
 and trace facilities, plus the native connected reader where available, with the
 same material and tools on both sides. Report initial scoped setup separately
 from recurring human relay; do not substitute a copy-everything baseline.
-Issue #1433 remains open for those live obligations.
+[The final disposition for #1433](https://github.com/hynk-studio/augnes/issues/1433)
+records the scope and results of the completed trials.
 
 `createMcpAppServer` registers the two existing WorkBrief tools against its separate
 `StateRuntimeBridgeAdapter`. The normal `StateRuntimeHttpAdapter` calls

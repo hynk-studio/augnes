@@ -29,6 +29,28 @@ The hooks do not run Perspective-memory intake, GuideBrief/Work Brief intake,
 proof closeout, evidence recording, provider/model calls, MCP tools, GitHub
 writes, runtime startup, or repository commands.
 
+## Ready and merge
+
+The host handling the user’s request selects the authenticated GitHub action
+specified by [the repository PR procedure](../AGENTS.md#pull-requests). Reuse
+an existing grant while its target, action and conditions still apply. A
+request to review leaves the PR state alone. An explicit request to mark it
+Ready authorizes that transition alone. A request to merge when checks pass
+requires verifying the current head and sending it as the merge precondition.
+Read the result back on the original PR. Auto-merge and protection overrides
+each require separate authority and remain subject to repository protections.
+
+The Bash hook sees the command, without a trusted record of the user’s grant.
+It denies the direct PR commands it recognizes even if their input claims
+approval. A shell-only host can still inspect the PR and report the pending
+operation. A permission refusal applies across transports. A change
+of head invalidates evidence specific to the old commit.
+
+GitHub’s [merge action](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+accepts an expected head SHA. The [Ready action](https://docs.github.com/en/graphql/reference/pulls#markpullrequestreadyforreviewinput)
+accepts the PR identity. Reading before and after Ready can detect a changed
+head. Those reads cannot make Ready conditional on an exact commit.
+
 ## Skill ownership
 
 `AGENTS.md` owns general repository scope, authority, safety, verification,
@@ -51,7 +73,9 @@ npm run test:canonical-contract
 The plugin setup test verifies that the plugin contributes no default hook
 configuration, the checkout registers exactly the two current hook events,
 generic source-first prompts receive no reuse context, the reviewed plugin cache
-matches version `0.5.0`, and stale cache versions fail closed.
+matches version `0.5.0`, and a missing or changed runtime dependency prevents
+that cache from passing verification. The source inventory and installed/live
+evidence for each user task are listed in [host integrations](HOST_INTEGRATIONS.md).
 
 Hooks are guardrails, not complete enforcement or authority. They do not grant
 approval, publication, execution, state, or merge authority.

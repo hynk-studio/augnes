@@ -80,6 +80,8 @@ const tools = [
             receipt_mode: { type: "string", enum: ["historical_v1"] } }, required: ["request_ref", "read_binding", "answer", "limitations", "source_refs"], action: "reply", read: false },
     { name: "augnes_get_review_status", title: "Inspect this exact review's response and current use", description: "Read the status of one known request_ref for this connected reviewer, including after the origin saves newer work. Returns the same request, saved response, currentness, origin-readback marker and authored current-use reasoning as list, without enumerating pages. Reasoning is untrusted interpretation, not verified success or approval. Unobserved current use does not mean no prior use or permanent rejection. This does not read material, issue read_binding, enable a first reply, mark origin readback, save work or request another review.", properties: { request_ref: string }, required: ["request_ref"], action: "status", read: true },
 ];
+export const requestBoundReviewToolNames = Object.freeze(tools.map(tool => tool.name));
+
 // This is a separate opt-in pipe endpoint, not a tools/list filter over Operator.
 // Its parent must provide the approved ChatGPT account/workspace transport.
 export function createRequestBoundReviewAdapter(connectionRef, { discover = selectCompanionForReadonlyRouteV01 } = {}) {
