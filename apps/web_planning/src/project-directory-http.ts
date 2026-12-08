@@ -3,19 +3,14 @@ import { betaEnabled } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
 import { style } from './page';
 import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirectory } from './project-directory';
-import { directoryPage, hasDirectorySelection, intakeUnavailable, noListedRequests } from './project-directory-page';
+import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { readPublicRequest } from './public-requests';
-import { publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
+import { featuredResearchExample, publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
 
 export const publicEntryPath = '/public-entry.json';
 const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
-const intakeMessages = {
-  open: 'At least one listed request is accepting contributions.',
-  none_listed: noListedRequests,
-  unavailable: intakeUnavailable,
-};
 const participation = 'Each public request lists what to return, who will check it and how to participate. An offer uses no requester place. Private files require a separate grant.';
 export const browseDirectoryLink = `<section aria-label="Public projects">
   <p><a href="${directoryLinks.html}">Browse public projects</a>
@@ -30,8 +25,8 @@ export async function publicEntry(env: Environment) {
     : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
-    title: 'Explore project evidence', description: 'Follow a result back to its sources and see how the project reached its decision. Public reading is open without an account.',
-    examples: publicResearchExamples, directory,
+    title: 'Explore project evidence', description: 'Augnes keeps project decisions, evidence and next steps together. You can explore public results without an account.',
+    featured_example: featuredResearchExample, examples: publicResearchExamples, directory,
     open_requests: status ? { status, message: intakeMessages[status],
       html: directoryLinks.html + '?open=1', json: directoryLinks.json + '?open=1' } : null,
     private_work: { url: '/#private-work', sign_in: 'verified_email' },

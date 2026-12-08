@@ -87,7 +87,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     <ul aria-label="Ways to use Augnes">
       <li><a href="#public-research">Explore public evidence</a></li>
       ${entry.open_requests ? `<li><a href="${entry.open_requests.html}" aria-describedby="request-status">Find work to contribute to</a>
-        <span id="request-status">${entry.open_requests.message}</span></li>` : ''}
+        <div id="request-status">${entry.open_requests.message}</div></li>` : ''}
       <li><a href="${entry.private_work.url}">Sign in to return to your work</a></li>
     </ul>
     ${publicResearchHome}${entry.directory ? browseDirectoryLink : ''}

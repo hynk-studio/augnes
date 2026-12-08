@@ -186,14 +186,23 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(entry.private_work.sign_in, 'verified_email');
       assert(page.includes('id="' + new URL(entry.private_work.url, publicOrigin).hash.slice(1) + '"'));
       const listing = await visit(intake.json);
+      const filtered = await visit(intake.html);
+      assert.equal(filtered.status, expected === 'unavailable' ? 503 : 200);
+      assert.match(filtered.headers.get('content-type'), /text\/html/);
+      const listingHtml = await filtered.text();
+      const filterStart = listingHtml.indexOf('<form');
+      assert(filterStart > 0);
+      const beforeSearch = listingHtml.slice(0, filterStart);
+      assert(beforeSearch.includes(intake.message));
+      let destination = entry.featured_example.url;
       if (expected === 'unavailable') {
         assert.equal(listing.status, 503);
-        const filtered = await visit(intake.html);
-        assert.equal(filtered.status, 503);
-        assert.match(filtered.headers.get('content-type'), /text\/html/);
-        const retry = await filtered.text();
-        assert(retry.includes(intake.message) && retry.includes('href="/research/palmer-penguins"'));
-      } else assert.equal((await success(listing)).projects.length > 0, expected === 'open');
+      } else {
+        const { projects } = await success(listing);
+        assert.equal(projects.length > 0, expected === 'open');
+        if (projects.length) destination = projects[0].request_url;
+      }
+      assert(beforeSearch.includes('href="' + destination + '"'), 'the status leads straight to the available next read');
     }
     const provider = fixtureProvider();
     const agent = agentOfferFixture(publicOrigin, provider);
@@ -211,6 +220,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const entryLink = firstHome.match(/rel="alternate" type="application\/json" href="([^"]+)"/)?.[1];
     assert(entryLink, 'the home identifies its machine-readable public entry');
     const entry = await (await visit(entryLink)).json();
+    const featured = entry.featured_example;
+    assert(entry.examples.some(example => example.url === featured.url));
+    assert(featured.question && featured.finding && firstHome.includes(featured.question) && firstHome.includes(featured.finding));
+    assert(firstHome.includes('href="' + featured.url + '"'));
     await checkEntryStatus('none_listed');
     assert.equal(entry.directory.html, directoryLink);
     assert.deepEqual(await (await visit(entry.directory.json)).json(), { projects: [], next: null });
@@ -237,6 +250,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     for (const selection of ['?q=no-match', '?open=1&q=no-match']) {
       const noMatch = await (await visit(directoryLink + selection)).text();
       assert(noMatch.includes('No projects match this selection.') && noMatch.includes('Show all projects'));
+      assert(!noMatch.includes(entry.open_requests.message));
       assert(!noMatch.includes('id="public-research"') && !noMatch.includes('href="/projects"'));
       assert.deepEqual(await directory(publicOrigin, selection), { projects: [], next: null });
     }

@@ -1,3 +1,9 @@
+export const featuredResearchExample = {
+  url: '/research/palmer-penguins',
+  question: 'Do penguins with deeper bills tend to be heavier?',
+  finding: 'Across 333 birds, those with deeper bills tended to weigh less. Within each of the six groups defined by species and sex, those with deeper bills tended to weigh more.',
+};
+
 // Only these published examples are available through the signed-out reader.
 const cases = [
   {
@@ -18,10 +24,10 @@ const cases = [
       <a href="https://github.com/hynk-studio/augnes/issues/1637">file-format workstream</a>.</p>`,
   },
   {
-    path: '/research/palmer-penguins',
+    path: featuredResearchExample.url,
     label: 'Palmer penguin measurements',
     title: 'Why the penguin trend reverses',
-    body: `<p>Do penguins with deeper bills tend to be heavier? Among 333 birds with recorded sex,
+    body: `<p>${featuredResearchExample.question} Among 333 birds with recorded sex,
   the answer changes depending on how you group the same birds. The field measurements
   come from Kristen Gorman and the Palmer Station Long Term Ecological Research team.</p>
   <table>
@@ -84,12 +90,22 @@ export const publicResearchExamples = cases.map(({ path, label, title }) => ({
   url: path, subject: label, question: title,
 }));
 
-export const publicResearchHome = `<section aria-labelledby="public-research">
-  <h2 id="public-research" tabindex="-1">Public research examples</h2>
-  <p>Choose a question to see the result, inspect its sources and try the check yourself.</p>
-  <ul>${publicResearchExamples.map(item => `<li><a href="${item.url}">${item.question}</a> · ${item.subject}</li>`).join('')}</ul>
-  <p><a href="https://github.com/hynk-studio/augnes/issues/1632">Browse the research portfolio</a></p>
-</section>`;
+function researchSection(heading: string, lead = '') {
+  const otherExamples = publicResearchExamples.filter(item => item.url !== featuredResearchExample.url);
+  return `<section aria-labelledby="public-research">
+    <h2 id="public-research" tabindex="-1">${heading}</h2>
+    ${lead}
+    <ul aria-label="Other public research questions">${otherExamples.map(item => `<li><a href="${item.url}">${item.question}</a> · ${item.subject}</li>`).join('')}</ul>
+    <p><a href="https://github.com/hynk-studio/augnes/issues/1632">Browse the research portfolio</a></p>
+  </section>`;
+}
+
+export const featuredEvidenceLink = `<a href="${featuredResearchExample.url}">See the penguin results and source data</a>`;
+export const publicResearchHome = researchSection('Public research examples', `
+  <h3>${featuredResearchExample.question}</h3>
+  <p>${featuredResearchExample.finding}</p>
+  <p>${featuredEvidenceLink}</p>`);
+export const morePublicResearch = researchSection('More public research examples');
 
 export const publicResearchPages = new Map(cases.map(({ path, title, body }) => [
   path, `<!doctype html>
