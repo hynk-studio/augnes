@@ -31,9 +31,9 @@ any supported offer route separately from access to private files.
 
 The signed-out home leads with public evidence, current contribution requests
 when the directory is enabled, and a sign-in link for returning to your work.
-**Public research examples** opens with the Palmer penguin finding and its
-source data. OpenRefine recipe compatibility and Stories260K neuron predictions
-are also available. The contribution list shows its current intake and links
+**Public research examples** opens with one published question, its finding
+and a link to the evidence. Each case keeps its own address when another
+example is featured. The contribution list shows its current intake and links
 to the first accepting request or a public research example before its search controls.
 Choose any example to inspect the result and try its method. Reading these
 published examples works while beta enrollment is paused. The

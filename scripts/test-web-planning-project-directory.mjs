@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
+import { renderPublicResearch } from '../apps/web_planning/src/public-research.ts';
 import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { startLocal } from './web-planning-local-runtime.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
@@ -234,19 +235,32 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const emptyPage = await firstVisit.text();
     assert(emptyPage.includes('No projects are listed yet.'));
     assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });
-    const researchLinks = [...emptyPage.matchAll(/<a href="(\/research\/[^"]+)">/g)].map(link => link[1]);
+    const researchLinks = html => [...html.matchAll(/<a href="(\/research\/[^"]+)">/g)].map(link => link[1]);
     const tasks = new Map([
-      ['/research/openrefine-recipes', 'Try it in OpenRefine'],
-      ['/research/palmer-penguins', 'Repeat the comparison'],
-      ['/research/stories260k', 'Try the predictor'],
+      ['/research/openrefine-recipes', { task: 'Try it in OpenRefine', subject: /OpenRefine/i, result: /material/i }],
+      ['/research/palmer-penguins', { task: 'Repeat the comparison', subject: /penguin/i, result: /333/ }],
+      ['/research/stories260k', { task: 'Try the predictor', subject: /Stories260K/i, result: /58 of 72/ }],
     ]);
-    assert.deepEqual(researchLinks.sort(), [...tasks.keys()].sort());
-    for (const link of researchLinks) {
+    const publishedUrls = entry.examples.map(example => example.url);
+    assert.deepEqual(researchLinks(emptyPage).sort(), [...tasks.keys()].sort());
+    for (const [link, { task, subject, result }] of tasks) {
+      const view = renderPublicResearch(link);
+      const selected = view.featuredResearchExample;
+      assert.equal(selected.url, link);
+      assert.match(selected.finding, result);
+      assert(view.publicResearchHome.includes(selected.question) && view.publicResearchHome.includes(selected.finding));
+      const linkLabel = view.featuredEvidenceLink.match(/>([^<]+)<\/a>/)?.[1];
+      assert.match(linkLabel, subject);
+      assert(view.publicResearchHome.includes(view.featuredEvidenceLink));
+      const orderedUrls = [link, ...publishedUrls.filter(url => url !== link)];
+      assert.deepEqual(researchLinks(view.publicResearchHome), orderedUrls);
+      assert.deepEqual(researchLinks(view.featuredEvidenceLink + view.morePublicResearch), orderedUrls);
       const research = await visit(link);
       assert.equal(research.status, 200);
       assert.equal(research.headers.get('set-cookie'), null);
-      assert((await research.text()).includes(tasks.get(link)), link + ' offers a task without signing in');
+      assert((await research.text()).includes(task), link + ' offers its own task without signing in');
     }
+    passed('directory: every published case can lead the home and directory fallback with its finding and stable article');
     for (const selection of ['?q=no-match', '?open=1&q=no-match']) {
       const noMatch = await (await visit(directoryLink + selection)).text();
       assert(noMatch.includes('No projects match this selection.') && noMatch.includes('Show all projects'));
