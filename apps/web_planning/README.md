@@ -253,13 +253,15 @@ ledger. A full SQL dump may list child rows before their parent table exists.
 | --- | --- |
 | 1 | `workspace` |
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `beta_author`, `project_listing` (from 0015) |
-| 3 | `file`, `intake_event`, `request_application` |
+| 3 | `file`, `intake_event`, `request_application`, `return_publication` (from 0018) |
 | 4 | `file_part` |
 
 Compare migration names, application rows, binding and grant status, and the
 original and returned bytes. Run `PRAGMA quick_check` and
 `PRAGMA foreign_key_check`. Reconcile writes, expiry, grant revocations and
-directory withdrawals since the checkpoint before serving traffic. An interrupted restore stays isolated until
+directory withdrawals since the checkpoint before serving traffic. For delegated
+file releases, also reconcile mandate revocations, the recipient’s current read
+grant, and any delivery receipt committed after the checkpoint. An interrupted restore stays isolated until
 verified. Run the focused local checks from the repository root. Set
 `AUGNES_BROWSER_EXECUTABLE_PATH` to the installed Chrome executable for the
 browser journey. The command runs access, browser and recovery in order. Pass
@@ -637,6 +639,35 @@ exact `expected`, `report` and `next_action`; `POST .../resolve` takes only
 `request_key`. Identity and issuer attribution come from authentication and the
 stored grant, never these inputs. Read/write refusal ends disclosure; an already
 admitted save must still satisfy the atomic SQL revocation/expiry/budget gate.
+
+Under **Record a decision handoff**, a recipient with an available update can
+accept the assigned obligation for an exact candidate revision. Record the
+affected target, who currently controls the decision, an original source, and
+when that source first became available. Set the judgment cutoff and the next
+review time or triggering event. A recipient can later record a changed,
+maintained, or unknown decision against that acceptance. Record observed
+delivery separately against the precise decision with its destination and
+source. The owner can match the reporting sign-in to the named recipient on the
+delegation. A grant or page view alone records no acceptance. Each saved event
+uses one update from the existing grant. A reported decision authority describes
+who may decide. The Web grant authorizes the recipient to record an update.
+
+On the existing save request or client `save()`, `handoff` is optional. All
+events include `source`, `first_available_at` (null for unknown) and `as_of`.
+Timestamps are UTC ISO 8601 with milliseconds. A source first available after
+the cutoff is labeled retrospective. Times and source descriptions come from
+the recipient. The server records the sign-in, exact obligation and save time.
+
+| `handoff.kind` | Additional fields |
+| --- | --- |
+| `accept` | `candidate` is the work ID, revision and fingerprint. `changed_target`, `decision_authority` and `next_review` with exactly one of `at` or `event` are required. |
+| `decision` | `acceptance` references this grant’s exact acceptance. `decision_authority` records who currently holds the decision. `outcome` is `updated`, `maintained` or `unknown`. |
+| `delivery` | `decision` references this grant’s reported decision. `delivered_to` names the reported destination. |
+
+Complete Web exports with these events use v0.12 and preserve all three kinds
+of evidence on reconstruction. Imported updates retain their historical
+attribution. Reconstruction revokes the live delegations. Ordinary reports
+without handoff evidence retain their existing format.
 
 For an ordinary supported agent client, import `openFileContinuation` from
 `apps/augnes_apps/scripts/web-file-client.mjs`, open the downloaded setup, then
@@ -1592,7 +1623,9 @@ response. Use `check` to reconcile that submission. Use `retry` for a permitted
 identical resubmission, or
 `recover NEW_DIRECTORY` after a confirmed stale noncommit. Access loss leaves
 the journal intact; it cannot prove noncommit or authorize a new answer.
-A permitted owner can reconcile the original request key in committed history.
+For a fresh session, use `export-receipt NEW_CHECK.json` on the retained CLI
+journal. The work owner can run `check-receipt NEW_CHECK.json` with the owner
+setup to match the original grant and verify the stored bytes after expiry.
 The opt-in `file-review-stdio.mjs` accepts this same setup. Participant setups
 also offer `read_participant_feedback`. Participant text returns
 retain private `.review-pending.<body-hash>.json` files alongside the setup.
@@ -1743,6 +1776,61 @@ read leaves receipt and release unknown. Older requests without declared terms
 keep their original text and show unknown timing. The requester records
 adoption separately, and publishing remains a separate action.
 
+### Publish a returned edition to a named reader
+
+The owner of a private project can delegate publication from one file request to a
+different ordinary file work in that project. First give the intended recipient a **read-only**
+grant on the destination work. The named grant must remain live. Another
+recipient's active grant blocks delivery. The recipient can open the issued file and receipt from their existing
+invitation. Treat the destination as material shared with its reader. A later
+owner decision to share that work also shares its retained history.
+
+Attach the publication rules to the original request. Use the existing
+`augnes-return-terms.v1.json` for a simple timely return. To permit an explicitly
+approved original after the deadline, use `augnes-publication-terms.v1.json` as
+the sole terms attachment. Its profile is `augnes.publication-terms.v1`. Supply
+`edition` and optional `fallback` as exact `{name,digest}` identities, with the
+fallback file attached to the original request. Use `null` for an absent fallback
+or optional time. `receipt_deadline` includes the stated instant. An optional
+`grace_until` holds the original until strictly after that instant. Late returns
+stay late. `not_before` includes the opening instant and `expires_at` excludes
+the closing instant. Use ISO timestamps with an explicit time zone. The
+structured rules and the owner's delegation must both allow the chosen edition.
+**Check receipt and release timing** shows the exact eligible source revision
+and file digest, or **Hold**, without saving either file.
+
+Run these commands with the owner's existing file client and task setup.
+
+| Command | Input and result |
+| --- | --- |
+| `TASK.json publication-delegate MANDATE.json` | Supply the exact `request`, current `source_head`, and different `destination` work reference. Each reference has `work_id`, `revision`, `fingerprint`. Include `grant_id`, its `recipient` email, `edition`, `fallback`, `terms_digest`, `expires_at`, `expected_version` (zero for a new mandate), a fresh UUID `operation_id` and `confirm` equal to `delegate-publish-return-to-shared-work`. Keep this operation for exact retry. |
+| `TASK.json publication-resume REQUEST.json` | Supply `{"request":…}` for the original request. Reconcile after an interrupted acknowledgement, or execute the standing duty after a grace period or embargo has elapsed. Once committed, this command verifies the two saved files on the original delivery revision. |
+| `TASK.json publication-revoke REVOCATION.json` | Supply `request`, the current `expected_version` and a new `operation_id`. This stops an unfulfilled duty. To replace one, use `publication-delegate` with the reviewed current version and a new operation ID. |
+
+The authenticated API accepts the same bodies at
+`POST /api/work/WORK_ID/publication-{delegate,resume,revoke}` with project scope
+and the owner's usual CSRF session. Issuance and a matching new return both
+attempt delivery. Add `--wait` to either delegate or resume to keep the CLI in the
+foreground through a declared opening or grace deadline. It resumes the same
+mandate version on the server clock. Interrupting the command leaves the mandate
+available to resume. Without a running caller, use resume after the boundary. Replaying
+a successful call returns the existing receipt. An unavailable or damaged
+committed output is reported explicitly. Ordinary file return acknowledgement
+remains available even when delivery is blocked.
+
+One destination revision saves the chosen file and
+`augnes-publication-MANDATE_ID.json`. The receipt records the original request,
+source revision and fingerprint, selected edition and digest, delivery work and
+revision, recipient principal reference and recorded time. The reader can see
+these references. Access to the source work follows its own grants. Existing
+file slots and byte limits apply to both files, including 256 KiB per file. The destination needs two free
+names and slots. The source may advance by the one return to this request.
+A changed source, destination, terms, edition, scope or recipient requires
+review. Issuance does not adopt a file for the requester or publish it on the
+public internet. Deployment requires migration `0018_return_publication.sql`;
+work exports retain the delivered artifacts, while live authority stays with
+the issuing database.
+
 Choose **View image** beside a saved PNG when a screenshot can answer the
 review question. The browser retrieves that file revision when you open it,
 checks its length and SHA-256 and displays its original pixels. The same
@@ -1846,8 +1934,29 @@ Recovery does not send a request or return.
 With a return's request key, `return-status REQUEST_KEY` locates the recorded
 return in the current task without a local journal or edited file. The JS task
 client exposes the same read as `lookupReturn(requestKey)`.
-After a lost acknowledgement, `check` reads that same request and `retry`
-resends it unchanged. For an unrecorded request whose task moved on, `check` preserves the message and files.
+After a lost acknowledgement, `check` looks up the exact original journal.
+To verify it from another authorized session, export a private reference beside
+the original journal and give it to the original grant holder or the work owner:
+
+```sh
+node "$FILE_CLIENT" "$TASK" export-receipt ./original-check.json
+node "$FILE_CLIENT" "$TASK" check-receipt ./original-check.json
+```
+
+The export works offline and accepts an optional pending key if several are
+listed. The reference contains the original scope, grant, base, request key,
+text fingerprint and selected file manifests. The original journal retains the
+sendable bytes. The check reads the permitted work history and verifies each
+matched file's stored byte count and SHA-256. A missing record, unavailable
+file or mismatched receipt leaves the outcome unknown. After a grant expires,
+the work owner can use their own setup to verify the same reference.
+
+Use `retry` only when authorized to send the original journal again. It first
+checks for the original receipt. It sends at most once per invocation, with
+the original body and key, when the store confirms its key persists with the
+work revision, the same base is current and the caller can still write. An
+unknown key lifetime or unreadable history leaves the journal pending. For an
+unrecorded request whose task moved on, `check` preserves the message and files.
 Use `recover NEW_DIRECTORY` to save its request as `request.json` and its original
 bytes under `files/`; this does not send anything. Review the current task before a
 new send. In the browser, reopening restores the text and asks you to review the

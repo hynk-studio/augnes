@@ -39,10 +39,38 @@ export async function browserReturnTiming({c, origin, root, click, set, saved, s
   await click(c, 'new-work'); await set(c, 'goal', 'Read an older attachment'); await set(c, 'criteria', 'Read its saved bytes');
   await click(c, 'save'); await saved(c, 1);
   await click(c, 'exchange-new'); await set(c, 'exchange-message', 'Read the supplied JSON.'); await pick([legacyPath]);
-  await click(c, 'exchange-submit'); await saved(c, 2);
+  const writesBefore = writes().length;
+  // Corrupt only the delivered acknowledgement after the Worker has committed the real file.
+  await c.eval(`(() => {
+    const send = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await send(...args);
+      if (!String(args[0]).endsWith('/exchanges/save')) return response;
+      window.fetch = send;
+      const result = await response.json(); result.item.files[0].bytes++;
+      return Response.json(result, {headers:{'x-web-planning-response':'1'}});
+    };
+  })()`);
+  await click(c, 'exchange-submit'); await settled(c);
+  assert.equal(await c.eval("!!exchangePending && !$('exchange-check').hidden"), true);
+  await click(c, 'exchange-check'); await saved(c, 2);
+  assert.equal(writes().length, writesBefore + 1);
+  checks.push('Original exchange receipt: a mismatched file acknowledgement keeps the browser draft; checking finds the saved version with one write.');
   assert.deepEqual(marks(await facts(article(2))), ['Unknown', 'Unknown', 'Unknown']);
   await c.eval(article(2) + ".querySelector('[aria-label=\"Read " + termsFile + " as text\"]').click()"); await settled(c);
   assert.equal(await c.eval(article(2) + ".querySelector('pre').textContent"), legacyJSON);
+
+  const previousHash = 'sha256:' + createHash('sha256').update('Draft caption.\n').digest('hex');
+  const explicitPath = path.join(dir, 'augnes-publication-terms.v1.json');
+  await writeFile(explicitPath, JSON.stringify({profile:'augnes.publication-terms.v1',
+    edition:{name:filename,digest:requiredHash},fallback:{name:filename,digest:previousHash},
+    receipt_deadline:'2020-11-01T12:00:00Z',grace_until:null,not_before:null,expires_at:null}));
+  await click(c, 'exchange-new'); await set(c, 'exchange-message', 'Keep the designated original once the receipt deadline passes.');
+  await pick([original, explicitPath]); await click(c, 'exchange-submit'); await saved(c, 3);
+  const fallbackFacts = await facts(article(3));
+  assert.deepEqual(marks(fallbackFacts), ['Yes','No','Yes']);
+  assert(fallbackFacts['Eligible edition for this request'].startsWith('Original'));
+  assert(fallbackFacts['Eligible edition for this request'].endsWith(filename + ' · ' + previousHash));
 
   await click(c, 'new-work'); await set(c, 'goal', goal); await set(c, 'criteria', 'Review the approved version');
   await click(c, 'save'); await saved(c, 1);

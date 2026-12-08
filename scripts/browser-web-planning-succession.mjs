@@ -78,12 +78,31 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   assert.match(await b.eval("$('limits').textContent"),/unknown noise condition/);
   const proposedNextStep='Use Tuesday. Measure the room at 18:00 before the owner sends the notice.';
   await set(b,'report','Our draft still names Tuesday; evening noise remains unmeasured.');await set(b,'next-action',proposedNextStep);
+  async function handoffEvent(browser,kind,basis,when) {
+    await browser.eval("document.querySelector('#decision-handoff > summary').click()");
+    await set(browser,'handoff-kind',kind);
+    await browser.eval("$('handoff-kind').dispatchEvent(new Event('change',{bubbles:true}))");
+    await set(browser,'handoff-ref',basis.fingerprint);
+    const time=await browser.eval("((t)=>new Date(t-new Date(t).getTimezoneOffset()*60000).toISOString().slice(0,-1))("+Date.parse(when)+")");
+    await set(browser,'handoff-cutoff',time);
+  }
+  await handoffEvent(b,'accept',original,original.recorded_at);
+  await set(b,'handoff-source','Venue response in the current work');
+  await set(b,'handoff-target','The venue date on the draft');
+  await set(b,'handoff-authority','The organizer approves the notice.');
+  await set(b,'handoff-review-kind','at');
+  await b.eval("$('handoff-review-kind').dispatchEvent(new Event('change',{bubbles:true}))");
+  await set(b,'handoff-time',expires);
   const saveAck=await barrier(b,'/api/continuation/'+grant+'/save');
   await click(b,'update-submit');await saveAck.wait();await saveAck.release('disconnect');
   const pendingSave=await b.eval('pending');assert.deepEqual(Object.keys(pendingSave),['request_key']);
   await continuation(b,link);assert.equal(await b.eval("$('update-submit').disabled"),true);
   await click(b,'resolve');await settled(b);assert.equal(await b.eval('pending'),null);
   assert.equal(await b.eval('current.saved.revision'),original.revision+1);assert.equal(await b.eval('current.remaining_updates'),1);
+  const acceptance=await b.eval('current.saved');
+  assert.equal(acceptance.continuation.handoff.candidate.fingerprint,original.fingerprint);
+  assert.equal(acceptance.continuation.handoff.first_available_at,null);
+  assert.ok(acceptance.continuation.handoff.next_review.at);
   const fresh=await successor();assert.notEqual(fresh.browserContextId,b.browserContextId);
   await fresh.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await signIn(fresh,local.env.LOCAL_PARTICIPANT_SESSION);await openFromHome(fresh);
@@ -145,7 +164,12 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
     `Recipient proposal r${proposalRevision} ↔ Owner decision r${original.revision} (reply.txt · deferred)`);
   assert.equal(await fresh.eval("$('next-action').value"),nextAction);
   assert.deepEqual(await fresh.eval("[current.saved.revision,current.remaining_updates]"),[proposalRevision,1]);
+  await handoffEvent(fresh,'decision',acceptance,acceptance.recorded_at);
+  await set(fresh,'handoff-source','Venue measurement and the recipient’s recorded report');
+  await set(fresh,'handoff-outcome','updated');
+  await set(fresh,'handoff-authority','The organizer retained the decision.');
   await click(fresh,'update-submit');await settled(fresh);
+  assert.equal(await fresh.eval('current.saved.continuation.handoff.acceptance.fingerprint'),acceptance.fingerprint);
   assert.equal(await fresh.eval('current.saved.revision'),original.revision+2);assert.equal(await fresh.eval('current.remaining_updates'),0);assert.equal(await fresh.eval("$('update-submit').disabled"),true);
   assert.equal(await fresh.eval("$('update-fields').disabled && !$('go-to-update')"),true);
   checks.push('Successor browser: separate sign-in reads prior purpose/basis/obligation, reconciles a committed lost acknowledgement, and a fresh context records the next result without renewing its allowance');
@@ -153,6 +177,8 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   await click(owner,'refresh');await settled(owner);
   assert.deepEqual(await owner.eval('current.history.slice(0,-2)'),history);
   assert.equal(await owner.eval('current.history.filter(r=>r.continuation).length'),2);
+  assert.match(await owner.eval("$('grants').textContent"),/accepted .*Reported decision: updated .*Delivery unobserved/);
+  checks.push('Decision handoff: the authenticated recipient explicitly accepts a candidate with a timed recheck, recovers the same receipt, and records a linked decision; the owner still sees delivery unobserved');
   await owner.eval("document.querySelector('#grants button').click()");await settled(owner);
   await click(fresh,'refresh');await settled(fresh);
   assert.equal(await fresh.eval("$('work-context').textContent"),'');assert.equal(await fresh.eval("$('update-submit').disabled"),true);

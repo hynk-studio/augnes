@@ -1,3 +1,4 @@
+import { publishAfterReturn } from './return-publication';
 import type { Contributor } from "./participation-contract";
 import { binding, boundedText, exact, fail, headBinding, makeRevision, sameBinding, UUID, type Payload } from "./contract";
 import { exchangeView, mediaType, validateExchange, type Exchange } from "./exchange";
@@ -30,6 +31,8 @@ export async function writeExchange(store: Store, workId: string, input: Record<
   const payload: Payload = { definition: base.definition, sources: base.sources, files: base.files ?? [], exchange: event };
   if (base.relations) payload.relations = base.relations;
   const next = makeRevision(store, workId, expected, input.request_key, payload, new Date().toISOString());
+  const receipt_scope = { workspace_id: store.workspace_id, project_id: store.project_id, work_id: workId,
+    request_key: input.request_key, grant_id: attribution?.grant_id ?? null };
   const recorded = await requestRevision(store, input.request_key);
   if (recorded && (recorded.work_id !== workId || recorded.request_fingerprint !== next.request_fingerprint)) fail("altered_replay", 409);
   if (!recorded && !resolve) {
@@ -41,9 +44,18 @@ export async function writeExchange(store: Store, workId: string, input: Record<
   const saved = observed.find(r => r.request_key === input.request_key);
   if (!saved) {
     if (!resolve) fail("conflict", 409);
-    return { outcome: "unknown", head: headBinding(observed.at(-1)) };
+    const head = headBinding(observed.at(-1));
+    // The request key is unique on the retained D1 revision. Erasing the work
+    // removes both and leaves a tombstone that rejects further writes.
+    return { outcome: "unknown", head, receipt_scope, replay_protection: "retained_work_revision",
+      retry_allowed: sameBinding(expected, head) };
   }
   if (saved.request_fingerprint !== next.request_fingerprint || !saved.exchange) fail("altered_replay", 409);
   for (let i = 0; i < saved.exchange!.artifacts.length; i++) await downloadFile(store, saved, i, true);
-  return { outcome: "saved", item: exchangeView(saved), head: headBinding(observed.at(-1)) };
+  // A missing release acknowledgement never turns an already committed file return into a failed return.
+  // Its separate standing obligation can be reconciled using the original request.
+  if(!resolve && saved.exchange.kind==="return") {
+    try { await publishAfterReturn(store,observed,saved); } catch { /* An owner resume rechecks both ledgers. */ }
+  }
+  return { outcome: "saved", receipt_scope, item: exchangeView(saved), head: headBinding(observed.at(-1)) };
 }

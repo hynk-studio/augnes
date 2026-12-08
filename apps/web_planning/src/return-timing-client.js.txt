@@ -1,4 +1,5 @@
 const returnTermsFilename = 'augnes-return-terms.v1.json';
+const publicationTermsFilename = 'augnes-publication-terms.v1.json';
 
 function updateReturnTimingForm() {
   const request = !!exchangeDraft && !exchangeDraft.basis;
@@ -21,13 +22,13 @@ function utcTimingField(id) {
 
 function addDeclaredReturnTerms(files) {
   if (!$('timing-enable').checked) return;
-  if (files.some(file => file.name === returnTermsFilename))
+  if (files.some(file => [returnTermsFilename, publicationTermsFilename].includes(file.name)))
     throw Error('Choose either the attached terms file or the timing form to supply the terms.');
   if (files.length >= 8) throw Error('The timing terms use one file slot. Choose up to seven other files.');
   const filename = $('timing-filename').value, sha256 = $('timing-sha').value || null;
   if (!filename.trim() || !filename.isWellFormed() || new TextEncoder().encode(filename).length > 160 ||
       /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069/\\]/u.test(filename) ||
-      ['.', '..', returnTermsFilename].includes(filename))
+      ['.', '..', returnTermsFilename, publicationTermsFilename].includes(filename))
     throw Error('Enter the exact returned filename (up to 160 UTF-8 bytes, without a path).');
   if (sha256 !== null && !/^sha256:[0-9a-f]{64}$/.test(sha256))
     throw Error('Use sha256: followed by 64 lowercase hex digits or leave the digest blank.');
@@ -56,7 +57,7 @@ function showReturnTiming(box, data, request, selection, selectedFile) {
         !sameExchangeRef(data.selection?.returned, selection.returned) || data.selection.index !== selection.index ||
         !sameExchangeRef(data.receipt?.ref, selection.returned) || data.receipt.file?.name !== selectedFile.name ||
         data.receipt.file.digest !== selectedFile.digest) ||
-      !['declared', 'missing', 'invalid'].includes(data.terms_status) || marks.some(mark => !Object.hasOwn(answers, mark)))
+      !['declared', 'edition_policy', 'missing', 'invalid'].includes(data.terms_status) || marks.some(mark => !Object.hasOwn(answers, mark)))
     throw Error('timing_record_unavailable');
   const list = document.createElement('dl');
   const add = (label, value) => {
@@ -78,6 +79,15 @@ function showReturnTiming(box, data, request, selection, selectedFile) {
     add('Required return', terms.filename + ' · ' + (terms.sha256 || 'any version with this exact filename'));
     add('Inclusive receipt deadline', terms.receipt_deadline);
     add('Declared release condition', option.textContent + (terms.not_before ? ' · ' + terms.not_before : ''));
+  } else if (data.terms_status === 'edition_policy') {
+    const policy = data.edition_policy, eligible = policy.eligible;
+    add('Required return', policy.edition.name + ' · ' + policy.edition.digest);
+    add('Inclusive receipt deadline', policy.receipt_deadline);
+    if (policy.fallback) add('Designated original after '+ policy.grace_until, policy.fallback.name + ' · ' + policy.fallback.digest);
+    if (policy.not_before) add('Earliest release', policy.not_before);
+    if (policy.expires_at) add('Release window ends', policy.expires_at);
+    add('Eligible edition for this request', eligible ? (eligible.kind === 'original' ? 'Original' : 'Return') +
+      ' · ' + returnRef(eligible.source) + ' · ' + eligible.file.name + ' · ' + eligible.file.digest : 'Hold');
   } else {
     add('Declared terms', data.terms_status === 'missing' ?
       'The request has no structured timing terms.' : 'The saved terms could not be interpreted.');

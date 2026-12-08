@@ -1,3 +1,4 @@
+import { publicationWriteBindings, publicationWriteGate, recordPublication, type PublicationGate } from "./publication-gate";
 import { projectWorkListItem, listEnvelope } from "./work-list";
 import { SCENE_FILE, validateSceneHistory } from "./scene-contract";
 import { Buffer } from "node:buffer";
@@ -110,7 +111,7 @@ const sourceArgs = (s:Scope, ref:WorkRef) => [...args(s,ref.work_id),...args(s,r
 export async function headsCurrent(s:Store,target:WorkRef,source:WorkRef):Promise<boolean> {
   return !!await s.DB.prepare(`SELECT 1 AS current WHERE ${sourceGate} AND ${sourceGate}`).bind(...sourceArgs(s,target),...sourceArgs(s,source)).first();
 }
-export async function append(s: Store, chain: Revision[], r: Revision, source?: WorkRef, bodies:FileBody[]=[], selections:WorkRef[]=[]): Promise<void> {
+export async function append(s: Store, chain: Revision[], r: Revision, source?: WorkRef, bodies:FileBody[]=[], selections:WorkRef[]=[], publication?:PublicationGate): Promise<void> {
   if(!!r.continuation!==!!s.continuationGrant || r.continuation && (r.continuation.grant_id!==s.continuationGrant!.id ||
     r.continuation.principal_ref!==s.continuationGrant!.recipient_hash || r.continuation.issuer_ref!==s.continuationGrant!.issuer_hash))fail('scope_denied',403);
   validateRetainedContext(chain,r.work_id,r,s);
@@ -132,6 +133,7 @@ export async function append(s: Store, chain: Revision[], r: Revision, source?: 
       AND g.recipient_hash=? AND g.disclosure_fingerprint=? AND g.revoked_at IS NULL AND g.expires > (julianday('now')-2440587.5)*86400000
       AND NOT EXISTS(SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=g.workspace_id AND e.project_id=g.project_id AND e.work_id=g.work_id)
       AND EXISTS(SELECT 1 FROM web_planning_revision v WHERE v.workspace_id=g.workspace_id AND v.project_id=g.project_id AND v.work_id=g.work_id AND v.revision=? AND v.fingerprint=?))` : ""}
+    ${publication ? `AND ${publicationWriteGate}` : ""}
     ${s.contributionSource ? `AND ${sourceGate}` : ""}
     ${source ? `AND ${sourceGate}` : ""}
     ${selections.length ? `AND NOT EXISTS (SELECT 1 FROM json_each(?) pick WHERE NOT EXISTS
@@ -143,11 +145,12 @@ export async function append(s: Store, chain: Revision[], r: Revision, source?: 
       ...args(s,r.work_id),...args(s,r.work_id),r.revision-1,r.revision-1,...args(s,r.work_id),r.revision-1,r.predecessor,
       ...(s.participantGrant?[s.workspace_id,s.project_id,s.participantGrant.id,r.work_id,s.participantGrant.recipient_hash,s.participantGrant.disclosure_fingerprint]:[]),
       ...(s.continuationGrant?[s.workspace_id,s.project_id,s.continuationGrant.id,r.work_id,s.continuationGrant.recipient_hash,s.continuationGrant.issuer_hash]:[]),...(s.disclosureGrant?[s.disclosureGrant.workspace_id,s.disclosureGrant.project_id,s.disclosureGrant.id,s.disclosureGrant.work_id,s.disclosureGrant.recipient_hash,s.disclosureGrant.disclosure_fingerprint,s.disclosureGrant.request.revision,s.disclosureGrant.request.fingerprint]:[]),
+      ...(publication?publicationWriteBindings(s,r.work_id,publication):[]),
       ...(s.contributionSource?sourceArgs(s.contributionSource,s.contributionSource):[]),...(source?sourceArgs(s,source):[]),
       ...(selections.length?[canonical(selections),s.workspace_id,s.project_id]:[]));
   if(r.files===undefined)await statement.run();
   else {
-    try {await s.DB.batch([statement,...fileInsert(s,r,bodies)]);}
+    try {await s.DB.batch([statement,...fileInsert(s,r,bodies),...(publication?[recordPublication(s.DB,s,r.work_id,r.revision,r.fingerprint,publication)]:[])]);}
     catch(error){const text=String(error);for(const code of ["file_history_count_exceeded","file_history_bytes_exceeded"])if(text.includes(code))fail(code);throw error;}
   }
 }
@@ -187,7 +190,7 @@ export async function reconstructWorks(s:Store,works:{chain:Revision[];bodies:Fi
   if(chunks.length>16)fail("reconstruction_budget_exceeded",422);
   // A CHECK-constrained assertion is the first statement in the same transaction.
   // Emptiness includes erased IDs: reconstruction cannot resurrect erased work.
-  const accessTables=await s.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('web_planning_continuation','web_planning_participation','web_planning_public_request','web_planning_project_listing')").all<{name:string}>();
+  const accessTables=await s.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('web_planning_continuation','web_planning_participation','web_planning_public_request','web_planning_project_listing','web_planning_return_publication')").all<{name:string}>();
   const availableTables=new Set(accessTables.results.map(row=>row.name));
   const continuations=availableTables.has('web_planning_continuation'),grants=availableTables.has('web_planning_participation'),publications=availableTables.has('web_planning_public_request');
   await s.DB.batch([
@@ -198,6 +201,7 @@ export async function reconstructWorks(s:Store,works:{chain:Revision[];bodies:Fi
       THEN 0 ELSE singleton END WHERE workspace_id=? AND project_id=?`)
       .bind(...Array(4).fill([s.workspace_id,s.project_id]).flat()),
     ...(grants?[s.DB.prepare("UPDATE web_planning_participation SET revoked_at=COALESCE(revoked_at,?) WHERE workspace_id=? AND project_id=?").bind(new Date().toISOString(),s.workspace_id,s.project_id)]:[]),
+    ...(availableTables.has('web_planning_return_publication')?[s.DB.prepare("UPDATE web_planning_return_publication SET revoked_at=COALESCE(revoked_at,?) WHERE workspace_id=? AND project_id=?").bind(new Date().toISOString(),s.workspace_id,s.project_id)]:[]),
     ...(continuations?[s.DB.prepare("UPDATE web_planning_continuation SET revoked_at=COALESCE(revoked_at,?) WHERE workspace_id=? AND project_id=?").bind(new Date().toISOString(),s.workspace_id,s.project_id)]:[]),
     ...(publications?[s.DB.prepare("UPDATE web_planning_public_request SET revoked_at=COALESCE(revoked_at,?) WHERE workspace_id=? AND project_id=?").bind(new Date().toISOString(),s.workspace_id,s.project_id)]:[]),
     ...(availableTables.has('web_planning_project_listing')?[s.DB.prepare(`UPDATE web_planning_project_listing

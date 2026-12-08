@@ -1,6 +1,7 @@
 /// <reference path="./assets.d.ts" />
 import { CONTRIBUTION_EXPORT } from './contribution-contract';
 import { retainContribution, contributionWorks, returnContribution } from './contributions';
+import { HANDOFF_EXPORT } from './handoff-evidence';
 import { CONTINUATION_EXPORT } from './continuation-contract';
 import { activeContinuation, continuationContext, continuationView, createContinuation, listContinuations, revokeContinuation, resolveContinuation, writeContinuation } from './continuation';
 import { continuationPage } from './continuation-page';
@@ -32,6 +33,7 @@ import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
 import { observeReleaseWaits, prepareReleaseWait, releaseWaitCount, selectedReleaseWaits } from "./release-waits";
+import { manageReturnPublication } from "./return-publication";
 import { inspectReturnTiming } from "./return-timing";
 import { REASSESSMENT_EXPORT } from "./return-reassessment";
 import { USE_EXPORT } from "./return-use";
@@ -52,6 +54,7 @@ import { append, completeExport, downloadFile, erased, eraseWork, headBinding, h
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
+import exchangeRecovery from "../../augnes_apps/scripts/exchange-recovery.cjs?raw" with { type: "text" };
 import returnTimingClient from "./return-timing-client.js.txt?raw";
 import pngRules from "../../augnes_apps/scripts/exchange-image.cjs?raw" with { type: "text" };
 import originalImageClient from "./original-image.js.txt?raw";
@@ -281,7 +284,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         result=html(participantPage(csrf,id,access,participantToolSession(env,principal,id)),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(participant[1]!=='api/participation')fail('scope_denied',403);
-      else if(request.method==='GET' && !url.search && suffix==='/client.js')result=new Response(participantJournal+"\n"+participantTools+"\n"+participantClient+"\n"+originalImageScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
+      else if(request.method==='GET' && !url.search && suffix==='/client.js')result=new Response(participantJournal+"\n"+participantTools+"\n"+exchangeRecovery+"\n"+participantClient+"\n"+originalImageScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/exchange-text.mjs')result=new Response(exchangeTextModule,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='/style.css')result=new Response(style,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
       else if(request.method==='GET' && !url.search && suffix==='')result=json(participantView(access,c));
@@ -403,7 +406,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
-      if(path==="/client.js" && !url.search) return new Response(client+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(client+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
@@ -482,12 +485,14 @@ export async function handle(request:Request,env:Environment,principal:Principal
     const exchange=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges\/(save|resolve)$/);
     const releaseWait=path.match(/^\/api\/work\/([a-f0-9-]+)\/(release-waits|release-wait-note)$/);
     const timing=path.match(/^\/api\/work\/([a-f0-9-]+)\/return-timing$/);
+    const filePublication=path.match(/^\/api\/work\/([a-f0-9-]+)\/publication-(delegate|resume|revoke)$/);
     const extendedRestore=path==="/api/reconstruct-exchange" || path==="/api/reconstruct-directions";
     if(extendedRestore && env.RECONSTRUCTION_MODE!=="quiesced-empty-store")fail("reconstruction_disabled",403);
-    const limit=releaseWait||timing?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
+    const limit=releaseWait||timing||filePublication?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
+    if(filePublication && UUID.test(filePublication[1]))return json(await manageReturnPublication(access,filePublication[1],filePublication[2],input));
     if(timing && UUID.test(timing[1]))return json(await inspectReturnTiming(access,timing[1],input));
     if(releaseWait && UUID.test(releaseWait[1])){
       const chain=await readWork(access,releaseWait[1]),head=chain.at(-1);
@@ -547,7 +552,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     if(path==="/api/reconstruct" || path==="/api/reconstruct-files" || extendedRestore) {
       exact(input,"workspace_id,project_id,export,confirm");
       if(env.RECONSTRUCTION_MODE!=="quiesced-empty-store" || input.confirm!=="reconstruct-empty-store")fail("reconstruction_disabled",403);
-      if(path==="/api/reconstruct-exchange" && ![CONTRIBUTION_EXPORT,CONTINUATION_EXPORT,LARGE_EXPORT,USE_EXPORT,PARTICIPATION_EXPORT,REASSESSMENT_EXPORT].includes(input.export?.format) ||
+      if(path==="/api/reconstruct-exchange" && ![HANDOFF_EXPORT,CONTRIBUTION_EXPORT,CONTINUATION_EXPORT,LARGE_EXPORT,USE_EXPORT,PARTICIPATION_EXPORT,REASSESSMENT_EXPORT].includes(input.export?.format) ||
          path==="/api/reconstruct-directions" && input.export?.format!==DIRECTION_EXPORT)fail("incompatible_format",409);
       if((path==="/api/reconstruct-files" || path==="/api/reconstruct-directions") && input.export?.format===DIRECTION_EXPORT){
         const works=validateDirectionExport(access,input.export);await reconstructWorks(access,works);

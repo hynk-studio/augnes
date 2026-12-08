@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, writeFile, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { runCanonicalChild, canonicalChildAcceptanceFailure } from './canonical-child-runner.mjs';
 import { fixtureScope } from './web-planning-local-runtime.mjs';
+import { checkReceiptRecovery } from './web-planning-exchange-receipt-checks.mjs';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 
 const apps = path.resolve('apps/augnes_apps');
@@ -26,10 +27,10 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
   // A stored ZIP containing counts.bin (00 07 02 05 ff). Keep it opaque to the product.
   const zipName = '계수-자료.zip', zip = Buffer.from('UEsDBBQAAAAAAAAAIVACAAQIBQAAAAUAAAAKAAAAY291bnRzLmJpbgAHAgX/UEsBAhQDFAAAAAAAAAAhUAIABAgFAAAABQAAAAoAAAAAAAAAAAAAAIABAAAAAGNvdW50cy5iaW5QSwUGAAAAAAEAAQA4AAAALQAAAAAA','base64');
   await writeFile(originalPath,original); await writeFile(path.join(dir,zipName),zip);
-  async function cli(label, args, expectSuccess=true, selection=setup) {
+  async function cli(label, args, expectSuccess=true, selection=setup, preload=null) {
     let stdout='', stderr='';
     const result=await runCanonicalChild({suite:'web-planning',label:'file-client-'+label,command:process.execPath,cwd:apps,env,
-      args:['scripts/file-exchange.mjs',selection,...args],timeoutMs:10000, stdout:{write:data=>{stdout+=data;}},stderr:{write:data=>{stderr+=data;}}});
+      args:[...(preload?['--import',preload]:[]),'scripts/file-exchange.mjs',selection,...args],timeoutMs:10000, stdout:{write:data=>{stdout+=data;}},stderr:{write:data=>{stderr+=data;}}});
     if(expectSuccess){ assert.equal(canonicalChildAcceptanceFailure(result,{requireNaturalExit:true}),null,stderr);return JSON.parse(stdout); }
     assert.equal(result.exit_code,1);return stderr;
   }
@@ -159,7 +160,7 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
   assert.equal((await owner.request(route+'/save',{...addition,project_id:randomUUID()})).status,403);
   const otherReturn={...addition,expected:headBinding(other),basis:sent.ref,kind:'return',next_action:'Review result.'};
   assert.equal((await owner.request('/api/work/'+other.work_id+'/exchanges/save',otherReturn)).status,409);
-  const accepted=await owner.request(route+'/save',addition);assert.equal(accepted.data.outcome,'saved');
+  const accepted = { data: await checkReceiptRecovery({dir, setup, pendingDir, alternate, addition, task, cli, sha, passed}) };
   // One project, three distinguishable tasks. A later request must not erase the
   // earlier return, or borrow another work's unanswered question or next action.
   const pendingTask=await makeTask('Choose poems for the reading');

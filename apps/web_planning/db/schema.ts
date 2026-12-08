@@ -196,3 +196,22 @@ export const filePart=sqliteTable('web_planning_file_part',{
   check('web_planning_part_ordinal',sql`typeof(${t.ordinal}) = 'integer' AND ${t.ordinal} BETWEEN 0 AND 31`),
   check('web_planning_part_size',sql`typeof(${t.data}) = 'text' AND length(${t.data}) BETWEEN 4 AND 262144`),
 ]);
+
+// Issued by the source owner. Portable work exports carry output artifacts, never this live authority.
+export const returnPublication=sqliteTable('web_planning_return_publication',{
+  workspace_id:text('workspace_id').notNull(), project_id:text('project_id').notNull(),
+  source_work_id:text('source_work_id').notNull(), request_fingerprint:text('request_fingerprint').notNull(),
+  mandate_id:text('mandate_id').notNull(), version:integer('version').notNull(),
+  operation_id:text('operation_id').notNull(), operation_fingerprint:text('operation_fingerprint').notNull(),
+  material:text('material').notNull(), material_fingerprint:text('material_fingerprint').notNull(),
+  destination_work_id:text('destination_work_id').notNull(), grant_id:text('grant_id').notNull(),
+  issuer_hash:text('issuer_hash').notNull(), recipient_hash:text('recipient_hash').notNull(),
+  starts:integer('starts').notNull(), expires:integer('expires').notNull(), revoked_at:text('revoked_at'),
+  released_revision:integer('released_revision'), released_fingerprint:text('released_fingerprint'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.project_id,t.source_work_id,t.request_fingerprint]}),
+  unique('web_planning_return_publication_identity').on(t.mandate_id),
+  unique('web_planning_return_publication_operation').on(t.operation_id),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+  check('web_planning_publication_result',sql`(${t.released_revision} IS NULL) = (${t.released_fingerprint} IS NULL)`),
+]);

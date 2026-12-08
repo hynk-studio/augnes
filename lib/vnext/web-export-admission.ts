@@ -9,7 +9,7 @@ import { SELECTED_CORPUS_VERSION, retrieveSelectedSources } from './selected-sou
 
 export const WEB_ADMISSION_VERSION = 'augnes.web-export-admission.v1';
 // Adding a Web reader alone must not expand the Native import contract.
-const nativeFileExports = new Set([3, 4, 5, 7, 8, 9, 10, 11].map(version => `web_planning_export.v0.${version}`));
+const nativeFileExports = new Set([3, 4, 5, 7, 8, 9, 10, 11, 12].map(version => `web_planning_export.v0.${version}`));
 export function selectWebExport(value: any, expected: any, selection: unknown) {
   if (value?.format === 'web_planning_export.v0.6') fail('incompatible_format', 422);
   if (Buffer.byteLength(canonical(value)) > FILE_EXPORT_REQUEST_BYTES) fail('web_export_request_bound', 413);

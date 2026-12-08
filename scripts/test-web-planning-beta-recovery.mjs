@@ -8,7 +8,8 @@ import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-
 import { fixtureScope, startLocal } from './web-planning-local-runtime.mjs';
 import { projectInput } from './web-planning-project-checks.mjs';
 import { betaEnrollment, enrollBetaAuthor } from '../apps/web_planning/src/beta-enrollment.ts';
-import { canonical, hash, headBinding } from '../apps/web_planning/src/contract.ts';
+import { canonical, hash, headBinding, makeRevision, reference } from '../apps/web_planning/src/contract.ts';
+import { createContinuation } from '../apps/web_planning/src/continuation.ts';
 import { writeExchange } from '../apps/web_planning/src/exchange-write.ts';
 import { digestBytes } from '../apps/web_planning/src/files.ts';
 import { activeGrant, createGrant, participantContext, participantWrite, revokeGrant } from '../apps/web_planning/src/participation.ts';
@@ -16,7 +17,8 @@ import { ownerListing, readDirectory, saveListing } from '../apps/web_planning/s
 import { createProject, listProjects } from '../apps/web_planning/src/projects.ts';
 import { createPublicRequest, revokePublicRequest } from '../apps/web_planning/src/public-requests.ts';
 import { applicationStatus, configureIntake, decideApplication, submitApplication } from '../apps/web_planning/src/request-applications.ts';
-import { downloadFile, readWork } from '../apps/web_planning/src/store.ts';
+import { manageReturnPublication } from '../apps/web_planning/src/return-publication.ts';
+import { append, downloadFile, readWork } from '../apps/web_planning/src/store.ts';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 if (!root) throw new Error('owned_test_root_required');
@@ -37,7 +39,7 @@ const applicationModes = {PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_REQUES
 const dataGroups = [
   ['workspace'],
   ['revision','erased','participation','continuation','public_request','beta_author','project_listing'],
-  ['file','intake_event','request_application'],
+  ['file','intake_event','request_application','return_publication'],
   ['file_part'],
 ].map(group => group.map(name => 'web_planning_' + name));
 
@@ -58,17 +60,35 @@ function owner(server, project) {
 function identifiers(project) {
   return {workspace_id:project.workspace_id,project_id:project.project_id};
 }
-function file(text) {
+function file(text, name = 'notice.txt') {
   const bytes = Buffer.from(text);
-  return {name:'notice.txt', media_type:'text/plain', bytes:bytes.length, digest:digestBytes(bytes), data:bytes.toString('base64')};
+  return {name, media_type:'text/plain', bytes:bytes.length, digest:digestBytes(bytes), data:bytes.toString('base64')};
 }
-async function issue(server, created, text) {
+async function issue(server, created, text, extraFiles = []) {
   const scope = identifiers(created.project), access = owner(server, created.project);
   const event = await writeExchange(access, created.saved.work_id, {...scope,kind:'request',basis:null,
-    expected:headBinding(created.saved),request_key:randomUUID(),message:'Review this notice.',next_action:'Return a correction.',files:[file(text)]},false);
+    expected:headBinding(created.saved),request_key:randomUUID(),message:'Review this notice.',next_action:'Return a correction.',files:[file(text),...extraFiles]},false);
   const grant = await createGrant(access,created.saved.work_id,{...scope,grant_id:randomUUID(),request:event.item.ref,expected:event.head,
     recipient,brief:'Review the selected notice.',next_action:'Return the correction.',indices:[0],expires:Date.now()+86400000});
   return {scope, grant, event, work:created.saved.work_id};
+}
+
+async function delegateCopy(access, issued, terms, edition, expires) {
+  const destination = makeRevision(access, randomUUID(), headBinding(), randomUUID(), {
+    definition: {goal:'Keep the recipient copy',success_criteria:['Deliver the approved notice'],non_goals:[]}, sources:[],
+  }, new Date().toISOString());
+  await append(access, [], destination);
+  const readGrant = await createContinuation(access, destination.work_id, { ...issued.scope,
+    grant_id:randomUUID(), expected:headBinding(destination), recipient, obligation:'Read the approved notice',
+    expires, max_updates:0, confirm:'share-this-work-history' });
+  const original = { ...issued.scope, request:issued.event.item.ref };
+  const mandate = await manageReturnPublication(access, issued.work, 'delegate', { ...original,
+    source_head:original.request, destination:reference(destination), grant_id:readGrant.id, recipient,
+    edition:{name:edition.name,digest:edition.digest}, fallback:null, terms_digest:terms.digest,
+    expires_at:new Date(expires).toISOString(), expected_version:0, operation_id:randomUUID(),
+    confirm:'delegate-publish-return-to-shared-work' });
+  assert.equal(mandate.status,'pending');
+  return {destination, original, revocation:{...original,expected_version:mandate.version,operation_id:randomUUID()}};
 }
 async function legacyPublication(server, project, issued) {
   const env = {...server.env, ...applicationModes, DB:server.db};
@@ -139,6 +159,7 @@ try {
   for (const [table,digest] of Object.entries(before)) assert.equal(upgraded[table],digest,table+' changed during migration');
   assert.equal(upgraded.web_planning_beta_author,hash(canonical([])));
   assert.equal(upgraded.web_planning_project_listing,hash(canonical([])));
+  assert.equal(upgraded.web_planning_return_publication,hash(canonical([])));
   for (const column of ['grant_id','grant_fingerprint']) {
     await assert.rejects(server.db.prepare('UPDATE web_planning_public_request SET '+column+'=NULL WHERE publication_id=?')
       .bind(legacyId).run(),/web_planning_public_request_grant_pair/);
@@ -147,11 +168,17 @@ try {
   const betaEntry = {...owner(server),betaAuthor:true};
   const current = await createProject(betaEntry,projectInput('B'));
   assert.deepEqual((await listProjects(betaEntry)).projects.map(p=>p.project_id),[current.project.project_id]);
-  const issued = await issue(server,current,'Beta original.');
+  const edition = file('Beta return.\r\n');
+  const expires = Date.now() + 86_400_000;
+  const terms = file(JSON.stringify({profile:'augnes.return-terms.v1', filename:edition.name, sha256:edition.digest,
+    receipt_deadline:new Date(expires).toISOString(), publish:'not_before', not_before:new Date(expires - 3_600_000).toISOString()}),
+    'augnes-return-terms.v1.json');
+  const issued = await issue(server,current,'Beta original.',[terms]);
+  const copy = await delegateCopy(owner(server,current.project),issued,terms,edition,expires);
   const participant = guest(server,current.project);
   const returned = await participantWrite(participant,await participantContext(participant,issued.grant.id),{
     ...issued.scope,kind:'return',basis:issued.event.item.ref,expected:issued.event.head,request_key:randomUUID(),
-    message:'Corrected.',next_action:'Owner review.',files:[file('Beta return.\r\n')]},false);
+    message:'Corrected.',next_action:'Owner review.',files:[edition]},false);
   assert.equal(returned.outcome,'saved');
   const publicMaterial = {name:'Notice review',purpose:'Compare published notices.',keywords:'notices',
     result_url:'/research/openrefine-recipes',publication_id:null};
@@ -179,6 +206,7 @@ try {
   // point. Reconcile both before serving the restored target.
   server = await startLocal({root:sourceRuntime,...flags,initialize:false});
   await revoke(server,current.project,issued);
+  assert.equal((await manageReturnPublication(owner(server,current.project),issued.work,'revoke',copy.revocation)).status,'revoked');
   const afterCheckpoint = await saveListing(owner(server,current.project),{revision:activeListing.revision,listing:null});
   await stop();
   server = await startLocal({root:restoredRuntime,...flags});
@@ -191,6 +219,11 @@ try {
   assert.deepEqual((await server.db.prepare(schemaQuery).all()).results,sourceSchema);
   assert.deepEqual((await server.db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
   assert.deepEqual((await server.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
+  const restoredOwner = owner(server,current.project);
+  assert.equal((await manageReturnPublication(restoredOwner,issued.work,'resume',copy.original)).status,'pending');
+  assert.equal((await manageReturnPublication(restoredOwner,issued.work,'revoke',copy.revocation)).status,'revoked');
+  assert.equal((await manageReturnPublication(restoredOwner,issued.work,'resume',copy.original)).status,'revoked');
+  assert.deepEqual((await readWork(restoredOwner,copy.destination.work_id)).map(reference),[reference(copy.destination)]);
   const publisher = {...owner(server,old.project),env:{...server.env,...applicationModes,DB:server.db}};
   await revokePublicRequest(publisher,retired.work,{...retired.scope,publication_id:legacyId});
   const decisions = await server.db.prepare('SELECT decision, invalidated_at IS NOT NULL AS invalidated FROM web_planning_request_application WHERE publication_id=? ORDER BY decision')

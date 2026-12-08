@@ -175,9 +175,14 @@ export async function participantWrite(s:Access,c:ParticipantContext,input:Recor
   if(input.kind!=='return'||canonical(input.basis)!==canonical(c.d.request)||canonical(input.expected)!==canonical(c.d.expected))fail('scope_denied',403);
   const attribution:Contributor={...(project?{project}:{}),grant_id:c.g.grant_id,principal_ref:c.g.recipient_hash,authentication:s.local?'local_fixture_email':'verified_ingress_email'};
   s.participantGrant={id:c.g.grant_id,recipient_hash:c.g.recipient_hash,disclosure_fingerprint:c.g.disclosure_fingerprint};
-  const result=await writeExchange(s,c.g.work_id,input,resolve,attribution);
+  let result=await writeExchange(s,c.g.work_id,input,resolve,attribution);
   const refreshed=await participantContext(s,c.g.grant_id);
-  return {outcome:result.outcome,head:c.d.expected,retry_allowed:refreshed.canSubmit,
+  // The original writer may have completed between the lookup and the grant recheck.
+  if(result.outcome==='unknown' && refreshed.answer?.request_key===input.request_key)
+    result=await writeExchange(s,c.g.work_id,input,true,attribution);
+  return {outcome:result.outcome,head:c.d.expected,receipt_scope:result.receipt_scope,
+    ...(result.replay_protection?{replay_protection:result.replay_protection}:{}),
+    retry_allowed:result.retry_allowed===true && refreshed.canSubmit,
     ...(result.outcome==='saved'&&refreshed.answer?{item:participantItem(s,refreshed,refreshed.answer)}:{})};
 }
 export async function participantFeedbackView(s:Access,c:ParticipantContext,cursor:string|null) {

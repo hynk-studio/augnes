@@ -2,7 +2,8 @@ import { constants as fs } from 'node:fs';
 import { open, readFile, unlink, link, rename, mkdir, readdir, lstat, rmdir } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { digest, openFileTask, openFileProject, openFileProjects } from './web-file-client.mjs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { digest, exchangeReceipt, openFileTask, openFileProject, openFileProjects } from './web-file-client.mjs';
 
 const [setup, action, ...args] = process.argv.slice(2);
 const pendingDir = setup + '.pending';
@@ -100,6 +101,18 @@ async function retireJournal(journal, expectedText){
   // A different entry, a crash or a read error leaves the complete original
   // discoverable as a pending journal. Fresh check/retry/recover uses its body.
 }
+async function pendingFiles() {
+  const directory = await lstat(pendingDir);
+  if (!directory.isDirectory() || (directory.mode & 0o077)) throw new Error('Choose a private task setup directory.');
+  return (await readdir(pendingDir)).filter(name => name === 'scope' || /^(?:claimed-)?[a-f0-9-]{36}$/.test(name));
+}
+async function readPending(pending, selection) {
+  const selected = selection ?? (pending.length === 1 ? pending[0] : undefined);
+  if (!pending.includes(selected)) throw new Error('Select a pending request: ' + pending.join(', '));
+  const journal = join(pendingDir, selected);
+  const journalText = await readFile(journal, 'utf8');
+  return { journal, journalText, operation: JSON.parse(journalText) };
+}
 async function run() {
   if(setup==='shared-work'){
     if(args.length)throw Error('Use shared-work [CURSOR].');
@@ -163,7 +176,42 @@ async function run() {
     return {project:project.name,task:match.goal,revision:match.revision};
   }
   if (!setup) throw new Error('List tasks or choose a private task setup.');
+  if (action === 'export-receipt') {
+    if (!args[0] || args.length > 2) throw Error('Use export-receipt NEW_CHECK.json [PENDING_KEY].');
+    const selected = await readFile(setup);
+    const connection = JSON.parse(selected.toString('utf8'));
+    const { operation } = await readPending(await pendingFiles(), args[1]);
+    if (operation.work_id !== connection.work_id || operation.setup_digest !== digest(selected) ||
+        !['request', 'return'].includes(operation.body?.kind)) throw Error('Choose an original exchange journal for this task.');
+    const receipt = exchangeReceipt(connection, operation.body);
+    await newJson(args[0], receipt);
+    return { outcome: 'reference_exported', work_id: receipt.work_id, request_key: receipt.request_key };
+  }
   const client = await openFileTask(setup);
+  if (action === 'check-receipt') {
+    if (args.length !== 1) throw Error('Use check-receipt CHECK.json.');
+    return client.checkReceipt(JSON.parse(await readFile(args[0], 'utf8')));
+  }
+  if (['publication-delegate','publication-resume','publication-revoke'].includes(action)) {
+    const waitForClock=args.length===2 && args[1]==='--wait' && action!=='publication-revoke';
+    if (args.length!==1 && !waitForClock) throw Error('Supply the exact publication operation JSON, with optional --wait for a known clock boundary.');
+    const input=JSON.parse(await readFile(args[0],'utf8'));
+    let outcome=await client.publication(action.slice('publication-'.length),input);
+    // The two declared clocks are the opening and the end of grace. An unknown
+    // arrival is handled by its return write. Transport errors leave the original mandate intact.
+    let previous=-1;
+    for(let i=0;waitForClock && i<2 && outcome.status==='pending' && outcome.next_check_at;i++) {
+      const at=Date.parse(outcome.next_check_at);
+      if(!Number.isFinite(at)||at<=previous || !Number.isSafeInteger(outcome.retry_after_ms)||outcome.retry_after_ms<=0)break;
+      previous=at;
+      for(let remaining=outcome.retry_after_ms;remaining>0;){
+        const delay=Math.min(remaining,2_147_483_647);
+        await wait(delay);remaining-=delay;
+      }
+      outcome=await client.publication('resume',{request:input.request,mandate_id:outcome.mandate_id,version:outcome.version});
+    }
+    return outcome;
+  }
   if (action === 'return-status') {
     if (args.length !== 1) throw new Error('Use return-status REQUEST_KEY.');
     return client.lookupReturn(args[0]);
@@ -263,17 +311,11 @@ async function run() {
     return file;
   }
   await mkdir(pendingDir,{recursive:true,mode:0o700});
-  const directory = await lstat(pendingDir);
-  if (!directory.isDirectory() || (directory.mode & 0o077)) throw new Error('Choose a private task setup directory.');
-  const pending = (await readdir(pendingDir)).filter(name=>name==='scope'||/^(?:claimed-)?[a-f0-9-]{36}$/.test(name));
+  const pending = await pendingFiles();
   let operation, journal, journalText, transfer;
   if (['check', 'retry', 'recover'].includes(action)) {
     if (action === 'recover' && !args[0]) throw new Error('Use recover NEW_DIRECTORY after checking an unrecorded, stale save.');
-    const selected = (action === 'recover' ? args[1] : args[0]) ?? (pending.length === 1 ? pending[0] : undefined);
-    if (!pending.includes(selected)) throw new Error('Select a pending request: ' + pending.join(', '));
-    journal = join(pendingDir,selected);
-    journalText=await readFile(journal, 'utf8');
-    operation = JSON.parse(journalText);
+    ({ journal, journalText, operation } = await readPending(pending, action === 'recover' ? args[1] : args[0]));
   } else {
     if (pending.length) throw new Error('Check the previous pending file save first.');
     const state = await client.list();
@@ -367,11 +409,7 @@ async function run() {
     // An uncertain acknowledgement must be reconciled before any repeat POST.
     // A failed read never reaches the write, and a late original commit shares
     // exactly the original key/body with the existing enforcing writer.
-    if(action==='retry'){
-      result=await client.write(operation.body,true);
-      if(result.outcome==='unknown'&&result.head.revision===operation.body.expected.revision&&result.head.fingerprint===operation.body.expected.fingerprint&&result.retry_allowed!==false)
-        result=await client.write(operation.body);
-    }else result = await client.write(operation.body, resolving);
+    result = action === 'retry' ? await client.retryExchange(operation.body) : await client.write(operation.body, resolving);
   } catch (error) {
     if (transfer) {
       // A grant can end after the append and before the final response check.
@@ -397,7 +435,7 @@ async function run() {
     return result;
   }
   // The private journal stays available after refusal or ambiguous transmission.
-  const superseded = result.outcome === 'unknown' && (result.head.revision > operation.body.expected.revision || result.retry_allowed === false);
+  const superseded = result.outcome === 'unknown' && result.retry_allowed === false;
   if (superseded) {
     result.draft = draftSummary(operation.body);
     result.next_action = 'This save was not recorded. Review the current task, then use recover NEW_DIRECTORY to keep its request and exact files before a new submission.';
@@ -405,7 +443,7 @@ async function run() {
       await recoverDraft(args[0], operation);
       result.next_action = 'The original request is in request.json and its files are in files/. Review the current task before sending again.';
     }
-  } else if (action === 'recover' && result.outcome !== 'saved') {
+  } else if (action === 'recover' && result.outcome === 'unknown' && result.retry_allowed === true) {
     result.next_action = 'The save is still eligible on its original version. Check it before retrying the exact pending request.';
   }
   if (result.outcome === 'saved' || (superseded && action === 'recover')) await retireJournal(journal,journalText);

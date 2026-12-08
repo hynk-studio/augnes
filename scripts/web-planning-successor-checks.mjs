@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkHandoffEvidence } from './web-planning-handoff-evidence-checks.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -212,6 +213,7 @@ export async function checkWorkContinuation({start,root,passed}) {
   assert.equal((await fileReader.request(download)).status,403);
   passed('successor files: exact UTF-8/CRLF bytes, original filename and digest remain scoped to the granted revision; foreign fingerprints and revoked access refuse');
   passed('local reader: same-name historical and exchange attachments support a report saved to the original work and read back after reopening');
+  await checkHandoffEvidence(s,entry,passed);
   await checkSharedHome(s,root,entry,passed);
 }
 

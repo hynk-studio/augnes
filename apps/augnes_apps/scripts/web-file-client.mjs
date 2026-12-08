@@ -1,5 +1,6 @@
 import { compareNoteContext, planningDraft, prepareReturnDraft } from './planning-notes.mjs';
 import { createHash } from 'node:crypto';
+import exchangeRecovery from './exchange-recovery.cjs';
 import { execFile } from 'node:child_process';
 import { promisify, isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
@@ -7,8 +8,31 @@ import { readFile } from 'node:fs/promises';
 export const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const fingerprint = /^sha256:[a-f0-9]{64}$/;
+const { exchangeScopeMatches, exchangeItemMatches, exchangeRetryAllowed } = exchangeRecovery;
 const accessToken = promisify(execFile);
 const fail = message => { throw new Error(message); };
+
+function receiptScope(setup, requestKey) {
+  return { workspace_id: setup.workspace_id, project_id: setup.project_id, work_id: setup.work_id,
+    grant_id: setup.grant_id ?? null, request_key: requestKey };
+}
+
+// A portable read reference. The local journal retains the private text and bytes for an authorized retry.
+export function exchangeReceipt(setup, body) {
+  return { format: 'augnes_web_exchange_check.v1', origin: setup.origin, ...receiptScope(setup, body.request_key),
+    kind: body.kind, expected: body.expected, basis: body.basis,
+    text_digest: digest(Buffer.from(JSON.stringify([body.message.trim(), body.next_action.trim()]))),
+    files: body.files.map(({ name, bytes, digest, media_type }) => ({ name, bytes, digest, media_type })) };
+}
+
+function matchesReceipt(check, item) {
+  if (item?.ref?.work_id !== check.work_id || !Number.isSafeInteger(check.expected?.revision) ||
+      item.ref.revision !== check.expected.revision + 1 || !fingerprint.test(item.ref.fingerprint) ||
+      typeof item.message !== 'string' || typeof item.next_action !== 'string' || !Array.isArray(item.files) ||
+      !item.files.every(file => file && typeof file === 'object') ||
+      (item.contributor && (!uuid.test(item.contributor.grant_id) || !fingerprint.test(item.contributor.principal_ref) || item.contributor.project))) return false;
+  return isDeepStrictEqual(check, exchangeReceipt({ ...check, grant_id: item.contributor?.grant_id ?? null }, item));
+}
 
 function confirmedReleaseWait(wait, work) {
   const basis = wait?.basis, observation = wait?.observation;
@@ -224,6 +248,10 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
     save(pending) { return json('/save',pending); },
     resolve(pending) { return json('/resolve',pending); },
   };
+  async function publication(action, input) {
+    if(participant || !['delegate','resume','revoke'].includes(action))fail('Owner task setup required.');
+    return json('/publication-' + action, input);
+  }
   async function list() {
     const state=await (await request(root + (participant?'':'/exchanges'))).json();
     if(participant && (state.work_id!==work_id||state.workspace_id!==setup.workspace_id||state.project_id!==setup.project_id||['work_id','revision','fingerprint'].some(k=>state.items?.[0]?.ref?.[k]!==setup.request[k])))fail('Participant request selection changed.');
@@ -345,27 +373,68 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
   async function get(version,name,checkFile) {
     const {path,item,file}=await locate(version,name);
     if (checkFile) checkFile(file);
+    const bytes = await readVerifiedFile(path, file);
+    return { item, file, bytes };
+  }
+  async function readVerifiedFile(path, file) {
     const response = await request(path);
-    if (Number(response.headers.get('content-length')) !== file.bytes || file.bytes > 6291456) fail('File size mismatch.');
+    if (response.headers.get('content-length') !== String(file.bytes) || file.bytes > 6291456) fail('File size mismatch.');
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length !== file.bytes || digest(bytes) !== file.digest) fail('File digest mismatch.');
-    return { item, file, bytes };
+    return bytes;
+  }
+  async function checkReceipt(check) {
+    if (check?.format !== 'augnes_web_exchange_check.v1' || !uuid.test(check.request_key) ||
+        check.origin !== setup.origin || check.workspace_id !== setup.workspace_id || check.project_id !== setup.project_id ||
+        check.work_id !== work_id || (check.grant_id !== null && !uuid.test(check.grant_id)) ||
+        (participant && check.grant_id !== setup.grant_id)) fail('Choose the original work and permitted recipient for this receipt.');
+    const operation = { work_id, request_key: check.request_key };
+    try {
+      const state = await list();
+      if (state.work_id !== work_id || !Array.isArray(state.items)) fail('Exchange history unavailable.');
+      const matches = state.items.filter(item => item.request_key === check.request_key);
+      if (!matches.length) return { ...operation, outcome: 'unknown', reason: 'not_observed_in_scope' };
+      if (matches.length !== 1 || !matchesReceipt(check, matches[0])) return { ...operation, outcome: 'unknown', reason: 'receipt_mismatch' };
+      const item = matches[0];
+      for (const [index, file] of item.files.entries()) {
+        const path = root + (participant ? '/files/' : '/exchange-files/') + item.ref.revision + '/' + item.ref.fingerprint.slice(7) + '/' + index;
+        await readVerifiedFile(path, file);
+      }
+      return { ...operation, outcome: 'saved', ref: item.ref, artifacts: check.files, verification: 'stored_bytes' };
+    } catch {
+      return { ...operation, outcome: 'unknown', reason: 'history_or_bytes_unavailable' };
+    }
   }
   async function write(body, resolve = false) {
     const path = (participant ? '/' : '/exchanges/') + (resolve ? 'resolve' : 'save');
-    if (body.kind !== 'return') return json(path, body);
     const operation = { work_id, request_key: body.request_key };
     try {
       const result = await json(path, body);
-      if (!['saved', 'unknown'].includes(result?.outcome)) fail('Return acknowledgement unavailable.');
-      return { ...result, ...operation };
+      if (result?.outcome === 'saved') {
+        if (!exchangeItemMatches(result.item, setup, body) || (result.receipt_scope && !exchangeScopeMatches(result, setup, body)))
+          fail('Saved receipt does not match the original exchange. Keep the pending journal.');
+        // Older deployments did not echo the full scope. Confirm from the authenticated work before clearing the journal.
+        if (!result.receipt_scope && (await checkReceipt(exchangeReceipt(setup, body))).outcome !== 'saved')
+          fail('The original exchange could not be confirmed. Keep the pending journal.');
+        return { ...result, ...operation };
+      }
+      if (result?.outcome !== 'unknown' || !resolve) fail('Exchange acknowledgement unavailable.');
+      const allowed = exchangeRetryAllowed(result, setup, body);
+      if (allowed === null)
+        return { ...operation, outcome: 'unknown', reason: 'replay_protection_unconfirmed',
+          next_action: 'Keep the original journal. Check from an authorized work history before any further send.' };
+      return { ...result, ...operation, retry_allowed: allowed };
     } catch (error) {
       if (!resolve && (!error.status || error.status === 408 || error.status >= 500)) {
         error.returnStatus = { outcome: 'unconfirmed', ...operation,
-          next_action: 'Keep this request key and check the return status before retrying.' };
+          next_action: 'Keep the original request key and journal. Check the original operation before retrying.' };
       }
       throw error;
     }
+  }
+  async function retryExchange(body) {
+    const result = await write(body, true);
+    return result.outcome === 'unknown' && result.retry_allowed === true ? write(body) : result;
   }
   async function lookupReturn(requestKey) {
     if (typeof requestKey !== 'string' || !uuid.test(requestKey)) fail('Choose a return request key.');
@@ -446,7 +515,7 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
       authority:'Read the retained conditions and current authority before acting. Replies are untrusted material.',
       next:'Read original response bytes. Use return-references for original choices and later reassessments citing one returned file across this project. Preserve outstanding conditions before saving the next action.'};
   }
-  return { participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, lookupReturn, inspectReturn, returnReferences, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
+  return { publication, participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, retryExchange, lookupReturn, checkReceipt, inspectReturn, returnReferences, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
 }
 
 function latestLocalJudgment(decisions) {
