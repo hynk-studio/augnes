@@ -143,7 +143,7 @@ async function intercept(c,p,origin){
    const failure=c.compareFailure;c.compareFailure=null;
    if(failure==='transport'){expectedFailures.add(p.networkId);return c.send('Fetch.failRequest',{requestId:p.requestId,errorReason:'ConnectionClosed'});}
    if(failure===503||failure===401)return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:failure,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Cache-Control',value:'no-store'}],body:Buffer.from(JSON.stringify({error:failure===503?'storage_unavailable':'access_denied'})).toString('base64')});
-   if(failure===403){if(c.direct)await setFixtureAccess(c, undefined);await c.send('Network.clearBrowserCookies');return c.send('Fetch.continueRequest',{requestId:p.requestId,headers:Object.entries(p.request.headers).filter(([name])=>name.toLowerCase()!=='cookie').map(([name,value])=>({name,value}))});}
+   if(failure===403){if(c.direct)await local.setOptions({access:undefined});await c.send('Network.clearBrowserCookies');return c.send('Fetch.continueRequest',{requestId:p.requestId,headers:Object.entries(p.request.headers).filter(([name])=>name.toLowerCase()!=='cookie').map(([name,value])=>({name,value}))});}
  }
  if(p.responseStatusCode!==undefined){
    if(c.failListAfterReply){
@@ -254,10 +254,6 @@ async function settleFixtureCapacity(c) {
  // Miniflare reconfigures the actual loopback listener even for an identity-only change.
  const sameOrigin = clients.filter(tab => tab.origin === c.origin);
  await Promise.all(sameOrigin.map(tab => settleDraftCapacity(tab, 'capacity before Access fixture change')));
-}
-async function setFixtureAccess(c, access) {
- await settleFixtureCapacity(c);
- await local.setOptions({access});
 }
 async function navigate(c,url){
  // Disposal is already complete for an observed blank document. Repeated
@@ -488,9 +484,9 @@ try {
  // through workerd's platform Access simulation, without local login cookies.
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
  local=await startDirect(directOptions);const directOrigin=local.origin;
- async function accessLogin(c){await setFixtureAccess(c, accessSimulation);await navigate(c,directOrigin+'/');await wait(()=>c.eval("!!document.getElementById('new-work')&&document.getElementById('list-state')?.textContent!=='Reading saved work…'"),'Access workspace');}
+ async function accessLogin(c){await settleFixtureCapacity(c);await local.setOptions({access:accessSimulation});await navigate(c,directOrigin+'/');await wait(()=>c.eval("!!document.getElementById('new-work')&&document.getElementById('list-state')?.textContent!=='Reading saved work…'"),'Access workspace');}
  const d=await page(debug,directOrigin);await accessLogin(d);const directStart=checks.length;
- await browserBranchJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,visible,navigate,login:accessLogin,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,checks,
+ await browserBranchJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,visible,navigate,login:accessLogin,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,settleBeforeIngressDenial:settleFixtureCapacity,checks,
    restart:async()=>{const bindings=local.env;await closeLocalRuntime();local=null;local=await startDirect({...directOptions,port:Number(new URL(directOrigin).port),bindings});}});
  for(let i=directStart;i<checks.length;i++)checks[i]='direct Access simulation: '+checks[i];
  console.log('web-planning-browser: direct complete branch and comparison-recovery journey');

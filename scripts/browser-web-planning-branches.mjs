@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // The existing Browser owner supplies real Chrome, loopback D1 and cleanup.
 // Writes below use visible controls, not a fixture-only record constructor.
-export async function browserBranchJourney({a,debug,origin,page,click,set,settled,saved,wait,visible,navigate,login,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,restart,checks}) {
+export async function browserBranchJourney({a,debug,origin,page,click,set,settled,saved,wait,visible,navigate,login,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,settleBeforeIngressDenial,restart,checks}) {
  async function selectWork(c,goal){await c.eval(`(()=>{const b=[...document.querySelectorAll('#work-list button')].find(b=>b.textContent===${JSON.stringify(goal)});if(!b)throw Error('work not listed');b.click();})()`);await settled(c);}
  async function add(c,note){await click(c,'add-note');await c.eval(`(()=>{const row=$('notes').lastElementChild;for(const [k,v] of Object.entries(${JSON.stringify(note)})){const e=row.querySelector('[data-field='+k+']');e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));}})()`);}
  async function retain(text,keep){await a.eval(`(()=>{const row=[...$('target-choices').children].find(r=>r.querySelector('.note-text').textContent===${JSON.stringify(text)});const input=row.querySelector('input');if(input.checked!==${JSON.stringify(keep)})input.click();})()`);}
@@ -135,6 +135,7 @@ export async function browserBranchJourney({a,debug,origin,page,click,set,settle
  for(const code of [401,403]){
    await click(a,'choose-branch');await settled(a);await a.eval("document.querySelector('#branch-choices button').click()");await settled(a);
    await set(a,'comparison-rationale','Private denied comparison');await set(a,'comparison-next','Private denied question');await click(a,'incorporation-preview');await settled(a);
+   if(code===403)await settleBeforeIngressDenial?.(a);
    const responseStart=responses.length,writeCount=writes();a.beforeCompare=async()=>{assert.deepEqual(responses.slice(responseStart).filter(r=>r.path==='/api/work/'+w||r.path==='/api/work/'+b).map(r=>r.status),[200,200]);};a.compareFailure=code;
    await click(a,'recompare');await settled(a);assert.equal(responses.filter(r=>r.path.endsWith('/compare')).at(-1).status,code);
    assert.equal(await a.eval("work===null&&saved===null&&pending===null&&saveTicket===null&&comparison===null&&relationPending===null&&!comparisonCurrent&&!dirty&&!directionDirty&&!document.getElementById('material-choices')&&!document.getElementById('target-choices')&&!document.body.innerText.includes('Private denied')"),true);
