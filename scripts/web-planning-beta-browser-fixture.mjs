@@ -87,6 +87,15 @@ export async function startBetaBrowser(root, origin, provider, { participantTool
     browser = await new CDP(info.webSocketDebuggerUrl).open();
     use.version((await browser.send('Browser.getVersion')).product, 'cdp');
     const actors = new Map();
+    async function publicPage() {
+      const target=await fetch(debug+'/json/new?about:blank',{method:'PUT'}).then(response=>response.json());
+      const page=await new CDP(target.webSocketDebuggerUrl).open();
+      pages.push(page);
+      await page.send('Page.enable');
+      await page.send('Network.enable');
+      await page.send('Security.setIgnoreCertificateErrors',{ignore:true});
+      return page;
+    }
     async function signIn(email, destination) {
       assert.equal(new URL(destination).origin, origin);
       const {browserContextId} = await browser.send('Target.createBrowserContext');
@@ -140,7 +149,7 @@ export async function startBetaBrowser(root, origin, provider, { participantTool
       assert.deepEqual(errors, []);
       return page;
     }
-    return {signIn, actors, version:info.Browser, close};
+    return {publicPage, signIn, actors, version:info.Browser, close};
   } catch (error) {
     await close();
     throw error;

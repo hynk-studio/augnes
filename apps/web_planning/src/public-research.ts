@@ -1,4 +1,5 @@
 import { penguinReviewSection } from './agentic-review-ui';
+import { modelOriginsMeta, modelSettingsPath } from './model-connection-policy';
 import { brandLogo } from './workspace-brand';
 import { projectEntryEnabled, type Environment } from './access';
 
@@ -118,7 +119,7 @@ export function findPublicStudies(query:string) {
 export function publicHeader(env?:Environment,canExplore=true,onExplore=false):string {
   const workspace=env && !projectEntryEnabled(env)?'/':'/projects';
   return `<header><a class="wordmark" href="/">${brandLogo}</a><nav class="participant-nav" aria-label="Main navigation">
-    <a href="${workspace}">Workspace</a>${canExplore?' <a href="/explore"'+(onExplore?' aria-current="page"':'')+'>Explore</a>':''}</nav></header>`;
+    <a href="${workspace}">Workspace</a>${canExplore?' <a href="/explore"'+(onExplore?' aria-current="page"':'')+'>Explore</a>':''} <a href="${modelSettingsPath}">Model settings</a></nav></header>`;
 }
 export const publicBrowseHeader = publicHeader();
 
@@ -178,6 +179,7 @@ function researchPage(study:ResearchCase,env:Environment) {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+${study.path==='/research/palmer-penguins' ? modelOriginsMeta(env) : ''}
 <title>${study.title} · Augnes</title>
 <link rel="stylesheet" href="/auth/style.css">
 </head><body>

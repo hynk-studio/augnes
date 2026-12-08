@@ -1,0 +1,9 @@
+.model-settings-page { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
+[data-model-connections] { margin-block: 1rem; padding: .8rem 1rem; border: 1px solid var(--line, #aeb1be); border-radius: .5rem; }
+[data-model-connections] > summary { font-weight: 650; cursor: pointer; }
+[data-model-connections] label { display: block; margin-top: .8rem; }
+[data-model-connections] input, [data-model-connections] select { max-width: 100%; box-sizing: border-box; }
+[data-model-connections] input { width: min(32rem, 100%); }
+[data-model-connections] p, [data-model-connections] output { overflow-wrap: anywhere; }
+[data-model-connections] button { margin-block: .4rem; }
+[data-model-connections] [hidden] { display: none !important; }

@@ -166,6 +166,42 @@ budget or peer is unavailable, the visitor can still use the measured
 comparison. Normal project decisions and saves follow the existing work review
 and revision contracts.
 
+#### Connect a personal model
+
+Open **Model settings** from the Augnes navigation. Choose the site default,
+your own OpenAI-compatible API, or Otari. The preference follows this tab on
+the same Augnes origin. Open the Palmer study, choose **Model connection**,
+and authorize the model on that page. A new page or reload needs a new
+credential. **Disconnect and use Augnes default** clears the personal selection.
+
+For a direct or self-hosted Otari endpoint, supply its HTTPS API base, model
+identifier and a scoped key. The endpoint must allow browser requests from
+Augnes and implement Chat Completions with streaming tool calls. Hosted Otari
+supports US and EU workspaces, a manually entered regional key, and **Connect
+with Otari** to authorize a site-specific, revocable key. A personal review
+uses the selected model for the editor, evidence reader and any approved peer.
+An error stops that review. The site-funded route requires a separate selection.
+
+The credential stays in page memory and travels only with model requests to
+the selected API. A custom public HTTPS model uses an isolated browser worker.
+An installation can add space-separated, exact trusted gateway origins to
+`MODEL_CONNECTION_ORIGINS`. Loopback HTTP is available for local development
+when both the Augnes page and the explicitly configured API are on loopback.
+
+On Palmer, **Check the claims** recalculates eight slopes locally. **Ask an
+agent to review** uses the displayed provider and payer. A saved personal
+review uses `augnes_evidence_review.v2` with the connection type, model and
+origin. Site and local reviews continue to use v1. Current readers accept both.
+The paired browser regression runs with
+`node --import tsx --test scripts/test-model-connections-journey.mjs`.
+For a real local comparison, point `PALMER_LOCAL_DIRECT_BASE` and
+`PALMER_LOCAL_OTARI_BASE` at two loopback APIs backed by the same model. Supply
+`PALMER_LOCAL_MODEL` and their respective `PALMER_LOCAL_DIRECT_TOKEN` and
+`PALMER_LOCAL_OTARI_TOKEN` in the test process environment. The same test
+then records each route's elapsed time and whether the editor and peer cited
+the eight recalculated measurements. A completed HTTP response can still
+produce an incomplete review.
+
 ### Enable a public email entry on Cloudflare
 
 The two Workers use separate HTTPS origins and the same D1 workspace. The

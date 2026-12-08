@@ -1,0 +1,43 @@
+import {isCustomModelOrigin} from './custom.js';
+
+// Each worker handles exactly one user-funded completion, then is terminated
+// by the caller on completion, cancellation, or a page/connection change.
+self.addEventListener('message', async ({data}) => {
+  try {
+    const url = new URL(data.endpoint);
+    if (!isCustomModelOrigin(url.origin) || url.username || url.password || url.search || url.hash
+        || !url.pathname.endsWith('/chat/completions') || typeof data.body !== 'string'
+        || new TextEncoder().encode(data.body).byteLength > 131072
+        || typeof data.authorization !== 'string' || !/^Bearer [!-~]{1,4096}$/.test(data.authorization))
+      throw new Error();
+    const response = await fetch(url, {
+      method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+      headers: {'Content-Type':'application/json', Accept:'text/event-stream, application/json', Authorization:data.authorization},
+      body: data.body,
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    self.postMessage({type:'response', status:response.status, contentType});
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return;
+    }
+    const reader = response.body.getReader();
+    // Streaming providers repeat model and request metadata on every token.
+    // The runtime independently bounds the decoded reply and individual events.
+    const wireLimit = /^text\/event-stream(?:\s*;|$)/i.test(contentType) ? 1024 * 1024 : 128 * 1024;
+    let total = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > wireLimit) {
+        await reader.cancel();
+        throw new Error();
+      }
+      self.postMessage({type:'chunk', bytes:value}, [value.buffer]);
+    }
+    self.postMessage({type:'end'});
+  } catch {
+    self.postMessage({type:'failure'});
+  }
+}, {once:true});

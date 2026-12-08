@@ -92,7 +92,7 @@ export class CDP {
     for (const id of this.pending.keys()) this.#settle(id, 'terminal');
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, sessionId) {
     const commandStack = new Error('CDP command ' + method).stack;
     if (this.#terminal || this.ws.readyState !== WebSocket.OPEN)
       return Promise.reject(Object.assign(new Error(`cdp_${this.#terminal?.event ?? 'not_open'}:${method}`),
@@ -103,7 +103,7 @@ export class CDP {
         subtype: method === touchMethod ? (touchTypes.has(params.type) ? params.type : 'unknown') : null,
         started: performance.now(), timer: setTimeout(() => this.#settle(id, 'timeout'), commandTimeoutMs) };
       this.pending.set(id, command);
-      try { this.ws.send(JSON.stringify({ id, method, params })); }
+      try { this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? {sessionId} : {}) })); }
       catch { this.#settle(id, 'send_failed'); return; }
       this.#reportTouch(command, 'sent', { caller: commandStack?.split('\n').slice(1, 7).map(line => line.trim()) ?? [] });
     });

@@ -1,0 +1,241 @@
+import {OTARI_BASES, OTARI_MODEL, authorizeOtari, checkOtariKey} from './otari.js';
+import {isCustomModelOrigin, fetchCustomModel} from './custom.js';
+
+// The selected callable is scoped to one document. Credentials, pending logins
+// and transport handles are never written to storage or returned to callers.
+const preferenceKey = 'augnes.model-connection.profile.v1';
+const reconnectMarker = 'augnesModelReconnect';
+const loopback = new Set(['localhost','127.0.0.1','[::1]']);
+const credentialLike = /(?:^|[/:@.])(?:sk-|otk_|tk-|gh[pousr]_|github_pat_|AIza[0-9A-Za-z_-]{12}|eyJ[0-9A-Za-z_-]{8,}\.|bearer[-_:])/i;
+const listeners = new Set();
+let active = null, credential = '', lifetime = null, pendingOtari = null;
+let selected = restorePreference();
+let view = unavailable(selected);
+
+function unavailable(p) {return p ? Object.freeze({kind:'unavailable',model:p.model,origin:p.origin}) : null;}
+
+function modelId(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9@][A-Za-z0-9._:/@-]{0,127}$/.test(value)
+      || value.includes('//') || /(?:^|\/)\.{1,2}(?:\/|$)/.test(value) || credentialLike.test(value))
+    throw new Error('Enter a model identifier from the provider.');
+  return value;
+}
+
+function allowedOrigin(origin) {
+  const origins = document.querySelector('meta[name="augnes-model-origins"]')?.content ?? '';
+  return origins.split(/\s+/).includes(origin);
+}
+
+export function validateDirectBase(value) {
+  const invalid = () => new Error('Enter an HTTPS model API base URL without credentials, a query or a fragment.');
+  if (typeof value !== 'string' || value.length > 512 || /[?#%\\\s]/.test(value)
+      || !/^https?:\/\//.test(value) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(value)) throw invalid();
+  let url;
+  try {url = new URL(value);} catch {throw invalid();}
+  const host = url.hostname;
+  const listed = allowedOrigin(url.origin);
+  if (url.username || url.password || value.slice(value.indexOf('://')+3).split('/')[0].includes('@')
+      || url.origin === location.origin || host === 'otari.ai'
+      || !/^\/(?:[A-Za-z0-9._~-]+\/)*[A-Za-z0-9._~-]*$/.test(url.pathname)
+      || credentialLike.test(url.hostname + url.pathname)) throw invalid();
+  if (loopback.has(host)) {
+    if (!listed || !loopback.has(location.hostname)) throw invalid();
+  } else if (url.protocol !== 'https:') throw invalid();
+  if (!listed && (host === location.hostname || /\.(?:corp|home|arpa)$/.test(host) || !isCustomModelOrigin(url.origin)))
+    throw new Error('Choose a public HTTPS model API or an origin enabled for this Augnes site.');
+  return url.origin + url.pathname.replace(/\/$/,'');
+}
+
+function providerProfile(input) {
+  if (!input || typeof input !== 'object') throw new Error('Choose a model connection.');
+  const kind = input.kind;
+  if (kind !== 'direct' && kind !== 'otari') throw new Error('Choose a model connection.');
+  const region = input.region;
+  let baseURL;
+  if (kind === 'otari' && region !== 'custom') {
+    if (!Object.hasOwn(OTARI_BASES,region) || input.baseURL !== undefined && input.baseURL !== OTARI_BASES[region])
+      throw new Error('Choose a hosted Otari region and its matching gateway.');
+    baseURL = validateDirectBase(OTARI_BASES[region]);
+  } else {
+    baseURL = validateDirectBase(input.baseURL);
+    if (kind === 'otari' && Object.values(OTARI_BASES).some(base => new URL(base).origin === new URL(baseURL).origin))
+      throw new Error('Choose the matching hosted Otari region for this gateway.');
+    if (kind === 'direct' && region !== undefined) throw new Error('Choose a direct provider without a region.');
+  }
+  const model = modelId(input.model ?? (kind === 'otari' && region !== 'custom' ? OTARI_MODEL : undefined));
+  return Object.freeze({kind,model,origin:new URL(baseURL).origin,baseURL,...(kind === 'otari' ? {region} : {})});
+}
+
+// A private gateway may put a tenant identifier or secret in an arbitrary path.
+// Only conventional public API paths may follow the user to another document.
+function portableProfile(p) {
+  const {pathname} = new URL(p.baseURL || p.origin);
+  const safePath = /^\/(?:$|(?:(?:api|openai)\/)?v[1-9]\d?(?:beta\d*)?(?:\/openai)?$)/.test(pathname);
+  return {...p,baseURL:p.baseURL && safePath ? p.baseURL : ''};
+}
+
+function restorePreference() {
+  let raw;
+  const unknown = () => Object.freeze({kind:'direct',model:'',origin:'',baseURL:''});
+  try {raw = sessionStorage.getItem(preferenceKey);} catch {return unknown();}
+  if (raw === null) {
+    try {return history.state?.[reconnectMarker] === true ? unknown() : null;} catch {return null;}
+  }
+  try {
+    if (raw.length > 1024) throw new Error();
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object' || typeof p.origin !== 'string' || new URL(p.origin).origin !== p.origin
+        || typeof p.baseURL !== 'string') throw new Error();
+    const checked = providerProfile({...p, baseURL:p.baseURL || p.origin});
+    if (checked.origin !== p.origin || p.baseURL && portableProfile(checked).baseURL !== p.baseURL
+        || !p.baseURL && checked.kind === 'otari' && checked.region !== 'custom') throw new Error();
+    return Object.freeze({...checked,baseURL:p.baseURL});
+  } catch {
+    // A malformed or no-longer-enabled choice must never become an implicit
+    // publisher-funded request. The settings panel can explicitly disconnect.
+    return unknown();
+  }
+}
+
+function markCurrentEntry(reconnect) {
+  try {
+    if (Boolean(history.state?.[reconnectMarker]) === reconnect) return;
+    const state = {...history.state};
+    if (reconnect) state[reconnectMarker] = true;
+    else delete state[reconnectMarker];
+    history.replaceState(state,'');
+  } catch { /* Some embedded contexts also disable history. */ }
+}
+function writePreference(p, activeDocument = false) {
+  try {
+    if (p) sessionStorage.setItem(preferenceKey,JSON.stringify(portableProfile(p)));
+    else sessionStorage.removeItem(preferenceKey);
+    markCurrentEntry(false);
+    return true;
+  } catch {
+    if (activeDocument) markCurrentEntry(Boolean(p));
+    return false;
+  }
+}
+
+export function current() {return view;}
+export function profile() {return selected;}
+function inform(listener) {try {listener(view,selected);} catch { /* Other subscribers keep their own view. */ }}
+export function subscribe(listener) {
+  if (typeof listener !== 'function') throw new Error('A model connection listener is required.');
+  listeners.add(listener); inform(listener);
+  return () => listeners.delete(listener);
+}
+function notify() {for (const listener of listeners) inform(listener);}
+
+export function cancelOtari() {
+  pendingOtari?.abort();
+  pendingOtari = null;
+}
+function releaseActive() {
+  lifetime?.abort();
+  lifetime = null;active = null;credential = '';
+}
+
+function keyInProfile(key,p) {
+  const model = p.model.toLowerCase(), base = p.baseURL.toLowerCase(), token = key.toLowerCase();
+  return model === token || base === token || key.length >= 6 && (model.includes(token) || base.includes(token))
+    || model.length >= 12 && token.includes(model);
+}
+function checkedCredential(key, p) {
+  if (typeof key !== 'string' || key.length > 2048 || !/^[A-Za-z0-9._~+/-]+=*$/.test(key))
+    throw new Error('Enter a scoped bearer key without spaces or control characters.');
+  if (keyInProfile(key,p)) throw new Error('Keep the credential in the key field only.');
+  if (credential && credential === key && selected?.baseURL !== p.baseURL)
+    throw new Error('This key belongs to a different active connection. Use a key scoped for this destination.');
+  // Official hosted origins have regional keys, even if entered under Direct.
+  for (const [region,base] of Object.entries(OTARI_BASES)) {
+    if (p.origin === new URL(base).origin) {
+      if (p.baseURL !== base) throw new Error('Use the published API base for this hosted Otari region.');
+      checkOtariKey(region,key);
+    }
+  }
+  return key;
+}
+
+function activate(p, key) {
+  const valid = checkedCredential(key,p);
+  cancelOtari();releaseActive();
+  selected = p; credential = valid; lifetime = new AbortController();
+  // The returned capability never closes over the token; a retained old
+  // capability stops working as soon as the document changes its selection.
+  const handle = Object.freeze({kind:p.kind,model:p.model,origin:p.origin,complete:(body,options) => complete(handle,body,options)});
+  active = view = handle;writePreference(selected,true);notify();
+  return view;
+}
+
+async function complete(handle, body, {signal} = {}) {
+  if (handle !== active || !credential || !lifetime) throw new Error('Reconnect this model before running it.');
+  if (!body || typeof body !== 'object' || !Array.isArray(body.messages)) throw new Error('A chat completion with messages is required.');
+  const target = validateDirectBase(selected.baseURL) + '/chat/completions';
+  const requestSignal = signal ? AbortSignal.any([signal,lifetime.signal]) : lifetime.signal;
+  if (requestSignal.aborted) throw new Error('The model request was cancelled.');
+  const payload = {...body,model:handle.model};
+  if (handle.kind === 'direct' && target === 'https://api.openai.com/v1/chat/completions' && payload.max_tokens !== undefined) {
+    if (payload.max_completion_tokens !== undefined && payload.max_completion_tokens !== payload.max_tokens)
+      throw new Error('Choose one output token limit for this model request.');
+    payload.max_completion_tokens = payload.max_tokens;
+    delete payload.max_tokens;
+  }
+  let response;
+  try {
+    const transport = allowedOrigin(selected.origin) ? fetch : fetchCustomModel;
+    response = await transport(target,{method:'POST',mode:'cors',credentials:'omit',redirect:'error',cache:'no-store',
+      referrerPolicy:'no-referrer',signal:requestSignal,
+      headers:{Accept:'text/event-stream, application/json','Content-Type':'application/json',Authorization:'Bearer '+credential},
+      body:JSON.stringify(payload)});
+  } catch {throw new Error(requestSignal.aborted ? 'The model request was cancelled.' : 'The selected provider could not be reached.');}
+  const redirected = response.redirected || Boolean(response.url && response.url !== target);
+  if (requestSignal.aborted || active !== handle || !response.ok || redirected) {
+    await response.body?.cancel().catch(() => {});
+    if (requestSignal.aborted || active !== handle) throw new Error('The model request was cancelled.');
+    if (redirected) throw new Error('The model API changed the selected destination.');
+    const error = new Error('The selected provider declined the model request (HTTP '+response.status+').');
+    error.httpStatus = response.status;
+    throw error;
+  }
+  return response;
+}
+
+export function selectDirect(input) {return activate(providerProfile({...input,kind:'direct'}),input?.credential);}
+export function selectOtari(input) {return activate(providerProfile({...input,kind:'otari'}),input?.credential);}
+export function rememberProfile(input) {
+  const p = providerProfile(input);
+  if (input.credential !== undefined) throw new Error('Save routing preferences without a credential.');
+  if (credential && keyInProfile(credential,p)) throw new Error('Keep the credential in the key field only.');
+  if (!writePreference(p)) throw new Error('This browser could not remember the preference. Choose the connection on the study page.');
+  cancelOtari();releaseActive();selected = p;view = unavailable(p);notify();
+  return view;
+}
+export function disconnect() {
+  cancelOtari();releaseActive();selected = view = null;writePreference(null,true);notify();
+  return view;
+}
+export async function connectOtari(input) {
+  if (input?.region === 'custom') throw new Error('Enter a scoped key for a self-hosted Otari gateway.');
+  const p = providerProfile({...input,kind:'otari'});
+  if (input?.credential !== undefined) throw new Error('Connect to Otari without entering a key.');
+  cancelOtari();
+  const pending = new AbortController();
+  pendingOtari = pending;
+  try {
+    await authorizeOtari(p.region,pending.signal,key => {
+      if (pending.signal.aborted || pendingOtari !== pending) throw new Error('Otari sign-in was cancelled.');
+      pendingOtari = null;
+      activate(p,key);
+    });
+    return view;
+  } finally {if (pendingOtari === pending) pendingOtari = null;}
+}
+
+window.addEventListener('pagehide',() => {
+  cancelOtari();releaseActive();view = unavailable(selected);
+});
+window.addEventListener('pageshow',event => {
+  if (event.persisted) {selected = restorePreference();view = unavailable(selected);notify();}
+});

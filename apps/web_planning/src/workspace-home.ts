@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import type { Environment } from './access';
 import { escape } from './page';
 import { brandLogo } from './workspace-brand';
+import { modelSettingsPath } from './model-connection-policy';
 
 export type WorkspaceEntry = {
   explore: boolean;
@@ -30,7 +31,7 @@ export function rememberWorkspaceVisit(response:Response,cookie?:string):Respons
 export function workspaceHeader(signout:string,entry:WorkspaceEntry,projects=false,workspaceCurrent=true):string {
   return `<header><a href="/" class="wordmark" aria-label="Augnes workspace">${brandLogo}</a>
     <nav class="workspace-nav" aria-label="Main navigation"><a href="/"${workspaceCurrent?' aria-current="page"':''}>Workspace</a>
-    ${entry.explore?'<a href="/explore">Explore</a>':''}</nav>
+    ${entry.explore?'<a href="/explore">Explore</a>':''} <a href="${modelSettingsPath}">Model settings</a></nav>
     ${projects?'<a href="#workspace-projects">Your projects</a>':''}<a href="${escape(signout)}">Sign out</a></header>`;
 }
 

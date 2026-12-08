@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, prepareProjectReview, readProjectReview, validateEvidenceReview } from '../apps/web_planning/src/evidence-review-contract.mjs';
+import { EVIDENCE_REVIEW_FORMAT, PERSONAL_EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES,
+  prepareProjectReview, readProjectReview, validateEvidenceReview } from '../apps/web_planning/src/evidence-review-contract.mjs';
 import { headBinding, makeRevision, normalizePayload } from '../apps/web_planning/src/contract.ts';
 import { exportFiles, selectedFiles } from '../apps/web_planning/src/files.ts';
 import { selectWebExport } from '../lib/vnext/web-export-admission.ts';
@@ -44,6 +45,13 @@ async function verifyPortableReview() {
   assert(prepared.text.includes('Original review SHA-256: '+hash));
   assert.deepEqual(Buffer.from(prepared.text).subarray(-raw.length),raw);
   assert.deepEqual(await readProjectReview(prepared.name,prepared.text),prepared);
+  const personal={...fitted,format:PERSONAL_EVIDENCE_REVIEW_FORMAT,
+    inference:{kind:'otari',model:'provider/model:2026',origin:'https://relay.example'}};
+  const personalRaw=Buffer.from(JSON.stringify(personal,null,2));
+  const attached=await prepareProjectReview(personalRaw,basis);
+  const reopened=await readProjectReview(attached.name,attached.text);
+  assert.deepEqual(reopened.review,personal);
+  assert.deepEqual(Buffer.from(reopened.text).subarray(-personalRaw.length),personalRaw);
   await assert.rejects(readProjectReview(prepared.name,prepared.text.replace('awaiting project review','adopted')),/attachment identity/);
   await assert.rejects(readProjectReview(prepared.name,prepared.text.replace('All releases agreed.','All fixed releases agreed.')),/attachment identity/);
   await assert.rejects(readProjectReview('other.txt',prepared.text),/attachment identity/);

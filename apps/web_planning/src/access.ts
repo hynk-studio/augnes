@@ -15,6 +15,7 @@ export interface Environment extends AgenticInferenceEnvironment {
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string;
   PARTICIPANT_MCP_MODE?: string; WORKOS_PARTICIPANT_MCP_ISSUER?: string; WORKOS_PARTICIPANT_MCP_CLIENT_ID?: string;
   AGENTIC_REVIEW_PEER_URL?: string;
+  MODEL_CONNECTION_ORIGINS?: string;
 }
 export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient"; sessionId?: string };
 export function participantToolSession(env:Environment, principal:Principal, grantId:string):string|null {

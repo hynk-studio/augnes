@@ -9,66 +9,15 @@ import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
 import { CDP, downloadBrowserFiles } from './web-planning-cdp.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
+import { comparison, digest, expectedFits, modelFixture } from './fixtures/agentic-review-model.mjs';
+import { verifyPalmerConnectionChange } from './fixtures/palmer-connection-change.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 
 const study = '/research/palmer-penguins';
-const digest = 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93';
-const sourceRows = ['all-birds','recorded-sex','adelie-female','adelie-male',
-  'chinstrap-female','chinstrap-male','gentoo-female','gentoo-male'];
-const expectedFits = [[342,-191.64],[333,-193.01],[73,113.39],[73,54.31],
-  [34,142.95],[34,164.31],[58,193.82],[61,107.11]];
-const comparison = {claims:[
-  {id:'pooled-trend', assessment:'retain', evidence:sourceRows.slice(0,2)},
-  {id:'within-group-trend', assessment:'revise', evidence:sourceRows.slice(2)},
-]};
 const email = 'research-editor@example.test';
 const canary = 'fixture-private-browser-cookie';
 const peerPath = '/agentic/methods/scope_review';
 const sha256 = value => createHash('sha256').update(value).digest('hex');
-
-// Script just the hosted model. Both sites serve the real bundled Worker.
-// The nested agent, site-action handler and peer definition execute in Chrome.
-function modelFixture() {
-  const calls = [], failures = [];
-  let failNext = false;
-  return {calls, failures, failOnce() { failNext = true; }, async fetch(request) {
-    try {
-      const body = await request.json();
-      assert.equal(body.model,'fixture-model');
-      assert.equal(body.stream,true);
-      assert(!request.headers.has('authorization') && !request.headers.has('cookie'));
-      const serialized = JSON.stringify(body);
-      for(const privateValue of [canary,email,'Review desk'])assert(!serialized.includes(privateValue));
-      const tools = (body.tools ?? []).map(tool=>tool.function.name);
-      const results = body.messages.filter(message=>message.role === 'tool');
-      let next, content;
-      if (tools.includes('evidence_reader')) {
-        if (results.length === 0) next = ['evidence_reader', {}];
-        else if (results.length === 1) next = ['scope_review', {input:'Review this public comparison.'}];
-        else content = results.at(-1).content;
-      } else if (tools.includes('website_read_fits')) {
-        if (results.length === 0) next = ['website_read_fits', {}];
-        else content = results[0].content;
-      } else {
-        assert.equal(tools.length,0);
-        const evidence = JSON.parse(body.messages.find(message=>message.role === 'user').content);
-        assert.deepEqual(Object.keys(evidence).sort(),['claims','rows','source_sha256','study']);
-        assert.deepEqual(evidence.rows.map(row=>[row.n,row.slope]), expectedFits);
-        assert.equal(evidence.source_sha256,digest);
-        assert.deepEqual(evidence.rows.map(row=>row.id),sourceRows);
-        content = JSON.stringify(comparison);
-      }
-      calls.push(next?.[0] ?? (tools.includes('evidence_reader') ? 'editor-return' : tools.length ? 'reader-return' : 'peer-review'));
-      if (failNext) { failNext = false; return new Response(null,{status:503}); }
-      const delta = next
-        ? {tool_calls:[{index:0,id:'call_'+calls.length,type:'function',function:{name:next[0],arguments:JSON.stringify(next[1])}}]}
-        : {content};
-      const event = {choices:[{index:0,delta,finish_reason:next ? 'tool_calls' : 'stop'}]};
-      return new Response('data: '+JSON.stringify(event)+'\n\ndata: [DONE]\n\n',
-        {headers:{'Content-Type':'text/event-stream'}});
-    } catch (error) { failures.push(error); return new Response(null,{status:500}); }
-  }};
-}
 
 async function waitFor(check,label) {
   const until=Date.now()+12000;
@@ -102,7 +51,7 @@ async function graphDigest(page,id) {
 
 test('public evidence and peer review travel into an authorized project revision', {timeout:120000}, async() => {
   const root=await mkdtemp(path.join(tmpdir(),'augnes-review-journey-'));
-  const provider=fixtureProvider(), model=modelFixture();
+  const provider=fixtureProvider(), model=modelFixture({privateValues:[canary,email,'Review desk']});
   const portA=await availablePort(), portB=await availablePort();
   assert.notEqual(portA,portB);
   const a='https://127.0.0.1:'+portA, b='https://127.0.0.1:'+portB;
@@ -116,7 +65,7 @@ test('public evidence and peer review travel into an authorized project revision
     await buildCloudflarePlanning(artifact,{recipient:true});
     const code=await readFile(path.join(artifact,'worker.js'),'utf8');
     server=await startLocal({root:path.join(root,'caller'),port:portA,code,seedMapping:false,bindings:{...bindings,
-      APP_ORIGIN:a,PUBLIC_RECIPIENT_ORIGIN:a,AGENTIC_REVIEW_PEER_URL:b+peerPath,
+      APP_ORIGIN:a,PUBLIC_RECIPIENT_ORIGIN:a,AGENTIC_REVIEW_PEER_URL:b+peerPath,MODEL_CONNECTION_ORIGINS:b,
       AGENTIC_REVIEW_MODEL:'fixture-model',AGENTIC_REVIEW_TOTAL_CALLS:'80',AGENTIC_REVIEW_VISITOR_CALLS:'40'}});
     await server.setOptions({https:true,d1Databases:{DB:'web-planning-local-only',AGENTIC_REVIEW_BUDGET:'fixture-budget'},
       serviceBindings:{AGENTIC_REVIEW_INFERENCE:request=>model.fetch(request)},
@@ -214,6 +163,17 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(stale,'document.querySelector("#review-receipt").textContent.includes("Another tab saved a review")','stale tab refused');
 
     const callsAtSave=model.calls.length;
+    await stale.send('Page.reload',{ignoreCache:true});
+    await ready(stale,'document.querySelector("#review-download")?.checkVisibility()', 'saved review in the second tab');
+    assert.equal(await readText(stale,'#review-receipt'),receipt);
+    await click(stale,'#review-check');
+    await click(stale,'#model-connections summary');
+    await fill(stale,{'#model-connection-kind':'direct','#model-connection-url':b+'/v1',
+      '#model-connection-model':'fixture-personal','#model-connection-key':'fixture-ephemeral-key'});
+    await click(stale,'#model-connection-apply');
+    await verifyPalmerConnectionChange(stale,b,()=>click(stale,'#model-connection-disconnect'));
+    assert.equal(model.calls.length,callsAtSave);
+
     await page.send('Page.reload',{ignoreCache:true});
     await ready(page,'document.querySelector("#review-download")?.checkVisibility()','restored review');
     assert.equal(model.calls.length,callsAtSave);

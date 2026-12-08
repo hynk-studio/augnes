@@ -43,8 +43,45 @@ function stream(res, value, args) {
   res.end('data: [DONE]\r\n\r\n');
 }
 
+function providerStream(deltas) {
+  const frame=(delta,finish_reason=null)=>'data: '+JSON.stringify({
+    id:'chatcmpl-controlled-stream', object:'chat.completion.chunk', created:1796688000, model:'me/selected-model',
+    choices:[{index:0,delta,logprobs:null,finish_reason}],
+  })+'\r\n\r\n';
+  return frame({role:'assistant',content:''})+deltas.map(content=>frame({content})).join('')+
+    frame({},'stop')+'data: [DONE]\r\n\r\n';
+}
+
 test('resolved browser review uses the caller for inference and only approved public capabilities', async t => {
-  let top, peer, mode, logs, calls, approvals;
+  let top, peer, mode, logs, calls, approvals, personalCalls, siteRequests;
+  function answer(res,q) {
+    if(mode==='provider-stream'){
+      res.setHeader('Content-Type','text/event-stream');
+      res.end(providerStream(Array(700).fill('x')));
+      return;
+    }
+    const speaker=q.messages[0].content;
+    const results=q.messages.filter(m=>m.role==='tool');
+    if(mode==='same-turn-peer' && speaker==='editor' && !results.length){
+      const calls=['evidence_reader','scope_review'].map((name,i)=>({id:'call_'+i,type:'function',
+        function:{name,arguments:JSON.stringify(i ? {input:'Check the evidence'} : {})}}));
+      return sendJson(res,{choices:[{finish_reason:'tool_calls',message:{role:'assistant',content:null,tool_calls:calls}}]});
+    }
+    if (mode==='mcp') {
+      if (!results.length) stream(res,'read',{});
+      else stream(res,'done');
+    } else if (speaker==='editor') {
+      if (!results.length) stream(res,'evidence_reader',{});
+      else if (results.length===1) stream(res,'scope_review',{input:'Private free text that must never reach the peer'});
+      else stream(res,review);
+    } else if (speaker==='evidence_reader') {
+      if (mode==='budget' || !results.length) stream(res,'website_read_fits',mode==='bad-args'?{made_up:true}:{});
+      else stream(res,evidence);
+    } else if (speaker==='reviewer') {
+      if (mode==='cycle') stream(res,'augnes_review',{input:'loop'});
+      else stream(res,review);
+    }
+  }
   const external = await listen(async (req,res) => {
     logs.push({path:req.url,headers:req.headers});
     if (req.url === '/methods/agent-manifest.json') {
@@ -65,54 +102,54 @@ test('resolved browser review uses the caller for inference and only approved pu
   });
   peer=external.origin;
   const home=await listen(async (req,res) => {
+    siteRequests.push({path:req.url,headers:req.headers});
     if (req.url === '/fixture-measurements') return sendJson(res,evidence);
     if (req.url === '/agentic/agent-manifest.json') return sendJson(res,{
       networks:[{name:'augnes_review',front_man:'editor',hocon:'review.json'}],
       allowed_peers:[peer],peer_policy:{mode:'closed',deny_origins:mode==='blocked'?[peer]:[]},
-      llm_router:{base_url:top+'/agentic/inference/v1',mock:false},
+      ...(mode==='no-router' ? {} : {llm_router:{base_url:top+'/agentic/inference/v1',mock:false,publisher_funded:mode!=='unfunded'}}),
       actions:{agentTools:['read_fits']}});
     if (req.url === '/agentic/links.json') return sendJson(res,{
-      version:1,networks:{augnes_review:{peer_review:peer+'/methods/scope_review'}}});
-    if (req.url === '/agentic/review.json') return sendJson(res,{llm_config:{model_name:'fixed-caller-model'},
+      version:1,networks:{augnes_review:{peer_review:(mode==='model-as-peer' ? provider.origin : peer)+'/methods/scope_review'}}});
+    if (req.url === '/agentic/review.json') return sendJson(res,{
+      ...(mode==='unfunded' || mode==='no-router' ? {} : {llm_config:{model_name:'fixed-caller-model'}}),
       tools:[agent('editor', mode==='invalid' ? ['missing'] : mode==='mcp' ? [{url:peer+'/mcp',tools:['read']}] : ['evidence_reader','peer_review'],{type:'object'}),
         agent('evidence_reader',[])]});
     if (req.url !== '/agentic/inference/v1/chat/completions') {res.statusCode=404;res.end();return;}
     let text='';for await (const part of req) text+=part;
     const q=JSON.parse(text);
     calls.push(q);
-    const speaker=q.messages[0].content;
-    const results=q.messages.filter(m=>m.role==='tool');
-    if (mode==='mcp') {
-      if (!results.length) stream(res,'read',{});
-      else stream(res,'done');
-    } else if (speaker==='editor') {
-      if (!results.length) stream(res,'evidence_reader',{});
-      else if (results.length===1) stream(res,'scope_review',{input:'Private free text that must never reach the peer'});
-      else stream(res,review);
-    } else if (speaker==='evidence_reader') {
-      if (mode==='budget' || !results.length) stream(res,'website_read_fits',mode==='bad-args'?{made_up:true}:{});
-      else stream(res,evidence);
-    } else if (speaker==='reviewer') {
-      if (mode==='cycle') stream(res,'augnes_review',{input:'loop'});
-      else stream(res,review);
-    }
+    answer(res,q);
   });
   top=home.origin;
+  // A third loopback server is the user-selected model. Only the injected
+  // transport knows the credential and the route below the public origin.
+  const token='fixture-model-only-credential';
+  const provider=await listen(async (req,res)=>{
+    if (req.url!=='/private-model-route') {res.statusCode=404;res.end();return;}
+    let text='';for await (const part of req) text+=part;
+    const q=JSON.parse(text);
+    personalCalls.push({body:q,headers:req.headers});
+    answer(res,q);
+  });
+  const connection=(kind,complete)=>Object.freeze({kind,origin:provider.origin,model:'me/selected-model',
+    complete:complete??((body,{signal})=>fetch(provider.origin+'/private-model-route',{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),signal}))});
   const original=Object.getOwnPropertyDescriptor(globalThis,'location');
   Object.defineProperty(globalThis,'location',{configurable:true,value:new URL(top)});
   t.after(async()=>{
     if(original)Object.defineProperty(globalThis,'location',original);else delete globalThis.location;
-    await Promise.all([home.close(),external.close()]);
+    await Promise.all([home.close(),external.close(),provider.close()]);
   });
-  const run=async (scenario, action=()=>evidence)=>{
-    mode=scenario; logs=[]; calls=[]; approvals=[];
+  const run=async (scenario, action=()=>evidence, options={})=>{
+    mode=scenario; logs=[]; calls=[]; approvals=[]; personalCalls=[]; siteRequests=[];
     return runReviewNetwork({networkUrl:'/agentic/augnes_review',input:{question:'Check scope, internal test marker.'},
       actions:{read_fits:{description:'Read the public data',parameters:schema,agents:['evidence_reader'],run:action}},
       peerInput:({actions})=>actions.read_fits,
-      approveContact:details=>{approvals.push(details);return scenario!=='denied';}});
+      approveContact:details=>{approvals.push(details);return scenario!=='denied';},...options});
   };
   await t.test('public graph, internal delegation, streamed split tool arguments, action and exact peer',async()=>{
-    const r=await run('ok');
+    const r=await run('ok',undefined,{modelConnection:null});
     assert.deepEqual(r.output,review);
     const graph={llm_config:{model_name:'ignored-peer-model'},tools:[agent('reviewer',[],{type:'object'})]};
     const sha256=createHash('sha256').update(JSON.stringify(graph)).digest('hex');
@@ -122,11 +159,186 @@ test('resolved browser review uses the caller for inference and only approved pu
     assert.equal(approvals.length,3);
     assert.ok(logs.every(l=>!l.headers.authorization&&!l.headers.cookie));
     assert.ok(calls.every(call=>call.model==='fixed-caller-model'&&call.stream));
+    assert.ok(calls[0].tools.some(tool=>tool.function.name==='scope_review')); // Legacy caller with no prerequisites.
     const remote=calls.find(c=>c.messages[0].content==='reviewer');
     assert.deepEqual(JSON.parse(remote.messages[1].content),evidence);
     assert.equal(remote.messages.length,2);
     assert.deepEqual(r.events.filter(e=>e.type==='tool_call').map(e=>e.tool),['evidence_reader','website_read_fits','scope_review']);
     assert.ok(!JSON.stringify(r.events).includes('test marker'));
+  });
+  await t.test('a caller can withhold peers until its actual read has finished, then offer them on a new model turn',async()=>{
+    let reads=0;
+    const read=()=>{reads++;return evidence;};
+    const options={peerRequiresActions:['read_fits']};
+    const result=await run('ok',read,options);
+    const editor=calls.filter(call=>call.messages[0].content==='editor');
+    const names=call=>call.tools.map(tool=>tool.function.name);
+    assert.deepEqual(names(editor[0]),['evidence_reader']);
+    assert.deepEqual(names(editor[1]),['evidence_reader','scope_review']);
+    assert.equal(reads,1);
+    assert.deepEqual(result.peerResults[0].output,review);
+    assert.deepEqual(approvals.map(approval=>approval.origin),[peer,peer,peer]);
+    reads=0;
+    await assert.rejects(run('same-turn-peer',read,options),/undeclared tool/);
+    assert.equal(reads,1);
+    assert.deepEqual(names(calls[0]),['evidence_reader']);
+    assert.equal(logs.length,0);
+    assert.equal(approvals.length,0);
+    await assert.rejects(run('ok',read,{peerRequiresActions:['unknown_read']}),/required site action/);
+    assert.equal(calls.length,0);
+  });
+  await t.test('personal inference is the sole payer for the editor, internal reader and independently hosted peer',async()=>{
+    for(const [kind,scenario] of [['direct','unfunded'],['otari','ok'],['direct','no-router']]){
+      const result=await run(scenario,undefined,{modelConnection:connection(kind)});
+      assert.deepEqual(result.output,review);
+      assert.deepEqual(result.peerResults[0].output,review);
+      assert.equal(calls.length,0);
+      assert.equal(personalCalls.length,6);
+      for(const {body,headers} of personalCalls){
+        assert.equal(headers.authorization,'Bearer '+token);
+        assert.equal(body.model,'me/selected-model');
+        assert.equal(body.stream,true);
+        assert.equal(body.max_tokens,1024);
+        assert.ok(!JSON.stringify(body).includes(token));
+        assert.ok(!Object.hasOwn(body,'modelConnection'));
+      }
+      const remote=personalCalls.find(({body})=>body.messages[0].content==='reviewer').body;
+      assert.deepEqual(remote.messages,[{role:'system',content:'reviewer'},{role:'user',content:JSON.stringify(evidence)}]);
+      assert.ok(!remote.tools);
+      assert.deepEqual(logs.map(request=>request.path),['/methods/agent-manifest.json','/methods/scope.json','/methods/links.json']);
+      assert.ok([...siteRequests,...logs].every(({headers})=>!headers.authorization&&!headers.cookie));
+      assert.deepEqual(approvals.map(({origin})=>origin),[peer,peer,peer]);
+      const modelEvents=result.events.filter(event=>event.purpose==='Model inference');
+      assert.equal(modelEvents.length,6);
+      assert.ok(modelEvents.every(event=>event.origin===provider.origin));
+      assert.ok(!JSON.stringify([result,approvals]).includes(token));
+      assert.ok(!JSON.stringify([result,approvals]).includes('/private-model-route'));
+    }
+    await assert.rejects(run('unfunded'),/no default model/);
+    assert.equal(calls.length,0);
+    await assert.rejects(run('no-router'),/default inference router/);
+    assert.equal(calls.length,0);
+  });
+  await t.test('a personal connection changes neither graph validation nor peer authorization',async()=>{
+    const options={modelConnection:connection('direct')};
+    await assert.rejects(run('invalid',undefined,options),/Unknown agent/);
+    assert.equal(personalCalls.length,0);
+    await assert.rejects(run('denied',undefined,options),/declined/);
+    assert.equal(logs.length,0);
+    assert.equal(approvals.length,1);
+    await assert.rejects(run('model-as-peer',undefined,options),/not allowed/);
+    assert.equal(logs.length,0);
+    assert.equal(approvals.length,0);
+    assert.equal(calls.length,0);
+  });
+  await t.test('personal failures and unavailable or malformed selections never switch to the funded site',async()=>{
+    for(const complete of [()=>{throw new Error(token);},()=>new Response(token,{status:500}),
+      ()=>new Response('data: '+JSON.stringify({error:{message:token}})+'\n\n',{headers:{'Content-Type':'text/event-stream'}})]){
+      const events=[];
+      await assert.rejects(run('ok',undefined,{modelConnection:connection('direct',complete),onEvent:event=>events.push(event)}),
+        {message:'The selected personal model did not complete this request.'});
+      assert.equal(calls.length,0);
+      assert.equal(logs.length,0);
+      assert.ok(!JSON.stringify(events).includes(token));
+    }
+    for(const status of [401,403]){
+      for(const complete of [()=>new Response(token,{status}),()=>{throw Object.assign(new Error(token),{httpStatus:status});}]){
+        await assert.rejects(run('ok',undefined,{modelConnection:connection('direct',complete)}),
+          {message:'The selected provider declined the key (HTTP '+status+'). Reconnect with a key authorized for this model.'});
+        assert.equal(calls.length,0);
+      }
+    }
+    for(const override of [{kind:'unavailable'},{kind:'other'},{origin:provider.origin+'/private-model-route'},
+      {origin:'https://user:password@fixture.invalid'},{model:'invalid\nmodel'},{model:'vendor/otk_fixture'},
+      {model:'sk-fixture'},{model:'vendor/../model'},{model:'https://fixture.invalid'},{complete:null}]){
+      await assert.rejects(run('ok',undefined,{modelConnection:{...connection('direct'),...override}}),/personal model/i);
+      assert.equal(siteRequests.length,0);
+      assert.equal(personalCalls.length,0);
+    }
+    Object.defineProperty(globalThis,'location',{configurable:true,value:new URL('https://app.example')});
+    try {
+      await assert.rejects(run('ok',undefined,{modelConnection:connection('direct')}),/personal model origin/);
+    } finally {
+      Object.defineProperty(globalThis,'location',{configurable:true,value:new URL(top)});
+    }
+  });
+  await t.test('personal calls share both run budgets and cancel an in-flight model stream',async()=>{
+    const options={modelConnection:connection('direct')};
+    await assert.rejects(run('budget',undefined,options),/model call limit/);
+    assert.equal(personalCalls.length,8);
+    assert.equal(calls.length,0);
+    let completed=0;
+    await assert.rejects(run('ok',async(_input,{readSiteResource})=>{
+      for(let i=0;i<24;i++){
+        await (await readSiteResource('/fixture-measurements')).json();
+        completed++;
+      }
+      return evidence;
+    },options),/network request limit/);
+    assert.equal(3+personalCalls.length+completed,24);
+    assert.equal(calls.length,0);
+    let start, cancel;
+    const reading=new Promise(resolve=>{start=resolve;});
+    const cancelled=new Promise(resolve=>{cancel=resolve;});
+    const controller=new AbortController();
+    const stalled=connection('otari',(_body,{signal})=>{
+      assert.ok(signal instanceof AbortSignal);
+      return new Response(new ReadableStream({pull:start,cancel},{highWaterMark:0}),{headers:{'Content-Type':'text/event-stream'}});
+    });
+    const runPromise=run('ok',undefined,{modelConnection:stalled,signal:controller.signal});
+    await reading;
+    controller.abort(new Error('Cancelled fixture review'));
+    await assert.rejects(runPromise,/Cancelled fixture review/);
+    await cancelled;
+    assert.equal(calls.length,0);
+  });
+  await t.test('malformed tool arguments show a fixed error and never enter the review transcript or a tool',async()=>{
+    const events=[];
+    let actionReads=0;
+    const malformed=connection('direct',()=>Response.json({choices:[{finish_reason:'tool_calls',
+      message:{role:'assistant',content:null,tool_calls:[{id:'x',type:'function',
+        function:{name:'evidence_reader',arguments:'unfinished fixture value'}}]}}]}));
+    await assert.rejects(run('ok',()=>{actionReads++;return evidence;},{modelConnection:malformed,onEvent:e=>events.push(e)}),
+      {message:'The model returned invalid JSON for a tool’s arguments.'});
+    assert.equal(actionReads,0);
+    assert.ok(!events.some(e=>e.type==='tool_call'));
+    assert.equal(logs.length,0);
+    assert.equal(calls.length,0);
+  });
+  await t.test('personal SSE makes room for per-token provider metadata while keeping event and output bounds',async()=>{
+    const full=providerStream(Array(700).fill('x'));
+    const small=providerStream(Array(240).fill('x'));
+    assert.ok(Buffer.byteLength(full)>131072 && Buffer.byteLength(full)<1048576);
+    assert.ok(Buffer.byteLength(small)<131072);
+    const reply=text=>connection('otari',()=>new Response(text,{headers:{'Content-Type':'text/event-stream'}}));
+    assert.equal((await run('ok',undefined,{modelConnection:reply(small)})).output,'x'.repeat(240));
+    assert.equal((await run('ok',undefined,{modelConnection:reply(full)})).output,'x'.repeat(700));
+    assert.equal(calls.length,0);
+    await assert.rejects(run('provider-stream'),/Response (?:exceeds|too large)/);
+    for(const text of [providerStream([' '.repeat(131072)]),providerStream(Array(40).fill('x'.repeat(4096))),
+      (': wire overhead\n\n').repeat(65537)+small]){
+      await assert.rejects(run('ok',undefined,{modelConnection:reply(text)}),
+        {message:'The selected personal model did not complete this request.'});
+      assert.equal(calls.length,0);
+    }
+  });
+  await t.test('the ordinary run deadline cancels a personal completion before any result or site fallback',async t=>{
+    const original=globalThis.setTimeout;
+    let deadline, notify;
+    const started=new Promise(resolve=>{notify=resolve;});
+    t.mock.method(globalThis,'setTimeout',(callback,ms,...args)=>{
+      if(ms===120000) deadline=callback;
+      return original(callback,ms,...args);
+    });
+    const pending=run('ok',undefined,{modelConnection:connection('direct',(_body,{signal})=>{
+      notify(signal);
+      return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+    })});
+    const signal=await started;
+    deadline();
+    await assert.rejects(pending,/review time limit/);
+    assert.equal(signal.aborted,true);
+    assert.equal(calls.length,0);
   });
   await t.test('declining contact makes no peer request',async()=>{
     await assert.rejects(run('denied'),/declined/);
@@ -167,10 +379,13 @@ test('resolved browser review uses the caller for inference and only approved pu
     assert.equal(logs.length,0);
   });
   await t.test('anonymous MCP discovery and invocation confirm every third-party contact',async()=>{
-    assert.equal((await run('mcp')).output,'done');
-    assert.deepEqual(approvals.map(p=>p.purpose),[
-      'MCP initialize','MCP notifications/initialized','MCP tools/list','MCP tools/call']);
-    assert.deepEqual(approvals.at(-1).arguments,{name:'read',arguments:{}});
-    assert.ok(logs.every(l=>l.path==='/mcp'&&!l.headers.cookie&&!l.headers.authorization));
+    for(const modelConnection of [null,connection('direct')]){
+      assert.equal((await run('mcp',undefined,{modelConnection})).output,'done');
+      assert.deepEqual(approvals.map(p=>p.purpose),[
+        'MCP initialize','MCP notifications/initialized','MCP tools/list','MCP tools/call']);
+      assert.deepEqual(approvals.at(-1).arguments,{name:'read',arguments:{}});
+      assert.ok(logs.every(l=>l.path==='/mcp'&&!l.headers.cookie&&!l.headers.authorization));
+      if(modelConnection) assert.equal(calls.length,0);
+    }
   });
 });

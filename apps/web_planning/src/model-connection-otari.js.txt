@@ -1,0 +1,139 @@
+// Hosted Otari OAuth for a public browser client. Only the initiating document
+// holds the PKCE verifier. The callback sends the one-time code to that opener.
+export const OTARI_MODEL = 'alibaba/qwen3.8-flash';
+export const OTARI_BASES = Object.freeze({us:'https://api.otari.ai/api/v1', eu:'https://eu.api.otari.ai/api/v1'});
+const issuer = 'https://otari.ai';
+const tokenURL = issuer + '/api/v1/oauth/apps/token';
+const callbackPath = '/model-connections/otari/callback';
+const messageType = 'augnes.model-connections.otari-callback.v1';
+const cancelled = () => new Error('Otari sign-in was cancelled.');
+const invalidReply = () => new Error('Otari could not verify this sign-in. Start a new connection.');
+
+export function checkOtariKey(region, key) {
+  if (!Object.hasOwn(OTARI_BASES,region) || typeof key !== 'string' || key.length > 2048
+      || !/^otk_[A-Za-z0-9._~-]+$/.test(key)) throw new Error('Enter a hosted Otari key for the selected region.');
+  if ((key.startsWith('otk_v1_eu_') ? 'eu' : 'us') !== region)
+    throw new Error('The Otari key belongs to another region. Select the matching region and reconnect.');
+}
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+}
+
+function callbackChannel(state) {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(state) || typeof BroadcastChannel !== 'function') return null;
+  try {return new BroadcastChannel('augnes.model-connections.otari.v1.' + state);}
+  catch {return null;}
+}
+
+// Redirects, cookies and the current page's address are unnecessary for this
+// back-channel exchange. Ignore provider-supplied error strings and bound input.
+async function exchange(code, verifier, redirectURI, signal) {
+  let response;
+  try {
+    response = await fetch(tokenURL, {
+      method:'POST', mode:'cors', credentials:'omit', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({grant_type:'authorization_code',client_id:location.origin,
+        redirect_uri:redirectURI,code,code_verifier:verifier}),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
+    });
+    if (!response.ok || response.redirected || response.url && response.url !== tokenURL || !response.body
+        || !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')
+        || Number(response.headers.get('content-length')) > 16384) {
+      await response.body?.cancel().catch(() => {});
+      throw invalidReply();
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8',{fatal:true});
+    let json = '', size = 0;
+    try {
+      while (true) {
+        const {done,value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 16384) {await reader.cancel(); throw invalidReply();}
+        json += decoder.decode(value,{stream:true});
+      }
+      return JSON.parse(json + decoder.decode()).access_token;
+    } finally {reader.releaseLock();}
+  } catch {throw signal.aborted ? cancelled() : new Error('Otari could not complete the key exchange.');}
+}
+
+// Open synchronously in the click handler, before computing the challenge.
+// Provider selection, cancellation or closing the popup releases every listener.
+export async function authorizeOtari(region, signal, acceptKey) {
+  if (!Object.hasOwn(OTARI_BASES,region) || !globalThis.isSecureContext || window.self !== window.top)
+    throw new Error('Open Augnes in its own secure tab to connect Otari.');
+  if (signal.aborted) throw cancelled();
+  let popup;
+  try {popup = window.open('about:blank','_blank','popup,width=560,height=720');} catch {}
+  if (!popup) throw new Error('Allow the Otari sign-in window and try again.');
+  const redirectURI = new URL(callbackPath,location.origin).href;
+  let removeListeners = () => {};
+  try {
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const state = base64url(crypto.getRandomValues(new Uint8Array(24)));
+    const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    if (signal.aborted || popup.closed) throw cancelled();
+    const url = new URL('/api/v1/oauth/apps/authorize',issuer);
+    url.search = new URLSearchParams({client_id:location.origin,redirect_uri:redirectURI,response_type:'code',
+      state,code_challenge:challenge,code_challenge_method:'S256',limit:'5',expiration:'30-days'}).toString();
+    const code = await new Promise((resolve,reject) => {
+      const stop = () => reject(cancelled());
+      const expiresAt = Date.now() + 30*60*1000;
+      const expired = () => reject(new Error('Otari sign-in expired. Connect again.'));
+      function validate(event) {
+        if (event.origin !== location.origin || event.data?.type !== messageType) return;
+        if (Date.now() >= expiresAt) {expired();return;}
+        const reply = event.data;
+        if (reply.state !== state || reply.issuer !== issuer) {reject(invalidReply()); return;}
+        if (reply.denied) {reject(cancelled()); return;}
+        if (typeof reply.code !== 'string' || !/^[A-Za-z0-9._~+/=-]{1,2048}$/.test(reply.code)) {reject(invalidReply()); return;}
+        resolve(reply.code);
+      }
+      const receive = event => {if (event.source === popup) validate(event);};
+      // A provider's COOP may detach the opener during SSO. Only this origin
+      // can post to the fresh 192-bit state channel; PKCE still binds the code.
+      const channel = callbackChannel(state);
+      if (channel) channel.onmessage = validate;
+      window.addEventListener('message',receive);
+      signal.addEventListener('abort',stop,{once:true});
+      const closed = channel ? null : setInterval(() => {if (popup.closed) stop();},500);
+      const timeout = setTimeout(expired,Math.max(0,expiresAt-Date.now()));
+      removeListeners = () => {
+        window.removeEventListener('message',receive);signal.removeEventListener('abort',stop);
+        if (closed !== null) clearInterval(closed);
+        clearTimeout(timeout);channel?.close();
+      };
+      try {popup.location.replace(url.href);}
+      catch {reject(new Error('Otari could not open its sign-in page.'));}
+    });
+    removeListeners();
+    if (signal.aborted) throw cancelled();
+    const key = await exchange(code,verifier,redirectURI,signal);
+    if (signal.aborted) throw cancelled();
+    checkOtariKey(region,key);
+    acceptKey(key);
+  } finally {removeListeners();try {popup.close();} catch {}}
+}
+
+function finishCallback() {
+  const params = new URLSearchParams(location.search);
+  const unexpectedFragment = Boolean(location.hash);
+  history.replaceState(null,'',callbackPath);
+  if (window.self !== window.top || unexpectedFragment) return;
+  const field = name => params.getAll(name).length === 1 ? params.get(name) : '';
+  const code = field('code'), state = field('state'), provider = field('iss');
+  const denied = params.has('error');
+  const reply = {type:messageType,state,issuer:provider===issuer?issuer:'',
+    code:!denied && /^[A-Za-z0-9._~+/=-]{1,2048}$/.test(code)?code:'',denied};
+  if (window.opener) {try {window.opener.postMessage(reply,location.origin);} catch {}}
+  const channel = callbackChannel(state);
+  if (channel) {
+    try {channel.postMessage(reply);} finally {channel.close();}
+    if (!window.opener) window.close();
+  }
+}
+
+if (typeof window !== 'undefined' && location.pathname === callbackPath) finishCallback();

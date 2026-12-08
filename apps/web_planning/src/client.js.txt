@@ -553,6 +553,10 @@ function renderResearchReview(panel,prepared,caption,retained=false){
     recordElement('p',review.study+' · source '+review.source.revision+' · '+review.method),
     recordElement('p',review.reviewer?'Reported reviewer · '+review.reviewer.network:'Reported local review'),
   );
+  if(review.inference){
+    const {kind,model,origin}=review.inference;
+    panel.append(recordElement('p','Reported personal model · '+model+' via '+(kind==='otari'?'Otari relay':'direct provider')+' at '+origin));
+  }
   const claims=recordElement('ul');
   for(const claim of review.claims){
     const row=recordElement('li');

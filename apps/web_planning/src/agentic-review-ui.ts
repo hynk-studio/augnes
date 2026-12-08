@@ -1,5 +1,6 @@
 import type { Environment } from './access';
 import { reviewConfiguration } from './agentic-review-site';
+import { modelConnectionSettings } from './model-connection-settings';
 import { escape } from './page';
 
 export function penguinReviewSection(env:Environment, sourceRevision:string) {
@@ -12,14 +13,15 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
       <ol id="review-draft" aria-label="Example editorial draft"></ol>
       <button id="review-check" class="primary" type="button">Check the claims</button>
       <p id="review-status" role="status" aria-live="polite"></p>
+      ${modelConnectionSettings()}
       <div id="review-results" hidden>
         <details open><summary>Recalculated measurements</summary>
           <table id="review-fits"><caption>Body mass change per additional millimetre of bill depth</caption>
             <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead><tbody></tbody></table>
         </details>
-        <div id="review-model-option" ${model?'':'hidden'}><p>Ask ${escape(model??'the configured model')} to review these public claims and measurements.
-          ${peerUrl?'The browser asks before loading the reviewing site.':''}</p>
-          <button id="review-ask" type="button">Ask an agent to review</button></div>
+        <div id="review-model-option"><p id="review-route" aria-live="polite"></p>
+          ${peerUrl?'<p>The browser asks before contacting the reviewing site.</p>':''}
+          <button id="review-ask" type="button" aria-describedby="review-route" disabled>Ask an agent to review</button></div>
         <details id="review-run" hidden><summary>Agent activity</summary><ol id="review-events"></ol></details>
         <button type="button" id="review-local" hidden>Continue with the local comparison</button>
         <fieldset id="review-selection"><legend>Choose claims for your review file</legend><div id="review-proposals"></div></fieldset>

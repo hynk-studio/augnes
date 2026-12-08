@@ -10,6 +10,8 @@ import { readPublicRequest } from './public-requests';
 import { featuredResearchExample, publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
 import { reviewConfiguration, reviewDiscovery, studyPath } from './agentic-review-site';
+import { modelPageSources } from './model-connection-policy';
+import modelConnectionStyle from './model-connection-style.css.txt?raw';
 
 export const publicEntryPath = '/public-entry.json';
 const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
@@ -92,15 +94,15 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     return entry;
   }
   if(url.pathname==='/auth/style.css' && request.method==='GET')
-    return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
+    return readResponse(request,style+publicResearchStyle+modelConnectionStyle,'text/css; charset=utf-8');
   const page=publicResearchPages.get(url.pathname);
   if(page) {
     if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
     const response=readResponse(request,page(env),'text/html; charset=utf-8');
     if(url.pathname===studyPath) {
       const peer=reviewConfiguration(env).peerUrl;
-      response.headers.set('Content-Security-Policy',headers['Content-Security-Policy']+
-        "; script-src 'self'; connect-src 'self'"+(peer?' '+new URL(peer).origin:''));
+      response.headers.set('Content-Security-Policy',headers['Content-Security-Policy']+modelPageSources(env,peer));
+      response.headers.set('Cross-Origin-Opener-Policy','same-origin-allow-popups');
       response.headers.set('Link','<'+reviewDiscovery.manifest+'>; rel="describedby"; type="application/json"');
     }
     return response;

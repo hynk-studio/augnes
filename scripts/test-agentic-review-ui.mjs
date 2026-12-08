@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {EVIDENCE_REVIEW_FORMAT, validateEvidenceReview} from '../apps/web_planning/src/evidence-review-contract.mjs';
+import {EVIDENCE_REVIEW_FORMAT, PERSONAL_EVIDENCE_REVIEW_FORMAT, personalReviewInference,
+  validateEvidenceReview} from '../apps/web_planning/src/evidence-review-contract.mjs';
 
 const src = new URL('../apps/web_planning/src/', import.meta.url);
 const code = await readFile(new URL('agentic-review-data.js.txt', src));
@@ -50,4 +51,27 @@ assert.equal(sameMeasurements({...file,evidence:[{id:'recorded-sex',n:342,slope:
 assert.equal(sameMeasurements({...file,evidence:[{id:'unknown',n:333,slope:-193.01}]}, packet),false);
 assert.equal(sameMeasurements({...file,unit:'kg/mm'},packet),false);
 assert.equal(validateEvidenceReview({...file,claims:[claims[1]]}).claims.length, 1);
-console.log('Public study: pinned CSV, eight calculated fits, two grounded claims, six invalid recommendations and portable handoff accepted.');
+
+const reviewer = {network:'https://review.example/agentic/augnes_review',sha256:'a'.repeat(64)};
+const siteReview = {...file,reviewer};
+assert.equal(validateEvidenceReview(siteReview),siteReview);
+const direct = {kind:'direct',model:'@cf/example/model:2025',origin:'https://provider.example'};
+const otari = {kind:'otari',model:'relay/model',origin:'http://127.0.0.1:4311'};
+for (const model of [direct,otari]) {
+  const review = {...file,format:PERSONAL_EVIDENCE_REVIEW_FORMAT,reviewer,inference:model};
+  assert.equal(validateEvidenceReview(review),review);
+  assert.deepEqual(personalReviewInference({...model,complete(){},accountLabel:'transient display name'}),model);
+}
+const personal = {...file,format:PERSONAL_EVIDENCE_REVIEW_FORMAT,reviewer,inference:direct};
+for (const change of [
+  {format:EVIDENCE_REVIEW_FORMAT}, {format:'augnes_evidence_review.v3'}, {reviewer:null}, {inference:undefined},
+  {inference:{...direct,kind:'site'}}, {inference:{...otari,credential:'test-only'}},
+  ...['', 'sk-test-only','vendor/otk_example','model@github_pat_example','provider/../model','https://provider.example','model?version=2']
+    .map(model => ({inference:{...direct,model}})),
+  ...['https://provider.example/', 'https://provider.example/private/tenant', 'https://user@provider.example',
+    'https://provider.example?account=private', 'https://provider.example#private', 'https://sk-private.example', 'http://insecure.example', 'null']
+    .map(origin => ({inference:{...direct,origin}})),
+]) {
+  assert.throws(() => validateEvidenceReview({...personal,...change}),/Invalid research review/);
+}
+console.log('Public study: eight pinned fits, grounded claims, legacy handoffs, personal model provenance and rejected sensitive fields passed.');
