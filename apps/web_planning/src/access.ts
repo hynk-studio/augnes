@@ -3,7 +3,8 @@ import { Buffer } from "node:buffer";
 import { binding, canonical, exact, fail, FINGERPRINT, hash, UUID, type Binding, type Scope } from "./contract";
 import { boundedDatabase, type Database, type Store } from "./store";
 import { betaEnabled, betaEnrollment } from "./beta-enrollment";
-export interface Environment {
+import type { AgenticInferenceEnvironment } from "./agentic-review-inference";
+export interface Environment extends AgenticInferenceEnvironment {
   DB: Database; APP_ORIGIN: string; OWNER_EMAIL: string; WORKSPACE_ID: string;
   PROJECT_ID: string; PROJECT_NAME?: string; AUTHOR_REF: string; REQUEST_SECRET: string;
   SITES_INGRESS_MODE?: string; RECONSTRUCTION_MODE?: string; PARTICIPATION_MODE?: string;
@@ -13,6 +14,7 @@ export interface Environment {
   PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string;
   PARTICIPANT_MCP_MODE?: string; WORKOS_PARTICIPANT_MCP_ISSUER?: string; WORKOS_PARTICIPANT_MCP_CLIENT_ID?: string;
+  AGENTIC_REVIEW_PEER_URL?: string;
 }
 export type Principal = { login: string | null; localFixture?: true; ingress?: "sites" | "cloudflare-access" | "public-recipient"; sessionId?: string };
 export function participantToolSession(env:Environment, principal:Principal, grantId:string):string|null {

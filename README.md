@@ -46,6 +46,7 @@ Augnes. [Research portfolio and participation guide](https://github.com/hynk-stu
   and [EPUB return links after an extended image description](https://github.com/hynk-studio/augnes/issues/1637#issuecomment-7053596616).
 - **Palmer penguin bill depth and body mass.** The pooled slope was negative,
   and all six species-by-sex slopes were positive on the same 333 birds.
+  [Check the claims against the raw measurements and attach the review to a saved work](apps/web_planning/README.md#review-a-published-study).
   [Published result](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724) ·
   [Repeat the eight fits with the pinned data](https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7057186092) ·
   [How an editor used the finding](https://github.com/hynk-studio/augnes/issues/1690#issuecomment-7014565131) ·

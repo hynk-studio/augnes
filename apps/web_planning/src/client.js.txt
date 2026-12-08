@@ -4,6 +4,9 @@ const scope={workspace_id:document.querySelector('meta[name=workspace]').content
 const csrf=document.querySelector('meta[name=csrf-token]').content;
 const labels=['Changed assumption / user correction','New candidate','Rejection reason','Deferred item / revisit condition','Open question','Next check','Unclassified / needs review'];
 let selectedFiles=[],fileSelectionVersion=0;
+let preparedResearchReview=null;
+const stagedResearchReviews=new Map();
+const researchReviewFile=/^research-review-[a-f0-9]{64}\.txt$/;
 const storyFile='augnes-story-worldbuilding.v1.json';
 const storyText=JSON.stringify({format:'augnes_story_worldbuilding.v1',primary_file:'manuscript.txt'});
 let authored=null,authoredEpoch=0,authoredUnavailable=false;
@@ -24,6 +27,7 @@ function reportError(text,focus=true){status(text);if(accessLost||!focus)return;
 function deny(){
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
+  preparedResearchReview=null;stagedResearchReviews.clear();
   clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
 async function request(path,body){
   if(accessLost)throw new Error('access_denied');
@@ -153,6 +157,7 @@ async function showOwnerRecord(head,citation=null){
   panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,{workingSource:showWorkingSource}));
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+  stagedResearchReviews.clear();clearResearchReview(r);
   $('editor').hidden=false;document.querySelector('.intro').hidden=true;
   $('goal').value=r?.definition.goal??'';$('criteria').value=(r?.definition.success_criteria??[]).join('\n');$('non-goals').value=(r?.definition.non_goals??[]).join('\n');
   criteriaError();
@@ -370,6 +375,15 @@ messages.first_work_success_criteria_invalid='Check Success criteria. '+capacity
 $('work-form').onsubmit=e=>{e.preventDefault();runWorkChange(async()=>{if(exchangeDraft||exchangePending){status("Finish or cancel your file request first.");return;}if(pending||relationPending||sceneReviewPending)return;
   if(authoredUnavailable){status('Original writing is unavailable. Refresh the saved version before saving; your draft is retained.');return;}
   syncAuthored();
+  for(const file of selectedFiles){
+    const staged=stagedResearchReviews.get(file.name);
+    if(staged && staged.fingerprint!==saved?.fingerprint){
+      reportError('This research review was prepared for an earlier revision. Remove its draft attachment and inspect the review against the selected revision before saving.');return;
+    }
+    if(staged && staged.data!==file.data){
+      reportError('The staged review text changed. Remove the attachment and select the original review file again.');return;
+    }
+  }
   const criteria=$('criteria').value;
   try{
   if(!saveTicket){if(saved)saveTicket=(await api('/api/work/'+work+'/ticket',{expected:binding(saved),...draft()})).ticket;else {const d=await api('/api/drafts',draft());work=d.work_id;saveTicket=d.ticket;}}
@@ -386,7 +400,7 @@ $('refresh-work').onclick=()=>run(()=>openWork(work));
 $('resolve-save').onclick=()=>runWorkChange(async()=>{const r=await api('/api/work/'+work+'/resolve',pending);if(r.outcome==='saved')await acknowledged(r.saved);else status('The original request is not visible yet. Its outcome remains unknown; any explicit retry uses the same request and material.');});
 $('retry-save').onclick=()=>runWorkChange(dispatch);
 $('review-latest').onclick=()=>run(async()=>{const r=await api('/api/work/'+work);reviewed=r.saved;reviewedReleaseWaitCount=r.release_wait_count??0;const html=await readPrivate(await request('/api/work/'+work+'/context',{expected:binding(reviewed)}),'text');showSavedContext($('conflict-latest'),html);await compareAuthored(reviewed);$('rebase-draft').hidden=false;status('Compare this saved version with your retained draft before choosing a new base.');});
-$('rebase-draft').onclick=()=>{if(!reviewed)return;if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}invalidateSceneContext();invalidateSceneReview();saved=reviewed;showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);if(activeScene){selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);const f=saved.files?.find(f=>f.name===sceneFile);if(f)selectedFiles.push({...f});sceneModified=true;}reviewed=null;saveTicket=null;pending=null;$('conflict').hidden=true;$('context-view').replaceChildren();changed();status('Reviewed base selected. Your draft remains unsaved; review its changes and press Save deliberately.');};
+$('rebase-draft').onclick=()=>{if(!reviewed)return;if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}invalidateSceneContext();invalidateSceneReview();saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);if(activeScene){selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);const f=saved.files?.find(f=>f.name===sceneFile);if(f)selectedFiles.push({...f});sceneModified=true;}reviewed=null;saveTicket=null;pending=null;$('conflict').hidden=true;$('context-view').replaceChildren();changed();status('Reviewed base selected. Your draft remains unsaved; review its changes and press Save deliberately.');};
 $('export').onclick=()=>run(async()=>{const response=await request('/api/work/'+work+'/export');const url=URL.createObjectURL(await readPrivate(response,'blob'));const a=document.createElement('a');a.href=url;a.download='planning-work.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Export download requested. Confirm that planning-work.json is saved in your browser before relying on it. Keep exports private.');});
 function showEraseOutcome(operation,message){operation.message=message;eraseOutcome=operation;$('erase-recovery').hidden=false;$('erase-outcome').textContent='Work '+operation.work_id+': '+message;$('erase-reconcile').hidden=operation.kind==='erased';status(message);}
 async function confirmedErasure(operation){
@@ -525,6 +539,108 @@ run(async()=>{
   if(!accessLost)await openWorkLocation(true);
 });
 
+function clearResearchReview(revision){
+  preparedResearchReview=null;
+  $('research-review-import').hidden=!revision;
+  $('research-review-file').value='';
+  $('research-review-preview').replaceChildren();
+  $('stage-research-review').hidden=true;
+}
+function renderResearchReview(panel,prepared,caption,retained=false){
+  const {review,basis}=prepared;
+  panel.append(
+    recordElement('p',caption+' · revision '+basis.revision),
+    recordElement('p',review.study+' · source '+review.source.revision+' · '+review.method),
+    recordElement('p',review.reviewer?'Reported reviewer · '+review.reviewer.network:'Reported local review'),
+  );
+  const claims=recordElement('ul');
+  for(const claim of review.claims){
+    const row=recordElement('li');
+    row.append(recordElement('strong',claim.disposition==='retain'?'Keep the sentence':'Proposed revision'),
+      recordElement('p',claim.before));
+    if(claim.disposition==='revise')row.append(recordElement('p',claim.after));
+    row.append(recordElement('p','Cites '+claim.evidence_ids.join(', ')));
+    claims.append(row);
+  }
+  const evidence=recordElement('details');
+  evidence.append(recordElement('summary','Inspect cited evidence and identities'));
+  for(const row of review.evidence)
+    evidence.append(recordElement('p',row.id+' · '+(row.result??(row.slope+' '+review.unit+' (n='+row.n+')'))));
+  evidence.append(recordElement('p','Reported source SHA-256 · '+review.source.sha256),
+    recordElement('p','Reviewed project '+basis.project_id+' · work '+basis.work_id),
+    recordElement('p','Reviewed work fingerprint · '+basis.fingerprint));
+  if(review.method_revision)evidence.append(recordElement('p','Method revision · '+review.method_revision));
+  if(review.reviewer?.sha256)evidence.append(recordElement('p','Reported reviewer SHA-256 · '+review.reviewer.sha256));
+  panel.append(claims,evidence,recordElement('p','Next question · '+review.next_question),
+    recordElement('p','Recheck when · '+review.recheck_when),
+    recordElement('p',retained?'Applicability at attachment was left for project review.':'Attaching this file leaves its applicability for project review.'));
+}
+// A file picker reads local material. Only staging the reviewed selection edits the draft.
+$('research-review-file').oninput=event=>event.stopPropagation();
+$('research-review-file').onchange=async function(){
+  const file=this.files[0],head=saved;
+  preparedResearchReview=null;
+  const panel=$('research-review-preview'),stage=$('stage-research-review');
+  stage.hidden=true;panel.replaceChildren();
+  if(!file||!head||accessLost)return;
+  const current=()=>!accessLost && saved===head && this.files[0]===file && this.isConnected;
+  try{
+    const {prepareProjectReview,MAX_EVIDENCE_REVIEW_BYTES}=await import('/planning-review.mjs');
+    if(!current())return;
+    if(file.size>MAX_EVIDENCE_REVIEW_BYTES)throw new Error('Research review files must be at most 32 KiB.');
+    const basis={...scope,work_id:head.work_id,...binding(head)};
+    const prepared=await prepareProjectReview(new Uint8Array(await file.arrayBuffer()),basis);
+    if(!current())return;
+    preparedResearchReview=prepared;renderResearchReview(panel,prepared,head.definition.goal);stage.hidden=false;
+  }catch(error){
+    if(current())panel.textContent=error.message.startsWith('Invalid research review:')||file.size>32768
+      ? error.message : 'The review could not be read. Choose the file again.';
+  }
+};
+$('stage-research-review').onclick=()=>run(async()=>{
+  const prepared=preparedResearchReview;
+  if(!prepared||accessLost||pending||relationPending||sceneReviewPending)return;
+  if(saved?.work_id!==prepared.basis.work_id || saved?.fingerprint!==prepared.basis.fingerprint){
+    clearResearchReview(saved);status('Select the review again for the current saved revision.');return;
+  }
+  const head=saved;
+  try{await readPrivate(await request('/api/work/'+head.work_id+'/context',{expected:binding(head)}),'text');}
+  catch(error){if(error.message==='refresh_required' && preparedResearchReview===prepared)clearResearchReview(saved);throw error;}
+  if(accessLost || preparedResearchReview!==prepared || saved!==head)return;
+  if(selectedFiles.some(file=>file.name===prepared.name)){
+    status('This review file is already selected. Review the existing copy before replacing it.');return;
+  }
+  if(selectedFiles.length>=8){status(messages.file_count_exceeded);return;}
+  const file={name:prepared.name,role:'source',data:encodedText(prepared.text)};
+  if(fileSize(file)+selectedFiles.reduce((bytes,f)=>bytes+fileSize(f),0)>524288){
+    status(messages.file_selection_bytes_exceeded);return;
+  }
+  stagedResearchReviews.set(file.name,{fingerprint:head.fingerprint,data:file.data});
+  selectedFiles.push(file);fileSelectionVersion++;preparedResearchReview=null;
+  $('stage-research-review').hidden=true;
+  $('research-review-preview').append(recordElement('p','Review attached to the draft. Save to retain it with this work.'));
+  renderFiles();changed();
+});
+
+function addSavedResearchReview(row,file){
+  const button=recordElement('button','Read saved research review'),panel=recordElement('div');
+  button.type='button';button.dataset.readResearchReview='';button.setAttribute('aria-expanded','false');
+  panel.hidden=true;panel.setAttribute('aria-live','polite');row.append(button,panel);
+  button.onclick=()=>run(async()=>{
+    if(!panel.hidden){panel.hidden=true;button.setAttribute('aria-expanded','false');return;}
+    const head=saved;
+    if(!head || accessLost)return;
+    panel.replaceChildren();panel.hidden=false;button.setAttribute('aria-expanded','true');
+    try{
+      const [{readProjectReview},stored]=await Promise.all([import('/planning-review.mjs'),fileText(file,head)]);
+      const original=await readProjectReview(file.name,stored);
+      if(!accessLost && saved===head && panel.isConnected)renderResearchReview(panel,original,'Recorded project basis',true);
+    }catch(error){
+      if(accessLost)throw error;
+      if(saved===head && panel.isConnected)panel.textContent='The saved review could not be verified. Open Saved context to check the file.';
+    }
+  });
+}
 function renderFiles(){
   $('file-selection').replaceChildren();
   selectedFiles.forEach((file,i)=>{
@@ -534,11 +650,13 @@ function renderFiles(){
     const select=document.createElement('select');select.id='file-role-'+i;label.htmlFor=select.id;select.setAttribute('aria-label',label.textContent);
     for(const role of ['report','source','results','other']){const option=document.createElement('option');option.value=role;option.textContent=role;select.append(option);}select.value=file.role;
     // A retained descriptor includes its authored role. Reselect bytes to change that attribution.
-    select.disabled=file.data===undefined;select.onchange=()=>{file.role=select.value;fileSelectionVersion++;changed();};label.append(select);
+    select.disabled=file.data===undefined||stagedResearchReviews.has(file.name);select.onchange=()=>{file.role=select.value;fileSelectionVersion++;changed();};label.append(select);
     const remove=document.createElement('button');remove.type='button';remove.textContent=`Remove ${file.name} from next revision`;
-    remove.onclick=()=>{selectedFiles.splice(i,1);fileSelectionVersion++;if(authored?.name===file.name)clearAuthored();if(file.name===storyFile)applyPresentation('ordinary');renderFiles();changed();};
+    remove.onclick=()=>{selectedFiles.splice(i,1);stagedResearchReviews.delete(file.name);fileSelectionVersion++;if(authored?.name===file.name)clearAuthored();if(file.name===storyFile)applyPresentation('ordinary');renderFiles();changed();};
     if(file.name===sceneFile){p.textContent='Scene drafts and review history · '+fileSize(file).toLocaleString('en-US')+' bytes · managed through scene Save and grouped review';remove.disabled=true;select.disabled=true;}
-    row.append(p,label,remove);$('file-selection').append(row);
+    row.append(p,label,remove);
+    if(file.data===undefined && researchReviewFile.test(file.name))addSavedResearchReview(row,file);
+    $('file-selection').append(row);
   });
   refreshAuthoredChoices();
   const bytes=selectedFiles.reduce((n,f)=>n+fileSize(f),0);
@@ -610,7 +728,7 @@ async function openAuthored(name){if(activeScene&&sceneModified)throw new Error(
 }
 async function reopenAuthored(r,current=()=>!accessLost&&saved===r){clearAuthored();applyPresentation('ordinary');const epoch=authoredEpoch;const marker=selectedFiles.find(f=>f.name===storyFile);
   try {if(marker){const text=await fileText(marker,r);if(epoch!==authoredEpoch||!current())return;if(text!==storyText)throw new Error('story_presentation_incompatible');applyPresentation('story');}
-    const name=marker?'manuscript.txt':selectedFiles.find(f=>textFile(f.name))?.name;
+    const name=marker?'manuscript.txt':selectedFiles.find(f=>textFile(f.name)&&!researchReviewFile.test(f.name))?.name;
     if(name)await openAuthored(name);else $('authored-state').textContent='No original writing saved yet. Add writing or select a text file; selected context stays separate.';
   }catch(e){if(accessLost)throw e;if(!current())return;authoredUnavailable=!!marker;$('authored-text').disabled=true;$('authored-state').textContent='Original writing unavailable. '+(e.message==='story_presentation_incompatible'?'This presentation version is unsupported. Keep the complete export and use a compatible reader.':messages[e.message]??'The named saved source is missing or unreadable. No substitute was loaded.');}
 }

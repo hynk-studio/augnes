@@ -1,0 +1,383 @@
+import {compareClaims, draftClaims, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
+  recheckWhen, sameMeasurements, sha256, sourceHash, study} from '/agentic/review-data.js';
+import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, validateEvidenceReview} from '/agentic/evidence-review-contract.mjs';
+
+const el = id => document.getElementById(id);
+const section = el('review-study');
+const encoder = new TextEncoder();
+const pendingKey = 'augnes.evidence-review.pending.' + study;
+const currentKey = 'current:' + study;
+const localMethodRevision = 'palmer-ols.v1';
+const networkUrl = new URL('/agentic/augnes_review', location.href).href;
+const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+let packet, comparisons, reviewer = null, latest = null, store, baseRevision = 0;
+let running = false, mustChooseLocal = false, needsReload = false;
+let methodRevision = localMethodRevision;
+const selectedIds = () => [...el('review-proposals').querySelectorAll('input:checked')].map(input => input.value);
+
+function node(tag, text) {
+  const item = document.createElement(tag);
+  if (text !== undefined) item.textContent = text;
+  return item;
+}
+
+function status(text) { el('review-status').textContent = text; }
+
+function controls() {
+  el('review-check').disabled = running;
+  el('review-ask').disabled = running;
+  el('review-local').hidden = !mustChooseLocal;
+  el('review-selection').disabled = running;
+  el('review-save').disabled = running || mustChooseLocal || needsReload || !selectedIds().length;
+}
+
+function showComparison() {
+  const body = el('review-fits').tBodies[0];
+  body.replaceChildren();
+  for (const row of packet.rows) {
+    const tr = node('tr');
+    tr.id = 'fit-' + row.id;
+    const label = node('th', row.label);
+    label.scope = 'row';
+    tr.append(label, node('td', String(row.n)), node('td', (row.slope > 0 ? '+' : '') + row.slope.toFixed(2)));
+    body.append(tr);
+  }
+  const container = el('review-proposals');
+  container.replaceChildren();
+  for (const claim of comparisons) {
+    const item = node('div'), label = node('label'), check = node('input');
+    check.type = 'checkbox'; check.value = claim.id; check.checked = true;
+    check.addEventListener('change', controls);
+    label.append(check, document.createTextNode(claim.disposition === 'retain' ? 'Keep the pooled claim' : 'Revise the group claim'));
+    item.append(label, node('p', claim.before));
+    if (claim.disposition === 'revise') item.append(node('p', 'Proposed wording — ' + claim.after));
+    const refs = node('p');
+    refs.className = 'record-context';
+    refs.append('Evidence: ');
+    claim.evidence_ids.forEach((id, index) => {
+      const link = node('a', packet.rows.find(row => row.id === id).label);
+      link.href = '#fit-' + id;
+      if (index) refs.append(', ');
+      refs.append(link);
+    });
+    item.append(refs); container.append(item);
+  }
+  el('review-next').textContent = nextQuestion;
+  el('review-recheck').textContent = recheckWhen;
+  el('review-results').hidden = false;
+}
+
+function openStore() {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open('augnes-public-evidence-review', 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('reviews');
+    opening.onsuccess = () => resolve(opening.result);
+    opening.onerror = () => reject(opening.error);
+    opening.onblocked = () => reject(new Error('Device storage is busy.'));
+  });
+}
+
+function readRecord(key) {
+  return new Promise((resolve,reject) => {
+    const request = store.transaction('reviews').objectStore('reviews').get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function saveRecord(candidate, expectedRevision) {
+  return new Promise((resolve,reject) => {
+    const tx = store.transaction('reviews', 'readwrite');
+    const records = tx.objectStore('reviews');
+    let saved, refusal;
+    function rejectWrite(message) {
+      refusal = new Error(message);
+      refusal.name = 'ReviewConflict';
+      tx.abort();
+    }
+    tx.oncomplete = () => resolve(saved);
+    tx.onabort = () => reject(refusal || tx.error || new Error('Storage did not confirm the save.'));
+    const earlier = records.get(candidate.request);
+    earlier.onsuccess = () => {
+      if (earlier.result) {
+        if (earlier.result.digest !== candidate.digest) rejectWrite('The saved request belongs to a different review.');
+        else saved = earlier.result;
+        return;
+      }
+      const read = records.get(currentKey);
+      read.onsuccess = () => {
+        const current = read.result;
+        if ((current?.revision ?? 0) !== expectedRevision) {
+          rejectWrite('Another tab saved a review. Reload it before saving a new comparison.');
+          return;
+        }
+        if (current?.digest === candidate.digest) { saved = current; return; }
+        saved = {...candidate, revision:expectedRevision + 1};
+        records.add(saved, saved.request);
+        records.put(saved, currentKey);
+      };
+    };
+  });
+}
+
+async function verifyRecord(record) {
+  validateEvidenceReview(record.review);
+  if (!Number.isSafeInteger(record.revision) || record.revision < 1 ||
+      record.review.study !== study || await sha256(encoder.encode(JSON.stringify(record.review))) !== record.digest) {
+    throw new Error('The stored review could not be verified.');
+  }
+}
+
+function showSaved(record) {
+  latest = record;
+  baseRevision = record.revision;
+  const sameSource = record.review.source.sha256 === sourceHash && record.review.source.revision === section.dataset.revision;
+  const reviewedBy = record.review.reviewer;
+  let attribution = 'local comparison';
+  if (reviewedBy) {
+    if (reviewedBy.network === networkUrl) attribution = 'site model review';
+    else attribution = new URL(reviewedBy.network).origin === location.origin ? 'same-site peer review' : 'external peer review';
+  }
+  el('review-receipt').textContent = 'Saved on this device · version ' + record.revision + ' · ' +
+    attribution + (sameSource ? '.' : '. This review uses an earlier data edition.');
+  el('review-saved-source').textContent = reviewedBy ? 'Reviewing network: ' + reviewedBy.network : 'The comparison was verified from the measurements in this browser.';
+  el('review-saved-claims').replaceChildren(...record.review.claims.map(claim => node('li', claim.after)));
+  el('review-saved-next').textContent = record.review.next_question + ' ' + record.review.recheck_when;
+  el('review-saved').hidden = false;
+}
+
+function pending(value) {
+  try {
+    if (value === undefined) return sessionStorage.getItem(pendingKey);
+    if (value === null) sessionStorage.removeItem(pendingKey);
+    else sessionStorage.setItem(pendingKey, value);
+  } catch { /* The active tab can still verify its own transaction. */ }
+}
+
+async function restore() {
+  try { store = await openStore(); }
+  catch { el('review-receipt').textContent = 'Device storage is unavailable. You can still check the measurements and download a review.'; return; }
+  const id = pending();
+  const current = await readRecord(currentKey);
+  if (current) { await verifyRecord(current); showSaved(current); }
+  if (id) {
+    const receipt = await readRecord(id);
+    if (receipt) {
+      await verifyRecord(receipt);
+      el('review-receipt').textContent += ' Recovered the receipt for version ' + receipt.revision + '.';
+    } else {
+      el('review-receipt').textContent += ' The interrupted save has no confirmed receipt. Review the current state before choosing to save again.';
+    }
+    pending(null);
+  }
+}
+
+async function read() {
+  if (running) return;
+  running = true; controls();
+  status('Checking the original measurement file…');
+  try {
+    const result = await readPublicFits();
+    comparisons = compareClaims(result);
+    packet = result;
+    reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = false;
+    el('review-run').hidden = true;
+    showComparison();
+    status('Eight fits verified against the published data. Choose which claims to keep in your review.');
+  } catch (error) {
+    packet = comparisons = null; reviewer = null;
+    el('review-results').hidden = true;
+    status(error.message || 'The measurement file could not be verified.');
+  } finally { running = false; controls(); }
+}
+
+function askConsent(info, signal) {
+  if (signal?.aborted) return false;
+  const dialog = el('review-consent');
+  el('review-consent-purpose').textContent = 'Purpose: ' + info.purpose;
+  el('review-consent-destination').textContent = 'Destination: ' + info.url;
+  return new Promise(resolve => {
+    let decision = false;
+    const abort = () => { if (dialog.open) dialog.close(); };
+    signal?.addEventListener('abort', abort, {once:true});
+    dialog.addEventListener('close', () => {
+      signal?.removeEventListener('abort', abort);
+      resolve(decision);
+    }, {once:true});
+    el('review-deny').onclick = () => dialog.close();
+    el('review-allow').onclick = () => { decision = true; dialog.close(); };
+    el('review-allow-run').onclick = () => { decision = {scope:'session'}; dialog.close(); };
+    dialog.showModal();
+  });
+}
+
+function showEvent(event) {
+  const lines = {
+    agent_start:() => 'Started ' + event.agent + ' in ' + event.network,
+    tool_call:() => event.agent + ' requested ' + event.tool,
+    consent:() => (event.allowed ? 'Allowed ' : 'Declined ') + event.origin,
+    request:() => event.purpose + ' · ' + event.origin,
+    agent_result:() => event.agent + ' returned in ' + event.network,
+  };
+  if (lines[event.type]) el('review-events').append(node('li', lines[event.type]()));
+}
+
+async function ask() {
+  if (!packet || running || !section.dataset.model) return;
+  running = true; reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
+  el('review-events').replaceChildren();
+  el('review-run').hidden = false;
+  status('Running the review in this tab…');
+  try {
+    const {runReviewNetwork} = await import('/agentic/runtime.js');
+    let actionRead = false;
+    const result = await runReviewNetwork({
+      networkUrl,
+      input:{study, claims:draftClaims, task:'Check the claims against all eight recalculated fits.'},
+      actions:{read_fits:{...readFitsAction, run:async (input, context) => {
+        const verified = await readPublicFits(input,context);
+        actionRead = true;
+        return verified;
+      }}},
+      peerInput:({actions}) => {
+        if (!actions.read_fits) throw new Error('The reviewer needs the verified measurements first.');
+        return actions.read_fits;
+      },
+      approveContact:askConsent,
+      onEvent:showEvent,
+    });
+    if (!actionRead || !matchesComparison(result.output, comparisons)) {
+      throw new Error('The agent did not return both judgments with the matching evidence.');
+    }
+    if (!isDigest(result.methodRevision)) throw new Error('The reviewing method version could not be verified.');
+    let verifiedReviewer = {network:networkUrl,sha256:result.methodRevision};
+    let source = 'Site model review verified';
+    if (section.dataset.peer) {
+      const url = new URL(section.dataset.peer);
+      const peer = result.peerResults.find(item => item.url === url.href);
+      if (!peer || !isDigest(peer.sha256) || !matchesComparison(peer.output, comparisons)) {
+        throw new Error('The named peer did not return both judgments with the matching evidence.');
+      }
+      verifiedReviewer = {network:peer.url,sha256:peer.sha256};
+      source = url.origin === location.origin ? 'Same-site peer review verified' : 'External review verified';
+    }
+    reviewer = verifiedReviewer;
+    methodRevision = result.methodRevision;
+    status(source + ' against all eight fits. Choose the claims to save.');
+  } catch (error) {
+    reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = true;
+    status('Agent review incomplete. ' + (error.message || 'The review was interrupted.') + ' The local comparison is still available.');
+  } finally {
+    if (el('review-consent').open) el('review-consent').close();
+    running = false; controls();
+  }
+}
+
+function makeReview() {
+  const selected = selectedIds();
+  const review = {format:EVIDENCE_REVIEW_FORMAT,study,method:'augnes_review',method_revision:methodRevision,
+    source:{revision:section.dataset.revision,sha256:sourceHash}, unit:'g/mm',
+    evidence:packet.rows.map(({id,n,slope}) => ({id,n,slope})),
+    claims:comparisons.filter(claim => selected.includes(claim.id)),reviewer,
+    next_question:nextQuestion,recheck_when:recheckWhen};
+  return validateEvidenceReview(review);
+}
+
+function download(review) {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([JSON.stringify(review, null, 2) + '\n'], {type:'application/json'}));
+  a.href = url; a.download = 'augnes-palmer-penguins-review.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function save() {
+  if (!packet || running || mustChooseLocal || needsReload || !selectedIds().length) return;
+  running = true; controls();
+  try {
+    const review = makeReview();
+    if (!store) {
+      download(review);
+      el('review-receipt').textContent = 'Review download requested. Device storage is unavailable.';
+      return;
+    }
+    const digest = await sha256(encoder.encode(JSON.stringify(review)));
+    const request = latest?.digest === digest ? latest.request : crypto.randomUUID();
+    const candidate = {request, digest, review};
+    pending(candidate.request);
+    const written = await saveRecord(candidate, baseRevision);
+    const receipt = await readRecord(written.request);
+    if (!receipt || receipt.digest !== candidate.digest) throw new Error('The save has no matching receipt.');
+    await verifyRecord(receipt);
+    pending(null);
+    const current = await readRecord(currentKey);
+    if (current.request === receipt.request) showSaved(receipt);
+    else {
+      await verifyRecord(current);
+      showSaved(current);
+      el('review-receipt').textContent += ' Your earlier receipt was version ' + receipt.revision + '.';
+    }
+  } catch (error) {
+    needsReload = true;
+    if (error.name === 'ReviewConflict') pending(null);
+    el('review-receipt').textContent = (error.message || 'The save outcome is unknown.') + ' Reopen the page to check the saved version.';
+  } finally { running = false; controls(); }
+}
+
+let fileSelection = 0;
+async function openReviewFile() {
+  const selection = ++fileSelection;
+  const file = el('review-file-input').files[0];
+  const report = el('review-file-status');
+  el('review-file-record').hidden = true;
+  report.textContent = '';
+  if (!file) return;
+  try {
+    if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
+    const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    const review = validateEvidenceReview(JSON.parse(raw));
+    let message;
+    if (review.study !== study) message = 'This retained review is for a different study. Its results have not been checked here.';
+    else if (review.source.revision !== section.dataset.revision || review.source.sha256 !== sourceHash) {
+      message = 'This retained review uses another data edition. Its results have not been checked against this edition.';
+    } else {
+      const verified = packet ?? await readPublicFits();
+      message = sameMeasurements(review,verified)
+        ? 'Opened the recorded review. Its listed measurements match the current published data.'
+        : 'The file names this edition, but its listed measurements differ from the recalculated rows.';
+    }
+    if (selection !== fileSelection) return;
+    el('review-file-source').textContent = review.study + ' · source revision ' + review.source.revision + ' · SHA-256 ' + review.source.sha256;
+    el('review-file-reviewer').textContent = review.reviewer ? 'Reviewer recorded in file: ' + review.reviewer.network :
+      'The file records a local comparison.';
+    el('review-file-claims').replaceChildren(...review.claims.map(claim => {
+      const item = node('li');
+      item.append(node('strong', claim.disposition === 'retain' ? 'Retained' : 'Revised'), node('p', claim.after));
+      if (claim.disposition === 'revise') item.append(node('p','Previous wording — ' + claim.before));
+      item.append(node('p','Evidence in file: ' + claim.evidence_ids.join(', ')));
+      return item;
+    }));
+    el('review-file-next').textContent = review.next_question + ' ' + review.recheck_when;
+    el('review-file-record').hidden = false;
+    report.textContent = message;
+  } catch (error) {
+    if (selection === fileSelection) report.textContent =
+      error.message.startsWith('Invalid research review:') || file.size > MAX_EVIDENCE_REVIEW_BYTES
+        ? error.message : 'This file could not be opened and checked as an Augnes research review.';
+  }
+}
+
+el('review-file-input').addEventListener('change',openReviewFile);
+el('review-draft').replaceChildren(...draftClaims.map(claim => node('li', claim.text)));
+el('review-check').addEventListener('click', read);
+el('review-ask').addEventListener('click', ask);
+el('review-local').addEventListener('click', () => {
+  reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
+  status('Using the locally verified comparison.');
+});
+el('review-save').addEventListener('click', save);
+el('review-download').addEventListener('click', () => { if (latest) download(latest.review); });
+restore().catch(() => {
+  needsReload = true;
+  el('review-receipt').textContent = 'The saved review could not be verified on this device.';
+}).finally(() => { el('review-interactive').hidden = false; });

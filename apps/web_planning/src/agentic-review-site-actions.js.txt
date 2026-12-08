@@ -1,0 +1,14 @@
+import { readFitsAction } from './review-data.js';
+
+// Local registration for hosts that consume the manifest's action module.
+// The page and an agent both run the same byte-verified calculation.
+export function registerActions(registry) {
+  registry.register({
+    name: 'read_fits',
+    description: readFitsAction.description,
+    inputSchema: readFitsAction.parameters,
+    effect: 'read',
+    availability: 'local-only',
+    execute: readFitsAction.run,
+  });
+}

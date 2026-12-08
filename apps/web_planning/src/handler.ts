@@ -30,6 +30,7 @@ import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
 import { directoryEnabled, ownerListing, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
+import { agenticReviewResponse } from './agentic-review-http';
 import { listingPage } from './project-directory-page';
 import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
@@ -52,6 +53,7 @@ import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, L
 import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, participantToolSession, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
+import { readJsonBody as body, requestText } from "./request-json";
 import { append, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
@@ -64,6 +66,7 @@ import reassessmentClient from "./reassessment-client.js.txt?raw";
 import releaseWaitClient from "./release-wait-client.js.txt?raw";
 import exchangeTextModule from "../../augnes_apps/scripts/exchange-text.mjs?raw" with { type: "text" };
 import planningNotes from "../../augnes_apps/scripts/planning-notes.mjs?raw" with { type: "text" };
+import evidenceReviewContract from "./evidence-review-contract.mjs?raw" with { type: "text" };
 import client from "./client.js.txt?raw";
 import historyClient from "./history-client.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
@@ -96,28 +99,6 @@ async function authorWorkspace(request:Request,author:Access,entry:WorkspaceEntr
   const csrf=csrfToken(author,request);
   return rememberWorkspaceVisit(html(projectEntryPage(csrf,author,{...entry,welcome},received,other),
     {'Set-Cookie':csrfCookie(author,csrf)}),visit);
-}
-// RFC 9110 media types allow case-insensitive type/subtype and token/quoted parameters.
-// Parameters, including charset, do not change JSON's strict UTF-8 decoding below.
-const JSON_CONTENT_TYPE=/^[\t ]*application\/json[\t ]*(?:;[\t ]*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+=(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"(?:[\t \x21\x23-\x5B\x5D-\x7E\x80-\xFF]|\\[\t \x21-\x7E\x80-\xFF])*")[\t ]*)?)*$/i;
-async function requestText(request:Request,limit:number) {
-  const reader=request.body?.getReader(); if(!reader) fail("invalid_body");
-  const declared=request.headers.get("content-length");
-  if(declared!==null && Number(declared)>limit){await reader.cancel();fail("request_too_large",413);}
-  const decoder=new TextDecoder("utf-8",{fatal:true}),parts:string[]=[];
-  let length=0,pending="";
-  try { for(;;) { const {done,value}=await reader.read(); if(done)break; length+=value.byteLength;
-    if(length>limit) { await reader.cancel(); fail("request_too_large",413); }
-    pending+=decoder.decode(value,{stream:true});
-    if(pending.length>=65536){parts.push(pending);pending="";}
-    }
-    parts.push(pending+decoder.decode());return parts.join("");
-  } catch(e) { if(e instanceof Refusal)throw e; fail("invalid_body"); }
-}
-async function body(request:Request,limit=REQUEST_BYTES) {
-  if(!JSON_CONTENT_TYPE.test(request.headers.get("content-type")??"")) fail("json_required",415);
-  const text=await requestText(request,limit);
-  try {return JSON.parse(text);}catch{fail("invalid_body");}
 }
 async function returnStatusKey(access:Access, request:Request):Promise<string> {
   requireCsrf(access,request);
@@ -185,6 +166,10 @@ export async function handle(request:Request,env:Environment,principal:Principal
     const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
     if(asset)return asset;
     if(principal.ingress!=='public-recipient') {
+      if(directoryEnabled(env)) {
+        const agentic=await agenticReviewResponse(request,url,env);
+        if(agentic)return agentic;
+      }
       const publicRead=await directoryResponse(request,env,url);
       if(publicRead) return publicRead;
     }
@@ -385,7 +370,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       return await authorWorkspace(request,author,entry,visit,received,explore+empty);
     }
     const accountEntry=projectEntryEnabled(env)&&(path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
-      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/favicon.ico'].includes(path));
+      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/favicon.ico'].includes(path));
     const access=await authorize(request,env,principal,undefined,accountEntry);
     if(accountEntry){
       if(request.method==='GET'&&!url.search&&(path==='/'||path==='/projects')){
@@ -440,6 +425,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==="/client.js" && !url.search) return new Response(client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
       if(path==="/api/project" && !url.search) return json({workspace_id:access.workspace_id,project_id:access.project_id,
         author_ref:access.author_ref,name:access.projectName || "Private planning workspace",continuation_work_id:access.continuationWork??null,tasks:"/api/works"});

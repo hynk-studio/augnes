@@ -56,6 +56,7 @@ public project directory can include the campaign tags `utm_source`,
 Filtering to open requests uses the public directory's current intake.
 The recipient Worker can also show the studies with the directory disabled.
 Each study links an observation to its annotation and published source.
+The Palmer study also lets an editor [review claims and take them into a project](#review-a-published-study).
 
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. An empty workspace offers a first-visit
@@ -92,6 +93,78 @@ command-line reader uses the recipient's own Access session and
 choose a returned grant, then run `node apps/augnes_apps/scripts/file-exchange.mjs shared-setup GRANT_ID received.json`.
 The new local file contains identifiers for the existing scoped continuation
 reader. Every open and update checks the current grant on the server.
+
+### Review a published study
+
+Open `/research/palmer-penguins` and choose **Check the claims**. The browser
+checks the pinned CSV and fits the two pooled and six group slopes. Select the
+sentences to retain or revise and save the comparison on this device. Its JSON
+includes the source revision and digest, cited measurements, proposed wording,
+next question and condition for rechecking. Local calculation, save and
+download work without a model. Use **Open a review file** to reopen the
+download in another browser. The page compares its source revision and rows
+with the current measurements and displays the recorded wording and reviewer.
+The study and its published evidence also work with JavaScript disabled.
+
+To carry the review forward, open the intended **saved work** and choose
+**Attach a research review**. Inspect its basis, choose **Add review to this
+draft**, then save the next revision. Use **Read saved research review** to
+reopen its claims, citations and recheck condition. The saved file identifies
+the exact work revision selected for attachment and preserves the original JSON.
+An authorized person or client can retrieve that file from the work or its
+complete export. Reconsider its applicability when either the source or the
+project advances. The [selected-source handoff](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md)
+can carry selected text into an authorized local project.
+
+#### Run a review method in a browser
+
+Agents can discover the same study through `evidence_review` in
+`/public-entry.json` or the study's HTTP `Link` header. The site publishes
+two [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md)
+networks on the existing Web ingress.
+
+| Logical network | Public artifacts and behavior |
+|---|---|
+| `/agentic/augnes_review` | At `/agentic/`, the manifest points to the resolved editor and evidence-reader graph. The normal study page loads the browser runtime. The registered local read recomputes the observed measurements. |
+| `/agentic/methods/scope_review` | At `/agentic/methods/`, the manifest publishes a data-only reviewer that accepts public claims and identified comparison rows. Another site can load this network into its own browser runtime. Each base also serves `links.json`. |
+
+An installation may set `AGENTIC_REVIEW_PEER_URL` to an exact HTTPS network
+URL ending in `/scope_review`. The visitor can inspect the destination and
+allow or decline the contact. The caller's tab executes the downloaded method
+with its own router. Its inputs are projected from the measured public rows.
+Only the manifest, graph and link resources accept anonymous cross-origin
+reads. The same installation publishes the method for other callers.
+
+From the repository root, run the focused tests and authenticated work handoff
+with the commands below. The journey uses the repository's Chromium fixture
+and a scripted model. Set `AUGNES_BROWSER_EXECUTABLE_PATH` if Chromium is
+outside its usual location.
+
+```sh
+node --import tsx --test --test-concurrency=1 scripts/test-agentic-review-*.mjs
+node --import tsx scripts/test-agentic-review-project-handoff.mjs --workbench
+```
+
+#### Fund optional model calls
+
+Choose a trusted service binding or the built-in Cloudflare endpoint, then
+configure the model and budget. Choose a model that streams tool calls.
+
+| Binding | Operator contract |
+|---|---|
+| `AGENTIC_REVIEW_INFERENCE` | A trusted Fetcher for an operator-controlled, tool-capable model gateway. Its fixed service path is `/v1/chat/completions`. It accepts OpenAI-compatible chat messages and returns SSE with tool calls. The service owns its provider credentials. |
+| `AGENTIC_REVIEW_CF_ACCOUNT_ID`, `AGENTIC_REVIEW_CF_API_TOKEN` | For direct [Workers AI Chat Completions](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/), set the account ID and store its scoped API token as a Worker secret. A configured service binding takes precedence. |
+| `AGENTIC_REVIEW_MODEL` | Single model ID allowed by the gateway. |
+| `AGENTIC_REVIEW_BUDGET` | Separate quota database initialized with the [reservation schema](agentic-review-budget/0001_reservations.sql). |
+| `AGENTIC_REVIEW_TOTAL_CALLS`, `AGENTIC_REVIEW_VISITOR_CALLS` | Positive decimal lifetime reservation limits. The visitor limit must fit within the installation total. A forwarded call consumes its reservation even if its response is lost. |
+| `AGENTIC_REVIEW_PEER_INSTRUCTIONS_SHA256` | Optional SHA-256 of a different peer reviewer's vetted instruction text. Supply it when funding that version of an external method. |
+
+The study sends credential-free requests to the same-origin gateway.
+The gateway admits the supported review operations, reserves against both
+limits atomically and bounds input, output and elapsed time. If a gateway,
+budget or peer is unavailable, the visitor can still use the measured
+comparison. Normal project decisions and saves follow the existing work review
+and revision contracts.
 
 ### Enable a public email entry on Cloudflare
 
