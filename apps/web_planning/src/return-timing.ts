@@ -1,35 +1,13 @@
 import { projectTemporalConditions } from "../../../lib/temporal-interpretation/conditions";
 import { parseStrictIsoTimestampV01 } from "../../../lib/vnext/strict-iso-timestamp";
-import { canonical, exact, fail, FINGERPRINT, reference, workRef, type Revision } from "./contract";
-import { validFileName, type FileEntry } from "./files";
+import { canonical, exact, fail, reference, workRef, type Revision } from "./contract";
+import type { FileEntry } from "./files";
+import { choosePublication, parsePublicationPolicy, publicationTermsFilename } from "./publication-policy";
+import { parseReturnTerms, returnTermsFilename } from "./return-terms";
 import { exactReturn } from "./return-use";
 import { downloadFile, headsCurrent, readEnvelopes, type Store } from "./store";
 
-const termsFilename = "augnes-return-terms.v1.json";
-interface ReturnTerms {
-  profile: "augnes.return-terms.v1";
-  filename: string;
-  sha256: string | null;
-  receipt_deadline: string;
-  publish: "unspecified" | "withhold" | "on_timely_receipt" | "not_before";
-  not_before: string | null;
-}
 type Finding = "yes" | "no" | "unknown";
-
-function readTerms(bytes: Uint8Array): ReturnTerms | null {
-  try {
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    exact(value, "profile,filename,sha256,receipt_deadline,publish,not_before");
-    if (value.profile !== "augnes.return-terms.v1" || !validFileName(value.filename) || value.filename === termsFilename ||
-        (value.sha256 !== null && (typeof value.sha256 !== "string" || !FINGERPRINT.test(value.sha256))) ||
-        parseStrictIsoTimestampV01(value.receipt_deadline) === null ||
-        !["unspecified", "withhold", "on_timely_receipt", "not_before"].includes(value.publish) ||
-        (value.publish === "not_before" ? parseStrictIsoTimestampV01(value.not_before) === null : value.not_before !== null)) return null;
-    return value as ReturnTerms;
-  } catch {
-    return null;
-  }
-}
 
 const identity = ({ name, digest }: FileEntry) => ({ name, digest });
 
@@ -59,14 +37,38 @@ export async function inspectReturnTiming(store: Store, id: string, input: Recor
     fileIndex = input.selection.index;
   }
 
-  const termsIndex = request.exchange.artifacts.findIndex(({ file }) => file.name === termsFilename);
-  const termsFile = request.exchange.artifacts[termsIndex]?.file;
-  const terms = termsFile && termsFile.bytes <= 4096
-    ? readTerms((await downloadFile(store, request, termsIndex, true)).bytes) : null;
+  const declarations = request.exchange.artifacts.map(({ file }, index) => ({file, index}))
+    .filter(({file}) => file.name === returnTermsFilename || file.name === publicationTermsFilename);
+  const declaration = declarations.length === 1 ? declarations[0] : null;
+  const termsFile = declaration?.file;
+  const bytes = declaration && declaration.file.bytes <= 4096 ? (await downloadFile(store, request, declaration.index, true)).bytes : null;
+  const terms = bytes && termsFile?.name === returnTermsFilename ? parseReturnTerms(bytes) : null;
+  const policy = bytes && termsFile?.name === publicationTermsFilename ? parsePublicationPolicy(termsFile.name, bytes) : null;
   const files = returned?.exchange?.artifacts;
-  const index = fileIndex ?? files?.findIndex(({ file }) => file.name === terms?.filename);
+  const index = fileIndex ?? files?.findIndex(({ file }) => file.name === (policy?.edition.name ?? terms?.filename));
   const file = index === undefined ? undefined : files?.[index]?.file;
+  let editionPolicy = null;
   let deadlinePassed: Finding = "unknown", timely: Finding = "unknown", release: Finding = "unknown";
+  if (policy && policy.edition.digest !== null) {
+    const now = Date.parse(at), receivedAt = returned ? Date.parse(returned.recorded_at) : null;
+    const approved = {edition:{name:policy.edition.name,digest:policy.edition.digest},fallback:policy.fallback};
+    const choice = choosePublication(policy, approved, { now, receivedAt, returned: files?.map(a => a.file) ?? [],
+      originals: request.exchange.artifacts.map(a => a.file) });
+    let eligible = null;
+    if (choice) {
+      const source = choice.kind === "returned" ? returned! : request;
+      const verified = await downloadFile(store, source, choice.index, true);
+      eligible = {kind:choice.kind, source:reference(source), file:identity(verified.file)};
+    }
+    deadlinePassed = now > policy.deadline ? "yes" : "no";
+    timely = receivedAt !== null && receivedAt <= policy.deadline && file?.name === approved.edition.name &&
+      file.digest === approved.edition.digest ? "yes" : "no";
+    if (timely === "yes" && (choice?.kind !== "returned" || choice.index !== index)) await downloadFile(store, returned!, index!, true);
+    release = choice && (fileIndex === undefined || (choice.kind === "returned" && choice.index === fileIndex)) ? "yes" : "no";
+    editionPolicy = { ...approved, receipt_deadline:new Date(policy.deadline).toISOString(), grace_until:new Date(policy.grace_until).toISOString(),
+      not_before:policy.opens === 0 ? null : new Date(policy.opens).toISOString(),
+      expires_at:policy.expires === Number.MAX_SAFE_INTEGER ? null : new Date(policy.expires).toISOString(), eligible };
+  }
   if (terms && termsFile) {
     const ref = termsFile.digest;
     const conditions = [{ ref, field: "deadline_at", direction: "elapsed", op: "gt", threshold_s: 0 }];
@@ -94,7 +96,8 @@ export async function inspectReturnTiming(store: Store, id: string, input: Recor
   return {
     decision_at: at, information_cutoff: at, ledger: reference(visible.at(-1)!), request: req,
     selection: fileIndex === undefined ? null : { returned: reference(returned!), index: fileIndex },
-    terms_status: terms ? "declared" : termsFile ? "invalid" : "missing", terms_file: termsFile ? identity(termsFile) : null, terms,
+    terms_status: terms ? "declared" : editionPolicy ? "edition_policy" : declarations.length ? "invalid" : "missing",
+    terms_file: termsFile ? identity(termsFile) : null, terms, ...(editionPolicy ? {edition_policy:editionPolicy} : {}),
     receipt: returned ? { ref: reference(returned), recorded_at: returned.recorded_at, file: file ? identity(file) : null } : null,
     deadline_passed: deadlinePassed, timely_return: timely, release_eligible: release,
   };

@@ -22,7 +22,7 @@ async function scopedResponse(path,body){
     ...(body===undefined?{}:{body:JSON.stringify({...scope,...body})})});
   if([401,403].includes(r.status)||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1'){
     lost=true;current=null;$('work-context').replaceChildren();
-    if(!manage && !readOnly)showCitationChoices([]);
+    if(!manage && !readOnly){showCitationChoices([]);clearHandoff();}
     for(const input of document.querySelectorAll('textarea,input'))input.value='';
     for(const button of document.querySelectorAll('button'))button.disabled=true;
     if($('grants'))$('grants').replaceChildren();if($('limits'))$('limits').textContent='';
@@ -92,6 +92,63 @@ function showCitationChoices(history,decisions){
   panel.hidden=proposal.children.length<2 || owner.children.length<2;
   if(panel.hidden)panel.open=false;
   citationSelectionChanged();
+}
+function handoffFields(history){
+  const kind=$('handoff-kind').value;
+  const active=['accept','decision','delivery'].includes(kind);
+  $('handoff-fields').hidden=$('handoff-fields').disabled=!active;
+  for(const k of ['accept','decision','delivery'])$('handoff-'+k).hidden=$('handoff-'+k).disabled=kind!==k;
+  $('handoff-authority-field').hidden=$('handoff-authority').disabled=kind==='delivery';
+  const byTime=$('handoff-review-kind').value==='at';
+  $('handoff-time-field').hidden=$('handoff-time').disabled=!byTime;
+  $('handoff-event-field').hidden=$('handoff-event').disabled=byTime;
+  const choices=$('handoff-ref'),previous=choices.value;
+  choices.replaceChildren();
+  addText(choices,'option','Choose a revision').value='';
+  if(!active)return;
+  $('handoff-ref-label').textContent={accept:'Candidate revision covered by this acceptance',decision:'Your acceptance of this candidate',delivery:'Your recorded decision to which this delivery belongs'}[kind];
+  const eligible=history.filter(r=>kind==='accept'||(r.continuation?.grant_id===id && r.continuation.handoff?.kind===(kind==='decision'?'accept':'decision')));
+  for(const r of eligible.slice().reverse()){
+    const label='Revision '+r.revision+' · '+(r.continuation?.report??r.definition.goal);
+    addText(choices,'option',label).value=r.fingerprint;
+  }
+  choices.value=eligible.some(r=>r.fingerprint===previous)?previous:'';
+}
+function handoffInput(){
+  const kind=$('handoff-kind').value;
+  if(!kind)return {};
+  const basis=current.history.find(r=>r.fingerprint===$('handoff-ref').value);
+  if(!basis)throw Error('Choose a referenced revision in this work.');
+  const ref={work_id:basis.work_id,revision:basis.revision,fingerprint:basis.fingerprint};
+  const time=field=>new Date($(field).value).toISOString();
+  const common={kind,as_of:time('handoff-cutoff'),source:$('handoff-source').value.trim(),
+    first_available_at:$('handoff-available').value?time('handoff-available'):null};
+  if(kind==='accept')return {handoff:{...common,candidate:ref,changed_target:$('handoff-target').value.trim(),decision_authority:$('handoff-authority').value.trim(),
+    next_review:$('handoff-review-kind').value==='at'?{at:time('handoff-time')}:{event:$('handoff-event').value.trim()}}};
+  if(kind==='decision')return {handoff:{...common,acceptance:ref,decision_authority:$('handoff-authority').value.trim(),outcome:$('handoff-outcome').value}};
+  return {handoff:{...common,decision:ref,delivered_to:$('handoff-to').value.trim()}};
+}
+function clearHandoff(){
+  for(const key of ['kind','ref','cutoff','source','available','target','authority','event','time','outcome','to'])$('handoff-'+key).value='';
+  $('handoff-review-kind').value='event';
+  handoffFields([]);
+}
+function sourceTiming(e){
+  if(e.first_available_at===null)return 'first available time unknown';
+  return e.first_available_at<=e.as_of?'available by the cutoff':'became available after the cutoff';
+}
+function showHandoff(parent,r){
+  const e=r.continuation?.handoff;
+  if(!e)return;
+  if(e.kind==='accept'){
+    paragraph(parent,'Accepted at '+r.recorded_at+' for candidate r'+e.candidate.revision+' · Scope: '+r.continuation.obligation);
+    paragraph(parent,'Affected target: '+e.changed_target+' · Reported decision authority: '+e.decision_authority);
+    paragraph(parent,'Recheck '+('at' in e.next_review?'at '+e.next_review.at:'when '+e.next_review.event)+'.');
+  }else if(e.kind==='decision'){
+    paragraph(parent,'Reported decision: '+e.outcome+' · Acceptance r'+e.acceptance.revision+' · Reported decision authority: '+e.decision_authority);
+  }
+  else paragraph(parent,'Reported delivery to '+e.delivered_to+' · Decision r'+e.decision.revision);
+  paragraph(parent,'As of '+e.as_of+' · Original source: '+e.source+' · '+sourceTiming(e)+(e.first_available_at?' ('+e.first_available_at+')':''));
 }
 function insertReviewCitation(){
   const proposal=$('cite-proposal'),owner=$('cite-decision'),report=$('report');
@@ -179,6 +236,7 @@ function showRecipientBrief(box,value,history){
   if(!readOnly){
     const canCite=value.remaining_updates>0 && ordered.length && last;
     showCitationChoices(canCite?history:[],decisions);
+    handoffFields(history);
   }
   if(last){
     const update=last.continuation;
@@ -186,6 +244,7 @@ function showRecipientBrief(box,value,history){
     addText(box,'small','Revision '+last.revision+' · '+update.principal_ref);
     paragraph(box,update.report);
     paragraph(box,'Proposed next step: '+update.next_action);
+    if(update.handoff)showHandoff(box,last);
     recordLink(box,last.revision);
   }
 
@@ -235,6 +294,7 @@ function show(value){
   }
   for(const r of history){
     if(r.continuation)paragraph(archive,'Revision '+r.revision+' · '+r.continuation.principal_ref+' · Obligation: '+r.continuation.obligation+' · Report: '+r.continuation.report+' · Next: '+r.continuation.next_action);
+    if(r.continuation?.handoff)showHandoff(archive,r);
     if(r.exchange)paragraph(archive,'Revision '+r.revision+' · '+r.exchange.kind+': '+r.exchange.message+' · Next: '+r.exchange.next_action);
     const record=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('pre');
     label.textContent='Revision '+r.revision+' · Complete saved record';
@@ -257,6 +317,14 @@ async function grants(more=false){
   const value=await api(root+(more&&cursor?'?cursor='+cursor:''));cursor=value.next;
   if(!more)$('grants').replaceChildren();
   for(const g of value.grants){const row=document.createElement('section');paragraph(row,g.recipient+' · '+g.obligation+' · '+(g.max_updates===0?'Read only':'Update limit '+g.max_updates)+' · '+(g.revoked_at?'Revoked':new Date(g.expires).toLocaleString()));
+    const accepted=current?.history?.filter(r=>r.continuation?.grant_id===g.id && r.continuation.handoff?.kind==='accept')??[];
+    for(const r of accepted){
+      const outcome=current.history.findLast(v=>v.continuation?.handoff?.kind==='decision'&&v.continuation.handoff.acceptance.fingerprint===r.fingerprint);
+      const delivery=outcome&&current.history.findLast(v=>v.continuation?.handoff?.kind==='delivery'&&v.continuation.handoff.decision.fingerprint===outcome.fingerprint);
+      paragraph(row,'Candidate r'+r.continuation.handoff.candidate.revision+' accepted '+r.recorded_at+' · '+
+        (outcome?'Reported decision: '+outcome.continuation.handoff.outcome+' (r'+outcome.revision+', '+sourceTiming(outcome.continuation.handoff)+')':'Decision unobserved')+' · '+
+        (delivery?'Delivery reported to '+delivery.continuation.handoff.delivered_to:'Delivery unobserved'));
+    }
     const link=document.createElement('a');link.href=g.link;link.textContent=g.link;row.append(link);
     const revoke=document.createElement('button');revoke.textContent='Revoke';revoke.disabled=!!g.revoked_at;revoke.onclick=()=>run(async()=>{await api(root+'/revoke',{grant_id:g.id});await grants();status('Delegation revoked. Existing updates and obligations remain.');});row.append(revoke);$('grants').append(row);}
   $('grants-more').hidden=!cursor;
@@ -283,12 +351,13 @@ if(manage){
   });
   $('grants-more').onclick=()=>run(()=>grants(true));
 }else if(!readOnly){
+  $('handoff-kind').onchange=$('handoff-review-kind').onchange=()=>handoffFields(current?.history??[]);
   $('cite-proposal').onchange=$('cite-decision').onchange=citationSelectionChanged;
   $('insert-citation').onclick=insertReviewCitation;
   $('update-form').onsubmit=e=>{e.preventDefault();run(async()=>{
-    const body={request_key:pending?.request_key??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},report:$('report').value,next_action:$('next-action').value};
+    const body={request_key:pending?.request_key??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},report:$('report').value,next_action:$('next-action').value,...handoffInput()};
     // Retain only an operation locator across reload, never private authored text.
-    confirmedAbsent=false;remember({request_key:body.request_key});await api(root+'/save',body);clearPending();$('report').value=$('next-action').value='';
+    confirmedAbsent=false;remember({request_key:body.request_key});await api(root+'/save',body);clearPending();$('report').value=$('next-action').value='';clearHandoff();
     // A failed refresh cannot erase the confirmed save or leave its text ready
     // to duplicate. Require a fresh head before preparing the next update.
     current=null;controls();
@@ -298,7 +367,7 @@ if(manage){
   $('resolve').onclick=()=>run(async()=>{
     const result=await api(root+'/resolve',pending);await read();
     const committed=result.outcome==='saved'||current.history.some(r=>r.request_key===pending.request_key&&r.continuation?.grant_id===id);
-    if(committed){clearPending();confirmedAbsent=false;$('report').value=$('next-action').value='';status('The earlier update is saved. Do not submit it again.');}
+    if(committed){clearPending();confirmedAbsent=false;$('report').value=$('next-action').value='';clearHandoff();status('The earlier update is saved. Do not submit it again.');}
     else{confirmedAbsent=true;status('The original update is not visible yet; its outcome remains unknown. Review the current history before explicitly preparing it again. The same operation key is retained.');}
   });
 }

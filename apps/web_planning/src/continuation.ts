@@ -2,6 +2,8 @@ import { login, projectEntryEnabled, requireSharedHomeSchema, sharedHomeEnabled,
 import { binding, boundedText, canonical, exact, fail, hash, headBinding, makeRevision, sameBinding, UUID, type Revision } from './contract';
 import { append, readWork } from './store';
 
+import { handoffEvidence, validateHandoffLineage } from './handoff-evidence';
+
 interface Grant {
   grant_id:string; workspace_id:string; project_id:string; work_id:string;
   issuer_hash:string; recipient_login:string; recipient_hash:string; obligation:string;
@@ -97,7 +99,7 @@ export function continuationView(s:Access,{g,chain}:Context) {
 }
 export async function writeContinuation(s:Access,c:Context,input:Record<string,unknown>,resolve=false) {
   if(!resolve && c.g.max_updates===0)fail('continuation_read_only',403);
-  exact(input,resolve?'workspace_id,project_id,request_key':'workspace_id,project_id,request_key,expected,report,next_action');
+  exact(input,resolve?'workspace_id,project_id,request_key':'workspace_id,project_id,request_key,expected,report,next_action'+('handoff' in input?',handoff':''));
   if(!UUID.test(String(input.request_key)))fail('invalid_request_key');
   const prior=c.chain.find(r=>r.request_key===input.request_key);
   if(resolve)return {outcome:prior?.continuation?.grant_id===c.g.grant_id?'saved':'unknown',
@@ -107,9 +109,11 @@ export async function writeContinuation(s:Access,c:Context,input:Record<string,u
   const payload={definition:base.definition,sources:base.sources,...(base.relations?{relations:base.relations}:{}),files:base.files??[],
     continuation:{grant_id:c.g.grant_id,principal_ref:s.principalHash,issuer_ref:c.g.issuer_hash,
       authentication:s.local?'local_fixture_email' as const:'verified_ingress_email' as const,
-      obligation:c.g.obligation,report:boundedText(input.report,true),next_action:boundedText(input.next_action,true)}};
+      obligation:c.g.obligation,report:boundedText(input.report,true),next_action:boundedText(input.next_action,true),
+      ...('handoff' in input ? {handoff:handoffEvidence(input.handoff)} : {})}};
   const next=makeRevision(s,c.g.work_id,expected,String(input.request_key),payload,new Date().toISOString());
   if(prior){if(prior.request_fingerprint!==next.request_fingerprint)fail('altered_replay',409);return {outcome:'saved',saved:prior};}
+  validateHandoffLineage(payload.continuation,c.chain,next.recorded_at);
   if(!sameBinding(headBinding(c.chain.at(-1)),expected))fail('refresh_required',409);
   if(c.chain.filter(r=>r.continuation?.grant_id===c.g.grant_id).length>=c.g.max_updates)fail('continuation_limit_reached',409);
   s.continuationGrant={id:c.g.grant_id,recipient_hash:c.g.recipient_hash,issuer_hash:c.g.issuer_hash};

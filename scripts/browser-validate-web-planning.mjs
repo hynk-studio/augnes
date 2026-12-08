@@ -123,6 +123,7 @@ async function intercept(c,p,origin){
    await before.run();}
  if(c.direct&&u===origin+'/cdn-cgi/access/logout'){
    c.logoutObserved=true;
+   // The old document has already cleared its private state and is navigating.
    await local.setOptions({access:undefined});
    return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'},{name:'Cache-Control',value:'no-store'}],body:Buffer.from('<title>Simulated Access logout boundary</title>').toString('base64')});
  }
@@ -237,24 +238,29 @@ async function retainedAcknowledgement(c,n,failure){
  acknowledgementChecks.push({reply:c.acknowledgedReply.path.endsWith('/resolve')?'resolve':'save',failure,revision:n,list_recovery_requests:1,additional_writes:0,stored_revisions:stored});
 }
 async function closeLocalRuntime(){for(const c of clients)c.interceptions.mark('runtime_close_requested',{runtime_origin:local.origin});await observeStage('runtime.dispose',()=>local.close());}
+// A pending debounce or a live capacity read still belongs to this document.
+async function settleDraftCapacity(c, label) {
+ await wait(()=>c.eval(`(async()=>{
+   if(typeof capacityInFlight==='undefined')return true;
+   if(capacityInFlight)return false;
+   if(pending||accessLost||!$('draft-capacity')||!$('draft-capacity').dataset.state||['fits','blocked','unavailable'].includes($('draft-capacity').dataset.state))return true;
+   // A superseded read can leave even a visible draft unchecked. Let any
+   // scheduled debounce run, then verify that no newer check is in flight.
+   const epoch=capacityEpoch;await new Promise(resolve=>setTimeout(resolve,500));
+   return epoch===capacityEpoch&&!capacityInFlight;
+ })()`),label);
+}
+async function settleFixtureCapacity(c) {
+ // Miniflare reconfigures the actual loopback listener even for an identity-only change.
+ const sameOrigin = clients.filter(tab => tab.origin === c.origin);
+ await Promise.all(sameOrigin.map(tab => settleDraftCapacity(tab, 'capacity before Access fixture change')));
+}
 async function navigate(c,url){
  // Disposal is already complete for an observed blank document. Repeated
  // runtime transitions must not renavigate every previously disposed tab.
  // Live views still settle capacity and verify the new document below.
  if(url==='about:blank'&&await c.eval("location.href==='about:blank'&&document.readyState==='complete'"))return;
- // Navigation destroys the old document's paused Fetch requests. Settle its
- // normal capacity read first; do not cancel, retry or ignore a CDP failure.
- await wait(()=>c.eval(`(async()=>{
-   if(typeof capacityInFlight==='undefined')return true;
-   if(capacityInFlight)return false;
-   if(pending||accessLost||!$('draft-capacity')||!$('draft-capacity').dataset.state||['fits','blocked','unavailable'].includes($('draft-capacity').dataset.state))return true;
-   if(!$('editor').hidden)return false;
-   // Erasure hides the editor after show schedules the normal 500ms debounce.
-   // A focus read can instead cancel it while hidden. Let any earlier timer
-   // run on the browser's clock, then require an unchanged epoch and no read.
-   const epoch=capacityEpoch;await new Promise(resolve=>setTimeout(resolve,500));
-   return epoch===capacityEpoch&&!capacityInFlight;
- })()`),'capacity before navigation');
+ await settleDraftCapacity(c, 'capacity before navigation');
  const {frameId,loaderId,errorText}=await c.send('Page.navigate',{url});assert.equal(errorText,undefined);
  // The command response can precede document commit. An old complete document,
  // including one at the same URL, cannot satisfy the new navigation.
@@ -478,9 +484,9 @@ try {
  // through workerd's platform Access simulation, without local login cookies.
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
  local=await startDirect(directOptions);const directOrigin=local.origin;
- async function accessLogin(c){await local.setOptions({access:accessSimulation});await navigate(c,directOrigin+'/');await wait(()=>c.eval("!!document.getElementById('new-work')&&document.getElementById('list-state')?.textContent!=='Reading saved work…'"),'Access workspace');}
+ async function accessLogin(c){await settleFixtureCapacity(c);await local.setOptions({access:accessSimulation});await navigate(c,directOrigin+'/');await wait(()=>c.eval("!!document.getElementById('new-work')&&document.getElementById('list-state')?.textContent!=='Reading saved work…'"),'Access workspace');}
  const d=await page(debug,directOrigin);await accessLogin(d);const directStart=checks.length;
- await browserBranchJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,visible,navigate,login:accessLogin,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,checks,
+ await browserBranchJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,visible,navigate,login:accessLogin,requestsOnly,requests,responses,revisionCount,readWindow,contextRequest,overlapCapacity,settleBeforeIngressDenial:settleFixtureCapacity,checks,
    restart:async()=>{const bindings=local.env;await closeLocalRuntime();local=null;local=await startDirect({...directOptions,port:Number(new URL(directOrigin).port),bindings});}});
  for(let i=directStart;i<checks.length;i++)checks[i]='direct Access simulation: '+checks[i];
  console.log('web-planning-browser: direct complete branch and comparison-recovery journey');
@@ -502,6 +508,7 @@ try {
  // Observe clearing after the product click handler, before navigation destroys
  // that document. Only this boolean crosses into the simulated logout page.
  await d.eval("document.getElementById('signout').addEventListener('click',()=>{window.name=String(accessLost&&work===null&&saved===null&&pending===null&&saveTicket===null&&comparison===null&&!document.getElementById('editor'));},{once:true})");
+ await settleFixtureCapacity(d);
  await click(d,'signout');await wait(()=>d.eval("document.title==='Simulated Access logout boundary'"),'Access logout navigation');
  assert.equal(await d.eval('window.name'),'true');
  assert.equal(d.logoutObserved,true);assert.equal((await local.mf.dispatchFetch(directOrigin+'/api/works')).status,403);

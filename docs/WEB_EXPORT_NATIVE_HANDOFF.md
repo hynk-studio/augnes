@@ -161,8 +161,9 @@ the resulting corpus.
 ## Integrity and attribution
 
 Candidate file exports are `web_planning_export.v0.3`, `.v0.4`, `.v0.5`, `.v0.7`,
-`.v0.8`, `.v0.9`, `.v0.10` (successor updates) and `.v0.11` (contribution
-requests), each with schema `1` and its matching `web-planning/N`
+`.v0.8`, `.v0.9`, `.v0.10` (successor updates), `.v0.11` (contribution
+requests) and `.v0.12` (attributed decision handoffs), each with schema `1` and
+its matching `web-planning/N`
 compatibility value. The shared Web validator also recognizes `.v0.6`, but the
 Native admission owner explicitly excludes that large exchange format. A
 recognized format is only the first admission condition, not proof that any
@@ -176,8 +177,8 @@ digests, canonical base64 and version compatibility. Mixed historical revisions
 retain existing meaning. There is no second interpretation of the export.
 The format/compatibility pair must match the format derived from the complete
 chain, including its retained relations, exchanges, participation, return-use,
-reassessment, successor updates and contribution requests. The caller's
-expected export fingerprint, work ID,
+reassessment, successor updates, contribution requests and decision handoffs.
+The caller's expected export fingerprint, work ID,
 latest revision and revision fingerprint must all match. Selection consists of
 exact, unique name/role/byte-count/digest tuples from that latest revision's
 ordinary file selection. Exchange payloads or historical files are not additional

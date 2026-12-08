@@ -85,6 +85,7 @@ tool('return_text_edit', 'Return one unique literal edit to a listed original. O
     const request_key = [h.slice(0,8), h.slice(8,12), '4'+h.slice(13,16), '8'+h.slice(17,20), h.slice(20,32)].join('-');
     const exactBody={...body,request_key},legacy=setup+'.review-pending.json',journal=setup+'.review-pending.'+h+'.json';
     const record=JSON.stringify({setup_digest:setupDigest,body:exactBody}),owned=[];
+    let resumeOriginal = false;
     if(client.participant){
       const prefix=basename(setup)+'.review-pending.';
       const names=(await readdir(dirname(setup))).filter(name=>name===basename(legacy) ||
@@ -97,6 +98,7 @@ tool('return_text_edit', 'Return one unique literal edit to a listed original. O
         if(JSON.stringify(prior.body)===JSON.stringify(exactBody))owned.push(path);
         else conflict=path;
       }
+      resumeOriginal = owned.length > 0;
       if(!owned.length && conflict)throw Error('Resolve the original arguments first. The complete pending return is retained at '+conflict);
       if(!owned.length && !args.check_only){
         // Publish complete, immutable bytes at an operation-owned name. Concurrent
@@ -107,12 +109,15 @@ tool('return_text_edit', 'Return one unique literal edit to a listed original. O
           await link(tmp,journal).catch(async e=>{
             if(e.code!=='EEXIST')throw e;
             if(await readFile(journal,'utf8')!==record)throw Error('The pending return changed. Keep its original recovery file.');
+            resumeOriginal = true;
           });
         }finally{await file.close();await unlink(tmp);}
         owned.push(journal);
       }
     }
-    const result=await client.write(exactBody,args.check_only);
+    const result = resumeOriginal && !args.check_only
+      ? await client.retryExchange(exactBody) : await client.write(exactBody, args.check_only);
+    if (!args.check_only && result.outcome === 'unknown' && result.retry_allowed === false) throw Error('refresh_required');
     // No new writer uses the legacy name. Existing legacy bytes remain readable
     // until their exact operation is reconciled; new records never reuse that name.
     if(client.participant && result.outcome==='saved')for(const path of owned)

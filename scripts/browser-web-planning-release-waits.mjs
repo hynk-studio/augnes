@@ -108,9 +108,15 @@ export async function browserReleaseWaits({c,local,click,set,saved,settled,wait,
   // The response was authorized when requested. Lose access before it returns.
   const denied=await barrier(c,'/release-waits');
   await open('Decide on the reporting stack');await denied.wait();
+  await ready("!capacityInFlight&&$('draft-capacity').dataset.state==='fits'",'authenticated draft capacity before revocation');
+  const lateRead=read('readReleaseWaits(saved).then(()=>null,error=>error.message)');
   await c.send('Network.deleteCookies',{name:'web_planning_local',url:origin});
+  await click(c,'saved-context');await settled(c);
+  const firstDenial=await read("$('status').textContent");assert.match(firstDenial,/Access denied/);
   assert.equal(await read("api('/api/project').catch(e=>e.message)"),'access_denied');
   await denied.release();
+  assert.equal(await lateRead,'access_denied');
+  assert.equal(await read("$('status').textContent"),firstDenial,'the late private response retains the original access denial');
   assert.equal(await read("accessLost&&!$('release-wait-results')&&!document.body.textContent.includes('Choose the report parser')"),true);
   await c.send('Network.setCookie',{name:'web_planning_local',value:local.env.LOCAL_SESSION,url:origin,httpOnly:true,sameSite:'Strict'});
   await navigate(c,origin+'/');

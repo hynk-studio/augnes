@@ -18,6 +18,7 @@ import { checkReleaseWaits } from './web-planning-release-wait-checks.mjs';
 import { checkReleaseWaitAgent } from './web-planning-release-wait-agent-checks.mjs';
 import { checkReturnContinuation } from './web-planning-return-checks.mjs';
 import { checkFileExchanges } from './web-planning-exchange-checks.mjs';
+import { checkReturnPublication } from './web-planning-return-publication-checks.mjs';
 import { checkReturnTiming } from './web-planning-return-timing-checks.mjs';
 import { checkDirections } from "./web-planning-direction-checks.mjs";
 import { checkWebPlanningInterceptionDiagnostics, checkWebPlanningTouchTransport, checkWebPlanningDownloadCompletion, checkWebPlanningBrowserObservation } from './test-web-planning-interception.mjs';
@@ -244,6 +245,7 @@ try {
  await segment('returns',async()=>{
  await group('file-exchanges',()=>checkFileExchanges({start,client,newWork,save,root,passed}));
  await group('return-continuation',()=>checkReturnContinuation({start,client,newWork,save,passed}));
+ await group('return-publication',()=>checkReturnPublication({start,passed}));
  await group('return-timing',()=>checkReturnTiming({start,client,passed}));
  await group('return-reassessment',()=>checkReturnReassessment({start,client,newWork,save,passed}));
  await group('release-waits',()=>checkReleaseWaits({start,client,newWork,save,passed}));

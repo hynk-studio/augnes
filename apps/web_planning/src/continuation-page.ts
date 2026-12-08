@@ -24,6 +24,22 @@ export function continuationPage(s:Access,csrf:string,id:string,mode:'manage'|'c
   <label for="cite-decision">Owner decision on a returned file</label><select id="cite-decision"></select>
   <button id="insert-citation" type="button" disabled>Insert citation into report</button>
   <small id="citation-status" role="status"></small></details>
+  <details id="decision-handoff"><summary>Record a decision handoff</summary><p>Accepting records your sign-in and the assigned obligation. A subsequent judgment and its delivery each take a separate update.</p>
+  <label for="handoff-kind">Event</label><select id="handoff-kind"><option value="">Ordinary update</option><option value="accept">I accept the assigned obligation for a revision</option><option value="decision">Report a subsequent decision</option><option value="delivery">Record observed delivery of a decision</option></select>
+  <fieldset id="handoff-fields" hidden disabled>
+  <label for="handoff-ref" id="handoff-ref-label">Revision</label><select id="handoff-ref" required></select>
+  <label for="handoff-cutoff">Judgment or delivery as of (local time)</label><input type="datetime-local" step="any" id="handoff-cutoff" required>
+  <label for="handoff-source">Original source for this observation</label><input id="handoff-source" maxlength="500" required>
+  <label for="handoff-available">Source first available (local time, leave blank if unknown)</label><input type="datetime-local" step="any" id="handoff-available">
+  <label id="handoff-authority-field">Who holds the decision authority, and within what limits?<input id="handoff-authority" maxlength="500" required></label>
+  <fieldset id="handoff-accept" hidden disabled>
+  <label for="handoff-target">What changed or needs a decision?</label><input id="handoff-target" maxlength="500" required>
+  <label for="handoff-review-kind">Recheck</label><select id="handoff-review-kind"><option value="event">When an event occurs</option><option value="at">At a given time</option></select>
+  <label id="handoff-event-field">Triggering event<input id="handoff-event" maxlength="500" required></label>
+  <label id="handoff-time-field" hidden>Next check (local time)<input type="datetime-local" step="any" id="handoff-time" required disabled></label></fieldset>
+  <fieldset id="handoff-decision" hidden disabled><label for="handoff-outcome">Reported judgment</label><select id="handoff-outcome" required><option value="">Choose a result</option><option value="updated">Changed</option><option value="maintained">Maintained</option><option value="unknown">Still unknown</option></select></fieldset>
+  <fieldset id="handoff-delivery" hidden disabled><label for="handoff-to">Who received this reported decision?</label><input id="handoff-to" maxlength="500" required></fieldset>
+  </fieldset></details>
   <label for="next-action">Next meaningful action / remaining obligation</label><textarea id="next-action" maxlength="500" required></textarea></fieldset><button id="update-submit" disabled>Save attributed update</button></form>
   <button id="resolve" hidden>Check the pending save</button>`}
   <button id="refresh">Read current work</button> <a id="setup" href="/api/continuation/${id}/setup">Download this continuation setup</a>`}

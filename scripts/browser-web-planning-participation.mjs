@@ -67,6 +67,19 @@ export async function browserParticipationRecovery({owner,participant,local,root
   assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(legacy.work_id).first()).n,2);
   await a.eval(`(async()=>{const db=await new Promise(ok=>{const q=indexedDB.open('augnes-participant-drafts',1);q.onsuccess=()=>ok(q.result);});try{await new Promise((ok,no)=>{const tx=db.transaction('drafts','readwrite'),s=tx.objectStore('drafts');s.delete([grant,pending.request_key]);s.put(pending,grant);tx.oncomplete=ok;tx.onabort=()=>no(tx.error);});}finally{db.close();}})()`);
   await enter(a,legacy.link);assert.deepEqual(await a.eval('pending'),body);assert.equal(await a.eval("$('retry').hidden"),false);
+  // The grant can still read the work when a deployment no longer advertises its key retention.
+  await a.eval(`(() => {const send = window.fetch; window.fetch = async (...args) => {
+    const response = await send(...args);
+    if (!String(args[0]).endsWith('/resolve')) return response;
+    window.fetch = send;
+    const result = await response.json(); delete result.replay_protection;
+    return Response.json(result, {headers:{'x-web-planning-response':'1'}});
+  };})()`);
+  await click(a,'retry');await settled(a);
+  assert.deepEqual(await drafts(a),[body]);
+  assert.equal(await a.eval("$('retry').hidden && $('release').hidden"),true);
+  assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(legacy.work_id).first()).n,2);
+  await click(a,'check');await settled(a);
   await a.eval("journal('put',pending)");assert.deepEqual(await drafts(a),[body],'exact retry cannot duplicate the legacy record');
   await click(a,'retry');await settled(a);assert.equal(await a.eval('pending'),null);assert.deepEqual(await drafts(a),[]);
   assert.match(await a.eval("$('returned').innerText"),/Legacy room confirmation/);

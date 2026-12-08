@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { headBinding, makeRevision, normalizePayload, reference } from '../apps/web_planning/src/contract.ts';
-import { selectedFiles } from '../apps/web_planning/src/files.ts';
+import { digestBytes, selectedFiles } from '../apps/web_planning/src/files.ts';
+import { publicationTermsFilename } from '../apps/web_planning/src/publication-policy.ts';
 import { inspectReturnTiming } from '../apps/web_planning/src/return-timing.ts';
+import { checkPublicationPolicy } from './web-planning-publication-policy-checks.mjs';
 import { append } from '../apps/web_planning/src/store.ts';
 import { fixtureScope } from './web-planning-local-runtime.mjs';
 
 export async function checkReturnTiming({ start, client, passed }) {
+  checkPublicationPolicy();
+  passed('edition selection respects the inclusive receipt deadline, declared fallback grace, earliest release and exclusive expiry');
   const server = await start('return-timing'), owner = await client(server);
   const store = { ...fixtureScope, DB: server.db };
   const scope = { workspace_id: store.workspace_id, project_id: store.project_id };
@@ -15,7 +19,7 @@ export async function checkReturnTiming({ start, client, passed }) {
     receipt_deadline: '2025-04-03T10:00:00+09:00', publish: 'not_before', not_before: opens };
 
   // Use sealed D1 revisions with precise clocks so a real receipt can land on the boundary.
-  async function fixture(terms, receiptAt = deadline) {
+  async function fixture(terms, receiptAt = deadline, termsFilename = 'augnes-return-terms.v1.json') {
     const id = randomUUID(), chain = [];
     const payload = normalizePayload(store, { goal: 'Review a caption', success_criteria: ['Use its recorded version'], non_goals: [] }, []);
     const initial = makeRevision(store, id, headBinding(), randomUUID(), payload, '2025-04-02T00:00:00.000Z');
@@ -32,7 +36,7 @@ export async function checkReturnTiming({ start, client, passed }) {
       return reference(revision);
     }
     const inputs = [['original.md', 'Receipt deadline in legacy prose; access and publication are separate.']];
-    if (terms !== null) inputs.push(['augnes-return-terms.v1.json', JSON.stringify(terms)]);
+    if (terms !== null) inputs.push([termsFilename, JSON.stringify(terms)]);
     const request = await exchange('request', null, inputs, '2025-04-02T01:00:00.000Z');
     const returned = await exchange('return', request, [['caption.md', 'revised'], ['other.md', 'different file']], receiptAt);
     const input = { ...scope, request, selection: null };
@@ -90,6 +94,21 @@ export async function checkReturnTiming({ start, client, passed }) {
   assert.equal(history.data.revisions.length, 3);
   assert.deepEqual(reference(history.data.revisions.at(-1)), f.returned);
   passed('authenticated timing review binds the request, project and clock and writes no decision');
+
+  const editions = {profile:'augnes.publication-terms.v1', receipt_deadline:deadline, grace_until:null, not_before:null, expires_at:null,
+    edition:{name:'caption.md',digest:digestBytes(Buffer.from('revised'))},
+    fallback:{name:'original.md',digest:digestBytes(Buffer.from('Receipt deadline in legacy prose; access and publication are separate.'))}};
+  const late = await fixture(editions, opens, publicationTermsFilename);
+  assert.equal((await late.at(deadline)).edition_policy.eligible, null);
+  const previous = await late.at(opens);
+  assert.equal(previous.terms_status, 'edition_policy');
+  assert.deepEqual(values(previous), ['yes','no','yes']);
+  assert.deepEqual(previous.edition_policy.eligible, {kind:'original',source:late.request,file:editions.fallback});
+  const selectedLate = await late.at(opens, {returned:late.returned,index:0});
+  assert.equal(selectedLate.release_eligible, 'no');
+  assert.deepEqual(selectedLate.edition_policy.eligible, previous.edition_policy.eligible);
+  assert.equal((await owner.request('/api/work/'+late.id+'/history')).data.revisions.length,3);
+  passed('the timing reader identifies the exact eligible original and refuses the selected late edition without issuing a file');
 
   await server.db.prepare('UPDATE web_planning_file SET body=? WHERE work_id=? AND digest=?')
     .bind(Buffer.alloc(Buffer.byteLength('revised')), f.id, eligible.receipt.file.digest).run();

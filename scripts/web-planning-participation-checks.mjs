@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { randomUUID,createHash } from 'node:crypto';
 import { headBinding,reference,canonical } from '../apps/web_planning/src/contract.ts';
+import { checkDelegatedReceipt } from './web-planning-exchange-receipt-checks.mjs';
 import { prepareReturnDraft,planningDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
 
 export const participantEmail='synthetic-contributor@example.test';
@@ -171,8 +172,10 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   assert.equal((await tp.request(tf.download)).status,409);
   const expiring=await seed('Expired request'),ep=await participantClient(server,expiring.grant.id);
   const expiringBody={...body,basis:expiring.event.item.ref,expected:expiring.event.head,request_key:randomUUID()};
-  assert.equal((await ep.request('/save',expiringBody)).status,200);
-  await server.db.prepare('UPDATE web_planning_participation SET expires=? WHERE grant_id=?').bind(Date.now()-1,expiring.grant.id).run();
+  const expiringAnswer = await ep.request('/save', expiringBody);
+  assert.equal(expiringAnswer.status, 200);
+  await checkDelegatedReceipt({ server, setup: (await ep.request('/setup')).data, body: expiringBody, ref: expiringAnswer.data.item.ref,
+    expire: () => server.db.prepare('UPDATE web_planning_participation SET expires=? WHERE grant_id=?').bind(Date.now()-1,expiring.grant.id).run() });
   assert.equal((await ep.request()).status,403);
   assert.equal((await ep.request('/return-status',{request_key:expiringBody.request_key})).status,403);
   passed('file return status: key-only recovery in a new session, sealed manifest, scoped unknown, wrong work, grant, identity, expiry and revocation; exact byte check remains separate');

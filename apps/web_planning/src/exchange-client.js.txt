@@ -220,7 +220,7 @@ function openExchanges(revision, view) {
     try { marker = JSON.parse(sessionStorage.getItem(exchangeStoragePrefix + revision.work_id)); } catch {}
     if (marker) {
       const observed = view.items.find(item => item.request_key === marker.request_key);
-      if (observed && !sameExchangeMarker(observed,marker)) {
+      if (observed && !exchangeItemMatches(observed, {...scope, work_id:revision.work_id}, marker)) {
         const conflict=document.createElement('p');conflict.textContent='This request key was used for different material. The earlier draft is retained; review this task before starting another request.';
         $('exchange-list').prepend(conflict);exchangeDraft={basis:marker.basis,expected:marker.expected,answered:true};
         $('exchange-message').value=marker.message;$('exchange-next').value=marker.next_action;$('edit-fields').disabled=true;exchangeControls();return;
@@ -252,16 +252,7 @@ function openExchanges(revision, view) {
   }
   else $('exchange-list').textContent = 'Read the latest requests and returns for this saved version.';
 }
-function sameExchangeRef(a, b) {
-  return a === null || b === null ? a === b : !!a && !!b &&
-    a.work_id === b.work_id && a.revision === b.revision && a.fingerprint === b.fingerprint;
-}
-function sameExchangeMarker(item,marker) {
-  return item.expected?.revision===marker.expected.revision && item.expected.fingerprint===marker.expected.fingerprint &&
-    sameExchangeRef(item.basis,marker.basis) && item.kind===marker.kind && item.message===marker.message.trim() && item.next_action===marker.next_action.trim() &&
-    item.files.length===marker.files.length && item.files.every((f,i)=>['name','bytes','digest','media_type'].every(k=>f[k]===marker.files[i][k]));
-}
-async function sendExchange(resolve) {
+async function sendExchange(resolve, retry = false) {
   const retained = exchangePending;
   try {
     if (retained.marker) {
@@ -274,10 +265,20 @@ async function sendExchange(resolve) {
       const latest = await api('/api/work/' + retained.id);
       await show(latest.saved,latest.exchanges); return;
     }
-    const response = await api('/api/work/' + retained.id + '/exchanges/' + (resolve ? 'resolve' : 'save'), retained.body);
+    const target = {...scope, work_id:retained.id};
+    const route = '/api/work/' + retained.id + '/exchanges/';
+    let response = await api(route + (resolve || retry ? 'resolve' : 'save'), retained.body);
+    if (retry && exchangeRetryAllowed(response, target, retained.body) === true)
+      response = await api(route + 'save', retained.body);
     if (response.outcome !== 'saved') {
-      $('exchange-retry').hidden = false; status('No matching save was found. You may retry the exact retained files.'); return;
+      const allowed = exchangeRetryAllowed(response, target, retained.body);
+      $('exchange-retry').hidden = allowed !== true;
+      status(allowed === true ? 'No matching save was found. You may retry the exact retained files.'
+        : 'The original save is unconfirmed. Keep the draft and review the current task.');
+      return;
     }
+    if (!exchangeScopeMatches(response, target, retained.body) || !exchangeItemMatches(response.item, target, retained.body))
+      throw Error('original_receipt_mismatch');
     forgetExchange(retained.id); clearExchange(); exchangeControls();
     const latest = await api('/api/work/' + retained.id);
     await show(latest.saved, latest.exchanges); status('Files saved at version ' + response.item.ref.revision + '.');
@@ -288,7 +289,7 @@ async function sendExchange(resolve) {
       $('exchange-refresh').hidden = false;
       status('Files were saved. Reopen the task to read them.'); return;
     }
-    if (error.status && error.status < 500 && !resolve) {
+    if ([400,413,422].includes(error.status) && !resolve && !retry) {
       forgetExchange(retained.id);
       exchangePending = null; exchangeControls();
       $('exchange-refresh').hidden = false;
@@ -372,11 +373,11 @@ $('exchange-form').onsubmit = event => {
     }
     exchangePending = { id:work, body };
     exchangeControls();
-    await sendExchange(false);
+    await sendExchange(false, !!recover);
   });
 };
 $('exchange-check').onclick = () => runWorkChange(() => sendExchange(true));
-$('exchange-retry').onclick = () => runWorkChange(() => sendExchange(false));
+$('exchange-retry').onclick = () => runWorkChange(() => sendExchange(false, true));
 Object.assign(messages,{
   return_output_name_in_use:'Choose a free filename; existing files and reserved scene material cannot be replaced here.',
   return_conditions_changed:'The source work advanced. Inspect the exact return again and compare current conditions.',
