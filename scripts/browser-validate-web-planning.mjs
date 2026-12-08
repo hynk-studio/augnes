@@ -123,7 +123,8 @@ async function intercept(c,p,origin){
    await before.run();}
  if(c.direct&&u===origin+'/cdn-cgi/access/logout'){
    c.logoutObserved=true;
-   await setFixtureAccess(c, undefined);
+   // The old document has already cleared its private state and is navigating.
+   await local.setOptions({access:undefined});
    return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'},{name:'Cache-Control',value:'no-store'}],body:Buffer.from('<title>Simulated Access logout boundary</title>').toString('base64')});
  }
  if(c.accessBoundary&&u.startsWith(origin+'/api/')){
@@ -249,10 +250,13 @@ async function settleDraftCapacity(c, label) {
    return epoch===capacityEpoch&&!capacityInFlight;
  })()`),label);
 }
-async function setFixtureAccess(c, access) {
+async function settleFixtureCapacity(c) {
  // Miniflare reconfigures the actual loopback listener even for an identity-only change.
  const sameOrigin = clients.filter(tab => tab.origin === c.origin);
  await Promise.all(sameOrigin.map(tab => settleDraftCapacity(tab, 'capacity before Access fixture change')));
+}
+async function setFixtureAccess(c, access) {
+ await settleFixtureCapacity(c);
  await local.setOptions({access});
 }
 async function navigate(c,url){
@@ -508,6 +512,7 @@ try {
  // Observe clearing after the product click handler, before navigation destroys
  // that document. Only this boolean crosses into the simulated logout page.
  await d.eval("document.getElementById('signout').addEventListener('click',()=>{window.name=String(accessLost&&work===null&&saved===null&&pending===null&&saveTicket===null&&comparison===null&&!document.getElementById('editor'));},{once:true})");
+ await settleFixtureCapacity(d);
  await click(d,'signout');await wait(()=>d.eval("document.title==='Simulated Access logout boundary'"),'Access logout navigation');
  assert.equal(await d.eval('window.name'),'true');
  assert.equal(d.logoutObserved,true);assert.equal((await local.mf.dispatchFetch(directOrigin+'/api/works')).status,403);
