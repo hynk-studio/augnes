@@ -107,9 +107,10 @@ with the current measurements and displays the recorded wording and reviewer.
 The study and its published evidence also work with JavaScript disabled.
 
 To carry the review forward, open the intended **saved work** and choose
-**Attach a research review**. Inspect its basis and save it with the work's
-next revision. It becomes source material. The saved file identifies the exact
-work revision selected for attachment and preserves the original JSON.
+**Attach a research review**. Inspect its basis, choose **Add review to this
+draft**, then save the next revision. Use **Read saved research review** to
+reopen its claims, citations and recheck condition. The saved file identifies
+the exact work revision selected for attachment and preserves the original JSON.
 An authorized person or client can retrieve that file from the work or its
 complete export. Reconsider its applicability when either the source or the
 project advances. The [selected-source handoff](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md)
@@ -134,10 +135,15 @@ with its own router. Its inputs are projected from the measured public rows.
 Only the manifest, graph and link resources accept anonymous cross-origin
 reads. The same installation publishes the method for other callers.
 
-To exercise the measured comparison, the two-origin browser run and the
-authenticated work handoff locally, run `npm run web:test:research-review`.
-The journey uses the repository's Chromium fixture and a scripted model.
-Set `AUGNES_BROWSER_EXECUTABLE_PATH` if Chromium is outside its usual location.
+From the repository root, run the focused tests and authenticated work handoff
+with the commands below. The journey uses the repository's Chromium fixture
+and a scripted model. Set `AUGNES_BROWSER_EXECUTABLE_PATH` if Chromium is
+outside its usual location.
+
+```sh
+node --import tsx --test --test-concurrency=1 scripts/test-agentic-review-*.mjs
+node --import tsx scripts/test-agentic-review-project-handoff.mjs --workbench
+```
 
 #### Fund optional model calls
 
