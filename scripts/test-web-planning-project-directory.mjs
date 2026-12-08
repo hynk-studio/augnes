@@ -225,7 +225,31 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(exploreResponse.headers.get('link'),'</explore.json>; rel="alternate"; type="application/json"');
     assert.equal(exploreResponse.headers.get('set-cookie'),null);
     assert.match(firstHome,/<form action="\/explore" method="get" role="search"/);
-    assert(firstHome.includes('class="public-specimen"') && (await exploreResponse.text()).includes('class="public-specimen"'));
+    assert(firstHome.includes('class="public-specimen"'));
+    const exploreHtml = await exploreResponse.text();
+    const studiesAt = exploreHtml.indexOf('id="study-results"');
+    const projectsAt = exploreHtml.indexOf('id="project-results"');
+    assert(studiesAt > 0 && projectsAt > studiesAt && exploreHtml.indexOf('class="public-specimen"') > projectsAt,
+      'the search results precede the optional example in reading and keyboard order');
+    const campaign = 'utm_source=newsletter&utm_medium=email&utm_campaign=release&utm_id=42&utm_term=research&utm_content=link&utm_source=forwarded';
+    for (const selection of ['', 'q=bills', 'q=OpenRefine&open=1']) {
+      const cleanPath = '/explore' + (selection ? '?' + selection : '');
+      const taggedPath = cleanPath + (selection ? '&' : '?') + campaign;
+      const clean = await visit(cleanPath);
+      const tagged = await visit(taggedPath);
+      assert.equal(tagged.status, 200);
+      assert.match(tagged.headers.get('content-type'), /^text\/html/);
+      assert.equal(tagged.headers.get('link'), clean.headers.get('link'));
+      assert.equal(await tagged.text(), await clean.text());
+    }
+    const taggedHead = await server.mf.dispatchFetch(publicOrigin + '/explore?q=bills&utm_source=newsletter', {method:'HEAD'});
+    assert.equal(taggedHead.status, 200);
+    assert.equal(taggedHead.headers.get('link'), '</explore.json?q=bills>; rel="alternate"; type="application/json"');
+    assert.equal(await taggedHead.text(), '');
+    for (const route of ['/explore.json?q=bills&utm_source=newsletter', '/explore?q=a&q=b&utm_source=email',
+      '/explore?open=0&utm_medium=email', '/explore?utm_unknown=x']) {
+      assert.deepEqual(await success(await visit(route), 400), {error:'invalid_directory_query'});
+    }
     const catalogue=async suffix=>success(await visit('/explore.json'+suffix));
     const studySearch=await catalogue('?q=bills');
     assert.deepEqual(studySearch.studies.map(study=>study.url),['/research/palmer-penguins']);

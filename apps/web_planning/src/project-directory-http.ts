@@ -49,14 +49,20 @@ function readOnly() {
 }
 
 const explorePath=(path:string)=>path==='/explore' || path==='/explore.json';
+const campaignParameters = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_term', 'utm_content'];
 async function exploreResponse(request:Request,url:URL,env:Environment,recipient:boolean):Promise<Response> {
   if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
   try {
-    const catalogue=await publicExplore(env,url.searchParams,recipient);
-    if(url.pathname==='/explore.json')return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
-    const html=publicExplorePage(catalogue,env,url.searchParams,recipient?publicEntryPath:undefined);
+    const json = url.pathname === '/explore.json';
+    const params = new URLSearchParams(url.searchParams);
+    if (!json) {
+      for (const name of campaignParameters) params.delete(name);
+    }
+    const catalogue=await publicExplore(env,params,recipient);
+    if(json)return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
+    const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined);
     const response=readResponse(request,html,'text/html; charset=utf-8');
-    const query=url.searchParams.toString();
+    const query=params.toString();
     response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
     return response;
   } catch(error) {

@@ -65,12 +65,13 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Explore public work · Augnes</title><link rel="stylesheet" href="/auth/style.css">
   <link rel="alternate" type="application/json" href="${escape(machine)}"></head><body>${publicHeader(env,true,true)}
-  <main class="public-entry"><div class="entry-feature"><div><h1>Explore public work</h1>
-  ${exploreSearch(!!directory,query,open)}${query||open?'<p><a href="/explore">Clear search</a></p>':''}</div>${data.specimen?renderSpecimen(data.specimen):''}</div>
+  <main class="public-entry"><h1>Explore public work</h1>
+  ${exploreSearch(!!directory,query,open)}${query||open?'<p><a href="/explore">Clear search</a></p>':''}
   <div class="explore-catalog">${open?'':'<section aria-labelledby="study-results"><h2 id="study-results">Published studies</h2>'+studyList+'</section>'}
   <section aria-labelledby="project-results"><h2 id="project-results">${open?'Projects with open requests':'Listed projects'}</h2>
   ${projectResults}${directory?.next?'<p><a rel="next" href="'+escape(directory.next.html)+'">Next projects</a></p>':''}
   ${directory?'<p><a href="'+escape(directory.html)+'">Browse the project directory</a></p>':''}</section></div>
   <p><a href="${escape(machine)}" type="application/json">Read these results as JSON</a>${entryPath?' · <a href="'+entryPath+'" type="application/json">Public entry (JSON)</a>':''}</p>
+  ${data.specimen?renderSpecimen(data.specimen):''}
   </main></body></html>`;
 }

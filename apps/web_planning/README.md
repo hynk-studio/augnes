@@ -49,7 +49,9 @@ offers email applications, sign in with your own email to submit an offer and
 bookmark its address to check the decision later.
 
 **Explore** at `/explore` searches published studies and owner-listed
-projects. Its JSON alternate at `/explore.json` takes the same query.
+projects. Shared links can include `utm_source`, `utm_medium`, `utm_campaign`,
+`utm_id`, `utm_term` and `utm_content`. **Read these results as JSON** opens
+`/explore.json` with the current `q` and `open` filters.
 Filtering to open requests uses the public directory's current intake.
 The recipient Worker can also show the studies with the directory disabled.
 Each study links an observation to its annotation and published source.

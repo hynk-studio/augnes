@@ -77,6 +77,7 @@ main { min-width: 0; padding: clamp(1rem,3vw,2rem) clamp(1rem,4vw,3rem); }
 .public-specimen :is(th,td) { padding: .3rem .45rem .3rem 0; text-align: start; vertical-align: top; border-bottom: 1px solid var(--desk-line); }
 .public-specimen td { font-family: var(--mono); }
 .explore-catalog { max-width: 68rem; margin-inline: auto; overflow-wrap: anywhere; }
+.public-entry > .public-specimen { max-width: 44rem; margin-block-start: 1.5rem; }
 .explore-catalog :is(ul,ol):not(.entry-routes), #projects { list-style: none; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .85rem 1.75rem; margin: .8rem 0; padding: 0; }
 .explore-catalog li, #projects > li { min-width: 0; align-self: start; }
 .explore-catalog li > .record-context { display: block; }
