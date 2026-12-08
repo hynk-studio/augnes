@@ -49,14 +49,24 @@ function readOnly() {
 }
 
 const explorePath=(path:string)=>path==='/explore' || path==='/explore.json';
+const campaignParameters = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_term', 'utm_content'];
+
+function publicHtmlQuery(params: URLSearchParams) {
+  const query = new URLSearchParams(params);
+  for (const name of campaignParameters) query.delete(name);
+  return query;
+}
+
 async function exploreResponse(request:Request,url:URL,env:Environment,recipient:boolean):Promise<Response> {
   if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
   try {
-    const catalogue=await publicExplore(env,url.searchParams,recipient);
-    if(url.pathname==='/explore.json')return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
-    const html=publicExplorePage(catalogue,env,url.searchParams,recipient?publicEntryPath:undefined);
+    const json = url.pathname === '/explore.json';
+    const params = json ? url.searchParams : publicHtmlQuery(url.searchParams);
+    const catalogue=await publicExplore(env,params,recipient);
+    if(json)return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
+    const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined);
     const response=readResponse(request,html,'text/html; charset=utf-8');
-    const query=url.searchParams.toString();
+    const query=params.toString();
     response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
     return response;
   } catch(error) {
@@ -67,7 +77,13 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
 
 export async function researchResponse(request:Request, url:URL, env:Environment,recipient=false):Promise<Response|undefined> {
   if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,recipient);
-  if(url.search) return;
+  if(url.search) {
+    const home = recipient && url.pathname === '/' && request.method === 'GET';
+    const study = publicResearchPages.has(url.pathname) && (request.method === 'GET' || request.method === 'HEAD');
+    if ((home || study) && !publicHtmlQuery(url.searchParams).size)
+      return new Response(null, {status:302, headers:{...headers, Location:url.pathname}});
+    return;
+  }
   if(recipient && url.pathname===publicEntryPath) {
     if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
     const entry=readResponse(request,JSON.stringify(await publicEntry(env)),'application/json; charset=utf-8');
@@ -100,12 +116,14 @@ export async function directoryResponse(
     if(css && !url.search) return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
     const responseOrigin=recipient ? requestOrigin(env) : env.APP_ORIGIN;
     if(list) {
+      const json = path.endsWith('.json');
+      const params = json ? url.searchParams : publicHtmlQuery(url.searchParams);
       const settings=responseOrigin ? env : {...env,REQUEST_APPLICATION_MODE:undefined};
-      const result=await readDirectory(settings,url.searchParams);
-      if(path.endsWith('.json'))return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
-      const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(url.searchParams)
+      const result=await readDirectory(settings,params);
+      if(json)return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
+      const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(params)
         && await recipient.canStartProject();
-      return readResponse(request,directoryPage(result,url.searchParams,canStartProject,env),'text/html; charset=utf-8');
+      return readResponse(request,directoryPage(result,params,canStartProject,env),'text/html; charset=utf-8');
     }
     if(brief && !url.search && responseOrigin && UUID.test(brief[1])) {
       const dbEnv={...env,DB:boundedDatabase(env.DB)};
