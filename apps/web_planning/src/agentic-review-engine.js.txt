@@ -250,6 +250,11 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
     return response;
   }
   const artifact = async (url, purpose) => readJson(await contact(url, purpose, {headers:{Accept:'application/json'}}));
+  function readSiteResource(path) {
+    const url = publicUrl(path, location.href);
+    requireValue(url.origin === location.origin, 'A local site action can read only its own origin.');
+    return contact(url, 'Read site evidence');
+  }
   async function loadNetwork(target, isTop) {
     const manifest = await artifact(new URL('agent-manifest.json', target.base), 'Read network manifest');
     requireValue(Array.isArray(manifest.networks), 'Invalid network manifest.');
@@ -400,7 +405,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       const parameters = action.parameters ?? emptyInput;
       schemaSupported(parameters);
       offer(toolDefinition('website_' + name,action.description ?? name,parameters),async args => {
-        const result = publicValue(await waitFor(action.run(args, {signal:abort}),abort));
+        const result = publicValue(await waitFor(action.run(args, {signal:abort, readSiteResource}),abort));
         reads[name] = result;
         return result;
       });

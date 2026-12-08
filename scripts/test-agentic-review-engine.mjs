@@ -65,6 +65,7 @@ test('resolved browser review uses the caller for inference and only approved pu
   });
   peer=external.origin;
   const home=await listen(async (req,res) => {
+    if (req.url === '/fixture-measurements') return sendJson(res,evidence);
     if (req.url === '/agentic/agent-manifest.json') return sendJson(res,{
       networks:[{name:'augnes_review',front_man:'editor',hocon:'review.json'}],
       allowed_peers:[peer],peer_policy:{mode:'closed',deny_origins:mode==='blocked'?[peer]:[]},
@@ -103,10 +104,10 @@ test('resolved browser review uses the caller for inference and only approved pu
     if(original)Object.defineProperty(globalThis,'location',original);else delete globalThis.location;
     await Promise.all([home.close(),external.close()]);
   });
-  const run=async scenario=>{
+  const run=async (scenario, action=()=>evidence)=>{
     mode=scenario; logs=[]; calls=[]; approvals=[];
     return runReviewNetwork({networkUrl:'/agentic/augnes_review',input:{question:'Check scope, internal test marker.'},
-      actions:{read_fits:{description:'Read the public data',parameters:schema,agents:['evidence_reader'],run:()=>evidence}},
+      actions:{read_fits:{description:'Read the public data',parameters:schema,agents:['evidence_reader'],run:action}},
       peerInput:({actions})=>actions.read_fits,
       approveContact:details=>{approvals.push(details);return scenario!=='denied';}});
   };
@@ -150,6 +151,20 @@ test('resolved browser review uses the caller for inference and only approved pu
     await assert.rejects(run('cycle'),/cycle/);
     await assert.rejects(run('budget'),/limit/);
     assert.equal(calls.length,8);
+  });
+  await t.test('site evidence shares the request limit and can only be read locally',async()=>{
+    let completed=0;
+    await assert.rejects(run('ok',async (_input,{readSiteResource})=>{
+      for (let i=0; i<24; i++) {
+        const result=await readSiteResource('/fixture-measurements');
+        await result.json();
+        completed++;
+      }
+      return evidence;
+    }),/network request limit/);
+    assert.equal(3 + calls.length + completed,24); // Three published network artifacts.
+    await assert.rejects(run('ok',(_input,{readSiteResource})=>readSiteResource(peer+'/methods/links.json')),/own origin/);
+    assert.equal(logs.length,0);
   });
   await t.test('anonymous MCP discovery and invocation confirm every third-party contact',async()=>{
     assert.equal((await run('mcp')).output,'done');

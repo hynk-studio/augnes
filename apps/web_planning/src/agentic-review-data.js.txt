@@ -58,8 +58,10 @@ export async function calculateFits(bytes) {
   return {study, source_sha256:sourceHash, claims:draftClaims.map(claim => ({...claim})), rows};
 }
 
-export async function readPublicFits(_input, {signal} = {}) {
-  const response = await fetch('/agentic/penguins.csv', {credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', signal});
+export async function readPublicFits(_input, {signal, readSiteResource} = {}) {
+  const path = '/agentic/penguins.csv';
+  const response = readSiteResource ? await readSiteResource(path) :
+    await fetch(path, {credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', signal});
   if (!response.ok) throw new Error('The published measurements could not be read.');
   return calculateFits(await response.arrayBuffer());
 }
