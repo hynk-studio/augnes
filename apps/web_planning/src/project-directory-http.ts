@@ -5,6 +5,7 @@ import { style } from './page';
 import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirectory } from './project-directory';
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
+import { publicExplore, publicExplorePage } from './public-explore';
 import { readPublicRequest } from './public-requests';
 import { featuredResearchExample, publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
@@ -37,7 +38,7 @@ export async function publicEntry(env: Environment) {
 const headers = {
   'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow', 'X-Web-Planning-Response': '1',
-  'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 function readResponse(request:Request, value:string, type:string, status=200) {
@@ -47,16 +48,37 @@ function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
 }
 
-export async function researchResponse(request:Request, url:URL, recipientEnv?:Environment):Promise<Response|undefined> {
+const explorePath=(path:string)=>path==='/explore' || path==='/explore.json';
+async function exploreResponse(request:Request,url:URL,env:Environment,recipient:boolean):Promise<Response> {
+  if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
+  try {
+    const catalogue=await publicExplore(env,url.searchParams,recipient);
+    if(url.pathname==='/explore.json')return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
+    const html=publicExplorePage(catalogue,env,url.searchParams,recipient?publicEntryPath:undefined);
+    const response=readResponse(request,html,'text/html; charset=utf-8');
+    const query=url.searchParams.toString();
+    response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
+    return response;
+  } catch(error) {
+    return readResponse(request,JSON.stringify({error:error instanceof Refusal?error.code:'storage_unavailable'}),
+      'application/json; charset=utf-8',error instanceof Refusal?error.status:503);
+  }
+}
+
+export async function researchResponse(request:Request, url:URL, env:Environment,recipient=false):Promise<Response|undefined> {
+  if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,recipient);
   if(url.search) return;
-  if(recipientEnv && url.pathname===publicEntryPath)
-    return request.method==='GET' || request.method==='HEAD'
-      ? readResponse(request,JSON.stringify(await publicEntry(recipientEnv)),'application/json; charset=utf-8') : readOnly();
+  if(recipient && url.pathname===publicEntryPath) {
+    if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
+    const entry=readResponse(request,JSON.stringify(await publicEntry(env)),'application/json; charset=utf-8');
+    entry.headers.set('Link','</explore.json>; rel="search"; type="application/json"');
+    return entry;
+  }
   if(url.pathname==='/auth/style.css' && request.method==='GET')
     return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
   const page=publicResearchPages.get(url.pathname);
   if(page) return request.method==='GET' || request.method==='HEAD'
-    ? readResponse(request,page,'text/html; charset=utf-8') : readOnly();
+    ? readResponse(request,page(env),'text/html; charset=utf-8') : readOnly();
 }
 
 export async function directoryResponse(
@@ -68,11 +90,12 @@ export async function directoryResponse(
   const brief=recipient && path.match(/^\/public-requests\/([a-f0-9-]{36})(\.json)?$/);
   const emailBrief=!!brief && emailApplicantMode(env);
   if(!directoryEnabled(env) && !emailBrief) return;
-  if(!list && !css && !brief && (recipient || !(path.startsWith('/research/') || path==='/auth/style.css'))) return;
+  if(!list && !css && !brief && (recipient || !(path.startsWith('/research/') || path==='/auth/style.css' || explorePath(path)))) return;
   try {
     if(url.origin!==env.APP_ORIGIN || (request.headers.has('origin') && request.headers.get('origin')!==env.APP_ORIGIN))
       fail('scope_denied',403);
-    if(!list && !css && !brief) return researchResponse(request,url);
+    if(explorePath(path))return exploreResponse(request,url,env,false);
+    if(!list && !css && !brief) return researchResponse(request,url,env);
     if(request.method!=='GET' && request.method!=='HEAD') return readOnly();
     if(css && !url.search) return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
     const responseOrigin=recipient ? requestOrigin(env) : env.APP_ORIGIN;
@@ -82,7 +105,7 @@ export async function directoryResponse(
       if(path.endsWith('.json'))return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
       const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(url.searchParams)
         && await recipient.canStartProject();
-      return readResponse(request,directoryPage(result,url.searchParams,canStartProject),'text/html; charset=utf-8');
+      return readResponse(request,directoryPage(result,url.searchParams,canStartProject,env),'text/html; charset=utf-8');
     }
     if(brief && !url.search && responseOrigin && UUID.test(brief[1])) {
       const dbEnv={...env,DB:boundedDatabase(env.DB)};
@@ -92,14 +115,14 @@ export async function directoryResponse(
       if(!emailBrief && !await directoryHasRequest(dbEnv,brief[1]))fail('not_found',404);
       const view=await readPublicRequest(dbEnv,brief[1],responseOrigin);
       if(!emailBrief && (!view.available || !view.intake || !await directoryHasRequest(dbEnv,brief[1])))fail('not_found',404);
-      const response=publicRequestResponse(view,Boolean(brief[2]));
+      const response=publicRequestResponse(view,Boolean(brief[2]),200,env,true);
       return request.method==='HEAD' ? new Response(null,{headers:response.headers}) : response;
     }
     fail('not_found',404);
   } catch(e) {
     const status=e instanceof Refusal ? e.status : 503;
     if(path==='/public-projects' && status===503)
-      return readResponse(request,directoryPage(null,url.searchParams,false),'text/html; charset=utf-8',status);
+      return readResponse(request,directoryPage(null,url.searchParams,false,env),'text/html; charset=utf-8',status);
     return new Response(request.method==='HEAD' ? null : JSON.stringify({error:e instanceof Refusal ? e.code : 'storage_unavailable'}),
       {status,headers:{...headers,'Content-Type':'application/json'}});
   }

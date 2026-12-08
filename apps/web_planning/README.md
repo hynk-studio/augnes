@@ -48,9 +48,18 @@ open request, choose **Apply or check my application**. When the deployment
 offers email applications, sign in with your own email to submit an offer and
 bookmark its address to check the decision later.
 
+**Explore** at `/explore` searches published studies and owner-listed
+projects. Its JSON alternate at `/explore.json` takes the same query.
+Filtering to open requests uses the public directory's current intake.
+The recipient Worker can also show the studies with the directory disabled.
+Each study links an observation to its annotation and published source.
+
 On a deployment with the verified-email home enabled, open the ordinary Web
-address and sign in using your own email. Your home initially shows **Shared
-with you** and an empty list. A project owner opens a saved work, chooses
+address and sign in using your own email. An empty workspace offers a first-visit
+question. This browser remembers that choice of presentation for each signed-in
+account. Existing work and invitations take priority, and direct links open
+their original destination. In **Your projects**, **Resume saved work** opens
+the selected project's continuing work. A project owner opens a saved work, chooses
 **Share this saved work**, enters your email, purpose and expiry, and chooses
 **Read only** or **Read and add updates** before confirming the disclosure. You
 can sign in for the first time after the owner shares. Refreshing home discovers
@@ -59,6 +68,11 @@ saved history and attachments. With an update allowance you can append an
 attributed update and reopen it from home to read the saved revision. The owner
 can revoke the grant on the same screen. Reading continues after the last
 allowed update until expiry or revocation.
+
+In an open work, select a source note to read its attribution and recorded
+dependencies beside the saved text. **Exact source record** includes a link to
+the particular note and revision. Reopening it checks current access. **Handoff**
+shows the recorded revision and any next action or review the work contains.
 
 `GET /api/shared-work` returns this verified recipient's active grants across
 the deployment workspace, with up to 20 items and an optional `next` cursor.

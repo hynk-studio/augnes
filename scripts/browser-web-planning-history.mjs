@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 
-export async function browserRetainedNotes({a,click,set,settled,saved,wait,checks}) {
+export async function browserRetainedNotes({a,click,set,settled,saved,wait,navigate,checks}) {
  const quote='Read the nine-line excerpt only with the translator credit. '+('Catalogue reference '+ 'A'.repeat(90)+'. ').repeat(4).trimEnd();
  const credit='Credit the translation to Mina Seo; print permission is still unknown.';
  const follow='Introduce the nine lines aloud with Mina Seo’s credit. Ask separately before printing.';
@@ -11,7 +11,22 @@ export async function browserRetainedNotes({a,click,set,settled,saved,wait,check
  await add(credit,'Translation desk');await add(quote,'Reading agreement');
  await a.eval("(()=>{const d=$('notes').lastElementChild.querySelector('.dependencies');d.options[0].selected=true;d.dispatchEvent(new Event('change',{bubbles:true}));})()");
  await save(1);const source=await a.eval('saved');
+ const binding=() => a.eval("JSON.parse(document.querySelector('#work-record .record-binding pre').textContent)");
+ await a.eval("document.querySelectorAll('#work-record .record-pick')[1].focus()");
+ for(const type of ['keyDown','keyUp'])await a.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+ const savedQuote=await binding();
+ assert.deepEqual(savedQuote.source,source.sources.find(n=>n.bounded_summary===quote));
+ assert.equal(savedQuote.fingerprint,source.fingerprint);
+ assert.deepEqual([savedQuote.workspace_id,savedQuote.project_id,savedQuote.author_ref],[source.workspace_id,source.project_id,source.author_ref]);
+ const pinned=await a.eval("document.querySelector('#work-record .record-binding a').href");
+ await a.eval("document.querySelector('#work-record .record-note button').click()");
+ assert.equal((await binding()).source.bounded_summary,credit);
+ assert(await a.eval("document.activeElement.matches('.record-pick[aria-pressed=true]')"));
+ await a.eval("(()=>{const input=$('notes').firstElementChild.querySelector('[data-field=text]');input.value='Unsubmitted change to the credit';input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ assert.match(await a.eval("document.querySelector('.record-working').innerText"),/Working draft · unsaved[\s\S]*Unsubmitted change to the credit/);
+ assert.equal((await binding()).source.bounded_summary,credit,'the saved annotation remains pinned during a draft edit');
  await a.eval("while($('notes').firstElementChild)$('notes').firstElementChild.querySelector('button').click()");
+ assert.match(await a.eval("document.querySelector('.record-working').innerText"),/Removed from the working selection/);
  await set(a,'goal','Prepare the evening programme');await save(2);
  await add('The reading is scheduled before the break.','Current programme');await save(3);
  await set(a,'non-goals','Preserve the unsaved programme edit.');
@@ -42,8 +57,20 @@ export async function browserRetainedNotes({a,click,set,settled,saved,wait,check
    assert((await a.eval("$('context-view').innerText")).includes(text));
  }
  assert.equal(after.sources.find(n=>n.bounded_summary===follow).compatibility_source_ref.external_id,after.author_ref);
+ await a.eval(`[...document.querySelectorAll('#work-record .record-pick')].find(b=>b.querySelector('.note-text').textContent===${JSON.stringify(quote)}).click()`);
+ const origin=await a.eval("document.querySelector('#work-record .record-note > a').href");
+ assert.equal(origin,pinned);
+ await navigate(a,'about:blank');await navigate(a,origin);
+ await wait(()=>a.eval("document.querySelector('#work-record .record-binding pre')?.textContent.includes('sha256:')"),'cold-open a cited saved source');
+ await settled(a);
+ assert.deepEqual(await binding(),savedQuote);
+ assert.equal(await a.eval('saved.revision'),4,'the editor keeps the current saved head while the reader opens its historical citation');
+ assert.equal(await a.eval("$('work-navigation').open"),false,'a reopened record leaves room for the source on mobile');
+ await a.eval("document.querySelector('#work-navigation > summary').focus()");
+ for(const type of ['keyDown','keyUp'])await a.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+ assert(await a.eval("$('work-navigation').open && $('new-work').getClientRects().length>0"),'the saved-work menu reopens from the keyboard');
  await a.send('Emulation.clearDeviceMetricsOverride');
- checks.push('library reading: r1 terms excluded at r2, continued at r3, desktop keyboard exact reuse and required credit, 390px touch authored adaptation; preserved unrelated draft and reopened r4');
+ checks.push('library reading: r1 source and required credit selected by keyboard, r2 exclusion, r3 continuation, 390px touch authored adaptation, preserved r4 draft and exact historical source link reopened');
  return after.work_id;
 }
 

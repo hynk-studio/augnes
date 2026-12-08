@@ -4,14 +4,17 @@ import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, 
 import { emailApplicantMode, listingProjectId, login, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
-import { UUID } from './contract';
+import { hash, UUID } from './contract';
+import { rememberWorkspaceVisit, workspaceVisitCookie } from './workspace-home';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
 import { browseDirectoryLink, directoryResponse, publicEntry, publicEntryPath, researchResponse } from './project-directory-http';
-import { publicResearchHome } from './public-research';
+import { exploreSearch } from './public-explore';
+import { publicBrowseHeader, publicResearchHome, publicSpecimen } from './public-research';
 import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
+import { workspaceAssetResponse } from './workspace-assets';
 
 type RecipientEnvironment = Environment & { WORKOS_CLIENT_ID: string; WORKOS_ISSUER: string; WORKOS_COOKIE_PASSWORD: string };
 const cookiePrefix='__Host-';
@@ -50,7 +53,7 @@ function withCookies(response:Response,bag?:HeadersBag) {
   return response;
 }
 const headers={'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','Vary':'Cookie',
-  'Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self'",
+  'Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self'; img-src 'self'; font-src 'self'",
   'X-Content-Type-Options':'nosniff','X-Web-Planning-Response':'1','X-Robots-Tag':'noindex, nofollow'};
 function denied(status:number) {
   return Response.json({error:status===503?'signin_unavailable':'access_denied'},{status,headers});
@@ -83,20 +86,21 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
   const loginForm='<form method="post" action="'+action+'"><button>'+button+'</button></form>';
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
-  const body=entry ? `<h1>${entry.title}</h1><p>${entry.description}</p>
-    <ul aria-label="Ways to use Augnes">
+  const body=entry ? `<div class="entry-feature"><div><h1>${entry.title}</h1><p>${entry.description}</p>
+    <ul class="entry-routes" aria-label="Ways to use Augnes">
       <li><a href="#public-research">Explore public evidence</a></li>
       ${entry.open_requests ? `<li><a href="${entry.open_requests.html}" aria-describedby="request-status">Find work to contribute to</a>
         <div id="request-status">${entry.open_requests.message}</div></li>` : ''}
       <li><a href="${entry.private_work.url}">Sign in to return to your work</a></li>
     </ul>
+    ${exploreSearch(!!entry.directory)}</div>${publicSpecimen}</div>
     ${publicResearchHome}${entry.directory ? browseDirectoryLink : ''}
     <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
     <p>Use the email for your project or invitation.</p>${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}${loginForm}</section>
     <p><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a></p>`
     : '<h1>'+title+'</h1>'+homeLink+loginForm;
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
-    (entry?.title??title)+' · Augnes</title>'+alternate+'<link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main>'+
+    (entry?.title??title)+' · Augnes</title>'+alternate+'<link rel="stylesheet" href="/auth/style.css"></head><body>'+publicBrowseHeader+'<main class="public-entry">'+
     body+signInHelp+'</main></body></html>',
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
@@ -130,11 +134,13 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
   if(!sharedHomeEnabled(env))return denied(503);
   const origin=request.headers.get('Origin');
   if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
+  const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
+  if(asset)return asset;
   const participant = await participantMcpResponse(request, env, url);
   if (participant) return participant;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
-  const publicRead=await researchResponse(request,url,env) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
+  const publicRead=await researchResponse(request,url,env,true) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
   if(publicRead) return publicRead;
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){
@@ -166,11 +172,14 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
     if(!code || !state || code.length>2048 || state.length>4096 || ['code','state'].some(k=>url.searchParams.getAll(k).length!==1))return signin('/',env,400);
     try {
       const result=await service.handleCallback(request,undefined,{code,state});
-      if(!verifiedEmail(result.authResponse.user) || result.authResponse.impersonator){
+      const email=verifiedEmail(result.authResponse.user);
+      if(!email || result.authResponse.impersonator){
         const response=withCookies(await signin('/',env,403),(await service.clearSession(undefined)).headers);
         return withCookies(response,(await service.clearPendingVerifier(undefined,{state})).headers);
       }
-      return withCookies(redirect(entryPath(result.returnPathname,env)?result.returnPathname:'/'),result.headers);
+      const destination=entryPath(result.returnPathname,env)?result.returnPathname:'/';
+      const response=withCookies(redirect(destination),result.headers);
+      return destination==='/'?response:rememberWorkspaceVisit(response,workspaceVisitCookie(request,env,hash(email)));
     } catch {
       return withCookies(await signin('/',env,400),(await service.clearPendingVerifier(undefined,{state})).headers);
     }

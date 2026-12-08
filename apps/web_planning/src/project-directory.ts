@@ -184,7 +184,7 @@ export async function listedRequestStatus(env:Environment) {
   }
 }
 
-function directoryQuery(params:URLSearchParams) {
+export function directoryQuery(params:URLSearchParams) {
   for(const key of params.keys()){
     if(!['q','open','cursor'].includes(key) || params.getAll(key).length!==1)fail('invalid_directory_query',400);
   }

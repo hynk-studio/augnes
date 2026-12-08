@@ -4,28 +4,37 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 
+const descendants=node=>node.children.flatMap(child=>[child,...descendants(child)]);
+
 export async function checkContinuationClient(){
-  const scripts=['../apps/web_planning/src/continuation-client.js.txt','../apps/augnes_apps/scripts/exchange-image.cjs',
+  const scripts=['../apps/web_planning/src/continuation-client.js.txt','../apps/web_planning/src/record-workspace.js.txt','../apps/augnes_apps/scripts/exchange-image.cjs',
     '../apps/web_planning/src/original-image.js.txt'];
   const source=(await Promise.all(scripts.map(file=>readFile(new URL(file,import.meta.url),'utf8')))).join('\n');
   const head={revision:1,fingerprint:'sha256:'+'a'.repeat(64),definition:{goal:'Retain the venue conditions',success_criteria:['Confirm arrival']},sources:[],files:[]};
-  async function client(manage,storage=new Map()){
-    const elements=new Map(),posts=[],responses=[],events=new Map();let denied=false,reloads=0,readValue,readFailure;
+  async function client(manage,storage=new Map(),options={}){
+    const elements=new Map(),posts=[],reads=[],responses=[],events=new Map();let denied=false,reloads=0,readValue=options.initial,readFailure;
     const element=id=>{
       if(!elements.has(id))elements.set(id,{
-        value:'',disabled:false,hidden:false,textContent:'',children:[],
+        value:'',disabled:false,hidden:false,textContent:'',children:[],attributes:new Map(),
         get selectedOptions(){return this.children.filter(child=>child.value===this.value);},
-        replaceChildren(){this.children=[];},
-        append(...items){this.children.push(...items);},
+        setAttribute(name,value){this.attributes.set(name,value);},
+        getAttribute(name){return this.attributes.get(name);},
+        focus(){this.focused=true;},
+        querySelector(selector){return descendants(this).find(child=>selector.startsWith('.')?child.className===selector.slice(1):selector.split(', ').includes(child.tag));},
+        replaceChildren(...items){this.textContent='';this.children=[];this.append(...items);},
+        replaceWith(item){const siblings=this.parentElement.children;siblings[siblings.indexOf(this)]=item;item.parentElement=this.parentElement;},
+        append(...items){for(const item of items){item.parentElement=this;this.children.push(item);}},
       });
       return elements.get(id);
     };
-    const meta={workspace:'workspace',project:'project','continuation-id':'work-or-grant','continuation-mode':manage?'manage':'continue','csrf-token':'csrf'};
+    const meta={workspace:'workspace',project:'project','continuation-id':'work-or-grant','continuation-mode':options.mode??(manage?'manage':'continue'),'csrf-token':'csrf'};
+    const location={hash:options.hash??'',reload(){reloads++;}};
     const context=vm.createContext({console,crypto,AbortSignal,Error,JSON,
-      window:{addEventListener:(event,fn)=>events.set(event,fn)},location:{reload(){reloads++;}},
+      window:{addEventListener:(event,fn)=>events.set(event,fn)},location,
       sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
       document:{querySelector:q=>({content:meta[q.match(/name="([^"]+)"/)[1]]}),getElementById:element,createElement:tag=>Object.assign(element(crypto.randomUUID()),{tag}),querySelectorAll:()=>[...elements.values()]},
       fetch:async(path,options)=>{
+        if(options.method==='GET')reads.push(path);
         if(denied)return new Response('{"error":"access_denied"}',{status:403,headers:{'X-Web-Planning-Response':'1'}});
         let status=200,value;
         if(options.method==='POST'){posts.push({path,body:JSON.parse(options.body)});({status=200,value}=responses.shift()??{});}
@@ -37,7 +46,8 @@ export async function checkContinuationClient(){
     new vm.Script(source).runInContext(context);
     const settled=async()=>{for(let i=0;i<100&&vm.runInContext('busy',context);i++)await new Promise(setImmediate);assert.equal(vm.runInContext('busy',context),false);};
     await settled();
-    return {element,posts,responses,events,storage,settled,read(value){readValue=value;},failRead(status){readFailure=status;},deny(){denied=true;},reloads:()=>reloads};
+    return {element,posts,reads,responses,events,storage,settled,read(value){readValue=value;},failRead(status){readFailure=status;},deny(){denied=true;},reloads:()=>reloads,
+      visit(hash){location.hash=hash;events.get('hashchange')();}};
   }
   const owner=await client(true);
   for(const [id,value] of Object.entries({recipient:'private@example.test',obligation:'Private unfinished obligation',expires:'2030-01-01T12:00','max-updates':'2'}))owner.element(id).value=value;
@@ -64,6 +74,77 @@ export async function checkContinuationClient(){
   assert.equal(fresh.element('work-context').children.length,0);assert.equal(fresh.element('report').value,'');assert.equal(fresh.element('update-submit').disabled,true);
   fresh.events.get('pageshow')({persisted:true});assert.equal(fresh.reloads(),1,'back/forward restoration must reauthorize');
   const regressions=await Promise.allSettled([
+    (async()=>{
+      const digest=char=>'sha256:'+char.repeat(64);
+      const work='802de492-a6d3-4713-8c3e-33d44378281f',other='51465e9f-60f8-4c2c-978a-ad109b3122ce';
+      const note=(char,summary,by,label)=>({source_ref:digest(char),why_included:label,bounded_summary:summary,trust_class:'user_provided',
+        compatibility_source_ref:{external_id:by},currentness:{status:'unknown'},external_ref:{observed_at:'2026-01-01T10:00:00.000Z'}});
+      const scope={workspace_id:'workspace',project_id:'project',author_ref:'owner'};
+      const credit=note('1','Credit the translator.','Translation desk','Unclassified / needs review');
+      const clause=note('2','Ask about print permission.','Reading agreement','Next check');
+      const revised=note('3','Only the reading has been confirmed.','Witness report','New candidate');
+      const first={...head,...scope,work_id:work,fingerprint:digest('a'),sources:[credit,clause],relations:{materials:[
+        {source_ref:credit.source_ref,kind:'authored',dependencies:[],from:null},
+        {source_ref:clause.source_ref,kind:'authored',dependencies:[credit.source_ref],from:null},
+      ]}};
+      const ref=(revision,source)=>({work_id:revision.work_id,revision:revision.revision,fingerprint:revision.fingerprint,source_ref:source.source_ref});
+      const hash=r=>'#work='+r.work_id+'&revision='+r.revision+'&fingerprint='+r.fingerprint+'&note='+r.source_ref;
+      const outside={work_id:other,revision:1,fingerprint:digest('c')};
+      const next={...first,revision:2,fingerprint:digest('b'),predecessor:first.fingerprint,sources:[credit,revised],relations:{
+        materials:[{source_ref:credit.source_ref,from:ref(first,credit),kind:'inherited',dependencies:[]},
+          {source_ref:revised.source_ref,from:{...outside,source_ref:revised.source_ref},kind:'incorporated',dependencies:[credit.source_ref]}],
+        review:{source:outside,target:{work_id:work,revision:1,fingerprint:first.fingerprint},next_question:'Check print permission.',
+          dispositions:[{source_ref:revised.source_ref,disposition:'incorporated',rationale:'Keep the stated limit.'}]},
+      }};
+      const misplaced={...first,project_id:'another-project',work_id:other,fingerprint:outside.fingerprint,sources:[revised]};
+      const history=[first,next,misplaced];
+      const c=await client(false,new Map(),{mode:'read-only',hash:hash(ref(first,clause)),initial:{saved:next,history}});
+      const box=()=>c.element('work-context').querySelector('.record-workspace');
+      const nodes=()=>descendants(box());
+      const button=prefix=>nodes().find(e=>e.tag==='button' && e.textContent.startsWith(prefix));
+      const link=prefix=>nodes().find(e=>e.tag==='a' && e.textContent.startsWith(prefix));
+      const has=text=>nodes().some(e=>e.textContent===text);
+      const selected=()=>nodes().find(e=>e.className==='record-pick' && e.getAttribute('aria-pressed')==='true');
+      const entry=()=>JSON.parse(nodes().find(e=>e.tag==='pre').textContent);
+      assert(has('Cited revision 1 · Current work is revision 2.'));
+      assert.equal(selected().children[1].textContent,clause.bounded_summary);
+      assert.deepEqual(entry(),{...scope,...ref(first,clause),source:clause,material:first.relations.materials[1],required_by:[],comparison:null});
+      assert.equal(link('Reopen this exact note').href,hash(ref(first,clause)));
+      assert.equal(link('Reopen this exact note').target,'_blank');
+      assert(has('Reading agreement') && has('Next check'));
+      const observed=nodes().find(e=>e.tag==='time');
+      assert.equal(observed.dateTime,clause.external_ref.observed_at);
+      assert.match(observed.textContent,/1 Jan 2026, 10:00 UTC/);
+      button('Inspect required note').onclick();
+      assert.equal(entry().source.source_ref,credit.source_ref);
+      assert.deepEqual(entry().required_by,[clause.source_ref]);
+      assert(selected().focused && button('Required by note'));
+      button('Return to cited note').onclick();
+      assert.equal(entry().source.source_ref,clause.source_ref);
+      c.visit(hash(ref(next,credit)));
+      assert.equal(link('Inspect cited origin').href,hash(ref(first,credit)));
+      c.visit(hash(ref(next,revised)));
+      assert(has('The cited origin at revision 1 is outside this shared history.'));
+      assert.equal(link('Inspect cited origin'),undefined);
+      assert.equal(entry().comparison.disposition.rationale,'Keep the stated limit.');
+      const changedReview={...next,relations:{...next.relations,review:{...next.relations.review,source:{...outside,fingerprint:digest('f')}}}};
+      c.read({saved:changedReview,history:[first,changedReview,misplaced]});await c.element('refresh').onclick();
+      assert.equal(entry().comparison,null,'a matching source_ref in a different reviewed occurrence cannot supply a judgment');
+      for(const invalid of [hash(ref(misplaced,revised)),hash({...ref(first,clause),fingerprint:next.fingerprint}),
+        hash({...ref(first,clause),source_ref:revised.source_ref}),'#work='+work+'&revision=1']){
+        c.visit(invalid);
+        assert(button('Read current revision 2') && !nodes().some(e=>e.tag==='pre'),'an unverified pin requires an explicit fallback');
+      }
+      button('Read current revision').onclick();assert.equal(entry().revision,2);
+      assert.deepEqual(c.reads,['/api/continuation/work-or-grant','/api/continuation/work-or-grant'],'selection uses only the granted history');
+      assert.equal(c.posts.length,0);
+      c.deny();await c.element('refresh').onclick();
+      assert.equal(c.element('work-context').children.length,0);
+      c.visit(hash(ref(first,clause)));assert.equal(c.element('work-context').children.length,0,'a URL change cannot revive revoked content');
+      const erased=await client(false,new Map(),{mode:'read-only',initial:{saved:next,history}});
+      erased.failRead(410);await erased.element('refresh').onclick();
+      assert.equal(erased.element('work-context').children.length,0,'an erased work cannot retain a cached shared record');
+    })(),
     (async()=>{
       const c=await client(false);c.element('report').value='Confirmed report';c.element('next-action').value='Confirmed next step';
       c.responses.push({value:{outcome:'saved',saved:{...head,revision:2}}});c.failRead(503);

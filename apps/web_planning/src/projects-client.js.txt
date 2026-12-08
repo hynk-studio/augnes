@@ -84,17 +84,25 @@ async function projects(more=false){
   const data=await projectRequest('/api/projects'+(more&&next?'?cursor='+next:''));
   if(denied)return;if(!more)p('projects').replaceChildren();
   for(const project of data.projects){
+    const projectUrl='/?project='+project.project_id;
     const li=document.createElement('li'),a=document.createElement('a');
-    a.href='/?project='+project.project_id;a.textContent=project.name;li.append(a);
-    if(project.continuation_work_id)li.append(savedPlanPreview(project));
+    a.href=projectUrl;a.textContent=project.name;li.append(a);
+    if(project.continuation_work_id && project.continuation_available!==false){
+      const resume=document.createElement('a');
+      resume.className='project-resume';
+      resume.href=projectUrl+'#work='+project.continuation_work_id;
+      resume.textContent='Resume saved work';
+      resume.setAttribute('aria-label','Resume saved work for '+project.name);
+      li.append(resume,savedPlanPreview(project));
+    }
     p('projects').append(li);
   }
   if(p('project-entry').hasAttribute('data-beta-author')){
     const empty=!p('projects').children.length;
     p('project-creation').hidden=!empty;
-    p('project-creation').open=empty;
+    p('project-creation').open=empty && !p('project-entry').hasAttribute('data-received-work');
   }
-  next=data.next;p('projects-more').hidden=!next;p('project-status').textContent=p('projects').children.length?'Choose a project to reopen its current work.':'No projects yet. Create one to retain your purpose and next step.';
+  next=data.next;p('projects-more').hidden=!next;p('project-status').textContent=p('projects').children.length?'Choose a project to open.':'No projects yet. Create one to retain your purpose and next step.';
 }
 function report(e){if(!denied)p('project-status').textContent=String(e.message);}
 p('projects-refresh').onclick=()=>projects().catch(report);

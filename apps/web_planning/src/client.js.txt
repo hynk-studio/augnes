@@ -15,7 +15,11 @@ let work=null,saved=null,saveTicket=null,pending=null,reviewed=null,dirty=false,
 let relationPending=null,relationUnknown=false,directionDirty=false,comparison=null,comparisonCurrent=false,branchCursor=null,accessLost=false;
 let capacityEpoch=0,capacityTimer=null,capacityInFlight=false,capacityQueued=false;
 const binding=r=>r?{revision:r.revision,fingerprint:r.fingerprint}:{revision:0,fingerprint:null};
-function status(text){$('status').textContent=text;}
+function status(text,quiet=false){
+  const message=$('status');
+  message.classList.toggle('sr-only',quiet);
+  message.textContent=text;
+}
 function reportError(text,focus=true){status(text);if(accessLost||!focus)return;const target=$('status');target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
 function deny(){
   // Late responses still reject, but the first denial owns the cleared view.
@@ -29,7 +33,17 @@ async function request(path,body){
   // product data. An ordinary storage/transport failure still retains the draft.
   if(accessLost||response.status===403||response.status===401||response.type==='opaqueredirect'||
     (response.ok&&response.headers.get('X-Web-Planning-Response')!=='1')){deny();throw new Error('access_denied');}
-  if(!response.ok){let code='storage_unavailable';try{code=(await response.json()).error;}catch{};const e=new Error(code);e.status=response.status;throw e;}
+  if(!response.ok){
+    let code='storage_unavailable';try{code=(await response.json()).error;}catch{}
+    if(saved && ['work_erased','work_not_found'].includes(code)){
+      const own='/api/work/'+saved.work_id;
+      if([own,own+'/history',own+'/history?view=notes',own+'/context',own+'/save'].includes(path)){
+        const panel=$('work-record');panel.dataset.unavailable=saved.work_id;
+        panel.replaceChildren(recordElement('p','This work is no longer available.'));
+      }
+    }
+    const e=new Error(code);e.status=response.status;throw e;
+  }
   return response;
 }
 async function readPrivate(response,format){const data=await response[format]();if(accessLost)throw new Error('access_denied');return data;}
@@ -66,7 +80,10 @@ function changed(event){
   for(const row of $('notes').children)if(row._original && [...row.querySelectorAll('[data-field]')].some(e=>(e.dataset.field==='observed_at'?(e.value||null):e.value)!==row._note[e.dataset.field]))row.querySelector('[data-field=provenance]').value='derived_interpretation';
   if(event?.target.matches('[data-field=text]'))syncDependencies();
   saveTicket=null;
-  dirty=true;$('saved-label').textContent=saved?`Unsaved edits · based on revision ${saved.revision}`:'Unsaved draft';reviewChanges();queueCapacity();
+  dirty=true;$('saved-label').textContent=saved?`Unsaved edits · based on revision ${saved.revision}`:'Unsaved draft';
+  const working=document.querySelector('#work-record .record-working');
+  if(working)showWorkingSource(working,saved?.sources.find(n=>n.source_ref===working.getAttribute('data-source-ref')));
+  reviewChanges();queueCapacity();
 }
 // Compare authored meaning only; keep raw input intact for the server's validation.
 function definitionComparison(value){return typeof value==='string'?value.trim():[...new Set(value.map(v=>v.trim()).filter(Boolean))].sort();}
@@ -90,20 +107,68 @@ function reviewChanges(){const d=draft();const lines=[];
     if(!lines.length)lines.push('No definition or selection edits. An unchanged save acknowledges the existing revision.');}
   $('change-list').textContent=lines.join(' ');
 }
-async function show(r=null,exchanges=null,releaseWaitCount){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+function showWorkingSource(panel,note){
+  panel.replaceChildren();panel.hidden=true;
+  if(!dirty || !note)return;
+  const row=[...$('notes').children].find(item=>item._original===note.source_ref);
+  const heading=recordElement('h4','Working draft · unsaved');
+  if(!row){
+    panel.append(heading,recordElement('p','Removed from the working selection.'));
+    panel.hidden=false;
+    return;
+  }
+  const original=noteInput(note),fields={text:'Text',source:'Attribution',label:'Note type',provenance:'Provenance',observed_at:'Observed'};
+  const changes=recordElement('dl');
+  for(const input of row.querySelectorAll('[data-field]')){
+    const key=input.dataset.field;
+    if(input.value!==(original[key]??''))changes.append(recordPair(fields[key],input.value||'Cleared in this draft'));
+  }
+  if(changes.children.length){panel.append(heading,changes);panel.hidden=false;}
+}
+async function showOwnerRecord(head,citation=null){
+  const panel=$('work-record');
+  panel.replaceChildren();
+  panel.hidden=!head;
+  if(!head)return;
+  if(panel.dataset.unavailable===head.work_id){
+    panel.append(recordElement('p','This work is no longer available.'));
+    return;
+  }
+  if(!citation){
+    panel.append(recordWorkspace(head,head,null,{workingSource:showWorkingSource}));
+    return;
+  }
+  let revision=citedRecord([head],citation,scope);
+  if(!revision && citation.work_id===head.work_id && citation.revision!==head.revision){
+    const pendingRead=document.createTextNode('Reading the cited revision…');
+    panel.append(pendingRead);
+    try{
+      const {revisions}=await api('/api/work/'+head.work_id+'/history');
+      revision=citedRecord(revisions,citation,scope);
+    }catch(error){
+      if(accessLost)throw error;
+    }
+    if(accessLost || saved!==head || !pendingRead.isConnected)return;
+  }
+  panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,{workingSource:showWorkingSource}));
+}
+async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   $('editor').hidden=false;document.querySelector('.intro').hidden=true;
   $('goal').value=r?.definition.goal??'';$('criteria').value=(r?.definition.success_criteria??[]).join('\n');$('non-goals').value=(r?.definition.non_goals??[]).join('\n');
   criteriaError();
   $('notes').replaceChildren();for(const n of r?.sources??[])noteRow(noteInput(n),n.source_ref);const rows=[...$('notes').children];for(const row of rows){const m=r?.relations?.materials.find(m=>m.source_ref===row._original);row._depIds=(m?.dependencies??[]).map(ref=>rows.find(n=>n._original===ref)?.id??'missing:'+ref);}syncDependencies();resetDirections();
-  $('editor-title').textContent=r?'Continue your work':'New work';$('saved-label').textContent=r?`Saved revision ${r.revision} · ${r.recorded_at}`:'Unsaved draft';
+  $('editor-title').textContent=r?r.definition.goal:'New work';
+  $('saved-label').textContent=r?'Saved revision '+r.revision+' · ':'Unsaved draft';
+  if(r?.recorded_at)$('saved-label').append(recordTime(r.recorded_at));
   for(const id of ['saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
   for(const id of ['uncertain','conflict','rebase-draft','erase-confirm'])$(id).hidden=true;
   for(const id of ['context-view','conflict-latest','history-view','search-view'])$(id).replaceChildren();
   $('search-view').hidden=true;
   $('edit-fields').disabled=false;$('save').disabled=false;reviewChanges();queueCapacity();
+  const recordRead=showOwnerRecord(r,citation);
   showReleaseWaitEditor(r,releaseWaitCount);
   openExchanges(r,exchanges);
-  if(r)await restoreReassessments(r.work_id);
+  await Promise.all([recordRead,r&&restoreReassessments(r.work_id)]);
   if(!current())return;
   await reopenAuthored(r,current);
   if(!current())return;
@@ -176,7 +241,14 @@ async function checkCapacity(epoch){
 }
 let listEpoch=0, openEpoch=0, inputEpoch=0;
 for(const event of ['input','change']) $('private-view').addEventListener(event,()=>inputEpoch++,true);
-async function openWork(id,listed=null,record=null){
+const compactWorkspace=window.matchMedia('(max-width: 720px)');
+function fitWorkNavigation(){
+  const menu=$('work-navigation');
+  if(!menu)return;
+  menu.open=!compactWorkspace.matches || !saved;
+}
+compactWorkspace.addEventListener('change',fitWorkNavigation);
+async function openWork(id,listed=null,record=null,citation=null){
   if(!mayLeave()){status(pending?'Resolve the pending save before leaving this work.':'Unsaved edits retained.');return;}
   const epoch=++openEpoch, edits=inputEpoch, previousWork=work;
   let data;
@@ -191,13 +263,14 @@ async function openWork(id,listed=null,record=null){
     (record&&!data.exchanges.items.some(x=>x.ref.work_id===id&&x.ref.revision===record.revision&&x.ref.fingerprint===record.fingerprint))){
     status('The selected version could not be confirmed. Refresh the work list.');return;
   }
-  work=id;await show(data.saved,data.exchanges,data.release_wait_count??0);
+  work=id;await show(data.saved,data.exchanges,data.release_wait_count??0,citation);
   if(accessLost||epoch!==openEpoch)return;
+  fitWorkNavigation();
   if(record)$('exchange-version-'+record.revision)?.focus();
   else if(listed)$('editor-title').focus();
-  status(listed&&listed.fingerprint!==data.saved.fingerprint?
-    'This work changed since it was listed. Showing its saved revision '+data.saved.revision+'.':
-    'Reopened from the server. Select Saved context for a fresh exact-revision read.');
+  if(listed&&listed.fingerprint!==data.saved.fingerprint)
+    status('This work changed since it was listed. Showing its saved revision '+data.saved.revision+'.');
+  else status('Reopened saved revision '+data.saved.revision+'.',true);
 }
 function workListRow(item,releaseChecks){
   const li=document.createElement('li');
@@ -286,7 +359,7 @@ async function dispatch(){
       const limited=e.message==='beta_work_limit';
       $('conflict').hidden=limited;reportError(limited?messages.beta_work_limit:'Save refused. Your draft remains intact. Review the latest saved version.',edits===inputEpoch);}
     else if(e.status===422||e.status===413){pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;criteriaRefused(e,criteria);reportError('Save refused: '+(messages[e.message]??e.message.replaceAll('_',' '))+'. No clipping or partial save was performed.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');}
-    else if(e.status===410){pending=null;$('uncertain').hidden=true;$('context-view').replaceChildren();status(messages.work_erased);}
+    else if(e.status===410){pending=null;$('uncertain').hidden=true;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
     else{$('uncertain').hidden=false;status('Save outcome unknown. Keep this tab open and check the original request.');}
     queueCapacity();return;}
   await acknowledged(data.saved);
@@ -313,7 +386,7 @@ $('refresh-work').onclick=()=>run(()=>openWork(work));
 $('resolve-save').onclick=()=>runWorkChange(async()=>{const r=await api('/api/work/'+work+'/resolve',pending);if(r.outcome==='saved')await acknowledged(r.saved);else status('The original request is not visible yet. Its outcome remains unknown; any explicit retry uses the same request and material.');});
 $('retry-save').onclick=()=>runWorkChange(dispatch);
 $('review-latest').onclick=()=>run(async()=>{const r=await api('/api/work/'+work);reviewed=r.saved;reviewedReleaseWaitCount=r.release_wait_count??0;const html=await readPrivate(await request('/api/work/'+work+'/context',{expected:binding(reviewed)}),'text');showSavedContext($('conflict-latest'),html);await compareAuthored(reviewed);$('rebase-draft').hidden=false;status('Compare this saved version with your retained draft before choosing a new base.');});
-$('rebase-draft').onclick=()=>{if(!reviewed)return;if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}invalidateSceneContext();invalidateSceneReview();saved=reviewed;showReleaseWaitEditor(saved,reviewedReleaseWaitCount);if(activeScene){selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);const f=saved.files?.find(f=>f.name===sceneFile);if(f)selectedFiles.push({...f});sceneModified=true;}reviewed=null;saveTicket=null;pending=null;$('conflict').hidden=true;$('context-view').replaceChildren();changed();status('Reviewed base selected. Your draft remains unsaved; review its changes and press Save deliberately.');};
+$('rebase-draft').onclick=()=>{if(!reviewed)return;if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}invalidateSceneContext();invalidateSceneReview();saved=reviewed;showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);if(activeScene){selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);const f=saved.files?.find(f=>f.name===sceneFile);if(f)selectedFiles.push({...f});sceneModified=true;}reviewed=null;saveTicket=null;pending=null;$('conflict').hidden=true;$('context-view').replaceChildren();changed();status('Reviewed base selected. Your draft remains unsaved; review its changes and press Save deliberately.');};
 $('export').onclick=()=>run(async()=>{const response=await request('/api/work/'+work+'/export');const url=URL.createObjectURL(await readPrivate(response,'blob'));const a=document.createElement('a');a.href=url;a.download='planning-work.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Export download requested. Confirm that planning-work.json is saved in your browser before relying on it. Keep exports private.');});
 function showEraseOutcome(operation,message){operation.message=message;eraseOutcome=operation;$('erase-recovery').hidden=false;$('erase-outcome').textContent='Work '+operation.work_id+': '+message;$('erase-reconcile').hidden=operation.kind==='erased';status(message);}
 async function confirmedErasure(operation){
@@ -366,7 +439,7 @@ window.addEventListener('beforeunload',e=>{
     e.preventDefault();e.returnValue='';
   }
 });
-window.addEventListener('pagehide',()=>{$('context-view')?.replaceChildren();});
+window.addEventListener('pagehide',()=>{$('context-view')?.replaceChildren();$('work-record')?.replaceChildren();});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 window.addEventListener('focus',function checkProjectAccessOnFocus(){if($('draft-capacity'))queueCapacity();if($('work-list'))api('/api/project').catch(e=>{if(e.message!=='access_denied')status('Access/currentness could not be checked. Use a fresh server read before reuse.');});});
 function resetDirections(){directionRequest=null;relationPending=null;relationUnknown=false;directionDirty=false;comparison=null;comparisonCurrent=false;branchCursor=null;
@@ -433,7 +506,24 @@ async function dispatchRelation(){if(!relationPending)return;if(!relationUnknown
 $('relation-save').onclick=()=>runWorkChange(dispatchRelation);$('relation-retry').onclick=()=>runWorkChange(dispatchRelation);
 $('relation-resolve').onclick=()=>runWorkChange(async()=>{if(!relationPending)return;const p=relationPending,data=await api('/api/work/'+p.work_id+'/relation-resolve',{ticket:p.ticket,intent:p.intent});if(data.outcome==='saved')await acknowledgeRelation(data);else $('relation-state').textContent='Original request not visible; outcome remains unknown. An explicit retry keeps the same identity and material.';});
 $('relation-cancel').onclick=()=>{if(relationUnknown)return;invalidatePreview();$('relation-cancel').hidden=true;$('relation-state').textContent='Returned to editing. The reason and choices remain here; a new preview is required.';};
-run(async()=>{await list();const selected=location.hash.match(/^#work=([a-f0-9-]{36})$/)?.[1],continuing=selected??document.querySelector('meta[name=continuation-work]')?.content;if(continuing&&!accessLost)await openWork(continuing);});
+function openWorkLocation(useProjectContinuation){
+  const citation=recordNoteCitation(location.hash);
+  const selected=citation?.work_id??location.hash.match(/^#work=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/)?.[1];
+  if(!selected && location.hash.startsWith('#work=')){
+    if(saved && $('work-record').dataset.unavailable!==saved.work_id)$('work-record').replaceChildren(recordWorkspace(saved,null,null,{workingSource:showWorkingSource}));
+    status('The saved work reference is incomplete.');return;
+  }
+  if(!useProjectContinuation && selected===saved?.work_id && saved)return showOwnerRecord(saved,citation);
+  const continuing=selected??(useProjectContinuation && document.querySelector('meta[name=continuation-work]')?.content);
+  if(continuing)return openWork(continuing,null,null,citation);
+}
+window.addEventListener('hashchange',()=>{
+  if(!accessLost && location.hash.startsWith('#work='))run(()=>openWorkLocation(false));
+});
+run(async()=>{
+  await list();
+  if(!accessLost)await openWorkLocation(true);
+});
 
 function renderFiles(){
   $('file-selection').replaceChildren();
@@ -493,7 +583,7 @@ function encodedText(text){if(!text.isWellFormed())throw new Error('invalid_auth
 function textFile(name){return /\.(txt|md|markdown)$/iu.test(name);}
 function refreshAuthoredChoices(){const select=$('authored-file');if(!select)return;const current=select.value;select.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Choose a text file';select.append(blank);for(const file of selectedFiles.filter(f=>textFile(f.name))){const o=document.createElement('option');o.value=file.name;o.textContent=file.name;select.append(o);}select.value=authored?.name??current;}
 function clearAuthored(){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;authoredEpoch++;authored=null;authoredUnavailable=false;$('authored-text').value='';$('authored-text').disabled=true;$('authored-name').disabled=false;$('authored-state').textContent='No text file is open. Saved attachments and earlier versions remain available.';}
-function applyPresentation(value){$('authored-material').open=value==='story';$('presentation').value=value;$('authored-heading').textContent=value==='story'?'Your manuscript and world':'Original writing (optional)';$('presentation-hint').textContent=value==='story'?'Story & Worldbuilding v1. Keep fictional facts, announcements, character beliefs and undecided intentions in your own words. Saving a draft does not adopt canon.':'Optional presentation. Identity, access and history stay with this work.';$('editor-title').textContent=value==='story'?'Continue your story':saved?'Continue your work':'New work';}
+function applyPresentation(value){$('authored-material').open=value==='story';$('presentation').value=value;$('authored-heading').textContent=value==='story'?'Your manuscript and world':'Original writing (optional)';$('presentation-hint').textContent=value==='story'?'Story & Worldbuilding v1. Keep fictional facts, announcements, character beliefs and undecided intentions in your own words. Saving a draft does not adopt canon.':'Optional presentation. Identity, access and history stay with this work.';$('editor-title').textContent=saved?saved.definition.goal:value==='story'?'New story':'New work';}
 async function fileText(file,r){let bytes;
   if(file.data!==undefined)bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
   else {const index=r.files.findIndex(f=>f.name===file.name&&f.digest===file.digest);if(index<0)throw new Error('file_not_in_saved_selection');const response=await request(`/api/work/${r.work_id}/files/${r.revision}/${r.fingerprint.slice(7)}/${index}`);bytes=new Uint8Array(await readPrivate(response,'arrayBuffer'));const digest='sha256:'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');if(bytes.length!==file.bytes||digest!==file.digest)throw new Error('file_content_integrity');}

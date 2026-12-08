@@ -1,0 +1,162 @@
+// Both private clients project a revision they have already been allowed to read.
+// A note's content hash can recur across work and revisions. Pin the occurrence.
+function recordNoteHash(ref) {
+  return '#work='+ref.work_id+'&revision='+ref.revision+'&fingerprint='+ref.fingerprint+'&note='+ref.source_ref;
+}
+
+function recordNoteCitation(fragment) {
+  const match=/^#work=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})&revision=([1-9][0-9]{0,15})&fingerprint=(sha256:[a-f0-9]{64})&note=(sha256:[a-f0-9]{64})$/.exec(fragment);
+  if(!match || !Number.isSafeInteger(Number(match[2])))return null;
+  return {work_id:match[1],revision:Number(match[2]),fingerprint:match[3],source_ref:match[4]};
+}
+
+function citedRecord(revisions, ref, scope) {
+  return revisions.find(r=>r.workspace_id===scope.workspace_id && r.project_id===scope.project_id &&
+    r.work_id===ref.work_id && r.revision===ref.revision && r.fingerprint===ref.fingerprint &&
+    r.sources.some(note=>note.source_ref===ref.source_ref));
+}
+
+function recordElement(tag,text,className) {
+  const node=document.createElement(tag);
+  if(text!=null)node.textContent=text;
+  if(className)node.className=className;
+  return node;
+}
+function recordTime(instant) {
+  const date=new Date(instant);
+  const time=recordElement('time',date.toLocaleString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' UTC');
+  time.dateTime=instant;time.title=instant;
+  return time;
+}
+function recordPair(label,value,instant) {
+  const pair=recordElement('div'), body=recordElement('dd',value);
+  if(instant)body.append(recordTime(instant));
+  pair.append(recordElement('dt',label),body);
+  return pair;
+}
+function recordNoteLink(text,ref) {
+  const link=recordElement('a',text);
+  link.href=recordNoteHash(ref);
+  link.target='_blank';
+  link.rel='noopener noreferrer';
+  return link;
+}
+
+function recordHandoff(revision) {
+  const section=recordElement('section',null,'record-handoff'), log=recordElement('dl',null,'record-log');
+  section.append(recordElement('h3','Handoff'),log);
+  if(revision.predecessor)log.append(recordPair('Previous save','Revision '+(revision.revision-1)));
+  log.append(recordPair('Saved revision',revision.revision+(revision.recorded_at?' · ':''),revision.recorded_at));
+  const report=revision.continuation, use=revision.return_reassessment??revision.return_use;
+  if(report){
+    log.append(recordPair('Recipient report',report.report),recordPair('Proposed next step',report.next_action));
+    const handoff=report.handoff;
+    if(handoff?.decision_authority)log.append(recordPair('Reported decision authority',handoff.decision_authority));
+    if(handoff?.kind==='accept')log.append(recordPair('Next review',handoff.next_review.event,handoff.next_review.at));
+    if(handoff?.kind==='decision')log.append(recordPair('Reported outcome',handoff.outcome));
+    if(handoff?.kind==='delivery')log.append(recordPair('Reported delivery to',handoff.delivered_to));
+  }else if(use?.next_action){
+    log.append(recordPair('Recorded decision',use.decision),recordPair('Recorded next step',use.next_action));
+  }else if(revision.exchange?.next_action){
+    log.append(recordPair('Next action in '+revision.exchange.kind,revision.exchange.next_action));
+  }else if(revision.relations?.review?.next_question){
+    log.append(recordPair('Next question from comparison',revision.relations.review.next_question));
+  }else{
+    for(const note of revision.sources){
+      if(['Next check','Open question'].includes(note.why_included))log.append(recordPair(note.why_included,note.bounded_summary));
+    }
+  }
+  return section;
+}
+
+function recordWorkspace(head,revision,selectedRef,options={}) {
+  const {canOpenOrigin=()=>true,workingSource}=options;
+  const box=recordElement('section',null,'record-workspace');
+  box.setAttribute('aria-label','Saved work record');
+  box.tabIndex=-1;
+  if(!revision){
+    box.append(recordElement('p','The cited note is unavailable at that exact work, revision and fingerprint.'));
+    const show=recordElement('button','Read current revision '+head.revision);
+    show.type='button';
+    show.onclick=()=>{
+      const current=recordWorkspace(head,head,null,options);
+      box.replaceWith(current);
+      (current.querySelector('button, summary')??current).focus();
+    };
+    box.append(show);
+    return box;
+  }
+  const historical=revision.fingerprint!==head.fingerprint;
+  if(historical){
+    const loaded=revision.revision>head.revision?'The editor is based on revision ':'Current work is revision ';
+    box.append(recordElement('p','Cited revision '+revision.revision+' · '+loaded+head.revision+'.'));
+  }
+  const sources=revision.sources, materials=revision.relations?.materials??[], review=revision.relations?.review;
+  if(sources.length){
+    const spread=recordElement('div',null,'record-spread'), sheet=recordElement('figure',null,'record-source');
+    const mast=recordElement('figcaption',null,'record-mast'), rows=recordElement('ol',null,'record-passages');
+    const aside=recordElement('section',null,'record-note');
+    aside.setAttribute('aria-label','Source annotation');
+    mast.append(recordElement('strong','Selected sources'),recordElement('small','Revision '+revision.revision));
+    sheet.append(mast,rows);
+    spread.append(sheet,aside);
+    box.append(spread);
+    const buttons=sources.map((note,index)=>{
+      const item=recordElement('li'), pick=recordElement('button',null,'record-pick');
+      pick.type='button';
+      pick.append(recordElement('strong',(index+1)+'. '+note.why_included),recordElement('span',note.bounded_summary,'note-text'));
+      pick.onclick=()=>select(index);
+      item.append(pick);rows.append(item);
+      return pick;
+    });
+    function select(index) {
+      const note=sources[index], material=materials.find(m=>m.source_ref===note.source_ref), origin=material?.from;
+      buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+      const locator={work_id:revision.work_id,revision:revision.revision,fingerprint:revision.fingerprint,source_ref:note.source_ref};
+      const referenced=materials.filter(m=>m.dependencies.includes(note.source_ref));
+      const judgment=origin && review && origin.work_id===review.source.work_id && origin.revision===review.source.revision &&
+        origin.fingerprint===review.source.fingerprint ? review.dispositions.find(d=>d.source_ref===origin.source_ref) : null;
+      aside.replaceChildren(recordElement('h3','Source annotation · note '+(index+1)));
+      const details=recordElement('dl');
+      if(note.compatibility_source_ref?.external_id)details.append(recordPair('Attributed source',note.compatibility_source_ref.external_id));
+      if(note.trust_class)details.append(recordPair('Provenance',note.trust_class.replaceAll('_',' ')));
+      if(material)details.append(recordPair('Saved selection',material.kind));
+      if(note.external_ref?.observed_at)details.append(recordPair('Observed',null,note.external_ref.observed_at));
+      details.append(recordPair('Currentness',note.currentness?.status??'unknown'));
+      if(judgment)details.append(recordPair('Recorded comparison',judgment.disposition.replaceAll('_',' ')+(judgment.rationale?' · '+judgment.rationale:'')));
+      aside.append(details);
+      if(workingSource && !historical){
+        const working=recordElement('div',null,'record-working');
+        working.setAttribute('data-source-ref',note.source_ref);
+        workingSource(working,note);
+        aside.append(working);
+      }
+      function jump(ref,label){
+        const i=sources.findIndex(n=>n.source_ref===ref);
+        if(i<0)return;
+        const button=recordElement('button',label+' '+(i+1)+' · '+sources[i].why_included);
+        button.type='button';
+        button.onclick=()=>{select(i);buttons[i].focus();};
+        aside.append(button);
+      }
+      for(const ref of material?.dependencies??[])jump(ref,'Inspect required note');
+      for(const m of referenced)jump(m.source_ref,'Required by note');
+      if(selectedRef && selectedRef!==note.source_ref)jump(selectedRef,'Return to cited note');
+      if(origin){
+        if(canOpenOrigin(origin))aside.append(recordNoteLink('Inspect cited origin · revision '+origin.revision,origin));
+        else aside.append(recordElement('p','The cited origin at revision '+origin.revision+' is outside this shared history.'));
+      }
+      const binding=recordElement('details',null,'record-binding');
+      binding.append(recordElement('summary','Exact source record'));
+      const entry={workspace_id:revision.workspace_id,project_id:revision.project_id,author_ref:revision.author_ref,...locator,source:note,
+        material:material??null,required_by:referenced.map(m=>m.source_ref),comparison:judgment?{source:review.source,target:review.target,disposition:judgment}:null};
+      const raw=recordElement('pre',JSON.stringify(entry,null,2));
+      raw.setAttribute('aria-label','Selected source record (JSON)');
+      binding.append(raw,recordNoteLink('Reopen this exact note',locator));
+      aside.append(binding);
+    }
+    select(Math.max(0,sources.findIndex(n=>n.source_ref===selectedRef)));
+  }else box.append(recordElement('p','This revision has no selected source notes.'));
+  box.append(recordHandoff(revision));
+  return box;
+}

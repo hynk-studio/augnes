@@ -20,7 +20,10 @@ export default defineConfig(async () => {
         this.error('nonportable_or_test_dependency_in_artifact');
     }},sites(),cloudflare({configPath:new URL('./wrangler.json',import.meta.url).pathname,
       viteEnvironment:{name:'server'},remoteBindings:false,inspectorPort:false,persistState:false})],
-    // HTML and assets stay behind the existing authenticated Worker routes.
+    // Bundle brand resources for the Worker's finite set of public asset routes.
+    build:{assetsInlineLimit(file){
+      if (/\/docs\/brand\/augnes-(?:indigo|white)\.png$|\/web_planning\/assets\/fonts\/[\w-]+\.woff2$/u.test(file)) return true;
+    }},
     builder:{async buildApp(builder){await builder.build(builder.environments.server);}},
   };
 });

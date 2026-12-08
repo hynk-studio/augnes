@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const webRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../apps/web_planning");
 export async function bundleWebPlanning(entry=path.join(webRoot,"src/worker.ts"),conditions) {
   const result=await build({entryPoints:[entry],bundle:true,write:false,format:"esm",platform:"browser",target:"es2022",conditions,
-    external:["node:crypto","node:buffer"],loader:{".txt":"text"},tsconfig:path.join(webRoot,"../../tsconfig.json"),metafile:true});
+    external:["node:crypto","node:buffer"],loader:{".txt":"text",".png":"dataurl",".woff2":"dataurl"},tsconfig:path.join(webRoot,"../../tsconfig.json"),metafile:true});
   return {code:result.outputFiles[0].text,inputs:Object.keys(result.metafile.inputs)};
 }
 export async function buildWebPlanning(out=path.join(webRoot,"dist")) {

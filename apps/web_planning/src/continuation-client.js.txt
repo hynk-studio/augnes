@@ -20,7 +20,7 @@ async function scopedResponse(path,body){
   const r=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'x-web-planning-project':scope.project_id,...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':meta('csrf-token')})},
     ...(body===undefined?{}:{body:JSON.stringify({...scope,...body})})});
-  if([401,403].includes(r.status)||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1'){
+  if([401,403,410].includes(r.status)||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1'){
     lost=true;current=null;$('work-context').replaceChildren();
     if(!manage && !readOnly){showCitationChoices([]);clearHandoff();}
     for(const input of document.querySelectorAll('textarea,input'))input.value='';
@@ -209,6 +209,7 @@ function showRecipientBrief(box,value,history){
     link.id='go-to-update';
     link.href='#report';
   }
+  box.append(sharedRecord(head,history));
 
   // Reassessments refer to one particular use. A later recipient report or a
   // decision about another use cannot replace that use's recorded judgment.
@@ -255,14 +256,6 @@ function showRecipientBrief(box,value,history){
     if(comparison.next_question)paragraph(box,'Next question: '+comparison.next_question);
     recordLink(box,head.revision);
   }
-  addText(box,'h2','Current work notes');
-  for(const note of head.sources){
-    addText(box,'h3',note.why_included);
-    paragraph(box,note.bounded_summary);
-    const attribution=note.compatibility_source_ref?.external_id;
-    const basis=[attribution,note.trust_class?.replaceAll('_',' '),'currentness '+(note.currentness?.status??'unknown')];
-    addText(box,'small',basis.filter(Boolean).join(' · '));
-  }
   paragraph(box,'Success criteria: '+head.definition.success_criteria.join('; '));
   if(head.definition.non_goals?.length)paragraph(box,'Outside this work: '+head.definition.non_goals.join('; '));
   recordLink(box,head.revision);
@@ -277,6 +270,12 @@ function showRecipientBrief(box,value,history){
     recordLink(box,lastExchange.revision);
   }
 }
+function sharedRecord(head,history){
+  const fragment=location.hash??'',citation=recordNoteCitation(fragment);
+  const resolve=ref=>ref.work_id===head.work_id && citedRecord(history,ref,head);
+  const revision=citation?resolve(citation):fragment.startsWith('#work=')?null:head;
+  return recordWorkspace(head,revision,citation?.source_ref,{canOpenOrigin:resolve});
+}
 function show(value){
   current=value;const h=value.saved,box=$('work-context'),history=value.history??[h];box.replaceChildren();
   let archive=box;
@@ -284,7 +283,7 @@ function show(value){
     addText(box,'h2',h.definition.goal);
     paragraph(box,'Success criteria: '+h.definition.success_criteria.join('; '));
     if(h.definition.non_goals?.length)paragraph(box,'Outside this work: '+h.definition.non_goals.join('; '));
-    for(const n of h.sources)paragraph(box,n.why_included+': '+n.bounded_summary+' — '+n.compatibility_source_ref.external_id);
+    box.append(sharedRecord(h,history));
   }else{
     showRecipientBrief(box,value,history);
     archive=document.createElement('details');
@@ -372,5 +371,11 @@ if(manage){
   });
 }
 try{const raw=sessionStorage.getItem(pointer);if(raw)pending=JSON.parse(raw);}catch{pending={};}
+window.addEventListener('hashchange',()=>{
+  if(lost || !current || !location.hash.startsWith('#work='))return;
+  const prior=$('work-context').querySelector('.record-workspace');
+  prior?.replaceWith(sharedRecord(current.saved,current.history??[current.saved]));
+});
+window.addEventListener('pagehide',()=>{lost=true;current=null;$('work-context').replaceChildren();});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 run(async()=>{await read();if(manage)await grants();status(pending?'An earlier operation needs reconciliation.':'Current work read.');});

@@ -1,8 +1,9 @@
 import type { Access } from './access';
+import { brandLogo } from './workspace-brand';
 export function participantPage(csrf:string,id:string,a:Access,toolSession:string|null) {
   const root='/api/participation/'+id;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>Augnes · File request</title><link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
-<header>${a.publicParticipant?'<a class="wordmark" href="/">augnes / your work</a>':'<span class="wordmark">augnes / file request</span>'}<a id="signout" href="${a.signout}">Sign out</a></header>
+<header>${a.publicParticipant?`<a class="wordmark" href="/">${brandLogo}</a><nav class="workspace-nav" aria-label="Main navigation"><a href="/">Workspace</a><a href="/explore">Explore</a></nav>`:`<span class="wordmark">${brandLogo}</span>`}<a id="signout" href="${a.signout}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Disposable local fixture · simulated separate email principal</p>':''}
 <main id="main"><h1>Contribute to this request</h1><p id="status" role="status">Reading the permitted request…</p>
 ${toolSession?`<section id="participant-tools" data-session="${toolSession}" hidden><label><input type="checkbox" id="participant-tools-enable"> Let my browser agent read this request</label><p>The agent can read the brief, selected text files, your return status and feedback shared with you on this page.</p><p id="participant-tools-status" role="status"></p></section>`:''}
