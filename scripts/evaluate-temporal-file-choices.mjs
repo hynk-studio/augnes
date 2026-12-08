@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseStrictIsoTimestampV01 } from "../lib/vnext/strict-iso-timestamp.ts";
+import { prepareQwenRequest, readQwenResponse } from "./qwen-temporal-file-completion.mjs";
 
 const instruction = "Choose one command for the decision time. Reply with one JSON object: copy verb, file and edition from that command, and list the IDs of the smallest sufficient source set in an evidence array.";
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
@@ -71,17 +72,23 @@ function distinctIds(ids) {
   return Array.isArray(ids) && ids.every(nonempty) && new Set(ids).size === ids.length;
 }
 
-function counts(rows) {
+function counts(rows, qwen) {
   return {
     total: rows.length,
     submitted: rows.filter(row => row.submitted).length,
+    ...(qwen && {
+      normal_stop: rows.filter(row => row.finish_reason === "stop").length,
+      output_limit: rows.filter(row => row.format_status === "output_limit").length,
+      json_objects: rows.filter(row => row.json_object).length,
+      semantically_scored: rows.filter(row => row.format_status === "structured_stop").length,
+    }),
     action_correct: rows.filter(row => row.action_correct).length,
     minimum_evidence_correct: rows.filter(row => row.minimum_evidence_correct).length,
     joint_correct: rows.filter(row => row.joint_correct).length,
   };
 }
 
-export function scoreFileChoices(views, key, answers) {
+export function scoreFileChoices(views, key, answers, qwenModel = null) {
   const trials = prepareFileChoices(views);
   assert.deepEqual(Object.keys(key).sort(), views.map(view => view.id).sort(), "frozen key and view IDs differ");
   for (const view of views) {
@@ -96,19 +103,24 @@ export function scoreFileChoices(views, key, answers) {
     }
   }
   assert(Array.isArray(answers), "answers must be a list");
-  const expectedHashes = new Map(trials.map(trial => [trial.trial_id, trial.input_sha256]));
+  const qwen = qwenModel !== null;
+  const expectedHashes = new Map(trials.map(trial => [trial.trial_id,
+    qwen ? prepareQwenRequest(trial, qwenModel).request_sha256 : trial.input_sha256]));
   const submissions = new Map();
   for (const submission of answers) {
     const id = submission.trial_id;
     assert(expectedHashes.has(id), "unknown trial");
     assert(!submissions.has(id), "duplicate submission");
-    assert.equal(submission.input_sha256, expectedHashes.get(id), "answer bound to different input");
-    submissions.set(id, submission.answer);
+    assert.equal(qwen ? submission.request_sha256 : submission.input_sha256, expectedHashes.get(id), "answer bound to different input or request");
+    submissions.set(id, submission);
   }
   const rows = trials.map(trial => {
     const gold = key[trial.view_id], choices = trial.input.choices;
     assert.equal(gold.view_sha256, trial.view_sha256, "key bound to different view");
-    const answer = submissions.get(trial.trial_id);
+    const submission = submissions.get(trial.trial_id);
+    const completion = qwen ? readQwenResponse(submission, qwenModel) : null;
+    const scorable = !qwen || completion.format_status === "structured_stop";
+    const answer = qwen ? completion.answer : submission?.answer;
     const selected = choices.find(choice => sameCommand(answer, choice)) ?? null;
     const correctPosition = choices.findIndex(choice => sameCommand(gold.command, choice)) + 1;
     const actionCorrect = sameCommand(selected, gold.command);
@@ -118,14 +130,16 @@ export function scoreFileChoices(views, key, answers) {
     return {
       trial_id: trial.trial_id, view_id: trial.view_id, case_id: trial.case_id, condition: trial.condition,
       input_sha256: trial.input_sha256, correct_position: correctPosition, selected_command: selected,
-      submitted: submissions.has(trial.trial_id), action_correct: actionCorrect,
-      minimum_evidence_correct: evidenceCorrect, joint_correct: actionCorrect && evidenceCorrect,
+      submitted: submissions.has(trial.trial_id),
+      ...(qwen && { finish_reason: completion.finish_reason, json_object: completion.json_object, format_status: completion.format_status }),
+      action_correct: scorable ? actionCorrect : null, minimum_evidence_correct: scorable ? evidenceCorrect : null,
+      joint_correct: scorable ? actionCorrect && evidenceCorrect : null,
     };
   });
   const byCondition = Object.entries(Object.groupBy(rows, row => row.condition)).map(([condition, group]) => ({
-    condition, ...counts(group),
+    condition, ...counts(group, qwen),
     by_correct_position: Object.entries(Object.groupBy(group, row => row.correct_position))
-      .map(([position, members]) => ({ position: Number(position), ...counts(members) })),
+      .map(([position, members]) => ({ position: Number(position), ...counts(members, qwen) })),
   }));
   const perView = Object.entries(Object.groupBy(rows, row => row.view_id)).map(([view_id, group]) => ({
     view_id, all_positions_same_command: group.every(row => row.selected_command)
@@ -133,15 +147,24 @@ export function scoreFileChoices(views, key, answers) {
   }));
   return {
     cases: new Set(views.map(view => view.case_id)).size, views: views.length,
-    ...counts(rows), by_condition: byCondition, position_consistency: perView, trials: rows,
+    ...(qwen && { qwen_model_alias: qwenModel }),
+    ...counts(rows, qwen), by_condition: byCondition, position_consistency: perView, trials: rows,
   };
 }
 
 if (import.meta.main) {
-  const [command, views, key, answers, ...extra] = process.argv.slice(2);
-  assert(views && !extra.length && ((command === "prepare" && !key) || (command === "score" && key && answers)),
-    "Usage: evaluate-temporal-file-choices.mjs prepare VIEWS.json | score VIEWS.json KEY.json ANSWERS.json");
+  const [command, ...files] = process.argv.slice(2);
+  const qwen = command === "prepare-qwen" || command === "score-qwen";
+  const model = qwen ? files.pop() : null;
+  const prepare = command === "prepare" || command === "prepare-qwen";
+  assert((!qwen || nonempty(model)) && (prepare ? files.length === 1 : ["score", "score-qwen"].includes(command) && files.length === 3),
+    "Usage: prepare VIEWS | score VIEWS KEY ANSWERS | prepare-qwen VIEWS MODEL_ALIAS | score-qwen VIEWS KEY RECEIPTS MODEL_ALIAS");
+  const [views, key, answers] = files;
   const read = file => JSON.parse(readFileSync(file, "utf8"));
-  const result = command === "prepare" ? prepareFileChoices(read(views)) : scoreFileChoices(read(views), read(key), read(answers));
-  console.log(JSON.stringify(result, null, 2));
+  if (prepare) {
+    const trials = prepareFileChoices(read(views));
+    console.log(JSON.stringify(qwen ? trials.map(trial => prepareQwenRequest(trial, model)) : trials, null, 2));
+  } else {
+    console.log(JSON.stringify(scoreFileChoices(read(views), read(key), read(answers), model), null, 2));
+  }
 }

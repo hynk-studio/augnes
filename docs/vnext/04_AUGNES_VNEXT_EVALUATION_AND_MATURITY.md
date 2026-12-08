@@ -2677,6 +2677,20 @@ unrotated input with `view_sha256`. The response hash covers the displayed input
 Missing responses stay in the denominators. Command consistency is unknown
 when a rotation is missing or has no valid command.
 
+For the Qwen2.5-7B-Instruct Q4_K_M file-choice evaluation on llama.cpp, run
+`node scripts/evaluate-temporal-file-choices.mjs prepare-qwen "$d/public.json" MODEL_ALIAS`.
+Each trial includes a `request` for `/v1/chat/completions` using the registered
+model alias. Its GBNF ends at the outer closing brace and permits braces inside
+string values. The request hash binds the model alias, prompt, grammar and
+sampling settings. Save a JSON array of receipts with `trial_id`, `request_sha256`,
+`http_status` and `body` (the original UTF-8 HTTP response text).
+Run `node scripts/evaluate-temporal-file-choices.mjs score-qwen "$d/public.json" "$d/key.json" receipts.json MODEL_ALIAS`.
+These commands prepare or score files offline. Report planned trials, native
+stops, parseable objects and scorable responses separately. Semantic scoring
+requires a matching model reply with `finish_reason: "stop"` and the complete
+four-field object ending at its closing brace. A length-limited reply stays in
+the planned denominator and carries null semantic grades, even if its JSON parses.
+
 The existing strong-comparison rules apply to any later usefulness claim. The
 baseline may forecast, revise source-linked adaptive notes, access the same code
 and tools, and reuse methods with a comparably strong model and relevant budget.
