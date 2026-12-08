@@ -224,7 +224,8 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
     await wait(()=>stat(file).then(s=>s.isFile()).catch(()=>false),'versioned file download');
     return readFile(file);
   };
-  await navigate(c,origin+'/');await wait(()=>c.eval("!!$('new-work')"),'planning entry');
+  await navigate(c, origin + '/');
+  await wait(() => c.eval("!!$('new-work') && !busy && $('list-state').textContent !== 'Reading saved work…'"), 'planning entry ready');
   await click(c,'new-work');await set(c,'goal',goal);await set(c,'criteria','참석 인원에 맞는 배치 확인');await click(c,'save');await saved(c,1);await settled(c);
   await click(c,'exchange-new');await set(c,'exchange-message','필요한 테이블 수를 계산해 계획에 적어 주세요.');await pick(path.join(originalDir,name));
   const unsentWarning = await wouldWarn();
