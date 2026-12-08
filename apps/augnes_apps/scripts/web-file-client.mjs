@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 
 export const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+export const validWebId = value => typeof value === 'string' && uuid.test(value);
 const fingerprint = /^sha256:[a-f0-9]{64}$/;
 const { exchangeScopeMatches, exchangeItemMatches, exchangeRetryAllowed } = exchangeRecovery;
 const accessToken = promisify(execFile);
@@ -162,11 +163,14 @@ async function openFileConnection(origin,entryPath='/',selectedScope,projectId,a
   return { project, request, tasks, search, inspectMatch, continuation };
 }
 export async function openFileTask(setupPath, expectedSetupDigest) {
-  const selected = await readFile(setupPath);
+  return openFileTaskBytes(await readFile(setupPath), expectedSetupDigest);
+}
+// Bound and inspect a local setup once, then authenticate using those very bytes.
+export async function openFileTaskBytes(selected, expectedSetupDigest) {
   if (expectedSetupDigest && digest(selected) !== expectedSetupDigest) fail('Task setup changed. Reopen the intended connection.');
   const setup = JSON.parse(selected.toString('utf8'));
   const participant=setup.format==='augnes_web_participation.v1';
-  if ((!participant && setup.format !== 'augnes_web_file_task.v1') || typeof setup.work_id !== 'string' || !uuid.test(setup.work_id))
+  if ((!participant && setup.format !== 'augnes_web_file_task.v1') || !validWebId(setup.work_id))
     fail('Choose the private Web task setup.');
   if(participant && (!uuid.test(setup.grant_id)||setup.request?.work_id!==setup.work_id||!fingerprint.test(setup.request?.fingerprint)))fail('Invalid participant setup.');
   const { project, request, tasks, search, inspectMatch } = participant?await openFileConnection(setup.origin,'/participate/'+setup.grant_id,{workspace_id:setup.workspace_id,project_id:setup.project_id,name:'Permitted file request'}):await openFileProject(setup.origin,setup.project_id);
@@ -310,24 +314,39 @@ export async function openFileTask(setupPath, expectedSetupDigest) {
     const page=await projectJson(path+'/text',{offset,find});
     if(page.ref?.fingerprint!==ref.fingerprint||page.file?.digest!==f.digest||page.total!==f.bytes)fail('Original content mismatch.');return page;
   }
-  async function listSavedFiles(version) {
+  async function listSavedFiles(version, parentFingerprint) {
     if (participant) fail('Owner task setup required.');
     if (!Number.isSafeInteger(version) || version < 1) fail('Choose a listed saved revision.');
     const { revisions } = await json('/history');
-    const saved = revisions.find(entry => entry.revision === version);
-    if (!saved || saved.work_id !== work_id || saved.project_id !== project.project_id ||
+    // The private history route returns a contiguous, validated, size-bounded chain.
+    const saved = revisions[version - 1];
+    if (parentFingerprint && (!saved || saved.predecessor !== parentFingerprint)) return null;
+    if (!saved || saved.revision !== version || saved.work_id !== work_id || saved.project_id !== project.project_id ||
         saved.workspace_id !== project.workspace_id || !fingerprint.test(saved.fingerprint)) {
       fail('Choose a listed saved revision of this task.');
     }
     return { revision: { work_id, revision: version, fingerprint: saved.fingerprint }, files: saved.files ?? [] };
   }
-  async function getSavedFile(version, name) {
-    const { revision, files } = await listSavedFiles(version);
+  async function getSavedFile(version, name, expected) {
+    const selection = await listSavedFiles(version, expected?.parentFingerprint);
+    if (!selection) return null;
+    const {revision, files} = selection;
     const index = files.findIndex(file => file.name === name);
+    if (expected && !isDeepStrictEqual(files[index], expected.file)) return null;
     if (index < 0) fail('Choose a listed saved revision and file name.');
     const file = files[index];
     const response = await request(root + '/files/' + version + '/' + revision.fingerprint.slice(7) + '/' + index);
-    const bytes = Buffer.from(await response.arrayBuffer());
+    let bytes;
+    if (expected) {
+      // A receipt expects one known attachment. Stop even a malformed response at its exact byte bound.
+      const output = Buffer.alloc(expected.file.bytes);
+      let used = 0;
+      for await (const chunk of response.body) {
+        if (chunk.length > output.length - used) fail('Saved output digest mismatch.');
+        output.set(chunk, used); used += chunk.length;
+      }
+      bytes = output.subarray(0, used);
+    } else bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length !== file.bytes || digest(bytes) !== file.digest) fail('Saved output digest mismatch.');
     return { revision, file, bytes };
   }

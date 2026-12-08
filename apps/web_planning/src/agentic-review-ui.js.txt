@@ -1,4 +1,4 @@
-import {compareClaims, draftClaims, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
+import {compareClaims, draftClaims, localMethodRevision, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
   recheckWhen, sameMeasurements, sha256, sourceHash, study} from '/agentic/review-data.js';
 import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, PERSONAL_EVIDENCE_REVIEW_FORMAT,
   personalReviewInference, validateEvidenceReview} from '/agentic/evidence-review-contract.mjs';
@@ -8,7 +8,6 @@ const section = el('review-study');
 const encoder = new TextEncoder();
 const pendingKey = 'augnes.evidence-review.pending.' + study;
 const currentKey = 'current:' + study;
-const localMethodRevision = 'palmer-ols.v1';
 const networkUrl = new URL('/agentic/augnes_review', location.href).href;
 const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 let settings = null;
@@ -163,14 +162,15 @@ function showSaved(record) {
   baseRevision = record.revision;
   const sameSource = record.review.source.sha256 === sourceHash && record.review.source.revision === section.dataset.revision;
   const reviewedBy = record.review.reviewer;
-  let attribution = 'local comparison';
+  const host = record.review.inference?.kind === 'host' && record.review.inference.host;
+  let attribution = host ? 'reported host review · ' + host : 'local comparison';
   if (reviewedBy) {
     if (reviewedBy.network === networkUrl) attribution = record.review.inference ? 'personal model review' : 'site model review';
     else attribution = new URL(reviewedBy.network).origin === location.origin ? 'same-site peer review' : 'external peer review';
   }
   el('review-receipt').textContent = 'Saved on this device · version ' + record.revision + ' · ' +
     attribution + (sameSource ? '.' : '. This review uses an earlier data edition.');
-  el('review-saved-source').textContent = reviewedBy
+  el('review-saved-source').textContent = host ? 'Reported review host · ' + host : reviewedBy
     ? 'Reviewing network: ' + reviewedBy.network + (record.review.inference ? '. Personal model: ' + describePersonalModel(record.review.inference) : '')
     : 'The comparison was verified from the measurements in this browser.';
   el('review-saved-claims').replaceChildren(...record.review.claims.map(claim => node('li', claim.after)));
@@ -390,7 +390,7 @@ async function openReviewFile() {
     }
     if (selection !== fileSelection) return;
     el('review-file-source').textContent = review.study + ' · source revision ' + review.source.revision + ' · SHA-256 ' + review.source.sha256;
-    el('review-file-reviewer').textContent = review.reviewer
+    el('review-file-reviewer').textContent = review.inference?.kind === 'host' ? 'Reported review host · ' + review.inference.host : review.reviewer
       ? 'Reviewer recorded in file: ' + review.reviewer.network + (review.inference ? '. Personal model: ' + describePersonalModel(review.inference) : '')
       : 'The file records a local comparison.';
     el('review-file-claims').replaceChildren(...review.claims.map(claim => {

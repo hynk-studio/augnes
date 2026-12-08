@@ -543,17 +543,20 @@ function clearResearchReview(revision){
   preparedResearchReview=null;
   $('research-review-import').hidden=!revision;
   $('research-review-file').value='';
+  $('host-review-answer').value='';
+  $('host-review-state').textContent='';
   $('research-review-preview').replaceChildren();
   $('stage-research-review').hidden=true;
 }
 function renderResearchReview(panel,prepared,caption,retained=false){
   const {review,basis}=prepared;
+  const host=review.inference?.kind==='host' && review.inference.host;
   panel.append(
     recordElement('p',caption+' · revision '+basis.revision),
     recordElement('p',review.study+' · source '+review.source.revision+' · '+review.method),
-    recordElement('p',review.reviewer?'Reported reviewer · '+review.reviewer.network:'Reported local review'),
+    recordElement('p',host?'Reported review host · '+host:review.reviewer?'Reported reviewer · '+review.reviewer.network:'Reported local review'),
   );
-  if(review.inference){
+  if(review.inference && !host){
     const {kind,model,origin}=review.inference;
     panel.append(recordElement('p','Reported personal model · '+model+' via '+(kind==='otari'?'Otari relay':'direct provider')+' at '+origin));
   }
@@ -583,6 +586,8 @@ function renderResearchReview(panel,prepared,caption,retained=false){
 $('research-review-file').oninput=event=>event.stopPropagation();
 $('research-review-file').onchange=async function(){
   const file=this.files[0],head=saved;
+  $('host-review-answer').value='';
+  $('host-review-state').textContent='';
   preparedResearchReview=null;
   const panel=$('research-review-preview'),stage=$('stage-research-review');
   stage.hidden=true;panel.replaceChildren();
@@ -599,6 +604,48 @@ $('research-review-file').onchange=async function(){
   }catch(error){
     if(current())panel.textContent=error.message.startsWith('Invalid research review:')||file.size>32768
       ? error.message : 'The review could not be read. Choose the file again.';
+  }
+};
+$('host-review-kind').oninput=event=>event.stopPropagation();
+$('host-review-kind').onchange=()=>clearResearchReview(saved);
+$('host-review-download').onclick=()=>run(async()=>{
+  const head=saved,host=$('host-review-kind').value;
+  if(!head||accessLost)return;
+  const packet=await api('/api/work/'+head.work_id+'/host-review',{action:'prepare',host,expected:binding(head)});
+  if(accessLost||saved!==head||$('host-review-kind').value!==host)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(packet,null,2)+'\n'],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='palmer-review-request.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $('host-review-state').textContent='Give palmer-review-request.json to your agent, then choose its result here.';
+});
+$('host-review-answer').oninput=event=>event.stopPropagation();
+$('host-review-answer').onchange=async function(){
+  const file=this.files[0],head=saved,host=$('host-review-kind').value;
+  const panel=$('research-review-preview'),stage=$('stage-research-review'),state=$('host-review-state');
+  preparedResearchReview=null;$('research-review-file').value='';stage.hidden=true;panel.replaceChildren();state.textContent='';
+  if(!file||!head||accessLost)return;
+  const current=()=>!accessLost&&saved===head&&this.isConnected&&this.files[0]===file&&$('host-review-kind').value===host;
+  try{
+    if(file.size>8192)throw new Error('host_answer_too_large');
+    const answer=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+    if(!current())return;
+    if(!answer||Object.keys(answer).sort().join(',')!=='binding,claims')throw new Error('invalid_fields');
+    const {text}=await api('/api/work/'+head.work_id+'/host-review',{action:'assess',host,expected:binding(head),answer});
+    const {prepareProjectReview}=await import('/planning-review.mjs');
+    if(!current())return;
+    const basis={...scope,work_id:head.work_id,...binding(head)};
+    const prepared=await prepareProjectReview(new TextEncoder().encode(text),basis);
+    if(!current())return;
+    preparedResearchReview=prepared;renderResearchReview(panel,prepared,head.definition.goal);stage.hidden=false;
+    state.textContent='Result checked. Inspect the evidence below before adding the review to this draft.';
+  }catch(error){
+    if(!current())return;
+    const errors={review_binding_mismatch:'This result was prepared for a different host, work or revision. Download a new request here.',
+      refresh_required:'This work has changed. Refresh the saved work and download a new review request.',
+      invalid_review_claims:'The result must assess both claims and cite their matching measured rows.',
+      host_answer_too_large:'Choose a result JSON file of at most 8 KiB.',
+      storage_unavailable:'Augnes could not check the result. Choose it again when the connection is available.'};
+    state.textContent=errors[error.message]??'Choose the result JSON containing the original binding and both assessments.';
   }
 };
 $('stage-research-review').onclick=()=>run(async()=>{

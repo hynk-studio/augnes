@@ -3,14 +3,15 @@ import { agenticBase, publicAgentArtifact, reviewInstructions } from './agentic-
 import { agenticInferenceResponse } from './agentic-review-inference';
 import engine from './agentic-review-engine.js.txt?raw';
 import client from './agentic-review-ui.js.txt?raw';
-import measurements from './agentic-review-data.js.txt?raw';
+import measurements from './agentic-review-data.mjs?raw' with {type:'text'};
+import palmerReviewBasis from './palmer-review-basis.mjs?raw' with {type:'text'};
 import csv from './agentic-review-data.csv.txt?raw';
 import siteActions from './agentic-review-site-actions.js.txt?raw';
 import reviewContract from './evidence-review-contract.mjs?raw' with {type:'text'};
 
 const clientAssets = new Map([
   ['runtime.js',engine], ['review-ui.js',client], ['review-data.js',measurements],
-  ['site-actions.js',siteActions], ['evidence-review-contract.mjs',reviewContract],
+  ['site-actions.js',siteActions], ['evidence-review-contract.mjs',reviewContract], ['palmer-review-basis.mjs',palmerReviewBasis],
 ]);
 const headers = {
   'Cache-Control':'no-store', 'Vary':'Origin', 'X-Content-Type-Options':'nosniff',

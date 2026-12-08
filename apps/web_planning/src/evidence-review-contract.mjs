@@ -1,4 +1,5 @@
 // Portable, untrusted review material. Validation gives no project or decision authority.
+import {matchesPublishedHostReview} from './palmer-review-basis.mjs';
 export const EVIDENCE_REVIEW_FORMAT = 'augnes_evidence_review.v1';
 export const PERSONAL_EVIDENCE_REVIEW_FORMAT = 'augnes_evidence_review.v2';
 export const MAX_EVIDENCE_REVIEW_BYTES = 32 * 1024;
@@ -62,7 +63,9 @@ export function validateEvidenceReview(value) {
   const personal = value?.format === PERSONAL_EVIDENCE_REVIEW_FORMAT;
   requireField(fields(value, ['format','study','method','source','evidence','unit','claims','reviewer','next_question','recheck_when'],
     personal ? ['method_revision','inference'] : ['method_revision']) && (personal || value.format === EVIDENCE_REVIEW_FORMAT), 'format or fields');
-  if (personal) requireField(value.reviewer !== null && personalInference(value.inference), 'personal model connection');
+  if (personal && value.inference?.kind === 'host') {
+    requireField(matchesPublishedHostReview(value), 'published Palmer host review');
+  } else if (personal) requireField(value.reviewer !== null && personalInference(value.inference), 'personal model connection');
   requireField(typeof value.study === 'string' && /^\/research\/[a-z][a-z0-9-]{0,95}$/.test(value.study)
     && typeof value.method === 'string' && identifier.test(value.method)
     && (value.method_revision === undefined || (typeof value.method_revision === 'string' && revision.test(value.method_revision))), 'study or method');
@@ -101,6 +104,10 @@ export function validateEvidenceReview(value) {
 
 // Receipts for this attachment remain the owning work's normal save and export.
 // Keep the original JSON bytes after the header, including line endings.
+async function digestHex(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte => byte.toString(16).padStart(2,'0')).join('');
+}
+
 export async function prepareProjectReview(bytes, basis) {
   requireField(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= MAX_EVIDENCE_REVIEW_BYTES, 'file size');
   requireField(fields(basis, ['workspace_id','project_id','work_id','revision','fingerprint'])
@@ -113,10 +120,16 @@ export async function prepareProjectReview(bytes, basis) {
     parsed = JSON.parse(raw);
   } catch { throw new Error('Invalid research review: expected a UTF-8 JSON document.'); }
   const review = validateEvidenceReview(parsed);
-  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
-  const header = attachmentPrefix + JSON.stringify(basis) + '\nOriginal review SHA-256: ' + hash
+  const hash = await digestHex(bytes);
+  const boundHost = review.method === 'host_review' && review.inference?.kind === 'host';
+  const selected = boundHost ? {workspace_id:basis.workspace_id,project_id:basis.project_id,work_id:basis.work_id,
+    revision:basis.revision,fingerprint:basis.fingerprint} : basis;
+  const header = attachmentPrefix + JSON.stringify(selected) + '\nOriginal review SHA-256: ' + hash
     + '\nApplicability: awaiting project review' + originalMarker;
-  return { review, basis, name: 'research-review-' + hash + '.txt', text: header + raw };
+  const text = header + raw;
+  // A host can reach the same conclusion on a later revision while retaining both reviews.
+  const fileHash = boundHost ? await digestHex(encoder.encode(text)) : hash;
+  return { review, basis:selected, name: 'research-review-' + fileHash + '.txt', text };
 }
 
 // The caller first verifies the retained work-file descriptor. Rebuild the

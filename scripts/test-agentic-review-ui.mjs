@@ -4,9 +4,8 @@ import {EVIDENCE_REVIEW_FORMAT, PERSONAL_EVIDENCE_REVIEW_FORMAT, personalReviewI
   validateEvidenceReview} from '../apps/web_planning/src/evidence-review-contract.mjs';
 
 const src = new URL('../apps/web_planning/src/', import.meta.url);
-const code = await readFile(new URL('agentic-review-data.js.txt', src));
 const {calculateFits, compareClaims, matchesComparison, nextQuestion, recheckWhen, sameMeasurements, sourceHash, study, sha256}
-  = await import('data:text/javascript;base64,' + code.toString('base64'));
+  = await import(new URL('agentic-review-data.mjs', src));
 const bytes = await readFile(new URL('agentic-review-data.csv.txt', src));
 assert.equal(await sha256(bytes), 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93');
 const packet = await calculateFits(bytes);

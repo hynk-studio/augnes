@@ -225,6 +225,8 @@ npm --prefix plugins/augnes-operator/mcp/connected-project-modern test
 
 ### Private Web file review
 
+For a host to assess the published Palmer claims using its own account and return the evidence to one saved Web work, use the [Palmer host review connection](../web_planning/README.md#review-palmer-in-your-own-agent-session). It provides a file handoff, a two-tool stdio server and a pi extension.
+
 Use a private connection only for a task the Web owner selected. The
 [Web file workflow](../web_planning/README.md#ask-for-work-on-files-and-collect-the-return)
 describes one-time task selection, the existing Access login and the local
