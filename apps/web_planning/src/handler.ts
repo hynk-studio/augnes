@@ -31,6 +31,7 @@ import { createProject, listProjects } from './projects';
 import { directoryEnabled, ownerListing, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
 import { agenticReviewResponse } from './agentic-review-http';
+import { inspectPalmerHostReview } from './palmer-host-http';
 import { modelConnectionResponse } from './model-connection-http';
 import { listingPage } from './project-directory-page';
 import { listingSubmission, listingErrorMessage } from './project-listing-form';
@@ -68,6 +69,7 @@ import releaseWaitClient from "./release-wait-client.js.txt?raw";
 import exchangeTextModule from "../../augnes_apps/scripts/exchange-text.mjs?raw" with { type: "text" };
 import planningNotes from "../../augnes_apps/scripts/planning-notes.mjs?raw" with { type: "text" };
 import evidenceReviewContract from "./evidence-review-contract.mjs?raw" with { type: "text" };
+import palmerReviewBasis from "./palmer-review-basis.mjs?raw" with { type: "text" };
 import client from "./client.js.txt?raw";
 import historyClient from "./history-client.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
@@ -373,7 +375,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       return await authorWorkspace(request,author,entry,visit,received,explore+empty);
     }
     const accountEntry=projectEntryEnabled(env)&&(path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
-      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/favicon.ico'].includes(path));
+      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/palmer-review-basis.mjs','/favicon.ico'].includes(path));
     const access=await authorize(request,env,principal,undefined,accountEntry);
     if(accountEntry){
       if(request.method==='GET'&&!url.search&&(path==='/'||path==='/projects')){
@@ -429,6 +431,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/palmer-review-basis.mjs" && !url.search) return new Response(palmerReviewBasis,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
       if(path==="/api/project" && !url.search) return json({workspace_id:access.workspace_id,project_id:access.project_id,
         author_ref:access.author_ref,name:access.projectName || "Private planning workspace",continuation_work_id:access.continuationWork??null,tasks:"/api/works"});
@@ -503,15 +506,17 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     requireCsrf(access,request);
     const exchange=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges\/(save|resolve)$/);
+    const hostReview=path.match(/^\/api\/work\/([a-f0-9-]+)\/host-review$/);
     const releaseWait=path.match(/^\/api\/work\/([a-f0-9-]+)\/(release-waits|release-wait-note)$/);
     const timing=path.match(/^\/api\/work\/([a-f0-9-]+)\/return-timing$/);
     const filePublication=path.match(/^\/api\/work\/([a-f0-9-]+)\/publication-(delegate|resume|revoke)$/);
     const extendedRestore=path==="/api/reconstruct-exchange" || path==="/api/reconstruct-directions";
     if(extendedRestore && env.RECONSTRUCTION_MODE!=="quiesced-empty-store")fail("reconstruction_disabled",403);
-    const limit=releaseWait||timing||filePublication?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
+    const limit=releaseWait||timing||filePublication||hostReview?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
+    if(hostReview && UUID.test(hostReview[1]))return json(await inspectPalmerHostReview(access,hostReview[1],input));
     if(filePublication && UUID.test(filePublication[1]))return json(await manageReturnPublication(access,filePublication[1],filePublication[2],input));
     if(timing && UUID.test(timing[1]))return json(await inspectReturnTiming(access,timing[1],input));
     if(releaseWait && UUID.test(releaseWait[1])){

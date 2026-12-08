@@ -4,7 +4,7 @@ import { UUID } from './contract';
 import { escape } from './page';
 
 const projectRoutes = new Set([
-  '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/planning-review.mjs', '/favicon.ico',
+  '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/planning-review.mjs', '/palmer-review-basis.mjs', '/favicon.ico',
   '/api/projects', '/api/project', '/api/project/continuation', '/api/works', '/api/works/search',
   '/api/works/match', '/api/drafts', '/api/capacity',
 ]);
@@ -12,7 +12,7 @@ const projectRoutes = new Set([
 // its own owner route. Deployment recovery and work succession stay separate.
 const workRoutes = new Set([
   '', 'ticket', 'save', 'resolve', 'erase', 'context', 'history', 'export', 'reading-export',
-  'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return',
+  'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return', 'host-review',
   'inspect-use', 'reassessment-preview', 'reassessment-save', 'reassessment-resolve',
   'release-wait-note', 'release-waits', 'return-timing', 'publication-delegate', 'publication-resume', 'publication-revoke',
   'branch-preview', 'compare', 'direction-export', 'incorporation-preview', 'relation-save',

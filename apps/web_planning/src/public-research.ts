@@ -2,9 +2,9 @@ import { penguinReviewSection } from './agentic-review-ui';
 import { modelOriginsMeta, modelSettingsPath } from './model-connection-policy';
 import { brandLogo } from './workspace-brand';
 import { projectEntryEnabled, type Environment } from './access';
+import {sourceRevision as penguinEdition} from './palmer-review-basis.mjs';
 
 const penguinQuestion = 'Do penguins with deeper bills tend to be heavier?';
-const penguinEdition = '8957207b78d6ccd1b4654a9dd9c9041b657478ab';
 const penguinData = 'https://raw.githubusercontent.com/allisonhorst/palmerpenguins/' + penguinEdition + '/inst/extdata/penguins.csv';
 
 interface ResearchCase {

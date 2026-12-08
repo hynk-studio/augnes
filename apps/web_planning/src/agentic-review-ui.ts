@@ -1,4 +1,4 @@
-import type { Environment } from './access';
+import {projectEntryEnabled, type Environment} from './access';
 import { reviewConfiguration } from './agentic-review-site';
 import { modelConnectionSettings } from './model-connection-settings';
 import { escape } from './page';
@@ -9,6 +9,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
     data-model="${escape(model??'')}" data-peer="${escape(peerUrl??'')}">
     <h2 id="review-heading">Review the claims against the measurements</h2>
     <p>Check two sentences from an example editorial draft. You can take the evidence and your reviewed wording into another Augnes work.</p>
+    <p>To use your own agent session, open a saved work in your <a href="${projectEntryEnabled(env)?'/projects':'/'}">workspace</a> and choose <strong>Attach a research review → Review Palmer with your own agent</strong>.</p>
     <div id="review-interactive" hidden>
       <ol id="review-draft" aria-label="Example editorial draft"></ol>
       <button id="review-check" class="primary" type="button">Check the claims</button>

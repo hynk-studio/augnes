@@ -1,19 +1,8 @@
 // Palmer Station LTER and K. Gorman; packaged by Horst, Hill and Gorman (CC0).
 // The study page links the original research and the exact palmerpenguins revision.
-export const study = '/research/palmer-penguins';
-export const sourceHash = 'f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93';
-
-export const draftClaims = [
-  {id:'pooled-trend', text:'Across the measured birds, deeper bills were associated with lower body mass.'},
-  {id:'within-group-trend', text:'This negative association also held within each species and sex group.'},
-];
-
-export const nextQuestion = 'Does the same pattern hold in a different region or survey year?';
-export const recheckWhen = 'Recalculate the within-group slopes before extending this claim to a new survey period or a changed data edition.';
-
+import {draftClaims,sourceHash,study} from './palmer-review-basis.mjs';
+export {compareClaims,draftClaims,localMethodRevision,matchesComparison,nextQuestion,recheckWhen,sourceHash,study} from './palmer-review-basis.mjs';
 const speciesNames = {Adelie:'Adélie', Chinstrap:'Chinstrap', Gentoo:'Gentoo'};
-const groupIds = Object.keys(speciesNames).flatMap(species =>
-  ['female', 'male'].map(sex => species.toLowerCase() + '-' + sex));
 
 export async function sha256(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -35,9 +24,14 @@ function fit(id, label, birds) {
 }
 
 export async function calculateFits(bytes) {
-  if (await sha256(bytes) !== sourceHash) throw new Error('The measurement file differs from the published edition.');
+  const wrongEdition = () => new Error('The measurement file differs from the published edition.');
+  if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) || bytes.byteLength !== 15241) throw wrongEdition();
+  // Hash and parse one snapshot, including when a Node caller reuses its input buffer.
+  const snapshot = (ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new Uint8Array(bytes)).slice();
+  if (await sha256(snapshot) !== sourceHash) throw wrongEdition();
   // These exact bytes are an unquoted, single-line-per-record CSV with this header.
-  const [header, ...lines] = new TextDecoder('utf-8', {fatal:true}).decode(bytes).trimEnd().split('\n');
+  const [header, ...lines] = new TextDecoder('utf-8', {fatal:true}).decode(snapshot).trimEnd().split('\n');
   if (header !== 'species,island,bill_length_mm,bill_depth_mm,flipper_length_mm,body_mass_g,sex,year') {
     throw new Error('The measurement columns are unavailable.');
   }
@@ -72,35 +66,6 @@ export const readFitsAction = {
   agents:['evidence_reader'],
   run:readPublicFits,
 };
-
-export function compareClaims(packet) {
-  const [pooled, known, ...groups] = packet.rows;
-  if (pooled.slope >= 0 || known.slope >= 0 || groups.length !== groupIds.length ||
-      groups.some((row, index) => row.id !== groupIds[index] || row.slope <= 0) ||
-      groups.reduce((sum, row) => sum + row.n, 0) !== known.n) {
-    throw new Error('The recalculated fits do not support the published comparison.');
-  }
-  return [
-    {id:draftClaims[0].id, before:draftClaims[0].text, after:draftClaims[0].text,
-      disposition:'retain', evidence_ids:[pooled.id,known.id]},
-    {id:draftClaims[1].id, before:draftClaims[1].text,
-      after:'Within each of the six species and sex groups in the same ' + known.n + ' birds, deeper bills were associated with higher body mass.',
-      disposition:'revise', evidence_ids:groups.map(row => row.id)},
-  ];
-}
-
-// Free-form model text is not used as an evidence citation or a saved claim.
-export function matchesComparison(output, claims) {
-  if (!Array.isArray(output?.claims) || output.claims.length !== claims.length) return false;
-  return claims.every(claim => {
-    const matches = output.claims.filter(item => item?.id === claim.id);
-    if (matches.length !== 1) return false;
-    const result = matches[0];
-    return result.assessment === claim.disposition && Array.isArray(result.evidence) &&
-      result.evidence.length === claim.evidence_ids.length &&
-      claim.evidence_ids.every(id => result.evidence.includes(id));
-  });
-}
 
 // File wording and authorship remain recorded assertions. Only compare the cited measurements.
 export function sameMeasurements(review, packet) {

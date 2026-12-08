@@ -202,6 +202,36 @@ then records each route's elapsed time and whether the editor and peer cited
 the eight recalculated measurements. A completed HTTP response can still
 produce an incomplete review.
 
+### Review Palmer in your own agent session
+
+Open a saved Web work, expand **Attach a research review → Review Palmer with your own agent**, choose a host and download the request. Give the file to your usual ChatGPT, Codex, pi or other file-capable agent. The agent gets the public CSV edition, eight recalculated measurements, the two draft claims and a reference to this work revision. Private notes, files and account credentials stay with their owners.
+
+Ask the agent to follow the instructions in the file and return `palmer-review-result.json`. Its JSON object contains the original `binding` and two `claims`. Each claim gives its `id`, an `assessment` of `retain` or `revise`, and the relevant row IDs in `evidence`. Choose the result in the same work, inspect the checked claims, select **Add review to this draft**, then **Save**. **Read saved research review** reopens the retained source. The host handles inference through its own account and model settings.
+
+For an agent with the owner's private Web connection, download the original work's **Connect an assistant to this task → Download task setup** and pin its private origin with `AUGNES_WEB_ORIGIN`. The [private assistant setup](#connect-a-local-or-hosted-assistant) explains the existing Web login. The local CLI supports a two-step handoff. Here `TASK` denotes the private setup file, and `codex` is the selected host.
+
+```sh
+node apps/augnes_apps/scripts/host-review.mjs prepare "$TASK" codex > palmer-review-request.json
+node apps/augnes_apps/scripts/host-review.mjs return "$TASK" codex palmer-review-result.json
+```
+
+Two tools, `prepare_palmer_review` and `return_palmer_review`, let a host perform the same round trip itself.
+
+| Host | Connection |
+| --- | --- |
+| Codex | Use the CLI above or configure a local stdio MCP server with the command below and host `codex`. |
+| pi | Set `AUGNES_HOST_REVIEW_SETUP` to the absolute setup path. Start the user's pi with `pi --no-extensions --no-mcp --tools prepare_palmer_review,return_palmer_review -e /absolute/path/to/apps/augnes_apps/scripts/pi-palmer-review.mjs`. The optional `AUGNES_HOST_REVIEW_SETUP_SHA256` pins the setup bytes across launches. |
+| ChatGPT | Use the Workbench file workflow in a chat that accepts files. An authorized private ChatGPT app can also point its own [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) at this task's stdio server with host `chatgpt`. |
+
+```sh
+npm ci --prefix apps/augnes_apps/scripts/host-review-mcp --omit=dev
+node apps/augnes_apps/scripts/host-review-stdio.mjs "$TASK" codex
+```
+
+For a host configuration use absolute executable, script and setup paths and explicitly supply the trusted `AUGNES_WEB_ORIGIN` to the adapter. Each tool call rechecks the selected task's Web access. A successful return creates an ordinary private source attachment and reads back its exact bytes. If the response is lost, resubmit the same binding and judgments to recover the receipt. If another edit advanced the work first, prepare a fresh review against its new revision.
+
+Every host produces the same `augnes_evidence_review.v2` format, including the measured evidence, cited claims, next question and recheck condition. The host label records the user's host selection. Project adoption remains a separate decision. The first supported study is Palmer, with a saved Web work as the return destination.
+
 ### Enable a public email entry on Cloudflare
 
 The two Workers use separate HTTPS origins and the same D1 workspace. The
