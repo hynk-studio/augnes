@@ -6,6 +6,7 @@ import { CONTINUATION_EXPORT } from './continuation-contract';
 import { activeContinuation, continuationContext, continuationView, createContinuation, listContinuations, revokeContinuation, resolveContinuation, writeContinuation } from './continuation';
 import { continuationPage } from './continuation-page';
 import continuationClient from './continuation-client.js.txt?raw';
+import recordWorkspaceClient from './record-workspace.js.txt?raw';
 import { createPublicRequest, listPublicRequests, ownedPublication, readPublicRequest, resolvePublicRequest, revokePublicRequest } from './public-requests';
 import { applicationPage, publicationPage, publicRequestResponse } from './public-request-page';
 import publicationClient from './publication-client.js.txt?raw';
@@ -21,6 +22,7 @@ import participantClient from "./participation-client.js.txt?raw";
 import participantTools from "./participation-tools.js.txt?raw";
 import projectsClient from './projects-client.js.txt?raw';
 import { projectEntryPage } from './project-entry';
+import { rememberWorkspaceVisit, workspaceVisitCookie, type WorkspaceEntry } from './workspace-home';
 import { receivedWork, sharedHomePage, sharedSection } from './shared-work';
 import { betaEnabled, betaEnrollment, betaQuotaRefusal, betaSchemaReady, enrollBetaAuthor } from './beta-enrollment';
 import { betaFileRoute, betaProjectRoute, betaPublicationRoute, betaStartSection } from './beta-entry';
@@ -66,14 +68,35 @@ import client from "./client.js.txt?raw";
 import historyClient from "./history-client.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
+import { workspaceAssetResponse } from './workspace-assets';
 const publicationsScript=publicationClient+'\n'+applicationOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;
-const privateContinuationScript = continuationClient + '\n' + originalImageScript;
+const privateContinuationScript = continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
 const headers={"Cache-Control":"no-store, private","Vary":"Cookie, oai-authenticated-user-email","X-Web-Planning-Response":"1","X-Content-Type-Options":"nosniff",
   "Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","X-Robots-Tag":"noindex, nofollow",
-  "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"};
+  "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"};
 function json(value:unknown,status=200) { return new Response(JSON.stringify(value),{status,headers:{...headers,"Content-Type":"application/json"}}); }
 function html(value:string,extra:Record<string,string>={}) { return new Response(value,{headers:{...headers,"Content-Type":"text/html; charset=utf-8",...extra}}); }
+function workspaceNavigation(env:Environment,principal:Principal):WorkspaceEntry {
+  const directory=directoryEnabled(env);
+  return {directory,explore:directory || principal.ingress==='public-recipient'};
+}
+function workspacePublicWork(entry:WorkspaceEntry):string {
+  if(entry.directory)return browseDirectoryLink;
+  return entry.explore?'<p><a href="/explore">Explore public evidence</a></p>':'';
+}
+function workspaceInbox(shared:Awaited<ReturnType<typeof receivedWork>>,files?:Awaited<ReturnType<typeof receivedFileRequests>>):string {
+  return (files?.items.length?fileRequestSection(files):'')+(shared.items.length?sharedSection(shared,false):'');
+}
+async function authorWorkspace(request:Request,author:Access,entry:WorkspaceEntry,visit:string|undefined,received='',other='') {
+  // A beta author has already explicitly enrolled. Other first-time authors
+  // only need their project list here, never a private plan or its history.
+  const welcome=!!visit && new URL(request.url).pathname==='/' && !received && !author.betaAuthor &&
+    !(await listProjects(author)).projects.length;
+  const csrf=csrfToken(author,request);
+  return rememberWorkspaceVisit(html(projectEntryPage(csrf,author,{...entry,welcome},received,other),
+    {'Set-Cookie':csrfCookie(author,csrf)}),visit);
+}
 // RFC 9110 media types allow case-insensitive type/subtype and token/quoted parameters.
 // Parameters, including charset, do not change JSON's strict UTF-8 decoding below.
 const JSON_CONTENT_TYPE=/^[\t ]*application\/json[\t ]*(?:;[\t ]*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+=(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"(?:[\t \x21\x23-\x5B\x5D-\x7E\x80-\xFF]|\\[\t \x21-\x7E\x80-\xFF])*")[\t ]*)?)*$/i;
@@ -159,6 +182,8 @@ function checkReplayedOccurrences(saved: Revision,edits: any[]) {
 export async function handle(request:Request,env:Environment,principal:Principal):Promise<Response> {
   try {
     const url=new URL(request.url), path=url.pathname;
+    const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
+    if(asset)return asset;
     if(principal.ingress!=='public-recipient') {
       const publicRead=await directoryResponse(request,env,url);
       if(publicRead) return publicRead;
@@ -190,8 +215,9 @@ export async function handle(request:Request,env:Environment,principal:Principal
       const state=canIssueBetaLinks?await enrollBetaAuthor(env,home.DB,home.principalHash):await betaEnrollment(env,home.DB,home.principalHash);
       if(state.status==='enrolled')return new Response(null,{status:303,headers:{...headers,Location:'/projects'}});
       const [files,shared]=await Promise.all([receivedFileRequests(home),receivedWork(home,'')]);
-      const section=betaStartSection(canIssueBetaLinks?state.status:'paused')+fileRequestSection(files)+sharedSection(shared,false);
-      return new Response(sharedHomePage(section,home.signout),{status:409,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+      const entry=workspaceNavigation(env,principal),received=workspaceInbox(shared,files);
+      const section=received+betaStartSection(canIssueBetaLinks?state.status:'paused')+workspacePublicWork(entry)+(received?'':sharedSection(shared,false));
+      return new Response(sharedHomePage(section,home.signout,entry),{status:409,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
     }
     // Only the deliberately published projection is anonymous. Every private
     // operation still resolves the existing enforcing principal/project owner.
@@ -200,7 +226,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       try {
         if(request.method!=='GET')fail('method_not_allowed',405);
         if(url.search||url.origin!==env.APP_ORIGIN)fail('scope_denied',403);
-        return publicRequestResponse(await readPublicRequest(env,published[1]),!!published[2]);
+        return publicRequestResponse(await readPublicRequest(env,published[1]),!!published[2],200,env);
       } catch(e) {
         return publicRequestResponse({error:e instanceof Refusal?e.code:'storage_unavailable'},true,e instanceof Refusal?e.status:503);
       }
@@ -228,7 +254,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       const context=await continuationContext(access);let result:Response;
       if(url.search)fail('scope_denied',403);
       if(successor[1]==='continue'&&!suffix&&request.method==='GET'){
-        const csrf=csrfToken(access,request);result=html(continuationPage(access,csrf,successor[2],context.g.max_updates===0?'read-only':'continue'),{'Set-Cookie':csrfCookie(access,csrf)});
+        const csrf=csrfToken(access,request);result=html(continuationPage(access,csrf,successor[2],context.g.max_updates===0?'read-only':'continue',workspaceNavigation(env,principal)),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(successor[1]!=='api/continuation')fail('scope_denied',403);
       else if(request.method==='GET'&&!suffix)result=json(continuationView(access,context));
       else if(request.method==='GET'&&suffix==='/setup')result=new Response(JSON.stringify({format:'augnes_web_continuation.v1',origin:env.APP_ORIGIN,
@@ -334,32 +360,37 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/continuation.js')return new Response(privateContinuationScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       if(path==='/style.css')return new Response(style,{headers:{...headers,'Content-Type':'text/css; charset=utf-8'}});
       const cursor=url.searchParams.get('cursor')??'';
-      if(path==='/file-requests')return html(sharedHomePage(fileRequestSection(await receivedFileRequests(home,cursor)),home.signout));
+      const entry=workspaceNavigation(env,principal);
+      if(path==='/file-requests')return html(sharedHomePage(fileRequestSection(await receivedFileRequests(home,cursor)),home.signout,entry));
       const shared=await receivedWork(home,cursor);
       if(path==='/api/shared-work')return json(shared);
-      let section=sharedSection(shared,!!cursor);
-      if(!publicHome)return html(sharedHomePage(section,home.signout));
-      if(directoryEnabled(env))section=browseDirectoryLink+section;
+      if(!publicHome)return html(sharedHomePage(sharedSection(shared,!!cursor),home.signout,entry));
+      const visit=workspaceVisitCookie(request,env,home.principalHash);
+      const files=beta?await receivedFileRequests(home):undefined;
+      const received=workspaceInbox(shared,files);
+      const explore=workspacePublicWork(entry),empty=received?'':sharedSection(shared,false);
+      entry.welcome=!!visit && path==='/' && !received && !!entry.explore;
       if(beta){
-        section=fileRequestSection(await receivedFileRequests(home))+section;
         const state=await betaEnrollment(env,home.DB,home.principalHash);
         if(state.status!=='enrolled'){
           const form=enrollmentForm(home);
           const status=canIssueBetaLinks?state.status:'paused';
           const csrf=status==='available'?csrfToken(form,request):undefined;
-          return html(sharedHomePage(betaStartSection(status,csrf)+section,home.signout),
-            csrf?{'Set-Cookie':csrfCookie(form,csrf),'Referrer-Policy':'same-origin'}:{});
+          const section=received+explore+betaStartSection(status,csrf)+empty;
+          return rememberWorkspaceVisit(html(sharedHomePage(section,home.signout,entry),
+            csrf?{'Set-Cookie':csrfCookie(form,csrf),'Referrer-Policy':'same-origin'}:{}),visit);
         }
-      }else if(!home.mayManageProjects)return html(sharedHomePage(section,home.signout));
-      const author=await authorize(request,env,principal,undefined,true),csrf=csrfToken(author,request);
-      return html(projectEntryPage(csrf,author,section),{'Set-Cookie':csrfCookie(author,csrf)});
+      }else if(!home.mayManageProjects)return rememberWorkspaceVisit(html(sharedHomePage(received+explore+empty,home.signout,entry)),visit);
+      const author=await authorize(request,env,principal,undefined,true);
+      return await authorWorkspace(request,author,entry,visit,received,explore+empty);
     }
     const accountEntry=projectEntryEnabled(env)&&(path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
       path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/favicon.ico'].includes(path));
     const access=await authorize(request,env,principal,undefined,accountEntry);
     if(accountEntry){
       if(request.method==='GET'&&!url.search&&(path==='/'||path==='/projects')){
-        const csrf=csrfToken(access,request);return html(projectEntryPage(csrf,access,directoryEnabled(env)?browseDirectoryLink:''),{'Set-Cookie':csrfCookie(access,csrf)});
+        const entry=workspaceNavigation(env,principal);
+        return await authorWorkspace(request,access,entry,workspaceVisitCookie(request,env,access.principalHash),'',workspacePublicWork(entry));
       }
       if(path==='/api/projects'){
         if(request.method==='GET'){
@@ -392,7 +423,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     const manage=path.match(/^\/delegations\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
     if(manage&&request.method==='GET'&&!url.search&&UUID.test(manage[1])&&UUID.test(manage[2])){
       await listContinuations(access,manage[2]);const chain=await readWork(access,manage[2]);if(!chain.length)fail('work_not_found',404);
-      const csrf=csrfToken(access,request);return html(continuationPage(access,csrf,manage[2],'manage'),{'Set-Cookie':csrfCookie(access,csrf)});
+      const csrf=csrfToken(access,request);return html(continuationPage(access,csrf,manage[2],'manage',workspaceNavigation(env,principal)),{'Set-Cookie':csrfCookie(access,csrf)});
     }
     const publications=path.match(/^\/publications\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
     if(publications&&request.method==='GET'&&!url.search&&UUID.test(publications[1])&&UUID.test(publications[2])){
@@ -406,7 +437,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
-      if(path==="/client.js" && !url.search) return new Response(client+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});

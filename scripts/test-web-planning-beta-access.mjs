@@ -20,23 +20,28 @@ const privateBindings = {
   PARTICIPATION_MODE: 'verified-recipient-v1', PUBLIC_SUCCESSION_MODE: 'verified-email-home-v1', PUBLIC_RECIPIENT_ORIGIN: origin,
 };
 const cookiePair = header => header.split(';')[0];
+const welcomeHeading = /<h1\b[^>]*\bclass="workspace-welcome-title"/;
+const compactHeading = /<h1>Your workspace<\/h1>/;
+const workspaceCookie = response => response.headers.getSetCookie().find(value => value.startsWith('__Host-augnes_workspace_'));
 
 // Follow the real WorkOS SDK authorization and callback. Only the provider is a fixture.
 function publicClient(server, provider) {
   const send = (route, cookie = '', init = {}) => server.mf.dispatchFetch(origin + route, {
     redirect: 'manual', ...init, headers: { ...(cookie ? { cookie } : {}), ...init.headers },
   });
-  async function login(email) {
-    const start = await send('/auth/login', '', { method: 'POST', headers: { origin } });
+  async function login(email, destination = '/') {
+    const route = destination === '/' ? '/auth/login' : '/auth/login?next=' + encodeURIComponent(destination);
+    const start = await send(route, '', { method: 'POST', headers: { origin } });
     assert.equal(start.status, 303);
     const auth = new URL(start.headers.get('location'));
     const code = provider.issue(auth.searchParams.get('code_challenge'), email);
     const callback = await send('/auth/callback?' + new URLSearchParams({ state: auth.searchParams.get('state'), code }),
       cookiePair(start.headers.getSetCookie()[0]));
     assert.equal(callback.status, 303);
+    assert.equal(callback.headers.get('location'), destination);
     const session = callback.headers.getSetCookie().find(value => value.startsWith('__Host-augnes-recipient='));
     assert(session, 'a verified callback must issue a public session');
-    return cookiePair(session);
+    return [session, workspaceCookie(callback)].filter(Boolean).map(cookiePair).join('; ');
   }
   async function joinForm(session) {
     const response = await send('/', session);
@@ -69,6 +74,25 @@ function publicClient(server, provider) {
     } };
   }
   return { send, login, joinForm, projectSessionFor };
+}
+
+async function checkWorkspaceFromPublicResult(send, login, existingSession) {
+  const result = await send('/research/openrefine-recipes');
+  assert.equal(result.status, 200);
+  assert(!result.headers.has('Set-Cookie'), 'reading public evidence has no visitor preference');
+  const workspace = (await result.text()).match(/<a\b[^>]*href="([^"]+)"[^>]*>Workspace<\/a>/)?.[1];
+  assert(workspace, 'a reader can enter Workspace from a public result');
+  const signIn = await (await send(workspace)).text();
+  assert(signIn.includes('action="/auth/login?next=' + encodeURIComponent(workspace) + '"'));
+  const newSession = await login('public-research-reader@example.test', workspace);
+  const direct = await send(workspace, existingSession);
+  assert.match(await direct.text(), compactHeading);
+  const marker = workspaceCookie(direct);
+  assert(marker);
+  for (const session of [newSession, existingSession + '; ' + cookiePair(marker)]) {
+    assert.match(await (await send('/', session)).text(), compactHeading,
+      'returning from a public result keeps the workspace compact');
+  }
 }
 
 function file(name, text) {
@@ -217,7 +241,20 @@ try {
   assert.equal(await countMembers(), 1);
   assert.equal((await (await joinForm(admitted))()).status, 303);
   const candidates = ['first-newcomer@example.test', 'second-newcomer@example.test'];
-  const sessions = await Promise.all(candidates.map(login));
+  const sessions = await Promise.all(candidates.map(email => login(email)));
+  await checkWorkspaceFromPublicResult(send, login, sessions[0]);
+  const firstWorkspace = await send('/', sessions[0]);
+  const firstWorkspaceHtml = await firstWorkspace.text();
+  assert.match(firstWorkspaceHtml, welcomeHeading);
+  assert(firstWorkspaceHtml.includes('href="/explore"') && firstWorkspaceHtml.includes('id="beta-enroll"'));
+  const visit = workspaceCookie(firstWorkspace);
+  assert(visit && visit.includes('HttpOnly') && visit.includes('Secure'));
+  const firstCookie = cookiePair(visit);
+  assert.match(await (await send('/', sessions[0] + '; ' + firstCookie)).text(), compactHeading);
+  assert.match(await (await send('/', sessions[1] + '; ' + firstCookie)).text(), welcomeHeading,
+    'another verified account on this browser still gets its own first empty workspace');
+  assert.match(await (await send('/projects', sessions[0])).text(), compactHeading);
+  console.log('beta workspace: first empty visit, separate accounts and a compact return from a public result');
   const forms = await Promise.all(sessions.map(joinForm));
   const claims = await Promise.all(forms.map(submit => submit()));
   assert.deepEqual(claims.map(r => r.status).sort(), [303, 409]);
@@ -257,6 +294,8 @@ try {
   assert.equal(admittedHome.status, 200);
   const shared = await admittedHome.text();
   assert(shared.includes('/continue/' + continued.id));
+  assert(shared.includes('data-received-work') && shared.indexOf('/continue/' + continued.id) < shared.indexOf('id="workspace-projects"'),
+    'an enrolled author sees received work before their project chooser');
   assert(!shared.includes(legacy.grant.id) && !shared.includes(legacy.grant.disclosure.brief));
   assert.equal((await send('/api/continuation/' + continued.id, admitted)).status, 200);
   const work = await projectOk(betaWork, '/api/project/continuation');
@@ -264,11 +303,15 @@ try {
   console.log('beta access: private owner, admitted project, creation replay, named grant and existing read-only continuation stay separately scoped');
 
   await usePublic({ ...controls, BETA_ENROLLMENT: 'paused' });
-  const newOwner = await login(ownerEmail), newRecipient = await login(outsideEmail);
+  const newOwner = await login(ownerEmail), newRecipient = await login(outsideEmail, '/participate/' + current.grant.id);
   const pausedHome = await send('/', newRecipient);
   const pausedHtml = await pausedHome.text();
   assert.match(pausedHtml, /paused/i); assert(!pausedHtml.includes('id="beta-enroll"'));
   assert(pausedHtml.includes('/participate/' + current.grant.id), 'existing invitations remain discoverable while enrollment is paused');
+  assert(pausedHtml.indexOf('/participate/' + current.grant.id) < pausedHtml.indexOf('id="beta-heading"'));
+  assert.match(pausedHtml, compactHeading);
+  assert.match(await (await send('/', newOwner)).text(), compactHeading,
+    'a requester with an existing project resumes straight into the workspace');
   assert.equal((await projectOk(await projectSessionFor(newOwner), '/api/projects')).projects[0].project_id, created.project.project_id);
   assert.equal((await send('/?project=' + created.project.project_id, newRecipient)).status, 403);
   const publicFile = '/api/participation/' + current.grant.id;
@@ -292,7 +335,9 @@ try {
   assert.equal((await lookupStatus()).status,403);
   assert.equal((await send(publicFile, newRecipient)).status, 403);
   assert.equal((await send(download, newRecipient)).status, 403);
-  assert(!(await (await send('/', newRecipient)).text()).includes('/participate/' + current.grant.id));
+  const afterRevocation = await (await send('/', newRecipient)).text();
+  assert(!afterRevocation.includes('/participate/' + current.grant.id));
+  assert.match(afterRevocation, compactHeading, 'signing in to a specific invitation already consumed the general opening');
   assert.equal((await send('/api/continuation/' + continued.id, await login(admittedEmail))).status, 200);
   await checkBetaFileRequestPages({author: freshAuthor, current, recipientEmail: outsideEmail,
     recipientSession: newRecipient, send, origin, privateGrant: legacy.grant});

@@ -1,28 +1,37 @@
-import { applicationMode, directoryEnabled, openRequestEnabled, requestOrigin, type Access } from './access';
+import { applicationMode, directoryEnabled, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import type { PublicRequestView } from './public-requests';
 import { escape } from './page';
+import { publicHeader } from './public-research';
 
 const publicHeaders = {
   'Cache-Control':'no-store', 'Content-Type':'text/html; charset=utf-8',
   'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
   'X-Frame-Options':'DENY', 'X-Robots-Tag':'noindex, nofollow',
-  'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy':"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 const summaryLabels = {
   project:'Project', title:'Request', purpose:'Project purpose', need:'What is needed',
   reason:'Why this is needed', evidence:'Selected evidence and uncertainty',
   expected_return:'Expected return / permitted contribution', checking_use:'Who checks the return and decides its use',
 };
-function publicPage(value:PublicRequestView):string {
+function publicPage(value:PublicRequestView,env:Environment|undefined,canExplore:boolean):string {
   const details=value.available?value:null;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
-  <style>body{font:18px/1.6 system-ui,sans-serif;max-width:48rem;margin:3rem auto;padding:0 1.3rem;color:#1c3035;background:#f5f7f6;overflow-wrap:anywhere}a{color:#075d65}h1{line-height:1.2}dt{font-weight:650;margin-top:1.2rem}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}code{overflow-wrap:anywhere}aside{padding:1rem;border-left:3px solid #527b7b}footer{margin:2rem 0}</style>
-  </head><body><header>augnes / project request</header><main>
+  <link rel="stylesheet" href="/assets/augnes/workspace.css">
+  </head><body>${publicHeader(env,canExplore)}<main class="public-record public-request">
+  ${details?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
   <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
   <p><strong>Status: ${escape(value.status)}</strong></p>
-  ${details?`<dl>${Object.entries(summaryLabels).filter(([key])=>key!=='title').map(([key,label])=>`<dt>${label}</dt><dd>${escape(details.summary[key as keyof typeof summaryLabels])}</dd>`).join('')}</dl>
+  ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
+  <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
+  <h2 id="public-evidence">${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
+  <p class="record-binding"><a href="#request-source">Inspect source revision ${details.source.request.revision}</a></p></section>
+  <aside class="record-annotation" aria-labelledby="request-need"><h2 id="request-need">${summaryLabels.need}</h2>
+  <p class="note-text">${escape(details.summary.need)}</p><h3>${summaryLabels.reason}</h3><p class="note-text">${escape(details.summary.reason)}</p></aside></div>
+  <section class="record-handoff"><h2>${summaryLabels.expected_return}</h2><p class="note-text">${escape(details.summary.expected_return)}</p>
+  <h3>${summaryLabels.checking_use}</h3><p class="note-text">${escape(details.summary.checking_use)}</p>
   <p>Publication ends <time>${escape(new Date(details.expires).toISOString())}</time>.</p>
   ${details.reply ? `<h2>Where to return it</h2><p>${escape(details.reply.requirements)}</p>
   <p>${details.reply.can_submit?'The designated participant may currently submit under the existing grant.':'New submission is not currently available; this is a historical request.'}</p>
@@ -34,9 +43,9 @@ function publicPage(value:PublicRequestView):string {
   <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
   <p><a href="${escape(details.intake.url)}">Apply or check my application</a></p>
   ${details.intake.agent ? `<p>The selected mailbox-free agent can send an offer and check the owner's response. Sending shares its registration ID and offer. <a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a></p>` : ''}` : ''}
-  <details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
+  </section><details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
   <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>
-  <p>Source work <code>${escape(details.source.request.work_id)}</code>, revision ${details.source.request.revision}, fingerprint <code>${escape(details.source.request.fingerprint)}</code>.</p>
+  <p id="request-source" tabindex="-1">Source work <code>${escape(details.source.request.work_id)}</code>, revision ${details.source.request.revision}, fingerprint <code>${escape(details.source.request.fingerprint)}</code>.</p>
   <p>Published <time>${escape(details.source.published_at)}</time>. Public material fingerprint: <code>${escape(details.source.publication_fingerprint)}</code>.</p>
   <p>Status observed <time>${escape(details.observed_at)}</time>.</p></details>
   <aside>${escape(details.boundary)}</aside>`:
@@ -44,8 +53,8 @@ function publicPage(value:PublicRequestView):string {
   </main><footer><a href="/public-requests/${escape(value.id)}.json">Read the same public record as JSON</a>
   <p>Withdrawal stops this service from serving selected material. It cannot recall copies already shared.</p></footer></body></html>`;
 }
-export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200):Response {
-  return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value),{
+export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200,env?:Environment,canExplore=env?directoryEnabled(env):false):Response {
+  return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value,env,canExplore),{
     status,headers:{...publicHeaders,...(machine||'error' in value?{'Content-Type':'application/json; charset=utf-8'}:
       {Link:`</public-requests/${value.id}.json>; rel="alternate"; type="application/json"`})},
   });

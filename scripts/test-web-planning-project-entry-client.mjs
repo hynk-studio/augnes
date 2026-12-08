@@ -7,9 +7,9 @@ import { pathToFileURL } from 'node:url';
 export async function checkProjectEntryClient(){
   const source=await readFile(new URL('../apps/web_planning/src/projects-client.js.txt',import.meta.url),'utf8');
   const elements=new Map(),calls=[],responses=[],locations=[],planReads=[];
-  let beta=false,listedProjects=[],focused;
+  let beta=false,received=false,listedProjects=[],focused;
   const element=id=>{if(!elements.has(id))elements.set(id,{value:id==='project-name'?'   ':'test '+id,disabled:false,hidden:false,textContent:'',children:[],
-    hasAttribute:name=>beta&&id==='project-entry'&&name==='data-beta-author',setAttribute(name,value){this[name]=value;},
+    hasAttribute:name=>id==='project-entry'&&((name==='data-beta-author'&&beta)||(name==='data-received-work'&&received)),setAttribute(name,value){this[name]=value;},
     get isConnected(){return id==='project-entry'||!!this.parent?.isConnected;},
     focus(){focused=this;},
     replaceChildren(...items){for(const child of this.children){child.parent=null;child.detachments=(child.detachments??0)+1;}this.children=[];this.append(...items);},
@@ -50,6 +50,11 @@ export async function checkProjectEntryClient(){
   beta=true;
   await vm.runInContext('projects()',context);
   assert.equal(element('project-creation').open,true);
+  received=true;
+  await vm.runInContext('projects()',context);
+  assert.equal(element('project-creation').open,false,'a received assignment takes precedence over an empty project form');
+  assert.equal(element('project-creation').hidden,false);
+  received=false;
   listedProjects=[{project_id:'11111111-1111-4111-8111-111111111111',name:'Already saved'}];
   responses.push(409);
   await element('project-create').onsubmit({preventDefault(){}});
@@ -62,12 +67,21 @@ export async function checkProjectEntryClient(){
   beta=false;
   const first={workspace_id:crypto.randomUUID(),project_id:crypto.randomUUID(),author_ref:crypto.randomUUID(),
     continuation_work_id:crypto.randomUUID(),name:'Workshop'};
-  listedProjects=[first,{...first,project_id:crypto.randomUUID(),continuation_work_id:null,name:'Earlier project'}];
+  const earlier={...first,project_id:crypto.randomUUID(),continuation_work_id:null,name:'Earlier project'};
+  const erased={...first,project_id:crypto.randomUUID(),continuation_available:false,name:'Erased work'};
+  listedProjects=[first,earlier,erased];
   await vm.runInContext('projects()',context);
-  const [current,legacy]=element('projects').children;
-  assert.equal(legacy.children.length,1);
+  const [current,legacy,unavailable]=element('projects').children;
+  for(const [row,project] of [[legacy,earlier],[unavailable,erased]]){
+    assert.equal(row.children.length,1,'a project without a current continuation keeps its ordinary project link');
+    assert.equal(row.children[0].href,'/?project='+project.project_id);
+  }
   assert.equal(planReads.length,0);
-  const preview=current.children[1];
+  const [projectLink,resume,preview]=current.children;
+  assert.equal(projectLink.href,'/?project='+first.project_id);
+  assert.equal(resume.href,projectLink.href+'#work='+first.continuation_work_id);
+  assert.equal(resume.textContent,'Resume saved work');
+  assert.equal(resume['aria-label'],'Resume saved work for '+first.name);
   const toggle=open=>{preview.open=open;return preview.ontoggle();};
   const text=node=>[node.textContent,...node.children.map(text)].join(' ');
   const saved={workspace_id:first.workspace_id,project_id:first.project_id,author_ref:first.author_ref,work_id:first.continuation_work_id,

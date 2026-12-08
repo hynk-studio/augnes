@@ -141,6 +141,23 @@ export async function exerciseSitesBootstrap({start,artifact,code,runtimeConfig,
     handleStructuredLogs:entry=>{warnings.push(entry.message);}};
   const server=await start('sites-bootstrap',options);
   const count=async s=>(await s.db.prepare('SELECT count(*) n FROM web_planning_workspace').first()).n;
+  // The Vite artifact and direct Workers serve these original assets without a session.
+  const assetsOrigin=bindings.APP_ORIGIN+'/assets/augnes/';
+  for(const [name,local,type] of [
+    ['mark-indigo.png','../../docs/brand/augnes-indigo.png','image/png'],
+    ['mark-white.png','../../docs/brand/augnes-white.png','image/png'],
+    ...['sora','geist','ibm-plex-mono'].map(family=>[family+'.woff2','assets/fonts/'+family+'.woff2','font/woff2']),
+  ]){
+    const response=await server.mf.dispatchFetch(assetsOrigin+name);
+    assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),type);
+    assert.equal(response.headers.get('set-cookie'),null);assert.equal(response.headers.get('cross-origin-resource-policy'),'same-origin');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),await readFile(path.resolve(webRoot,local)));
+  }
+  const styleHead=await server.mf.dispatchFetch(assetsOrigin+'workspace.css',{method:'HEAD'});
+  assert.equal(styleHead.status,200);assert.match(styleHead.headers.get('content-type'),/text\/css/);assert.equal(await styleHead.text(),'');
+  assert.equal((await server.mf.dispatchFetch(assetsOrigin+'sora.woff2',{headers:{Origin:'https://foreign.example.test'}})).status,403);
+  assert.equal((await server.mf.dispatchFetch(assetsOrigin+'unlisted.png')).status,404);
+  assert.equal(await count(server),0);
   const navigation=site=>({'sec-fetch-site':site,'sec-fetch-mode':'navigate','sec-fetch-dest':'document'});
   const request=(s,url=bindings.APP_ORIGIN+'/',headers={},method='GET')=>{
     const input=new Headers({'oai-authenticated-user-email':s.env.OWNER_EMAIL,...navigation('none')});

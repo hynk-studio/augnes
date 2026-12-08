@@ -1,9 +1,11 @@
 import { sharedHomeEnabled, type Access } from './access';
 import { escape } from './page';
-export function continuationPage(s:Access,csrf:string,id:string,mode:'manage'|'continue'|'read-only') {
+import { workspaceHeader, type WorkspaceEntry } from './workspace-home';
+export function continuationPage(s:Access,csrf:string,id:string,mode:'manage'|'continue'|'read-only',entry:WorkspaceEntry) {
   const manage=mode==='manage',readOnly=mode==='read-only';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${escape(csrf)}"><meta name="workspace" content="${s.workspace_id}"><meta name="project" content="${s.project_id}"><meta name="continuation-id" content="${id}"><meta name="continuation-mode" content="${mode}"><title>${manage?'Share work':readOnly?'Read shared work':'Continue shared work'} · Augnes</title><link rel="stylesheet" href="/style.css"><script src="/continuation.js" defer></script></head><body>
-  <header><a href="/projects">${!manage && sharedHomeEnabled(s.env)?'Shared work':'Your projects'}</a><a href="${escape(s.signout)}">Sign out</a></header><main id="continuation-view"${manage?'':' class="recipient-work"'}>
+  ${workspaceHeader(s.signout,entry,false,false)}<main id="continuation-view"${manage?'':' class="recipient-work"'}>
+  <nav aria-label="Work navigation"><a href="/projects">${!manage && sharedHomeEnabled(s.env)?'Shared work':'Your projects'}</a></nav>
   ${manage?'<h1>Share this work</h1>':''}
   <p id="status" role="status" aria-live="polite"></p>
   ${manage?'<button id="refresh">Read current work</button><p>Open each complete saved record to inspect its purpose and limits, source status, relationships, judgments and next actions. References to other work do not grant access to it.</p>':''}

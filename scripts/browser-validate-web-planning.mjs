@@ -492,7 +492,7 @@ try {
  console.log('web-planning-browser: direct complete branch and comparison-recovery journey');
  await browserCapacityJourney({a:d,click,set,settled,saved,wait,navigate,origin:directOrigin,downloads:path.join(root,'capacity-downloads'),requests,responses,checks});
  await browserFileJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,navigate,requestsOnly,root,checks});
- await browserRetainedNotes({a:d,click,set,settled,saved,wait,checks});
+ await browserRetainedNotes({a:d,click,set,settled,saved,wait,navigate,checks});
  const noteTrace=await browserIndependentNotes({a:d,click,set,settled,saved,wait,checks});
  const competing=await page(debug,directOrigin);await navigate(competing,directOrigin+'/');await wait(()=>competing.eval("typeof openWork==='function'"),'second editor ready');
  await browserConflictSource({a:d,b:competing,click,set,settled,saved,wait,checks,trace:noteTrace});

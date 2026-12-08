@@ -4,9 +4,10 @@ import { readWork } from './store';
 
 type ProjectRow={singleton:number;workspace_id:string;project_id:string;author_ref:string;owner_login_hash:string;
   name:string|null;continuation_work_id:string|null;creation_key:string|null;creation_fingerprint:string|null};
-function view(s:Access,row:ProjectRow){
+function view(s:Access,row:ProjectRow & {continuation_available?:number}){
   return {workspace_id:row.workspace_id,project_id:row.project_id,author_ref:row.author_ref,
-    name:row.name??s.env.PROJECT_NAME??'Private planning workspace',continuation_work_id:row.continuation_work_id};
+    name:row.name??s.env.PROJECT_NAME??'Private planning workspace',continuation_work_id:row.continuation_work_id,
+    ...(row.continuation_work_id && row.continuation_available===0 ? {continuation_available:false as const} : {})};
 }
 // A verified address can also own projects from private ingress. Public
 // author access follows the explicit beta project binding for that address.
@@ -22,10 +23,17 @@ function createdProject(s:Access, mappingKey:string) {
 export async function listProjects(s:Access,cursor=''){
   if(!s.projectEntry)fail('scope_denied',403);
   if(cursor&&!UUID.test(cursor))fail('invalid_cursor');
-  const {results}=await s.DB.prepare(`SELECT w.* FROM web_planning_workspace w
+  // Keep the original binding after erasure. A chooser can check availability
+  // against the same project without reading a private revision or its notes.
+  const {results}=await s.DB.prepare(`SELECT w.*,
+    (EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=w.workspace_id
+      AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id)
+    AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=w.workspace_id
+      AND e.project_id=w.project_id AND e.work_id=w.continuation_work_id)) AS continuation_available
+    FROM web_planning_workspace w
     WHERE w.workspace_id=? AND w.owner_login_hash=? AND w.project_id>?${s.betaAuthor ? betaProjectOnly : ''}
     ORDER BY w.project_id LIMIT 21`)
-    .bind(s.env.WORKSPACE_ID,s.principalHash,cursor).all<ProjectRow>();
+    .bind(s.env.WORKSPACE_ID,s.principalHash,cursor).all<ProjectRow & {continuation_available:number}>();
   return {projects:results.slice(0,20).map(row=>view(s,row)),next:results.length>20?results[19].project_id:null};
 }
 export async function createProject(s:Access,input:Record<string,unknown>){

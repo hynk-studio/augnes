@@ -73,7 +73,7 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   await openFromHome(b);assert.equal(await b.eval('location.href'),link);
   assert.match(await b.eval("$('work-context').textContent"),/Evening noise is unknown/);
   assert.match(await b.eval("$('work-context').textContent"),/Do not send the notice before the noise check/);
-  const records=await b.eval("[...document.querySelectorAll('#work-context details pre')].map(e=>JSON.parse(e.textContent))");
+  const records=await b.eval("[...document.querySelectorAll('#saved-history details pre')].map(e=>JSON.parse(e.textContent))");
   assert.deepEqual(records,history,'ordinary browser exposes complete recorded history, including constraints and source status');
   assert.match(await b.eval("$('limits').textContent"),/unknown noise condition/);
   const proposedNextStep='Use Tuesday. Measure the room at 18:00 before the owner sends the notice.';

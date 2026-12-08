@@ -81,11 +81,15 @@ export async function checkRecipientSignIn({server,root,passed}) {
   async function signedIn(email,options={},next='/') {
     const flow=await begin(next);const r=await callback(flow,provider.issue(flow.challenge,email,options));
     assert.equal(r.status,303);assert.equal(r.headers.get('location'),next);
-    const cookies=r.headers.getSetCookie();assert.equal(cookies.length,2);
+    const cookies=r.headers.getSetCookie();
+    const marker=cookies.find(value=>value.startsWith('__Host-augnes_workspace_'));
+    assert.equal(Boolean(marker),next!=='/');
+    assert.equal(cookies.length,marker?3:2);
     assert(cookies.some(value=>value.startsWith(flow.cookie.split('=')[0]+'=;') && value.includes('Max-Age=0')));
     const session=cookies.find(value=>value.startsWith(sessionName+'='));
     for(const flag of ['Path=/','HttpOnly','Secure','SameSite=Lax'])assert(session.includes(flag));
-    assert(!session.includes(email));return cookiePair(session);
+    assert(!session.includes(email));
+    return [session,marker].filter(Boolean).map(cookiePair).join('; ');
   }
   await publicWorker();
   const countWorkspaces=async()=>(await server.db.prepare('SELECT count(*) n FROM web_planning_workspace').first()).n;
@@ -96,12 +100,27 @@ export async function checkRecipientSignIn({server,root,passed}) {
   assert(alternate && homeHtml.includes(`rel="alternate" type="application/json" href="${alternate}"`));
   const index=await get(alternate);
   assert.equal(index.status,200);assert.equal(index.headers.get('set-cookie'),null);
+  assert.equal(index.headers.get('link'),'</explore.json>; rel="search"; type="application/json"');
   const publicEntry=await index.json();
   assert.equal(publicEntry.access,'public_read');assert.equal(publicEntry.directory,null);assert.equal(publicEntry.requester_enrollment,null);
+  assert.equal(publicEntry.private_work.url,'/#private-work');
   const cases=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
   assert(cases.length>1 && new Set(cases).size===cases.length);
-  assert.deepEqual(publicEntry.examples.map(item=>item.url),cases);
+  const featured=publicEntry.featured_example.url;
+  assert.deepEqual([featured,...publicEntry.examples.map(item=>item.url).filter(path=>path!==featured)],cases);
   for(const item of publicEntry.examples)assert(homeHtml.includes(item.question) && homeHtml.includes(item.subject));
+  const explore=await get('/explore'),exploreHtml=await explore.text();
+  assert.equal(explore.status,200);assert.equal(explore.headers.get('set-cookie'),null);
+  assert.equal(explore.headers.get('link'),'</explore.json>; rel="alternate"; type="application/json"');
+  assert.equal((await get('/explore','',{method:'HEAD'})).status,200);
+  assert.equal((await post('/explore')).status,405);
+  assert(!exploreHtml.includes('/public-projects') && exploreHtml.includes('href="'+alternate+'"'));
+  assert(exploreHtml.includes('<a href="/projects">Workspace</a>'));
+  for(const path of cases)assert(exploreHtml.includes('href="'+path+'"'));
+  const searched=await (await get('/explore.json?q=neuron')).json();
+  assert.deepEqual(searched.studies.map(study=>study.url),['/research/stories260k']);
+  assert.equal(searched.directory,null);
+  assert.deepEqual((await (await get('/explore.json?open=1')).json()).studies,[]);
   assert.equal(await (await get(alternate,'',{method:'HEAD'})).text(),'');
   assert.equal((await post(alternate)).status,405);
   for(const path of cases) {
@@ -188,6 +207,7 @@ export async function checkRecipientSignIn({server,root,passed}) {
   await privateWorker();await projectOk(owner,grants+'/revoke',{grant_id:grant.id});
   await publicWorker();assert.deepEqual(await (await get('/api/shared-work',session)).json(),{items:[],next:null});
   assert.equal((await get(api,session)).status,403);
+  assert.match(await (await get('/',reentered)).text(),/<h1>Your workspace<\/h1>/);
   passed('public recipient: private owner shares an existing work, recipient saves and reopens it, session refresh/expiry and re-entry, logout and revocation');
 
   await privateWorker();

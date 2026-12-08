@@ -1,6 +1,7 @@
 import { login, requireSharedHomeSchema, type SharedHomeAccess } from './access';
 import { fail, hash, UUID } from './contract';
 import { escape } from './page';
+import { workspaceHeader, workspaceHeading, type WorkspaceEntry } from './workspace-home';
 
 type SharedItem = {grant_id:string; work_id:string; goal:string; obligation:string};
 type SharedPage = {items:SharedItem[]; next:string|null};
@@ -35,9 +36,9 @@ export function sharedSection(page:SharedPage,continued:boolean) {
     <a href="/">${continued?'Back to home':'Refresh home'}</a></section>`;
 }
 
-export function sharedHomePage(section:string,signout:string) {
+export function sharedHomePage(section:string,signout:string,entry:WorkspaceEntry) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Your work · Augnes</title><link rel="stylesheet" href="/style.css"></head><body>
-    <header><a href="/" class="wordmark">augnes</a><a href="${escape(signout)}">Sign out</a></header>
-    <main id="project-entry"><h1>Your work</h1>${section}</main></body></html>`;
+    <title>Your workspace · Augnes</title><link rel="stylesheet" href="/style.css"></head><body>
+    ${workspaceHeader(signout,entry)}
+    <main id="project-entry">${workspaceHeading(entry)}${section}</main></body></html>`;
 }

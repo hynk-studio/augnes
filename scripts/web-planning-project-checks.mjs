@@ -90,6 +90,8 @@ export async function checkIndependentProjects({ start, root, passed }) {
   assert.equal((await entryB.request('/api/projects', { ...ib, purpose: 'Altered replay' })).status, 409);
   const listA = await ok(entryA, '/api/projects'), listB = await ok(entryB, '/api/projects');
   assert(listA.projects.some(p => p.project_id === a.project_id)); assert(!JSON.stringify(listA).includes(b.project_id));
+  assert.equal(listA.projects.find(p => p.project_id === s.env.PROJECT_ID)?.continuation_work_id, null,
+    'a legacy standalone project keeps its own entry without a manufactured continuation');
   assert.equal(listB.projects.length, 1); assert.equal(listB.projects[0].project_id, b.project_id);
   assert(!JSON.stringify(listB).includes(a.name));
   await agentSession(s, 'B', async () => {
@@ -238,7 +240,11 @@ export async function checkIndependentProjects({ start, root, passed }) {
     s.db.prepare('DELETE FROM web_planning_file WHERE workspace_id=? AND project_id=?').bind(b.workspace_id, b.project_id),
     s.db.prepare('DELETE FROM web_planning_revision WHERE workspace_id=? AND project_id=?').bind(b.workspace_id, b.project_id),
   ]);
+  const missing = (await ok(entryB, '/api/projects')).projects[0];
+  assert.equal(missing.continuation_work_id, b.continuation_work_id);
+  assert.equal(missing.continuation_available, false);
   await ok(independent, '/api/reconstruct-files', { export: bExport.data, confirm: 'reconstruct-empty-store' });
+  assert.deepEqual((await ok(entryB, '/api/projects')).projects, [b]);
   assert.equal((await independent.request(route(bh, 'export'))).raw, bExport.raw);
   assert.equal((await owner.request(route(ah, 'export'))).raw, aExport.raw);
   assert.deepEqual(await s.db.prepare('SELECT * FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND grant_id=?').bind(a.workspace_id, a.project_id, grant.id).first(), aGrantBefore);
@@ -248,6 +254,8 @@ export async function checkIndependentProjects({ start, root, passed }) {
   assert.notEqual(repeated.status, 200, 'nonempty B reconstruction must refuse');
   await ok(independent, route(bh, 'erase'), { expected: headBinding(bh), confirm: 'erase-whole-work' });
   assert.equal((await independent.request(route(bh))).status, 410);
+  assert.deepEqual((await ok(entryB, '/api/projects')).projects, [{ ...b, continuation_available: false }],
+    'the original ID is retained after erasure and the workspace can hide the resume action');
   assert.notEqual((await independent.request('/api/project/continuation')).status, 200);
   assert.notEqual((await independent.request('/api/reconstruct-files', { export: bExport.data, confirm: 'reconstruct-empty-store' })).status, 200);
   assert.equal((await owner.request(route(ah, 'export'))).raw, aExport.raw);
