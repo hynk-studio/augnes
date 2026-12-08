@@ -1,9 +1,11 @@
 // Portable, untrusted review material. Validation gives no project or decision authority.
 export const EVIDENCE_REVIEW_FORMAT = 'augnes_evidence_review.v1';
+export const PERSONAL_EVIDENCE_REVIEW_FORMAT = 'augnes_evidence_review.v2';
 export const MAX_EVIDENCE_REVIEW_BYTES = 32 * 1024;
 const identifier = /^[a-z][a-z0-9_-]{0,63}$/;
 const digest = /^[a-f0-9]{64}$/;
 const revision = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const credentialLike = /(?:^|[/:@.])(?:sk-|otk_|tk-|gh[pousr]_|github_pat_|AIza[0-9A-Za-z_-]{12}|eyJ[0-9A-Za-z_-]{8,}\.|bearer[-_:])/i;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const encoder = new TextEncoder();
 const attachmentPrefix = 'Augnes research review material v1\nSelected project revision: ';
@@ -34,9 +36,33 @@ function publicNetwork(value) {
     && url.href === value && identifier.test(url.pathname.split('/').at(-1));
 }
 
+function modelOrigin(value) {
+  if (typeof value !== 'string' || value.length > 300) return false;
+  let url;
+  try { url = new URL(value); } catch { return false; }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  return url.origin === value && !credentialLike.test(url.hostname)
+    && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback));
+}
+
+function personalInference(value) {
+  return fields(value, ['kind','model','origin']) && ['direct','otari'].includes(value.kind)
+    && typeof value.model === 'string' && /^[A-Za-z0-9@][A-Za-z0-9._:/@-]{0,127}$/.test(value.model)
+    && !value.model.includes('//') && !/(?:^|\/)\.{1,2}(?:\/|$)/.test(value.model) && !credentialLike.test(value.model)
+    && modelOrigin(value.origin);
+}
+
+export function personalReviewInference({kind,model,origin}) {
+  const record = {kind,model,origin};
+  requireField(personalInference(record), 'personal model connection');
+  return record;
+}
+
 export function validateEvidenceReview(value) {
+  const personal = value?.format === PERSONAL_EVIDENCE_REVIEW_FORMAT;
   requireField(fields(value, ['format','study','method','source','evidence','unit','claims','reviewer','next_question','recheck_when'],
-    ['method_revision']) && value.format === EVIDENCE_REVIEW_FORMAT, 'format or fields');
+    personal ? ['method_revision','inference'] : ['method_revision']) && (personal || value.format === EVIDENCE_REVIEW_FORMAT), 'format or fields');
+  if (personal) requireField(value.reviewer !== null && personalInference(value.inference), 'personal model connection');
   requireField(typeof value.study === 'string' && /^\/research\/[a-z][a-z0-9-]{0,95}$/.test(value.study)
     && typeof value.method === 'string' && identifier.test(value.method)
     && (value.method_revision === undefined || (typeof value.method_revision === 'string' && revision.test(value.method_revision))), 'study or method');

@@ -31,6 +31,7 @@ import { createProject, listProjects } from './projects';
 import { directoryEnabled, ownerListing, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
 import { agenticReviewResponse } from './agentic-review-http';
+import { modelConnectionResponse } from './model-connection-http';
 import { listingPage } from './project-directory-page';
 import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
@@ -166,6 +167,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
     const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
     if(asset)return asset;
     if(principal.ingress!=='public-recipient') {
+      const modelSettings=modelConnectionResponse(request,url,env,directoryEnabled(env));
+      if(modelSettings)return modelSettings;
       if(directoryEnabled(env)) {
         const agentic=await agenticReviewResponse(request,url,env);
         if(agentic)return agentic;

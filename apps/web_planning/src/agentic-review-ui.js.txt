@@ -1,6 +1,7 @@
 import {compareClaims, draftClaims, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
   recheckWhen, sameMeasurements, sha256, sourceHash, study} from '/agentic/review-data.js';
-import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, validateEvidenceReview} from '/agentic/evidence-review-contract.mjs';
+import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, PERSONAL_EVIDENCE_REVIEW_FORMAT,
+  personalReviewInference, validateEvidenceReview} from '/agentic/evidence-review-contract.mjs';
 
 const el = id => document.getElementById(id);
 const section = el('review-study');
@@ -10,9 +11,11 @@ const currentKey = 'current:' + study;
 const localMethodRevision = 'palmer-ols.v1';
 const networkUrl = new URL('/agentic/augnes_review', location.href).href;
 const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-let packet, comparisons, reviewer = null, latest = null, store, baseRevision = 0;
+let settings = null;
+let packet, comparisons, reviewer = null, inference = null, latest = null, store, baseRevision = 0;
 let running = false, mustChooseLocal = false, needsReload = false;
 let methodRevision = localMethodRevision;
+let activeReview = null;
 const selectedIds = () => [...el('review-proposals').querySelectorAll('input:checked')].map(input => input.value);
 
 function node(tag, text) {
@@ -23,9 +26,36 @@ function node(tag, text) {
 
 function status(text) { el('review-status').textContent = text; }
 
+function describePersonalModel(connection) {
+  const route = connection.kind === 'otari' ? 'Otari relay' : 'direct provider';
+  return connection.model + ' via ' + route + ' at ' + connection.origin;
+}
+
+function canAsk(connection) {
+  return settings && (connection ? connection.kind === 'direct' || connection.kind === 'otari' : Boolean(section.dataset.model));
+}
+
+function showRoute() {
+  const connection = settings.current();
+  let message;
+  if (connection?.kind === 'unavailable') {
+    message = connection.model && connection.origin
+      ? 'Reconnect ' + connection.model + ' at ' + connection.origin + ' to use your selected account.'
+      : 'Choose a model connection again to request an agent review.';
+  } else if (connection) {
+    message = 'Review with ' + describePersonalModel(connection) + '. Usage counts against your selected account. ' +
+      'Your review file will include this model and origin.';
+  } else if (section.dataset.model) {
+    message = 'Review with ' + section.dataset.model + ' through ' + location.origin + '. Augnes pays for this site model.';
+  } else {
+    message = 'Connect a personal model above to request an agent review.';
+  }
+  el('review-route').textContent = message + ' The agent reviews this public draft and its measurements.';
+}
+
 function controls() {
   el('review-check').disabled = running;
-  el('review-ask').disabled = running;
+  el('review-ask').disabled = running || !canAsk(settings?.current());
   el('review-local').hidden = !mustChooseLocal;
   el('review-selection').disabled = running;
   el('review-save').disabled = running || mustChooseLocal || needsReload || !selectedIds().length;
@@ -135,12 +165,14 @@ function showSaved(record) {
   const reviewedBy = record.review.reviewer;
   let attribution = 'local comparison';
   if (reviewedBy) {
-    if (reviewedBy.network === networkUrl) attribution = 'site model review';
+    if (reviewedBy.network === networkUrl) attribution = record.review.inference ? 'personal model review' : 'site model review';
     else attribution = new URL(reviewedBy.network).origin === location.origin ? 'same-site peer review' : 'external peer review';
   }
   el('review-receipt').textContent = 'Saved on this device · version ' + record.revision + ' · ' +
     attribution + (sameSource ? '.' : '. This review uses an earlier data edition.');
-  el('review-saved-source').textContent = reviewedBy ? 'Reviewing network: ' + reviewedBy.network : 'The comparison was verified from the measurements in this browser.';
+  el('review-saved-source').textContent = reviewedBy
+    ? 'Reviewing network: ' + reviewedBy.network + (record.review.inference ? '. Personal model: ' + describePersonalModel(record.review.inference) : '')
+    : 'The comparison was verified from the measurements in this browser.';
   el('review-saved-claims').replaceChildren(...record.review.claims.map(claim => node('li', claim.after)));
   el('review-saved-next').textContent = record.review.next_question + ' ' + record.review.recheck_when;
   el('review-saved').hidden = false;
@@ -180,12 +212,12 @@ async function read() {
     const result = await readPublicFits();
     comparisons = compareClaims(result);
     packet = result;
-    reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = false;
+    reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false;
     el('review-run').hidden = true;
     showComparison();
     status('Eight fits verified against the published data. Choose which claims to keep in your review.');
   } catch (error) {
-    packet = comparisons = null; reviewer = null;
+    packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
     status(error.message || 'The measurement file could not be verified.');
   } finally { running = false; controls(); }
@@ -223,22 +255,28 @@ function showEvent(event) {
 }
 
 async function ask() {
-  if (!packet || running || !section.dataset.model) return;
-  running = true; reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
+  const connection = settings?.current();
+  if (!packet || running || !canAsk(connection)) return;
+  const controller = new AbortController();
+  activeReview = controller;
+  running = true; reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
   el('review-events').replaceChildren();
   el('review-run').hidden = false;
   status('Running the review in this tab…');
   try {
+    const selectedInference = connection ? personalReviewInference(connection) : null;
     const {runReviewNetwork} = await import('/agentic/runtime.js');
+    controller.signal.throwIfAborted();
     let actionRead = false;
     const result = await runReviewNetwork({
-      networkUrl,
+      networkUrl, modelConnection:connection, signal:controller.signal,
       input:{study, claims:draftClaims, task:'Check the claims against all eight recalculated fits.'},
       actions:{read_fits:{...readFitsAction, run:async (input, context) => {
         const verified = await readPublicFits(input,context);
         actionRead = true;
         return verified;
       }}},
+      peerRequiresActions:['read_fits'],
       peerInput:({actions}) => {
         if (!actions.read_fits) throw new Error('The reviewer needs the verified measurements first.');
         return actions.read_fits;
@@ -246,12 +284,13 @@ async function ask() {
       approveContact:askConsent,
       onEvent:showEvent,
     });
+    controller.signal.throwIfAborted();
     if (!actionRead || !matchesComparison(result.output, comparisons)) {
       throw new Error('The agent did not return both judgments with the matching evidence.');
     }
     if (!isDigest(result.methodRevision)) throw new Error('The reviewing method version could not be verified.');
     let verifiedReviewer = {network:networkUrl,sha256:result.methodRevision};
-    let source = 'Site model review verified';
+    let source = selectedInference ? 'Personal model review verified' : 'Site model review verified';
     if (section.dataset.peer) {
       const url = new URL(section.dataset.peer);
       const peer = result.peerResults.find(item => item.url === url.href);
@@ -262,23 +301,26 @@ async function ask() {
       source = url.origin === location.origin ? 'Same-site peer review verified' : 'External review verified';
     }
     reviewer = verifiedReviewer;
+    inference = selectedInference;
     methodRevision = result.methodRevision;
-    status(source + ' against all eight fits. Choose the claims to save.');
+    status(source + ' against all eight fits.' + (inference ? ' Used ' + describePersonalModel(inference) + '.' : '') +
+      ' Choose the claims to save.');
   } catch (error) {
-    reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = true;
-    status('Agent review incomplete. ' + (error.message || 'The review was interrupted.') + ' The local comparison is still available.');
+    reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = true;
+    const detail = controller.signal.aborted ? 'The selected model connection changed.' : (error.message || 'The review was interrupted.');
+    status('Agent review incomplete. ' + detail + ' The local comparison is still available.');
   } finally {
     if (el('review-consent').open) el('review-consent').close();
-    running = false; controls();
+    activeReview = null; running = false; controls();
   }
 }
 
 function makeReview() {
   const selected = selectedIds();
-  const review = {format:EVIDENCE_REVIEW_FORMAT,study,method:'augnes_review',method_revision:methodRevision,
+  const review = {format:inference ? PERSONAL_EVIDENCE_REVIEW_FORMAT : EVIDENCE_REVIEW_FORMAT,study,method:'augnes_review',method_revision:methodRevision,
     source:{revision:section.dataset.revision,sha256:sourceHash}, unit:'g/mm',
     evidence:packet.rows.map(({id,n,slope}) => ({id,n,slope})),
-    claims:comparisons.filter(claim => selected.includes(claim.id)),reviewer,
+    claims:comparisons.filter(claim => selected.includes(claim.id)),reviewer,...(inference ? {inference} : {}),
     next_question:nextQuestion,recheck_when:recheckWhen};
   return validateEvidenceReview(review);
 }
@@ -348,8 +390,9 @@ async function openReviewFile() {
     }
     if (selection !== fileSelection) return;
     el('review-file-source').textContent = review.study + ' · source revision ' + review.source.revision + ' · SHA-256 ' + review.source.sha256;
-    el('review-file-reviewer').textContent = review.reviewer ? 'Reviewer recorded in file: ' + review.reviewer.network :
-      'The file records a local comparison.';
+    el('review-file-reviewer').textContent = review.reviewer
+      ? 'Reviewer recorded in file: ' + review.reviewer.network + (review.inference ? '. Personal model: ' + describePersonalModel(review.inference) : '')
+      : 'The file records a local comparison.';
     el('review-file-claims').replaceChildren(...review.claims.map(claim => {
       const item = node('li');
       item.append(node('strong', claim.disposition === 'retain' ? 'Retained' : 'Revised'), node('p', claim.after));
@@ -372,11 +415,29 @@ el('review-draft').replaceChildren(...draftClaims.map(claim => node('li', claim.
 el('review-check').addEventListener('click', read);
 el('review-ask').addEventListener('click', ask);
 el('review-local').addEventListener('click', () => {
-  reviewer = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
+  reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
   status('Using the locally verified comparison.');
 });
 el('review-save').addEventListener('click', save);
 el('review-download').addEventListener('click', () => { if (latest) download(latest.review); });
+// Checking measurements and opening saved work do not need model settings.
+async function loadSettings() {
+  try {
+    const {bindModelConnectionSettings} = await import('/model-connections/settings.js');
+    settings = bindModelConnectionSettings(document);
+    settings.subscribe(() => {
+      activeReview?.abort();
+      showRoute();
+      controls();
+    });
+  } catch {
+    settings = null;
+    el('model-connection-status').textContent = 'Model connections could not be loaded.';
+    el('review-route').textContent = 'You can check the measurements and save a local comparison.';
+    controls();
+  }
+}
+loadSettings();
 restore().catch(() => {
   needsReload = true;
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';

@@ -1,0 +1,191 @@
+import {
+  current, profile, subscribe, validateDirectBase, rememberProfile, selectDirect,
+  selectOtari, connectOtari, cancelOtari, disconnect,
+} from '/model-connections/session.js';
+import {OTARI_BASES, OTARI_MODEL} from '/model-connections/otari.js';
+
+const connections = Object.freeze({current, subscribe});
+const bound = new WeakSet();
+
+export function bindModelConnectionSettings(root = document) {
+  const panel = root.querySelector('[data-model-connections]');
+  if (!panel || bound.has(panel)) return connections;
+  bound.add(panel);
+  const doc = panel.ownerDocument;
+  const field = id => panel.querySelector('#model-connection-' + id);
+  const preferences = panel.dataset.modelConnections === 'preferences';
+  const kind = field('kind'), region = field('region'), url = field('url'), model = field('model');
+  const key = field('key'), apply = field('apply'), forget = field('disconnect');
+  const authorize = field('connect-otari'), cancel = field('cancel'), status = field('status');
+  const permitted = new Set((doc.querySelector('meta[name="augnes-model-origins"]')?.content ?? '').split(/\s+/).filter(Boolean));
+  for (const origin of permitted) {
+    const item = doc.createElement('li');
+    item.textContent = origin;
+    field('origins').append(item);
+  }
+  let pending = false;
+  let attempt = 0;
+
+  function hosted() { return kind.value === 'otari' && region.value !== 'custom'; }
+  function clearKey() { if (key) key.value = ''; }
+
+  function destination() {
+    if (hosted()) {
+      const origin = new URL(OTARI_BASES[region.value]).origin;
+      return permitted.has(origin) ? origin : '';
+    }
+    try { return new URL(validateDirectBase(url.value.trim())).origin; }
+    catch { return ''; }
+  }
+
+  function renderFields() {
+    const personal = kind.value !== 'site';
+    const origin = personal ? destination() : '';
+    const hasModel = Boolean(model.value.trim());
+    const ready = Boolean(origin && hasModel);
+    field('personal').hidden = !personal;
+    field('otari-fields').hidden = kind.value !== 'otari';
+    field('base-fields').hidden = hosted();
+    forget.hidden = !profile();
+    if (key) {
+      key.disabled = !ready || pending;
+      field('key-label').textContent = hosted() ? 'Or use an Otari API key' : 'Connection key';
+      field('oauth').hidden = !hosted();
+      authorize.disabled = !ready || pending;
+      cancel.hidden = !pending;
+    }
+    apply.disabled = personal && (!ready || pending || (!preferences && !key.value.trim()));
+    if (!preferences) {
+      apply.textContent = personal ? 'Use this key' : 'Use Augnes default';
+    }
+    const preview = field('destination');
+    if (!personal) preview.textContent = 'Augnes pays for its configured default model.';
+    else if (!origin) {
+      preview.textContent = hosted() ? 'This Otari region is unavailable on this site.'
+        : 'Enter a public HTTPS API base URL or a configured API origin to continue.';
+    } else {
+      const payer = kind.value === 'otari' ? 'your Otari workspace' : 'your API account';
+      preview.textContent = 'With this selection, model requests go to ' + origin + ' and use ' + payer + '.';
+    }
+  }
+
+  function selectedProfile() {
+    const modelId = model.value.trim();
+    if (kind.value === 'direct') return {kind:'direct', baseURL:validateDirectBase(url.value.trim()), model:modelId};
+    if (kind.value === 'otari') {
+      if (!destination()) throw new Error('Choose an available Otari service.');
+      return {kind:'otari', region:region.value, model:modelId,
+        ...(hosted() ? {} : {baseURL:validateDirectBase(url.value.trim())})};
+    }
+    throw new Error('Choose a personal connection.');
+  }
+
+  function loadFields(saved) {
+    kind.value = saved?.kind ?? 'site';
+    region.value = saved?.region ?? 'us';
+    url.value = saved?.baseURL ?? '';
+    model.value = saved?.model ?? '';
+    clearKey();
+    renderFields();
+  }
+
+  function showCurrent(choice) {
+    const saved = profile();
+    loadFields(saved);
+    if (!saved) status.textContent = 'Augnes default selected.';
+    else if (!saved.model || !saved.origin) status.textContent = 'Choose a model connection again, or return to the Augnes default.';
+    else if (preferences) status.textContent = 'This tab will use ' + saved.model + ' at ' + saved.origin + ' after authorization.';
+    else if (!choice || choice.kind === 'unavailable') {
+      status.textContent = 'Reconnect ' + saved.model + ' at ' + saved.origin + ' to use it on this page.';
+    } else status.textContent = 'Selected ' + choice.model + ' at ' + choice.origin + ' for this page.';
+  }
+
+  function stopPending() {
+    if (!pending) return;
+    attempt++;
+    pending = false;
+    cancelOtari();
+    renderFields();
+  }
+
+  kind.addEventListener('change', () => {
+    stopPending();
+    const saved = profile();
+    const next = kind.value;
+    loadFields(saved?.kind === next ? saved : {kind:next, model:next === 'otari' ? OTARI_MODEL : ''});
+  });
+  region.addEventListener('change', () => {
+    stopPending();
+    const saved = profile();
+    const next = region.value;
+    loadFields(saved?.kind === 'otari' && saved.region === next ? saved :
+      {kind:'otari', region:next, model:next === 'custom' ? '' : OTARI_MODEL});
+  });
+  for (const input of [url, model]) {
+    input.addEventListener('input', () => {
+      stopPending();
+      clearKey();
+      renderFields();
+    });
+  }
+  key?.addEventListener('input', renderFields);
+
+  apply.addEventListener('click', () => {
+    if (apply.disabled) return;
+    stopPending();
+    try {
+      if (kind.value === 'site') { disconnect(); return; }
+      const settings = selectedProfile();
+      if (preferences) rememberProfile(settings);
+      else {
+        const {kind:source, ...selection} = settings;
+        if (source === 'otari') selectOtari({...selection, credential:key.value});
+        else selectDirect({...selection, credential:key.value});
+      }
+    } catch (error) {
+      status.textContent = error.message || 'Check the model, destination and connection key.';
+    } finally {
+      clearKey();
+      renderFields();
+    }
+  });
+  forget.addEventListener('click', () => {
+    stopPending();
+    disconnect();
+  });
+
+  authorize?.addEventListener('click', async () => {
+    if (!hosted() || authorize.disabled) return;
+    const id = ++attempt;
+    clearKey();
+    pending = true;
+    renderFields();
+    status.textContent = 'Choose a workspace and approve a site key in the Otari window.';
+    try {
+      await connectOtari({region:region.value, model:model.value.trim()});
+    } catch (error) {
+      if (attempt === id) status.textContent = error.message || 'Otari authorization did not finish.';
+    } finally {
+      if (attempt === id) { pending = false; renderFields(); }
+    }
+  });
+  cancel?.addEventListener('click', () => {
+    stopPending();
+    status.textContent = 'Otari authorization canceled.';
+  });
+
+  function openFragment() {
+    if (doc.defaultView?.location.hash === '#model-connections') panel.open = true;
+  }
+  doc.defaultView?.addEventListener('hashchange', openFragment);
+  doc.defaultView?.addEventListener('pagehide', () => { clearKey(); stopPending(); });
+  openFragment();
+  subscribe(showCurrent);
+  field('fields').hidden = false;
+  field('fields').disabled = false;
+  return connections;
+}
+
+if (typeof document !== 'undefined' && document.querySelector('[data-model-connections="preferences"]')) {
+  bindModelConnectionSettings(document);
+}

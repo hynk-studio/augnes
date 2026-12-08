@@ -1,0 +1,58 @@
+// An explicitly chosen public API does not expand the page's own connect-src.
+export function isCustomModelOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    const host = url.hostname;
+    return url.origin === origin && url.protocol === 'https:' && origin !== globalThis.location?.origin
+      && host !== 'otari.ai' && host.includes('.') && host.length <= 253
+      && host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+      && !/^[\d.]+$/.test(host) && !/(?:^|\.)(?:localhost|local|internal|lan|home\.arpa)$/.test(host);
+  } catch { return false; }
+}
+
+export function fetchCustomModel(endpoint, {method, headers, body, signal}) {
+  const url = new URL(endpoint);
+  if (!isCustomModelOrigin(url.origin) || method !== 'POST' || url.username || url.password
+      || url.search || url.hash || !url.pathname.endsWith('/chat/completions'))
+    throw new Error('Choose a public HTTPS model API.');
+  signal?.throwIfAborted();
+  const authorization = new Headers(headers).get('Authorization');
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('/model-connections/provider-worker.js', {type: 'module'});
+    let stream;
+    const cleanup = () => {
+      signal?.removeEventListener('abort', abort);
+      worker.terminate();
+    };
+    const fail = error => {
+      cleanup();
+      if (stream) stream.error(error);
+      else reject(error);
+    };
+    const abort = () => fail(new DOMException('Model request cancelled.', 'AbortError'));
+    signal?.addEventListener('abort', abort, {once: true});
+    worker.onerror = () => fail(new Error('The model connection worker could not complete the request.'));
+    worker.onmessage = ({data}) => {
+      if (data.type === 'response') {
+        if (data.status !== 200) {
+          cleanup();
+          resolve(new Response(null, {status: data.status}));
+          return;
+        }
+        const body = new ReadableStream({
+          start(controller) { stream = controller; },
+          cancel: cleanup,
+        });
+        resolve(new Response(body, {headers: {'Content-Type': data.contentType}}));
+      } else if (data.type === 'chunk' && stream) {
+        stream.enqueue(data.bytes);
+      } else if (data.type === 'end' && stream) {
+        stream.close();
+        cleanup();
+      } else {
+        fail(new Error('The selected model API could not complete the browser request. Check its address and browser access (CORS).'));
+      }
+    };
+    worker.postMessage({endpoint: url.href, authorization, body});
+  });
+}
