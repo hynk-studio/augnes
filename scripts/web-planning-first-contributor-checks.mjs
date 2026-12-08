@@ -94,6 +94,12 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   const opened = await intake(true, 0);
   const [listed] = (await publicRead(browse())).projects;
   assert.equal(listed.name, listing.name);
+  if (emailApplicantLogin) {
+    const entry = await publicRead('/public-entry.json');
+    assert.equal(entry.requester_enrollment.status, 'paused');
+    assert.equal(entry.open_requests.status, 'open');
+    assert((await publicRead('/')).includes(entry.open_requests.message));
+  }
   const directory = await publicRead(browse().replace('.json', ''));
   assert(directory.includes(listed.request_url));
   const publicPage = await publicRead(listed.request_url);

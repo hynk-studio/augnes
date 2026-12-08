@@ -5,6 +5,8 @@ import { publicResearchHome } from './public-research';
 
 type Directory = Awaited<ReturnType<typeof readDirectory>>;
 type OwnerListing = Awaited<ReturnType<typeof ownerListing>>;
+export const noListedRequests = 'No listed requests are accepting contributions.';
+export const intakeUnavailable = 'We could not check which listed requests are open.';
 export interface ListingFeedback {
   kind: 'validation' | 'conflict';
   message: string;
@@ -20,14 +22,18 @@ export function hasDirectorySelection(params: URLSearchParams): boolean {
   return Boolean(params.get('q')?.trim() || params.has('open') || params.has('cursor'));
 }
 
-export function directoryPage(data: Directory, params: URLSearchParams, canStartProject: boolean): string {
+export function directoryPage(data: Directory|null, params: URLSearchParams, canStartProject: boolean): string {
   const query = params.get('q') ?? '';
   const open = params.get('open') === '1';
   const filtered = hasDirectorySelection(params);
+  const openOnly = open && !query.trim() && !params.has('cursor');
+  let emptyMessage = 'No projects are listed yet. ' + noListedRequests;
+  if (filtered) emptyMessage = openOnly ? noListedRequests : 'No projects match this selection.';
+  if (!data) emptyMessage = open ? intakeUnavailable : 'Public projects could not be loaded.';
   const jsonUrl = resultsUrl('/public-projects.json', params);
   const next = new URLSearchParams(params);
-  if (data.next) next.set('cursor', data.next);
-  const entries = data.projects.map(project => `<article class="context-note">
+  if (data?.next) next.set('cursor', data.next);
+  const entries = data?.projects.map(project => `<article class="context-note">
     <h2>${escape(project.name)}</h2>
     <p class="note-text">${escape(project.purpose)}</p>
     ${project.keywords ? `<p>Keywords · ${escape(project.keywords)}</p>` : ''}
@@ -52,10 +58,10 @@ export function directoryPage(data: Directory, params: URLSearchParams, canStart
   ${filtered ? '<p><a href="/public-projects">Show all projects</a></p>' : ''}
   <section aria-label="Listed projects">
     ${entries ? `<p>${query.trim() ? 'Name matches first, then matches in the purpose or keywords.' : 'Newest listings first.'}</p>${entries}`
-      : `<p>${filtered ? 'No projects match this selection.' : 'No projects are listed yet.'}</p>`}
-    ${data.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
+      : `<p>${emptyMessage}</p>`}
+    ${data?.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
   </section>
-  ${!entries && !filtered ? publicResearchHome : ''}
+  ${!data || !entries && (!filtered || openOnly) ? publicResearchHome : ''}
   ${canStartProject ? '<p><a href="/projects">Sign in with email to start your own private project</a></p>' : ''}
   <p><a href="${jsonUrl}">Read these results as JSON</a></p>
   </main></body></html>`;

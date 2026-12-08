@@ -17,13 +17,20 @@ To take one original file into later work, use [Download a saved file](#download
 An agent arriving at the public recipient home can follow its HTTP `Link`
 header or HTML `rel="alternate"` link to `/public-entry.json`. This public
 read lists the same research questions and example URLs as the home page.
-When the project directory is enabled it also gives its HTML and JSON
-addresses. Follow a listing's `request_url` and its JSON alternate for the
-current brief, source revision and participation terms. An open enrollment
+When the project directory is enabled, `open_requests` links to the HTML and
+JSON lists filtered to accepting requests. Its `status` is `open` when at
+least one listed request accepts contributions, `none_listed` when that list
+is empty, or `unavailable` when the check fails. A disabled directory sets
+`open_requests` to `null`. The full directory remains at `directory`, and
+`private_work.url` leads to email sign-in. Follow a listing's `request_url`
+and its JSON alternate for the current brief, source revision and
+participation terms. An open enrollment
 setting leaves seat availability to the signed-in check. A request advertises
 any supported offer route separately from access to private files.
 
-At the signed-out home, **Public research examples** links to OpenRefine recipe
+The signed-out home leads with public evidence, current contribution requests
+when the directory is enabled, and a sign-in link for returning to your work.
+**Public research examples** links to OpenRefine recipe
 compatibility, Palmer penguin measurements and Stories260K neuron predictions.
 Choose any example to inspect the result and try its method. Reading these
 published examples works while beta enrollment is paused. The

@@ -77,17 +77,23 @@ const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta fe
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
-function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:ReturnType<typeof publicEntry>) {
+function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>) {
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
   const loginForm='<form method="post" action="'+action+'"><button>'+button+'</button></form>';
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body=entry ? `<h1>${entry.title}</h1><p>${entry.description}</p>
-    <p><a href="#private-work">Go to private work</a> · <a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a></p>
+    <ul aria-label="Ways to use Augnes">
+      <li><a href="#public-research">Explore public evidence</a></li>
+      ${entry.open_requests ? `<li><a href="${entry.open_requests.html}" aria-describedby="request-status">Find work to contribute to</a>
+        <span id="request-status">${entry.open_requests.message}</span></li>` : ''}
+      <li><a href="${entry.private_work.url}">Sign in to return to your work</a></li>
+    </ul>
     ${publicResearchHome}${entry.directory ? browseDirectoryLink : ''}
     <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
-    <p>Use the email for your project or invitation.</p>${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}${loginForm}</section>`
+    <p>Use the email for your project or invitation.</p>${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}${loginForm}</section>
+    <p><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a></p>`
     : '<h1>'+title+'</h1>'+homeLink+loginForm;
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
     (entry?.title??title)+' · Augnes</title>'+alternate+'<link rel="stylesheet" href="/auth/style.css"></head><body><header><a class="wordmark" href="/">augnes</a></header><main>'+
@@ -95,12 +101,12 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
-function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
+async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
   if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
-    undefined,path==='/'?publicEntry(env):undefined);
+    undefined,path==='/'?await publicEntry(env):undefined);
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);
@@ -128,7 +134,7 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
   if (participant) return participant;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
-  const publicRead=researchResponse(request,url,env) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
+  const publicRead=await researchResponse(request,url,env) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
   if(publicRead) return publicRead;
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){
@@ -161,12 +167,12 @@ async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<
     try {
       const result=await service.handleCallback(request,undefined,{code,state});
       if(!verifiedEmail(result.authResponse.user) || result.authResponse.impersonator){
-        const response=withCookies(signin('/',env,403),(await service.clearSession(undefined)).headers);
+        const response=withCookies(await signin('/',env,403),(await service.clearSession(undefined)).headers);
         return withCookies(response,(await service.clearPendingVerifier(undefined,{state})).headers);
       }
       return withCookies(redirect(entryPath(result.returnPathname,env)?result.returnPathname:'/'),result.headers);
     } catch {
-      return withCookies(signin('/',env,400),(await service.clearPendingVerifier(undefined,{state})).headers);
+      return withCookies(await signin('/',env,400),(await service.clearPendingVerifier(undefined,{state})).headers);
     }
   }
   const {auth,refreshedSessionData}=await service.withAuth(request);

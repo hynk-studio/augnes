@@ -1,4 +1,4 @@
-import { applicationMode, directoryEnabled, emailApplicantMode, login, seal, unseal, type Access, type Environment } from './access';
+import { applicationMode, directoryEnabled, emailApplicantMode, login, openRequestEnabled, seal, unseal, type Access, type Environment } from './access';
 import { betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
@@ -156,13 +156,32 @@ function openIntake(env:Environment) {
     AND p.workspace_id=d.workspace_id AND p.project_id=d.project_id ${owner} AND ${publicationHasCapacity})`;
 }
 
-export async function directoryHasRequest(env:Environment,id:string) {
-  if(!directoryEnabled(env) || !applicationMode(env) || !UUID.test(id))return false;
+async function findListedRequest(env:Environment,id?:string):Promise<boolean|null> {
   const db=publicDatabase(env);
   await requireSchema(db);
-  if(emailApplicantMode(env) && !await betaSchemaReady(db))return false;
-  return !!await db.prepare(`${publications} SELECT 1 ${listedFrom} AND ${selectedRequest}=? AND ${openIntake(env)} LIMIT 1`)
-    .bind(...publicationScopeValues(env),id).first();
+  if(emailApplicantMode(env) && !await betaSchemaReady(db))return null;
+  const selected=id===undefined ? '' : `AND ${selectedRequest}=?`;
+  const values=publicationScopeValues(env);
+  if(id!==undefined)values.push(id);
+  return !!await db.prepare(`${publications} SELECT 1 ${listedFrom} ${selected} AND ${openIntake(env)} LIMIT 1`)
+    .bind(...values).first();
+}
+
+export async function directoryHasRequest(env:Environment,id:string) {
+  if(!directoryEnabled(env) || !applicationMode(env) || !UUID.test(id))return false;
+  return (await findListedRequest(env,id))===true;
+}
+
+export async function listedRequestStatus(env:Environment) {
+  if(!openRequestEnabled(env,true))return 'none_listed';
+  try {
+    const exists=await findListedRequest(env);
+    if(exists===null)return 'unavailable';
+    return exists ? 'open' : 'none_listed';
+  } catch {
+    // Public research and returning to private work remain usable if the directory read fails.
+    return 'unavailable';
+  }
 }
 
 function directoryQuery(params:URLSearchParams) {
@@ -189,7 +208,9 @@ export async function readDirectory(env:Environment,params:URLSearchParams) {
   const filter=hash(canonical([env.WORKSPACE_ID,query,open]));
   const after=params.has('cursor')?readCursor(env,params.get('cursor')!,filter):null;
   await requireSchema(db);
-  const apps=applicationMode(env) && (!emailApplicantMode(env) || await betaSchemaReady(db));
+  const configured=applicationMode(env);
+  const apps=configured && (!emailApplicantMode(env) || await betaSchemaReady(db));
+  if(open && configured && !apps)fail('beta_migration_required',503);
   const scoped=apps?publications:publicationScope;
   const request=apps?`CASE WHEN ${selectedRequest} IS NOT NULL AND ${openIntake(env)} THEN ${selectedRequest} END`:'NULL';
   // Search terms only visit the normalized copy of the operator's disclosed
