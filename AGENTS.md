@@ -216,3 +216,19 @@ Use the authorized branch and stage the intended changes. Open a Draft PR with
 the outcome and the evidence for accepting it. Include material effects or
 unresolved questions relevant to that decision. Ready, merge and auto-merge
 require explicit authorization.
+
+The host that received the user’s instruction owns the transition. Match the
+repository, PR, requested action and any conditions against that instruction.
+Draft creation, a PR comment and passing checks confer no transition authority.
+Use the host’s authenticated, structured GitHub action as the entry point.
+If it is unavailable, continue the review and report the outstanding action.
+Respect a permission refusal across transports.
+
+Read the PR before acting. If the requested state already holds, report it.
+For a merge, verify the applicable conditions and repository protections for
+the current head, supply that SHA to the merge action, then read back the PR.
+A changed head requires re-evaluating the applicable evidence before any new
+attempt within the original delegation. Ready and merge are distinct grants.
+Ready operates on the PR: check its head and state before and after. If the
+user bound Ready to one exact commit, use a host action with an atomic head
+condition or report that the available action cannot enforce it.

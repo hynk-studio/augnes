@@ -8,7 +8,7 @@ const reminder = [
   "- Resume explicitly shared Web work through its authenticated Web entry and current grant. Use the local route separately when updating the original local task.",
   "- Preserve the exact repository root, unrelated user work, and planner-selected exact-head verification. Use the environment that can observe each affected dependency and reuse applicable original results.",
   "- Exempt Mac-independent checks from registered Mac verification. For a mixed PR, request only the observations that need the Mac. Ordinary prose needs content review and applicable static checks.",
-  "- Codex may implement and open a Draft PR, but never claim approval or merge authority.",
+  "- For a user-authorized PR transition, follow AGENTS.md using the scoped GitHub action in the host that received the instruction. The Bash hook cannot verify chat authorization.",
 ].join("\n");
 
 writeJson({

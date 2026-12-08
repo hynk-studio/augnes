@@ -16,7 +16,7 @@
       },
       "category": "Productivity",
       "status": "local-companion-lifecycle-and-continuity",
-      "authority": "bounded installed-service lifecycle plus read-only verified repository continuity"
+      "authority": "installed Companion lifecycle and repository continuity, with separately scoped work revisions and user-confirmed execution grants"
     },
     {
       "name": "augnes-codex",

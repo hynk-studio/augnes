@@ -178,6 +178,8 @@ applied Transition.
 
 ## What works today
 
+[Host integrations by task](docs/HOST_INTEGRATIONS.md) shows where to resume work, read evidence, return a review, or delegate execution, with the permissions and last verified result for each route.
+
 The checked-in runtime currently provides:
 
 - local workspace/project onboarding and project isolation;
