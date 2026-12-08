@@ -2,8 +2,8 @@ import { emailApplicantMode, requestOrigin, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
 import { style } from './page';
-import { directoryEnabled, directoryHasRequest, readDirectory } from './project-directory';
-import { directoryPage, hasDirectorySelection } from './project-directory-page';
+import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirectory } from './project-directory';
+import { directoryPage, hasDirectorySelection, intakeUnavailable, noListedRequests } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { readPublicRequest } from './public-requests';
 import { publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
@@ -11,20 +11,30 @@ import { boundedDatabase } from './store';
 
 export const publicEntryPath = '/public-entry.json';
 const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
+const intakeMessages = {
+  open: 'At least one listed request is accepting contributions.',
+  none_listed: noListedRequests,
+  unavailable: intakeUnavailable,
+};
 const participation = 'Each public request lists what to return, who will check it and how to participate. An offer uses no requester place. Private files require a separate grant.';
 export const browseDirectoryLink = `<section aria-label="Public projects">
   <p><a href="${directoryLinks.html}">Browse public projects</a>
   · <a href="${directoryLinks.json}" type="application/json">Project directory (JSON)</a></p>
   <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide for people and agents</a></p></section>`;
 
-export function publicEntry(env: Environment) {
+export async function publicEntry(env: Environment) {
+  const directory = directoryEnabled(env) ? directoryLinks : null;
+  const status = directory ? await listedRequestStatus(env) : null;
   const enrollment = betaEnabled(env) ? (env.BETA_ENROLLMENT === 'open'
     ? { status: 'check_after_sign_in', message: 'Sign in to check whether a place is available for a new private project.' }
     : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
     title: 'Explore project evidence', description: 'Follow a result back to its sources and see how the project reached its decision. Public reading is open without an account.',
-    examples: publicResearchExamples, directory: directoryEnabled(env) ? directoryLinks : null,
+    examples: publicResearchExamples, directory,
+    open_requests: status ? { status, message: intakeMessages[status],
+      html: directoryLinks.html + '?open=1', json: directoryLinks.json + '?open=1' } : null,
+    private_work: { url: '/#private-work', sign_in: 'verified_email' },
     participation, requester_enrollment: enrollment,
   };
 }
@@ -35,18 +45,18 @@ const headers = {
   'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-function readResponse(request:Request, value:string, type:string) {
-  return new Response(request.method==='HEAD' ? null : value, {headers:{...headers,'Content-Type':type}});
+function readResponse(request:Request, value:string, type:string, status=200) {
+  return new Response(request.method==='HEAD' ? null : value, {status,headers:{...headers,'Content-Type':type}});
 }
 function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
 }
 
-export function researchResponse(request:Request, url:URL, recipientEnv?:Environment):Response|undefined {
+export async function researchResponse(request:Request, url:URL, recipientEnv?:Environment):Promise<Response|undefined> {
   if(url.search) return;
   if(recipientEnv && url.pathname===publicEntryPath)
     return request.method==='GET' || request.method==='HEAD'
-      ? readResponse(request,JSON.stringify(publicEntry(recipientEnv)),'application/json; charset=utf-8') : readOnly();
+      ? readResponse(request,JSON.stringify(await publicEntry(recipientEnv)),'application/json; charset=utf-8') : readOnly();
   if(url.pathname==='/auth/style.css' && request.method==='GET')
     return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
   const page=publicResearchPages.get(url.pathname);
@@ -92,7 +102,10 @@ export async function directoryResponse(
     }
     fail('not_found',404);
   } catch(e) {
+    const status=e instanceof Refusal ? e.status : 503;
+    if(path==='/public-projects' && status===503)
+      return readResponse(request,directoryPage(null,url.searchParams,false),'text/html; charset=utf-8',status);
     return new Response(request.method==='HEAD' ? null : JSON.stringify({error:e instanceof Refusal ? e.code : 'storage_unavailable'}),
-      {status:e instanceof Refusal ? e.status : 503,headers:{...headers,'Content-Type':'application/json'}});
+      {status,headers:{...headers,'Content-Type':'application/json'}});
   }
 }

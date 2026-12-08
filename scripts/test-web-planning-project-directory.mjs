@@ -169,6 +169,32 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const usePublic = variables => server.setOptions({ script: recipient.code, bindings: variables });
     const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
     const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
+    async function checkEntryStatus(expected) {
+      const entry = await success(await visit('/public-entry.json'));
+      const home = await visit('/');
+      assert.equal(home.status, 200);
+      assert.equal(home.headers.get('set-cookie'), null);
+      const page = await home.text();
+      const intake = entry.open_requests;
+      assert.equal(intake.status, expected);
+      assert.equal(intake.html, '/public-projects?open=1');
+      assert.equal(intake.json, '/public-projects.json?open=1');
+      assert(page.includes(intake.message));
+      const main = page.split(/<main\b[^>]*>/)[1];
+      const targets = [...main.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].slice(0,3).map(match => match[1]);
+      assert.deepEqual(targets, ['#public-research', intake.html, entry.private_work.url]);
+      assert.equal(entry.private_work.sign_in, 'verified_email');
+      assert(page.includes('id="' + new URL(entry.private_work.url, publicOrigin).hash.slice(1) + '"'));
+      const listing = await visit(intake.json);
+      if (expected === 'unavailable') {
+        assert.equal(listing.status, 503);
+        const filtered = await visit(intake.html);
+        assert.equal(filtered.status, 503);
+        assert.match(filtered.headers.get('content-type'), /text\/html/);
+        const retry = await filtered.text();
+        assert(retry.includes(intake.message) && retry.includes('href="/research/palmer-penguins"'));
+      } else assert.equal((await success(listing)).projects.length > 0, expected === 'open');
+    }
     const provider = fixtureProvider();
     const agent = agentOfferFixture(publicOrigin, provider);
     const betaBindings = {
@@ -185,6 +211,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const entryLink = firstHome.match(/rel="alternate" type="application\/json" href="([^"]+)"/)?.[1];
     assert(entryLink, 'the home identifies its machine-readable public entry');
     const entry = await (await visit(entryLink)).json();
+    await checkEntryStatus('none_listed');
     assert.equal(entry.directory.html, directoryLink);
     assert.deepEqual(await (await visit(entry.directory.json)).json(), { projects: [], next: null });
     assert.equal(entry.requester_enrollment.status, 'check_after_sign_in');
@@ -207,12 +234,14 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(research.headers.get('set-cookie'), null);
       assert((await research.text()).includes(tasks.get(link)), link + ' offers a task without signing in');
     }
-    for (const selection of ['?q=no-match', '?open=1']) {
+    for (const selection of ['?q=no-match', '?open=1&q=no-match']) {
       const noMatch = await (await visit(directoryLink + selection)).text();
       assert(noMatch.includes('No projects match this selection.') && noMatch.includes('Show all projects'));
       assert(!noMatch.includes('id="public-research"') && !noMatch.includes('href="/projects"'));
       assert.deepEqual(await directory(publicOrigin, selection), { projects: [], next: null });
     }
+    const noRequests = await (await visit(entry.open_requests.html)).text();
+    assert(noRequests.includes(entry.open_requests.message) && noRequests.includes('id="public-research"'));
     const projectEntry = emptyPage.match(/<a href="([^"]+)">Sign in with email to start your own private project<\/a>/)?.[1];
     assert.equal(projectEntry, '/projects');
     for (const config of [{ BETA_ENROLLMENT: 'paused' }, { PUBLIC_RECIPIENT_ORIGIN: requestOrigin }, { WORKOS_CLIENT_ID: '' }]) {
@@ -225,7 +254,17 @@ export async function checkProjectDirectory({ root: owned, passed }) {
         assert((await (await visit('/')).text()).includes(paused.requester_enrollment.message));
       }
     }
+    await enterOwnerHost({ ...openEmailBeta, WORKSPACE_ID: 'unconfigured' });
+    await checkEntryStatus('unavailable');
     await enterOwnerHost(openEmailBeta);
+    const betaIndex = await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_project'").first();
+    await server.db.prepare('DROP INDEX web_planning_beta_project').run();
+    try {
+      await checkEntryStatus('unavailable');
+      assert.equal((await visit(directoryLink)).status, 200);
+    } finally {
+      await server.db.prepare(betaIndex.sql).run();
+    }
     assert.equal(provider.codeExchangeCount, 0);
     const beta = await createBetaOwner(server, provider, 'new-owner@example.test', projectEntry);
     const full = await (await visit(directoryLink)).text();
@@ -274,6 +313,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       { headers: { cookie: b.session.cookies } })).status, 403);
 
     await usePublic(publicBindings);
+    await checkEntryStatus('open');
     const home = await (await visit('/')).text();
     assert(home.includes('href="/public-projects"'), 'signed-out participants can reach the directory without a known URL');
     assert(home.includes('href="/public-projects.json"'), 'a signed-out client can discover the JSON directory from home');
@@ -340,12 +380,16 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       }
     }
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: '' });
+    await checkEntryStatus('none_listed');
     assert.deepEqual(names(await open(publicOrigin)), []);
     assert.equal((await search(publicOrigin, 'OpenRefine')).projects[0].result_url, publicA.result_url);
     await usePrivate();
     await projectOk(a.session, linked.intake, { operation_id: randomUUID(), expected_version: 1, enabled: false });
     assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
     assert.deepEqual(names(await open(server.origin)), []);
+    await usePublic(publicBindings);
+    await checkEntryStatus('none_listed');
+    await usePrivate();
     const concurrent = await Promise.all(['Reuse a first recipe.', 'Reuse a second recipe.'].map(purpose =>
       manage(server, a.session, 1, { ...publicA, purpose })));
     assert.deepEqual(concurrent.map(r => r.status).sort(), [200, 409]);
@@ -491,6 +535,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
 
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_DIRECTORY_MODE: '' });
     const disabledHome = await (await visit('/')).text();
+    assert.equal((await success(await visit(entryLink))).open_requests, null);
+    assert(!disabledHome.includes('href="/public-projects?open=1"'));
     assert(!disabledHome.includes('href="/public-projects"'));
     assert(!disabledHome.includes('href="/public-projects.json"'));
     assert([401, 403, 404].includes((await visit('/public-projects')).status));
