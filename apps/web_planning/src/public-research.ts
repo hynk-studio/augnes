@@ -1,9 +1,13 @@
+const penguinQuestion = 'Do penguins with deeper bills tend to be heavier?';
+
 // Only these published examples are available through the signed-out reader.
 const cases = [
   {
     path: '/research/openrefine-recipes',
     label: 'OpenRefine recipe compatibility',
     title: 'What happens when a recipe needs a missing column?',
+    finding: 'With the review-status column missing, the full recipe ran neither operation. Running the material-name operation on its own lowercased all three names.',
+    evidenceLabel: 'Inspect the OpenRefine inputs and observed exports',
     body: `<p>An OpenRefine recipe cleaned two columns in a sample catalog. When a new
       export omitted the review status, could the recipe still clean the material names?</p>
     <h2>What the test found</h2>
@@ -21,7 +25,10 @@ const cases = [
     path: '/research/palmer-penguins',
     label: 'Palmer penguin measurements',
     title: 'Why the penguin trend reverses',
-    body: `<p>Do penguins with deeper bills tend to be heavier? Among 333 birds with recorded sex,
+    question: penguinQuestion,
+    finding: 'Across 333 birds, those with deeper bills tended to weigh less. Within each of the six groups defined by species and sex, those with deeper bills tended to weigh more.',
+    evidenceLabel: 'See the penguin results and source data',
+    body: `<p>${penguinQuestion} Among 333 birds with recorded sex,
   the answer changes depending on how you group the same birds. The field measurements
   come from Kristen Gorman and the Palmer Station Long Term Ecological Research team.</p>
   <table>
@@ -65,6 +72,8 @@ const cases = [
     path: '/research/stories260k',
     label: 'Stories260K neuron predictions',
     title: 'Can a neuron description beat a last-word rule?',
+    finding: 'Both predictors got 58 of 72 predictions right on the held-out prompts. The project kept the simpler last-word rule as its reference.',
+    evidenceLabel: 'See the Stories260K scores and replay instructions',
     body: `<p>The Stories260K project compared a text-based predictor with a simple rule
       that used only the final word. Both predicted whether each of three units would
       activate above its median on 24 held-out prompts.</p>
@@ -84,12 +93,31 @@ export const publicResearchExamples = cases.map(({ path, label, title }) => ({
   url: path, subject: label, question: title,
 }));
 
-export const publicResearchHome = `<section aria-labelledby="public-research">
-  <h2 id="public-research" tabindex="-1">Public research examples</h2>
-  <p>Choose a question to see the result, inspect its sources and try the check yourself.</p>
-  <ul>${publicResearchExamples.map(item => `<li><a href="${item.url}">${item.question}</a> · ${item.subject}</li>`).join('')}</ul>
-  <p><a href="https://github.com/hynk-studio/augnes/issues/1632">Browse the research portfolio</a></p>
-</section>`;
+function researchSection(heading: string, otherExamples: typeof publicResearchExamples, lead = '') {
+  return `<section aria-labelledby="public-research">
+    <h2 id="public-research" tabindex="-1">${heading}</h2>
+    ${lead}
+    <ul aria-label="Other public research questions">${otherExamples.map(item => `<li><a href="${item.url}">${item.question}</a> · ${item.subject}</li>`).join('')}</ul>
+    <p><a href="https://github.com/hynk-studio/augnes/issues/1632">Browse the research portfolio</a></p>
+  </section>`;
+}
+
+export function renderPublicResearch(featuredPath: string) {
+  const selected = cases.find(item => item.path === featuredPath);
+  if (!selected) throw new Error('Unknown public research example: ' + featuredPath);
+  const featuredResearchExample = { url: selected.path, question: selected.question ?? selected.title, finding: selected.finding };
+  const otherExamples = publicResearchExamples.filter(item => item.url !== selected.path);
+  const featuredEvidenceLink = `<a href="${selected.path}">${selected.evidenceLabel}</a>`;
+  const publicResearchHome = researchSection('Public research examples', otherExamples, `
+  <h3>${featuredResearchExample.question}</h3>
+  <p>${featuredResearchExample.finding}</p>
+  <p>${featuredEvidenceLink}</p>`);
+  const morePublicResearch = researchSection('More public research examples', otherExamples);
+  return { featuredResearchExample, featuredEvidenceLink, publicResearchHome, morePublicResearch };
+}
+
+export const { featuredResearchExample, featuredEvidenceLink, publicResearchHome, morePublicResearch } =
+  renderPublicResearch('/research/palmer-penguins');
 
 export const publicResearchPages = new Map(cases.map(({ path, title, body }) => [
   path, `<!doctype html>

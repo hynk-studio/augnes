@@ -17,6 +17,7 @@ To take one original file into later work, use [Download a saved file](#download
 An agent arriving at the public recipient home can follow its HTTP `Link`
 header or HTML `rel="alternate"` link to `/public-entry.json`. This public
 read lists the same research questions and example URLs as the home page.
+Its `featured_example` gives the question, finding and case URL shown on the home.
 When the project directory is enabled, `open_requests` links to the HTML and
 JSON lists filtered to accepting requests. Its `status` is `open` when at
 least one listed request accepts contributions, `none_listed` when that list
@@ -30,8 +31,10 @@ any supported offer route separately from access to private files.
 
 The signed-out home leads with public evidence, current contribution requests
 when the directory is enabled, and a sign-in link for returning to your work.
-**Public research examples** links to OpenRefine recipe
-compatibility, Palmer penguin measurements and Stories260K neuron predictions.
+**Public research examples** opens with one published question, its finding
+and a link to the evidence. Each case keeps its own address when another
+example is featured. The contribution list shows its current intake and links
+to the first accepting request or a public research example before its search controls.
 Choose any example to inspect the result and try its method. Reading these
 published examples works while beta enrollment is paused. The
 [research portfolio on GitHub](https://github.com/hynk-studio/augnes/issues/1632)

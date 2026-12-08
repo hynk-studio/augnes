@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
+import { renderPublicResearch } from '../apps/web_planning/src/public-research.ts';
 import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { startLocal } from './web-planning-local-runtime.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
@@ -186,14 +187,23 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(entry.private_work.sign_in, 'verified_email');
       assert(page.includes('id="' + new URL(entry.private_work.url, publicOrigin).hash.slice(1) + '"'));
       const listing = await visit(intake.json);
+      const filtered = await visit(intake.html);
+      assert.equal(filtered.status, expected === 'unavailable' ? 503 : 200);
+      assert.match(filtered.headers.get('content-type'), /text\/html/);
+      const listingHtml = await filtered.text();
+      const filterStart = listingHtml.indexOf('<form');
+      assert(filterStart > 0);
+      const beforeSearch = listingHtml.slice(0, filterStart);
+      assert(beforeSearch.includes(intake.message));
+      let destination = entry.featured_example.url;
       if (expected === 'unavailable') {
         assert.equal(listing.status, 503);
-        const filtered = await visit(intake.html);
-        assert.equal(filtered.status, 503);
-        assert.match(filtered.headers.get('content-type'), /text\/html/);
-        const retry = await filtered.text();
-        assert(retry.includes(intake.message) && retry.includes('href="/research/palmer-penguins"'));
-      } else assert.equal((await success(listing)).projects.length > 0, expected === 'open');
+      } else {
+        const { projects } = await success(listing);
+        assert.equal(projects.length > 0, expected === 'open');
+        if (projects.length) destination = projects[0].request_url;
+      }
+      assert(beforeSearch.includes('href="' + destination + '"'), 'the status leads straight to the available next read');
     }
     const provider = fixtureProvider();
     const agent = agentOfferFixture(publicOrigin, provider);
@@ -211,6 +221,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const entryLink = firstHome.match(/rel="alternate" type="application\/json" href="([^"]+)"/)?.[1];
     assert(entryLink, 'the home identifies its machine-readable public entry');
     const entry = await (await visit(entryLink)).json();
+    const featured = entry.featured_example;
+    assert(entry.examples.some(example => example.url === featured.url));
+    assert(featured.question && featured.finding && firstHome.includes(featured.question) && firstHome.includes(featured.finding));
+    assert(firstHome.includes('href="' + featured.url + '"'));
     await checkEntryStatus('none_listed');
     assert.equal(entry.directory.html, directoryLink);
     assert.deepEqual(await (await visit(entry.directory.json)).json(), { projects: [], next: null });
@@ -221,22 +235,36 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const emptyPage = await firstVisit.text();
     assert(emptyPage.includes('No projects are listed yet.'));
     assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });
-    const researchLinks = [...emptyPage.matchAll(/<a href="(\/research\/[^"]+)">/g)].map(link => link[1]);
+    const researchLinks = html => [...html.matchAll(/<a href="(\/research\/[^"]+)">/g)].map(link => link[1]);
     const tasks = new Map([
-      ['/research/openrefine-recipes', 'Try it in OpenRefine'],
-      ['/research/palmer-penguins', 'Repeat the comparison'],
-      ['/research/stories260k', 'Try the predictor'],
+      ['/research/openrefine-recipes', { task: 'Try it in OpenRefine', subject: /OpenRefine/i, result: /material/i }],
+      ['/research/palmer-penguins', { task: 'Repeat the comparison', subject: /penguin/i, result: /333/ }],
+      ['/research/stories260k', { task: 'Try the predictor', subject: /Stories260K/i, result: /58 of 72/ }],
     ]);
-    assert.deepEqual(researchLinks.sort(), [...tasks.keys()].sort());
-    for (const link of researchLinks) {
+    const publishedUrls = entry.examples.map(example => example.url);
+    assert.deepEqual(researchLinks(emptyPage).sort(), [...tasks.keys()].sort());
+    for (const [link, { task, subject, result }] of tasks) {
+      const view = renderPublicResearch(link);
+      const selected = view.featuredResearchExample;
+      assert.equal(selected.url, link);
+      assert.match(selected.finding, result);
+      assert(view.publicResearchHome.includes(selected.question) && view.publicResearchHome.includes(selected.finding));
+      const linkLabel = view.featuredEvidenceLink.match(/>([^<]+)<\/a>/)?.[1];
+      assert.match(linkLabel, subject);
+      assert(view.publicResearchHome.includes(view.featuredEvidenceLink));
+      const orderedUrls = [link, ...publishedUrls.filter(url => url !== link)];
+      assert.deepEqual(researchLinks(view.publicResearchHome), orderedUrls);
+      assert.deepEqual(researchLinks(view.featuredEvidenceLink + view.morePublicResearch), orderedUrls);
       const research = await visit(link);
       assert.equal(research.status, 200);
       assert.equal(research.headers.get('set-cookie'), null);
-      assert((await research.text()).includes(tasks.get(link)), link + ' offers a task without signing in');
+      assert((await research.text()).includes(task), link + ' offers its own task without signing in');
     }
+    passed('directory: every published case can lead the home and directory fallback with its finding and stable article');
     for (const selection of ['?q=no-match', '?open=1&q=no-match']) {
       const noMatch = await (await visit(directoryLink + selection)).text();
       assert(noMatch.includes('No projects match this selection.') && noMatch.includes('Show all projects'));
+      assert(!noMatch.includes(entry.open_requests.message));
       assert(!noMatch.includes('id="public-research"') && !noMatch.includes('href="/projects"'));
       assert.deepEqual(await directory(publicOrigin, selection), { projects: [], next: null });
     }

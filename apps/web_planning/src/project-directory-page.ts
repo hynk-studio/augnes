@@ -1,12 +1,15 @@
 import type { Access } from './access';
 import { escape } from './page';
 import type { ownerListing, readDirectory } from './project-directory';
-import { publicResearchHome } from './public-research';
+import { featuredEvidenceLink, morePublicResearch } from './public-research';
 
 type Directory = Awaited<ReturnType<typeof readDirectory>>;
 type OwnerListing = Awaited<ReturnType<typeof ownerListing>>;
-export const noListedRequests = 'No listed requests are accepting contributions.';
-export const intakeUnavailable = 'We could not check which listed requests are open.';
+export const intakeMessages = {
+  open: 'At least one listed request is accepting contributions.',
+  none_listed: 'No listed requests are accepting contributions.',
+  unavailable: 'We could not check which listed requests are open.',
+};
 export interface ListingFeedback {
   kind: 'validation' | 'conflict';
   message: string;
@@ -27,9 +30,12 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   const open = params.get('open') === '1';
   const filtered = hasDirectorySelection(params);
   const openOnly = open && !query.trim() && !params.has('cursor');
-  let emptyMessage = 'No projects are listed yet. ' + noListedRequests;
-  if (filtered) emptyMessage = openOnly ? noListedRequests : 'No projects match this selection.';
-  if (!data) emptyMessage = open ? intakeUnavailable : 'Public projects could not be loaded.';
+  const title = open ? 'Contribution requests' : 'Public projects';
+  const firstRequest = open ? data?.projects[0] : undefined;
+  const showResearch = !data || (!data.projects.length && (!filtered || openOnly));
+  let emptyMessage = 'No projects are listed yet. ' + intakeMessages.none_listed;
+  if (filtered) emptyMessage = openOnly ? intakeMessages.none_listed : 'No projects match this selection.';
+  if (!data) emptyMessage = open ? intakeMessages.unavailable : 'Public projects could not be loaded.';
   const jsonUrl = resultsUrl('/public-projects.json', params);
   const next = new URLSearchParams(params);
   if (data?.next) next.set('cursor', data.next);
@@ -45,10 +51,14 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   </article>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Public projects · Augnes</title><link rel="stylesheet" href="/public-projects/style.css">
+  <title>${title} · Augnes</title><link rel="stylesheet" href="/public-projects/style.css">
   <link rel="alternate" type="application/json" href="${jsonUrl}"></head>
   <body><header><a class="wordmark" href="/">augnes</a></header>
-  <main class="recipient-work"><h1>Public projects</h1>
+  <main class="recipient-work"><h1>${title}</h1>
+  ${firstRequest?.request_url ? `<p>${intakeMessages.open}</p>
+    <p><a href="${escape(firstRequest.request_url)}">Read the open request for ${escape(firstRequest.name)}</a></p>` : ''}
+  ${!entries ? `<p>${emptyMessage}</p>` : ''}
+  ${showResearch ? `<p>${featuredEvidenceLink}</p>` : ''}
   <form action="/public-projects" method="get" role="search">
     <label for="directory-query">Project name, purpose or keywords</label>
     <input type="search" id="directory-query" name="q" value="${escape(query)}" maxlength="120">
@@ -56,12 +66,11 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
     <div class="actions"><button class="primary" type="submit">Search projects</button></div>
   </form>
   ${filtered ? '<p><a href="/public-projects">Show all projects</a></p>' : ''}
-  <section aria-label="Listed projects">
-    ${entries ? `<p>${query.trim() ? 'Name matches first, then matches in the purpose or keywords.' : 'Newest listings first.'}</p>${entries}`
-      : `<p>${emptyMessage}</p>`}
+  ${entries ? `<section aria-label="Listed projects">
+    <p>${query.trim() ? 'Name matches first, then matches in the purpose or keywords.' : 'Newest listings first.'}</p>${entries}
     ${data?.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
-  </section>
-  ${!data || !entries && (!filtered || openOnly) ? publicResearchHome : ''}
+  </section>` : ''}
+  ${showResearch ? morePublicResearch : ''}
   ${canStartProject ? '<p><a href="/projects">Sign in with email to start your own private project</a></p>' : ''}
   <p><a href="${jsonUrl}">Read these results as JSON</a></p>
   </main></body></html>`;
