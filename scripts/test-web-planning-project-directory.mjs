@@ -232,21 +232,33 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(studiesAt > 0 && projectsAt > studiesAt && exploreHtml.indexOf('class="public-specimen"') > projectsAt,
       'the search results precede the optional example in reading and keyboard order');
     const campaign = 'utm_source=newsletter&utm_medium=email&utm_campaign=release&utm_id=42&utm_term=research&utm_content=link&utm_source=forwarded';
-    for (const selection of ['', 'q=bills', 'q=OpenRefine&open=1']) {
-      const cleanPath = '/explore' + (selection ? '?' + selection : '');
-      const taggedPath = cleanPath + (selection ? '&' : '?') + campaign;
+    for (const cleanPath of ['/explore', '/explore?q=bills', '/explore?q=OpenRefine&open=1', '/public-projects',
+      '/public-projects?q=OpenRefine&open=1']) {
+      const taggedPath = cleanPath + (cleanPath.includes('?') ? '&' : '?') + campaign;
       const clean = await visit(cleanPath);
       const tagged = await visit(taggedPath);
       assert.equal(tagged.status, 200);
       assert.match(tagged.headers.get('content-type'), /^text\/html/);
+      assert.equal(tagged.headers.get('set-cookie'), null);
       assert.equal(tagged.headers.get('link'), clean.headers.get('link'));
       assert.equal(await tagged.text(), await clean.text());
+    }
+    for (const path of ['/', '/research/palmer-penguins', '/research/openrefine-recipes', '/research/stories260k']) {
+      const tagged = await server.mf.dispatchFetch(publicOrigin + path + '?' + campaign, {redirect:'manual'});
+      assert.equal(tagged.status, 302);
+      assert.equal(tagged.headers.get('location'), path);
+      assert.equal(tagged.headers.get('set-cookie'), null);
+      assert.equal((await visit(path)).status, 200);
+    }
+    for (const path of ['/projects?utm_source=email', '/?project=' + randomUUID() + '&utm_source=email',
+      '/research/stories260k?unrecognized=1&utm_source=email']) {
+      assert.equal((await server.mf.dispatchFetch(publicOrigin + path, {redirect:'manual'})).status, 401);
     }
     const taggedHead = await server.mf.dispatchFetch(publicOrigin + '/explore?q=bills&utm_source=newsletter', {method:'HEAD'});
     assert.equal(taggedHead.status, 200);
     assert.equal(taggedHead.headers.get('link'), '</explore.json?q=bills>; rel="alternate"; type="application/json"');
     assert.equal(await taggedHead.text(), '');
-    for (const route of ['/explore.json?q=bills&utm_source=newsletter', '/explore?q=a&q=b&utm_source=email',
+    for (const route of ['/explore.json?q=bills&utm_source=newsletter', '/public-projects.json?utm_source=newsletter', '/explore?q=a&q=b&utm_source=email',
       '/explore?open=0&utm_medium=email', '/explore?utm_unknown=x']) {
       assert.deepEqual(await success(await visit(route), 400), {error:'invalid_directory_query'});
     }
