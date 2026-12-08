@@ -22,14 +22,10 @@ if (!/^(Bash|exec_command)$/i.test(toolName) || !command) {
 }
 
 function findHighConfidenceDenial(commandClause) {
-  if (/^(?:env\s+)?gh\s+pr\s+merge\b/i.test(commandClause)) {
-    return "Denied: Codex must not merge pull requests.";
-  }
-  if (/^(?:env\s+)?gh\s+pr\s+ready\b/i.test(commandClause)) {
-    return "Denied: Codex must not mark pull requests ready for review.";
-  }
-  if (/^(?:env\s+)?gh\s+api\b.{0,220}(?:\/merge|enablePullRequestAutoMerge|auto-merge|autoMerge)\b/i.test(commandClause)) {
-    return "Denied: direct GitHub merge or auto-merge mutation is outside Codex authority.";
+  const pullRequestCommand = /^(?:env\s+)?gh\s+pr\s+(?:merge|ready)\b/i;
+  const mergeApiCommand = /^(?:env\s+)?gh\s+api\b.{0,220}(?:\/merge|enablePullRequestAutoMerge|auto-merge|autoMerge)\b/i;
+  if (pullRequestCommand.test(commandClause) || mergeApiCommand.test(commandClause)) {
+    return "Denied: this Bash hook cannot verify user authorization for a pull request transition.";
   }
   if (/^(?:env\s+)?git\s+push\b[^\n]*(?:--force-with-lease|--force|-f)\b/i.test(commandClause)) {
     return "Denied: force-pushing is outside the Augnes operator boundary.";

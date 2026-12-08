@@ -136,7 +136,9 @@ runtime or changing user-level hooks.
 - Do not add provider/model calls, persistence, MCP behavior, GitHub mutation,
   proof/evidence writes, or state commit/reject authority unless separately
   scoped.
-- Do not merge, mark Ready, enable auto-merge, publish, release, or deploy.
+- This skill grants no PR, publication, release, or deployment authority.
+  For a separately user-assigned PR transition, follow the host procedure in
+  the target repository’s AGENTS.md.
 
 ## Closeout
 
