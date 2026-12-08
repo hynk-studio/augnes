@@ -243,10 +243,8 @@ async function settleDraftCapacity(c, label) {
    if(typeof capacityInFlight==='undefined')return true;
    if(capacityInFlight)return false;
    if(pending||accessLost||!$('draft-capacity')||!$('draft-capacity').dataset.state||['fits','blocked','unavailable'].includes($('draft-capacity').dataset.state))return true;
-   if(!$('editor').hidden)return false;
-   // Erasure hides the editor after show schedules the normal 500ms debounce.
-   // A focus read can instead cancel it while hidden. Let any earlier timer
-   // run on the browser's clock, then require an unchanged epoch and no read.
+   // A superseded read can leave even a visible draft unchecked. Let any
+   // scheduled debounce run, then verify that no newer check is in flight.
    const epoch=capacityEpoch;await new Promise(resolve=>setTimeout(resolve,500));
    return epoch===capacityEpoch&&!capacityInFlight;
  })()`),label);
