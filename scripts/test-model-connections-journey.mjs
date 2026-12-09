@@ -153,11 +153,15 @@ async function checkFits(page) {
   assert.deepEqual(fits,expectedFits);
 }
 
-async function approveFixtureWorkspace(page) {
-  const selector='#model-connection-connect-otari';
-  await ready(page,'document.querySelector("'+selector+'")?.checkVisibility()','Connect with Otari');
-  const {x,y}=await page.eval('(()=>{const el=document.querySelector("'+selector+'");el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
+async function clickWithMouse(page,selector) {
+  const element='document.querySelector('+JSON.stringify(selector)+')';
+  await ready(page,element+'?.checkVisibility() && !'+element+'.disabled','visible control '+selector);
+  const {x,y}=await page.eval('(()=>{const el='+element+';el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
   for(const type of ['mousePressed','mouseReleased'])await page.send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+}
+
+async function approveFixtureWorkspace(page,app,providers,router) {
+  await clickWithMouse(page,'#model-connection-connect-otari');
   const debug='http://'+new URL(page.ws.url).host;
   let popupTarget;
   await wait(async()=>{
@@ -166,7 +170,27 @@ async function approveFixtureWorkspace(page) {
     return Boolean(popupTarget);
   },'issuer popup');
   const popup=await new CDP(popupTarget.webSocketDebuggerUrl).open();
-  try { await click(popup,'#approve-fixture'); } finally { await popup.close(); }
+  const callback={document:null,script:null};
+  popup.handlers.push(({method,params})=>{
+    if(method==='Network.loadingFailed' && params.type==='Document')callback.document=params.errorText;
+    if(method!=='Network.requestWillBeSent' && method!=='Network.responseReceived')return;
+    const url=new URL((params.response??params.request).url);
+    if(url.origin!==app)return;
+    if(url.pathname==='/model-connections/otari/callback')callback.document=params.response?.status??'requested';
+    if(url.pathname==='/model-connections/otari.js')callback.script=params.response?.status??'requested';
+  });
+  try {
+    await popup.send('Network.enable');
+    // The OAuth callback navigates this target back to the disposable HTTPS Worker.
+    await popup.send('Security.setIgnoreCertificateErrors',{ignore:true});
+    await clickWithMouse(popup,'#approve-fixture');
+    await ready(page,'document.querySelector("#review-route").textContent.includes("'+otariOrigin+'")','Otari credential attached to tab');
+  } catch(error) {
+    const status=await readText(page,'#model-connection-status'), route=await readText(page,'#review-route');
+    const popupLocation=await popup.eval('location.origin + location.pathname').catch(()=>'closed');
+    throw new Error(error.message+' '+JSON.stringify({oauth:providers.oauth,callback,popupLocation,status,route,
+      providerErrors:providers.failures.length,routerErrors:router.errors.length}),{cause:error});
+  } finally { await popup.close(); }
 }
 
 async function reviewedFile(page,directory) {
@@ -255,8 +279,7 @@ test('ordinary model settings route the same grounded review through direct and 
 
   await openSettings(page);
   await fill(page,{'#model-connection-kind':'otari','#model-connection-region':'us','#model-connection-model':model});
-  await approveFixtureWorkspace(page);
-  await ready(page,'document.querySelector("#review-route").textContent.includes("'+otariOrigin+'")','Otari credential attached to tab');
+  await approveFixtureWorkspace(page,app,providers,router);
   assert.deepEqual(providers.oauth,{authorized:1,exchanged:1});
   assert((await readText(page,'#review-route')).includes(model));
   const otariMetrics=await review(page,peer,providers.otari);
