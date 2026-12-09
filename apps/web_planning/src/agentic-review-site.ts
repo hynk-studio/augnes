@@ -1,5 +1,5 @@
 import type { Environment } from './access';
-import { agenticInferenceModel } from './agentic-review-inference';
+import { agenticInferenceJsonMode, agenticInferenceModel } from './agentic-review-inference';
 
 export const studyPath = '/research/palmer-penguins';
 export const agenticBase = '/agentic/';
@@ -34,7 +34,7 @@ export function reviewConfiguration(env: Environment) {
   return {peerUrl: publishedPeer(env)?.href ?? null, model: agenticInferenceModel(env)};
 }
 
-const evidenceAnswer = 'Return only a JSON object with a claims array. For each supplied claim return its id, assessment (retain or revise), and evidence (an array of relevant row ids). ' +
+const evidenceAnswer = 'Return only a JSON object with a claims array. Each item has the keys "id", "assessment" and "evidence". Copy the claim id, choose "retain" or "revise", and cite an array of relevant row ids. ' +
   'For a pooled trend cite both pooled rows when provided. For a claim about every subgroup cite each subgroup, using the same underlying sample. ' +
   'Cite only the supplied measurements. A recommendation requires human review.';
 const noArguments = {type:'object', properties:{}, additionalProperties:false};
@@ -58,7 +58,8 @@ function manifest(env: Environment, method: boolean) {
     networks:[{name, front_man:method ? 'reviewer' : 'editor', hocon:'./' + name + '.network.json',
       description:method ? 'Review whether measured comparisons support the scope of a claim.'
         : 'Check a published study and prepare evidence for the next editor.'}],
-    llm_router:{base_url:new URL('/agentic/inference/v1',env.APP_ORIGIN).href, mock:false, publisher_funded:Boolean(model)},
+    llm_router:{base_url:new URL('/agentic/inference/v1',env.APP_ORIGIN).href, mock:false, publisher_funded:Boolean(model),
+      ...(agenticInferenceJsonMode(env) ? {response_formats:['json_object']} : {})},
     allowed_peers:peer ? [new URL(peer).origin] : [],
     peer_policy:{mode:'closed',deny_origins:[]},
     ...(method ? {} : {actions:{version:1,module:'./site-actions.js',agentTools:['read_fits']}}),

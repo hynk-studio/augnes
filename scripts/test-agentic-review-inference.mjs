@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {agenticInferenceModel, agenticInferenceResponse} from '../apps/web_planning/src/agentic-review-inference.ts';
+import {agenticInferenceJsonMode, agenticInferenceModel, agenticInferenceResponse} from '../apps/web_planning/src/agentic-review-inference.ts';
 
 const origin = 'https://augnes.example';
 const path = '/agentic/inference/v1/chat/completions';
@@ -125,6 +125,35 @@ test('a configured service binding takes precedence and never receives Workers A
   env.AGENTIC_REVIEW_INFERENCE.fetch = async () => {throw new Error('offline');};
   assert.equal((await send(request())).status, 503);
   assert.equal(http.mock.callCount(), 0);
+});
+
+test('the supported Workers AI route requests one bounded JSON completion for a tool-free final answer', async t => {
+  const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  const {env,send,db} = fixture(t,{AGENTIC_REVIEW_INFERENCE:undefined,AGENTIC_REVIEW_MODEL:model,
+    AGENTIC_REVIEW_CF_ACCOUNT_ID:'ab'.repeat(16),AGENTIC_REVIEW_CF_API_TOKEN:'fixture-only'});
+  const body = {model,stream:false,messages,response_format:{type:'json_object'}};
+  const answer = {choices:[{message:{role:'assistant',content:'{"claims":[]}'},finish_reason:'stop'}]};
+  let exhausted = false;
+  const upstream = t.mock.method(globalThis,'fetch',async req => {
+    assert.equal(req.headers.get('accept'),'application/json');
+    const forwarded = await req.json();
+    assert.deepEqual(forwarded,{...body,messages:[messages[0],messages[1],{...messages[2],content:''},messages[3]],max_tokens:1024});
+    return exhausted ? new Response(' '.repeat(131073),{headers:{'content-type':'application/json'}}) : Response.json(answer);
+  });
+  assert.equal(agenticInferenceJsonMode(env),true);
+  assert.equal(agenticInferenceJsonMode({...env,AGENTIC_REVIEW_MODEL:'another-model'}),false);
+  assert.equal(agenticInferenceJsonMode({...env,AGENTIC_REVIEW_INFERENCE:{fetch}}),false);
+  for(const invalid of [{...body,tools:completion.tools},{...body,stream:true},{...body,response_format:{type:'json_schema'}},
+    {...body,response_format:{type:'json_object',other:true}}]) {
+    assert.equal((await send(request(invalid))).status,422);
+  }
+  assert.equal(upstream.mock.callCount(),0);
+  const response = await send(request(body));
+  assert.match(response.headers.get('content-type'),/^application\/json/);
+  assert.deepEqual(await response.json(),answer);
+  exhausted = true;
+  await assert.rejects((await send(request(body))).text());
+  assert.equal(db.prepare('SELECT count(*) AS n FROM agentic_review_reservations').get().n,2);
 });
 
 test('configuration, origin, visitor credentials and request shape are checked before spending', async t => {

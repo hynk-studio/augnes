@@ -187,7 +187,7 @@ async function readEvents(response, onData, signal, wireLimit = limits.modelByte
   if (pending) line(pending.replace(/\r$/, ''));
   line('');
 }
-async function modelResponse(response, signal, personal = false) {
+async function modelResponse(response, signal, personal = false, structured = false) {
   let content = '';
   let done = false;
   let finish = null;
@@ -237,6 +237,7 @@ async function modelResponse(response, signal, personal = false) {
     const choice = packet.choices?.[0];
     requireValue(choice?.message && !packet.error, 'Invalid model reply.');
     content = choice.message.content ?? '';
+    if (structured && object(content)) content = jsonText(publicValue(content));
     calls.push(...(choice.message.tool_calls ?? []));
     finish = choice.finish_reason;
   }
@@ -269,7 +270,7 @@ function waitFor(promise, signal) {
 // A caller-selected modelConnection supplies {kind,model,origin,complete(body,{signal})}.
 // Omitting it (or passing null) uses the publisher's same-origin inference route.
 export async function runReviewNetwork({networkUrl, input, actions = {}, approveContact, peerInput, peerRequiresActions = [],
-  singleUseTools = [], onEvent, signal, modelConnection}) {
+  singleUseTools = [], jsonFrontResults = false, onEvent, signal, modelConnection}) {
   const top = logicalUrl(networkUrl, location.href);
   requireValue(top.url.origin === location.origin, 'Open this network on its own site.');
   const personal = personalTransport(modelConnection);
@@ -289,7 +290,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
   const peerResults = [];
   const reads = Object.create(null);
   let agentCount = 0, modelCount = 0, requestCount = 0;
-  let endpoint, model;
+  let endpoint, model, fundedJson = false;
   function emit(type, details) {
     const event = Object.freeze({type,...details});
     events.push(event);
@@ -329,8 +330,8 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
   async function complete(body) {
     if (!personal) {
       const response = await contact(endpoint,'Model inference',{method:'POST',
-        headers:{'Content-Type':'application/json',Accept:'text/event-stream'},body:JSON.stringify(body)});
-      return modelResponse(response,abort);
+        headers:{'Content-Type':'application/json',Accept:body.stream ? 'text/event-stream' : 'application/json'},body:JSON.stringify(body)});
+      return modelResponse(response,abort,false,body.stream === false);
     }
     reserveRequest(personal.origin,'Model inference');
     // Selecting a model authorizes this transport only. Graph and MCP requests
@@ -366,6 +367,8 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         manifest.actions.agentTools.includes(name) && Object.hasOwn(actions,name)), 'A required site action is unavailable.');
       if (!personal) {
         requireValue(manifest.llm_router?.base_url && manifest.llm_router.mock !== true, 'A working default inference router is required.');
+        fundedJson = jsonFrontResults === true && Array.isArray(manifest.llm_router.response_formats) &&
+          manifest.llm_router.response_formats.includes('json_object');
         const base = publicUrl(manifest.llm_router.base_url, target.base);
         requireValue(base.origin === location.origin, 'The default inference router must belong to the caller.');
         endpoint = publicUrl(base.pathname.replace(/\/$/, '') + '/chat/completions', base);
@@ -525,6 +528,9 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       if (offered.size) {
         body.tools = [...offered.values()].map(t => t.definition);
         body.parallel_tool_calls = false;
+      } else if (fundedJson && agent === network.front) {
+        body.stream = false;
+        body.response_format = {type:'json_object'};
       }
       const answer = await complete(body);
       if (!answer.tool_calls) {

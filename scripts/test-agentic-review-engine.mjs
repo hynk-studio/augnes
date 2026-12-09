@@ -63,6 +63,10 @@ test('resolved browser review uses the caller for inference and only approved pu
     }
     const speaker=q.messages[0].content;
     const results=q.messages.filter(m=>m.role==='tool');
+    if (mode==='json-fronts' && q.stream===false) {
+      const content = speaker==='editor' ? JSON.stringify(review) : review;
+      return sendJson(res,{choices:[{finish_reason:'stop',message:{role:'assistant',content}}]});
+    }
     if(mode==='same-turn-peer' && speaker==='editor' && !results.length){
       const calls=['evidence_reader','scope_review'].map((name,i)=>({id:'call_'+i,type:'function',
         function:{name,arguments:JSON.stringify(i ? {input:'Check the evidence'} : {})}}));
@@ -108,7 +112,8 @@ test('resolved browser review uses the caller for inference and only approved pu
     if (req.url === '/agentic/agent-manifest.json') return sendJson(res,{
       networks:[{name:'augnes_review',front_man:'editor',hocon:'review.json'}],
       allowed_peers:[peer],peer_policy:{mode:'closed',deny_origins:mode==='blocked'?[peer]:[]},
-      ...(mode==='no-router' ? {} : {llm_router:{base_url:top+'/agentic/inference/v1',mock:false,publisher_funded:mode!=='unfunded'}}),
+      ...(mode==='no-router' ? {} : {llm_router:{base_url:top+'/agentic/inference/v1',mock:false,publisher_funded:mode!=='unfunded',
+        ...(mode==='json-fronts' ? {response_formats:['json_object']} : {})}}),
       actions:{agentTools:['read_fits']}});
     if (req.url === '/agentic/links.json') return sendJson(res,{
       version:1,networks:{augnes_review:{peer_review:(mode==='model-as-peer' ? provider.origin : peer)+'/methods/scope_review'}}});
@@ -262,6 +267,21 @@ test('resolved browser review uses the caller for inference and only approved pu
     };
     await assert.rejects(run(duplicate,read,options), /only tool call/);
     assert.equal(reads,1);
+  });
+  await t.test('only tool-free front results negotiate the advertised funded JSON mode',async()=>{
+    const options={jsonFrontResults:true,peerRequiresActions:['read_fits'],singleUseTools:['evidence_reader','website_read_fits','scope_review']};
+    const result=await run('json-fronts',undefined,options);
+    assert.deepEqual(result.output,review);
+    assert.deepEqual(result.peerResults[0].output,review);
+    assert.deepEqual(calls.filter(body=>!body.stream).map(body=>body.messages[0].content),['reviewer','editor']);
+    for(const body of calls.filter(body=>!body.stream)){
+      assert.deepEqual(body.response_format,{type:'json_object'});
+      assert.equal(body.tools,undefined);
+    }
+    await run('ok',undefined,options);
+    assert.ok(calls.every(body=>body.stream && !body.response_format));
+    await run('json-fronts',undefined,{...options,modelConnection:connection('direct')});
+    assert.ok(personalCalls.every(({body})=>body.stream && !body.response_format));
   });
   await t.test('personal inference is the sole payer for the editor, internal reader and independently hosted peer',async()=>{
     for(const [kind,scenario] of [['direct','unfunded'],['otari','ok'],['direct','no-router']]){
