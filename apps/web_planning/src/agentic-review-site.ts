@@ -79,12 +79,12 @@ function graph(env: Environment, method: boolean) {
     ...settings,
     tools:[
       {name:'editor', function:{description:'Review a draft against the study observations.', parameters:{type:'object'}},
-        instructions:'First call evidence_reader. ' +
+        instructions:'First call evidence_reader with exactly {} as its arguments. The reader already has the study context. ' +
           (peerUrl ? 'Then ask the published scope_review peer to review the measured comparison. If it is declined or unavailable report that outcome. ' : '') +
           evidenceAnswer,
         tools:peerUrl ? ['evidence_reader',peerUrl] : ['evidence_reader']},
-      {name:'evidence_reader',function:{description:'Measure the public source data on this site.',parameters:noArguments},
-        instructions:'Call website_read_fits once. Return its public measurement table and claim IDs. Report a read failure honestly.',
+      {name:'evidence_reader',function:{description:'Measure the published Palmer data. Pass an empty JSON object ({}).',parameters:noArguments},
+        instructions:'Call website_read_fits once with exactly {} as its arguments. Return its public measurement table and claim IDs. Report a read failure honestly.',
         tools:[]},
     ],
   };
