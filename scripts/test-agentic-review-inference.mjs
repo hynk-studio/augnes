@@ -156,6 +156,31 @@ test('the supported Workers AI route requests one bounded JSON completion for a 
   assert.equal(db.prepare('SELECT count(*) AS n FROM agentic_review_reservations').get().n,2);
 });
 
+test('the fixed REST judgment schema binds the supplied claim count and offers every evidence ID for either verdict',async t=>{
+  const model='@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  const {send}=fixture(t,{AGENTIC_REVIEW_INFERENCE:undefined,AGENTIC_REVIEW_MODEL:model,
+    AGENTIC_REVIEW_CF_ACCOUNT_ID:'ab'.repeat(16),AGENTIC_REVIEW_CF_API_TOKEN:'fixture-only'});
+  const packet={claims:[{id:'first'},{id:'second'}],rows:[{id:'row-a'},{id:'row-b'},{id:'row-c'}]};
+  let format;
+  t.mock.method(globalThis,'fetch',async req=>{
+    format=(await req.json()).response_format;
+    return Response.json({choices:[{message:{content:'{}'},finish_reason:'stop'}]});
+  });
+  const submit=payload=>send(request({model,stream:false,response_format:{type:'json_object'},
+    messages:[messages[0],{role:'user',content:JSON.stringify(payload)}]}));
+  assert.equal((await submit(packet)).status,200);
+  assert.equal(format.type,'json_schema');
+  const claims=format.json_schema.properties.claims;
+  assert.deepEqual([claims.minItems,claims.maxItems],[2,2]);
+  assert.deepEqual(claims.items.required,['id','assessment','evidence']);
+  assert.deepEqual(claims.items.properties.id.enum,['first','second']);
+  assert.deepEqual(claims.items.properties.assessment.enum,['retain','revise']);
+  assert.deepEqual(claims.items.properties.evidence.items.enum,['row-a','row-b','row-c']);
+  assert.equal(claims.items.properties.evidence.minItems,1);
+  assert.equal((await submit({...packet,rows:[{id:'row-a'},{id:'row-a'}]})).status,200);
+  assert.deepEqual(format,{type:'json_object'});
+});
+
 test('configuration, origin, visitor credentials and request shape are checked before spending', async t => {
   const {env, send, received, db} = fixture(t);
   for (const invalid of [

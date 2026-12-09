@@ -80,9 +80,9 @@ function graph(env: Environment, method: boolean) {
     ...settings,
     tools:[
       {name:'editor', function:{description:'Review a draft against the study observations.', parameters:{type:'object'}},
-        instructions:'Call evidence_reader once with exactly {} as its arguments. The reader already has the study context. ' +
-          (peerUrl ? 'When the reader returns, call scope_review once with {"input":"Review the measured comparison."}. The peer receives the verified measurements. After its reply give your final judgments. If it is declined or unavailable report that outcome. '
-            : 'When the reader returns, use its measured rows to give your final judgments. ') +
+        instructions:'When evidence_reader is offered, call it once with exactly {} as its arguments. The reader already has the study context. ' +
+          (peerUrl ? 'When scope_review is offered, call it once with {"input":"Review the measured comparison."}. The peer receives the verified measurements. If it is declined or unavailable report that outcome. ' : '') +
+          'When no tools are offered, assess each supplied claim using the measured rows. Return exactly one judgment for every claim id. ' +
           evidenceAnswer,
         tools:peerUrl ? ['evidence_reader',peerUrl] : ['evidence_reader']},
       {name:'evidence_reader',function:{description:'Measure the published Palmer data. Pass an empty JSON object ({}).',parameters:noArguments},

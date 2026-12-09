@@ -136,6 +136,34 @@ function reviewTools(tools: unknown): boolean {
   return true;
 }
 
+function rowIds(rows: unknown, limit: number): string[] | null {
+  if (!Array.isArray(rows) || !rows.length || rows.length > limit) return null;
+  const ids = rows.map(row => row?.id);
+  if (!ids.every(id => typeof id === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(id)) ||
+      new Set(ids).size !== ids.length) return null;
+  return ids;
+}
+
+function judgmentFormat(userContent: unknown) {
+  let packet;
+  try { packet = JSON.parse(String(userContent)); } catch { return {type:'json_object'}; }
+  const claims = rowIds(packet?.claims, 8);
+  const evidence = rowIds(packet?.rows, 32);
+  if (!claims || !evidence) return {type:'json_object'};
+  // Only the caller's public IDs and cardinality constrain generation.
+  // Both verdicts and every supplied row remain available for every claim.
+  return {type:'json_schema',json_schema:{
+    type:'object',additionalProperties:false,required:['claims'],properties:{claims:{
+      type:'array',minItems:claims.length,maxItems:claims.length,items:{
+        type:'object',additionalProperties:false,required:['id','assessment','evidence'],properties:{
+          id:{type:'string',enum:claims},assessment:{type:'string',enum:['retain','revise']},
+          evidence:{type:'array',minItems:1,maxItems:evidence.length,items:{type:'string',enum:evidence}},
+        },
+      },
+    }},
+  }};
+}
+
 function completion(input: unknown, model: string, instructions: readonly string[], jsonMode: boolean, peerDigest?: string) {
   if (!fields(input, ['model', 'messages', 'stream', 'tools', 'tool_choice', 'parallel_tool_calls', 'max_tokens', 'response_format']))
     fail('invalid_review_completion', 422);
@@ -150,7 +178,7 @@ function completion(input: unknown, model: string, instructions: readonly string
   if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > maxOutputTokens)
     fail('invalid_review_completion', 422);
   return {model, stream: !structured, messages: input.messages, max_tokens: limit,
-    ...(structured ? {response_format: {type: 'json_object'}} : {}),
+    ...(structured ? {response_format: judgmentFormat(input.messages[1].content)} : {}),
     ...(Array.isArray(input.tools) && input.tools.length ? {tools: input.tools, parallel_tool_calls: false} : {})};
 }
 

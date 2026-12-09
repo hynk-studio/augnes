@@ -270,7 +270,7 @@ function waitFor(promise, signal) {
 // A caller-selected modelConnection supplies {kind,model,origin,complete(body,{signal})}.
 // Omitting it (or passing null) uses the publisher's same-origin inference route.
 export async function runReviewNetwork({networkUrl, input, actions = {}, approveContact, peerInput, peerRequiresActions = [],
-  singleUseTools = [], jsonFrontResults = false, onEvent, signal, modelConnection}) {
+  singleUseTools = [], jsonFrontResults = false, finalInput, onEvent, signal, modelConnection}) {
   const top = logicalUrl(networkUrl, location.href);
   requireValue(top.url.origin === location.origin, 'Open this network on its own site.');
   const personal = personalTransport(modelConnection);
@@ -531,6 +531,10 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       } else if (fundedJson && agent === network.front) {
         body.stream = false;
         body.response_format = {type:'json_object'};
+        if (network.isTop && typeof finalInput === 'function') {
+          const selected = await waitFor(finalInput({actions:structuredClone(reads),peers:structuredClone(peerResults)}),abort);
+          body.messages = [messages[0], {role:'user',content:jsonText(publicValue(selected))}];
+        }
       }
       const answer = await complete(body);
       if (!answer.tool_calls) {

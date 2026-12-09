@@ -269,7 +269,9 @@ test('resolved browser review uses the caller for inference and only approved pu
     assert.equal(reads,1);
   });
   await t.test('only tool-free front results negotiate the advertised funded JSON mode',async()=>{
-    const options={jsonFrontResults:true,peerRequiresActions:['read_fits'],singleUseTools:['evidence_reader','website_read_fits','scope_review']};
+    let selections=0;
+    const options={jsonFrontResults:true,peerRequiresActions:['read_fits'],singleUseTools:['evidence_reader','website_read_fits','scope_review'],
+      finalInput:({actions,peers})=>{selections++;return {measured:actions.read_fits,reviewed:peers[0].output};}};
     const result=await run('json-fronts',undefined,options);
     assert.deepEqual(result.output,review);
     assert.deepEqual(result.peerResults[0].output,review);
@@ -278,10 +280,14 @@ test('resolved browser review uses the caller for inference and only approved pu
       assert.deepEqual(body.response_format,{type:'json_object'});
       assert.equal(body.tools,undefined);
     }
+    const final=calls.at(-1).messages;
+    assert.equal(final.length,2);
+    assert.deepEqual(JSON.parse(final[1].content),{measured:evidence,reviewed:review});
     await run('ok',undefined,options);
     assert.ok(calls.every(body=>body.stream && !body.response_format));
     await run('json-fronts',undefined,{...options,modelConnection:connection('direct')});
     assert.ok(personalCalls.every(({body})=>body.stream && !body.response_format));
+    assert.equal(selections,1);
   });
   await t.test('personal inference is the sole payer for the editor, internal reader and independently hosted peer',async()=>{
     for(const [kind,scenario] of [['direct','unfunded'],['otari','ok'],['direct','no-router']]){
