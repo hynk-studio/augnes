@@ -58,12 +58,13 @@ Augnes. [Research portfolio and participation guide](https://github.com/hynk-stu
 
 ## Try a method without setup
 
-You can read either worked result without an account, a coding agent, or Python.
+You can read these examples without an account, a coding agent, or Python.
 
 | Your question | Result you can inspect now | Use it on your own work |
 |---|---|---|
 | Did the update reach the intended installation? | In this [reproducible example](skills/verify-software-change/examples/request-and-result.md#installation-says-complete-but-updates-the-wrong-profile), the installer reported success. The requested profile stayed at 0.1 while the default profile changed to 0.2. | Follow [Software Change Check](skills/verify-software-change/SKILL.md) with a coding agent that can access your destination and its existing checks. The optional input snapshot helper needs Python 3.9+. |
 | Would inspecting each attempt reduce the total work? | In the [worked calculation](publications/workflow-cost-v1/README.md#interpret-the-result-and-choose-the-next-action), optional inspection reduces expected work from 36 to 17.25 units. Raising the inspection cost from 1 to 20 changes the estimate to 41. These figures follow from the example inputs. | Use the [standalone Python 3.9+ method](publications/workflow-cost-v1/README.md#download-and-check-before-execution) with your own costs and fixed success probabilities. Mandatory verification counts on both paths. |
+| Did a later report change the story? | In a [fictional tide-gauge example](docs/NEWS_WATCH.md#worked-example), the town reports six installations and the day's data shows readings from four stations. | Copy the [News Watch template](docs/NEWS_WATCH.md) into ordinary project work and set your own sources, language and follow-up conditions. |
 
 Keep the result privately or, if you have a shareable Software Change Check
 correction, [return it to the existing maintainer thread](docs/SOFTWARE_CHANGE_SKILL_DISTRIBUTION.md#return-a-result-or-correction).

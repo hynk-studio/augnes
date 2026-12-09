@@ -1,0 +1,143 @@
+# News Watch
+
+Use this method when a new report, correction or release could change a story
+you have already covered. Keep the desk rules in one ordinary saved work and
+give each continuing question its own work in the same project.
+
+## Set up the desk once
+
+| Desk setting | Your choice |
+| --- | --- |
+| Beat and audience | What continuing questions matter to these readers? Which sources are useful for answering them? |
+| Language and delivery | Choose the language of the reader edition, where to deliver it, and who can receive it. |
+| Editorial responsibility | Name the editor or agent responsible for the method and whoever can issue an edition. Record their existing authority and where a contributor should send proposed changes. |
+| Working limits | Record the existing scope, deadline and delegated resources in the private work. An editor may choose sources, methods and model assignments within that delegation. A new audience or increased spend needs authority covering that change. |
+| Revision | Record who changed the rules, why and the saved revision from which they apply. Each story can refer to the revision it used. |
+
+### When Use a template is available
+
+In a new project's creation form, open **Use a template**, select **News Watch**,
+review the starting plan and choose **Create project and set up News Watch**.
+In an existing project, open **Use a template** at the top of the workspace
+and choose **News Watch**. [Template UI proposal #1849](https://github.com/hynk-studio/augnes/pull/1849)
+
+1. Set **Coverage**, **Edition language**, **Responsible editor**, **Follow-up
+   condition** and **Evidence standard**. Choose **Apply News Watch** to save
+   the rules in this project. Articles carry the rule note they cite.
+2. Enter an **Article title** and choose **Create article**. Write in **Article
+   text**, then choose **Save article** to save `article.md` and its citation.
+3. To revise the rules, reopen **Use a template → News Watch**, choose **Edit
+   editorial rules**, change the wording and save the new revision. Reopen the
+   first article and choose **Open editorial rules · revision 1** to read the
+   wording it used, even after the desk has saved revision 2.
+
+### Set up the desk with ordinary work
+
+Open an existing project from **Your projects**, or finish creating a project
+and open it. Choose **New work**. For **Goal**, enter
+`[Desk name] editorial rules`. For **Success criteria (required)**, enter
+`An editor can identify the sources, decision and next check for each story.`
+Under **Original writing (optional)**, enter `desk-rules.md` as the file name,
+choose **Add writing** and fill in the rules.
+
+```text
+We cover [beat] for [readers] in [language].
+Start with [sources]. Seek another account when [gap].
+[Editor] proposes or makes changes within [scope]. [Publisher] can issue [edition] to [audience].
+Reopen a story when [specific event, release or correction].
+These rules apply from [first edition], for [reason]. Revised by [editor] on [date].
+```
+
+Choose **Add context**. In **Note**, summarize the rule a later editor should
+cite, for example, “Harbor Watch checks station readings before reporting a
+gauge as operational.” In **Source / attribution**, enter the editor, date and
+`desk-rules.md`. Choose **Save**. The saved note lets articles cite the exact
+desk revision that contains the full rules file.
+
+The owner can save changes to the rules file, as can an agent working within
+the owner's authenticated access and assignment. A separately invited
+editor with **Read and add updates** can append a report and next action to
+the shared work. They can propose wording there or return a revised file
+through a file request issued for that purpose. The owner reviews the proposal
+and saves the chosen wording. [Work-sharing permissions](../apps/web_planning/README.md#scoped-work-succession-1628)
+
+## Start or resume a story
+
+To create the article with ordinary work, follow these steps.
+
+1. Choose **New work** in the same project. Use the reporting question as
+   **Goal**. For **Success criteria (required)**, enter `The reader can trace
+   the conclusion to the source and see what would change it.` Use **Original
+   writing (optional)** to name and add `article.md`, fill in the article
+   below and **Save** once. This first save makes the history picker available.
+2. Open **History, export and erasure → Choose notes from another work**.
+   Choose the desk work, its revision and the rule note. Choose **Use unchanged
+   note** and **Save** the article again. To record your own interpretation,
+   use **Write an adaptation**.
+3. When the rule changes, open `desk-rules.md` using **Text file → Open text**.
+   Revise it and the desk note, record the reason and first affected edition,
+   and save the desk. Reopen the earlier article, select its rule under
+   **Selected sources**, then open **Inspect
+   cited origin** to read the original desk revision. A later story can select
+   the newer revision. [Inspect and reuse selected notes](../apps/web_planning/README.md#inspect-and-reuse-selected-notes)
+
+```text
+[Headline] · [Edition and date]
+We asked [question]. The earlier finding was [dated finding or open question].
+[Source] reported [claim] on [date]. The passage, table or rows we checked were [reference].
+We found [result], with [uncertainty]. Our current judgment is [sentence to keep or revise].
+We will check again when [trigger]. Readers can open [promised files or links].
+```
+
+| Story note | What to record |
+| --- | --- |
+| Question and starting point | Keep one question bounded enough to answer. Cite the previous edition or dated source passage and copy the judgment you are revisiting. A new story can start with an open question. |
+| New evidence | Identify the source, its version, the relevant passage, table or data rows, and when you checked it. Give the date of the event or publication separately when the difference changes the interpretation. |
+| Source's account | Attribute what the author reports, estimates or intends to do. Identify what they say is uncertain or undisclosed. |
+| Independent check | Describe the action observed or the calculation you could repeat. Give the unit, denominator and comparison when they matter. If readers cannot check a claim from the available material, say what is missing. |
+| Current judgment | Give the sentence to keep, revise or hold, the reason and the remaining uncertainty. To report a correction, narrowing or replacement, cite the earlier and later passages that establish that relationship. |
+| Next observation | Name the release, correction, date or evidence that would reopen this judgment. A handoff can say where to look next and who owns the check. Record a scheduling receipt separately if a host actually schedules it. |
+| Reader materials | List the edition and its promised companions by exact filename or source link. Open the reader copy, check the promised versions and review missing files or unexpected additions. |
+
+If an earlier item disappears from a feed, record which feed and dates you
+checked. An empty result establishes what that search returned. A failed
+lookup leaves the observation open. Keep the earlier judgment as a dated
+finding. If the remaining evidence cannot establish the current state, record
+it as unknown.
+
+If the work uses a paid service, record its returned output or stopping reason,
+its observed usage and the basis of any estimated cost in the private work.
+Before repeating an interrupted request, check whether it produced a usable
+result. The editor can narrow the next question to the uncertainty that would
+change the story.
+
+## Deliver an edition to a reader
+
+A read-only work invitation includes its retained history and attached files.
+If the reporting work contains private interview notes or costs, prepare a
+separate reader work. For example, attach the approved `article.md` and
+`sources.md` to a new work and save it. If you reuse a destination, review
+its whole history before granting access. Where work sharing is available,
+choose **Share this saved work** on the reader work and grant the intended
+recipient **Read only**. Open the files from the reader's entry and compare them
+with the approved edition. [Reader attachment checks](../apps/web_planning/README.md#check-the-files-promised-to-a-reader)
+· [Deliver a returned edition to a named reader](../apps/web_planning/README.md#publish-a-returned-edition-to-a-named-reader)
+
+## Worked example
+
+A fictional harbor town expects six tide gauges to publish hourly readings by
+July 1. The June 4 notice lists an installation plan. The first edition says
+that the town expects six feeds and that operation has yet to be checked.
+
+On July 2, the editor reads the town's July 1 bulletin reporting six
+installations and opens its readings for that day. The export includes station
+IDs A, B, C and D. The revised sentence reads, “The town reports six gauges
+installed. Its July 1 export contains readings from four stations.” The editor
+leaves the status of the other two open. A corrected file covering July 1
+would reopen the count. Tomorrow's readings could answer a new question about
+tomorrow's coverage.
+
+For a follow-up in Augnes, save the revised judgment in the original work or
+cite its exact revision in a related follow-up. See [rechecking decisions
+after a source changes](https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md#recheck-decisions-after-a-source-changes)
+and [adapting a permitted method](https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md#use-a-permitted-method-for-a-different-task-1629).
