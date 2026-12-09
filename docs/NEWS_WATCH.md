@@ -2,9 +2,7 @@
 
 Use this method when a new report, correction or release could change a story
 you have already covered. Keep the desk rules in one ordinary saved work and
-give each continuing question its own work. A person or an authorized agent
-can edit either. Copy the prompts you need into notes or an ordinary Markdown
-file. Later editors can follow the same question across editions.
+give each continuing question its own work in the same project.
 
 ## Set up the desk once
 
@@ -12,11 +10,63 @@ file. Later editors can follow the same question across editions.
 | --- | --- |
 | Beat and audience | What continuing questions matter to these readers? Which sources are useful for answering them? |
 | Language and delivery | Choose the language of the reader edition, where to deliver it, and who can receive it. |
-| Editorial responsibility | Name the editor or agent who can revise the method and the person or agent authorized to issue an edition. Record which decisions each can make. |
+| Editorial responsibility | Name the editor or agent responsible for the method and whoever can issue an edition. Record their existing authority and where a contributor should send proposed changes. |
 | Working limits | Record the existing scope, deadline and delegated resources in the private work. An editor may choose sources, methods and model assignments within that delegation. A new audience or increased spend needs authority covering that change. |
 | Revision | Record who changed the rules, why and the saved revision from which they apply. Each story can refer to the revision it used. |
 
+Open an existing project from **Your projects**, or finish creating a project
+and open it. Choose **New work**. For **Goal**, enter
+`[Desk name] editorial rules`. For **Success criteria (required)**, enter
+`An editor can identify the sources, decision and next check for each story.`
+Under **Original writing (optional)**, enter `desk-rules.md` as the file name,
+choose **Add writing** and fill in the rules.
+
+```text
+We cover [beat] for [readers] in [language].
+Start with [sources]. Seek another account when [gap].
+[Editor] proposes or makes changes within [scope]. [Publisher] can issue [edition] to [audience].
+Reopen a story when [specific event, release or correction].
+These rules apply from [first edition], for [reason]. Revised by [editor] on [date].
+```
+
+Choose **Add context**. In **Note**, summarize the rule a later editor should
+cite, for example, “Harbor Watch checks station readings before reporting a
+gauge as operational.” In **Source / attribution**, enter the editor, date and
+`desk-rules.md`. Choose **Save**. The saved note lets articles cite the exact
+desk revision that contains the full rules file.
+
+The owner can save changes to the rules file, as can an agent working within
+the owner's authenticated access and assignment. A separately invited
+editor with **Read and add updates** can append a report and next action to
+the shared work. They can propose wording there or return a revised file
+through a file request issued for that purpose. The owner reviews the proposal
+and saves the chosen wording. [Work-sharing permissions](../apps/web_planning/README.md#scoped-work-succession-1628)
+
 ## Start or resume a story
+
+1. Choose **New work** in the same project. Use the reporting question as
+   **Goal**. For **Success criteria (required)**, enter `The reader can trace
+   the conclusion to the source and see what would change it.` Use **Original
+   writing (optional)** to name and add `article.md`, fill in the article
+   below and **Save** once. This first save makes the history picker available.
+2. Open **History, export and erasure → Choose notes from another work**.
+   Choose the desk work, its revision and the rule note. Choose **Use unchanged
+   note** and **Save** the article again. To record your own interpretation,
+   use **Write an adaptation**.
+3. When the rule changes, open `desk-rules.md` using **Text file → Open text**.
+   Revise it and the desk note, record the reason and first affected edition,
+   and save the desk. Reopen the earlier article, select its rule under
+   **Selected sources**, then open **Inspect
+   cited origin** to read the original desk revision. A later story can select
+   the newer revision. [Inspect and reuse selected notes](../apps/web_planning/README.md#inspect-and-reuse-selected-notes)
+
+```text
+[Headline] · [Edition and date]
+We asked [question]. The earlier finding was [dated finding or open question].
+[Source] reported [claim] on [date]. The passage, table or rows we checked were [reference].
+We found [result], with [uncertainty]. Our current judgment is [sentence to keep or revise].
+We will check again when [trigger]. Readers can open [promised files or links].
+```
 
 | Story note | What to record |
 | --- | --- |
@@ -39,6 +89,18 @@ its observed usage and the basis of any estimated cost in the private work.
 Before repeating an interrupted request, check whether it produced a usable
 result. The editor can narrow the next question to the uncertainty that would
 change the story.
+
+## Deliver an edition to a reader
+
+A read-only work invitation includes its retained history and attached files.
+If the reporting work contains private interview notes or costs, prepare a
+separate reader work. For example, attach the approved `article.md` and
+`sources.md` to a new work and save it. If you reuse a destination, review
+its whole history before granting access. Where work sharing is available,
+choose **Share this saved work** on the reader work and grant the intended
+recipient **Read only**. Open the files from the reader's entry and compare them
+with the approved edition. [Reader attachment checks](../apps/web_planning/README.md#check-the-files-promised-to-a-reader)
+· [Deliver a returned edition to a named reader](../apps/web_planning/README.md#publish-a-returned-edition-to-a-named-reader)
 
 ## Worked example
 
