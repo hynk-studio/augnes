@@ -55,6 +55,7 @@ function providerStream(deltas) {
 test('resolved browser review uses the caller for inference and only approved public capabilities', async t => {
   let top, peer, mode, logs, calls, approvals, personalCalls, siteRequests;
   function answer(res,q) {
+    if (typeof mode === 'function' && mode(res,q)) return;
     if(mode==='provider-stream'){
       res.setHeader('Content-Type','text/event-stream');
       res.end(providerStream(Array(700).fill('x')));
@@ -186,6 +187,41 @@ test('resolved browser review uses the caller for inference and only approved pu
     assert.equal(approvals.length,0);
     await assert.rejects(run('ok',read,{peerRequiresActions:['unknown_read']}),/required site action/);
     assert.equal(calls.length,0);
+  });
+  await t.test('completed no-argument calls may omit the argument bytes and replay as valid JSON', async () => {
+    function wireReply(name, fields, done = true) {
+      return (res, request) => {
+        if (request.messages.length !== 2 || !request.tools?.some(tool => tool.function.name === name)) return false;
+        const call = {index:0,id:'wire_call',type:'function',function:{name,...fields}};
+        const packet = {choices:[{delta:{tool_calls:[call]},finish_reason:'tool_calls'}]};
+        res.setHeader('Content-Type','text/event-stream');
+        res.end('data: ' + JSON.stringify(packet) + '\n\n' + (done ? 'data: [DONE]\n\n' : ''));
+        return true;
+      };
+    }
+    let reads = 0;
+    const read = args => { assert.deepEqual(args,{}); reads++; return evidence; };
+    for (const [name,fields] of [['evidence_reader',{}],['website_read_fits',{arguments:''}]]) {
+      const result = await run(wireReply(name,fields),read,{peerRequiresActions:['read_fits']});
+      assert.deepEqual(result.output,review);
+      const replayed = calls.flatMap(request => request.messages.flatMap(message => message.tool_calls ?? []))
+        .find(call => call.id === 'wire_call');
+      assert.equal(replayed.function.arguments,'{}');
+    }
+    assert.equal(reads,2);
+    for (const value of [' ', '{', 'null', '[]', '{"extra":1}', null, false, 0]) {
+      await assert.rejects(run(wireReply('website_read_fits',{arguments:value}),read), /arguments|fragment/);
+    }
+    await assert.rejects(run(wireReply('website_read_fits',{},false),read), /without a complete response/);
+    for (const parameters of [
+      {type:'object',properties:{}},
+      {type:'object',properties:{input:{type:'string'}},additionalProperties:false},
+      {type:'object',properties:{input:{type:'string'}},required:['input'],additionalProperties:false},
+    ]) {
+      const actions = {read_fits:{agents:['evidence_reader'],parameters,run:read}};
+      await assert.rejects(run(wireReply('website_read_fits',{}),read,{actions}), /invalid JSON/);
+    }
+    assert.equal(reads,2);
   });
   await t.test('personal inference is the sole payer for the editor, internal reader and independently hosted peer',async()=>{
     for(const [kind,scenario] of [['direct','unfunded'],['otari','ok'],['direct','no-router']]){
