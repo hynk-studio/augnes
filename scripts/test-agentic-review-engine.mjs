@@ -255,6 +255,19 @@ test('resolved browser review uses the caller for inference and only approved pu
     await assert.rejects(run('no-router'),/default inference router/);
     assert.equal(calls.length,0);
   });
+  await t.test('numeric text deltas preserve their wire digits without coercing structured content', async () => {
+    const serve = sse => res => {
+      res.setHeader('Content-Type','text/event-stream');
+      res.end(sse);
+      return true;
+    };
+    const sse = providerStream(['row ',342,': ','wireDecimal','; id ','wireId'])
+      .replace('"wireDecimal"','-0.0100e+2').replace('"wireId"','9007199254740993');
+    assert.equal((await run(serve(sse))).output, 'row 342: -0.0100e+2; id 9007199254740993');
+    for (const value of [true,[],{text:'unexpected'}]) {
+      await assert.rejects(run(serve(providerStream([value]))), /Unsupported model content/);
+    }
+  });
   await t.test('a personal connection changes neither graph validation nor peer authorization',async()=>{
     const options={modelConnection:connection('direct')};
     await assert.rejects(run('invalid',undefined,options),/Unknown agent/);

@@ -206,7 +206,11 @@ async function modelResponse(response, signal, personal = false) {
     await readEvents(response, data => {
       if (data === '[DONE]') { done = true; return; }
       requireValue(!done, 'Unexpected data after model completion.');
-      const packet = JSON.parse(data);
+      // Some compatible streams emit a numeric text token as a JSON number.
+      // Keep its wire spelling, including significant zeros and long integers.
+      const packet = JSON.parse(data, (key,value,context) =>
+        key === 'content' && typeof value === 'number' && typeof context?.source === 'string'
+          ? context.source : value);
       requireValue(!packet.error && Array.isArray(packet.choices), 'Model streaming failed.');
       const choice = packet.choices[0];
       if (!choice) return;
