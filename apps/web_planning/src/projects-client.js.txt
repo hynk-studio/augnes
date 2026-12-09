@@ -1,6 +1,16 @@
 'use strict';
 const p=id=>document.getElementById(id),csrf=document.querySelector('meta[name=csrf-token]').content;
 let pending=null,busy=false,next=null,denied=false;
+let continueNewsWatchDraft;
+
+function takeNewsWatchIntent() {
+  const key='augnes-project-template';
+  try {
+    const template=sessionStorage.getItem(key);
+    if(template!==null)sessionStorage.removeItem(key);
+    return template==='news-watch';
+  } catch { return false; }
+}
 
 function showAccessRecovery(needsSignIn){
   if(denied)return;
@@ -83,10 +93,18 @@ function savedPlanPreview(project){
 async function projects(more=false){
   const data=await projectRequest('/api/projects'+(more&&next?'?cursor='+next:''));
   if(denied)return;if(!more)p('projects').replaceChildren();
+  const firstList=continueNewsWatchDraft===undefined;
+  if(firstList)continueNewsWatchDraft=takeNewsWatchIntent();
   for(const project of data.projects){
     const projectUrl='/?project='+project.project_id;
     const li=document.createElement('li'),a=document.createElement('a');
     a.href=projectUrl;a.textContent=project.name;li.append(a);
+    if(continueNewsWatchDraft){
+      const action=document.createElement('div'),useDraft=document.createElement('a');
+      useDraft.href=projectUrl+'#template=news-watch';
+      useDraft.textContent='Use draft in '+project.name;
+      action.append(useDraft);li.append(action);
+    }
     if(project.continuation_work_id && project.continuation_available!==false){
       const resume=document.createElement('a');
       resume.className='project-resume';
@@ -97,13 +115,26 @@ async function projects(more=false){
     }
     p('projects').append(li);
   }
+  const empty=!p('projects').children.length,creation=p('project-creation');
   if(p('project-entry').hasAttribute('data-beta-author')){
-    const empty=!p('projects').children.length;
-    const creation=p('project-creation');
     creation.hidden=data.can_create_project===undefined ? !empty : data.can_create_project!==true;
     if(creation.hidden || empty)creation.open=!creation.hidden && empty && !p('project-entry').hasAttribute('data-received-work');
   }
-  next=data.next;p('projects-more').hidden=!next;p('project-status').textContent=p('projects').children.length?'Choose a project to open.':'No projects yet. Create one to retain your purpose and next step.';
+  next=data.next;p('projects-more').hidden=!next;
+  const status=p('project-status');
+  status.textContent=empty?'No projects yet. Create one to retain your purpose and next step.':'Choose a project to open.';
+  if(continueNewsWatchDraft){
+    if(!empty)status.textContent='Choose a project for your News Watch draft.';
+    else if(creation.hidden)status.textContent='No project is available for this draft. You can keep editing the Markdown file on your device.';
+    else {
+      status.textContent='Review the starting plan for a new project to continue your News Watch draft.';
+      const template=p('project-template');
+      if(firstList && !template.value){
+        template.value='news-watch';template.onchange();
+        p('project-templates').open=true;
+      }
+    }
+  }
 }
 function report(e){if(!denied)p('project-status').textContent=String(e.message);}
 

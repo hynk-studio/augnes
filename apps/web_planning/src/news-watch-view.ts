@@ -1,5 +1,9 @@
-export function newsWatchDialog(deskPrefix: string) {
-  return `<dialog id="news-watch-dialog" data-desk-prefix="${deskPrefix}" aria-labelledby="news-watch-heading">
+import { newsWatchFields, newsWatchHeading } from './news-watch-format';
+import { escape } from './page';
+
+export function newsWatchDialog(deskPrefix: string, projectName: string) {
+  const format = escape(JSON.stringify({ heading: newsWatchHeading, fields: newsWatchFields }));
+  return `<dialog id="news-watch-dialog" data-desk-prefix="${deskPrefix}" data-draft-format="${format}" aria-labelledby="news-watch-heading">
   <div class="section-heading"><h2 id="news-watch-heading" tabindex="-1">Use a template</h2><button type="button" id="news-watch-close">Close</button></div>
   <div id="news-watch-picker"><button type="button" id="choose-news-watch">News Watch</button>
     <p>Track a developing story across editions. Each article can reopen the editorial rules it followed.</p></div>
@@ -16,7 +20,19 @@ export function newsWatchDialog(deskPrefix: string) {
   <button type="button" id="news-watch-retry" hidden>Retry the same application</button>
   <section id="news-watch-desk" hidden><h3 id="news-watch-revision"></h3><p id="news-watch-saved-rules" class="note-text"></p>
     <button type="button" id="news-watch-edit">Edit editorial rules</button>
-    <form id="news-watch-story"><label for="news-watch-title">Article title</label><input id="news-watch-title" required maxlength="250" placeholder="What question will this article answer?">
+    <form id="news-watch-story">
+    <label for="news-watch-draft-file">Use a draft file</label><input id="news-watch-draft-file" type="file" accept=".md,.markdown" aria-describedby="news-watch-file-help">
+    <p class="hint" id="news-watch-file-help">Optional. Choose a local Markdown file to review on this device. Create article brings it into the editor for ${escape(projectName)}. Save article stores the original and your editable copy together.</p>
+    <p role="status" id="news-watch-draft-status"></p><button id="news-watch-draft-clear" type="button" hidden>Remove draft file</button>
+    <fieldset id="news-watch-draft-review" hidden disabled><legend>Review your draft</legend>
+      <details><summary>Read original Markdown</summary><pre id="news-watch-draft-original"></pre></details>
+      <label for="news-watch-draft-source">First source</label><textarea rows="2" id="news-watch-draft-source" placeholder="Source, date and passage or link"></textarea>
+      <label for="news-watch-draft-judgment">Current judgment (optional)</label><textarea rows="2" id="news-watch-draft-judgment" aria-describedby="news-watch-judgment-help"></textarea>
+      <p class="hint" id="news-watch-judgment-help">Leave blank to keep the reporting question open.</p>
+      <label><input type="checkbox" id="news-watch-draft-quote">Quote this judgment from the original draft</label>
+      <label for="news-watch-draft-trigger">Next check</label><textarea rows="2" id="news-watch-draft-trigger" placeholder="What would make you revisit this article?"></textarea>
+    </fieldset>
+    <label for="news-watch-title">Article title</label><input id="news-watch-title" required maxlength="250" placeholder="What question will this article answer?">
     <p class="hint">The draft will cite the rules shown above. Write your article, then choose Save article.</p>
     <button type="submit" class="primary">Create article</button></form></section>
   </dialog>`;

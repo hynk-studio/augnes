@@ -10,6 +10,43 @@ event that would prompt a follow-up. **Download my draft** saves an editable
 Markdown file on your device. You can also download the blank template or
 read the same Markdown from `news_watch.markdown` in the public entry JSON.
 
+## Bring a local draft into a project
+
+1. Keep your completed Markdown file. From the public draft page choose
+   **Continue in a project** and sign in. In the same tab, **Your projects**
+   offers **Use draft in** beside each project you own. Choose the intended
+   project. A new tab or a browser with storage disabled can open the project
+   normally and choose **Use a template → News Watch**. You need permission to
+   create work there. If enrollment is paused and you have no project, you can
+   keep editing the file locally.
+2. If the desk has no rules yet, review them and choose **Apply News Watch**
+   to save them once.
+   Choose **Use a draft file** and select the completed Markdown from your
+   device. Check the destination, article title, dated source and next check.
+   You can record your current judgment or leave the question open.
+3. Choose **Create article** to bring the reviewed fields into the private
+   editor. It checks the work definition and notes for capacity. Edit the
+   article as needed, then choose **Save article**. Its first revision holds
+   the original file as a source, the editable `article.md` as a report,
+   the context notes and a citation to the selected editorial rules.
+4. After signing in again, open the same article from **Your work**. Compare
+   the original file under **Saved context** with the editable article. Read
+   **Handoff** for the next check and open the cited rules to see the edition
+   that governed this save.
+
+To use the ordinary file controls, enter an article title and choose **Create
+article**. Paste your draft into **Article text**, then choose its original
+file under **Files for the next saved revision** and set its role to `source`.
+Use **Add context** for the attributed source, your judgment or open question,
+and a note of type **Next check** for the follow-up condition. Choose **Save
+article** to keep them together.
+
+An agent can find the same sign-in and guide links in
+`news_watch.continue_in_project` in `/public-entry.json`. An agent authorized
+to create work in the owner's project can use the same flow. A file-only agent
+can give the owner the completed Markdown to select. Record a follow-up as
+scheduled only when the scheduler returns its own receipt.
+
 ## Set up the desk once
 
 | Desk setting | Your choice |

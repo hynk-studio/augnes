@@ -4,6 +4,7 @@ const scope={workspace_id:document.querySelector('meta[name=workspace]').content
 const csrf=document.querySelector('meta[name=csrf-token]').content;
 const labels=['Changed assumption / user correction','New candidate','Rejection reason','Deferred item / revisit condition','Open question','Next check','Unclassified / needs review'];
 let selectedFiles=[],fileSelectionVersion=0;
+let newsOriginal=null;
 let preparedResearchReview=null;
 const stagedResearchReviews=new Map();
 const researchReviewFile=/^research-review-[a-f0-9]{64}\.txt$/;
@@ -27,6 +28,8 @@ function reportError(text,focus=true){status(text);if(accessLost||!focus)return;
 function deny(){
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
+  clearNewsDraft();
+  newsOriginal=null;
   preparedResearchReview=null;stagedResearchReviews.clear();
   clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
 async function request(path,body){
@@ -156,7 +159,7 @@ async function showOwnerRecord(head,citation=null){
   }
   panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,{workingSource:showWorkingSource}));
 }
-async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   stagedResearchReviews.clear();clearResearchReview(r);
   editingNewsArticle=false;
   $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
@@ -389,6 +392,15 @@ messages.first_work_success_criteria_invalid='Check Success criteria. '+capacity
 $('work-form').onsubmit=e=>{e.preventDefault();runWorkChange(async()=>{if(exchangeDraft||exchangePending){status("Finish or cancel your file request first.");return;}if(pending||relationPending||sceneReviewPending)return;
   if(authoredUnavailable){status('Original writing is unavailable. Refresh the saved version before saving; your draft is retained.');return;}
   syncAuthored();
+  if(newsOriginal){
+    for(const row of $('notes').children)reviewNewsQuote(row);
+    const original=selectedFiles.find(f=>f.name===newsOriginal.name);
+    const article=selectedFiles.find(f=>f.name==='article.md');
+    if(original?.role!=='source'||original.data!==newsOriginal.data||article?.role!=='report'){
+      reportError('The first article needs the reviewed original and the editable article. Select the draft again before saving.');
+      return;
+    }
+  }
   for(const file of selectedFiles){
     const staged=stagedResearchReviews.get(file.name);
     if(staged && staged.fingerprint!==saved?.fingerprint){
@@ -722,6 +734,10 @@ function renderFiles(){
     select.disabled=file.data===undefined||stagedResearchReviews.has(file.name);select.onchange=()=>{file.role=select.value;fileSelectionVersion++;changed();};label.append(select);
     const remove=document.createElement('button');remove.type='button';remove.textContent=`Remove ${file.name} from next revision`;
     remove.onclick=()=>{selectedFiles.splice(i,1);stagedResearchReviews.delete(file.name);fileSelectionVersion++;if(authored?.name===file.name)clearAuthored();if(file.name===storyFile)applyPresentation('ordinary');renderFiles();changed();};
+    if(newsOriginal && (file.name===newsOriginal.name||file.name==='article.md')){
+      p.append(' · included in the first article revision');
+      remove.disabled=select.disabled=true;
+    }
     if(file.name===sceneFile){p.textContent='Scene drafts and review history · '+fileSize(file).toLocaleString('en-US')+' bytes · managed through scene Save and grouped review';remove.disabled=true;select.disabled=true;}
     row.append(p,label,remove);
     if(file.data===undefined && researchReviewFile.test(file.name))addSavedResearchReview(row,file);
@@ -732,13 +748,21 @@ function renderFiles(){
   $('file-capacity').textContent=`${selectedFiles.length} / 8 files; ${bytes.toLocaleString('en-US')} / 524,288 selected bytes. ${bytes>524288?(bytes-524288).toLocaleString('en-US')+' bytes over; revise this selection.':'History capacity and final admission are checked on Save.'}`;
 }
 function fileSize(file){return file.bytes??(file.data.length/4*3-(file.data.endsWith('==')?2:file.data.endsWith('=')?1:0));}
+function encodedBytes(bytes){
+  let binary='';
+  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(binary);
+}
+async function pickedFile(file,role='other'){
+  return {name:file.name,role,data:encodedBytes(new Uint8Array(await file.arrayBuffer()))};
+}
 $('work-files').onchange=()=>run(async()=>{
   const picked=[...$('work-files').files],version=fileSelectionVersion;
   if(picked.length+selectedFiles.length>8){status(messages.file_count_exceeded+' Existing draft files are retained.');return;}
   if(picked.some(f=>f.size>262144)){status(messages.file_bytes_exceeded+' Existing draft files are retained.');return;}
   if(new Set([...selectedFiles,...picked].map(f=>f.name)).size!==selectedFiles.length+picked.length){status('File names must be unique. Remove the prior selection explicitly before replacing it; earlier revisions keep its bytes.');return;}
   const added=[];
-  for(const file of picked){const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));added.push({name:file.name,role:'other',data:btoa(binary)});}
+  for(const file of picked)added.push(await pickedFile(file));
   if(accessLost||version!==fileSelectionVersion)return;
   selectedFiles.push(...added);fileSelectionVersion++;$('work-files').value='';renderFiles();changed();
 });
@@ -766,10 +790,10 @@ document.addEventListener('click',event=>{const button=event.target.closest?.('[
 
 // DT-001 A uses the existing scoped revision/file writer. The optional small
 // presentation file is ordinary versioned content, not a second state store.
-function encodedText(text){if(!text.isWellFormed())throw new Error('invalid_authored_unicode');const bytes=new TextEncoder().encode(text);let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);}
+function encodedText(text){if(!text.isWellFormed())throw new Error('invalid_authored_unicode');return encodedBytes(new TextEncoder().encode(text));}
 function textFile(name){return /\.(txt|md|markdown)$/iu.test(name);}
 function refreshAuthoredChoices(){const select=$('authored-file');if(!select)return;const current=select.value;select.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Choose a text file';select.append(blank);for(const file of selectedFiles.filter(f=>textFile(f.name))){const o=document.createElement('option');o.value=file.name;o.textContent=file.name;select.append(o);}select.value=authored?.name??current;}
-function clearAuthored(){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;authoredEpoch++;authored=null;authoredUnavailable=false;setNewsWritingLabel();$('authored-text').value='';$('authored-text').disabled=true;$('authored-name').disabled=false;$('authored-state').textContent='No text file is open. Saved attachments and earlier versions remain available.';}
+function clearAuthored(){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;authoredEpoch++;authored=null;authoredUnavailable=false;setNewsWritingLabel();$('authored-text').value='';$('authored-text').readOnly=false;$('authored-text').disabled=true;$('authored-name').disabled=false;$('authored-state').textContent='No text file is open. Saved attachments and earlier versions remain available.';}
 function applyPresentation(value){$('authored-material').open=value==='story';$('presentation').value=value;$('authored-heading').textContent=value==='story'?'Your manuscript and world':'Original writing (optional)';$('presentation-hint').textContent=value==='story'?'Story & Worldbuilding v1. Keep fictional facts, announcements, character beliefs and undecided intentions in your own words. Saving a draft does not adopt canon.':'Optional presentation. Identity, access and history stay with this work.';$('editor-title').textContent=saved?saved.definition.goal:value==='story'?'New story':'New work';}
 async function fileText(file,r){let bytes;
   if(file.data!==undefined)bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
@@ -777,11 +801,13 @@ async function fileText(file,r){let bytes;
   if(accessLost)throw new Error('access_denied');
   return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
 }
-function displayAuthored(file,text,provenance='Unsaved text in this tab.'){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;$("scene-review").hidden=true;if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text))throw new Error('authored_text_unavailable');
+function readableWriting(text){return !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text);}
+function displayAuthored(file,text,provenance='Unsaved text in this tab.'){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;$("scene-review").hidden=true;if(!readableWriting(text))throw new Error('authored_text_unavailable');
   $('authored-text').value=text;authored={name:file.name,original:{...file},text,provenance,display:$('authored-text').value,crlf:text.includes('\r\n')&&!/(?<!\r)\n/u.test(text)};
+  $('authored-text').readOnly=file.name===newsOriginal?.name;
   setNewsWritingLabel();
   $('authored-material').open=true;$('authored-text').disabled=false;$('authored-name').value=file.name;$('authored-name').disabled=false;authoredUnavailable=false;refreshAuthoredChoices();
-  $('authored-state').textContent=`${file.name} · ${new TextEncoder().encode(text).length.toLocaleString('en-US')} / 262,144 bytes. ${provenance}`;
+  $('authored-state').textContent=`${file.name} · ${new TextEncoder().encode(text).length.toLocaleString('en-US')} / 262,144 bytes. ${$('authored-text').readOnly?'Original draft. Open article.md to edit your article.':provenance}`;
 }
 async function openAuthored(name){if(activeScene&&sceneModified)throw new Error("scene_draft_unsaved");const file=selectedFiles.find(f=>f.name===name);if(!file)throw new Error('authored_source_missing');const epoch=++authoredEpoch,selection=fileSelectionVersion,r=saved,edits=inputEpoch;
  const previous={authored,disabled:$('authored-text').disabled};
@@ -806,13 +832,13 @@ async function reopenAuthored(r,current=()=>!accessLost&&saved===r){clearAuthore
     if(name)await openAuthored(name);else $('authored-state').textContent='No original writing saved yet. Add writing or select a text file; selected context stays separate.';
   }catch(e){if(accessLost)throw e;if(!current())return;authoredUnavailable=!!marker;$('authored-text').disabled=true;$('authored-state').textContent='Original writing unavailable. '+(e.message==='story_presentation_incompatible'?'This presentation version is unsupported. Keep the complete export and use a compatible reader.':messages[e.message]??'The named saved source is missing or unreadable. No substitute was loaded.');}
 }
-function syncAuthored(){if(activeScene){sceneModified=sceneModified||$('authored-text').value!==authored?.display;return;}if(!authored||$('authored-text').disabled)return;const value=$('authored-text').value;const text=value===authored.display?authored.text:authored.crlf?value.replace(/\n/g,'\r\n'):value;
+function syncAuthored(){if(activeScene){sceneModified=sceneModified||$('authored-text').value!==authored?.display;return;}if(!authored||$('authored-text').disabled||$('authored-text').readOnly)return;const value=$('authored-text').value;const text=value===authored.display?authored.text:authored.crlf?value.replace(/\n/g,'\r\n'):value;
  const index=selectedFiles.findIndex(f=>f.name===authored.name);if(index<0)throw new Error('authored_source_missing');const role=selectedFiles[index].role;
  const file=value===authored.display&&role===authored.original.role?{...authored.original}:{name:authored.name,role,data:encodedText(text)};
  selectedFiles[index]=file;fileSelectionVersion++;renderFiles();
  $('authored-state').textContent=`${authored.name} · ${new TextEncoder().encode(text).length.toLocaleString('en-US')} / 262,144 bytes. ${value===authored.display?authored.provenance+' Original bytes retained.':'Unsaved writing; earlier revisions stay unchanged.'}`;
 }
-function addAuthored(name,role='source'){if(activeScene&&sceneModified)throw new Error("scene_draft_unsaved");if(!textFile(name)||!name.trim())throw new Error('authored_name_invalid');if(selectedFiles.some(f=>f.name===name))throw new Error('duplicate_file_name');if(selectedFiles.length>=8)throw new Error('file_count_exceeded');const file={name,role,data:''};selectedFiles.push(file);fileSelectionVersion++;displayAuthored(file,'','Unsaved new original writing.');renderFiles();changed();$('authored-text').focus();}
+function addAuthored(name,role='source',data='',text=''){if(activeScene&&sceneModified)throw new Error("scene_draft_unsaved");if(!textFile(name)||!name.trim())throw new Error('authored_name_invalid');if(selectedFiles.some(f=>f.name===name))throw new Error('duplicate_file_name');if(selectedFiles.length>=8)throw new Error('file_count_exceeded');const file={name,role,data};selectedFiles.push(file);fileSelectionVersion++;displayAuthored(file,text,'Unsaved original writing.');renderFiles();changed();$('authored-text').focus();}
 async function choosePresentation(value){if(value==='ordinary'){authoredUnavailable=false;selectedFiles=selectedFiles.filter(f=>f.name!==storyFile);fileSelectionVersion++;applyPresentation(value);renderFiles();changed();return;}
  const existing=selectedFiles.find(f=>f.name===storyFile),edits=inputEpoch,revision=saved,selection=fileSelectionVersion;if(existing){const text=await fileText(existing,revision);if(accessLost||edits!==inputEpoch||revision!==saved||selection!==fileSelectionVersion)return;if(text!==storyText)throw new Error('story_presentation_incompatible');}
  const manuscript=selectedFiles.find(f=>f.name==='manuscript.txt');const extra=(existing?0:1)+(manuscript?0:1);if(selectedFiles.length+extra>8)throw new Error('file_count_exceeded');

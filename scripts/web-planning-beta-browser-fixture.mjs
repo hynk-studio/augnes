@@ -96,16 +96,21 @@ export async function startBetaBrowser(root, origin, provider, { participantTool
       await page.send('Security.setIgnoreCertificateErrors',{ignore:true});
       return page;
     }
-    async function signIn(email, destination) {
+    async function signIn(email, destination, entryPage) {
       assert.equal(new URL(destination).origin, origin);
-      const {browserContextId} = await browser.send('Target.createBrowserContext');
-      const {targetId} = await browser.send('Target.createTarget', {url:'about:blank', browserContextId});
-      const target = (await (await fetch(debug + '/json/list')).json()).find(entry => entry.id === targetId);
-      const page = await new CDP(target.webSocketDebuggerUrl).open();
-      pages.push(page);
-      await page.send('Page.enable');
-      await page.send('Network.enable');
-      await page.send('Security.setIgnoreCertificateErrors', {ignore:true}); // Disposable workerd TLS on loopback.
+      let page = entryPage;
+      if (page) {
+        assert(pages.includes(page), 'the sign-in must start in an owned public tab');
+      } else {
+        const {browserContextId} = await browser.send('Target.createBrowserContext');
+        const {targetId} = await browser.send('Target.createTarget', {url:'about:blank', browserContextId});
+        const target = (await (await fetch(debug + '/json/list')).json()).find(entry => entry.id === targetId);
+        page = await new CDP(target.webSocketDebuggerUrl).open();
+        pages.push(page);
+        await page.send('Page.enable');
+        await page.send('Network.enable');
+        await page.send('Security.setIgnoreCertificateErrors', {ignore:true}); // Disposable workerd TLS on loopback.
+      }
       assert.equal((await page.send('Network.getCookies', {urls:[origin]})).cookies.length, 0);
       await page.send('Fetch.enable', {patterns:[{urlPattern:'https://api.workos.com/*', requestStage:'Request'}]});
       page.handlers.push(event => {
@@ -139,9 +144,12 @@ export async function startBetaBrowser(root, origin, provider, { participantTool
           await page.send('Fetch.failRequest', {requestId,errorReason:'Failed'}).catch(() => {});
         });
       });
-      const navigation = await page.send('Page.navigate', {url:destination});
-      assert.equal(navigation.errorText, undefined, 'browser must reach the local Worker');
-      await ready(page, 'location.href === ' + JSON.stringify(destination) + ' && document.readyState === "complete"', 'sign-in document');
+      if (!entryPage) {
+        const navigation = await page.send('Page.navigate', {url:destination});
+        assert.equal(navigation.errorText, undefined, 'browser must reach the local Worker');
+      }
+      const entryAddress = entryPage ? 'location.href.split("#")[0]' : 'location.href';
+      await ready(page, entryAddress + ' === ' + JSON.stringify(destination) + ' && document.readyState === "complete"', 'sign-in document');
       assert(await page.eval('Boolean(document.querySelector("form button"))'),
         'missing sign-in form: ' + await page.eval('document.title || document.body.innerText.slice(0,100)'));
       await click(page, 'form button', 'Sign in with email');
