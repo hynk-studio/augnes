@@ -1,5 +1,5 @@
 import { applicationMode, directoryEnabled, emailApplicantMode, login, openRequestEnabled, seal, unseal, type Access, type Environment } from './access';
-import { betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
+import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
 import { isProjectSiteOrigin } from './recipient-origins';
@@ -151,8 +151,8 @@ const listedFrom=`FROM web_planning_project_listing d JOIN config c ON c.workspa
   WHERE d.material IS NOT NULL AND (c.multi=1 OR w.project_id=c.project)
     AND (w.singleton<>1 OR (w.project_id=c.project AND w.author_ref=c.author AND w.owner_login_hash=c.owner))`;
 const selectedRequest="json_extract(d.material,'$.publication_id')";
-function openIntake(env:Environment) {
-  const owner=emailApplicantMode(env) ? `AND ${betaPublicationOwner}` : '';
+async function openIntake(env:Environment,db:Database) {
+  const owner=emailApplicantMode(env) ? `AND ${betaPublicationOwner(await betaProjectBindings(db))}` : '';
   return `EXISTS(SELECT 1 FROM accepting p WHERE p.publication_id=${selectedRequest}
     AND p.workspace_id=d.workspace_id AND p.project_id=d.project_id ${owner} AND ${publicationHasCapacity})`;
 }
@@ -164,7 +164,7 @@ async function findListedRequest(env:Environment,id?:string):Promise<boolean|nul
   const selected=id===undefined ? '' : `AND ${selectedRequest}=?`;
   const values=publicationScopeValues(env);
   if(id!==undefined)values.push(id);
-  return !!await db.prepare(`${publications} SELECT 1 ${listedFrom} ${selected} AND ${openIntake(env)} LIMIT 1`)
+  return !!await db.prepare(`${publications} SELECT 1 ${listedFrom} ${selected} AND ${await openIntake(env,db)} LIMIT 1`)
     .bind(...values).first();
 }
 
@@ -213,7 +213,7 @@ export async function readDirectory(env:Environment,params:URLSearchParams) {
   const apps=configured && (!emailApplicantMode(env) || await betaSchemaReady(db));
   if(open && configured && !apps)fail('beta_migration_required',503);
   const scoped=apps?publications:publicationScope;
-  const request=apps?`CASE WHEN ${selectedRequest} IS NOT NULL AND ${openIntake(env)} THEN ${selectedRequest} END`:'NULL';
+  const request=apps?`CASE WHEN ${selectedRequest} IS NOT NULL AND ${await openIntake(env,db)} THEN ${selectedRequest} END`:'NULL';
   // Search terms only visit the normalized copy of the operator's disclosed
   // fields. Keyset pagination stays usable if the preceding row is withdrawn.
   const rank=query?`CASE WHEN d.search_name=? THEN 0 WHEN instr(d.search_name,?)>0 THEN 1 ELSE 2 END`:'0';

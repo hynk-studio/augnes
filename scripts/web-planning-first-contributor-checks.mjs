@@ -37,7 +37,7 @@ async function sessionAt(server, url, identity, project) {
   } };
 }
 
-export async function checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, emailApplicantLogin, emailBindings, agent, submitListing, passed }) {
+export async function checkFirstContributor({ server, beta, publicOrigin, requestOrigin, enterOwnerHost, enterApplicantHost, emailApplicantLogin, emailBindings, agent, submitListing, passed, secondProject=false }) {
   const { project, saved } = beta;
   const scope = { workspace_id: project.workspace_id, project_id: project.project_id };
   const work = '/api/work/' + saved.work_id;
@@ -84,7 +84,7 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     assert.equal(unlisted.intake, undefined);
   }
 
-  const listing = { name: emailApplicantLogin ? 'Email applicant garden' : 'First contributor garden', purpose: summary.purpose, keywords: 'garden count',
+  const listing = { name: secondProject ? 'Email applicant orchard' : emailApplicantLogin ? 'Email applicant garden' : 'First contributor garden', purpose: summary.purpose, keywords: 'garden count',
     result_url: '/research/openrefine-recipes', publication_id: id };
   await submitListing(beta, id, listing);
   const browse = (open = true) => '/public-projects.json?' + new URLSearchParams({ q: listing.name, ...(open ? { open: '1' } : {}) });
@@ -189,7 +189,7 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   const approval = { ...scope, application_id: accepted.id, operation_id: randomUUID(), decision: 'approve',
     indices: [0], expires: Date.now() + 3_600_000, brief: 'Recount the selected rows.', next_action: 'Return the counted total.' };
   if (emailApplicantLogin) {
-    await checkEmailApprovalWithdrawal(server.db, emailBindings, beta, id, approval);
+    await checkEmailApprovalWithdrawal(server.db, emailBindings, beta, id, approval, secondProject);
     passed('first contributor: losing the enrolled owner immediately before approval leaves the offer undecided and issues no grant');
   }
   // The same project owner may also be admitted to the private ingress. An

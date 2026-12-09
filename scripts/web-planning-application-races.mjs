@@ -21,14 +21,15 @@ async function interruptApproval(access, workId, publicationId, input, change) {
   assert.equal(entered, 1, 'the committed state change must occur after validation');
 }
 
-export async function checkEmailApprovalWithdrawal(db, env, beta, publicationId, approval) {
+export async function checkEmailApprovalWithdrawal(db, env, beta, publicationId, approval, secondProject) {
   const {workspace_id, project_id, application_id} = approval;
+  const binding=secondProject?'web_planning_beta_second_project':'web_planning_beta_author';
   const request = new Request(env.APP_ORIGIN + '/?project=' + project_id);
   const access = await authorize(request, {...env, DB: db}, {login: beta.email, ingress: 'public-recipient'});
   assert.equal(access.betaAuthor, true);
   try {
     await interruptApproval(access, beta.saved.work_id, publicationId, approval, async () => {
-      const result = await db.prepare(`UPDATE web_planning_beta_author SET project_id=NULL
+      const result = await db.prepare(`UPDATE ${binding} SET project_id=NULL
         WHERE workspace_id=? AND principal_hash=? AND project_id=?`).bind(workspace_id, access.principalHash, project_id).run();
       assert.equal(result.meta.changes, 1);
     });
@@ -38,7 +39,7 @@ export async function checkEmailApprovalWithdrawal(db, env, beta, publicationId,
     assert.equal((await db.prepare(`SELECT count(*) AS n FROM web_planning_participation
       WHERE workspace_id=? AND project_id=? AND work_id=?`).bind(workspace_id, project_id, beta.saved.work_id).first()).n, 0);
   } finally {
-    await db.prepare(`UPDATE web_planning_beta_author SET project_id=? WHERE workspace_id=? AND principal_hash=? AND project_id IS NULL`)
+    await db.prepare(`UPDATE ${binding} SET project_id=? WHERE workspace_id=? AND principal_hash=? AND project_id IS NULL`)
       .bind(project_id, workspace_id, access.principalHash).run();
   }
 }

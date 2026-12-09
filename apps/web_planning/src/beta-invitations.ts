@@ -1,5 +1,5 @@
 import type { SharedHomeAccess } from './access';
-import { betaEnabled } from './beta-enrollment';
+import { betaEnabled, betaProjectBindings } from './beta-enrollment';
 import { fail, UUID } from './contract';
 import { escape } from './page';
 import { participationDisclosure } from './participation';
@@ -15,7 +15,7 @@ export async function receivedFileRequests(home:SharedHomeAccess,cursor=''):Prom
   const {results}=await home.DB.prepare(`SELECT g.grant_id,g.work_id,g.disclosure,g.disclosure_fingerprint
     FROM web_planning_participation g INDEXED BY web_planning_participation_recipient
     JOIN web_planning_workspace w ON w.workspace_id=g.workspace_id AND w.project_id=g.project_id
-    JOIN web_planning_beta_author b ON b.workspace_id=w.workspace_id AND b.project_id=w.project_id AND b.principal_hash=w.owner_login_hash
+    JOIN ${await betaProjectBindings(home.DB)} b ON b.workspace_id=w.workspace_id AND b.project_id=w.project_id AND b.principal_hash=w.owner_login_hash
     JOIN web_planning_revision r ON r.workspace_id=g.workspace_id AND r.project_id=g.project_id AND r.work_id=g.work_id
       AND r.revision=json_extract(g.disclosure,'$.request.revision') AND r.fingerprint=json_extract(g.disclosure,'$.request.fingerprint')
     WHERE g.workspace_id=? AND g.recipient_hash=? AND g.grant_id>? AND g.revoked_at IS NULL AND g.expires>?

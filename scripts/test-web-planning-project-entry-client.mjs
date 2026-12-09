@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 export async function checkProjectEntryClient(){
   const source=await readFile(new URL('../apps/web_planning/src/projects-client.js.txt',import.meta.url),'utf8');
   const elements=new Map(),calls=[],responses=[],locations=[],planReads=[];
-  let beta=false,received=false,listedProjects=[],focused;
+  let beta=false,received=false,listedProjects=[],canCreate,focused;
   const element=id=>{if(!elements.has(id))elements.set(id,{value:id==='project-name'?'   ':'test '+id,disabled:false,hidden:false,textContent:'',children:[],
     hasAttribute:name=>id==='project-entry'&&((name==='data-beta-author'&&beta)||(name==='data-received-work'&&received)),setAttribute(name,value){this[name]=value;},
     get isConnected(){return id==='project-entry'||!!this.parent?.isConnected;},
@@ -23,7 +23,7 @@ export async function checkProjectEntryClient(){
         planReads.push({options,reply:(data,status=200)=>resolve(new Response(JSON.stringify(data),{status,headers:{'X-Web-Planning-Response':'1'}}))});
       });
       if(options.method==='POST'){calls.push(JSON.parse(options.body));const status=await responses.shift();return new Response(JSON.stringify(status===200?{project:{project_id:'11111111-1111-4111-8111-111111111111'}}:{error:status===422?'invalid_relation_text':status===409?'beta_project_limit':'storage_unavailable'}),{status,headers:{'X-Web-Planning-Response':'1'}});}
-      return new Response(JSON.stringify({projects:listedProjects,next:null}),{headers:{'X-Web-Planning-Response':'1'}});
+      return new Response(JSON.stringify({projects:listedProjects,next:null,can_create_project:canCreate}),{headers:{'X-Web-Planning-Response':'1'}});
     },
   });
   new vm.Script(source).runInContext(context);
@@ -61,7 +61,15 @@ export async function checkProjectEntryClient(){
   assert.equal(vm.runInContext('pending',context),null);
   assert.equal(element('project-creation').hidden,true);
   assert.equal(element('projects').children[0].children[0].href,locations[0]);
-  assert.match(element('project-status').textContent,/Open it from your project list/);
+  assert.match(element('project-status').textContent,/Open a saved project from your list/);
+  canCreate=true;
+  await vm.runInContext('projects()',context);
+  assert.equal(element('project-creation').hidden,false,'an existing owner can use an authorized second slot');
+  assert.equal(element('project-creation').open,false);
+  assert.equal(element('project-fields').disabled,false);
+  canCreate=false;
+  await vm.runInContext('projects()',context);
+  assert.equal(element('project-creation').hidden,true);
   console.log('beta project entry: empty home opens creation and a concurrent creation reopens the existing project list');
 
   beta=false;

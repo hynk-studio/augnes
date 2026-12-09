@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { blob, check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { blob, check, foreignKey, index, integer, primaryKey, sqliteTable, sqliteView, text, unique } from 'drizzle-orm/sqlite-core';
 
 // Hosted planning schema only. No installed native Augnes database imports.
 export const schemaVersion=sqliteTable('web_planning_schema',{
@@ -23,8 +23,7 @@ export const workspace=sqliteTable('web_planning_workspace',{
   index('web_planning_workspace_owner').on(t.owner_login_hash,t.project_id),
 ]);
 
-// Beta admission is operational state. Only the project created with this
-// seat is reachable from public requester sign-in, even for a legacy author.
+// Beta admission is operational state. The original seat keeps its first project.
 export const betaAuthor=sqliteTable('web_planning_beta_author',{
   workspace_id:text('workspace_id').notNull(),
   principal_hash:text('principal_hash').notNull(),
@@ -34,6 +33,33 @@ export const betaAuthor=sqliteTable('web_planning_beta_author',{
   unique('web_planning_beta_project').on(t.workspace_id,t.project_id),
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
 ]);
+
+// A separate, operator-issued entitlement is pinned to the original binding.
+// An unclaimed entitlement has a NULL project_id and grants no project access.
+export const betaSecondProject=sqliteTable('web_planning_beta_second_project',{
+  workspace_id:text('workspace_id').notNull(),
+  principal_hash:text('principal_hash').notNull(),
+  primary_project_id:text('primary_project_id').notNull(),
+  project_id:text('project_id'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.principal_hash]}),
+  foreignKey({columns:[t.workspace_id,t.principal_hash],foreignColumns:[betaAuthor.workspace_id,betaAuthor.principal_hash]}).onDelete('cascade'),
+  foreignKey({columns:[t.workspace_id,t.primary_project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+  unique('web_planning_beta_second_assigned').on(t.workspace_id,t.project_id),
+  check('web_planning_beta_second_distinct',sql`${t.project_id} <> ${t.primary_project_id}`),
+]);
+
+export const betaProjectBindings=sqliteView('web_planning_beta_project_bindings',{
+  workspace_id:text('workspace_id').notNull(),
+  principal_hash:text('principal_hash').notNull(),
+  project_id:text('project_id').notNull(),
+}).as(sql`SELECT workspace_id, principal_hash, project_id FROM web_planning_beta_author WHERE project_id IS NOT NULL
+UNION ALL
+SELECT s.workspace_id, s.principal_hash, s.project_id FROM web_planning_beta_second_project s
+JOIN web_planning_beta_author b ON b.workspace_id=s.workspace_id AND b.principal_hash=s.principal_hash AND b.project_id=s.primary_project_id
+JOIN web_planning_workspace p ON p.workspace_id=s.workspace_id AND p.project_id=s.primary_project_id AND p.owner_login_hash=s.principal_hash AND p.singleton<>1
+JOIN web_planning_workspace w ON w.workspace_id=s.workspace_id AND w.project_id=s.project_id AND w.owner_login_hash=s.principal_hash AND w.singleton<>1`);
 
 export const revision=sqliteTable('web_planning_revision',{
   workspace_id:text('workspace_id').notNull(),

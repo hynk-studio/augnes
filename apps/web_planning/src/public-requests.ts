@@ -1,5 +1,5 @@
 import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, type Access, type Environment } from './access';
-import { betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
+import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
 import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
@@ -200,7 +200,7 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   const DB=boundedDatabase(env.DB);await tables(DB);
   const emailOnly=emailApplicantMode(env);
   if(emailOnly && !await betaSchemaReady(DB))fail('public_request_migration_required',503);
-  const ownerScope=emailOnly ? `AND ${betaPublicationOwner}` : '';
+  const ownerScope=emailOnly ? `AND ${betaPublicationOwner(await betaProjectBindings(DB))}` : '';
   type Joined=Publication & {mapped_author:string;mapped_owner:string;singleton:number};
   const read=()=>DB.prepare(`SELECT p.*,w.author_ref AS mapped_author,w.owner_login_hash AS mapped_owner,w.singleton
     FROM web_planning_public_request p JOIN web_planning_workspace w ON w.workspace_id=p.workspace_id AND w.project_id=p.project_id

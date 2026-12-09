@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { binding, canonical, exact, fail, FINGERPRINT, hash, UUID, type Binding, type Scope } from "./contract";
 import { boundedDatabase, type Database, type Store } from "./store";
-import { betaEnabled, betaEnrollment } from "./beta-enrollment";
+import { betaEnabled, betaEnrollment, betaProjectBindings } from "./beta-enrollment";
 import type { AgenticInferenceEnvironment } from "./agentic-review-inference";
 import { httpsOrigin } from './recipient-origins';
 export interface Environment extends AgenticInferenceEnvironment {
@@ -179,8 +179,10 @@ export async function authorize(request: Request, env: Environment, principal: P
       if(!betaEnabled(env) || env.PARTICIPATION_MODE!=='verified-recipient-v1' || projectEntry)refuse('recipient_scope','access_denied',403);
     }else{
       if(!betaEnabled(env))refuse('recipient_scope','access_denied',403);
-      const member=await betaEnrollment(env,env.DB,hash(login(principal.login)!));
-      if(member.status!=='enrolled' || (!projectEntry && (!selection || selection!==member.projectId || selection===env.PROJECT_ID)))
+      if(projectEntry){
+        const member=await betaEnrollment(env,env.DB,hash(login(principal.login)!));
+        if(member.status!=='enrolled')refuse('project_scope','access_denied',403);
+      }else if(!selection || selection===env.PROJECT_ID)
         refuse('project_scope','access_denied',403);
       publicAuthor=true;
     }
@@ -211,13 +213,15 @@ export async function authorize(request: Request, env: Environment, principal: P
     return {...common,workspace_id:row.workspace_id,project_id:row.project_id,author_ref:row.author_ref,
       ownerHash:row.owner_login_hash,recipientHash:common.principalHash,successorId:successor,continuationWork:row.work_id};
   }
+  const betaWorkspace=principal.ingress==='public-recipient' ? `AND w.singleton<>1 AND EXISTS (
+    SELECT 1 FROM ${await betaProjectBindings(env.DB)} b WHERE b.workspace_id=w.workspace_id
+      AND b.project_id=w.project_id AND b.principal_hash=w.owner_login_hash)` : '';
   if(participant){
     if(!UUID.test(participant))fail('participation_unavailable',403);
     const publicGrant=principal.ingress==='public-recipient';
     const {results}=await env.DB.prepare(`SELECT w.* FROM web_planning_workspace w JOIN web_planning_participation g
       ON g.workspace_id=w.workspace_id AND g.project_id=w.project_id WHERE g.grant_id=? AND g.recipient_hash=?
-      ${publicGrant?`AND w.singleton<>1 AND EXISTS (SELECT 1 FROM web_planning_beta_author b
-        WHERE b.workspace_id=w.workspace_id AND b.project_id=w.project_id AND b.principal_hash=w.owner_login_hash)`:''} LIMIT 2`)
+      ${betaWorkspace} LIMIT 2`)
       .bind(participant,common.principalHash).all<Record<string,any>>();
     if(results.length!==1 || results[0].workspace_id!==env.WORKSPACE_ID || !multi && results[0].project_id!==env.PROJECT_ID ||
       selection && selection!==results[0].project_id)fail('participation_unavailable',403);
@@ -226,7 +230,8 @@ export async function authorize(request: Request, env: Environment, principal: P
       recipientHash:common.principalHash,...(publicGrant?{publicParticipant:true as const}:{})};
   }
   if(multi && selection && selection!==env.PROJECT_ID){
-    const row=await env.DB.prepare('SELECT * FROM web_planning_workspace WHERE workspace_id=? AND project_id=? AND owner_login_hash=?')
+    const row=await env.DB.prepare(`SELECT w.* FROM web_planning_workspace w
+      WHERE w.workspace_id=? AND w.project_id=? AND w.owner_login_hash=? ${betaWorkspace}`)
       .bind(env.WORKSPACE_ID,selection,common.principalHash).first<Record<string,any>>();
     if(!row)refuse('project_scope','access_denied',403);
     return {...common,workspace_id:row.workspace_id,project_id:row.project_id,author_ref:row.author_ref,ownerHash:row.owner_login_hash,

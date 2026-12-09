@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { headBinding } from '../apps/web_planning/src/contract.ts';
+import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPublicResearch } from '../apps/web_planning/src/public-research.ts';
 import { buildCloudflarePlanning, bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { accessSimulation, startLocal } from './web-planning-local-runtime.mjs';
@@ -11,6 +11,7 @@ import { projectBindings, projectInput, projectOk, projectSession } from './web-
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { checkFirstContributor } from './web-planning-first-contributor-checks.mjs';
 import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
+import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 
 const publicOrigin = 'https://recipient.example.test';
 const requestOrigin = 'https://requests.example.test';
@@ -157,17 +158,20 @@ async function createBetaOwner(server, provider, email = 'new-owner@example.test
     headers: { origin: publicOrigin, 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ csrf: hidden(join, 'csrf') }).toString() });
   assert.equal(admitted.status, 303, await admitted.clone().text());
-  const chooser = await send('/projects', session);
-  const chooserHtml=await chooser.text();
-  assert(chooserHtml.includes('<a href="/explore">Explore</a>'), 'the signed-in workspace links to the combined public catalogue');
-  const csrf = chooserHtml.match(/name="csrf-token" content="([^"]+)"/)?.[1];
-  assert(csrf, 'project chooser issues a scoped write token');
-  const created = await success(await send('/api/projects', withCsrf(chooser), { method: 'POST',
-    headers: { origin: publicOrigin, 'x-csrf-token': csrf, 'content-type': 'application/json' },
-    body: JSON.stringify(projectInput('Beta owner')) }));
-  const editor = await send('/?project=' + created.project.project_id, session);
-  assert.equal(editor.status, 200);
-  return { project: created.project, saved: created.saved, email, login, session: { html: await editor.text(), cookies: session } };
+  async function createProject(name) {
+    const chooser = await send('/projects', session);
+    const chooserHtml=await chooser.text();
+    assert(chooserHtml.includes('<a href="/explore">Explore</a>'), 'the signed-in workspace links to the combined public catalogue');
+    const csrf = chooserHtml.match(/name="csrf-token" content="([^"]+)"/)?.[1];
+    assert(csrf, 'project chooser issues a scoped write token');
+    const created = await success(await send('/api/projects', withCsrf(chooser), { method: 'POST',
+      headers: { origin: publicOrigin, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+      body: JSON.stringify(projectInput(name)) }));
+    const editor = await send('/?project=' + created.project.project_id, session);
+    assert.equal(editor.status, 200);
+    return { project: created.project, saved: created.saved, email, login, session: { html: await editor.text(), cookies: session } };
+  }
+  return { ...await createProject('Beta owner'), createProject };
 }
 
 export async function checkProjectDirectory({ root: owned, passed }) {
@@ -692,6 +696,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await enterEmailHost({ BETA_ENROLLMENT: 'open' });
     const emailOwner = await createBetaOwner(server, provider, 'email-owner@example.test');
     await enterEmailHost();
+    await authorizeFixtureSecondProject(server.db,emailOwner.project.workspace_id,hash(emailOwner.email),emailOwner.project.project_id);
+    const secondProject = await emailOwner.createProject('Private orchard');
+    assert.deepEqual((await search(publicOrigin,secondProject.project.name)).projects,[]);
     const owners = () => server.db.prepare(`SELECT
       (SELECT COUNT(*) FROM web_planning_workspace) AS projects,
       (SELECT COUNT(*) FROM web_planning_beta_author) AS enrollments`).first();
@@ -703,8 +710,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(foreign.status, 404);
       assert(!(await foreign.text()).includes('Specialist invitation'));
     }
-    await checkFirstContributor({ server, beta: emailOwner, publicOrigin, requestOrigin: publicOrigin,
-      enterOwnerHost: enterEmailHost, emailApplicantLogin, emailBindings, agent, submitListing, passed: name => passed('same-origin email ' + name) });
+    for (const [role,project] of [['primary',emailOwner],['second',secondProject]]) {
+      await checkFirstContributor({ server, beta: project, publicOrigin, requestOrigin: publicOrigin, secondProject: role==='second',
+        enterOwnerHost: enterEmailHost, emailApplicantLogin, emailBindings, agent, submitListing, passed: name => passed('same-origin email '+role+' '+name) });
+    }
     assert.deepEqual(await owners(), beforeApplicants, 'signing in and applying while enrollment is paused creates no project or requester seat');
 
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_DIRECTORY_MODE: '' });
