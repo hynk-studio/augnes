@@ -1,7 +1,8 @@
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
-import { emailApplicantMode, listingProjectId, login, sharedHomeEnabled, type Environment } from './access';
+import { emailApplicantMode, listingProjectId, login, sharedHomeEnabled } from './access';
+import { recipientEnvironmentForOrigin, type RecipientEnvironment } from './recipient-origins';
 import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
 import { hash, UUID } from './contract';
@@ -18,7 +19,6 @@ import { workspaceAssetResponse } from './workspace-assets';
 import { agenticReviewResponse } from './agentic-review-http';
 import { modelConnectionResponse } from './model-connection-http';
 
-type RecipientEnvironment = Environment & { WORKOS_CLIENT_ID: string; WORKOS_ISSUER: string; WORKOS_COOKIE_PASSWORD: string };
 const cookiePrefix='__Host-';
 class RecipientCookies extends CookieSessionStorage<Request,undefined> {
   protected serializeCookie(name:string,value:string,options:CookieOptions,flags?:{expired?:boolean}) {
@@ -130,9 +130,11 @@ async function canStartProject(env:RecipientEnvironment):Promise<boolean> {
     return false;
   }
 }
-async function fetchRecipient(request:Request,env:RecipientEnvironment):Promise<Response> {
+async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Promise<Response> {
   const url=new URL(request.url),path=url.pathname;
-  if(url.protocol!=='https:' || url.origin!==env.APP_ORIGIN || request.headers.has('x-web-planning-local-owner'))return denied(403);
+  if(url.protocol!=='https:' || request.headers.has('x-web-planning-local-owner'))return denied(403);
+  const env=recipientEnvironmentForOrigin(bindings,url.origin);
+  if(!env)return denied(403);
   if(!sharedHomeEnabled(env))return denied(503);
   const modelSettings=modelConnectionResponse(request,url,env,true);
   if(modelSettings)return modelSettings;

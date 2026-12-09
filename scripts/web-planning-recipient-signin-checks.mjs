@@ -64,22 +64,24 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const publicBindings={...privateBindings,APP_ORIGIN:publicOrigin,WORKOS_CLIENT_ID:clientId,WORKOS_ISSUER:issuer,WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID()};
   const privateWorker=()=>server.setOptions({script:server.code,access:accessSimulation,bindings:privateBindings});
   const publicWorker=()=>server.setOptions({script,access:undefined,bindings:publicBindings,outboundService:req=>provider.fetch(req)});
-  const get=(route,cookie='',init={})=>server.mf.dispatchFetch(publicOrigin+route,{redirect:'manual',...init,
+  const getAt=(origin,route,cookie='',init={})=>server.mf.dispatchFetch(origin+route,{redirect:'manual',...init,
     headers:{...(cookie?{cookie}:{}),...init.headers}});
+  const get=(route,cookie='',init={})=>getAt(publicOrigin,route,cookie,init);
   const post=(route,cookie='')=>get(route,cookie,{method:'POST',headers:{origin:publicOrigin}});
-  async function begin(next='/') {
-    const r=await post('/auth/login?next='+encodeURIComponent(next));
+  async function begin(next='/',origin=publicOrigin) {
+    const r=await getAt(origin,'/auth/login?next='+encodeURIComponent(next),'',{method:'POST',headers:{origin}});
     assert.equal(r.status,303);const location=new URL(r.headers.get('location'));
     assert.equal(location.origin,'https://api.workos.com');assert.equal(location.searchParams.get('provider'),'authkit');
     assert.equal(location.searchParams.get('client_id'),clientId);
-    assert.equal(location.searchParams.get('redirect_uri'),publicOrigin+'/auth/callback');assert.equal(location.searchParams.get('code_challenge_method'),'S256');
+    assert.equal(location.searchParams.get('redirect_uri'),origin+'/auth/callback');assert.equal(location.searchParams.get('code_challenge_method'),'S256');
     const [set]=r.headers.getSetCookie();assert.match(set,/^__Host-wos-auth-verifier-/);
     for(const flag of ['Path=/','Secure','HttpOnly','SameSite=Lax'])assert(set.includes(flag));
-    return {cookie:cookiePair(set),state:location.searchParams.get('state'),challenge:location.searchParams.get('code_challenge')};
+    assert.doesNotMatch(set,/;\s*Domain=/i);
+    return {origin,cookie:cookiePair(set),state:location.searchParams.get('state'),challenge:location.searchParams.get('code_challenge')};
   }
-  const callback=(flow,code,cookie=flow.cookie)=>get('/auth/callback?'+new URLSearchParams({state:flow.state,code}),cookie);
-  async function signedIn(email,options={},next='/') {
-    const flow=await begin(next);const r=await callback(flow,provider.issue(flow.challenge,email,options));
+  const callback=(flow,code,cookie=flow.cookie)=>getAt(flow.origin,'/auth/callback?'+new URLSearchParams({state:flow.state,code}),cookie);
+  async function signedIn(email,options={},next='/',origin=publicOrigin) {
+    const flow=await begin(next,origin);const r=await callback(flow,provider.issue(flow.challenge,email,options));
     assert.equal(r.status,303);assert.equal(r.headers.get('location'),next);
     const cookies=r.headers.getSetCookie();
     const marker=cookies.find(value=>value.startsWith('__Host-augnes_workspace_'));
@@ -88,6 +90,7 @@ export async function checkRecipientSignIn({server,root,passed}) {
     assert(cookies.some(value=>value.startsWith(flow.cookie.split('=')[0]+'=;') && value.includes('Max-Age=0')));
     const session=cookies.find(value=>value.startsWith(sessionName+'='));
     for(const flag of ['Path=/','HttpOnly','Secure','SameSite=Lax'])assert(session.includes(flag));
+    assert.doesNotMatch(session,/;\s*Domain=/i);
     assert(!session.includes(email));
     return [session,marker].filter(Boolean).map(cookiePair).join('; ');
   }
@@ -243,4 +246,58 @@ export async function checkRecipientSignIn({server,root,passed}) {
   await publicWorker();assert.deepEqual(await (await get('/api/shared-work',session)).json(),{items:[],next:null});
   assert.equal((await get(readApi,session)).status,403);
   passed('read-only public sharing: scoped discovery, complete history and no edit form; authenticated save refused without changing a revision, unrelated email and revoked grants denied');
+  await checkRecipientOriginMigration({server,script,publicBindings,provider,getAt,begin,callback,signedIn});
+  passed('recipient domain migration: both public origins, host-bound sign-in and pending legacy callback, working old session and rejected third origins');
+}
+
+async function checkRecipientOriginMigration({server,script,publicBindings,provider,getAt,begin,callback,signedIn}) {
+  const primary='https://augnes.com', legacy='https://augnes-recipient-1712.hynk1240.workers.dev';
+  const settings={...publicBindings,APP_ORIGIN:primary,PUBLIC_RECIPIENT_ORIGIN:primary,PUBLIC_PROJECT_REQUEST_ORIGIN:primary,
+    PUBLIC_REQUEST_MODE:'selected-public-request-v1',REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',
+    PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1',PARTICIPATION_MODE:'verified-recipient-v1',
+    PUBLIC_BETA_MODE:'capped-email-v1',BETA_ENROLLMENT:'paused',BETA_AUTHOR_LIMIT:'10'};
+  const configure=overrides=>server.setOptions({script,access:undefined,bindings:{...settings,...overrides},outboundService:r=>provider.fetch(r)});
+  await configure({APP_ORIGIN:legacy,PUBLIC_RECIPIENT_ORIGIN:legacy,PUBLIC_PROJECT_REQUEST_ORIGIN:legacy});
+  const oldSession=await signedIn('existing-reader@example.test',{},'/projects',legacy);
+  const pending=await begin('/projects',legacy);
+  assert.equal((await getAt(primary,'/')).status,403);
+  await configure({PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy});
+  assert.equal((await getAt(legacy,'/api/shared-work',oldSession)).status,200);
+  const completed=await callback(pending,provider.issue(pending.challenge,'existing-reader@example.test'));
+  assert.equal(completed.status,303);
+  assert.equal(completed.headers.get('location'),'/projects');
+  const application='/apply/'+randomUUID();
+  for(const origin of [primary,legacy]){
+    const home=await getAt(origin,'/');
+    assert.equal(home.status,200);
+    assert.match(home.headers.get('Link'),/<\/public-entry\.json>/);
+    const entry=await (await getAt(origin,'/public-entry.json')).json();
+    assert.equal(entry.access,'public_read');
+    const search=await (await getAt(origin,'/explore.json?q=neuron')).json();
+    assert.deepEqual(search.studies.map(study=>study.url),['/research/stories260k']);
+    const manifest=await (await getAt(origin,'/agentic/agent-manifest.json')).json();
+    assert.equal(manifest.llm_router.base_url,origin+'/agentic/inference/v1');
+    const applicant=await getAt(origin,application);
+    assert.equal(applicant.status,200);
+    assert((await applicant.text()).includes('/auth/login?next='+encodeURIComponent(application)));
+    const session=await signedIn('returning-reader@example.test',{},'/projects',origin);
+    assert.equal((await getAt(origin,'/api/shared-work',session)).status,200);
+    const logout=await getAt(origin,'/auth/logout',session,{method:'POST',headers:{origin}});
+    assert.equal(new URL(logout.headers.get('location')).searchParams.get('return_to'),origin+'/');
+    const other=origin===primary?legacy:primary;
+    assert.equal((await getAt(origin,'/auth/login','',{method:'POST',headers:{origin:other}})).status,403);
+    assert.equal((await getAt(origin,'/public-entry.json','',{headers:{origin:other}})).status,403);
+  }
+  assert.equal((await getAt('https://unlisted.example','/','',{headers:{'x-forwarded-host':'augnes.com'}})).status,403);
+  for(const overrides of [
+    {PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy+'/'}, {PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy+'/path'},
+    {PUBLIC_RECIPIENT_LEGACY_ORIGIN:'https://*.workers.dev'}, {PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy.replace('https:','http:')},
+    {PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy,PUBLIC_RECIPIENT_ORIGIN:'https://other.example'},
+    {PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy,PUBLIC_PROJECT_REQUEST_ORIGIN:'https://other.example'},
+    {PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy,REQUEST_APPLICATION_MODE:'verified-applicant-v1',PUBLIC_PROJECT_REQUEST_ORIGIN:legacy},
+  ]){
+    await configure(overrides);
+    assert.equal((await getAt(legacy,'/')).status,403);
+    assert.equal((await getAt(primary,'/public-entry.json')).status,200);
+  }
 }

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPublicResearch } from '../apps/web_planning/src/public-research.ts';
-import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
-import { startLocal } from './web-planning-local-runtime.mjs';
+import { buildCloudflarePlanning, bundleWebPlanning, webRoot } from './build-web-planning.mjs';
+import { accessSimulation, startLocal } from './web-planning-local-runtime.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { checkFirstContributor } from './web-planning-first-contributor-checks.mjs';
@@ -98,6 +99,29 @@ async function ownerForm(server, owner, action, origin = server.origin, selectio
 }
 function listing(name, purpose, extra = {}) {
   return { name, purpose, keywords: '', result_url: null, publication_id: null, ...extra };
+}
+
+async function checkPrivateOwnerRecipientOrigins(server, owner, material, root) {
+  const {artifact, entrypoint} = await buildCloudflarePlanning(path.join(root, 'private-owner'));
+  const {default: ownerWorker} = await import(pathToFileURL(path.join(artifact, entrypoint)).href);
+  const primary = 'https://augnes.com', legacy = 'https://augnes-recipient-1712.hynk1240.workers.dev';
+  const env = {...server.env, DB: server.db, APP_ORIGIN: 'https://private-owner.example.test',
+    ACCESS_AUDIENCE: accessSimulation.aud, REQUEST_APPLICATION_MODE: 'verified-email-applicant-v1',
+    PUBLIC_RECIPIENT_ORIGIN: primary, PUBLIC_PROJECT_REQUEST_ORIGIN: primary, PUBLIC_RECIPIENT_LEGACY_ORIGIN: legacy};
+  const context = {access: {aud: accessSimulation.aud, getIdentity: async () => accessSimulation.identity}};
+  const dispatchFetch = (url, init) => ownerWorker.fetch(new Request(url, init), env, context);
+  const edit = await ownerForm({origin: env.APP_ORIGIN, mf: {dispatchFetch}}, owner, 'save');
+  for (const origin of [primary, legacy]) {
+    const result = await edit.submit({...material, result_url: origin + '/?project=' + owner.project.project_id});
+    assert.equal(result.status, 422, 'private project link on ' + origin);
+    assert.equal((await dispatchFetch(origin + '/project-listing/' + owner.project.project_id)).status, 403);
+  }
+  const publicLinks = {...material, result_url: legacy + material.result_url,
+    publication_id: legacy + '/public-requests/' + material.publication_id + '.json'};
+  assert.equal((await edit.submit(publicLinks)).status, 303);
+  assert.deepEqual((await owner.session.request('/api/project-listing')).data, {revision: edit.revision, listing: material});
+  env.PUBLIC_RECIPIENT_LEGACY_ORIGIN = legacy + '/';
+  assert.equal((await edit.submit(publicLinks)).status, 422, 'an invalid alias cannot identify a local publication');
 }
 
 const cookiePair = value => value.split(';')[0];
@@ -417,6 +441,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const submitted = await form.submit(publicA);
     assert.equal(submitted.status, 303, await submitted.clone().text());
     assert.equal(new URL(submitted.headers.get('location'), server.origin).pathname, '/project-listing/' + a.project.project_id);
+    await checkPrivateOwnerRecipientOrigins(server, a, publicA, root);
+    passed('directory: the separate Access owner refuses private links on both public hosts and recognizes the migrated public links');
     await success(await manage(server, b.session, 0, publicB));
     await success(await manage(server, c.session, 0, publicC));
     const changed = await manage(server, b.session, 1, { ...publicB, publication_id: linked.id });
@@ -477,6 +503,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const briefHtml = await brief.text();
     const applyUrl = requestOrigin + '/apply/' + linked.id;
     assert(briefHtml.includes('Replay the recipe') && briefHtml.includes(applyUrl));
+    const legacyOrigin = 'https://former-recipient.example.test';
+    await usePublic({...publicBindings, PUBLIC_RECIPIENT_ORIGIN: publicOrigin, PUBLIC_RECIPIENT_LEGACY_ORIGIN: legacyOrigin});
+    const legacyBrief = await server.mf.dispatchFetch(legacyOrigin + discovered.request_url + '.json');
+    assert.equal((await success(legacyBrief)).intake.url, applyUrl, 'the separate applicant site also owns applications from the old recipient');
     for (const route of ['/api/project-listing', '/api/works', '/project-listing/' + a.project.project_id]) {
       assert([401, 403, 404].includes((await visit(route)).status), route);
     }
@@ -549,6 +579,22 @@ export async function checkProjectDirectory({ root: owned, passed }) {
 
     // The writer originally disclosed an external result; that host now belongs
     // to the installation. Keep browsing and owner recovery usable across the move.
+    const hosts = ['https://new-directory.example.test', 'https://old-directory.example.test'];
+    const migratedBindings = {...publicBindings, APP_ORIGIN: hosts[0], PUBLIC_RECIPIENT_ORIGIN: hosts[0],
+      PUBLIC_RECIPIENT_LEGACY_ORIGIN: hosts[1]};
+    for (const [destination, reader] of [hosts, [...hosts].reverse()]) {
+      await usePrivate();
+      const privateResult = destination + '/?project=' + c.project.project_id;
+      const edit = await ownerForm(server, c, 'save');
+      assert.equal((await edit.submit({...publicC, result_url: privateResult, publication_id: ''})).status, 303);
+      await usePublic(migratedBindings);
+      assert.equal((await search(reader, publicC.name)).projects[0].result_url, null);
+      const html = await server.mf.dispatchFetch(reader + '/public-projects');
+      assert(!(await html.text()).includes(privateResult));
+    }
+    await usePrivate();
+    const restore = await ownerForm(server, c, 'save');
+    assert.equal((await restore.submit({...publicC, publication_id: ''})).status, 303);
     const movedBindings = { ...server.env, PUBLIC_RECIPIENT_ORIGIN: new URL(publicC.result_url).origin };
     await server.setOptions({ script: server.code, bindings: movedBindings });
     const moved = await directory(server.origin);

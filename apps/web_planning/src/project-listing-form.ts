@@ -1,6 +1,7 @@
 import type { Environment } from './access';
 import { exact, fail, UUID } from './contract';
 import type { ListingMaterial } from './project-directory';
+import { isProjectSiteOrigin } from './recipient-origins';
 
 function publicationId(value:string,env:Environment):string|null {
   if(!value || UUID.test(value)) return value || null;
@@ -8,7 +9,7 @@ function publicationId(value:string,env:Environment):string|null {
     const url=new URL(value,env.APP_ORIGIN);
     const match=url.pathname.match(/^\/public-requests\/([a-f0-9-]{36})(?:\.json)?$/);
     if(match && UUID.test(match[1]) && !url.username && !url.password && !url.search && !url.hash &&
-      [env.APP_ORIGIN,env.PUBLIC_RECIPIENT_ORIGIN,env.PUBLIC_PROJECT_REQUEST_ORIGIN].includes(url.origin)) return match[1];
+      isProjectSiteOrigin(env,url.origin)) return match[1];
   } catch { /* Retain the input so the owner can correct the link. */ }
   return value;
 }

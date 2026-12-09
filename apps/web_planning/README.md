@@ -270,6 +270,22 @@ For an authorized, isolated hosted trial:
    HTTP-only cookies. Configure session expiry in AuthKit.
    [WorkOS Magic Auth](https://workos.com/docs/authkit/magic-auth) ·
    [AuthKit session integration](https://github.com/workos/authkit-session).
+   When moving the public address, attach both hostnames to the same recipient
+   Worker and register both exact callback and logout URLs in WorkOS. Set
+   `APP_ORIGIN` and `PUBLIC_RECIPIENT_ORIGIN` to the new HTTPS origin, and
+   `PUBLIC_RECIPIENT_LEGACY_ORIGIN` to the previous exact HTTPS origin on
+   that Worker. With same-origin email applications, also set
+   `PUBLIC_PROJECT_REQUEST_ORIGIN` to the new origin. A separately hosted
+   application keeps its own distinct origin. Use an origin without a path,
+   wildcard or trailing slash. Keep the existing cookie and signing secrets
+   and D1 bindings. Existing sessions and pending sign-ins continue on their
+   original hostname. Visitors can sign in separately on the new hostname.
+   The two hostnames share the existing public review budget.
+   On the private owner Worker, keep its own `APP_ORIGIN` and set the same
+   `PUBLIC_RECIPIENT_ORIGIN` and `PUBLIC_RECIPIENT_LEGACY_ORIGIN` pair so
+   listing forms recognize private and published links on both public hosts.
+   If it uses same-origin email applications, set `PUBLIC_PROJECT_REQUEST_ORIGIN`
+   to the new public origin there as well.
 3. Check the ordinary address with a recipient outside the operator allowlist,
    their own mailbox and a fresh browser. Confirm code delivery, an empty first
    home and re-entry after the provider session expires. Then share a synthetic
