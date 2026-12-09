@@ -212,8 +212,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(intake.json, '/public-projects.json?open=1');
       assert(page.includes(intake.message));
       const main = page.split(/<main\b[^>]*>/)[1];
-      const targets = [...main.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].slice(0,3).map(match => match[1]);
-      assert.deepEqual(targets, ['#public-research', intake.html, entry.private_work.url]);
+      const targets = [...main.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].slice(0,4).map(match => match[1]);
+      assert.deepEqual(targets, ['#public-research', entry.news_watch.html, intake.html, entry.private_work.url]);
       assert.equal(entry.private_work.sign_in, 'verified_email');
       assert(page.includes('id="' + new URL(entry.private_work.url, publicOrigin).hash.slice(1) + '"'));
       const listing = await visit(intake.json);

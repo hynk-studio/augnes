@@ -4,6 +4,12 @@ Use this method when a new report, correction or release could change a story
 you have already covered. Keep the desk rules in one ordinary saved work and
 give each continuing question its own work in the same project.
 
+To try a first edition on your own, choose **Track a story across editions**
+on the public home. Enter your reporting question, a dated source and the
+event that would prompt a follow-up. **Download my draft** saves an editable
+Markdown file on your device. You can also download the blank template or
+read the same Markdown from `news_watch.markdown` in the public entry JSON.
+
 ## Set up the desk once
 
 | Desk setting | Your choice |

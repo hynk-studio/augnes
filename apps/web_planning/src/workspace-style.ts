@@ -52,6 +52,7 @@ main { min-width: 0; padding: clamp(1rem,3vw,2rem) clamp(1rem,4vw,3rem); }
 @media (min-width: 721px) { #work-navigation[open] > summary { display: none; } }
 #project-entry, .public-entry, .public-directory, .public-record { max-width: 68rem; margin-inline: auto; overflow-wrap: anywhere; }
 .public-entry > p, .public-record > p, #project-entry > p { max-width: 72ch; }
+.news-watch-draft { max-width: 48rem; margin-inline: auto; }
 .record-context { color: var(--muted); font-size: .88rem; }
 .explore-search { max-width: 44rem; margin-block: 1rem; }
 .explore-search label { margin-block: .45rem .25rem; }

@@ -4,13 +4,34 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
-import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
-import { CDP } from './web-planning-cdp.mjs';
+import { click, fill, ready, readText, startBetaBrowser, wait } from './web-planning-beta-browser-fixture.mjs';
+import { CDP, downloadBrowserFiles } from './web-planning-cdp.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 assert(root, 'owned_news_watch_browser_root_required');
+
+async function checkPublicDraft(browser, server, origin) {
+  const page = await browser.publicPage();
+  await page.send('Page.navigate', {url: origin + '/'});
+  await ready(page, 'Boolean(document.querySelector(\'link[rel="alternate"][type="application/json"]\'))', 'public entry');
+  const alternate = await page.eval(`document.querySelector('link[rel="alternate"][type="application/json"]').href`);
+  const {news_watch: draft} = await (await server.mf.dispatchFetch(alternate)).json();
+  await click(page, `.entry-routes a[href="${draft.html}"]`);
+  const answers = {
+    '#question': '강변역은 언제 문을 여나?',
+    '#source': 'Transit bulletin, 8 Dec, §2\nTable A & its footnote.',
+    '#trigger': 'Check the 18 Dec timetable for a change.',
+  };
+  await fill(page, answers);
+  await downloadBrowserFiles(page, root, [draft.filename], wait,
+    () => click(page, '#edition button[type=submit]'), 'first edition downloaded');
+  const values = Object.values(answers);
+  const expected = draft.markdown.replace(/^\[.+\]$/gm, () => values.shift());
+  assert.equal(await readFile(path.join(root, draft.filename), 'utf8'), expected);
+  assert.equal(values.length, 0);
+}
 
 async function enrollAndCreate(browser, origin, name, fresh) {
   const owner = await browser.signIn(`${name}@example.test`, origin + '/');
@@ -268,6 +289,7 @@ try {
   }});
   await server.setOptions({ https: true, outboundService: request => provider.fetch(request) });
   browser = await startBetaBrowser(root, origin, provider);
+  await checkPublicDraft(browser, server, origin);
   const journeys = [];
   for (const fresh of [true, false]) journeys.push(await checkEdition(browser, origin, fresh));
   console.log(JSON.stringify({news_watch_journeys: journeys, browser: browser.version,

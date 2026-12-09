@@ -1,0 +1,35 @@
+const form = document.getElementById('edition');
+const template = document.getElementById('article');
+const downloadStatus = document.getElementById('draft-status');
+
+form.addEventListener('input', event => {
+  event.target.setCustomValidity('');
+  downloadStatus.textContent = '';
+});
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const article = template.content.cloneNode(true);
+  for (const slot of article.querySelectorAll('[data-field]')) {
+    const field = form.elements.namedItem(slot.dataset.field);
+    const answer = field.value.trim();
+    if (!answer) {
+      field.setCustomValidity('Enter an answer before downloading your draft.');
+      field.reportValidity();
+      return;
+    }
+    slot.textContent = answer;
+  }
+  const file = new Blob([article.textContent], {type: 'text/markdown;charset=utf-8'});
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = form.dataset.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadStatus.textContent = 'Open the downloaded Markdown file in your editor to continue the story.';
+});
+
+form.hidden = false;
