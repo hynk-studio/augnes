@@ -2,6 +2,14 @@ const form = document.getElementById('edition');
 const template = document.getElementById('article');
 const downloadStatus = document.getElementById('draft-status');
 
+document.getElementById('continue-in-project').addEventListener('click', event => {
+  const target = event.currentTarget.target;
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+      (target && target !== '_self')) return;
+  try { sessionStorage.setItem('augnes-project-template', 'news-watch'); }
+  catch { /* The same link works when this tab cannot remember the template. */ }
+});
+
 form.addEventListener('input', event => {
   event.target.setCustomValidity('');
   downloadStatus.textContent = '';
@@ -29,7 +37,7 @@ form.addEventListener('submit', event => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  downloadStatus.textContent = 'Open the downloaded Markdown file in your editor to continue the story.';
+  downloadStatus.textContent = 'Open the Markdown in your editor or choose Continue in a project below.';
 });
 
 form.hidden = false;

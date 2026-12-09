@@ -201,5 +201,70 @@ export async function checkProjectEntryClient(){
     assert.doesNotMatch(text(entry),/Workshop|venue|Upstream/);
   }
   console.log('project access recovery: app sign-in, scoped refusal, unverified replies and late creation');
+
+  const draftClient=await readFile(new URL('../apps/web_planning/src/public-news-watch-draft.js.txt',import.meta.url),'utf8');
+  const tab=new Map();
+  const storage={
+    getItem:key=>tab.get(key)??null,
+    setItem:(key,value)=>tab.set(key,value),
+    removeItem:key=>tab.delete(key),
+  };
+  function publicLink(sessionStorage) {
+    const link={target:'',addEventListener(type,handler){this['on'+type]=handler;}};
+    new vm.Script(draftClient).runInNewContext({sessionStorage,document:{
+      getElementById:id=>id==='continue-in-project'?link:{addEventListener(){}},
+    }});
+    return event=>link.onclick({button:0,currentTarget:link,...event});
+  }
+  const click=publicLink(storage);
+  assert.equal(tab.size,0);
+  for(const alternative of [{ctrlKey:true},{altKey:true},{shiftKey:true},{metaKey:true},{button:1},{button:2},
+    {defaultPrevented:true},{currentTarget:{target:'_blank'}}])click(alternative);
+  assert.equal(tab.size,0,'opening another tab or canceling does not set a choice in this tab');
+  const blocked={getItem(){throw Error('disabled');},setItem(){throw Error('disabled');}};
+  assert.doesNotThrow(()=>publicLink(blocked)({}));
+  const observedMethods=[];
+  async function chooser(sessionStorage,status=200) {
+    const fresh=vm.createContext({document:context.document,window:context.window,sessionStorage,AbortSignal,
+      fetch:async(path,options)=>{
+        assert.equal(path,'/api/projects');
+        observedMethods.push(options.method);
+        return Response.json({projects:listedProjects,next:null,can_create_project:canCreate},
+          {status,headers:{'X-Web-Planning-Response':'1'}});
+      },
+    });
+    await new vm.Script(source).runInContext(fresh);
+    return fresh;
+  }
+  const links=node=>[...(node.tag==='a'?[node]:[]),...node.children.flatMap(links)];
+  const draftLinks=()=>links(element('projects')).filter(a=>a.href.endsWith('#template=news-watch'));
+  listedProjects=[first,earlier];beta=true;canCreate=false;
+  click({});
+  assert.deepEqual([...tab.values()],['news-watch'],'the completed Markdown and project remain unselected');
+  await chooser(storage,503);
+  assert.deepEqual([...tab.values()],['news-watch'],'an unavailable list leaves the choice for an authorized read');
+  const firstChoice=await chooser(storage);
+  assert.equal(tab.size,0,'only a successful project list consumes the tab choice');
+  assert.deepEqual(draftLinks().map(a=>[a.href,a.textContent]),listedProjects.map(project=>[
+    '/?project='+project.project_id+'#template=news-watch','Use draft in '+project.name,
+  ]));
+  assert(links(element('projects')).some(a=>a.href==='/?project='+first.project_id+'#work='+first.continuation_work_id));
+  await vm.runInContext('projects()',firstChoice);
+  assert.equal(draftLinks().length,2,'a list refresh keeps the current view');
+  await chooser(storage);
+  assert.equal(draftLinks().length,0,'a later visit has the ordinary project list');
+  await chooser(blocked);
+  assert.equal(draftLinks().length,0);
+  listedProjects=[];canCreate=false;element('project-template').value='';
+  click({});await chooser(storage);
+  assert.equal(element('project-creation').hidden,true);
+  assert.equal(element('project-template').value,'');
+  canCreate=true;
+  click({});await chooser(storage);
+  assert.equal(element('project-creation').hidden,false);
+  assert.equal(element('project-template').value,'news-watch');
+  assert.equal(element('project-template-preview').hidden,false);
+  assert(observedMethods.every(method=>method==='GET'),'choosing a destination and previewing the starting plan are reads');
+  console.log('News Watch continuation: explicit same-tab choice, owner project links, one-shot consumption and reviewed new project');
 }
 if(import.meta.url===pathToFileURL(process.argv[1]).href)await checkProjectEntryClient();

@@ -112,7 +112,11 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const editor = await get(draft.html);
   assert.equal(editor.status, 200);
   assert.equal(editor.headers.get('set-cookie'), null);
-  assert((await editor.text()).includes(`href="${draft.template_url}" download="${draft.filename}"`));
+  const editorHtml = await editor.text();
+  assert(editorHtml.includes(`href="${draft.template_url}" download="${draft.filename}"`));
+  assert.equal(draft.continue_in_project.url, publicEntry.private_work.url);
+  assert(editorHtml.includes(`href="${draft.continue_in_project.url}"`));
+  assert(editorHtml.includes(`href="${draft.continue_in_project.guide_url}"`));
   const blank = await get(draft.template_url);
   assert.equal(blank.status, 200);
   assert.match(blank.headers.get('content-type'), /^text\/markdown/);

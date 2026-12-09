@@ -3,6 +3,8 @@ const newsRuleSource = 'News Watch editorial rules';
 const ordinaryWritingLabel = $('authored-text').labels[0].textContent;
 let newsDesk = null, newsDeskId = null, newsApplication = null;
 let editingNewsArticle = false;
+let newsDraft = null;
+const newsFormat = JSON.parse(newsDialog.dataset.draftFormat);
 
 function setNewsWritingLabel() {
   const field = $('authored-text');
@@ -191,17 +193,166 @@ function showNewsWatchContext(revision, citation) {
   if (used.length) newsArticleContext(used);
 }
 
+// Only the known, unambiguous edition layout can supply suggestions. The
+// working article and its source still receive the complete selected bytes.
+function newsDraftSections(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+  if (lines.shift()?.trimEnd() !== newsFormat.heading) return null;
+  const headings = new Map(newsFormat.fields.map(field => ['## '+field.label,field.name]));
+  const sections = new Map();
+  let current;
+  for (const line of lines) {
+    if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) return null;
+    if (/^ {0,3}#{1,6}(?:\s|$)/.test(line)) {
+      const name = headings.get(line.trimEnd());
+      if (!name || sections.has(name)) return null;
+      current = [];
+      sections.set(name,current);
+    } else if (current) current.push(line);
+    else if (line.trim()) return null;
+  }
+  if ([...sections.keys()].join(',') !== newsFormat.fields.map(field => field.name).join(',')) return null;
+  const values = Object.fromEntries([...sections].map(([key,body]) => [key,body.join('\n').trim()]));
+  for (const field of newsFormat.fields) {
+    if (values[field.name] === '['+field.prompt+']') values[field.name] = '';
+  }
+  return values;
+}
+
+function clearNewsDraft(keepPicker = false) {
+  const picker = $('news-watch-draft-file'), title = $('news-watch-title');
+  if (title.dataset.suggested === title.value) title.value = '';
+  delete title.dataset.suggested;
+  if (!keepPicker) picker.value = '';
+  picker.setCustomValidity('');
+  newsDraft = null;
+  for (const field of ['source','judgment','trigger']) {
+    const input = $('news-watch-draft-'+field);
+    input.value = '';
+    input.setCustomValidity('');
+  }
+  $('news-watch-draft-quote').checked = false;
+  $('news-watch-draft-review').hidden = $('news-watch-draft-review').disabled = true;
+  $('news-watch-draft-clear').hidden = true;
+  $('news-watch-draft-original').textContent = '';
+  $('news-watch-draft-status').textContent = '';
+}
+
+async function chooseNewsDraft() {
+  const picker = $('news-watch-draft-file'), file = picker.files[0];
+  clearNewsDraft(true);
+  if (!file) return;
+  const message = $('news-watch-draft-status');
+  $('news-watch-draft-clear').hidden = false;
+  picker.setCustomValidity('Wait for the local draft preview.');
+  message.textContent = 'Reading the file on this device…';
+  const current = () => !accessLost && newsDialog.open && picker.files[0] === file;
+  try {
+    if (!/\.(md|markdown)$/i.test(file.name) || new TextEncoder().encode(file.name).length > 160 ||
+        /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069/\\]/u.test(file.name))
+      throw Error('Choose a Markdown file with a valid name of at most 160 UTF-8 bytes.');
+    if (file.size > 262144) throw Error('This file exceeds the 256 KiB limit. Your original stays on this device.');
+    const source = await pickedFile(file,'source');
+    const text = await fileText(source,null);
+    if (!current()) return;
+    if (!readableWriting(text)) throw Error('Choose a UTF-8 Markdown text file.');
+    const sections = newsDraftSections(text);
+    if (source.name.toLowerCase() === 'article.md') source.name = 'article-original.md';
+    newsDraft = {name:file.name, source, text, sections};
+    $('news-watch-draft-original').textContent = text;
+    const title = $('news-watch-title'), question = sections?.question?.replace(/\s+/g,' ') ?? '';
+    if (!title.value && question.length <= title.maxLength) title.dataset.suggested = title.value = question;
+    for (const key of ['source','trigger']) $('news-watch-draft-'+key).value = sections?.[key] ?? '';
+    $('news-watch-draft-review').disabled = $('news-watch-draft-review').hidden = false;
+    const guidance = sections && Object.values(sections).some(Boolean) ? 'Review the suggested fields below.' :
+      'Choose the relevant passages from the original or enter your own notes.';
+    message.textContent = guidance +
+      (file.name !== source.name ? ' The original will be attached as '+source.name+' so article.md can be edited.' : ' The original will be attached as '+source.name+'.');
+    picker.setCustomValidity('');
+  } catch (error) {
+    if (!current()) return;
+    const detail = error instanceof TypeError ? 'Choose a readable UTF-8 Markdown file.' : error.message;
+    picker.setCustomValidity(detail);
+    message.textContent = detail;
+  }
+}
+
+function newsDraftNotes(file, title, author) {
+  const body = file.text.replace(/\r\n|\r/g,'\n');
+  const origin = file.name === file.source.name ? file.name : file.name+' (attached as '+file.source.name+')';
+  const field = key => $('news-watch-draft-'+key);
+  const notes = [];
+  function excerptLocation(text, key) {
+    const offset = body.indexOf(text);
+    if (offset < 0) return null;
+    if (file.sections?.[key] === text) return origin+' · '+newsFormat.fields.find(f => f.name === key).label;
+    if (body.indexOf(text,offset+1) >= 0) return origin;
+    return origin+' · line '+body.slice(0,offset).split('\n').length;
+  }
+  function add(text, label, location) {
+    notes.push({text, label, observed_at:null,
+      source:location ?? author, provenance:location ? 'imported_unverified' : 'derived_interpretation'});
+  }
+  for (const key of ['source','judgment','trigger']) {
+    const input = field(key);
+    const value = input.value.trim();
+    let error = '';
+    if ([...value].length > 2000) error = 'Choose an excerpt of up to 2,000 characters. The complete original will be attached.';
+    if (key === 'judgment' && field('quote').checked && (!value || !body.includes(value)))
+      error = 'Choose an exact passage from the original or clear the quotation option to record your interpretation.';
+    input.setCustomValidity(error);
+    if (error) { input.reportValidity(); return null; }
+    if (key === 'judgment' && !value) {
+      const question = file.sections?.question;
+      const text = question && [...question].length <= 2000 ? question : title;
+      add(text,'Open question',text === question ? excerptLocation(text,'question') : null);
+    } else if (value) {
+      const location = key === 'judgment' && !field('quote').checked ? null : excerptLocation(value,key);
+      add(value,{source:'Unclassified / needs review',judgment:'New candidate',trigger:'Next check'}[key],location);
+    }
+  }
+  if (file.name !== file.source.name) {
+    notes.push({text:'The selected '+file.name+' is attached as '+file.source.name+'.',
+      label:'Unclassified / needs review',observed_at:null,source:origin,provenance:'user_declaration',originalFilename:file.name});
+  }
+  return notes;
+}
+
+function reviewNewsQuote(row) {
+  const quote = row._newsQuote;
+  if (!quote) return;
+  const input = name => row.querySelector('[data-field="'+name+'"]');
+  if (['text','source','provenance'].every(name => input(name).value === quote.note[name])) return;
+  if (input('source').value === quote.note.source) input('source').value = quote.author;
+  input('provenance').value = 'derived_interpretation';
+  row._newsQuote = null;
+}
+
 async function startNewsArticle() {
   const desk = newsDesk, rules = desk && newsRuleNotes(desk);
+  if (rules?.length !== 1) return;
+  const consentEpoch = inputEpoch, file = newsDraft;
+  const {selectHistoricalNote} = await import('/planning-notes.mjs');
+  if (accessLost || !newsDialog.open || newsDesk !== desk) return;
+  if (consentEpoch !== inputEpoch || newsDraft !== file) {
+    newsStatus('The draft changed. Review it and choose Create article again.');
+    return;
+  }
   const title = $('news-watch-title').value.trim();
   if (!title) { $('news-watch-title').value = ''; $('news-watch-title').reportValidity(); return; }
-  if (rules?.length !== 1) return;
-  const {selectHistoricalNote} = await import('/planning-notes.mjs');
-  if (accessLost || !newsDialog.open || !mayLeave()) return;
+  if ($('news-watch-draft-file').files.length && !file) return;
+  const notes = file ? newsDraftNotes(file,title,desk.author_ref) : [];
+  if (!notes) return;
+  const hasDraftSource = file && !!$('news-watch-draft-source').value.trim();
   // The destination has no work ID until its first normal Save. Use the same
   // selection routine as the history picker, including any required notes.
   const destination = {...scope,author_ref:desk.author_ref,work_id:null};
   const selection = selectHistoricalNote({notes:[],material_edits:[]},destination,desk,rules[0].source_ref);
+  if (selection.notes.length + notes.length > 8) {
+    newsStatus('The rules and draft exceed the eight-note limit. Review the selected notes before creating this article.');
+    return;
+  }
+  if (!mayLeave()) return;
   newsDialog.close();
   work = null;
   const edits = inputEpoch;
@@ -211,12 +362,35 @@ async function startNewsArticle() {
   $('criteria').value = 'Identify the source and date. Explain what changed, what readers can verify, and what would reopen the story.';
   stageHistoricalNotes({material_edits:[]},selection,desk,true);
   newsArticleContext([selection.material_edits[0].historical]);
-  addAuthored('article.md','report');
+  if (file) {
+    const rows = notes.map(note => {
+      const row = noteRow(note);
+      if (note.originalFilename) {
+        for (const control of row.querySelectorAll('[data-field], .dependencies, .note-heading button')) control.disabled = true;
+      }
+      if (note.provenance === 'imported_unverified') {
+        row._newsQuote = {note, author:desk.author_ref};
+        row.addEventListener('input', () => reviewNewsQuote(row));
+      }
+      return row;
+    });
+    if (hasDraftSource) rows[1]._depIds = [rows[0].id];
+    syncDependencies();
+    newsOriginal = file.source;
+    selectedFiles.push({...newsOriginal});
+  }
+  addAuthored('article.md','report',file?.source.data ?? '',file?.text ?? '');
   $('editor-title').textContent = title;
   $('news-watch-title').value = '';
-  status('Article draft opened. Write your article and choose Save article.');
+  status(file ? 'Article and original prepared. Review them and choose Save article.' : 'Article draft opened. Write your article and choose Save article.');
 }
 
+$('news-watch-draft-file').onchange = chooseNewsDraft;
+$('news-watch-draft-clear').onclick = () => { clearNewsDraft(); $('news-watch-draft-file').focus(); };
+$('news-watch-draft-review').oninput = () => {
+  for (const key of ['source','judgment','trigger']) $('news-watch-draft-'+key).setCustomValidity('');
+};
+newsDialog.addEventListener('close', () => { if (!accessLost && !newsDialog.open) clearNewsDraft(); });
 $('project-templates-open').onclick = () => run(() => openNewsWatchTemplate());
 $('choose-news-watch').onclick = $('news-watch-recheck').onclick = () => run(readNewsDesk);
 $('news-watch-close').onclick = () => newsDialog.close();

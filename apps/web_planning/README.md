@@ -24,6 +24,12 @@ downloads an editable first edition to the visitor's device. The `news_watch`
 entry includes the same Markdown in `markdown`, its download URL in
 `template_url`, the filename and instructions. Both paths work without an
 account, including when private enrollment is paused.
+`news_watch.continue_in_project` gives the private sign-in destination,
+required access and guide for bringing a completed local file into a project.
+The public link remembers the News Watch choice for the next project list in
+that tab. The author chooses the project and file, then saves the original
+alongside the editable article. In a new tab, open the project's **Use a
+template → News Watch**. [Bring a local draft into a project](../../docs/NEWS_WATCH.md#bring-a-local-draft-into-a-project)
 When the project directory is enabled, `open_requests` links to the HTML and
 JSON lists filtered to accepting requests. Its `status` is `open` when at
 least one listed request accepts contributions, `none_listed` when that list

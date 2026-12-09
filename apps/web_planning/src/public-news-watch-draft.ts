@@ -1,14 +1,16 @@
 import { escape } from './page';
 import { publicBrowseHeader } from './public-research';
+import { newsWatchHeading as heading, newsWatchFields as fields } from './news-watch-format';
 import client from './public-news-watch-draft.js.txt?raw';
 
 const path = '/news-watch/first-edition';
-const heading = '# News Watch · Edition 1';
-const fields = [
-  { name: 'question', label: 'Reporting question', prompt: 'What question do you want to follow across editions?' },
-  { name: 'source', label: 'First source', prompt: 'Give the source title, its date and a link or passage you can find again.' },
-  { name: 'trigger', label: 'Next check', prompt: 'What release, correction or observation would make you revisit the question?' },
-];
+const continuation = {
+  url: '/#private-work',
+  guide_url: 'https://github.com/hynk-studio/augnes/blob/main/docs/NEWS_WATCH.md#bring-a-local-draft-into-a-project',
+  input: 'A completed Markdown file on your device',
+  required_access: 'Permission to create work in the selected project',
+  instructions: 'Sign in and choose a project where you can create work. Use the draft link beside its name or open Use a template → News Watch. Select your Markdown file, review it and save the article with its original attached.',
+};
 
 function article(value: (field: typeof fields[number]) => string) {
   return heading + '\n\n' + fields.map(field => `## ${field.label}\n\n${value(field)}`).join('\n\n') + '\n';
@@ -21,6 +23,7 @@ export const newsWatchDraft = {
   filename: 'news-watch-edition-1.md',
   instructions: 'Save the Markdown locally and replace the three bracketed prompts. Reopen the file when the next check comes due.',
   markdown: article(field => `[${field.prompt}]`),
+  continue_in_project: continuation,
 };
 
 const scriptPath = path + '.js';
@@ -39,7 +42,8 @@ const draftPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
   </form>
   <template id="article">${article(field => `<span data-field="${field.name}"></span>`)}</template>
   <p><a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download the blank Markdown template</a> to fill it in with your own editor.</p>
-  <p><a href="https://github.com/hynk-studio/augnes/blob/main/docs/NEWS_WATCH.md#start-or-resume-a-story">How to continue the story in a project</a></p>
+  <p id="project-instructions">${escape(continuation.instructions)}</p>
+  <p><a id="continue-in-project" href="${continuation.url}" aria-describedby="project-instructions">Continue in a project</a> · <a href="${continuation.guide_url}">Read the steps for using your draft</a></p>
   </main></body></html>`;
 
 export function newsWatchDraftResponse(request: Request, url: URL, headers: Record<string,string>) {
