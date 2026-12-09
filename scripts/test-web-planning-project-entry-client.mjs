@@ -47,6 +47,43 @@ export async function checkProjectEntryClient(){
   assert.equal(vm.runInContext('pending',context),null);
   assert.deepEqual(locations,['/?project=11111111-1111-4111-8111-111111111111']);
   console.log('project entry UI state: validation correctable; unknown creation retains exact operation; acknowledged selection is explicit');
+
+  const chooseTemplate=value=>{
+    const select=element('project-template');
+    select.value=value;
+    select.onchange();
+  };
+  for(const field of ['purpose','judgment','source','unfinished','next'])element('project-'+field).value='';
+  element('project-name').value='Coastal news';
+  const postsBeforePreview=calls.length;
+  chooseTemplate('news-watch');
+  assert.equal(element('project-template-preview').hidden,false);
+  assert.equal(element('project-name').value,'Coastal news');
+  assert(element('project-source').value.trim());
+  const edited=element('project-purpose');
+  edited.value='Report on shoreline repairs.';
+  element('project-create').oninput({target:edited});
+  chooseTemplate('');
+  assert.equal(element('project-template-preview').hidden,true);
+  assert.equal(element('project-purpose').value,'Report on shoreline repairs.');
+  assert.equal(element('project-source').value,'');
+  assert.equal(calls.length,postsBeforePreview,'previewing and canceling must not create a project');
+
+  chooseTemplate('news-watch');
+  responses.push(503);
+  await element('project-create').onsubmit({preventDefault(){}});
+  const frozenTemplate=JSON.stringify(calls.at(-1));
+  assert.equal(calls.at(-1).name,'Coastal news');
+  assert.equal(calls.at(-1).purpose,'Report on shoreline repairs.');
+  assert(!('template' in calls.at(-1)),'the ordinary project creation contract is preserved');
+  chooseTemplate(''); // Simulate a local field mutation while the receipt is unknown.
+  responses.push(200);
+  await element('project-create').onsubmit({preventDefault(){}});
+  assert.equal(JSON.stringify(calls.at(-1)),frozenTemplate);
+  assert.equal(locations.at(-1),locations[0]+'#template=news-watch');
+  chooseTemplate('');
+  console.log('News Watch project entry: editable starters, reversible preview and exact continuation after retry');
+
   beta=true;
   await vm.runInContext('projects()',context);
   assert.equal(element('project-creation').open,true);

@@ -158,6 +158,9 @@ async function showOwnerRecord(head,citation=null){
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   stagedResearchReviews.clear();clearResearchReview(r);
+  editingNewsArticle=false;
+  $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
+  if(!r && location.hash.startsWith('#work=')) setWorkLocation(null);
   $('editor').hidden=false;document.querySelector('.intro').hidden=true;
   $('goal').value=r?.definition.goal??'';$('criteria').value=(r?.definition.success_criteria??[]).join('\n');$('non-goals').value=(r?.definition.non_goals??[]).join('\n');
   criteriaError();
@@ -175,6 +178,7 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const 
   openExchanges(r,exchanges);
   await Promise.all([recordRead,r&&restoreReassessments(r.work_id)]);
   if(!current())return;
+  showNewsWatchContext(r,citation);
   await reopenAuthored(r,current);
   if(!current())return;
   await loadScenes(r);
@@ -253,7 +257,11 @@ function fitWorkNavigation(){
   menu.open=!compactWorkspace.matches || !saved;
 }
 compactWorkspace.addEventListener('change',fitWorkNavigation);
-async function openWork(id,listed=null,record=null,citation=null){
+function setWorkLocation(id){
+  const hash=id?'#work='+id:'';
+  if(location.hash!==hash)history.replaceState(history.state,'',location.pathname+location.search+hash);
+}
+async function openWork(id,listed=null,record=null,citation=null,fromLocation=false){
   if(!mayLeave()){status(pending?'Resolve the pending save before leaving this work.':'Unsaved edits retained.');return;}
   const epoch=++openEpoch, edits=inputEpoch, previousWork=work;
   let data;
@@ -269,7 +277,8 @@ async function openWork(id,listed=null,record=null,citation=null){
     status('The selected version could not be confirmed. Refresh the work list.');return;
   }
   work=id;await show(data.saved,data.exchanges,data.release_wait_count??0,citation);
-  if(accessLost||epoch!==openEpoch)return;
+  if(accessLost||epoch!==openEpoch||saved!==data.saved)return;
+  if(!fromLocation)setWorkLocation(id);
   fitWorkNavigation();
   if(record)$('exchange-version-'+record.revision)?.focus();
   else if(listed)$('editor-title').focus();
@@ -351,7 +360,12 @@ const messages={
   beta_grant_limit:'Your beta membership has used its 64 file invitations. You can still open or end an existing invitation.',
   public_recipient_origin_unavailable:'File invitations are temporarily unavailable. Your request is saved.',
   file_branch_selection_unsupported:'Branching and incorporation with selected files are unavailable. Keep required material together. Download and explicitly select files with attribution in an independent work if appropriate.',file_history_bytes_exceeded:'Retained file history exceeds 1,048,576 bytes. Removing from the current selection does not free earlier revisions. Export the complete work and review the next work scope.',file_history_count_exceeded:'Retained history already contains 16 distinct file bodies. Earlier revisions keep their originals. Export before deciding a separate work.',file_selection_bytes_exceeded:'Selected files exceed 524,288 bytes. Revise the explicit selection while preserving required material.',file_bytes_exceeded:'A file exceeds 262,144 bytes. Select a bounded output without silently truncating it.',file_count_exceeded:'Select at most 8 files.',file_content_unavailable:'Required saved file content is unavailable. This work cannot be represented as complete.',file_content_integrity:'Saved file bytes do not match their identity. No download or complete export was supplied.',file_not_in_saved_selection:'A retained file is absent from the reviewed base. Download its original bytes and explicitly reselect it, or review the changed file selection.',invalid_file_name_or_role:'Use a nonempty file name of at most 160 UTF-8 bytes with no path separators or control characters, and select a file role.',required_material_missing:'A required context note is missing. Include every linked condition or explicitly revise the material; no partial incorporation was saved.',incomplete_dispositions:'Review a disposition for every source unit before previewing.',invalid_relation_text:'Provide the required reason or rationale, within 500 characters.',not_a_branch_of_target:'Select a private branch created from this work.',access_denied:'Access denied. Sign in again to reopen.',refresh_required:'The saved head changed. Refresh explicitly before reading or changing it.',work_erased:'This work has been erased. It cannot be recreated by retrying.',history_read_budget_exceeded:'The complete history exceeds this operation’s row or byte budget. Your draft and saved history are retained; no partial read or save was accepted.',operation_query_budget_exceeded:'This operation exceeded its database query budget. Currentness and any pending save outcome remain unconfirmed.',operation_read_budget_exceeded:'This operation exceeded its complete-history read budget. No partial history is represented as current.',save_ticket_expired:'This save binding expired. Check its outcome before creating a new save.',reconstruction_disabled:'Reconstruction is disabled. It requires an explicitly configured empty replacement store.',storage_unavailable:'Storage is unavailable. No empty-work or successful-save claim can be made.'};
-async function acknowledged(r){await show(r);status(`Saved revision ${r.revision}. Reopen or read Saved context.`);return list();}
+async function acknowledged(r){
+  const updateAddress=location.hash.startsWith('#work=') || (!saved && newsArticleOrigins(r).length>0);
+  await show(r);
+  if(updateAddress && saved===r && !accessLost)setWorkLocation(r.work_id);
+  status(`Saved revision ${r.revision}. Reopen or read Saved context.`);return list();
+}
 async function dispatch(){
   if(!pending)return;
   const criteria=pending.definition.success_criteria.join('\n'),edits=inputEpoch;
@@ -521,6 +535,10 @@ $('relation-save').onclick=()=>runWorkChange(dispatchRelation);$('relation-retry
 $('relation-resolve').onclick=()=>runWorkChange(async()=>{if(!relationPending)return;const p=relationPending,data=await api('/api/work/'+p.work_id+'/relation-resolve',{ticket:p.ticket,intent:p.intent});if(data.outcome==='saved')await acknowledgeRelation(data);else $('relation-state').textContent='Original request not visible; outcome remains unknown. An explicit retry keeps the same identity and material.';});
 $('relation-cancel').onclick=()=>{if(relationUnknown)return;invalidatePreview();$('relation-cancel').hidden=true;$('relation-state').textContent='Returned to editing. The reason and choices remain here; a new preview is required.';};
 function openWorkLocation(useProjectContinuation){
+  if(useProjectContinuation && location.hash==='#template=news-watch'){
+    history.replaceState(null,'',location.pathname+location.search);
+    return openNewsWatchTemplate(true);
+  }
   const citation=recordNoteCitation(location.hash);
   const selected=citation?.work_id??location.hash.match(/^#work=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/)?.[1];
   if(!selected && location.hash.startsWith('#work=')){
@@ -529,7 +547,7 @@ function openWorkLocation(useProjectContinuation){
   }
   if(!useProjectContinuation && selected===saved?.work_id && saved)return showOwnerRecord(saved,citation);
   const continuing=selected??(useProjectContinuation && document.querySelector('meta[name=continuation-work]')?.content);
-  if(continuing)return openWork(continuing,null,null,citation);
+  if(continuing)return openWork(continuing,null,null,citation,true);
 }
 window.addEventListener('hashchange',()=>{
   if(!accessLost && location.hash.startsWith('#work='))run(()=>openWorkLocation(false));
@@ -751,7 +769,7 @@ document.addEventListener('click',event=>{const button=event.target.closest?.('[
 function encodedText(text){if(!text.isWellFormed())throw new Error('invalid_authored_unicode');const bytes=new TextEncoder().encode(text);let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);}
 function textFile(name){return /\.(txt|md|markdown)$/iu.test(name);}
 function refreshAuthoredChoices(){const select=$('authored-file');if(!select)return;const current=select.value;select.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Choose a text file';select.append(blank);for(const file of selectedFiles.filter(f=>textFile(f.name))){const o=document.createElement('option');o.value=file.name;o.textContent=file.name;select.append(o);}select.value=authored?.name??current;}
-function clearAuthored(){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;authoredEpoch++;authored=null;authoredUnavailable=false;$('authored-text').value='';$('authored-text').disabled=true;$('authored-name').disabled=false;$('authored-state').textContent='No text file is open. Saved attachments and earlier versions remain available.';}
+function clearAuthored(){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;authoredEpoch++;authored=null;authoredUnavailable=false;setNewsWritingLabel();$('authored-text').value='';$('authored-text').disabled=true;$('authored-name').disabled=false;$('authored-state').textContent='No text file is open. Saved attachments and earlier versions remain available.';}
 function applyPresentation(value){$('authored-material').open=value==='story';$('presentation').value=value;$('authored-heading').textContent=value==='story'?'Your manuscript and world':'Original writing (optional)';$('presentation-hint').textContent=value==='story'?'Story & Worldbuilding v1. Keep fictional facts, announcements, character beliefs and undecided intentions in your own words. Saving a draft does not adopt canon.':'Optional presentation. Identity, access and history stay with this work.';$('editor-title').textContent=saved?saved.definition.goal:value==='story'?'New story':'New work';}
 async function fileText(file,r){let bytes;
   if(file.data!==undefined)bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
@@ -761,6 +779,7 @@ async function fileText(file,r){let bytes;
 }
 function displayAuthored(file,text,provenance='Unsaved text in this tab.'){invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;$("scene-review").hidden=true;if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text))throw new Error('authored_text_unavailable');
   $('authored-text').value=text;authored={name:file.name,original:{...file},text,provenance,display:$('authored-text').value,crlf:text.includes('\r\n')&&!/(?<!\r)\n/u.test(text)};
+  setNewsWritingLabel();
   $('authored-material').open=true;$('authored-text').disabled=false;$('authored-name').value=file.name;$('authored-name').disabled=false;authoredUnavailable=false;refreshAuthoredChoices();
   $('authored-state').textContent=`${file.name} · ${new TextEncoder().encode(text).length.toLocaleString('en-US')} / 262,144 bytes. ${provenance}`;
 }
@@ -779,7 +798,11 @@ async function openAuthored(name){if(activeScene&&sceneModified)throw new Error(
 }
 async function reopenAuthored(r,current=()=>!accessLost&&saved===r){clearAuthored();applyPresentation('ordinary');const epoch=authoredEpoch;const marker=selectedFiles.find(f=>f.name===storyFile);
   try {if(marker){const text=await fileText(marker,r);if(epoch!==authoredEpoch||!current())return;if(text!==storyText)throw new Error('story_presentation_incompatible');applyPresentation('story');}
-    const name=marker?'manuscript.txt':selectedFiles.find(f=>textFile(f.name)&&!researchReviewFile.test(f.name))?.name;
+    let name='manuscript.txt';
+    if(!marker){
+      const article=editingNewsArticle && selectedFiles.find(f=>f.name==='article.md');
+      name=(article || selectedFiles.find(f=>textFile(f.name)&&!researchReviewFile.test(f.name)))?.name;
+    }
     if(name)await openAuthored(name);else $('authored-state').textContent='No original writing saved yet. Add writing or select a text file; selected context stays separate.';
   }catch(e){if(accessLost)throw e;if(!current())return;authoredUnavailable=!!marker;$('authored-text').disabled=true;$('authored-state').textContent='Original writing unavailable. '+(e.message==='story_presentation_incompatible'?'This presentation version is unsupported. Keep the complete export and use a compatible reader.':messages[e.message]??'The named saved source is missing or unreadable. No substitute was loaded.');}
 }
@@ -789,7 +812,7 @@ function syncAuthored(){if(activeScene){sceneModified=sceneModified||$('authored
  selectedFiles[index]=file;fileSelectionVersion++;renderFiles();
  $('authored-state').textContent=`${authored.name} · ${new TextEncoder().encode(text).length.toLocaleString('en-US')} / 262,144 bytes. ${value===authored.display?authored.provenance+' Original bytes retained.':'Unsaved writing; earlier revisions stay unchanged.'}`;
 }
-function addAuthored(name){if(activeScene&&sceneModified)throw new Error("scene_draft_unsaved");if(!textFile(name)||!name.trim())throw new Error('authored_name_invalid');if(selectedFiles.some(f=>f.name===name))throw new Error('duplicate_file_name');if(selectedFiles.length>=8)throw new Error('file_count_exceeded');const file={name,role:'source',data:''};selectedFiles.push(file);fileSelectionVersion++;displayAuthored(file,'','Unsaved new original writing.');renderFiles();changed();$('authored-text').focus();}
+function addAuthored(name,role='source'){if(activeScene&&sceneModified)throw new Error("scene_draft_unsaved");if(!textFile(name)||!name.trim())throw new Error('authored_name_invalid');if(selectedFiles.some(f=>f.name===name))throw new Error('duplicate_file_name');if(selectedFiles.length>=8)throw new Error('file_count_exceeded');const file={name,role,data:''};selectedFiles.push(file);fileSelectionVersion++;displayAuthored(file,'','Unsaved new original writing.');renderFiles();changed();$('authored-text').focus();}
 async function choosePresentation(value){if(value==='ordinary'){authoredUnavailable=false;selectedFiles=selectedFiles.filter(f=>f.name!==storyFile);fileSelectionVersion++;applyPresentation(value);renderFiles();changed();return;}
  const existing=selectedFiles.find(f=>f.name===storyFile),edits=inputEpoch,revision=saved,selection=fileSelectionVersion;if(existing){const text=await fileText(existing,revision);if(accessLost||edits!==inputEpoch||revision!==saved||selection!==fileSelectionVersion)return;if(text!==storyText)throw new Error('story_presentation_incompatible');}
  const manuscript=selectedFiles.find(f=>f.name==='manuscript.txt');const extra=(existing?0:1)+(manuscript?0:1);if(selectedFiles.length+extra>8)throw new Error('file_count_exceeded');
@@ -844,6 +867,7 @@ function sceneFields(s){for(const [id,key] of [['scene-title','title'],['scene-v
 }
 function displayScene(s){authoredEpoch++;sceneInherited=!!sceneBook?.inheritance?.scenes.some(v=>v.id===s.id)&&!sceneBook.scenes.some(v=>v.id===s.id);invalidateSceneContext();invalidateSceneReview();activeScene=s;sceneModified=false;sceneContext=null;$('scene-context').textContent='';$('scene-context-download').hidden=true;
  $('authored-text').value=s.draft;authored={scene:true,text:s.draft,display:$('authored-text').value,crlf:s.draft.includes('\r\n')&&!/(?<!\r)\n/u.test(s.draft)};authoredUnavailable=false;
+ setNewsWritingLabel();
  $('authored-material').open=true;$('scene-tools').open=true;$('authored-text').disabled=sceneInherited||!!s.review;$('authored-state').textContent=s.title+' · '+(s.review?'Reviewed scene; original draft preserved. Choose Next scene to continue.':'Scene draft. Save does not adopt its proposals.');
  sceneFields(s);$('scene-choice').value=s.id;
  for(const e of $('scene-tools').querySelectorAll('input,textarea,[data-scene-field],[data-links],#scene-add-proposal'))e.disabled=sceneInherited||!!s.review;

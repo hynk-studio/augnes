@@ -9,6 +9,7 @@ import { openFileProjects, openFileProject, openFileTask } from '../apps/augnes_
 import { fixtureScope, migrationPrefix } from './web-planning-local-runtime.mjs';
 import { webRoot } from './build-web-planning.mjs';
 import { checkBetaAuthorLimits } from './web-planning-beta-enrollment-checks.mjs';
+import { checkNewsWatchApplication } from './web-planning-news-watch-checks.mjs';
 
 const contributor = 'independent-principal-b@example.test';
 export { session as projectSession, ok as projectOk, agentSession as projectAgentSession, bindings as projectBindings, input as projectInput };
@@ -261,6 +262,8 @@ export async function checkIndependentProjects({ start, root, passed }) {
   assert.equal((await owner.request(route(ah, 'export'))).raw, aExport.raw);
   assert.equal((await participant.request(proot)).status, 200);
   passed('project recovery: B-only empty-store reconstruction retains exact export bytes, revokes only B grants, cannot resurrect erased work, and leaves A history/files and active request access unchanged');
+
+  await checkNewsWatchApplication({ owner, independent, project: a, db: s.db, start, session, ok, passed });
 
   await s.setOptions({ bindings: { ...s.env, PROJECT_ADMITTED_EMAILS: '[]' } });
   assert.equal((await independent.request('/api/project')).status, 403);

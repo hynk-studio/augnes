@@ -23,6 +23,18 @@ export async function checkCrossWorkNotes({start,client,passed}){
   const A2=await save(A1,{...draft('Clarify the treatment record',[{...root,text:'Handle only after the seal has cured.',provenance:'derived_interpretation'},middle,leaf,extra],[[1],[2],[],[]]),
     material_edits:[{adapts:A1.sources.find(s=>s.bounded_summary===root.text).source_ref,dependencies:[1]},{adapts:null,dependencies:[2]},{adapts:null,dependencies:[]},{adapts:null,dependencies:[]}]});
   const A3=await save(A2,{...planningDraft(A2),definition:{...A2.definition,goal:'Archive the reviewed treatment record'}});
+  // A first revision can select an older occurrence with all its prerequisites.
+  const initial=planningDraft(A1);
+  initial.definition.goal='Handling note for a new destination';
+  initial.material_edits=initial.material_edits.map(({dependencies},i)=>({
+    mode:'reuse',historical:{...reference(A1),source_ref:A1.sources[i].source_ref},dependencies,
+  }));
+  const newTarget=await create(initial);
+  assert(newTarget.relations.materials.every(m=>m.from.fingerprint===A1.fingerprint));
+  const changedPrerequisite=planningDraft(newTarget);
+  const child=changedPrerequisite.notes.findIndex(n=>n.text===middle.text);
+  changedPrerequisite.material_edits[child]={adapts:newTarget.sources[child].source_ref,dependencies:[]};
+  assert.equal((await post(newTarget,'ticket',{expected:headBinding(newTarget),...changedPrerequisite})).data.error,'required_material_missing');
   const ref=A3.sources.find(s=>s.trust_class==='derived_interpretation').source_ref;
   const B1=await create(draft('Write handling instructions for the courier',[middle,leaf],[[1],[]]));
   const bytes=Buffer.from('Keep crate 14 upright.'),file={name:'crate.txt',media_type:'text/plain',bytes:bytes.length,digest:digest(bytes),data:bytes.toString('base64')};

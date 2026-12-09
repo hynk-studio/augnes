@@ -7,12 +7,13 @@ import { buildCanonicalChildEnvironment, cleanupCanonicalTestResources, createCa
 const checks = new Map([
   ['access', {script:'test-web-planning-beta-access.mjs', timeoutMs:120_000}],
   ['browser', {script:'web-planning-beta-browser.mjs', timeoutMs:180_000}],
+  ['news-watch', {script:'web-planning-news-watch-browser.mjs', timeoutMs:120_000}],
   ['recovery', {script:'test-web-planning-beta-recovery.mjs', timeoutMs:120_000}],
   ['participant-tools', {script:'web-planning-beta-browser.mjs', args:['--participant-tools'], timeoutMs:180_000}],
 ]);
 const selected = process.argv[2];
 if (process.argv.length > 3 || (selected && !checks.has(selected))) {
-  throw new Error('Choose access, browser, recovery or participant-tools. Omit the argument for the ordinary beta suite.');
+  throw new Error('Choose access, browser, news-watch, recovery or participant-tools. Omit the argument for the ordinary beta suite.');
 }
 const root = fileURLToPath(new URL('../', import.meta.url));
 for (const [name, {script, args=[], timeoutMs}] of checks) {

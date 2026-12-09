@@ -28,6 +28,8 @@ import { betaEnabled, betaEnrollment, betaQuotaRefusal, betaSchemaReady, enrollB
 import { betaFileRoute, betaProjectRoute, betaPublicationRoute, betaStartSection } from './beta-entry';
 import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
+import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
+import newsWatchClient from './news-watch-client.js.txt?raw';
 import { directoryEnabled, ownerListing, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
 import { agenticReviewResponse } from './agentic-review-http';
@@ -427,7 +429,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
-      if(path==="/client.js" && !url.search) return new Response(client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
@@ -435,6 +437,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
       if(path==="/api/project" && !url.search) return json({workspace_id:access.workspace_id,project_id:access.project_id,
         author_ref:access.author_ref,name:access.projectName || "Private planning workspace",continuation_work_id:access.continuationWork??null,tasks:"/api/works"});
+      if(path==='/api/project/news-watch' && !url.search) return json(await readNewsWatchDesk(access));
       if(path==='/api/project/continuation'&&!url.search){
         if(!access.continuationWork)fail('project_continuation_unavailable',404);
         const chain=await readWork(access,access.continuationWork);if(!chain.length)fail('project_continuation_unavailable',404);
@@ -516,6 +519,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
+    if(path==='/api/project/news-watch') return json(await applyNewsWatch(access,input));
     if(hostReview && UUID.test(hostReview[1]))return json(await inspectPalmerHostReview(access,hostReview[1],input));
     if(filePublication && UUID.test(filePublication[1]))return json(await manageReturnPublication(access,filePublication[1],filePublication[2],input));
     if(timing && UUID.test(timing[1]))return json(await inspectReturnTiming(access,timing[1],input));
@@ -571,8 +575,12 @@ export async function handle(request:Request,env:Environment,principal:Principal
     if(path==="/api/drafts") {
       const bound="definition" in input;
       exact(input,"workspace_id,project_id"+(bound?",definition,notes"+("material_edits" in input?",material_edits":"")+("files" in input?",files":"")+("return_choice" in input?",return_choice":""):"")); const work_id=crypto.randomUUID();
-      const fingerprint=bound?hash(canonical((await applyReturn(access,work_id,[],await prepareSceneDraft(access,[],selectedFiles(editedPayload(access,normalizePayload(access,input.definition,input.notes),input.notes,input.material_edits),input.files),undefined),input.return_choice)).payload)):undefined;
-      return json({work_id,ticket:ticket(access,work_id,headBinding(),fingerprint,input.return_choice?draftFingerprint(input):undefined)});
+      if(!bound)return json({work_id,ticket:ticket(access,work_id,headBinding())});
+      const {histories}=await selectionHistories(access,work_id,input.material_edits);
+      const material=editedPayload(access,normalizePayload(access,input.definition,input.notes),input.notes,input.material_edits,[],histories);
+      const scene=await prepareSceneDraft(access,[],selectedFiles(material,input.files),undefined);
+      const prepared=await applyReturn(access,work_id,[],scene,input.return_choice);
+      return json({work_id,ticket:ticket(access,work_id,headBinding(),hash(canonical(prepared.payload)),histories.size||input.return_choice?draftFingerprint(input):undefined)});
     }
     if(path==="/api/reconstruct" || path==="/api/reconstruct-files" || extendedRestore) {
       exact(input,"workspace_id,project_id,export,confirm");
