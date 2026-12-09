@@ -61,9 +61,10 @@ export async function readPublicFits(_input, {signal, readSiteResource} = {}) {
 }
 
 export const readFitsAction = {
-  description:'Recalculate the eight bill depth and body mass slopes from the hash-verified public Palmer measurements.',
+  description:'Recalculate the eight bill depth and body mass slopes from the hash-verified public Palmer measurements. Pass an empty JSON object ({}).',
   parameters:{type:'object',properties:{},additionalProperties:false},
   agents:['evidence_reader'],
+  returnDirect:true,
   run:readPublicFits,
 };
 

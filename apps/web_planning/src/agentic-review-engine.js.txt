@@ -187,7 +187,7 @@ async function readEvents(response, onData, signal, wireLimit = limits.modelByte
   if (pending) line(pending.replace(/\r$/, ''));
   line('');
 }
-async function modelResponse(response, signal, personal = false) {
+async function modelResponse(response, signal, personal = false, structured = false) {
   let content = '';
   let done = false;
   let finish = null;
@@ -206,7 +206,11 @@ async function modelResponse(response, signal, personal = false) {
     await readEvents(response, data => {
       if (data === '[DONE]') { done = true; return; }
       requireValue(!done, 'Unexpected data after model completion.');
-      const packet = JSON.parse(data);
+      // Some compatible streams emit a numeric text token as a JSON number.
+      // Keep its wire spelling, including significant zeros and long integers.
+      const packet = JSON.parse(data, (key,value,context) =>
+        key === 'content' && typeof value === 'number' && typeof context?.source === 'string'
+          ? context.source : value);
       requireValue(!packet.error && Array.isArray(packet.choices), 'Model streaming failed.');
       const choice = packet.choices[0];
       if (!choice) return;
@@ -220,7 +224,10 @@ async function modelResponse(response, signal, personal = false) {
         const call = calls[part.index] ??= {id:'',type:'function',function:{name:'',arguments:''}};
         if (part.id) call.id += fragment(part.id);
         if (part.function?.name) call.function.name += fragment(part.function.name);
-        if (part.function?.arguments) call.function.arguments += fragment(part.function.arguments);
+        if (part.function && Object.hasOwn(part.function,'arguments')) {
+          requireValue(typeof part.function.arguments === 'string','Invalid model argument fragment.');
+          call.function.arguments += fragment(part.function.arguments);
+        }
       }
       if (choice.finish_reason != null) finish = choice.finish_reason;
     },signal,personal ? limits.personalStreamBytes : limits.modelBytes);
@@ -230,6 +237,7 @@ async function modelResponse(response, signal, personal = false) {
     const choice = packet.choices?.[0];
     requireValue(choice?.message && !packet.error, 'Invalid model reply.');
     content = choice.message.content ?? '';
+    if (structured && object(content)) content = jsonText(publicValue(content));
     calls.push(...(choice.message.tool_calls ?? []));
     finish = choice.finish_reason;
   }
@@ -258,16 +266,20 @@ function waitFor(promise, signal) {
 // input and site-action results must be public JSON. A linked network receives
 // a fresh value returned by peerInput({network, actions}), never a conversation.
 // peerRequiresActions optionally withholds peers until those local reads finish.
+// singleUseTools retires a successful tool in its calling agent on the top-level network.
 // A caller-selected modelConnection supplies {kind,model,origin,complete(body,{signal})}.
 // Omitting it (or passing null) uses the publisher's same-origin inference route.
 export async function runReviewNetwork({networkUrl, input, actions = {}, approveContact, peerInput, peerRequiresActions = [],
-  onEvent, signal, modelConnection}) {
+  singleUseTools = [], jsonFrontResults = false, finalInput, onEvent, signal, modelConnection}) {
   const top = logicalUrl(networkUrl, location.href);
   requireValue(top.url.origin === location.origin, 'Open this network on its own site.');
   const personal = personalTransport(modelConnection);
   requireValue(Array.isArray(peerRequiresActions) && peerRequiresActions.length <= 32 &&
     peerRequiresActions.every(name => typeof name === 'string' && namePattern.test(name)), 'Invalid required site actions.');
   const requiredActions = [...peerRequiresActions];
+  requireValue(Array.isArray(singleUseTools) && singleUseTools.length <= 32 &&
+    singleUseTools.every(name => typeof name === 'string' && namePattern.test(name)), 'Invalid single-use tools.');
+  const singleUse = new Set(singleUseTools);
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new Error('The review time limit was reached.')), limits.elapsedMs);
   const abort = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
@@ -278,7 +290,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
   const peerResults = [];
   const reads = Object.create(null);
   let agentCount = 0, modelCount = 0, requestCount = 0;
-  let endpoint, model;
+  let endpoint, model, fundedJson = false;
   function emit(type, details) {
     const event = Object.freeze({type,...details});
     events.push(event);
@@ -318,8 +330,8 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
   async function complete(body) {
     if (!personal) {
       const response = await contact(endpoint,'Model inference',{method:'POST',
-        headers:{'Content-Type':'application/json',Accept:'text/event-stream'},body:JSON.stringify(body)});
-      return modelResponse(response,abort);
+        headers:{'Content-Type':'application/json',Accept:body.stream ? 'text/event-stream' : 'application/json'},body:JSON.stringify(body)});
+      return modelResponse(response,abort,false,body.stream === false);
     }
     reserveRequest(personal.origin,'Model inference');
     // Selecting a model authorizes this transport only. Graph and MCP requests
@@ -355,6 +367,8 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         manifest.actions.agentTools.includes(name) && Object.hasOwn(actions,name)), 'A required site action is unavailable.');
       if (!personal) {
         requireValue(manifest.llm_router?.base_url && manifest.llm_router.mock !== true, 'A working default inference router is required.');
+        fundedJson = jsonFrontResults === true && Array.isArray(manifest.llm_router.response_formats) &&
+          manifest.llm_router.response_formats.includes('json_object');
         const base = publicUrl(manifest.llm_router.base_url, target.base);
         requireValue(base.origin === location.origin, 'The default inference router must belong to the caller.');
         endpoint = publicUrl(base.pathname.replace(/\/$/, '') + '/chat/completions', base);
@@ -468,10 +482,10 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
     emit('agent_start',label);
     const path = [...chain,key];
     const tools = new Map();
-    function offer(definition, run, peer = false) {
+    function offer(definition, run, {peer = false, returnDirect = false} = {}) {
       const name = definition.function.name;
       requireValue(!tools.has(name), 'Ambiguous callable name: ' + name);
-      tools.set(name,{definition,run,peer});
+      tools.set(name,{definition,run,peer,returnDirect});
     }
     for (const ref of agent.references) {
       if (ref.kind === 'agent') {
@@ -486,7 +500,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
           const output = await invoke(remote, remote.front, selected, path, peerDepth + 1);
           peerResults.push({network:ref.peer.name,origin:ref.peer.url.origin,url:ref.peer.url.href,sha256:remote.sha256,output});
           return output;
-        },true);
+        },{peer:true});
       } else for (const entry of await mcpTools(ref)) offer(entry.definition,entry.run);
     }
     if (network.isTop) for (const name of network.manifest.actions?.agentTools ?? []) {
@@ -500,7 +514,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         const result = publicValue(await waitFor(action.run(args, {signal:abort, readSiteResource}),abort));
         reads[name] = result;
         return result;
-      });
+      },{returnDirect:action.returnDirect === true});
     }
     const messages = [{role:'system',content:agent.instructions},{role:'user',content:jsonText(publicInput)}];
     for (let step = 0; step < Math.min(agent.maxSteps, limits.models); step++) {
@@ -514,6 +528,13 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       if (offered.size) {
         body.tools = [...offered.values()].map(t => t.definition);
         body.parallel_tool_calls = false;
+      } else if (fundedJson && agent === network.front) {
+        body.stream = false;
+        body.response_format = {type:'json_object'};
+        if (network.isTop && typeof finalInput === 'function') {
+          const selected = await waitFor(finalInput({actions:structuredClone(reads),peers:structuredClone(peerResults)}),abort);
+          body.messages = [messages[0], {role:'user',content:jsonText(publicValue(selected))}];
+        }
       }
       const answer = await complete(body);
       if (!answer.tool_calls) {
@@ -521,18 +542,36 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         emit('agent_result',label);
         return output;
       }
+      if (answer.tool_calls.length > 1) requireValue(
+        !answer.tool_calls.some(call => offered.get(call.function.name)?.returnDirect),
+        'A direct-return site action must be the only tool call.');
       messages.push(answer);
       for (const call of answer.tool_calls) {
         const entry = offered.get(call.function.name);
         requireValue(entry, 'The model requested an undeclared tool.');
+        const parameters = entry.definition.function.parameters;
+        // Some completed tool calls carry no argument bytes. Only a closed,
+        // parameterless tool has an unambiguous value to replay in the next turn.
+        if (call.function.arguments === '' && parameters.type === 'object' &&
+            parameters.additionalProperties === false && !Object.keys(parameters.properties ?? {}).length) {
+          call.function.arguments = '{}';
+        }
         let decodedArgs;
         try { decodedArgs = JSON.parse(call.function.arguments); }
         catch { throw new Error('The model returned invalid JSON for a tool’s arguments.'); }
         const args = publicValue(decodedArgs);
-        requireValue(matchesSchema(args,entry.definition.function.parameters), 'Tool arguments do not match the published schema.');
+        requireValue(matchesSchema(args,parameters), 'Tool arguments do not match the published schema.');
         emit('tool_call',{...label,tool:call.function.name});
         const result = await entry.run(args);
+        if (entry.returnDirect) {
+          emit('agent_result',label);
+          return result;
+        }
         messages.push({role:'tool',tool_call_id:call.id,content:jsonText(result)});
+        if (network.isTop && singleUse.has(call.function.name)) {
+          tools.delete(call.function.name);
+          offered.delete(call.function.name);
+        }
       }
     }
     throw new Error('The per-agent model limit was reached.');

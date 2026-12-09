@@ -117,6 +117,10 @@ export async function startBetaBrowser(root, origin, provider, { participantTool
         async function verifiedProvider() {
           const url = new URL(request.url);
           assert.equal(request.method, 'GET');
+          if (url.href === 'https://api.workos.com/favicon.ico') {
+            await page.send('Fetch.fulfillRequest', {requestId, responseCode:204});
+            return;
+          }
           assert.equal(url.pathname, '/user_management/authorize');
           assert.equal(url.searchParams.get('client_id'), fixtureClientId);
           assert.equal(url.searchParams.get('code_challenge_method'), 'S256');

@@ -58,11 +58,16 @@ function settings(env: AgenticInferenceEnvironment) {
       (peerDigest !== undefined && (typeof peerDigest !== 'string' || !/^[a-f0-9]{64}$/.test(peerDigest))) ||
       !transport || typeof budget?.prepare !== 'function' ||
       typeof env.REQUEST_SECRET !== 'string' || env.REQUEST_SECRET.length < 32) return null;
-  return {total, visitor, model, transport, budget, peerDigest};
+  const jsonMode = transport.token !== null && model === '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  return {total, visitor, model, transport, budget, peerDigest, jsonMode};
 }
 
 export function agenticInferenceModel(env: AgenticInferenceEnvironment): string | null {
   return settings(env)?.model ?? null;
+}
+
+export function agenticInferenceJsonMode(env: AgenticInferenceEnvironment): boolean {
+  return settings(env)?.jsonMode === true;
 }
 
 type Fields = Record<string, unknown>;
@@ -89,7 +94,7 @@ function isFunctionCall(value: unknown): value is {id: string; function: {name: 
 
 // A review invocation starts with its own published agent instructions and a
 // single input. Subsequent messages are matched tool calls and their results.
-function reviewHistory(messages: unknown, instructions: readonly string[], peerDigest?: string): boolean {
+function reviewHistory(messages: unknown, instructions: readonly string[], peerDigest?: string): messages is Fields[] {
   if (!Array.isArray(messages) || messages.length < 2 || messages.length > 24) return false;
   const [system, user, ...history] = messages;
   if (!fields(system, ['role', 'content']) || system.role !== 'system' || !shortText(system.content)) return false;
@@ -131,15 +136,49 @@ function reviewTools(tools: unknown): boolean {
   return true;
 }
 
-function completion(input: unknown, model: string, instructions: readonly string[], peerDigest?: string) {
-  if (!fields(input, ['model', 'messages', 'stream', 'tools', 'tool_choice', 'parallel_tool_calls', 'max_tokens']) ||
-      input.model !== model || input.stream !== true || !reviewHistory(input.messages, instructions, peerDigest) ||
+function rowIds(rows: unknown, limit: number): string[] | null {
+  if (!Array.isArray(rows) || !rows.length || rows.length > limit) return null;
+  const ids = rows.map(row => row?.id);
+  if (!ids.every(id => typeof id === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(id)) ||
+      new Set(ids).size !== ids.length) return null;
+  return ids;
+}
+
+function judgmentFormat(userContent: unknown) {
+  let packet;
+  try { packet = JSON.parse(String(userContent)); } catch { return {type:'json_object'}; }
+  const claims = rowIds(packet?.claims, 8);
+  const evidence = rowIds(packet?.rows, 32);
+  if (!claims || !evidence) return {type:'json_object'};
+  // Only the caller's public IDs and cardinality constrain generation.
+  // Both verdicts and every supplied row remain available for every claim.
+  return {type:'json_schema',json_schema:{
+    type:'object',additionalProperties:false,required:['claims'],properties:{claims:{
+      type:'array',minItems:claims.length,maxItems:claims.length,items:{
+        type:'object',additionalProperties:false,required:['id','assessment','evidence'],properties:{
+          id:{type:'string',enum:claims},assessment:{type:'string',enum:['retain','revise']},
+          evidence:{type:'array',minItems:1,maxItems:evidence.length,items:{type:'string',enum:evidence}},
+        },
+      },
+    }},
+  }};
+}
+
+function completion(input: unknown, model: string, instructions: readonly string[], jsonMode: boolean, peerDigest?: string) {
+  if (!fields(input, ['model', 'messages', 'stream', 'tools', 'tool_choice', 'parallel_tool_calls', 'max_tokens', 'response_format']))
+    fail('invalid_review_completion', 422);
+  const structured = jsonMode && input.stream === false && input.tools === undefined &&
+    input.tool_choice === undefined && input.parallel_tool_calls === undefined &&
+    fields(input.response_format, ['type']) && input.response_format.type === 'json_object';
+  if (input.model !== model || (!structured && (input.stream !== true || input.response_format !== undefined)) ||
+      !reviewHistory(input.messages, instructions, peerDigest) ||
       !reviewTools(input.tools) || (input.tool_choice !== undefined && input.tool_choice !== 'auto') ||
       (input.parallel_tool_calls !== undefined && input.parallel_tool_calls !== false)) fail('invalid_review_completion', 422);
   const limit = input.max_tokens ?? maxOutputTokens;
   if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > maxOutputTokens)
     fail('invalid_review_completion', 422);
-  return {model, stream: true, messages: input.messages, max_tokens: limit,
+  return {model, stream: !structured, messages: input.messages, max_tokens: limit,
+    ...(structured ? {response_format: judgmentFormat(input.messages[1].content)} : {}),
     ...(Array.isArray(input.tools) && input.tools.length ? {tools: input.tools, parallel_tool_calls: false} : {})};
 }
 
@@ -162,7 +201,7 @@ export async function agenticInferenceResponse(request: Request, env: AgenticInf
       fail('same_origin_public_review_required', 403);
     const config = settings(env);
     if (!config || !allowedInstructions.length) fail('review_inference_unavailable', 503);
-    const input = completion(await readJsonBody(request, maxInputBytes), config.model, allowedInstructions, config.peerDigest);
+    const input = completion(await readJsonBody(request, maxInputBytes), config.model, allowedInstructions, config.jsonMode, config.peerDigest);
     if (request.signal.aborted) fail('review_request_cancelled', 408);
     const address = request.headers.get('cf-connecting-ip');
     const visitor = createHmac('sha256', env.REQUEST_SECRET).update(JSON.stringify([
@@ -173,14 +212,21 @@ export async function agenticInferenceResponse(request: Request, env: AgenticInf
     if (spent.meta.changes !== 1) fail('review_inference_unavailable', 503);
 
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]);
-    const upstreamHeaders = new Headers({'Content-Type': 'application/json', Accept: 'text/event-stream'});
-    if (config.transport.token) upstreamHeaders.set('Authorization', 'Bearer ' + config.transport.token);
+    const mediaType = input.stream ? 'text/event-stream' : 'application/json';
+    const upstreamHeaders = new Headers({'Content-Type': 'application/json', Accept: mediaType});
+    if (config.transport.token) {
+      upstreamHeaders.set('Authorization', 'Bearer ' + config.transport.token);
+      // Workers AI model schemas can require text even on tool-only assistant turns.
+      for (const message of input.messages) {
+        if (message.role === 'assistant' && message.content === null) message.content = '';
+      }
+    }
     const response = await config.transport.send(new Request(config.transport.url, {
       method: 'POST', redirect: 'manual', signal, body: JSON.stringify(input),
       headers: upstreamHeaders,
     }));
     if (response.status !== 200 || response.redirected || !response.body ||
-        response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'text/event-stream') {
+        response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== mediaType) {
       await response.body?.cancel();
       if (response.status === 429) fail('review_inference_temporarily_limited', 429);
       fail('review_inference_unavailable', 503);
@@ -193,7 +239,7 @@ export async function agenticInferenceResponse(request: Request, env: AgenticInf
         controller.enqueue(chunk);
       },
     }), {signal});
-    return new Response(stream, {headers: {...headers, 'Content-Type': 'text/event-stream; charset=utf-8'}});
+    return new Response(stream, {headers: {...headers, 'Content-Type': mediaType + '; charset=utf-8'}});
   } catch (error) {
     if (error instanceof Refusal) return Response.json({error: error.code}, {status: error.status, headers});
     return Response.json({error: 'review_inference_unavailable'}, {status: 503, headers});

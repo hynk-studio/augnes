@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {agenticInferenceModel, agenticInferenceResponse} from '../apps/web_planning/src/agentic-review-inference.ts';
+import {agenticInferenceJsonMode, agenticInferenceModel, agenticInferenceResponse} from '../apps/web_planning/src/agentic-review-inference.ts';
 
 const origin = 'https://augnes.example';
 const path = '/agentic/inference/v1/chat/completions';
@@ -76,6 +76,8 @@ test('Workers AI uses the fixed account API, private bearer and the same finite 
   const account = 'ab'.repeat(16);
   const token = 'not-a-real-cloudflare-token';
   const model = '@cf/test/fixture-tool-model';
+  const withAssistantText = messages.map(message => message.role === 'assistant'
+    ? {...message, content: 'Reading the supplied evidence.'} : message);
   const {env, send, db} = fixture(t, {
     AGENTIC_REVIEW_INFERENCE: undefined, AGENTIC_REVIEW_CF_ACCOUNT_ID: account, AGENTIC_REVIEW_CF_API_TOKEN: token,
     AGENTIC_REVIEW_MODEL: model, AGENTIC_REVIEW_TOTAL_CALLS: '2', AGENTIC_REVIEW_VISITOR_CALLS: '2',
@@ -90,7 +92,8 @@ test('Workers AI uses the fixed account API, private bearer and the same finite 
       accept: 'text/event-stream', authorization: 'Bearer ' + token, 'content-type': 'application/json',
     });
     const body = await req.json();
-    assert.deepEqual(body, {...completion, model, max_tokens: 1024, parallel_tool_calls: false});
+    const expected = calls === 1 ? [messages[0], messages[1], {...messages[2], content: ''}, messages[3]] : withAssistantText;
+    assert.deepEqual(body, {...completion, messages: expected, model, max_tokens: 1024, parallel_tool_calls: false});
     if (calls === 1) return new Response(sse, {headers: {'Content-Type': 'text/event-stream', 'X-Upstream-Only': token}});
     return new Response(token, {status: 307, headers: {Location: 'https://other.example/'}});
   });
@@ -101,7 +104,7 @@ test('Workers AI uses the fixed account API, private bearer and the same finite 
   assert.equal(response.status, 200);
   assert.equal(await response.text(), sse);
   assert.ok(!JSON.stringify(Object.fromEntries(response.headers)).includes(token));
-  const redirect = await send(request({...completion, model}));
+  const redirect = await send(request({...completion, model, messages: withAssistantText}));
   assert.equal(redirect.status, 503);
   assert.equal(redirect.headers.get('location'), null);
   assert.ok(!(await redirect.text()).includes(token));
@@ -122,6 +125,60 @@ test('a configured service binding takes precedence and never receives Workers A
   env.AGENTIC_REVIEW_INFERENCE.fetch = async () => {throw new Error('offline');};
   assert.equal((await send(request())).status, 503);
   assert.equal(http.mock.callCount(), 0);
+});
+
+test('the supported Workers AI route requests one bounded JSON completion for a tool-free final answer', async t => {
+  const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  const {env,send,db} = fixture(t,{AGENTIC_REVIEW_INFERENCE:undefined,AGENTIC_REVIEW_MODEL:model,
+    AGENTIC_REVIEW_CF_ACCOUNT_ID:'ab'.repeat(16),AGENTIC_REVIEW_CF_API_TOKEN:'fixture-only'});
+  const body = {model,stream:false,messages,response_format:{type:'json_object'}};
+  const answer = {choices:[{message:{role:'assistant',content:'{"claims":[]}'},finish_reason:'stop'}]};
+  let exhausted = false;
+  const upstream = t.mock.method(globalThis,'fetch',async req => {
+    assert.equal(req.headers.get('accept'),'application/json');
+    const forwarded = await req.json();
+    assert.deepEqual(forwarded,{...body,messages:[messages[0],messages[1],{...messages[2],content:''},messages[3]],max_tokens:1024});
+    return exhausted ? new Response(' '.repeat(131073),{headers:{'content-type':'application/json'}}) : Response.json(answer);
+  });
+  assert.equal(agenticInferenceJsonMode(env),true);
+  assert.equal(agenticInferenceJsonMode({...env,AGENTIC_REVIEW_MODEL:'another-model'}),false);
+  assert.equal(agenticInferenceJsonMode({...env,AGENTIC_REVIEW_INFERENCE:{fetch}}),false);
+  for(const invalid of [{...body,tools:completion.tools},{...body,stream:true},{...body,response_format:{type:'json_schema'}},
+    {...body,response_format:{type:'json_object',other:true}}]) {
+    assert.equal((await send(request(invalid))).status,422);
+  }
+  assert.equal(upstream.mock.callCount(),0);
+  const response = await send(request(body));
+  assert.match(response.headers.get('content-type'),/^application\/json/);
+  assert.deepEqual(await response.json(),answer);
+  exhausted = true;
+  await assert.rejects((await send(request(body))).text());
+  assert.equal(db.prepare('SELECT count(*) AS n FROM agentic_review_reservations').get().n,2);
+});
+
+test('the fixed REST judgment schema binds the supplied claim count and offers every evidence ID for either verdict',async t=>{
+  const model='@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  const {send}=fixture(t,{AGENTIC_REVIEW_INFERENCE:undefined,AGENTIC_REVIEW_MODEL:model,
+    AGENTIC_REVIEW_CF_ACCOUNT_ID:'ab'.repeat(16),AGENTIC_REVIEW_CF_API_TOKEN:'fixture-only'});
+  const packet={claims:[{id:'first'},{id:'second'}],rows:[{id:'row-a'},{id:'row-b'},{id:'row-c'}]};
+  let format;
+  t.mock.method(globalThis,'fetch',async req=>{
+    format=(await req.json()).response_format;
+    return Response.json({choices:[{message:{content:'{}'},finish_reason:'stop'}]});
+  });
+  const submit=payload=>send(request({model,stream:false,response_format:{type:'json_object'},
+    messages:[messages[0],{role:'user',content:JSON.stringify(payload)}]}));
+  assert.equal((await submit(packet)).status,200);
+  assert.equal(format.type,'json_schema');
+  const claims=format.json_schema.properties.claims;
+  assert.deepEqual([claims.minItems,claims.maxItems],[2,2]);
+  assert.deepEqual(claims.items.required,['id','assessment','evidence']);
+  assert.deepEqual(claims.items.properties.id.enum,['first','second']);
+  assert.deepEqual(claims.items.properties.assessment.enum,['retain','revise']);
+  assert.deepEqual(claims.items.properties.evidence.items.enum,['row-a','row-b','row-c']);
+  assert.equal(claims.items.properties.evidence.minItems,1);
+  assert.equal((await submit({...packet,rows:[{id:'row-a'},{id:'row-a'}]})).status,200);
+  assert.deepEqual(format,{type:'json_object'});
 });
 
 test('configuration, origin, visitor credentials and request shape are checked before spending', async t => {

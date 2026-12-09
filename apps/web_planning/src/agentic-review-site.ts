@@ -1,5 +1,5 @@
 import type { Environment } from './access';
-import { agenticInferenceModel } from './agentic-review-inference';
+import { agenticInferenceJsonMode, agenticInferenceModel } from './agentic-review-inference';
 
 export const studyPath = '/research/palmer-penguins';
 export const agenticBase = '/agentic/';
@@ -34,7 +34,7 @@ export function reviewConfiguration(env: Environment) {
   return {peerUrl: publishedPeer(env)?.href ?? null, model: agenticInferenceModel(env)};
 }
 
-const evidenceAnswer = 'Return a JSON object with a claims array. For each supplied claim return its id, assessment (retain or revise), and evidence (an array of relevant row ids). ' +
+const evidenceAnswer = 'Return only a JSON object with a claims array. Each item has the keys "id", "assessment" and "evidence". Copy the claim id, choose "retain" or "revise", and cite an array of relevant row ids. ' +
   'For a pooled trend cite both pooled rows when provided. For a claim about every subgroup cite each subgroup, using the same underlying sample. ' +
   'Cite only the supplied measurements. A recommendation requires human review.';
 const noArguments = {type:'object', properties:{}, additionalProperties:false};
@@ -58,7 +58,8 @@ function manifest(env: Environment, method: boolean) {
     networks:[{name, front_man:method ? 'reviewer' : 'editor', hocon:'./' + name + '.network.json',
       description:method ? 'Review whether measured comparisons support the scope of a claim.'
         : 'Check a published study and prepare evidence for the next editor.'}],
-    llm_router:{base_url:new URL('/agentic/inference/v1',env.APP_ORIGIN).href, mock:false, publisher_funded:Boolean(model)},
+    llm_router:{base_url:new URL('/agentic/inference/v1',env.APP_ORIGIN).href, mock:false, publisher_funded:Boolean(model),
+      ...(agenticInferenceJsonMode(env) ? {response_formats:['json_object']} : {})},
     allowed_peers:peer ? [new URL(peer).origin] : [],
     peer_policy:{mode:'closed',deny_origins:[]},
     ...(method ? {} : {actions:{version:1,module:'./site-actions.js',agentTools:['read_fits']}}),
@@ -79,12 +80,13 @@ function graph(env: Environment, method: boolean) {
     ...settings,
     tools:[
       {name:'editor', function:{description:'Review a draft against the study observations.', parameters:{type:'object'}},
-        instructions:'First call evidence_reader. ' +
-          (peerUrl ? 'Then ask the published scope_review peer to review the measured comparison. If it is declined or unavailable report that outcome. ' : '') +
+        instructions:'When evidence_reader is offered, call it once with exactly {} as its arguments. The reader already has the study context. ' +
+          (peerUrl ? 'When scope_review is offered, call it once with {"input":"Review the measured comparison."}. The peer receives the verified measurements. If it is declined or unavailable report that outcome. ' : '') +
+          'When no tools are offered, assess each supplied claim using the measured rows. Return exactly one judgment for every claim id. ' +
           evidenceAnswer,
         tools:peerUrl ? ['evidence_reader',peerUrl] : ['evidence_reader']},
-      {name:'evidence_reader',function:{description:'Measure the public source data on this site.',parameters:noArguments},
-        instructions:'Call website_read_fits once. Return its public measurement table and claim IDs. Report a read failure honestly.',
+      {name:'evidence_reader',function:{description:'Measure the published Palmer data. Pass an empty JSON object ({}).',parameters:noArguments},
+        instructions:'Call website_read_fits once with exactly {} as its arguments. Its verified rows and claim IDs are the reader result. Report a read failure honestly.',
         tools:[]},
     ],
   };

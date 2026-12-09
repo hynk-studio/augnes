@@ -17,7 +17,7 @@ const directOrigin='https://models.example.test';
 const issuer='https://otari.ai';
 const otariOrigin='https://api.otari.ai';
 const model='alibaba/qwen3.8-flash';
-const sequence=['evidence_reader','website_read_fits','reader-return','scope_review','peer-review','editor-return'];
+const sequence=['evidence_reader','website_read_fits','scope_review','peer-review','editor-return'];
 const publicSettings='[data-model-connections]';
 const filename='augnes-palmer-penguins-review.json';
 const publicEntry={PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_SUCCESSION_MODE:'verified-email-home-v1'};
@@ -36,39 +36,65 @@ async function interceptProviders(page,handler) {
   const browser=await new CDP(info.webSocketDebuggerUrl).open();
   const patterns=[directOrigin,issuer,otariOrigin].map(origin=>({urlPattern:origin+'/*',requestStage:'Request'}));
   const attach={autoAttach:true,waitForDebuggerOnStart:true,flatten:true};
-  const sessions=new Set(), errors=[];
-  async function route({method,params,sessionId}) {
-    if(method==='Target.attachedToTarget') {
-      const id=params.sessionId;
-      sessions.add(id);
-      try {
-        if(params.targetInfo.type==='page') {
-          await browser.send('Fetch.enable',{patterns},id);
-          await browser.send('Target.setAutoAttach',attach,id);
-        }
-      } finally {
-        await browser.send('Runtime.runIfWaitingForDebugger',{},id);
-      }
-    }
-    if(method!=='Fetch.requestPaused')return;
+  const errors=[];
+  let appReady=false, closed=false;
+  const {targetInfo:appTarget}=await page.send('Target.getTargetInfo');
+  const appToken={requested:0,paused:0,fulfilled:0};
+  const isTokenPost=request=>request.method==='POST' && request.url===issuer+'/api/v1/oauth/apps/token';
+  async function fulfill(client,{params,sessionId}) {
     const {request,requestId}=params;
+    const token=client===page && isTokenPost(request);
+    if(token)appToken.paused++;
     try {
       const r=await handler(new Request(request.url,{method:request.method,headers:request.headers,
         ...(request.postData!==undefined?{body:request.postData}:{})}));
       const responseHeaders=[...r.headers].map(([name,value])=>({name,value}));
-      await browser.send('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders,
+      await client.send('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders,
         body:Buffer.from(await r.arrayBuffer()).toString('base64')},sessionId);
+      if(token)appToken.fulfilled++;
     } catch(error) {
       errors.push(error);
-      await browser.send('Fetch.failRequest',{requestId,errorReason:'Failed'},sessionId).catch(()=>{});
+      await client.send('Fetch.failRequest',{requestId,errorReason:'Failed'},sessionId).catch(()=>{});
     }
+  }
+  // Keep requests from the initiating page on its own connection when the OAuth popup closes.
+  function onAppRequest(event) {
+    if(event.method==='Network.requestWillBeSent' && isTokenPost(event.params.request))appToken.requested++;
+    if(event.method==='Fetch.requestPaused')void fulfill(page,event);
+  }
+  page.handlers.push(onAppRequest);
+  async function route(event) {
+    if(event.method==='Fetch.requestPaused')return fulfill(browser,event);
+    if(event.method!=='Target.attachedToTarget')return;
+    const {sessionId:id,targetInfo}=event.params;
+    try {
+      if(targetInfo.type==='page') {
+        if(targetInfo.targetId!==appTarget.targetId)await browser.send('Fetch.enable',{patterns},id);
+        await browser.send('Target.setAutoAttach',attach,id);
+      }
+    } finally {
+      await browser.send('Runtime.runIfWaitingForDebugger',{},id);
+    }
+    if(targetInfo.targetId===appTarget.targetId)appReady=true;
   }
   browser.handlers.push(event=>{route(event).catch(error=>{
     if(!/target.*closed|session.*not found|no.*session/i.test(error.message))errors.push(error);
   });});
-  await browser.send('Target.setAutoAttach',attach);
-  await wait(()=>sessions.size>0,'attached provider fixture');
-  return {errors,close:()=>browser.close()};
+  async function close() {
+    if(closed)return;
+    closed=true;
+    try {await page.send('Fetch.disable');}
+    finally {
+      page.handlers.splice(page.handlers.indexOf(onAppRequest),1);
+      await browser.close();
+    }
+  }
+  try {
+    await page.send('Fetch.enable',{patterns});
+    await browser.send('Target.setAutoAttach',attach);
+    await wait(()=>appReady,'initiating page provider fixture ready');
+    return {errors,appToken,close};
+  } catch(error) {await close();throw error;}
 }
 
 function controlledProviders(app) {
@@ -153,11 +179,15 @@ async function checkFits(page) {
   assert.deepEqual(fits,expectedFits);
 }
 
-async function approveFixtureWorkspace(page) {
-  const selector='#model-connection-connect-otari';
-  await ready(page,'document.querySelector("'+selector+'")?.checkVisibility()','Connect with Otari');
-  const {x,y}=await page.eval('(()=>{const el=document.querySelector("'+selector+'");el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
+async function clickWithMouse(page,selector) {
+  const element='document.querySelector('+JSON.stringify(selector)+')';
+  await ready(page,element+'?.checkVisibility() && !'+element+'.disabled','visible control '+selector);
+  const {x,y}=await page.eval('(()=>{const el='+element+';el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
   for(const type of ['mousePressed','mouseReleased'])await page.send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+}
+
+async function approveFixtureWorkspace(page,app,providers,router) {
+  await clickWithMouse(page,'#model-connection-connect-otari');
   const debug='http://'+new URL(page.ws.url).host;
   let popupTarget;
   await wait(async()=>{
@@ -166,7 +196,27 @@ async function approveFixtureWorkspace(page) {
     return Boolean(popupTarget);
   },'issuer popup');
   const popup=await new CDP(popupTarget.webSocketDebuggerUrl).open();
-  try { await click(popup,'#approve-fixture'); } finally { await popup.close(); }
+  const callback={document:null,script:null};
+  popup.handlers.push(({method,params})=>{
+    if(method==='Network.loadingFailed' && params.type==='Document')callback.document=params.errorText;
+    if(method!=='Network.requestWillBeSent' && method!=='Network.responseReceived')return;
+    const url=new URL((params.response??params.request).url);
+    if(url.origin!==app)return;
+    if(url.pathname==='/model-connections/otari/callback')callback.document=params.response?.status??'requested';
+    if(url.pathname==='/model-connections/otari.js')callback.script=params.response?.status??'requested';
+  });
+  try {
+    await popup.send('Network.enable');
+    // The OAuth callback navigates this target back to the disposable HTTPS Worker.
+    await popup.send('Security.setIgnoreCertificateErrors',{ignore:true});
+    await clickWithMouse(popup,'#approve-fixture');
+    await ready(page,'document.querySelector("#review-route").textContent.includes("'+otariOrigin+'")','Otari credential attached to tab');
+  } catch(error) {
+    const status=await readText(page,'#model-connection-status'), route=await readText(page,'#review-route');
+    const popupLocation=await popup.eval('location.origin + location.pathname').catch(()=>'closed');
+    throw new Error(error.message+' '+JSON.stringify({oauth:providers.oauth,appToken:router.appToken,callback,popupLocation,status,route,
+      providerErrors:providers.failures.length,routerErrors:router.errors.length}),{cause:error});
+  } finally { await popup.close(); }
 }
 
 async function reviewedFile(page,directory) {
@@ -255,8 +305,7 @@ test('ordinary model settings route the same grounded review through direct and 
 
   await openSettings(page);
   await fill(page,{'#model-connection-kind':'otari','#model-connection-region':'us','#model-connection-model':model});
-  await approveFixtureWorkspace(page);
-  await ready(page,'document.querySelector("#review-route").textContent.includes("'+otariOrigin+'")','Otari credential attached to tab');
+  await approveFixtureWorkspace(page,app,providers,router);
   assert.deepEqual(providers.oauth,{authorized:1,exchanged:1});
   assert((await readText(page,'#review-route')).includes(model));
   const otariMetrics=await review(page,peer,providers.otari);
@@ -283,8 +332,8 @@ test('ordinary model settings route the same grounded review through direct and 
   await click(page,'#review-ask');
   await ready(page,'document.querySelector("#review-local").checkVisibility()','selected provider failure');
   assert.match(await readText(page,'#review-status'),/401|authentication|credential/i);
-  assert.equal(providers.otari.calls.length,7);
-  assert.equal(providers.direct.calls.length,6);
+  assert.equal(providers.otari.calls.length,sequence.length+1);
+  assert.equal(providers.direct.calls.length,sequence.length);
   assert.equal(providers.publisher.calls.length,0);
   assert.equal(await budget.prepare('SELECT count(*) AS n FROM agentic_review_reservations').first('n'),0);
   await openSettings(page);
@@ -293,26 +342,30 @@ test('ordinary model settings route the same grounded review through direct and 
   assert((await readText(page,'#review-route')).includes('fixture-model'));
   assert.equal(providers.publisher.calls.length,0);
   await review(page,peer,providers.publisher);
-  assert.equal(providers.direct.calls.length,6);
-  assert.equal(providers.otari.calls.length,7);
+  assert.equal(providers.direct.calls.length,sequence.length);
+  assert.equal(providers.otari.calls.length,sequence.length+1);
   assert.deepEqual(providers.failures,[]);
   assert.deepEqual(router.errors,[]);
+  assert.deepEqual(router.appToken,{requested:1,paused:1,fulfilled:1});
   assert(providers.preflights.has(directOrigin) && providers.preflights.has(otariOrigin));
   const peers=requests.filter(entry=>new URL(entry.url).origin===peer);
   const publisherRequests=requests.filter(entry=>entry.url===app+'/agentic/inference/v1/chat/completions');
   assert.equal(peers.length,9);
-  assert.equal(publisherRequests.length,6);
+  assert.equal(publisherRequests.length,sequence.length);
   await wait(()=>[...peers,...publisherRequests].every(entry=>headers.has(entry.id)),'peer and publisher wire headers');
   for(const entry of [...peers,...publisherRequests]) {
     assert(!headers.get(entry.id).has('authorization'),'personal credential sent to Augnes or peer');
     assert(!headers.get(entry.id).has('cookie'),'browser cookies sent with agent call');
   }
+  // The final peer has no provider requests. Release auto-attach before creating
+  // it so its initial navigation cannot wait on the mock router's debugger.
+  await router.close();
   const local=await browser.publicPage();
   await local.send('Page.navigate',{url:peer+study});
   await checkFits(local);
   assert(await local.eval('!document.querySelector("#review-ask").checkVisibility() || document.querySelector("#review-ask").disabled'));
   console.log(JSON.stringify({browser:browser.version,model,fixture:true,pinnedEvidence:digest,rows:8,
-    direct:directMetrics,otari:otariMetrics,oauth:providers.oauth,peerRequests:peers.length,
+    direct:directMetrics,otari:otariMetrics,oauth:providers.oauth,appToken:router.appToken,peerRequests:peers.length,
     afterProviderFailure:{selectedCalls:1,automaticFallbackCalls:0},publisherCallsAfterDisconnect:publisherRequests.length}));
 });
 

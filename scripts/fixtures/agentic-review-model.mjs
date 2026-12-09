@@ -25,24 +25,31 @@ export function modelFixture({model='fixture-model',authorization=null,privateVa
       for(const value of privateValues)assert(!raw.includes(value),'private material in provider request');
       const tools=(body.tools??[]).map(tool=>tool.function.name);
       const results=body.messages.filter(message=>message.role==='tool');
+      const returnedTool=body.messages.findLast(message=>message.role==='assistant')?.tool_calls?.at(-1)?.function.name;
       let next, content, step;
-      if(tools.includes('evidence_reader')) {
-        assert.equal(tools.includes('scope_review'),results.length>0,'offer the peer only after the completed public measurement');
-        if(!results.length)next=['evidence_reader',{}];
-        else if(results.length===1)next=['scope_review',{input:'Review this public comparison.'}];
-        else { content=results.at(-1).content; step='editor-return'; }
-      } else if(tools.includes('website_read_fits')) {
-        if(!results.length)next=['website_read_fits',{}];
-        else { content=results[0].content; step='reader-return'; }
+      if(tools.length) {
+        assert.equal(tools.length,1);
+        const [name]=tools;
+        if(name==='scope_review') {
+          assert.equal(results.length,1,'offer the peer after the measurement');
+          next=[name,{input:'Review this public comparison.'}];
+        } else {
+          assert.ok(['evidence_reader','website_read_fits'].includes(name));
+          assert.equal(results.length,0,'a completed measurement must not be offered again');
+          next=[name,{}];
+        }
+      } else if(returnedTool==='scope_review') {
+        content=results.at(-1).content;
+        step='editor-return';
       } else {
-        assert.equal(tools.length,0);
-        const evidence=JSON.parse(body.messages.find(message=>message.role==='user').content);
+        if(results.length)assert.equal(returnedTool,'evidence_reader');
+        const evidence=JSON.parse(results.at(-1)?.content ?? body.messages.find(message=>message.role==='user').content);
         assert.deepEqual(Object.keys(evidence).sort(),['claims','rows','source_sha256','study']);
         assert.deepEqual(evidence.rows.map(row=>[row.n,row.slope]),expectedFits);
         assert.equal(evidence.source_sha256,digest);
         assert.deepEqual(evidence.rows.map(row=>row.id),sourceRows);
         content=JSON.stringify(comparison);
-        step='peer-review';
+        step=results.length ? 'editor-return' : 'peer-review';
       }
       calls.push(next?.[0]??step);
       receivedBytes+=Buffer.byteLength(raw);
