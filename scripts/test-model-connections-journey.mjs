@@ -17,7 +17,7 @@ const directOrigin='https://models.example.test';
 const issuer='https://otari.ai';
 const otariOrigin='https://api.otari.ai';
 const model='alibaba/qwen3.8-flash';
-const sequence=['evidence_reader','website_read_fits','reader-return','scope_review','peer-review','editor-return'];
+const sequence=['evidence_reader','website_read_fits','scope_review','peer-review','editor-return'];
 const publicSettings='[data-model-connections]';
 const filename='augnes-palmer-penguins-review.json';
 const publicEntry={PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_SUCCESSION_MODE:'verified-email-home-v1'};
@@ -283,8 +283,8 @@ test('ordinary model settings route the same grounded review through direct and 
   await click(page,'#review-ask');
   await ready(page,'document.querySelector("#review-local").checkVisibility()','selected provider failure');
   assert.match(await readText(page,'#review-status'),/401|authentication|credential/i);
-  assert.equal(providers.otari.calls.length,7);
-  assert.equal(providers.direct.calls.length,6);
+  assert.equal(providers.otari.calls.length,sequence.length+1);
+  assert.equal(providers.direct.calls.length,sequence.length);
   assert.equal(providers.publisher.calls.length,0);
   assert.equal(await budget.prepare('SELECT count(*) AS n FROM agentic_review_reservations').first('n'),0);
   await openSettings(page);
@@ -293,15 +293,15 @@ test('ordinary model settings route the same grounded review through direct and 
   assert((await readText(page,'#review-route')).includes('fixture-model'));
   assert.equal(providers.publisher.calls.length,0);
   await review(page,peer,providers.publisher);
-  assert.equal(providers.direct.calls.length,6);
-  assert.equal(providers.otari.calls.length,7);
+  assert.equal(providers.direct.calls.length,sequence.length);
+  assert.equal(providers.otari.calls.length,sequence.length+1);
   assert.deepEqual(providers.failures,[]);
   assert.deepEqual(router.errors,[]);
   assert(providers.preflights.has(directOrigin) && providers.preflights.has(otariOrigin));
   const peers=requests.filter(entry=>new URL(entry.url).origin===peer);
   const publisherRequests=requests.filter(entry=>entry.url===app+'/agentic/inference/v1/chat/completions');
   assert.equal(peers.length,9);
-  assert.equal(publisherRequests.length,6);
+  assert.equal(publisherRequests.length,sequence.length);
   await wait(()=>[...peers,...publisherRequests].every(entry=>headers.has(entry.id)),'peer and publisher wire headers');
   for(const entry of [...peers,...publisherRequests]) {
     assert(!headers.get(entry.id).has('authorization'),'personal credential sent to Augnes or peer');

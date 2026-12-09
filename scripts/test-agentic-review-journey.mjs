@@ -134,7 +134,7 @@ test('public evidence and peer review travel into an authorized project revision
     assert.deepEqual(model.failures,[]);
     assert.match(await readText(page,'#review-status'),/External review verified against all eight fits/);
     const successfulCalls=model.calls.slice(firstApproved);
-    assert.deepEqual(successfulCalls,['evidence_reader','website_read_fits','reader-return','scope_review','peer-review','editor-return']);
+    assert.deepEqual(successfulCalls,['evidence_reader','website_read_fits','scope_review','peer-review','editor-return']);
     assert.deepEqual(peerRequests.map(r=>r.path),[
       '/agentic/methods/agent-manifest.json',peerPath+'.network.json','/agentic/methods/links.json']);
     await waitFor(()=>peerRequests.every(r=>wireHeaders.has(r.id)),'wire request headers for peer');

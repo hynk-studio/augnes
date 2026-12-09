@@ -277,6 +277,7 @@ async function ask() {
         return verified;
       }}},
       peerRequiresActions:['read_fits'],
+      singleUseTools:['evidence_reader','scope_review'],
       peerInput:({actions}) => {
         if (!actions.read_fits) throw new Error('The reviewer needs the verified measurements first.');
         return actions.read_fits;

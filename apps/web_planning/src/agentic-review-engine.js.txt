@@ -265,16 +265,20 @@ function waitFor(promise, signal) {
 // input and site-action results must be public JSON. A linked network receives
 // a fresh value returned by peerInput({network, actions}), never a conversation.
 // peerRequiresActions optionally withholds peers until those local reads finish.
+// singleUseTools retires a successful tool in its calling agent on the top-level network.
 // A caller-selected modelConnection supplies {kind,model,origin,complete(body,{signal})}.
 // Omitting it (or passing null) uses the publisher's same-origin inference route.
 export async function runReviewNetwork({networkUrl, input, actions = {}, approveContact, peerInput, peerRequiresActions = [],
-  onEvent, signal, modelConnection}) {
+  singleUseTools = [], onEvent, signal, modelConnection}) {
   const top = logicalUrl(networkUrl, location.href);
   requireValue(top.url.origin === location.origin, 'Open this network on its own site.');
   const personal = personalTransport(modelConnection);
   requireValue(Array.isArray(peerRequiresActions) && peerRequiresActions.length <= 32 &&
     peerRequiresActions.every(name => typeof name === 'string' && namePattern.test(name)), 'Invalid required site actions.');
   const requiredActions = [...peerRequiresActions];
+  requireValue(Array.isArray(singleUseTools) && singleUseTools.length <= 32 &&
+    singleUseTools.every(name => typeof name === 'string' && namePattern.test(name)), 'Invalid single-use tools.');
+  const singleUse = new Set(singleUseTools);
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new Error('The review time limit was reached.')), limits.elapsedMs);
   const abort = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
@@ -475,10 +479,10 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
     emit('agent_start',label);
     const path = [...chain,key];
     const tools = new Map();
-    function offer(definition, run, peer = false) {
+    function offer(definition, run, {peer = false, returnDirect = false} = {}) {
       const name = definition.function.name;
       requireValue(!tools.has(name), 'Ambiguous callable name: ' + name);
-      tools.set(name,{definition,run,peer});
+      tools.set(name,{definition,run,peer,returnDirect});
     }
     for (const ref of agent.references) {
       if (ref.kind === 'agent') {
@@ -493,7 +497,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
           const output = await invoke(remote, remote.front, selected, path, peerDepth + 1);
           peerResults.push({network:ref.peer.name,origin:ref.peer.url.origin,url:ref.peer.url.href,sha256:remote.sha256,output});
           return output;
-        },true);
+        },{peer:true});
       } else for (const entry of await mcpTools(ref)) offer(entry.definition,entry.run);
     }
     if (network.isTop) for (const name of network.manifest.actions?.agentTools ?? []) {
@@ -507,7 +511,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         const result = publicValue(await waitFor(action.run(args, {signal:abort, readSiteResource}),abort));
         reads[name] = result;
         return result;
-      });
+      },{returnDirect:action.returnDirect === true});
     }
     const messages = [{role:'system',content:agent.instructions},{role:'user',content:jsonText(publicInput)}];
     for (let step = 0; step < Math.min(agent.maxSteps, limits.models); step++) {
@@ -528,6 +532,9 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         emit('agent_result',label);
         return output;
       }
+      if (answer.tool_calls.length > 1) requireValue(
+        !answer.tool_calls.some(call => offered.get(call.function.name)?.returnDirect),
+        'A direct-return site action must be the only tool call.');
       messages.push(answer);
       for (const call of answer.tool_calls) {
         const entry = offered.get(call.function.name);
@@ -546,7 +553,15 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         requireValue(matchesSchema(args,parameters), 'Tool arguments do not match the published schema.');
         emit('tool_call',{...label,tool:call.function.name});
         const result = await entry.run(args);
+        if (entry.returnDirect) {
+          emit('agent_result',label);
+          return result;
+        }
         messages.push({role:'tool',tool_call_id:call.id,content:jsonText(result)});
+        if (network.isTop && singleUse.has(call.function.name)) {
+          tools.delete(call.function.name);
+          offered.delete(call.function.name);
+        }
       }
     }
     throw new Error('The per-agent model limit was reached.');

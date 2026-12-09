@@ -223,6 +223,46 @@ test('resolved browser review uses the caller for inference and only approved pu
     }
     assert.equal(reads,2);
   });
+  await t.test('a study can offer each completed measurement and peer only once per invocation', async () => {
+    const options = {peerRequiresActions:['read_fits'],singleUseTools:['evidence_reader','website_read_fits','scope_review']};
+    let reads = 0;
+    const read = () => { reads++; return evidence; };
+    const result = await run('ok',read,options);
+    assert.deepEqual(result.output,review);
+    const offers = role => calls.filter(call => call.messages[0].content === role)
+      .map(call => (call.tools ?? []).map(tool => tool.function.name));
+    assert.deepEqual(offers('editor'),[['evidence_reader'],['scope_review'],[]]);
+    assert.deepEqual(offers('evidence_reader'),[['website_read_fits'],[]]);
+    assert.equal(reads,1);
+    const repeat = (res,request) => {
+      if (request.messages[0].content !== 'evidence_reader') return false;
+      const tool_calls = ['first','second'].map(id => ({id,type:'function',function:{name:'website_read_fits',arguments:'{}'}}));
+      sendJson(res,{choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls}}]});
+      return true;
+    };
+    await assert.rejects(run(repeat,read,options), /undeclared tool/);
+    assert.equal(reads,2);
+    assert.equal(approvals.length,0);
+  });
+  await t.test('a terminal study read returns its measured rows to the caller exactly once', async () => {
+    let reads = 0;
+    const read = () => { reads++; return evidence; };
+    const options = {peerRequiresActions:['read_fits'], singleUseTools:['evidence_reader','scope_review'],
+      actions:{read_fits:{parameters:schema,agents:['evidence_reader'],returnDirect:true,run:read}}};
+    const result = await run('ok',read,options);
+    assert.deepEqual(result.output,review);
+    assert.equal(calls.filter(call => call.messages[0].content === 'evidence_reader').length,1);
+    const followUp = calls.filter(call => call.messages[0].content === 'editor')[1];
+    assert.deepEqual(JSON.parse(followUp.messages.at(-1).content),evidence);
+    const duplicate = (res,request) => {
+      if (request.messages[0].content !== 'evidence_reader') return false;
+      const tool_calls = ['one','two'].map(id => ({id,type:'function',function:{name:'website_read_fits',arguments:'{}'}}));
+      sendJson(res,{choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls}}]});
+      return true;
+    };
+    await assert.rejects(run(duplicate,read,options), /only tool call/);
+    assert.equal(reads,1);
+  });
   await t.test('personal inference is the sole payer for the editor, internal reader and independently hosted peer',async()=>{
     for(const [kind,scenario] of [['direct','unfunded'],['otari','ok'],['direct','no-router']]){
       const result=await run(scenario,undefined,{modelConnection:connection(kind)});

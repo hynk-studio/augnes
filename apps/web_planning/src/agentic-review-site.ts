@@ -34,7 +34,7 @@ export function reviewConfiguration(env: Environment) {
   return {peerUrl: publishedPeer(env)?.href ?? null, model: agenticInferenceModel(env)};
 }
 
-const evidenceAnswer = 'Return a JSON object with a claims array. For each supplied claim return its id, assessment (retain or revise), and evidence (an array of relevant row ids). ' +
+const evidenceAnswer = 'Return only a JSON object with a claims array. For each supplied claim return its id, assessment (retain or revise), and evidence (an array of relevant row ids). ' +
   'For a pooled trend cite both pooled rows when provided. For a claim about every subgroup cite each subgroup, using the same underlying sample. ' +
   'Cite only the supplied measurements. A recommendation requires human review.';
 const noArguments = {type:'object', properties:{}, additionalProperties:false};
@@ -79,12 +79,13 @@ function graph(env: Environment, method: boolean) {
     ...settings,
     tools:[
       {name:'editor', function:{description:'Review a draft against the study observations.', parameters:{type:'object'}},
-        instructions:'First call evidence_reader with exactly {} as its arguments. The reader already has the study context. ' +
-          (peerUrl ? 'Then ask the published scope_review peer to review the measured comparison. If it is declined or unavailable report that outcome. ' : '') +
+        instructions:'Call evidence_reader once with exactly {} as its arguments. The reader already has the study context. ' +
+          (peerUrl ? 'When the reader returns, call scope_review once with {"input":"Review the measured comparison."}. The peer receives the verified measurements. After its reply give your final judgments. If it is declined or unavailable report that outcome. '
+            : 'When the reader returns, use its measured rows to give your final judgments. ') +
           evidenceAnswer,
         tools:peerUrl ? ['evidence_reader',peerUrl] : ['evidence_reader']},
       {name:'evidence_reader',function:{description:'Measure the published Palmer data. Pass an empty JSON object ({}).',parameters:noArguments},
-        instructions:'Call website_read_fits once with exactly {} as its arguments. Return its public measurement table and claim IDs. Report a read failure honestly.',
+        instructions:'Call website_read_fits once with exactly {} as its arguments. Its verified rows and claim IDs are the reader result. Report a read failure honestly.',
         tools:[]},
     ],
   };
