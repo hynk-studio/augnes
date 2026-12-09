@@ -146,7 +146,7 @@ export function validateRetainedContext(chain: Revision[], id: string, payload: 
       // Existing direct-branch inheritances retain their own review contract.
       const previous=chain.at(-1);
       if(previous && (m.kind==="adapted" || m.kind==="inherited") &&
-         !chain[0].relations?.materials.some(first=>first.source_ref===m.source_ref && canonical(first)===canonical(m)) &&
+         !(chain[0].relations?.origin && chain[0].relations.materials.some(first=>first.source_ref===m.source_ref && canonical(first)===canonical(m))) &&
          previous.relations?.materials.some(prior=>prior.source_ref===m.source_ref && canonical(prior)===canonical(m)))
         requireHistoricalContext({revision:previous,dependencies:m.dependencies},materials);
       continue;

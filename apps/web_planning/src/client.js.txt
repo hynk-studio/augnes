@@ -158,6 +158,8 @@ async function showOwnerRecord(head,citation=null){
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   stagedResearchReviews.clear();clearResearchReview(r);
+  $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
+  $('authored-text').removeAttribute('aria-label');$('authored-text').removeAttribute('placeholder');
   $('editor').hidden=false;document.querySelector('.intro').hidden=true;
   $('goal').value=r?.definition.goal??'';$('criteria').value=(r?.definition.success_criteria??[]).join('\n');$('non-goals').value=(r?.definition.non_goals??[]).join('\n');
   criteriaError();
@@ -177,6 +179,7 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const 
   if(!current())return;
   await reopenAuthored(r,current);
   if(!current())return;
+  showNewsWatchContext(r,citation);
   await loadScenes(r);
 }
 function mayLeave(){return !reassessmentRows.length && (!(reassessmentEdited||reassessmentPrepared)||confirm('Discard the unsaved consumer decision?')) && !returnMarker && (!(returnEdited||returnPrepared) || confirm('Discard the unsaved return decision?')) && !exchangePending && (!exchangeDraft || confirm("Discard the unsent file request or return?")) && !pending && !relationPending && !sceneReviewPending && (!(dirty||directionDirty||releaseWaitFormHasInput()) || confirm('Discard the unsaved edits in this tab?'));}
@@ -351,7 +354,12 @@ const messages={
   beta_grant_limit:'Your beta membership has used its 64 file invitations. You can still open or end an existing invitation.',
   public_recipient_origin_unavailable:'File invitations are temporarily unavailable. Your request is saved.',
   file_branch_selection_unsupported:'Branching and incorporation with selected files are unavailable. Keep required material together. Download and explicitly select files with attribution in an independent work if appropriate.',file_history_bytes_exceeded:'Retained file history exceeds 1,048,576 bytes. Removing from the current selection does not free earlier revisions. Export the complete work and review the next work scope.',file_history_count_exceeded:'Retained history already contains 16 distinct file bodies. Earlier revisions keep their originals. Export before deciding a separate work.',file_selection_bytes_exceeded:'Selected files exceed 524,288 bytes. Revise the explicit selection while preserving required material.',file_bytes_exceeded:'A file exceeds 262,144 bytes. Select a bounded output without silently truncating it.',file_count_exceeded:'Select at most 8 files.',file_content_unavailable:'Required saved file content is unavailable. This work cannot be represented as complete.',file_content_integrity:'Saved file bytes do not match their identity. No download or complete export was supplied.',file_not_in_saved_selection:'A retained file is absent from the reviewed base. Download its original bytes and explicitly reselect it, or review the changed file selection.',invalid_file_name_or_role:'Use a nonempty file name of at most 160 UTF-8 bytes with no path separators or control characters, and select a file role.',required_material_missing:'A required context note is missing. Include every linked condition or explicitly revise the material; no partial incorporation was saved.',incomplete_dispositions:'Review a disposition for every source unit before previewing.',invalid_relation_text:'Provide the required reason or rationale, within 500 characters.',not_a_branch_of_target:'Select a private branch created from this work.',access_denied:'Access denied. Sign in again to reopen.',refresh_required:'The saved head changed. Refresh explicitly before reading or changing it.',work_erased:'This work has been erased. It cannot be recreated by retrying.',history_read_budget_exceeded:'The complete history exceeds this operation’s row or byte budget. Your draft and saved history are retained; no partial read or save was accepted.',operation_query_budget_exceeded:'This operation exceeded its database query budget. Currentness and any pending save outcome remain unconfirmed.',operation_read_budget_exceeded:'This operation exceeded its complete-history read budget. No partial history is represented as current.',save_ticket_expired:'This save binding expired. Check its outcome before creating a new save.',reconstruction_disabled:'Reconstruction is disabled. It requires an explicitly configured empty replacement store.',storage_unavailable:'Storage is unavailable. No empty-work or successful-save claim can be made.'};
-async function acknowledged(r){await show(r);status(`Saved revision ${r.revision}. Reopen or read Saved context.`);return list();}
+async function acknowledged(r){
+  const firstArticle=!saved && newsArticleOrigins(r).length>0;
+  await show(r);
+  if(firstArticle && saved===r && !accessLost) history.replaceState(null,'','#work='+r.work_id);
+  status(`Saved revision ${r.revision}. Reopen or read Saved context.`);return list();
+}
 async function dispatch(){
   if(!pending)return;
   const criteria=pending.definition.success_criteria.join('\n'),edits=inputEpoch;
@@ -521,6 +529,10 @@ $('relation-save').onclick=()=>runWorkChange(dispatchRelation);$('relation-retry
 $('relation-resolve').onclick=()=>runWorkChange(async()=>{if(!relationPending)return;const p=relationPending,data=await api('/api/work/'+p.work_id+'/relation-resolve',{ticket:p.ticket,intent:p.intent});if(data.outcome==='saved')await acknowledgeRelation(data);else $('relation-state').textContent='Original request not visible; outcome remains unknown. An explicit retry keeps the same identity and material.';});
 $('relation-cancel').onclick=()=>{if(relationUnknown)return;invalidatePreview();$('relation-cancel').hidden=true;$('relation-state').textContent='Returned to editing. The reason and choices remain here; a new preview is required.';};
 function openWorkLocation(useProjectContinuation){
+  if(useProjectContinuation && location.hash==='#template=news-watch'){
+    history.replaceState(null,'',location.pathname+location.search);
+    return openNewsWatchTemplate(true);
+  }
   const citation=recordNoteCitation(location.hash);
   const selected=citation?.work_id??location.hash.match(/^#work=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/)?.[1];
   if(!selected && location.hash.startsWith('#work=')){
@@ -789,7 +801,7 @@ function syncAuthored(){if(activeScene){sceneModified=sceneModified||$('authored
  selectedFiles[index]=file;fileSelectionVersion++;renderFiles();
  $('authored-state').textContent=`${authored.name} · ${new TextEncoder().encode(text).length.toLocaleString('en-US')} / 262,144 bytes. ${value===authored.display?authored.provenance+' Original bytes retained.':'Unsaved writing; earlier revisions stay unchanged.'}`;
 }
-function addAuthored(name){if(activeScene&&sceneModified)throw new Error("scene_draft_unsaved");if(!textFile(name)||!name.trim())throw new Error('authored_name_invalid');if(selectedFiles.some(f=>f.name===name))throw new Error('duplicate_file_name');if(selectedFiles.length>=8)throw new Error('file_count_exceeded');const file={name,role:'source',data:''};selectedFiles.push(file);fileSelectionVersion++;displayAuthored(file,'','Unsaved new original writing.');renderFiles();changed();$('authored-text').focus();}
+function addAuthored(name,role='source'){if(activeScene&&sceneModified)throw new Error("scene_draft_unsaved");if(!textFile(name)||!name.trim())throw new Error('authored_name_invalid');if(selectedFiles.some(f=>f.name===name))throw new Error('duplicate_file_name');if(selectedFiles.length>=8)throw new Error('file_count_exceeded');const file={name,role,data:''};selectedFiles.push(file);fileSelectionVersion++;displayAuthored(file,'','Unsaved new original writing.');renderFiles();changed();$('authored-text').focus();}
 async function choosePresentation(value){if(value==='ordinary'){authoredUnavailable=false;selectedFiles=selectedFiles.filter(f=>f.name!==storyFile);fileSelectionVersion++;applyPresentation(value);renderFiles();changed();return;}
  const existing=selectedFiles.find(f=>f.name===storyFile),edits=inputEpoch,revision=saved,selection=fileSelectionVersion;if(existing){const text=await fileText(existing,revision);if(accessLost||edits!==inputEpoch||revision!==saved||selection!==fileSelectionVersion)return;if(text!==storyText)throw new Error('story_presentation_incompatible');}
  const manuscript=selectedFiles.find(f=>f.name==='manuscript.txt');const extra=(existing?0:1)+(manuscript?0:1);if(selectedFiles.length+extra>8)throw new Error('file_count_exceeded');

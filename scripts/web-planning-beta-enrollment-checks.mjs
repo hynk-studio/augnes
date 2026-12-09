@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { betaEnrollment, betaQuotaRefusal, enrollBetaAuthor } from '../apps/web_planning/src/beta-enrollment.ts';
 import { hash, headBinding, makeRevision } from '../apps/web_planning/src/contract.ts';
 import { writeExchange } from '../apps/web_planning/src/exchange-write.ts';
+import { applyNewsWatch, readNewsWatchDesk } from '../apps/web_planning/src/news-watch.ts';
 import { createGrant, listGrants, revokeGrant } from '../apps/web_planning/src/participation.ts';
 import { readDirectory } from '../apps/web_planning/src/project-directory.ts';
 import { createProject, listProjects } from '../apps/web_planning/src/projects.ts';
@@ -32,6 +33,11 @@ async function checkProjectBudgets(primary, secondary, legacy) {
   await eraseWork(secondary.access,erased.work_id,headBinding(erased));
   for (const project of [primary,secondary]) {
     await assert.rejects(saveWork(project), error => betaQuotaRefusal(error)==='beta_work_limit');
+    const { workspace_id, project_id } = project.access;
+    const preview = await readNewsWatchDesk(project.access);
+    await assert.rejects(applyNewsWatch(project.access, { workspace_id, project_id, desk_id:preview.desk_id,
+      request_key:randomUUID(), rules:'Verify the primary source.' }), error => betaQuotaRefusal(error)==='beta_work_limit');
+    assert.deepEqual(await readNewsWatchDesk(project.access), preview);
   }
   for (let i=0; i<16; i++) await saveWork(legacy);
 

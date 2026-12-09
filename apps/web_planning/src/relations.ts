@@ -49,9 +49,9 @@ export function inspectEditedPayload(scope:Scope,payload:Payload,notes:any[],edi
     const deps=edit?[...new Set<string>(edit.dependencies.map((i:number)=>refs[i]))].sort():retained?.dependencies??[];
     let material:Material;
     if(historical) {
-      if(!previous)fail("historical_note_unavailable",409);
+      if(!previous && edit.mode!=="reuse" && edit.mode!=="required")fail("historical_note_unavailable",409);
       const locator=materialRef(edit.historical);
-      const origin=locator.work_id===previous.work_id?retainedNote(chain,previous.work_id,locator,previous.revision)
+      const origin=previous && locator.work_id===previous.work_id?retainedNote(chain,previous.work_id,locator,previous.revision)
         :retainedNote(histories?.get(locator.work_id)??[],locator.work_id,locator);
       origins.push(origin);
       const {entry,dependencies}=origin;

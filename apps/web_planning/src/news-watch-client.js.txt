@@ -1,0 +1,220 @@
+const newsDialog = $('news-watch-dialog');
+const newsRuleSource = 'News Watch editorial rules';
+let newsDesk = null, newsDeskId = null, newsApplication = null;
+
+function newsRuleNotes(revision) {
+  return revision.sources.filter(s => s.compatibility_source_ref?.external_id === newsRuleSource);
+}
+
+function isNewsDesk(id) {
+  return typeof id === 'string' && id.startsWith(newsDialog.dataset.deskPrefix) && /^[a-f0-9]{12}$/.test(id.slice(24));
+}
+
+function newsStatus(message) { $('news-watch-status').textContent = message; }
+
+function displayNewsDesk(result) {
+  const {desk, desk_id} = result;
+  if (!isNewsDesk(desk_id) || (desk !== null && (desk?.work_id !== desk_id ||
+      desk.workspace_id !== scope.workspace_id || desk.project_id !== scope.project_id ||
+      !Number.isSafeInteger(desk.revision) || desk.revision < 1 || !Array.isArray(desk.sources)))) {
+    throw Error('news_watch_read_invalid');
+  }
+  newsDesk = desk;
+  newsDeskId = desk_id;
+  $('news-watch-picker').hidden = true;
+  $('news-watch-setup').hidden = !!desk;
+  $('news-watch-desk').hidden = !desk;
+  $('news-watch-recheck').hidden = true;
+  $('news-watch-retry').hidden = true;
+  if (!desk) return;
+  const rules = newsRuleNotes(desk);
+  $('news-watch-revision').textContent = 'Editorial rules · revision '+desk.revision;
+  $('news-watch-saved-rules').textContent = rules.length === 1 ? rules[0].bounded_summary :
+    'To start an article, keep one context note with the attribution “'+newsRuleSource+'” in this work.';
+  $('news-watch-story').hidden = rules.length !== 1;
+}
+
+async function readNewsDesk() {
+  newsDesk = null;
+  newsDeskId = null;
+  $('news-watch-heading').textContent = 'News Watch';
+  $('news-watch-picker').hidden = true;
+  $('news-watch-desk').hidden = true;
+  $('news-watch-setup').hidden = true;
+  $('news-watch-retry').hidden = true;
+  $('news-watch-recheck').hidden = true;
+  newsStatus('Reading this project’s editorial rules…');
+  try {
+    const result = await api('/api/project/news-watch');
+    if (accessLost || !newsDialog.open) return;
+    displayNewsDesk(result);
+    const pendingApplication = newsApplication;
+    if (newsDesk || newsDeskId !== pendingApplication?.desk_id) newsApplication = null;
+    $('news-watch-settings').disabled = !!newsApplication;
+    if (newsApplication) {
+      newsStatus('The earlier application is still unconfirmed. Retrying uses the same rules and request.');
+      $('news-watch-retry').hidden = false;
+    } else if (pendingApplication && !newsDesk) {
+      newsStatus('The earlier rules were erased. Review the settings before applying a new copy.');
+    } else {
+      newsStatus(newsDesk ? 'Project copy is saved.' : '');
+    }
+    if (!newsDesk && !newsApplication) $('news-watch-coverage').focus();
+    else if (newsDesk && !$('news-watch-story').hidden) $('news-watch-title').focus();
+  } catch (error) {
+    if (accessLost) throw error;
+    if (!newsDialog.open) return;
+    const recovery = {
+      news_watch_duplicate_desks: 'This project contains more than one restored editorial rules work. Close this window and review them in Browse saved work.',
+      news_watch_identity_conflict: 'Another saved work occupies the rules record. Close this window and inspect it in Browse saved work.',
+    };
+    newsStatus(recovery[error.message] ?? 'The saved rules could not be read. Check again before applying the template.');
+    $('news-watch-recheck').hidden = false;
+  }
+}
+
+async function openNewsWatchTemplate(selected = false) {
+  if (!newsDialog.open) newsDialog.showModal();
+  if (selected || newsApplication) return readNewsDesk();
+  $('news-watch-heading').textContent = 'Use a template';
+  $('news-watch-picker').hidden = false;
+  for (const id of ['news-watch-setup','news-watch-desk','news-watch-recheck','news-watch-retry']) $(id).hidden = true;
+  newsStatus('');
+  $('choose-news-watch').focus();
+}
+
+function configuredNewsRules() {
+  return ['coverage','language','editor','followup','standard'].map(key => {
+    const input = $('news-watch-'+key);
+    return input.labels[0].textContent+': '+input.value.trim();
+  }).join('\n');
+}
+
+async function applyNewsWatch() {
+  if (!newsApplication) {
+    for (const input of $('news-watch-setup').querySelectorAll('[required]')) {
+      if (!input.value.trim()) { input.value = ''; input.reportValidity(); return; }
+    }
+    const rules = configuredNewsRules();
+    newsApplication = {desk_id:newsDeskId,request_key:crypto.randomUUID(),rules};
+  }
+  $('news-watch-settings').disabled = true;
+  $('news-watch-recheck').hidden = true;
+  $('news-watch-retry').hidden = true;
+  newsStatus('Saving editorial rules…');
+  try {
+    const result = await api('/api/project/news-watch',newsApplication);
+    if (accessLost) return;
+    if (!result.desk || result.desk_id !== newsApplication.desk_id) throw Error('news_watch_read_invalid');
+    displayNewsDesk(result);
+    newsApplication = null;
+    newsStatus('Editorial rules saved. Start your first article below.');
+    if (newsDialog.open) $('news-watch-title').focus();
+    await list();
+  } catch (error) {
+    if (accessLost) throw error;
+    if (['news_watch_already_applied','news_watch_target_changed','work_erased'].includes(error.message)) {
+      newsApplication = null;
+      await readNewsDesk();
+      if (newsDesk) newsStatus('This project already has editorial rules. Its saved copy is shown below.');
+      else if (newsDeskId) newsStatus('The previous rules work was erased. Review the settings to apply a new copy.');
+    } else if ([409,410,413,422].includes(error.status)) {
+      newsApplication = null;
+      $('news-watch-settings').disabled = false;
+      newsStatus(messages[error.message] ?? 'The rules were not saved. Check the saved work before trying again.');
+      $('news-watch-recheck').hidden = false;
+    } else {
+      newsStatus('The save outcome is unknown. Check the saved rules before retrying.');
+      $('news-watch-recheck').hidden = false;
+    }
+  }
+}
+
+function newsArticleContext(locators) {
+  const context = $('news-watch-context');
+  context.replaceChildren();
+  for (const locator of locators) {
+    const label = locators.length === 1 ? 'Open editorial rules' : 'Cited editorial rules';
+    context.append(recordNoteLink(label+' · revision '+locator.revision,locator));
+  }
+  const save = recordElement('button','Save article');
+  save.type = 'submit'; save.setAttribute('form','work-form');
+  context.append(save);
+  context.hidden = false;
+}
+
+function focusNewsRules(desk) {
+  const rule = newsRuleNotes(desk);
+  const row = rule.length === 1 && [...$('notes').children].find(r => r._original === rule[0].source_ref);
+  if (!row) { $('add-note').focus(); return; }
+  const text = row.querySelector('[data-field=text]');
+  text.setAttribute('aria-label','Editorial rules');
+  text.focus();
+}
+
+function newsArticleOrigins(revision) {
+  const ruleRefs = new Set(newsRuleNotes(revision).map(n => n.source_ref));
+  return (revision.relations?.materials ?? []).filter(m => m.kind === 'inherited' && m.from &&
+    ruleRefs.has(m.source_ref) && m.from.source_ref === m.source_ref && isNewsDesk(m.from.work_id))
+    .map(m => m.from).sort((a,b) => a.revision-b.revision);
+}
+
+function showNewsWatchContext(revision, citation) {
+  if (!revision || (citation && citation.fingerprint !== revision.fingerprint)) return;
+  const context = $('news-watch-context');
+  if (isNewsDesk(revision.work_id)) {
+    const edit = recordElement('button','Edit editorial rules');
+    edit.type = 'button'; edit.onclick = () => focusNewsRules(revision);
+    const create = recordElement('button','Create article');
+    create.type = 'button'; create.onclick = () => run(() => openNewsWatchTemplate(true));
+    context.replaceChildren(edit,create); context.hidden = false;
+    return;
+  }
+  const used = newsArticleOrigins(revision);
+  if (used.length) {
+    newsArticleContext(used);
+    if (authored?.name === 'article.md') $('authored-text').setAttribute('aria-label','Article text');
+  }
+}
+
+async function startNewsArticle() {
+  const desk = newsDesk, rules = desk && newsRuleNotes(desk);
+  const title = $('news-watch-title').value.trim();
+  if (!title) { $('news-watch-title').value = ''; $('news-watch-title').reportValidity(); return; }
+  if (rules?.length !== 1) return;
+  const {selectHistoricalNote} = await import('/planning-notes.mjs');
+  if (accessLost || !newsDialog.open || !mayLeave()) return;
+  // The destination has no work ID until its first normal Save. Use the same
+  // selection routine as the history picker, including any required notes.
+  const destination = {...scope,author_ref:desk.author_ref,work_id:null};
+  const selection = selectHistoricalNote({notes:[],material_edits:[]},destination,desk,rules[0].source_ref);
+  newsDialog.close();
+  work = null;
+  const edits = inputEpoch;
+  await show();
+  if (accessLost || edits !== inputEpoch || saved || work) return;
+  $('goal').value = title;
+  $('criteria').value = 'Identify the source and date. Explain what changed, what readers can verify, and what would reopen the story.';
+  stageHistoricalNotes({material_edits:[]},selection,desk,true);
+  addAuthored('article.md','report');
+  $('authored-text').setAttribute('aria-label','Article text');
+  $('authored-text').placeholder = 'Write your article. Cite the source, its date and the next observation that could change the story.';
+  $('editor-title').textContent = title;
+  newsArticleContext([selection.material_edits[0].historical]);
+  $('news-watch-title').value = '';
+  status('Article draft opened. Write your article and choose Save article.');
+}
+
+$('project-templates-open').onclick = () => run(() => openNewsWatchTemplate());
+$('choose-news-watch').onclick = $('news-watch-recheck').onclick = () => run(readNewsDesk);
+$('news-watch-close').onclick = () => newsDialog.close();
+$('news-watch-setup').onsubmit = event => { event.preventDefault(); run(applyNewsWatch); };
+$('news-watch-retry').onclick = () => run(applyNewsWatch);
+$('news-watch-story').onsubmit = event => { event.preventDefault(); run(startNewsArticle); };
+$('news-watch-edit').onclick = () => run(async () => {
+  const desk = newsDesk;
+  if (!desk) return;
+  newsDialog.close();
+  await openWork(desk.work_id);
+  if (saved?.work_id === desk.work_id) focusNewsRules(saved);
+});

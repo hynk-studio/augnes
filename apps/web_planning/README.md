@@ -968,6 +968,27 @@ were byte-identical before/after. Sign-in and operator repairs, limited security
 observations and lack of general time-saving evidence remain. #1354's separate
 Sites rollout is deferred; its resources and evidence are untouched.
 
+## Use the News Watch project template
+
+In a new project's creation form, open **Use a template** and select **News Watch**.
+Review the starting plan and create the project. In an existing project, open
+**Use a template** beside **Project workspace** and choose **News Watch**.
+
+1. Set the coverage, edition language, responsible editor, follow-up condition
+   and evidence standard. **Apply News Watch** saves one private editorial rules
+   work in the project. Selecting the template again opens that project copy.
+2. Enter an **Article title** and choose **Create article**. Write in **Article
+   text** and choose **Save article**. The ordinary saved work includes
+   `article.md` and the exact editorial note used for this draft.
+3. Choose **Edit editorial rules** to change the project's rules and save the
+   new revision. In an earlier article, **Open editorial rules · revision N**
+   opens the recorded note. The cited revision and current revision are both
+   identified when they differ.
+
+The editor named in the rules is an editorial contact. Work access, invitations
+and publication use the existing project permissions. The cited note travels with
+the article. Use a separate work for private operational records.
+
 ## Find a task to continue
 
 In **Your work**, each saved title opens that exact task. Its version and save
