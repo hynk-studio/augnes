@@ -9,7 +9,7 @@ import { registerOwnedChild, terminateOwnedProcessTree } from './test-harness-pr
 import { CDP } from './web-planning-cdp.mjs';
 import { fixtureClientId } from './web-planning-recipient-signin-checks.mjs';
 
-async function wait(check, label) {
+export async function wait(check, label) {
   const until = Date.now() + 12000;
   while (Date.now() < until) {
     if (await check()) return;

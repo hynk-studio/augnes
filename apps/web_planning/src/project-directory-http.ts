@@ -6,6 +6,7 @@ import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirecto
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { publicExplore, publicExplorePage } from './public-explore';
+import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
 import { readPublicRequest } from './public-requests';
 import { featuredResearchExample, publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
 import { boundedDatabase } from './store';
@@ -29,7 +30,8 @@ export async function publicEntry(env: Environment) {
     : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
-    title: 'Explore project evidence', description: 'Augnes keeps project decisions, evidence and next steps together. You can explore public results without an account.',
+    title: 'What would you like to do?', description: 'Augnes keeps project decisions, evidence and next steps together. You can explore evidence or draft a story without an account.',
+    news_watch: newsWatchDraft,
     featured_example: featuredResearchExample, examples: publicResearchExamples, directory, evidence_review:reviewDiscovery,
     open_requests: status ? { status, message: intakeMessages[status],
       html: directoryLinks.html + '?open=1', json: directoryLinks.json + '?open=1' } : null,
@@ -92,6 +94,10 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     const entry=readResponse(request,JSON.stringify(await publicEntry(env)),'application/json; charset=utf-8');
     entry.headers.set('Link','</explore.json>; rel="search"; type="application/json"');
     return entry;
+  }
+  if (recipient) {
+    const draft = newsWatchDraftResponse(request, url, headers);
+    if (draft) return draft;
   }
   if(url.pathname==='/auth/style.css' && request.method==='GET')
     return readResponse(request,style+publicResearchStyle+modelConnectionStyle,'text/css; charset=utf-8');

@@ -91,6 +91,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
   const body=entry ? `<div class="entry-feature"><div><h1>${entry.title}</h1><p>${entry.description}</p>
     <ul class="entry-routes" aria-label="Ways to use Augnes">
       <li><a href="#public-research">Explore public evidence</a></li>
+      <li><a href="${entry.news_watch.html}">${entry.news_watch.goal}</a></li>
       ${entry.open_requests ? `<li><a href="${entry.open_requests.html}" aria-describedby="request-status">Find work to contribute to</a>
         <div id="request-status">${entry.open_requests.message}</div></li>` : ''}
       <li><a href="${entry.private_work.url}">Sign in to return to your work</a></li>

@@ -107,6 +107,24 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const publicEntry=await index.json();
   assert.equal(publicEntry.access,'public_read');assert.equal(publicEntry.directory,null);assert.equal(publicEntry.requester_enrollment,null);
   assert.equal(publicEntry.private_work.url,'/#private-work');
+  const draft = publicEntry.news_watch;
+  assert(homeHtml.includes(`href="${draft.html}"`));
+  const editor = await get(draft.html);
+  assert.equal(editor.status, 200);
+  assert.equal(editor.headers.get('set-cookie'), null);
+  assert((await editor.text()).includes(`href="${draft.template_url}" download="${draft.filename}"`));
+  const blank = await get(draft.template_url);
+  assert.equal(blank.status, 200);
+  assert.match(blank.headers.get('content-type'), /^text\/markdown/);
+  assert.equal(blank.headers.get('content-disposition'), `attachment; filename="${draft.filename}"`);
+  assert.equal(await blank.text(), draft.markdown);
+  assert.equal([...draft.markdown.matchAll(/^## .+\n\n\[.+\]$/gm)].length, 3);
+  for (const route of [draft.html, draft.template_url]) {
+    const head = await get(route, '', {method:'HEAD'});
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), '');
+    assert.equal((await post(route)).status, 405);
+  }
   const cases=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
   assert(cases.length>1 && new Set(cases).size===cases.length);
   const featured=publicEntry.featured_example.url;

@@ -19,6 +19,11 @@ An agent arriving at the public recipient home can follow its HTTP `Link`
 header or HTML `rel="alternate"` link to `/public-entry.json`. This public
 read lists the same research questions and example URLs as the home page.
 Its `featured_example` gives the question, finding and case URL shown on the home.
+The **Track a story across editions** link opens a News Watch form that
+downloads an editable first edition to the visitor's device. The `news_watch`
+entry includes the same Markdown in `markdown`, its download URL in
+`template_url`, the filename and instructions. Both paths work without an
+account, including when private enrollment is paused.
 When the project directory is enabled, `open_requests` links to the HTML and
 JSON lists filtered to accepting requests. Its `status` is `open` when at
 least one listed request accepts contributions, `none_listed` when that list
