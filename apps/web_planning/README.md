@@ -11,6 +11,7 @@ requires selected current-revision text and an exact authorized native target;
 Web/native stores and Web reconstruction remain independent.
 
 To take one original file into later work, use [Download a saved file](#download-a-saved-file).
+For a continuing news question, use the optional [News Watch template](../../docs/NEWS_WATCH.md).
 
 ## Start with your own email and resume shared work
 
@@ -1980,6 +1981,28 @@ that no return had arrived in the recorded work at its cutoff. An unavailable
 read leaves receipt and release unknown. Older requests without declared terms
 keep their original text and show unknown timing. The requester records
 adoption separately, and publishing remains a separate action.
+
+### Check the files promised to a reader
+
+For an edition, research handoff or software return that promises companion
+files, write down the promised filenames and their approved source revisions
+before preparing the delivery. For linked material, record the promised link
+and version. If the complete set is specified, include the edition itself.
+
+1. Open the exact delivery from the intended reader's permitted entry. For an
+   individual attachment, compare the downloaded version and SHA-256 with the
+   approved file. For an archive, download the delivered copy and list its
+   members. For a ZIP, `python3 -m zipfile -l edition.zip` lists paths,
+   including hidden files. Count each promised file once.
+2. Compare the promise and the delivery in both directions. Identify missing
+   or duplicate files. For a complete declared set, also review every extra
+   file before delivery. Open the promised files or links from the reader's
+   copy and compare bytes with the approved sources where an exact version
+   matters. An inaccessible reader route leaves access unverified.
+3. Record the delivery revision, what matched and any open discrepancy. Supply
+   a missing file, correct the promise or prepare a revised edition as
+   appropriate. A source identified as unavailable to readers can remain a
+   stated limitation.
 
 ### Publish a returned edition to a named reader
 
