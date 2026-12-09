@@ -36,7 +36,8 @@ async function interceptProviders(page,handler) {
   const browser=await new CDP(info.webSocketDebuggerUrl).open();
   const patterns=[directOrigin,issuer,otariOrigin].map(origin=>({urlPattern:origin+'/*',requestStage:'Request'}));
   const attach={autoAttach:true,waitForDebuggerOnStart:true,flatten:true};
-  const sessions=new Set(), errors=[];
+  const errors=[];
+  let appReady=false, closed=false;
   const {targetInfo:appTarget}=await page.send('Target.getTargetInfo');
   const appToken={requested:0,paused:0,fulfilled:0};
   const isTokenPost=request=>request.method==='POST' && request.url===issuer+'/api/v1/oauth/apps/token';
@@ -66,7 +67,6 @@ async function interceptProviders(page,handler) {
     if(event.method==='Fetch.requestPaused')return fulfill(browser,event);
     if(event.method!=='Target.attachedToTarget')return;
     const {sessionId:id,targetInfo}=event.params;
-    sessions.add(id);
     try {
       if(targetInfo.type==='page') {
         if(targetInfo.targetId!==appTarget.targetId)await browser.send('Fetch.enable',{patterns},id);
@@ -75,18 +75,24 @@ async function interceptProviders(page,handler) {
     } finally {
       await browser.send('Runtime.runIfWaitingForDebugger',{},id);
     }
+    if(targetInfo.targetId===appTarget.targetId)appReady=true;
   }
   browser.handlers.push(event=>{route(event).catch(error=>{
     if(!/target.*closed|session.*not found|no.*session/i.test(error.message))errors.push(error);
   });});
   async function close() {
+    if(closed)return;
+    closed=true;
     try {await page.send('Fetch.disable');}
-    finally {page.handlers.splice(page.handlers.indexOf(onAppRequest),1);await browser.close();}
+    finally {
+      page.handlers.splice(page.handlers.indexOf(onAppRequest),1);
+      await browser.close();
+    }
   }
   try {
     await page.send('Fetch.enable',{patterns});
     await browser.send('Target.setAutoAttach',attach);
-    await wait(()=>sessions.size>0,'attached provider fixture');
+    await wait(()=>appReady,'initiating page provider fixture ready');
     return {errors,appToken,close};
   } catch(error) {await close();throw error;}
 }
@@ -351,12 +357,15 @@ test('ordinary model settings route the same grounded review through direct and 
     assert(!headers.get(entry.id).has('authorization'),'personal credential sent to Augnes or peer');
     assert(!headers.get(entry.id).has('cookie'),'browser cookies sent with agent call');
   }
+  // The final peer has no provider requests. Release auto-attach before creating
+  // it so its initial navigation cannot wait on the mock router's debugger.
+  await router.close();
   const local=await browser.publicPage();
   await local.send('Page.navigate',{url:peer+study});
   await checkFits(local);
   assert(await local.eval('!document.querySelector("#review-ask").checkVisibility() || document.querySelector("#review-ask").disabled'));
   console.log(JSON.stringify({browser:browser.version,model,fixture:true,pinnedEvidence:digest,rows:8,
-    direct:directMetrics,otari:otariMetrics,oauth:providers.oauth,peerRequests:peers.length,
+    direct:directMetrics,otari:otariMetrics,oauth:providers.oauth,appToken:router.appToken,peerRequests:peers.length,
     afterProviderFailure:{selectedCalls:1,automaticFallbackCalls:0},publisherCallsAfterDisconnect:publisherRequests.length}));
 });
 
