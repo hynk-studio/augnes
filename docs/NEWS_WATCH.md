@@ -14,6 +14,25 @@ give each continuing question its own work in the same project.
 | Working limits | Record the existing scope, deadline and delegated resources in the private work. An editor may choose sources, methods and model assignments within that delegation. A new audience or increased spend needs authority covering that change. |
 | Revision | Record who changed the rules, why and the saved revision from which they apply. Each story can refer to the revision it used. |
 
+### When Use a template is available
+
+In a new project's creation form, open **Use a template**, select **News Watch**,
+review the starting plan and choose **Create project and set up News Watch**.
+In an existing project, open **Use a template** at the top of the workspace
+and choose **News Watch**. [Template UI proposal #1849](https://github.com/hynk-studio/augnes/pull/1849)
+
+1. Set **Coverage**, **Edition language**, **Responsible editor**, **Follow-up
+   condition** and **Evidence standard**. Choose **Apply News Watch** to save
+   the rules in this project. Articles carry the rule note they cite.
+2. Enter an **Article title** and choose **Create article**. Write in **Article
+   text**, then choose **Save article** to save `article.md` and its citation.
+3. To revise the rules, reopen **Use a template → News Watch**, choose **Edit
+   editorial rules**, change the wording and save the new revision. Reopen the
+   first article and choose **Open editorial rules · revision 1** to read the
+   wording it used, even after the desk has saved revision 2.
+
+### Set up the desk with ordinary work
+
 Open an existing project from **Your projects**, or finish creating a project
 and open it. Choose **New work**. For **Goal**, enter
 `[Desk name] editorial rules`. For **Success criteria (required)**, enter
@@ -43,6 +62,8 @@ through a file request issued for that purpose. The owner reviews the proposal
 and saves the chosen wording. [Work-sharing permissions](../apps/web_planning/README.md#scoped-work-succession-1628)
 
 ## Start or resume a story
+
+To create the article with ordinary work, follow these steps.
 
 1. Choose **New work** in the same project. Use the reporting question as
    **Goal**. For **Success criteria (required)**, enter `The reader can trace
