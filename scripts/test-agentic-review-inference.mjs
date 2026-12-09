@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash, createHmac} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {agenticInferenceJsonMode, agenticInferenceModel, agenticInferenceResponse} from '../apps/web_planning/src/agentic-review-inference.ts';
+import {recipientEnvironmentForOrigin} from '../apps/web_planning/src/recipient-origins.ts';
 
 const origin = 'https://augnes.example';
 const path = '/agentic/inference/v1/chat/completions';
@@ -51,6 +52,24 @@ function fixture(t, overrides = {}) {
   const send = req => agenticInferenceResponse(req, env, instructions);
   return {env, db, received, send};
 }
+
+test('both recipient domains honor a visitor reservation recorded before the address change', async t => {
+  const legacy = 'https://former.example';
+  const address = '192.0.2.31';
+  const {env, db, received} = fixture(t, {PUBLIC_RECIPIENT_ORIGIN:origin, PUBLIC_RECIPIENT_LEGACY_ORIGIN:legacy,
+    AGENTIC_REVIEW_VISITOR_CALLS:'1'});
+  const previous = createHmac('sha256', env.REQUEST_SECRET)
+    .update(JSON.stringify(['public-review-budget.v1', legacy, address])).digest('hex');
+  db.prepare('INSERT INTO agentic_review_reservations (visitor) VALUES (?)').run(previous);
+  for (const host of [origin, legacy]) {
+    const req = request(completion, {address, url:host + path, headers:{origin:host}});
+    const result = await agenticInferenceResponse(req, recipientEnvironmentForOrigin(env, host), instructions);
+    assert.equal(result.status, 429);
+    assert.equal((await result.json()).error, 'review_inference_budget_exhausted');
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM agentic_review_reservations').get().n, 1);
+  assert.equal(received.length, 0);
+});
 
 test('the optional gateway forwards bounded SSE completions to exactly one private binding', async t => {
   const {env, send, received, db} = fixture(t);

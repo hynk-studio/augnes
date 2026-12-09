@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { fail, Refusal } from './contract';
 import { readJsonBody } from './request-json';
+import { reviewBudgetOrigin } from './recipient-origins';
 import type { Database } from './store';
 
 export interface AgenticInferenceEnvironment {
@@ -205,7 +206,7 @@ export async function agenticInferenceResponse(request: Request, env: AgenticInf
     if (request.signal.aborted) fail('review_request_cancelled', 408);
     const address = request.headers.get('cf-connecting-ip');
     const visitor = createHmac('sha256', env.REQUEST_SECRET).update(JSON.stringify([
-      'public-review-budget.v1', env.APP_ORIGIN, address && address.length <= 64 ? address : 'unattributed',
+      'public-review-budget.v1', reviewBudgetOrigin(env), address && address.length <= 64 ? address : 'unattributed',
     ])).digest('hex');
     const spent = await config.budget.prepare(reserveSql).bind(visitor, config.total, visitor, config.visitor).run();
     if (spent.meta.changes === 0) fail('review_inference_budget_exhausted', 429);

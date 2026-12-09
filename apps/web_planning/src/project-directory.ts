@@ -2,6 +2,7 @@ import { applicationMode, directoryEnabled, emailApplicantMode, login, openReque
 import { betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
+import { isProjectSiteOrigin } from './recipient-origins';
 import { requirePublishableText } from './public-requests';
 import { publicationHasCapacity, publications, publicationScope, publicationScopeValues } from './request-applications';
 import { boundedDatabase, type Database } from './store';
@@ -61,7 +62,7 @@ function publicResult(value:unknown,policy?:LinkPolicy):string|null {
   try {url=new URL(value);} catch {fail('invalid_public_result');}
   if(url.username || url.password)fail('invalid_public_result');
   url.hostname=url.hostname.replace(/\.$/,'');
-  if(policy && [policy.env.APP_ORIGIN,policy.env.PUBLIC_RECIPIENT_ORIGIN,policy.env.PUBLIC_PROJECT_REQUEST_ORIGIN].includes(url.origin)){
+  if(policy && isProjectSiteOrigin(policy.env,url.origin)){
     if(!url.search && !url.hash && publicResearchPages.has(url.pathname))return url.pathname;
     if(policy.unavailable==='omit')return null;
     fail('invalid_public_result');

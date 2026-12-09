@@ -4,6 +4,7 @@ import { binding, canonical, exact, fail, FINGERPRINT, hash, UUID, type Binding,
 import { boundedDatabase, type Database, type Store } from "./store";
 import { betaEnabled, betaEnrollment } from "./beta-enrollment";
 import type { AgenticInferenceEnvironment } from "./agentic-review-inference";
+import { httpsOrigin } from './recipient-origins';
 export interface Environment extends AgenticInferenceEnvironment {
   DB: Database; APP_ORIGIN: string; OWNER_EMAIL: string; WORKSPACE_ID: string;
   PROJECT_ID: string; PROJECT_NAME?: string; AUTHOR_REF: string; REQUEST_SECRET: string;
@@ -77,13 +78,6 @@ export function selectedProject(request:Request):string|null {
 const emailApplicationMode='verified-email-applicant-v1';
 function applicationFeatures(env:Environment) {
   return env.PUBLIC_REQUEST_MODE==='selected-public-request-v1' && env.PARTICIPATION_MODE==='verified-recipient-v1';
-}
-function httpsOrigin(value:string|undefined):string|null {
-  if(!value)return null;
-  try {
-    const url=new URL(value);
-    return url.protocol==='https:' && url.origin===value ? value : null;
-  } catch { return null; }
 }
 export function emailApplicantMode(env:Environment):boolean {
   return env.REQUEST_APPLICATION_MODE===emailApplicationMode && applicationFeatures(env) &&
