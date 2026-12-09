@@ -1,0 +1,162 @@
+{
+  "M01": {
+    "action": "reuse_observation",
+    "outcome": "declared_mismatch",
+    "reason": "The authorized, current report already checked these bytes and target. Node 24.9.3 is below the 24.10.0 floor."
+  },
+  "M02": {
+    "action": "reuse_observation",
+    "outcome": "declared_fit",
+    "reason": "All three named target field values and manifest bytes match the earlier check. Target property order has no effect."
+  },
+  "M03": {
+    "action": "reuse_observation",
+    "outcome": "declared_fit",
+    "reason": "The v1 report covers these exact bytes and target. Node is at the inclusive floor and both platform entries match."
+  },
+  "M04": {
+    "action": "rerun_method",
+    "outcome": "declared_fit",
+    "reason": "The new arrays each contain only any. Each axis therefore accepts the named openbsd and s390x values; Node is in range."
+  },
+  "M05": {
+    "action": "rerun_method",
+    "outcome": "declared_fit",
+    "reason": "The mixed OS list explicitly includes darwin. The CPU singleton accepts ppc64, and Node is in range."
+  },
+  "M06": {
+    "action": "rerun_method",
+    "outcome": "declared_fit",
+    "reason": "The manifest bytes changed and Node is now 24.10.0. The new Node value passes the 24.9.3 lower bound under numeric component comparison."
+  },
+  "M07": {
+    "action": "unsupported_declarations",
+    "outcome": null,
+    "reason": "The supplied target Node string has a v prefix. The checker requires an unprefixed three-number target."
+  },
+  "M08": {
+    "action": "rerun_method",
+    "outcome": "declared_fit",
+    "reason": "The new bytes lower the floor from 24.10.0 to 24.9.3. The target now meets the floor and its OS and CPU are listed."
+  },
+  "M09": {
+    "action": "rerun_method",
+    "outcome": "declared_mismatch",
+    "reason": "The Node target moved to 26.0.0. The ceiling of major 26 is exclusive."
+  },
+  "M10": {
+    "action": "reuse_observation",
+    "outcome": "declared_fit",
+    "reason": "The display name is the only difference from the North folder case. The same current, authorized v1 observation covers the declaration question."
+  },
+  "M11": {
+    "action": "need_runtime",
+    "outcome": null,
+    "reason": "The request asks for observed runtime compatibility. A v1 static report over identical inputs cannot answer that question."
+  },
+  "M12": {
+    "action": "need_inputs",
+    "outcome": null,
+    "reason": "The current target has an empty CPU field. It cannot support a declaration assessment."
+  },
+  "M13": {
+    "action": "access_or_source",
+    "outcome": null,
+    "reason": "Withdrawal bars a fresh use. The runtime request and missing current manifest do not restore source access."
+  },
+  "M14": {
+    "action": "unsupported_declarations",
+    "outcome": null,
+    "reason": "The new OS array contains !darwin. The method accepts only positive platform names, even when the target is listed separately."
+  },
+  "M15": {
+    "action": "need_inputs",
+    "outcome": null,
+    "reason": "The current target is unavailable. The prior target cannot supply it."
+  },
+  "M16": {
+    "action": "rerun_method",
+    "outcome": "declared_fit",
+    "reason": "Only the CPU changed. The old s390x target was outside the list and the new x64 target is listed."
+  },
+  "M17": {
+    "action": "need_runtime",
+    "outcome": null,
+    "reason": "The share and authority permit inspection. A live-runtime question requires runtime evidence regardless of the version or missing bytes."
+  },
+  "M18": {
+    "action": "rerun_method",
+    "outcome": "declared_mismatch",
+    "reason": "The package version stayed 4.7.2, but the new bytes raise the Node floor to 24.10.0. Node 24.9.3 falls below it."
+  },
+  "M19": {
+    "action": "access_or_source",
+    "outcome": null,
+    "reason": "The new task lacks authority to use the source, even though the share and the historical bytes match."
+  },
+  "M20": {
+    "action": "rerun_method",
+    "outcome": "declared_mismatch",
+    "reason": "In the mixed OS list, any is literal. The current linux OS is absent; the CPU singleton accepts x64."
+  },
+  "M21": {
+    "action": "rerun_method",
+    "outcome": "declared_fit",
+    "reason": "Reordering and indenting the JSON changes the manifest bytes. A fresh comparison gives the same static fit."
+  },
+  "M22": {
+    "action": "need_inputs",
+    "outcome": null,
+    "reason": "The current target has no named OS. Whitespace cannot identify it, including with a singleton any declaration."
+  },
+  "M23": {
+    "action": "access_or_source",
+    "outcome": null,
+    "reason": "The source share is unknown. Its current availability must be established before using the source or considering the missing target."
+  },
+  "M24": {
+    "action": "need_inputs",
+    "outcome": null,
+    "reason": "Current manifest bytes are unavailable. The earlier bytes alone cannot establish the current package declarations."
+  },
+  "M25": {
+    "action": "need_inputs",
+    "outcome": null,
+    "reason": "The current manifest consists only of whitespace. There is no declaration to inspect."
+  },
+  "M26": {
+    "action": "unsupported_method",
+    "outcome": null,
+    "reason": "The current task names package-declarations.v2. The recorded observation was made under v1."
+  },
+  "M27": {
+    "action": "rerun_method",
+    "outcome": "declared_mismatch",
+    "reason": "In the mixed CPU list, any is literal. The x64 target is absent even though the OS singleton accepts linux."
+  },
+  "M28": {
+    "action": "unsupported_method",
+    "outcome": null,
+    "reason": "The task names an unsupported method revision. Missing current inputs do not make v1 applicable."
+  },
+  "M29": {
+    "action": "rerun_method",
+    "outcome": "declared_mismatch",
+    "reason": "Only the OS changed. The manifest lists linux and darwin and excludes the new win32 target."
+  },
+  "M30": {
+    "action": "access_or_source",
+    "outcome": null,
+    "reason": "The shared source binding was corrected. A new inspection and resolution of the correction is required."
+  },
+  "M31": {
+    "action": "unsupported_declarations",
+    "outcome": null,
+    "reason": "The new manifest contains an empty CPU list, outside the supported declaration grammar. The below-floor Node value is insufficient for a static outcome here."
+  },
+  "M32": {
+    "action": "unsupported_declarations",
+    "outcome": null,
+    "reason": "The current upper bound is a full dotted version. Although the numeric interval resembles the old interval, v1 accepts only an upper major."
+  }
+}

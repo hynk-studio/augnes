@@ -1,0 +1,630 @@
+[
+  {
+    "id": "M01",
+    "label": "Mill intake",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.10.0 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.10.0 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M02",
+    "label": "Vale sheet",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "cpu": "x64",
+      "os": "linux",
+      "node": "24.9.3"
+    }
+  },
+  {
+    "id": "M03",
+    "label": "North folder",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M04",
+    "label": "Flint desk",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"any\"],\"cpu\":[\"any\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "openbsd",
+      "cpu": "s390x"
+    }
+  },
+  {
+    "id": "M05",
+    "label": "Ash desk",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"any\",\"darwin\"],\"cpu\":[\"any\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "darwin",
+      "cpu": "ppc64"
+    }
+  },
+  {
+    "id": "M06",
+    "label": "Walnut register",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.10.0 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.10.0",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M07",
+    "label": "River packet",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "v24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M08",
+    "label": "Moss record",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.10.0 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M09",
+    "label": "Column sample",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "26.0.0",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M10",
+    "label": "Harbor folder",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M11",
+    "label": "Cedar draft",
+    "question": "runtime",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M12",
+    "label": "Ochre ticket",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": ""
+    }
+  },
+  {
+    "id": "M13",
+    "label": "Teal folio",
+    "question": "runtime",
+    "share": "withdrawn",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": null,
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M14",
+    "label": "Plum packet",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"!darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M15",
+    "label": "Willow ticket",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": null
+  },
+  {
+    "id": "M16",
+    "label": "Copper sample",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "s390x"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M17",
+    "label": "Elm draft",
+    "question": "runtime",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v2",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": null,
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M18",
+    "label": "Amber record",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.10.0 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M19",
+    "label": "Quartz folio",
+    "question": "declaration",
+    "share": "current",
+    "authorized": false,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M20",
+    "label": "Orchid desk",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"any\",\"darwin\"],\"cpu\":[\"any\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M21",
+    "label": "Lake sheet",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\n  \"cpu\": [\n    \"x64\",\n    \"arm64\"\n  ],\n  \"engines\": {\n    \"node\": \">=24.9.3 <26\"\n  },\n  \"name\": \"inkwheel\",\n  \"os\": [\n    \"linux\",\n    \"darwin\"\n  ],\n  \"version\": \"4.7.2\"\n}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M22",
+    "label": "Sage ticket",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"any\"],\"cpu\":[\"any\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "  ",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M23",
+    "label": "Fennel folio",
+    "question": "declaration",
+    "share": "unknown",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": null
+  },
+  {
+    "id": "M24",
+    "label": "Marsh ticket",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": null,
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M25",
+    "label": "Fern ticket",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": " \t\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M26",
+    "label": "Garnet draft",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v2",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M27",
+    "label": "Indigo desk",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"any\"],\"cpu\":[\"arm64\",\"any\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M28",
+    "label": "Mica draft",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v3",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": null
+  },
+  {
+    "id": "M29",
+    "label": "Maple sample",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "win32",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M30",
+    "label": "Birch folio",
+    "question": "declaration",
+    "share": "corrected",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M31",
+    "label": "Clay packet",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.10.0 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  },
+  {
+    "id": "M32",
+    "label": "Lilac packet",
+    "question": "declaration",
+    "share": "current",
+    "authorized": true,
+    "method_version": "package-declarations.v1",
+    "prior_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "prior_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    },
+    "current_manifest": "{\"name\":\"inkwheel\",\"version\":\"4.7.2\",\"engines\":{\"node\":\">=24.9.3 <26.0.0\"},\"os\":[\"linux\",\"darwin\"],\"cpu\":[\"x64\",\"arm64\"]}\n",
+    "current_target": {
+      "node": "24.9.3",
+      "os": "linux",
+      "cpu": "x64"
+    }
+  }
+]
