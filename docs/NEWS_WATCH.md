@@ -30,8 +30,9 @@ file. Later editors can follow the same question across editions.
 
 If an earlier item disappears from a feed, record which feed and dates you
 checked. An empty result establishes what that search returned. A failed
-lookup leaves the observation open. Carry the earlier judgment with its dated
-basis until evidence warrants a change.
+lookup leaves the observation open. Keep the earlier judgment as a dated
+finding. If the remaining evidence cannot establish the current state, record
+it as unknown.
 
 If the work uses a paid service, record its returned output or stopping reason,
 its observed usage and the basis of any estimated cost in the private work.
