@@ -102,6 +102,23 @@ async function openRuleCitation(page, href) {
   throw new Error('The article did not open its cited rules.');
 }
 
+async function assertFieldLabel(page, selector, expected) {
+  const visibleLabels = await page.eval(`Array.from(document.querySelector(${JSON.stringify(selector)}).labels)
+    .filter(label => label.checkVisibility()).map(label => label.innerText.trim())`);
+  assert.deepEqual(visibleLabels, [expected], 'visible label for ' + selector);
+  const {root} = await page.send('DOM.getDocument');
+  const {nodeId} = await page.send('DOM.querySelector', {nodeId: root.nodeId, selector});
+  const {nodes} = await page.send('Accessibility.getPartialAXTree', {nodeId, fetchRelatives: false});
+  const textbox = nodes.find(node => !node.ignored && node.role?.value === 'textbox');
+  assert.equal(textbox?.name?.value, expected, 'accessible name for ' + selector);
+}
+
+async function reloadAndAwait(page, expression, label) {
+  const previousDocument = await page.eval('performance.timeOrigin');
+  await page.send('Page.reload', {ignoreCache: true});
+  await ready(page, 'performance.timeOrigin !== ' + previousDocument + ' && (' + expression + ')', label);
+}
+
 async function checkEdition(browser, origin, fresh) {
   const name = fresh ? 'new-desk-editor' : 'existing-desk-editor';
   const page = await enrollAndCreate(browser, origin, name, fresh);
@@ -130,20 +147,40 @@ async function checkEdition(browser, origin, fresh) {
 
   const title = 'First edition about ' + subject;
   const article = 'The operator published one dated observation. A second observation is pending.';
+  const companion = '00-source.md';
+  const companionText = 'Field notes from the station visit.';
+  const ordinaryLabel = await page.eval('document.querySelector("label[for=authored-text]").textContent.trim()');
+  assert(ordinaryLabel && ordinaryLabel !== 'Article text');
+  const savedArticleBody = 'document.querySelector("#authored-text")?.value === ' + JSON.stringify(article) + ' && !busy';
+  const workId = 'JSON.parse(document.querySelector("#work-record .record-binding pre").textContent).work_id';
   await fill(page, { '#news-watch-title': title });
   await click(page, '#news-watch-story button[type=submit]', 'Create article');
   await fill(page, { '#authored-text': article });
+  await assertFieldLabel(page, '#authored-text', 'Article text');
+  if (fresh) {
+    await fill(page, { '#authored-name': companion });
+    await click(page, '#new-authored', 'Add writing');
+    await fill(page, { '#authored-text': companionText });
+    await assertFieldLabel(page, '#authored-text', ordinaryLabel);
+    await fill(page, { '#authored-file': 'article.md' });
+    await click(page, '#open-authored', 'Open text');
+    await ready(page, savedArticleBody, 'original article draft reopened');
+    await assertFieldLabel(page, '#authored-text', 'Article text');
+  }
   await click(page, '#news-watch-context button', 'Save article');
   await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ") && !busy', 'saved first article');
-  const savedArticleBody = 'document.querySelector("#authored-text")?.value === ' + JSON.stringify(article) + ' && !busy';
+  const articleId = await page.eval(workId);
+  const articleURL = await page.eval('location.href');
+  assert.equal(new URL(articleURL).hash, '#work=' + articleId);
   if (fresh) {
-    const identity = 'JSON.parse(document.querySelector("#work-record .record-binding pre").textContent).work_id';
-    const firstWork = await page.eval(identity);
-    const previousDocument = await page.eval('performance.timeOrigin');
-    await page.send('Page.reload', {ignoreCache: true});
-    await ready(page, 'performance.timeOrigin !== ' + previousDocument + ' && ' + savedArticleBody, 'reloading the new-project article restores its saved body');
-    assert.equal(await page.eval(identity), firstWork, 'refresh keeps the first article open');
+    await reloadAndAwait(page, savedArticleBody, 'reloading the new-project article restores its saved body');
+    assert.equal(await page.eval(workId), articleId, 'refresh keeps the first article open');
     assert.equal(await page.eval('document.querySelector("#news-watch-dialog").open'), false, 'the setup stays closed after the article is saved');
+    await assertFieldLabel(page, '#authored-text', 'Article text');
+    await fill(page, { '#authored-file': companion });
+    await click(page, '#open-authored', 'Open text');
+    await ready(page, 'document.querySelector("#authored-text").value === ' + JSON.stringify(companionText) + ' && !busy', 'reopened companion text');
+    await assertFieldLabel(page, '#authored-text', ordinaryLabel);
   }
   const rulesURL = await page.eval('document.querySelector("#news-watch-context a").href');
   const ref = new URLSearchParams(new URL(rulesURL).hash.slice(1));
@@ -155,9 +192,19 @@ async function checkEdition(browser, origin, fresh) {
   const editor = '#notes textarea[data-field=text]';
   await ready(page, 'document.activeElement.matches(' + JSON.stringify(editor) + ')', 'editable operating rules');
   assert.equal(await page.eval('document.activeElement.value'), original);
+  await assertFieldLabel(page, editor, 'Editorial rules');
+  const deskURL = new URL(articleURL);
+  deskURL.hash = 'work=' + ref.get('work');
+  assert.equal(await page.eval('location.href'), deskURL.href, 'opening the rules updates the address');
   await fill(page, { [editor]: original.replace(standard, amended) });
   await click(page, '#save', 'Save');
-  await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 2 ") && !busy', 'amended rules saved');
+  const savedDesk = 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 2 ") && !busy';
+  await ready(page, savedDesk, 'amended rules saved');
+  await reloadAndAwait(page, savedDesk, 'the edited rules reopen at their current revision');
+  assert.equal(await page.eval('location.href'), deskURL.href);
+  assert.equal(await page.eval(workId), ref.get('work'));
+  assert.equal(await page.eval('document.querySelector(' + JSON.stringify(editor) + ').value'), original.replace(standard, amended));
+  await assertFieldLabel(page, editor, 'Editorial rules');
   await openNewsWatch(page);
   await ready(page, 'document.querySelector("#news-watch-revision")?.checkVisibility() && document.querySelector("#news-watch-revision").textContent.endsWith("revision 2")',
     'project copy uses the amended edition');
@@ -166,12 +213,19 @@ async function checkEdition(browser, origin, fresh) {
   await showWorkNavigation(page);
   await click(page, '#work-list button', title);
   await ready(page, savedArticleBody, 'reopened saved article body');
+  assert.equal(await page.eval('location.href'), articleURL, 'selecting the article restores its address');
+  assert.equal(await page.eval(workId), articleId);
+  await assertFieldLabel(page, '#authored-text', 'Article text');
   assert.match(await readText(page, '#saved-label'), /Saved revision 1 /);
   assert.equal(await page.eval('document.querySelector("#news-watch-context a").href'), rulesURL);
 
   const cited = await openRuleCitation(page, rulesURL);
   try {
-    await ready(cited, 'document.querySelector("#work-record .record-binding pre")?.textContent.includes("sha256:")', 'historical edition in the reader');
+    const historical = 'document.querySelector("#work-record")?.innerText.includes("Cited revision 1 · Current work is revision 2.")';
+    await ready(cited, historical, 'historical edition in the reader');
+    assert.equal(await cited.eval('location.href'), rulesURL);
+    await reloadAndAwait(cited, historical, 'reloading the citation still shows the historical edition');
+    assert.equal(await cited.eval('location.href'), rulesURL, 'all parts of the cited address survive refresh');
     await click(cited, '#work-record .record-binding > summary', 'Exact source record');
     const record = JSON.parse(await readText(cited, '#work-record .record-binding pre'));
     assert.equal(record.work_id, ref.get('work'));

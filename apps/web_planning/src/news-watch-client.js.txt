@@ -1,6 +1,16 @@
 const newsDialog = $('news-watch-dialog');
 const newsRuleSource = 'News Watch editorial rules';
+const ordinaryWritingLabel = $('authored-text').labels[0].textContent;
 let newsDesk = null, newsDeskId = null, newsApplication = null;
+let editingNewsArticle = false;
+
+function setNewsWritingLabel() {
+  const field = $('authored-text');
+  const article = editingNewsArticle && authored?.name === 'article.md';
+  field.labels[0].textContent = article ? 'Article text' : ordinaryWritingLabel;
+  if (article) field.placeholder = 'Write your article. Cite the source, its date and the next observation that could change the story.';
+  else field.removeAttribute('placeholder');
+}
 
 function newsRuleNotes(revision) {
   return revision.sources.filter(s => s.compatibility_source_ref?.external_id === newsRuleSource);
@@ -131,6 +141,7 @@ async function applyNewsWatch() {
 }
 
 function newsArticleContext(locators) {
+  editingNewsArticle = true;
   const context = $('news-watch-context');
   context.replaceChildren();
   for (const locator of locators) {
@@ -143,13 +154,10 @@ function newsArticleContext(locators) {
   context.hidden = false;
 }
 
-function focusNewsRules(desk) {
+function newsRulesField(desk) {
   const rule = newsRuleNotes(desk);
   const row = rule.length === 1 && [...$('notes').children].find(r => r._original === rule[0].source_ref);
-  if (!row) { $('add-note').focus(); return; }
-  const text = row.querySelector('[data-field=text]');
-  text.setAttribute('aria-label','Editorial rules');
-  text.focus();
+  return row ? row.querySelector('[data-field=text]') : null;
 }
 
 function newsArticleOrigins(revision) {
@@ -163,18 +171,24 @@ function showNewsWatchContext(revision, citation) {
   if (!revision || (citation && citation.fingerprint !== revision.fingerprint)) return;
   const context = $('news-watch-context');
   if (isNewsDesk(revision.work_id)) {
+    const field = newsRulesField(revision);
+    if (field) {
+      field.labels[0].textContent = 'Editorial rules';
+      const source = field.closest('.note').querySelector('[data-field=source]');
+      const hint = recordElement('p','Keep “'+newsRuleSource+'” as the attribution so future articles can find this note.','hint');
+      hint.id = source.id+'-hint';
+      source.after(hint);
+      source.setAttribute('aria-describedby',hint.id);
+    }
     const edit = recordElement('button','Edit editorial rules');
-    edit.type = 'button'; edit.onclick = () => focusNewsRules(revision);
+    edit.type = 'button'; edit.onclick = () => (newsRulesField(revision) ?? $('add-note')).focus();
     const create = recordElement('button','Create article');
     create.type = 'button'; create.onclick = () => run(() => openNewsWatchTemplate(true));
     context.replaceChildren(edit,create); context.hidden = false;
     return;
   }
   const used = newsArticleOrigins(revision);
-  if (used.length) {
-    newsArticleContext(used);
-    if (authored?.name === 'article.md') $('authored-text').setAttribute('aria-label','Article text');
-  }
+  if (used.length) newsArticleContext(used);
 }
 
 async function startNewsArticle() {
@@ -196,11 +210,9 @@ async function startNewsArticle() {
   $('goal').value = title;
   $('criteria').value = 'Identify the source and date. Explain what changed, what readers can verify, and what would reopen the story.';
   stageHistoricalNotes({material_edits:[]},selection,desk,true);
-  addAuthored('article.md','report');
-  $('authored-text').setAttribute('aria-label','Article text');
-  $('authored-text').placeholder = 'Write your article. Cite the source, its date and the next observation that could change the story.';
-  $('editor-title').textContent = title;
   newsArticleContext([selection.material_edits[0].historical]);
+  addAuthored('article.md','report');
+  $('editor-title').textContent = title;
   $('news-watch-title').value = '';
   status('Article draft opened. Write your article and choose Save article.');
 }
@@ -216,5 +228,5 @@ $('news-watch-edit').onclick = () => run(async () => {
   if (!desk) return;
   newsDialog.close();
   await openWork(desk.work_id);
-  if (saved?.work_id === desk.work_id) focusNewsRules(saved);
+  if (saved?.work_id === desk.work_id) (newsRulesField(saved) ?? $('add-note')).focus();
 });
