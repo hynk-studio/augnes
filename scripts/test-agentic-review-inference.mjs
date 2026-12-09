@@ -76,6 +76,8 @@ test('Workers AI uses the fixed account API, private bearer and the same finite 
   const account = 'ab'.repeat(16);
   const token = 'not-a-real-cloudflare-token';
   const model = '@cf/test/fixture-tool-model';
+  const withAssistantText = messages.map(message => message.role === 'assistant'
+    ? {...message, content: 'Reading the supplied evidence.'} : message);
   const {env, send, db} = fixture(t, {
     AGENTIC_REVIEW_INFERENCE: undefined, AGENTIC_REVIEW_CF_ACCOUNT_ID: account, AGENTIC_REVIEW_CF_API_TOKEN: token,
     AGENTIC_REVIEW_MODEL: model, AGENTIC_REVIEW_TOTAL_CALLS: '2', AGENTIC_REVIEW_VISITOR_CALLS: '2',
@@ -90,7 +92,8 @@ test('Workers AI uses the fixed account API, private bearer and the same finite 
       accept: 'text/event-stream', authorization: 'Bearer ' + token, 'content-type': 'application/json',
     });
     const body = await req.json();
-    assert.deepEqual(body, {...completion, model, max_tokens: 1024, parallel_tool_calls: false});
+    const expected = calls === 1 ? [messages[0], messages[1], {...messages[2], content: ''}, messages[3]] : withAssistantText;
+    assert.deepEqual(body, {...completion, messages: expected, model, max_tokens: 1024, parallel_tool_calls: false});
     if (calls === 1) return new Response(sse, {headers: {'Content-Type': 'text/event-stream', 'X-Upstream-Only': token}});
     return new Response(token, {status: 307, headers: {Location: 'https://other.example/'}});
   });
@@ -101,7 +104,7 @@ test('Workers AI uses the fixed account API, private bearer and the same finite 
   assert.equal(response.status, 200);
   assert.equal(await response.text(), sse);
   assert.ok(!JSON.stringify(Object.fromEntries(response.headers)).includes(token));
-  const redirect = await send(request({...completion, model}));
+  const redirect = await send(request({...completion, model, messages: withAssistantText}));
   assert.equal(redirect.status, 503);
   assert.equal(redirect.headers.get('location'), null);
   assert.ok(!(await redirect.text()).includes(token));

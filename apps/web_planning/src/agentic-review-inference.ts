@@ -89,7 +89,7 @@ function isFunctionCall(value: unknown): value is {id: string; function: {name: 
 
 // A review invocation starts with its own published agent instructions and a
 // single input. Subsequent messages are matched tool calls and their results.
-function reviewHistory(messages: unknown, instructions: readonly string[], peerDigest?: string): boolean {
+function reviewHistory(messages: unknown, instructions: readonly string[], peerDigest?: string): messages is Fields[] {
   if (!Array.isArray(messages) || messages.length < 2 || messages.length > 24) return false;
   const [system, user, ...history] = messages;
   if (!fields(system, ['role', 'content']) || system.role !== 'system' || !shortText(system.content)) return false;
@@ -174,7 +174,13 @@ export async function agenticInferenceResponse(request: Request, env: AgenticInf
 
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]);
     const upstreamHeaders = new Headers({'Content-Type': 'application/json', Accept: 'text/event-stream'});
-    if (config.transport.token) upstreamHeaders.set('Authorization', 'Bearer ' + config.transport.token);
+    if (config.transport.token) {
+      upstreamHeaders.set('Authorization', 'Bearer ' + config.transport.token);
+      // Workers AI model schemas can require text even on tool-only assistant turns.
+      for (const message of input.messages) {
+        if (message.role === 'assistant' && message.content === null) message.content = '';
+      }
+    }
     const response = await config.transport.send(new Request(config.transport.url, {
       method: 'POST', redirect: 'manual', signal, body: JSON.stringify(input),
       headers: upstreamHeaders,
