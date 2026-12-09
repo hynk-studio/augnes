@@ -37,38 +37,58 @@ async function interceptProviders(page,handler) {
   const patterns=[directOrigin,issuer,otariOrigin].map(origin=>({urlPattern:origin+'/*',requestStage:'Request'}));
   const attach={autoAttach:true,waitForDebuggerOnStart:true,flatten:true};
   const sessions=new Set(), errors=[];
-  async function route({method,params,sessionId}) {
-    if(method==='Target.attachedToTarget') {
-      const id=params.sessionId;
-      sessions.add(id);
-      try {
-        if(params.targetInfo.type==='page') {
-          await browser.send('Fetch.enable',{patterns},id);
-          await browser.send('Target.setAutoAttach',attach,id);
-        }
-      } finally {
-        await browser.send('Runtime.runIfWaitingForDebugger',{},id);
-      }
-    }
-    if(method!=='Fetch.requestPaused')return;
+  const {targetInfo:appTarget}=await page.send('Target.getTargetInfo');
+  const appToken={requested:0,paused:0,fulfilled:0};
+  const isTokenPost=request=>request.method==='POST' && request.url===issuer+'/api/v1/oauth/apps/token';
+  async function fulfill(client,{params,sessionId}) {
     const {request,requestId}=params;
+    const token=client===page && isTokenPost(request);
+    if(token)appToken.paused++;
     try {
       const r=await handler(new Request(request.url,{method:request.method,headers:request.headers,
         ...(request.postData!==undefined?{body:request.postData}:{})}));
       const responseHeaders=[...r.headers].map(([name,value])=>({name,value}));
-      await browser.send('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders,
+      await client.send('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders,
         body:Buffer.from(await r.arrayBuffer()).toString('base64')},sessionId);
+      if(token)appToken.fulfilled++;
     } catch(error) {
       errors.push(error);
-      await browser.send('Fetch.failRequest',{requestId,errorReason:'Failed'},sessionId).catch(()=>{});
+      await client.send('Fetch.failRequest',{requestId,errorReason:'Failed'},sessionId).catch(()=>{});
+    }
+  }
+  // Keep requests from the initiating page on its own connection when the OAuth popup closes.
+  function onAppRequest(event) {
+    if(event.method==='Network.requestWillBeSent' && isTokenPost(event.params.request))appToken.requested++;
+    if(event.method==='Fetch.requestPaused')void fulfill(page,event);
+  }
+  page.handlers.push(onAppRequest);
+  async function route(event) {
+    if(event.method==='Fetch.requestPaused')return fulfill(browser,event);
+    if(event.method!=='Target.attachedToTarget')return;
+    const {sessionId:id,targetInfo}=event.params;
+    sessions.add(id);
+    try {
+      if(targetInfo.type==='page') {
+        if(targetInfo.targetId!==appTarget.targetId)await browser.send('Fetch.enable',{patterns},id);
+        await browser.send('Target.setAutoAttach',attach,id);
+      }
+    } finally {
+      await browser.send('Runtime.runIfWaitingForDebugger',{},id);
     }
   }
   browser.handlers.push(event=>{route(event).catch(error=>{
     if(!/target.*closed|session.*not found|no.*session/i.test(error.message))errors.push(error);
   });});
-  await browser.send('Target.setAutoAttach',attach);
-  await wait(()=>sessions.size>0,'attached provider fixture');
-  return {errors,close:()=>browser.close()};
+  async function close() {
+    try {await page.send('Fetch.disable');}
+    finally {page.handlers.splice(page.handlers.indexOf(onAppRequest),1);await browser.close();}
+  }
+  try {
+    await page.send('Fetch.enable',{patterns});
+    await browser.send('Target.setAutoAttach',attach);
+    await wait(()=>sessions.size>0,'attached provider fixture');
+    return {errors,appToken,close};
+  } catch(error) {await close();throw error;}
 }
 
 function controlledProviders(app) {
@@ -188,7 +208,7 @@ async function approveFixtureWorkspace(page,app,providers,router) {
   } catch(error) {
     const status=await readText(page,'#model-connection-status'), route=await readText(page,'#review-route');
     const popupLocation=await popup.eval('location.origin + location.pathname').catch(()=>'closed');
-    throw new Error(error.message+' '+JSON.stringify({oauth:providers.oauth,callback,popupLocation,status,route,
+    throw new Error(error.message+' '+JSON.stringify({oauth:providers.oauth,appToken:router.appToken,callback,popupLocation,status,route,
       providerErrors:providers.failures.length,routerErrors:router.errors.length}),{cause:error});
   } finally { await popup.close(); }
 }
@@ -320,6 +340,7 @@ test('ordinary model settings route the same grounded review through direct and 
   assert.equal(providers.otari.calls.length,sequence.length+1);
   assert.deepEqual(providers.failures,[]);
   assert.deepEqual(router.errors,[]);
+  assert.deepEqual(router.appToken,{requested:1,paused:1,fulfilled:1});
   assert(providers.preflights.has(directOrigin) && providers.preflights.has(otariOrigin));
   const peers=requests.filter(entry=>new URL(entry.url).origin===peer);
   const publisherRequests=requests.filter(entry=>entry.url===app+'/agentic/inference/v1/chat/completions');
