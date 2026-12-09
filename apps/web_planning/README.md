@@ -972,7 +972,7 @@ Sites rollout is deferred; its resources and evidence are untouched.
 
 In a new project's creation form, open **Use a template** and select **News Watch**.
 Review the starting plan and create the project. In an existing project, open
-**Use a template** beside **Project workspace** and choose **News Watch**.
+**Use a template** at the top of the workspace and choose **News Watch**.
 
 1. Set the coverage, edition language, responsible editor, follow-up condition
    and evidence standard. **Apply News Watch** saves one private editorial rules
