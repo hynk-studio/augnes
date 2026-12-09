@@ -99,8 +99,9 @@ async function projects(more=false){
   }
   if(p('project-entry').hasAttribute('data-beta-author')){
     const empty=!p('projects').children.length;
-    p('project-creation').hidden=!empty;
-    p('project-creation').open=empty && !p('project-entry').hasAttribute('data-received-work');
+    const creation=p('project-creation');
+    creation.hidden=data.can_create_project===undefined ? !empty : data.can_create_project!==true;
+    if(creation.hidden || empty)creation.open=!creation.hidden && empty && !p('project-entry').hasAttribute('data-received-work');
   }
   next=data.next;p('projects-more').hidden=!next;p('project-status').textContent=p('projects').children.length?'Choose a project to open.':'No projects yet. Create one to retain your purpose and next step.';
 }
@@ -120,10 +121,11 @@ p('project-create').onsubmit=async e=>{
   }
   catch(e){report(e);if(!denied){
     if(e.message==='beta_project_limit'){
-      pending=null;
-      try{await projects();p('project-status').textContent='Your beta project already exists. Open it from your project list.';}
-      catch{if(!denied)p('project-status').textContent='Your beta project already exists. Refresh your project list to open it.';}
+      pending=null;p('project-fields').disabled=false;
+      try{await projects();p('project-status').textContent='Your beta project limit has been reached. Open a saved project from your list.';}
+      catch{if(!denied)p('project-status').textContent='Your beta project limit has been reached. Refresh the list to open a saved project.';}
     }
+    else if(e.message==='beta_work_limit'){pending=null;p('project-fields').disabled=false;p('project-status').textContent='A new project needs one work slot. Your beta membership has used all 16.';}
     else if(e.status===422||e.status===413){pending=null;p('project-fields').disabled=false;p('project-submit').textContent='Create private project';p('project-status').textContent+=' Nothing was created. Correct the fields and submit again.';}
     else{p('project-status').textContent+=' Creation is unconfirmed. Retry the same request, or refresh the list to inspect what was saved. Do not create a replacement blindly.';p('project-submit').textContent='Retry exact creation';}
   }}

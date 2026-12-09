@@ -371,7 +371,7 @@ It preserves the existing schema-6 marker, projects, files and permissions.
 | --- | --- |
 | Both Workers use their own exact HTTPS `APP_ORIGIN`, the same D1, workspace and existing signing configuration, `PROJECT_ENTRY_MODE=admitted-private-v1`, `PUBLIC_SUCCESSION_MODE=verified-email-home-v1`, and `PARTICIPATION_MODE=verified-recipient-v1` | The public AuthKit Worker serves verified email sessions. The private Worker keeps its existing Cloudflare Access audience and owner bindings. |
 | `PUBLIC_BETA_MODE=capped-email-v1` and `PUBLIC_RECIPIENT_ORIGIN` set to the exact public HTTPS origin on both Workers | The public Worker can serve the beta home, beta-owned projects and their named requests. Opening those projects through the private Worker still yields the same public invitation address. Legacy private projects use their existing invitation origin. |
-| `BETA_ENROLLMENT=open` and `BETA_AUTHOR_LIMIT` set to a decimal integer from `1` to `100` on the public Worker | A verified user must choose to enroll. The seat count and insert are atomic per workspace. Each member can create one beta project. Use the agreed cohort size. |
+| `BETA_ENROLLMENT=open` and `BETA_AUTHOR_LIMIT` set to a decimal integer from `1` to `100` on the public Worker | A verified user must choose to enroll. The seat count and insert are atomic per workspace. Each member starts with one beta project slot. Use the agreed cohort size. |
 | `BETA_ENROLLMENT=paused`, an invalid limit or a missing enrollment setting | New registration stops. Existing members retain access to their beta project and recipients retain access to their valid invitations. Lowering the limit below the current count retains existing memberships. |
 
 For the [first public beta](https://github.com/hynk-studio/augnes/issues/1814),
@@ -390,13 +390,39 @@ participation is enabled, its existing shared home and continuation links
 remain available. Once those prerequisites are in place, a missing or
 mismatched public invitation origin pauses new enrollment until it is corrected.
 
-Each beta project has at most 16 distinct work IDs, including its first work
+Each beta membership has at most 16 distinct work IDs, including each project's first work
 and erased IDs, and 64 recipient file grants in total. Named invitations and
 approved applications use the same allowance, including revoked and expired
 grants. Publishing a brief and receiving an offer each use zero grants. The ordinary
 [file exchange limits](#ask-for-work-on-files-and-collect-the-return) still
 bound attachments and retained bytes. An uncertain return can be checked
 against its original request key before the recipient takes another action.
+
+After migration `0019_beta_second_project.sql`, the operator can allow a
+specified member with an existing primary project to create one more private
+project. This works while enrollment is paused. Both projects share the
+membership allowances above. Each has its own works, file grants and listing
+choice. Before issuing the slot, confirm the primary project's owner and that
+at least one work slot remains for the new project's initial revision.
+Bind the deployment workspace and the authorized primary project's ID to this
+idempotent D1 statement:
+
+```sql
+INSERT INTO web_planning_beta_second_project (workspace_id, principal_hash, primary_project_id)
+SELECT b.workspace_id, b.principal_hash, b.project_id
+FROM web_planning_beta_author b
+JOIN web_planning_workspace w ON w.workspace_id = b.workspace_id AND w.project_id = b.project_id
+  AND w.owner_login_hash = b.principal_hash AND w.singleton <> 1
+WHERE b.workspace_id = ?1 AND b.project_id = ?2
+ON CONFLICT (workspace_id, principal_hash) DO NOTHING;
+```
+
+Read the row back for that workspace and primary project. A null `project_id`
+means its owner may open **Your projects** and choose **Create your private
+project**. A filled `project_id` identifies the saved second project. For
+an unused permission, the operator may revoke the slot by deleting the
+specified row with `project_id IS NULL`. Retain filled rows when restoring
+the database or rolling back the Worker so the project can be reopened.
 
 The release operator monitors aggregate enrollment, delivery, Worker requests
 and errors, D1 usage, and attachment consumption against the cohort's budget.

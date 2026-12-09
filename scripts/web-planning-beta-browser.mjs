@@ -6,6 +6,7 @@ import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
+import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 import { checkNativeParticipantTools } from './web-planning-participant-tools-checks.mjs';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
@@ -32,10 +33,15 @@ async function createRequest(page) {
   await click(page, '#project-submit');
   await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")', 'ordinary first project and work');
   const projectURL = await page.eval('location.href');
+  const link = await inviteToReviewNotice(page, original, brief);
+  return {projectURL,link};
+}
+
+async function inviteToReviewNotice(page, notice, requestBrief) {
   await click(page, '#exchange-new');
   await fill(page, {'#exchange-message':'Private request to check the event, including vendor context.', '#exchange-next':'Prepare the verified notice.'});
   const files = [path.join(root,'notice.txt'), path.join(root,'private-costs.txt')];
-  await writeFile(files[0], original);
+  await writeFile(files[0], notice);
   await writeFile(files[1], excluded);
   const {root:doc} = await page.send('DOM.getDocument');
   const {nodeId} = await page.send('DOM.querySelector', {nodeId:doc.nodeId, selector:'#exchange-upload'});
@@ -44,7 +50,7 @@ async function createRequest(page) {
   await click(page, '#exchange-list summary', 'Participant access for this request');
   await ready(page, 'Boolean(document.querySelector("#exchange-list input[type=email]")) && !busy', 'named invitation controls');
   await fill(page, {'#exchange-list input[type=email]':contributor});
-  for (const [label, value] of [['Brief to disclose',brief], ['Return conditions to disclose',terms]]) {
+  for (const [label, value] of [['Brief to disclose',requestBrief], ['Return conditions to disclose',terms]]) {
     assert(await page.eval('(() => { const label = Array.from(document.querySelectorAll("#exchange-list label"))' +
       '.find(el => el.textContent.startsWith(' + JSON.stringify(label) + ')); const field = label?.querySelector("textarea");' +
       'if (!field?.checkVisibility() || field.disabled) return false; field.value = ' + JSON.stringify(value) +
@@ -57,14 +63,50 @@ async function createRequest(page) {
   await page.eval('Array.from(document.querySelectorAll("#exchange-list label")).find(l => l.textContent.startsWith("notice.txt")).click()');
   await click(page, '#exchange-list button', 'Create participant link');
   await ready(page, 'Array.from(document.querySelectorAll("#exchange-list a")).some(a => a.pathname.startsWith("/participate/")) && !busy', 'issued grant');
-  const link = await page.eval('Array.from(document.querySelectorAll("#exchange-list a")).find(a => a.pathname.startsWith("/participate/")).href');
-  return {projectURL, link};
+  return page.eval('Array.from(document.querySelectorAll("#exchange-list a")).find(a => a.pathname.startsWith("/participate/")).href');
 }
 
 async function readParticipantFile(page, selector, expected) {
   await click(page, selector + ' button', 'Read notice.txt');
   await ready(page, 'Array.from(document.querySelectorAll(' + JSON.stringify(selector + ' pre') +
     ')).some(el => el.textContent === ' + JSON.stringify(expected) + ')', 'exact bytes in ' + selector);
+}
+
+async function checkSecondProject(owner, recipient, server, primaryURL) {
+  const primaryId = new URL(primaryURL).searchParams.get('project');
+  await authorizeFixtureSecondProject(server.db,server.env.WORKSPACE_ID,digest(author),primaryId);
+  await click(owner,'#projects-refresh');
+  await ready(owner,'document.querySelector("#project-creation summary")?.checkVisibility()','authorized second project creation');
+  if (!await owner.eval('document.querySelector("#project-creation").open')) await click(owner,'#project-creation summary');
+  const secondName = 'Research updates', secondGoal = 'Verify the research meeting time.';
+  await fill(owner,{'#project-name':secondName,'#project-purpose':secondGoal,'#project-judgment':'The meeting time needs checking.',
+    '#project-source':'Research coordinator','#project-unfinished':'Time confirmation','#project-next':'Request the corrected time.'});
+  await click(owner,'#project-submit');
+  await ready(owner,'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")','second project first work saved');
+  const secondURL = await owner.eval('location.href');
+  assert.notEqual(secondURL,primaryURL);
+  assert.equal(await owner.eval('document.querySelector("#goal").value'),secondGoal);
+  const secondNotice = 'Research meeting at 13:00. Confirmation pending.\r\n';
+  const secondBrief = 'Confirm the research meeting time.';
+  const secondLink = await inviteToReviewNotice(owner,secondNotice,secondBrief);
+  await recipient.send('Page.navigate',{url:secondLink});
+  await ready(recipient,'document.querySelector("#main")?.innerText.includes(' + JSON.stringify(secondBrief) + ')','second-project invitation opens for its recipient');
+  await readParticipantFile(recipient,'#files',secondNotice);
+  const disclosed = await readText(recipient,'main');
+  assert(disclosed.includes(secondBrief));
+  assert(!disclosed.includes(brief) && !disclosed.includes('private-costs.txt'));
+
+  await click(owner,'#change-project');
+  await ready(owner,'document.querySelectorAll("#projects li").length === 2','both authorized private projects listed');
+  assert(await owner.eval('document.querySelector("#project-creation").hidden'),'creation unavailable after second project');
+  const links = await owner.eval('Object.fromEntries(Array.from(document.querySelectorAll("#projects li > a:first-child"), a => [a.textContent,a.href]))');
+  assert.deepEqual(links,{'Workshop desk':primaryURL,[secondName]:secondURL});
+  await click(owner,'#projects a','Workshop desk');
+  await ready(owner,'document.querySelector("#goal")?.value === ' + JSON.stringify(goal),'original project opens with its own work');
+  assert(!(await readText(owner,'#work-list')).includes(secondGoal));
+  await click(owner,'#change-project');
+  await ready(owner,'document.querySelectorAll("#projects li").length === 2','both projects remain available to the owner');
+  return {name:secondName,url:secondURL};
 }
 
 async function submitWithLostAcknowledgement(page, link) {
@@ -260,20 +302,27 @@ try {
   else if (!await bFresh.eval('Boolean(document.modelContext?.registerTool)')) {
     assert(await bFresh.eval('document.getElementById("participant-tools").hidden'));
   }
+  const second = !participantTools && await checkSecondProject(aFresh,bFresh,server,projectURL);
   // Remove only the fixture membership after its final use. The browser session is still valid.
-  const removed = await server.db.prepare('DELETE FROM web_planning_beta_author WHERE workspace_id=? AND project_id=?')
-    .bind(server.env.WORKSPACE_ID, new URL(projectURL).searchParams.get('project')).run();
-  assert.equal(removed.meta.changes, 1);
+  const removed = await server.db.prepare('DELETE FROM web_planning_beta_author WHERE workspace_id=? AND project_id=? RETURNING principal_hash')
+    .bind(server.env.WORKSPACE_ID, new URL(projectURL).searchParams.get('project')).first();
+  assert.equal(removed?.principal_hash,digest(author));
   const exchanges = provider.codeExchangeCount;
   await click(aFresh, '#projects summary', 'Preview saved plan');
   await followProjectRecovery(aFresh, '/');
   await ready(aFresh, 'location.pathname === "/" && Boolean(document.querySelector("#shared-work"))', 'current account reaches its permitted work');
   assert.equal(await aFresh.eval('Boolean(document.querySelector("#projects, #project-create, form[action*=login]"))'), false);
   assert(!(await readText(aFresh, 'main')).includes('Workshop desk'));
+  if (second) {
+    assert(!(await readText(aFresh,'main')).includes(second.name));
+    for (const url of [projectURL,second.url]) {
+      assert.equal(await aFresh.eval('fetch(' + JSON.stringify(url) + ').then(response=>response.status)'),403);
+    }
+  }
   assert.equal(provider.codeExchangeCount, exchanges);
   assert.deepEqual(projectRefusals, [['/api/projects',401],['/api/project/continuation',403]]);
   console.log('project recovery: keyboard reached email sign-in after session loss and available work after membership removal');
-  console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:6, accounts:3, requests:1, attributed_returns:1,
+  console.log(JSON.stringify({public_beta_browser:{fresh_verified_sessions:6, accounts:3, private_projects:second?2:1, requests:second?2:1, attributed_returns:1,
     saved_dispositions:1, lost_save_resolutions:1, fresh_key_lookups:1, original_bytes:Buffer.byteLength(original), returned_bytes:Buffer.byteLength(corrected),
     browser:browser.version, hosted_acceptance:false}}));
 } finally {

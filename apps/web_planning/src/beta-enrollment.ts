@@ -5,14 +5,16 @@ import type { Database } from './store';
 export type BetaEnrollment = {
   status: 'available' | 'paused' | 'full' | 'enrolled';
   projectId: string | null;
+  secondProjectId?: string;
+  secondProjectAvailable?: true;
 };
 
-type BetaQuota = 'beta_work_limit' | 'beta_grant_limit';
+type BetaQuota = 'beta_work_limit' | 'beta_grant_limit' | 'beta_quota_unavailable';
 
 export function betaQuotaRefusal(error:unknown):BetaQuota|null {
   // D1 can name the SQLite trigger in the error or in its nested cause.
   for (let depth=0; error instanceof Error && depth<3; depth++, error=error.cause) {
-    const match=/^(?:D1_ERROR: )?(beta_work_limit|beta_grant_limit)(?:: SQLITE_CONSTRAINT.*)?$/.exec(error.message);
+    const match=/^(?:D1_ERROR: )?(beta_work_limit|beta_grant_limit|beta_quota_unavailable)(?:: SQLITE_CONSTRAINT.*)?$/.exec(error.message);
     if (match) return match[1] as BetaQuota;
   }
   return null;
@@ -22,13 +24,40 @@ export function betaEnabled(env:Environment):boolean {
   return env.PUBLIC_BETA_MODE === 'capped-email-v1';
 }
 
+export type BetaBindings = 'web_planning_beta_author' | 'web_planning_beta_project_bindings';
+
+export const betaSecondSchemaReady=`(SELECT count(*) FROM sqlite_master WHERE
+    (type='table' AND name='web_planning_beta_second_project') OR
+    (type='index' AND name='web_planning_beta_second_assigned' AND tbl_name='web_planning_beta_second_project') OR
+    (type='view' AND name='web_planning_beta_project_bindings') OR
+    (type='trigger' AND name='web_planning_beta_second_work_quota' AND tbl_name='web_planning_revision') OR
+    (type='trigger' AND name='web_planning_beta_second_grant_quota' AND tbl_name='web_planning_participation') OR
+    (type='trigger' AND name='web_planning_beta_second_work_guard' AND tbl_name='web_planning_revision') OR
+    (type='trigger' AND name='web_planning_beta_second_grant_guard' AND tbl_name='web_planning_participation'))=7`;
+
+// A Worker may run before the additive migration or against a restored database.
+// Grant second-project access only when both shared limits can be enforced.
+export async function betaProjectBindings(db:Database):Promise<BetaBindings> {
+  const ready=await db.prepare('SELECT 1 WHERE '+betaSecondSchemaReady).first();
+  return ready ? 'web_planning_beta_project_bindings' : 'web_planning_beta_author';
+}
+
+// For queries with a second-slot row named slot. The operator authorizes an
+// existing primary project and owner together, including when enrollment is paused.
+export const currentBetaPrimary=`EXISTS (SELECT 1 FROM web_planning_beta_author b
+  JOIN web_planning_workspace w ON w.workspace_id=b.workspace_id AND w.project_id=b.project_id
+    AND w.owner_login_hash=b.principal_hash AND w.singleton<>1
+  WHERE b.workspace_id=slot.workspace_id AND b.principal_hash=slot.principal_hash AND b.project_id=slot.primary_project_id)`;
+
 // For queries with a publication row named p. An email applicant can only
 // receive a usable return grant for a project enrolled by its current owner.
-export const betaPublicationOwner=`EXISTS(SELECT 1 FROM web_planning_beta_author b
+export function betaPublicationOwner(bindings:BetaBindings){
+  return `EXISTS(SELECT 1 FROM ${bindings} b
   JOIN web_planning_workspace w ON w.workspace_id=b.workspace_id AND w.project_id=b.project_id
     AND w.owner_login_hash=b.principal_hash AND w.singleton<>1
   WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id AND b.principal_hash=p.issuer_hash
     AND w.author_ref=json_extract(p.material,'$.issuer_ref'))`;
+}
 
 export async function betaSchemaReady(db:Database):Promise<boolean> {
   const ready=await db.prepare(`SELECT 1 AS ready WHERE (SELECT COUNT(*) FROM sqlite_master WHERE
@@ -55,12 +84,23 @@ export async function newRequesterStatus(env:Environment, db:Database):Promise<'
   return seats.enrolled < limit ? 'available' : 'full';
 }
 
-export async function betaEnrollment(env:Environment, db:Database, principalHash:string):Promise<BetaEnrollment> {
+export async function betaEnrollment(env:Environment, db:Database, principalHash:string, bindings?:BetaBindings):Promise<BetaEnrollment> {
   if (!betaEnabled(env)) fail('not_found',404);
-  const member=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
-    .bind(env.WORKSPACE_ID,principalHash).first<{project_id:string|null}>();
-  if (member) return {status:'enrolled',projectId:member.project_id};
-  return {status:await newRequesterStatus(env,db),projectId:null};
+  const source=bindings ?? await betaProjectBindings(db);
+  const hasSlots=source==='web_planning_beta_project_bindings';
+  const member=await db.prepare(`SELECT b.project_id${hasSlots ? `, bound.project_id AS second_id,
+      (slot.primary_project_id IS NOT NULL AND slot.project_id IS NULL) AS can_create_second` : ''}
+    FROM web_planning_beta_author b
+    ${hasSlots ? `LEFT JOIN web_planning_beta_second_project slot ON slot.workspace_id=b.workspace_id
+        AND slot.principal_hash=b.principal_hash AND ${currentBetaPrimary}
+      LEFT JOIN web_planning_beta_project_bindings bound ON bound.workspace_id=b.workspace_id
+        AND bound.principal_hash=b.principal_hash AND bound.project_id=slot.project_id` : ''}
+    WHERE b.workspace_id=? AND b.principal_hash=?`).bind(env.WORKSPACE_ID,principalHash)
+    .first<{project_id:string|null;second_id?:string|null;can_create_second?:number}>();
+  if (!member) return {status:await newRequesterStatus(env,db),projectId:null};
+  return {status:'enrolled',projectId:member.project_id,
+    ...(member.second_id ? {secondProjectId:member.second_id} : {}),
+    ...(member.can_create_second ? {secondProjectAvailable:true as const} : {})};
 }
 
 export async function enrollBetaAuthor(env:Environment, db:Database, principalHash:string):Promise<BetaEnrollment> {

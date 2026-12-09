@@ -39,7 +39,7 @@ const applicationModes = {PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_REQUES
 const dataGroups = [
   ['workspace'],
   ['revision','erased','participation','continuation','public_request','beta_author','project_listing'],
-  ['file','intake_event','request_application','return_publication'],
+  ['file','intake_event','request_application','return_publication','beta_second_project'],
   ['file_part'],
 ].map(group => group.map(name => 'web_planning_' + name));
 
@@ -158,6 +158,7 @@ try {
   const upgraded = await snapshot(server.db);
   for (const [table,digest] of Object.entries(before)) assert.equal(upgraded[table],digest,table+' changed during migration');
   assert.equal(upgraded.web_planning_beta_author,hash(canonical([])));
+  assert.equal(upgraded.web_planning_beta_second_project,hash(canonical([])));
   assert.equal(upgraded.web_planning_project_listing,hash(canonical([])));
   assert.equal(upgraded.web_planning_return_publication,hash(canonical([])));
   for (const column of ['grant_id','grant_fingerprint']) {
@@ -168,6 +169,10 @@ try {
   const betaEntry = {...owner(server),betaAuthor:true};
   const current = await createProject(betaEntry,projectInput('B'));
   assert.deepEqual((await listProjects(betaEntry)).projects.map(p=>p.project_id),[current.project.project_id]);
+  await server.db.prepare('INSERT INTO web_planning_beta_second_project (workspace_id,principal_hash,primary_project_id) VALUES (?,?,?)')
+    .bind(current.project.workspace_id,principalHash,current.project.project_id).run();
+  const second = await createProject(betaEntry,projectInput('C'));
+  const secondIssued = await issue(server,second,'Second private project notice.');
   const edition = file('Beta return.\r\n');
   const expires = Date.now() + 86_400_000;
   const terms = file(JSON.stringify({profile:'augnes.return-terms.v1', filename:edition.name, sha256:edition.digest,
@@ -229,9 +234,14 @@ try {
   const decisions = await server.db.prepare('SELECT decision, invalidated_at IS NOT NULL AS invalidated FROM web_planning_request_application WHERE publication_id=? ORDER BY decision')
     .bind(legacyId).all();
   assert.deepEqual(decisions.results,[{decision:null,invalidated:1},{decision:'approved',invalidated:0},{decision:'declined',invalidated:0}]);
-  assert.deepEqual(await betaEnrollment(server.env,server.db,principalHash),{status:'enrolled',projectId:current.project.project_id});
+  assert.deepEqual(await betaEnrollment(server.env,server.db,principalHash),{
+    status:'enrolled',projectId:current.project.project_id,secondProjectId:second.project.project_id,
+  });
   assert.equal((await enrollBetaAuthor(server.env,server.db,hash('new@example.test'))).status,'paused');
-  assert.deepEqual((await listProjects({...owner(server),betaAuthor:true})).projects,[current.project]);
+  const projects = [current.project,second.project].sort((a,b)=>a.project_id.localeCompare(b.project_id));
+  assert.deepEqual((await listProjects({...owner(server),betaAuthor:true})).projects,projects);
+  assert.deepEqual((await readWork(owner(server,second.project),second.saved.work_id)).map(reference),
+    [reference(second.saved),secondIssued.event.item.ref]);
   const restoredEnv = {...server.env,DB:server.db};
   await assert.rejects(readDirectory({...restoredEnv,PUBLIC_PROJECT_DIRECTORY_MODE:undefined},new URLSearchParams()),
     error=>error.code==='directory_unavailable');
@@ -251,7 +261,26 @@ try {
   assert.equal((await readWork(owner(server,old.project),old.saved.work_id))[0].fingerprint,old.saved.fingerprint);
   await revoke(server,current.project,issued);
   await assert.rejects(activeGrant(restoredGuest,issued.grant.id),error=>error.code==='participation_unavailable');
-  console.log(`Beta recovery passed: nonempty 0012 upgrade through ${sourceLedger.at(-1).name}, existing publication and pending, approved and declined applications preserved, withdrawal invalidates pending applications, partial grant pairs refused, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.`);
+  // Losing one aggregate check also affects old Workers and private ingress,
+  // which can write directly to these rows. Verify the storage boundary itself.
+  await server.db.prepare('DROP TRIGGER web_planning_beta_second_work_quota').run();
+  assert.deepEqual(await betaEnrollment(server.env,server.db,principalHash),{status:'enrolled',projectId:current.project.project_id});
+  for (const project of [current.project,second.project]) {
+    const access=owner(server,project);
+    const candidate=makeRevision(access,randomUUID(),headBinding(),randomUUID(),{
+      definition:{goal:'Check restored writes',success_criteria:['Enforce the shared limit'],non_goals:[]},sources:[],
+    },new Date().toISOString());
+    await assert.rejects(append(access,[],candidate),/beta_quota_unavailable/);
+  }
+  await server.db.prepare(sourceSchema.find(row=>row.name==='web_planning_beta_second_work_quota').sql).run();
+  await server.db.prepare('DROP TRIGGER web_planning_beta_second_grant_quota').run();
+  for (const item of [issued,secondIssued]) {
+    await assert.rejects(server.db.prepare(`INSERT INTO web_planning_participation
+      (workspace_id,project_id,grant_id,work_id,recipient_login,recipient_hash,disclosure,disclosure_fingerprint,expires)
+      SELECT workspace_id,project_id,?,work_id,recipient_login,recipient_hash,disclosure,disclosure_fingerprint,expires
+      FROM web_planning_participation WHERE grant_id=?`).bind(randomUUID(),item.grant.id).run(),/beta_quota_unavailable/);
+  }
+  console.log(`Beta recovery passed: nonempty 0012 upgrade through ${sourceLedger.at(-1).name}, both private project bindings restored, partial quota schemas refuse allocations on both projects, existing publication and pending, approved and declined applications preserved, withdrawal invalidates pending applications, partial grant pairs refused, four ordered local Wrangler exports, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.`);
 } finally {
   await stop();
 }

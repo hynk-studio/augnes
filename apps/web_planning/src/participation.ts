@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { Buffer } from 'node:buffer';
 import { binding, boundedText, canonical, exact, fail, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type Revision, type WorkRef } from './contract';
 import { login, type Access } from './access';
-import { betaEnabled, betaSchemaReady } from './beta-enrollment';
+import { betaEnabled, betaProjectBindings, betaSchemaReady } from './beta-enrollment';
 import { exchangeView, fileReturnStatus, type ExchangeFile } from './exchange';
 import { writeExchange } from './exchange-write';
 import { downloadFile, headsCurrent, readEnvelopes, readWork } from './store';
@@ -40,20 +40,27 @@ export function participationDisclosure(g:Pick<Grant,'work_id'|'disclosure'|'dis
   if(!Array.isArray(d.files)||!d.files.length||d.files.length>8||new Set(d.files.map((f:any)=>f.index)).size!==d.files.length)fail('participation_integrity',503);
   return d as Disclosure;
 }
+export const betaSecondTable="SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_second_project'";
+// Raw assignment can withhold an unusable invitation during partial restore.
+// Only the live owner binding authorizes the public route.
+export const assignedBetaPair=`SELECT 1 FROM web_planning_beta_second_project slot
+  WHERE slot.workspace_id=p.workspace_id AND slot.principal_hash=p.issuer_hash AND slot.project_id IS NOT NULL
+    AND p.project_id IN (slot.primary_project_id,slot.project_id)`;
 async function invitationOrigin(s:Access):Promise<string|null> {
   if(!betaEnabled(s.env))return s.betaAuthor?null:s.env.APP_ORIGIN;
   const ready=await betaSchemaReady(s.DB);
-  if(!s.betaAuthor){
-    // An author may also enter through private Access. The project's provenance
-    // determines where its invitation opens, including when an author revisits it.
-    if(!ready && !await s.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_author'").first())
-      return s.env.APP_ORIGIN;
-    const betaProject=await s.DB.prepare(`SELECT 1 FROM web_planning_beta_author b JOIN web_planning_workspace w
-      ON w.workspace_id=b.workspace_id AND w.project_id=b.project_id AND w.owner_login_hash=b.principal_hash
-      WHERE w.singleton<>1 AND b.workspace_id=? AND b.principal_hash=? AND b.project_id=?`)
-      .bind(s.workspace_id,s.principalHash,s.project_id).first();
-    if(!betaProject)return s.env.APP_ORIGIN;
-  }
+  const bindings=await betaProjectBindings(s.DB);
+  const hasSecond=bindings==='web_planning_beta_project_bindings' || !!await s.DB.prepare(betaSecondTable).first();
+  const hasPrimary=ready || !!await s.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_author'").first();
+  if(!hasPrimary && !hasSecond)return s.betaAuthor?null:s.env.APP_ORIGIN;
+  const member=hasPrimary?`EXISTS(SELECT 1 FROM ${bindings} b JOIN web_planning_workspace w
+    ON w.workspace_id=b.workspace_id AND w.project_id=b.project_id AND w.owner_login_hash=b.principal_hash
+    WHERE w.singleton<>1 AND b.workspace_id=p.workspace_id AND b.principal_hash=p.issuer_hash AND b.project_id=p.project_id)`:'0';
+  const project=await s.DB.prepare(`SELECT ${member} AS bound,${hasSecond?`EXISTS(${assignedBetaPair})`:'0'} AS paired
+    FROM (SELECT ? AS workspace_id,? AS issuer_hash,? AS project_id) p`).bind(s.workspace_id,s.principalHash,s.project_id)
+    .first<{bound:number;paired:number}>();
+  if(!project || project.paired && (!project.bound || bindings==='web_planning_beta_author'))return null;
+  if(!project.bound)return s.betaAuthor?null:s.env.APP_ORIGIN;
   if(!ready)return null;
   const origin=s.env.PUBLIC_RECIPIENT_ORIGIN;
   if(!origin || (s.betaAuthor && origin!==s.env.APP_ORIGIN))return null;

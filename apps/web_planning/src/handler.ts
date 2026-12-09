@@ -713,7 +713,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     return json({outcome:"saved",saved,head:headBinding(chain.at(-1)),replayed:!!previousRequest});
   } catch(error) {
     const quota=betaQuotaRefusal(error);
-    if(quota)return json({error:quota},409);
+    if(quota)return json({error:quota},quota==='beta_quota_unavailable'?503:409);
     // A failed/ambiguous storage operation is unavailable, never empty or proof of noncommit.
     return json({error:error instanceof Refusal?error.code:"storage_unavailable"},error instanceof Refusal?error.status:503);
   }
