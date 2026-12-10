@@ -210,3 +210,19 @@ For a follow-up in Augnes, save the revised judgment in the original work or
 cite its exact revision in a related follow-up. See [rechecking decisions
 after a source changes](https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md#recheck-decisions-after-a-source-changes)
 and [adapting a permitted method](https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md#use-a-permitted-method-for-a-different-task-1629).
+
+## Resume an edition and share a follow-up
+
+In **Your work**, open the saved edition. **Resume this work** identifies the
+current revision, the revision where the owner recorded a decision, the
+original request attachments and the currently adopted file. A later recipient
+proposal has its own attribution. These controls also work on other private
+work. The owner file client's `resume` and `continue-project` commands return
+the same revision, roles and exact attachment references as the editor.
+
+In **Share work**, the owner can save a follow-up question and choose the
+earlier revision or source note it refers to. For a statistical comparison,
+select the applicable edition, period, reference date, region, unit,
+denominator and correction. The recipient can reopen the cited evidence and
+earlier question versions. Their live grant controls which work they can read
+and how many updates they can record.
