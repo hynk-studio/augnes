@@ -28,6 +28,7 @@ function reportError(text,focus=true){status(text);if(accessLost||!focus)return;
 function deny(){
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
+  openedResume=null;
   clearNewsDraft();
   newsOriginal=null;
   preparedResearchReview=null;stagedResearchReviews.clear();
@@ -45,7 +46,7 @@ async function request(path,body){
     if(saved && ['work_erased','work_not_found'].includes(code)){
       const own='/api/work/'+saved.work_id;
       if([own,own+'/history',own+'/history?view=notes',own+'/context',own+'/save'].includes(path)){
-        const panel=$('work-record');panel.dataset.unavailable=saved.work_id;
+        openedResume=null;const panel=$('work-record');panel.dataset.unavailable=saved.work_id;
         panel.replaceChildren(recordElement('p','This work is no longer available.'));
       }
     }
@@ -132,7 +133,22 @@ function showWorkingSource(panel,note){
   }
   if(changes.children.length){panel.append(heading,changes);panel.hidden=false;}
 }
+let openedResume=null;
+function openResumeFile(row,link,file,kind){
+  let reading=false;
+  async function read(task){
+    if(reading || accessLost || !row.isConnected)return;
+    reading=true;
+    try {await task();}
+    catch(error){if(!accessLost && row.isConnected)reportError(messages[error.message]??'This exact file could not be opened.');}
+    finally {reading=false;}
+  }
+  link.onclick=event=>{event.preventDefault();read(()=>downloadExchangeFile(file));};
+  addOriginalFileReader(row,file,null,{runRead:read,label:kind+' '+file.name});
+}
 async function showOwnerRecord(head,citation=null){
+  const resume=head && openedResume && openedResume.head.work_id===head.work_id && openedResume.head.fingerprint===head.fingerprint ? openedResume : null;
+  const options={workingSource:showWorkingSource,resume,openFile:openResumeFile};
   const panel=$('work-record');
   panel.replaceChildren();
   panel.hidden=!head;
@@ -142,7 +158,24 @@ async function showOwnerRecord(head,citation=null){
     return;
   }
   if(!citation){
-    panel.append(recordWorkspace(head,head,null,{workingSource:showWorkingSource}));
+    const record=recordWorkspace(head,head,null,options);
+    panel.append(record);
+    if(!options.resume){
+      // Saves return a revision. Reopen the scoped projection without making a
+      // successful write depend on another read or mixing it with a later head.
+      try{
+        const {resume}=await api('/api/work/'+head.work_id);
+        if(saved!==head || !record.isConnected || !resume)return;
+        if(resume.head.fingerprint!==head.fingerprint){
+          record.prepend(recordElement('p','This work changed. Refresh to read its current next action.'));
+          return;
+        }
+        openedResume=resume;record.prepend(resumeSection(resume,openResumeFile));
+      }catch(error){
+        if(accessLost)throw error;
+        if(record.isConnected)record.prepend(recordElement('p','The resume information could not be read. Refresh the work to try again.'));
+      }
+    }
     return;
   }
   let revision=citedRecord([head],citation,scope);
@@ -157,9 +190,9 @@ async function showOwnerRecord(head,citation=null){
     }
     if(accessLost || saved!==head || !pendingRead.isConnected)return;
   }
-  panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,{workingSource:showWorkingSource}));
+  panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,options));
 }
-async function show(r=null,exchanges=null,releaseWaitCount,citation=null){const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=null){openedResume=resume;const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   stagedResearchReviews.clear();clearResearchReview(r);
   editingNewsArticle=false;
   $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
@@ -279,7 +312,7 @@ async function openWork(id,listed=null,record=null,citation=null,fromLocation=fa
     (record&&!data.exchanges.items.some(x=>x.ref.work_id===id&&x.ref.revision===record.revision&&x.ref.fingerprint===record.fingerprint))){
     status('The selected version could not be confirmed. Refresh the work list.');return;
   }
-  work=id;await show(data.saved,data.exchanges,data.release_wait_count??0,citation);
+  work=id;await show(data.saved,data.exchanges,data.release_wait_count??0,citation,data.resume);
   if(accessLost||epoch!==openEpoch||saved!==data.saved)return;
   if(!fromLocation)setWorkLocation(id);
   fitWorkNavigation();

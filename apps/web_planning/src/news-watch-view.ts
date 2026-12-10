@@ -1,13 +1,31 @@
 import { newsWatchFields, newsWatchHeading } from './news-watch-format';
+import { droughtComparisonPath, droughtDates, droughtQuestion } from './news-watch-drought';
 import { escape } from './page';
 
 export function newsWatchDialog(deskPrefix: string, projectName: string) {
   const format = escape(JSON.stringify({ heading: newsWatchHeading, fields: newsWatchFields }));
+  const dateOptions = '<option value="">Choose a map date</option>' +
+    droughtDates.map(date => `<option value="${date}">${date}</option>`).join('');
   return `<dialog id="news-watch-dialog" data-desk-prefix="${deskPrefix}" data-draft-format="${format}" aria-labelledby="news-watch-heading">
   <div class="section-heading"><h2 id="news-watch-heading" tabindex="-1">Use a template</h2><button type="button" id="news-watch-close">Close</button></div>
   <div id="news-watch-picker"><button type="button" id="choose-news-watch">News Watch</button>
     <p>Track a developing story across editions. Each article can reopen the editorial rules it followed.</p></div>
   <p id="news-watch-status" role="status" tabindex="-1"></p>
+  <details id="news-drought" hidden><summary>Compare official drought editions</summary>
+    <p>Check two archived U.S. Drought Monitor maps and read a draft interpretation with its source tables.</p>
+    <form id="news-drought-form" method="dialog" data-route="${droughtComparisonPath}">
+      <fieldset><legend>Reporting question</legend>
+        <label><input id="news-drought-question" type="checkbox" name="question" value="${droughtQuestion.id}" required>
+          ${escape(droughtQuestion.label)}</label>
+      </fieldset>
+      <label for="news-drought-previous">Previous map date</label>
+      <select id="news-drought-previous" name="previous" required>${dateOptions}</select>
+      <label for="news-drought-current">Current map date</label>
+      <select id="news-drought-current" name="current" required>${dateOptions}</select>
+      <button type="submit">Compare editions</button>
+    </form>
+    <p role="status" id="news-drought-status"></p><div id="news-drought-result"></div>
+  </details>
   <form id="news-watch-setup" hidden><fieldset id="news-watch-settings"><legend>Project editorial rules</legend>
     <p>Save a copy of these rules in your project, then draft your first article. Articles include the rules they cite. Keep private operations notes in separate work.</p>
     <label for="news-watch-coverage">Coverage</label><input id="news-watch-coverage" required maxlength="240" value="Public claims and the evidence that could change them">

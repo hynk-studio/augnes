@@ -47,7 +47,11 @@ export async function checkReleaseWaitAgent({start, root, passed}) {
     assert.deepEqual(await cli('tasks'), {project:project.name, ...rawList});
     assert.deepEqual((await cli('continue-project', project.project_id, setup)).saved, original);
     assert.deepEqual(await cli(setup, 'context'), original);
-    assert.deepEqual(await cli(setup, 'resume'), {saved:original});
+    const opened=await cli(setup, 'resume');
+    assert.deepEqual(opened.saved,original);
+    assert.deepEqual(opened.resume.head,{work_id:original.work_id,...headBinding(original)});
+    assert.equal(opened.resume.permission.can_record_owner_decision,true);
+    assert(!('release_waits' in opened));
     const planning = (await openFileTask(setup)).planning;
     const participantPath = path.join(root, 'release-participant.json');
     await writeFile(participantPath, JSON.stringify({...JSON.parse(await readFile(setup, 'utf8')),
@@ -120,8 +124,12 @@ export async function checkReleaseWaitAgent({start, root, passed}) {
       draft.notes.splice(index, 1);
       draft.material_edits.splice(index, 1);
       const removed = (await planning.save(await planning.prepare(headBinding(saved), draft))).saved;
-      assert.deepEqual(await planning.resume(), {saved:removed});
-      assert.deepEqual(await projectClient.continuation(), {saved:removed});
+      const reopened=await planning.resume();
+      assert.deepEqual(reopened.saved,removed);
+      assert.deepEqual(reopened.resume.head,{work_id:removed.work_id,...headBinding(removed)});
+      assert(!('release_waits' in reopened));
+      assert(!('release_wait_check' in reopened));
+      assert.deepEqual(await projectClient.continuation(),reopened);
       assert(!('release_wait_count' in (await projectClient.tasks()).items.find(item => item.work_id === removed.work_id)));
       assert.equal(calls, 4, 'ordinary work with no selected release condition never calls the release check');
     } finally { globalThis.fetch = realFetch; }

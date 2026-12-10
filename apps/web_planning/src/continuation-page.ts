@@ -1,5 +1,11 @@
 import { sharedHomeEnabled, type Access } from './access';
 import { escape } from './page';
+import { questionFields } from './follow-up-questions';
+
+const conditionLabels = {
+  edition:'Source edition or release', period:'Period', as_of:'Reference date or time', region:'Region',
+  unit:'Unit', denominator:'Denominator', correction:'Correction',
+};
 import { workspaceHeader, type WorkspaceEntry } from './workspace-home';
 export function continuationPage(s:Access,csrf:string,id:string,mode:'manage'|'continue'|'read-only',entry:WorkspaceEntry) {
   const manage=mode==='manage',readOnly=mode==='read-only';
@@ -12,6 +18,16 @@ export function continuationPage(s:Access,csrf:string,id:string,mode:'manage'|'c
   <section id="work-context">${manage?'':'<h1>Shared work</h1>'}</section>
   ${manage?`<p>Both permissions include this work’s complete history, attached files and reference metadata. You choose whether the recipient can also append attributed updates. The recipient cannot change your purpose or selected material, erase work, grant access, or open other work. Other participants' recorded updates are part of this disclosure.</p>
   ${sharedHomeEnabled(s.env)?'<p>The recipient can sign in with this email and find the work on their home page.</p>':''}
+  <details id="question-editor"><summary>Prepare a follow-up question</summary>
+  <form id="question-form"><fieldset id="question-fields" disabled>
+  <label for="question-previous">Saved question</label><select id="question-previous"></select><small id="question-target-status" role="status"></small>
+  <label for="question-text">Question for the next person</label><textarea id="question-text" maxlength="500" required></textarea>
+  <label for="question-revision">Work revision the question refers to</label><select id="question-revision" required></select>
+  <label for="question-source">Original source note</label><select id="question-source"></select>
+  <p>Record the details this question depends on. Enter “Unknown” when a relevant value is missing.</p>
+  ${questionFields.map(field=>`<label for="question-${field}">${conditionLabels[field]}</label><input id="question-${field}" maxlength="500">`).join('')}
+  <p>Saving adds a question to this work. Its recipients can reopen the cited revision. Replacing a question preserves its earlier version in history.</p>
+  <button type="submit" id="question-save">Save follow-up question</button></fieldset></form></details>
   <form id="grant-form"><fieldset id="grant-fields"><label for="recipient">${sharedHomeEnabled(s.env)?'Recipient email':'Admitted sign-in email'}</label><input type="email" id="recipient" required>
   <label for="obligation">Purpose of sharing or work to carry forward</label><textarea id="obligation" required maxlength="500"></textarea>
   <label for="expires">Access ends</label><input type="datetime-local" id="expires" required>

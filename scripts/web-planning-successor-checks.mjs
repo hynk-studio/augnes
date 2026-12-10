@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkFollowUpQuestions } from './web-planning-follow-up-checks.mjs';
 import { checkHandoffEvidence } from './web-planning-handoff-evidence-checks.mjs';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
@@ -28,7 +29,11 @@ export function checkContinuationDirectionBudget(){
 }
 export async function checkWorkContinuation({start,root,passed}) {
   checkContinuationDirectionBudget();
-  const s=await start('work-succession',{bindings:bindings(),migrationsFolder:await migrationPrefix(root,11)}),entry=await session(s,'A');
+  const participants=bindings();
+  participants.LOCAL_OTHER_LOGIN='rates-reader@example.test';
+  participants.LOCAL_OTHER_SESSION=randomUUID();
+  participants.PROJECT_ADMITTED_EMAILS=JSON.stringify([participants.LOCAL_PARTICIPANT_LOGIN,participants.LOCAL_OTHER_LOGIN]);
+  const s=await start('work-succession',{bindings:participants,migrationsFolder:await migrationPrefix(root,11)}),entry=await session(s,'A');
   const created=await ok(entry,'/api/projects',input('A')),other=await ok(entry,'/api/projects',{...input('A'),name:'Unshared project'});
   const p=created.project,id=p.continuation_work_id,owner=await session(s,'A',p),work='/api/work/'+id,grants=work+'/continuation';
   let head=created.saved;
@@ -214,6 +219,7 @@ export async function checkWorkContinuation({start,root,passed}) {
   passed('successor files: exact UTF-8/CRLF bytes, original filename and digest remain scoped to the granted revision; foreign fingerprints and revoked access refuse');
   passed('local reader: same-name historical and exchange attachments support a report saved to the original work and read back after reopening');
   await checkHandoffEvidence(s,entry,passed);
+  await checkFollowUpQuestions(s,entry,passed);
   await checkSharedHome(s,root,entry,passed);
 }
 

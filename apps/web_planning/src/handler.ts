@@ -3,7 +3,7 @@ import { CONTRIBUTION_EXPORT } from './contribution-contract';
 import { retainContribution, contributionWorks, returnContribution } from './contributions';
 import { HANDOFF_EXPORT } from './handoff-evidence';
 import { CONTINUATION_EXPORT } from './continuation-contract';
-import { activeContinuation, continuationContext, continuationView, createContinuation, listContinuations, revokeContinuation, resolveContinuation, writeContinuation } from './continuation';
+import { activeContinuation, continuationContext, continuationView, createContinuation, listContinuations, revokeContinuation, resolveContinuation, saveFollowUpQuestion, writeContinuation } from './continuation';
 import { continuationPage } from './continuation-page';
 import continuationClient from './continuation-client.js.txt?raw';
 import recordWorkspaceClient from './record-workspace.js.txt?raw';
@@ -29,6 +29,9 @@ import { betaFileRoute, betaProjectRoute, betaPublicationRoute, betaStartSection
 import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
 import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
+import { droughtComparisonPath, readDroughtComparison } from './news-watch-drought';
+import { readWorkResume } from './work-resume';
+import { followUpView } from './follow-up-questions';
 import newsWatchClient from './news-watch-client.js.txt?raw';
 import { directoryEnabled, ownerListing, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
@@ -248,7 +251,10 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(successor[1]==='continue'&&!suffix&&request.method==='GET'){
         const csrf=csrfToken(access,request);result=html(continuationPage(access,csrf,successor[2],context.g.max_updates===0?'read-only':'continue',workspaceNavigation(env,principal)),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(successor[1]!=='api/continuation')fail('scope_denied',403);
-      else if(request.method==='GET'&&!suffix)result=json(continuationView(access,context));
+      else if(request.method==='GET'&&!suffix){
+        const view=continuationView(access,context);
+        result=json({...view,resume:await readWorkResume(access,context.chain,view)});
+      }
       else if(request.method==='GET'&&suffix==='/setup')result=new Response(JSON.stringify({format:'augnes_web_continuation.v1',origin:env.APP_ORIGIN,
         workspace_id:access.workspace_id,project_id:access.project_id,work_id:context.g.work_id,grant_id:successor[2]}),
         {headers:{...headers,'Content-Type':'application/json','Content-Disposition':'attachment; filename=continuation-setup.json'}});
@@ -437,11 +443,16 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
       if(path==="/api/project" && !url.search) return json({workspace_id:access.workspace_id,project_id:access.project_id,
         author_ref:access.author_ref,name:access.projectName || "Private planning workspace",continuation_work_id:access.continuationWork??null,tasks:"/api/works"});
-      if(path==='/api/project/news-watch' && !url.search) return json(await readNewsWatchDesk(access));
+      if(path===droughtComparisonPath) return json(readDroughtComparison(url.searchParams));
+      if(path==='/api/project/news-watch' && !url.search) {
+        const response=json(await readNewsWatchDesk(access));
+        response.headers.set('Link','<'+droughtComparisonPath+'>; rel="related"; type="application/json"; title="Compare official drought editions"');
+        return response;
+      }
       if(path==='/api/project/continuation'&&!url.search){
         if(!access.continuationWork)fail('project_continuation_unavailable',404);
         const chain=await readWork(access,access.continuationWork);if(!chain.length)fail('project_continuation_unavailable',404);
-        return json({saved:chain.at(-1),...releaseWaitCount(chain)});
+        return json({saved:chain.at(-1),resume:await readWorkResume(access,chain),...releaseWaitCount(chain)});
       }
       if(path==="/api/works/search") {
         if([...url.searchParams.keys()].some(k=>k!=="q"&&k!=="cursor") || url.searchParams.getAll("q").length!==1 ||
@@ -496,7 +507,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
           if(match[2]==="reading-export")return new Response(readableExport(chain,"files" in value?value.files:[]),{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=authored-work.html","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
           return new Response(canonical(value),{headers:{...headers,"Content-Type":"application/json","Content-Disposition":"attachment; filename=planning-work.json"}});
         }
-        return json(match[2]==="history"?{revisions:chain}:{saved:chain.at(-1),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
+        return json(match[2]==="history"?{revisions:chain,...followUpView(chain)}:{saved:chain.at(-1),resume:await readWorkResume(access,chain),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
       }
       fail("not_found",404);
     }
@@ -537,8 +548,11 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     const publishing=path.match(/^\/api\/work\/([a-f0-9-]+)\/public-requests\/(create|resolve|revoke)$/);
     if(publishing&&UUID.test(publishing[1]))return json(await (publishing[2]==='create'?createPublicRequest(access,publishing[1],input):publishing[2]==='resolve'?resolvePublicRequest(access,publishing[1],input):revokePublicRequest(access,publishing[1],input)));
-    const continuing=path.match(/^\/api\/work\/([a-f0-9-]+)\/continuation\/(create|revoke|resolve)$/);
-    if(continuing&&UUID.test(continuing[1]))return json(await (continuing[2]==='create'?createContinuation(access,continuing[1],input):continuing[2]==='resolve'?resolveContinuation(access,continuing[1],input):revokeContinuation(access,continuing[1],input)));
+    const continuing=path.match(/^\/api\/work\/([a-f0-9-]+)\/continuation\/(create|revoke|resolve|question)$/);
+    if(continuing&&UUID.test(continuing[1])){
+      const action={create:createContinuation,revoke:revokeContinuation,resolve:resolveContinuation,question:saveFollowUpQuestion};
+      return json(await action[continuing[2] as keyof typeof action](access,continuing[1],input));
+    }
     const grant=path.match(/^\/api\/work\/([a-f0-9-]+)\/participation\/(create|revoke)$/);
     if(grant&&UUID.test(grant[1]))return json(await (grant[2]==='create'?createGrant(access,grant[1],input):revokeGrant(access,grant[1],input)));
     const text=path.match(/^\/api\/work\/([a-f0-9-]+)\/(exchange-files|files)\/([1-9][0-9]{0,15})\/([a-f0-9]{64})\/([0-7])\/text$/);

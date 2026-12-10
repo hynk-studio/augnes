@@ -42,7 +42,67 @@ function recordNoteLink(text,ref) {
   return link;
 }
 
-function recordHandoff(revision) {
+function resumeSection(view,openFile) {
+  const section=recordElement('section',null,'record-resume');
+  section.setAttribute('aria-label','Resume this work');
+  section.append(recordElement('h2','Resume this work · revision '+view.head.revision));
+  const labels={owner_decision:'Owner’s recorded next action',recipient_proposal:'Recipient’s proposed next step',
+    request:'Next action in the request',return:'Next action proposed in the return',next_check:'Next check',
+    open_question:'Open question',follow_up:'Follow-up question',comparison_question:'Next question from comparison'};
+  for(const step of view.next_steps){
+    const group=recordElement('div');
+    group.append(recordElement('h3',labels[step.kind]+' · revision '+step.basis.revision),recordElement('p',step.text));
+    if(step.follow_up) {
+      const q=step.follow_up,details=recordElement('dl');
+      const labels={edition:'Source edition',period:'Period',as_of:'As of',region:'Region',unit:'Unit',denominator:'Denominator',correction:'Correction'};
+      for(const [key,value] of Object.entries(q.conditions))details.append(recordPair(labels[key],value??'Unknown'));
+      group.append(details);
+      group.append(recordNoteLink('Reopen saved question · revision '+q.ref.revision,q.ref));
+      if(q.previous)group.append(recordNoteLink('Read previous question · revision '+q.previous.revision,q.previous));
+      if(q.source_ref)group.append(recordNoteLink('Read the cited note · revision '+q.basis.revision,{...q.basis,source_ref:q.source_ref}));
+      else group.append(recordElement('p','Source work · revision '+q.basis.revision));
+    }
+    section.append(group);
+  }
+  if(!view.next_steps.length)section.append(recordElement('p','No next action is recorded.'));
+  const access=view.permission;
+  const rights=access.can_record_owner_decision?'Work owner · You can record a decision on returned files.':
+    access.can_submit_recipient_update?'Recipient · You can submit an update within this grant.':
+    access.role==='continue-work-v1'?'Recipient · Read only. The update allowance has been used.':'Recipient · Read only.';
+  section.append(recordElement('p',rights));
+  function fileGroup(title,files,empty,kind){
+    const group=recordElement('div');group.append(recordElement('h3',title));
+    for(const file of files){
+      const row=recordElement('div',null,'resume-file');
+      const link=recordElement('a',file.name+' · revision '+file.ref.revision);
+      link.setAttribute('aria-label','Download '+kind+' '+file.name+' · revision '+file.ref.revision);
+      link.href=file.download;link.download=file.name;
+      row.append(link);
+      if(openFile)openFile(row,link,file,kind);
+      group.append(row);
+    }
+    if(!files.length)group.append(recordElement('p',empty));
+    section.append(group);
+  }
+  function showChoice(choice){
+    fileGroup('Original request files',choice.originals.files,
+      choice.originals.status==='unavailable'?'The original request is unavailable in this view.':'No original request file is recorded.','original request file');
+    const states={ended:'The owner ended use of this file.',no_longer_selected:'The previously adopted file is no longer selected.',
+      deferred:'The owner deferred adoption.',declined:'The owner declined adoption.'};
+    const basis=choice.decision?' · '+choice.decision.outcome+' at revision '+choice.decision.basis.revision:'';
+    fileGroup('Adopted file'+basis,choice.adoption.file?[choice.adoption.file]:[],states[choice.adoption.status]??'No adopted file is recorded.','adopted file');
+  }
+  if(view.open_exchange){
+    const active=view.open_exchange;
+    fileGroup('Original files for the latest '+active.kind+' · revision '+active.basis.revision,
+      active.originals.files,'No original file accompanied this request.','original request file');
+  }
+  showChoice(view);
+  for(const other of view.other_adoptions)showChoice(other);
+  return section;
+}
+
+function recordHandoff(revision,showFallback=true) {
   const section=recordElement('section',null,'record-handoff'), log=recordElement('dl',null,'record-log');
   section.append(recordElement('h3','Handoff'),log);
   if(revision.predecessor)log.append(recordPair('Previous save','Revision '+(revision.revision-1)));
@@ -59,9 +119,9 @@ function recordHandoff(revision) {
     log.append(recordPair('Recorded decision',use.decision),recordPair('Recorded next step',use.next_action));
   }else if(revision.exchange?.next_action){
     log.append(recordPair('Next action in '+revision.exchange.kind,revision.exchange.next_action));
-  }else if(revision.relations?.review?.next_question){
+  }else if(showFallback && revision.relations?.review?.next_question){
     log.append(recordPair('Next question from comparison',revision.relations.review.next_question));
-  }else{
+  }else if(showFallback){
     for(const note of revision.sources){
       if(['Next check','Open question'].includes(note.why_included))log.append(recordPair(note.why_included,note.bounded_summary));
     }
@@ -87,6 +147,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
     return box;
   }
   const historical=revision.fingerprint!==head.fingerprint;
+  if(!historical && options.resume && options.resume.head.work_id===head.work_id && options.resume.head.fingerprint===head.fingerprint)
+    box.append(resumeSection(options.resume,options.openFile));
   if(historical){
     const loaded=revision.revision>head.revision?'The editor is based on revision ':'Current work is revision ';
     box.append(recordElement('p','Cited revision '+revision.revision+' · '+loaded+head.revision+'.'));
@@ -157,6 +219,6 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
     }
     select(Math.max(0,sources.findIndex(n=>n.source_ref===selectedRef)));
   }else box.append(recordElement('p','This revision has no selected source notes.'));
-  box.append(recordHandoff(revision));
+  box.append(recordHandoff(revision,historical || !('resume' in options)));
   return box;
 }

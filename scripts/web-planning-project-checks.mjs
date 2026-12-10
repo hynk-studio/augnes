@@ -21,7 +21,7 @@ const upload = (name, text) => {
 };
 const bindings = () => ({ PROJECT_ENTRY_MODE: 'admitted-private-v1', PROJECT_ADMITTED_EMAILS: JSON.stringify([contributor]),
   PARTICIPATION_MODE: 'verified-recipient-v1', LOCAL_PARTICIPANT_SESSION: randomUUID(), LOCAL_PARTICIPANT_LOGIN: contributor });
-const principalCookie = (s, actor) => 'web_planning_local=' + (actor === 'B' ? s.env.LOCAL_PARTICIPANT_SESSION : s.env.LOCAL_SESSION);
+const principalCookie = (s, actor) => 'web_planning_local=' + (actor === 'C' ? s.env.LOCAL_OTHER_SESSION : actor === 'B' ? s.env.LOCAL_PARTICIPANT_SESSION : s.env.LOCAL_SESSION);
 async function agentSession(server, actor, use) {
   const keys = ['AUGNES_WEB_ORIGIN', 'AUGNES_WEB_FIXTURE_COOKIE', 'AUGNES_WEB_PROJECT_ID'];
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));

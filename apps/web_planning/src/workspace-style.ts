@@ -138,6 +138,12 @@ body > footer { border-top: 1px solid var(--line); padding: 1.1rem 4vw; }
 
 /* The saved material and its review share one reading position. */
 .record-workspace { container: saved-record / inline-size; min-width: 0; margin-block: 1rem; }
+.record-resume { border-inline-start: 3px solid var(--action); background: var(--surface); padding: .75rem 1rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
+.record-resume h2 { margin: 0; }
+.record-resume h3 { margin: .8rem 0 .15rem; font-size: 1rem; }
+.record-resume p { margin: .25rem 0; white-space: pre-wrap; }
+.record-resume a + a { margin-inline-start: .7rem; }
+.resume-file > :is(a,button) { margin-inline-end: .7rem; }
 .record-spread { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); align-items: start; gap: clamp(.85rem,3vw,2rem); }
 .record-spread > * { min-width: 0; }
 .record-source, .record-evidence { margin: 0; padding: clamp(.8rem,2vw,1.25rem); background: var(--desk); color: var(--desk-ink); border-radius: 4px; overflow-wrap: anywhere; }
@@ -215,4 +221,5 @@ canvas[data-original-png]{display:block;max-width:100%;height:auto;margin-block:
 #news-watch-dialog form button { margin-block-start: .8rem; }
 #news-watch-saved-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
 .news-watch-context { display: flex; flex-wrap: wrap; gap: .65rem 1rem; align-items: center; margin-block: 1rem; }
+#news-drought-result table :is(th,td):last-child { text-align: end; }
 `;

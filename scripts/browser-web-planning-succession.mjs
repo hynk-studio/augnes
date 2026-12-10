@@ -120,13 +120,17 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
       const candidates=[...document.querySelectorAll('#work-context h3, #work-context p')];
       const elements=${JSON.stringify(passages)}.map(text=>candidates.find(el=>el.textContent===text));
       if(elements.some(el=>!el))throw Error('Missing a decision or proposal passage');
-      elements[0].scrollIntoView({block:'start',behavior:'instant'});
-      const bounds=elements.map(el=>{
+      const textBounds=()=>elements.map(el=>{
         const range=document.createRange();
         range.selectNodeContents(el);
         return range.getBoundingClientRect();
       });
-      const viewport=window.visualViewport;
+      const before=textBounds(),viewport=window.visualViewport;
+      const top=Math.min(...before.map(r=>r.top)),bottom=Math.max(...before.map(r=>r.bottom));
+      // Test whether the whole group can be read together, not whether a single
+      // heading aligns to an exact pixel at the top of the viewport.
+      window.scrollBy({top:(top+bottom)/2-(viewport.offsetTop+viewport.height/2),behavior:'instant'});
+      const bounds=textBounds();
       const visible=bounds.every(r=>r.width>0 && r.height>0 &&
         r.top>=viewport.offsetTop && r.bottom<=viewport.offsetTop+viewport.height &&
         r.left>=viewport.offsetLeft && r.right<=viewport.offsetLeft+viewport.width);

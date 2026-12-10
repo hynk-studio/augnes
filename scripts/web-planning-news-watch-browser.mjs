@@ -96,6 +96,32 @@ async function openNewsWatch(page, checkCollapsedShelf = false) {
   await click(page, '#choose-news-watch', 'News Watch');
 }
 
+async function checkDroughtEditions(page) {
+  await click(page, '#news-drought > summary');
+  await click(page, '#news-drought-question');
+  const dates = {'#news-drought-previous': '2026-12-01', '#news-drought-current': '2026-12-08'};
+  await fill(page, dates);
+  await click(page, '#news-drought-form button', 'Compare editions');
+  await ready(page, 'document.querySelector("#news-drought-result table")?.checkVisibility()', 'draft comparison appears');
+  assert.match(await readText(page, '#news-drought-status'), /Draft for review.*decreased by 3\.77 percentage points/);
+  const cells = await page.eval('Array.from(document.querySelectorAll("#news-drought-result tbody tr"), row => Array.from(row.cells, cell => cell.textContent))');
+  assert.deepEqual(cells, [['2026-12-01','2026-12-07','37.83'], ['2026-12-08','2026-12-14','34.06']]);
+  assert.match(await readText(page, '#news-drought-result'), /-3\.77 percentage points/);
+  assert.match(await readText(page, '#news-drought-result'), /residents exposed to drought remains unmeasured/);
+  await click(page, '#news-drought-result > details > summary');
+  const raw = await page.eval('Array.from(document.querySelectorAll("#news-drought-result details details"), el => ({title:el.querySelector("summary").textContent, csv:el.querySelector("pre").textContent, url:el.querySelector("a").href}))');
+  assert.equal(raw.length, 4);
+  for (const source of raw) {
+    assert(source.csv.includes(',CONUS,') && source.url.startsWith('https://usdmdataservices.unl.edu/'));
+  }
+  await fill(page, {'#news-drought-current': '2026-12-01', '#news-drought-previous': '2026-12-08'});
+  assert.equal(await page.eval('document.querySelector("#news-drought-result").childElementCount'), 0, 'changing selection clears the earlier draft');
+  await click(page, '#news-drought-form button', 'Compare editions');
+  await ready(page, 'document.querySelector("#news-drought-status").textContent.includes("Review required")', 'reversed editions are held');
+  assert.equal(await page.eval('document.querySelector("#news-drought-result").childElementCount'), 0);
+  await click(page, '#news-drought > summary');
+}
+
 async function recoverCommittedSave(page, {urlPattern, submit, recover, confirmed}) {
   const posts = [];
   const record = ({method, params}) => {
@@ -299,6 +325,7 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   const name = fresh ? 'new-desk-editor' : 'existing-desk-editor';
   let page = await enrollAndCreate(browser, origin, name, fresh);
   if (!fresh) await openNewsWatch(page, true);
+  if (!fresh) await checkDroughtEditions(page);
   const subject = fresh ? 'River readings' : 'Station openings';
   const standard = 'Quote the first dated observation for ' + subject + '.';
   const amended = 'Require two dated observations for ' + subject + '.';
