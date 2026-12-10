@@ -1,9 +1,69 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { headBinding, makeRevision, normalizePayload, reference } from '../apps/web_planning/src/contract.ts';
 import { newsWatchDeskId } from '../apps/web_planning/src/news-watch.ts';
+import { droughtComparisonPath, readDroughtComparison } from '../apps/web_planning/src/news-watch-drought.ts';
 import { append } from '../apps/web_planning/src/store.ts';
 import { planningDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
+
+const earlier = '2026-12-01', later = '2026-12-08';
+const selection = {question: 'conus-d1-weekly-area', previous: earlier, current: later};
+
+export async function checkDroughtArchive() {
+  const archive = JSON.parse(await readFile(new URL('../apps/web_planning/src/news-watch-drought-archive.json', import.meta.url), 'utf8'));
+  const params = new URLSearchParams(selection);
+  const result = readDroughtComparison(params);
+  assert.equal(result.status, 'draft_for_review');
+  assert.deepEqual(result.comparison.previous, {map_date: earlier, valid_through: '2026-12-07', d1_plus_percent: 37.83});
+  assert.deepEqual(result.comparison.current, {map_date: later, valid_through: '2026-12-14', d1_plus_percent: 34.06});
+  assert.deepEqual(result.comparison.change, {value: -3.77, unit: 'percentage points', direction: 'decreased'});
+  assert.match(result.message, /decreased by 3\.77 percentage points/);
+  assert.equal(result.comparison.denominator, 'total CONUS area');
+  assert.equal(result.comparison.population_exposure.status, 'unmeasured');
+  assert.equal(result.comparison.population_exposure.value, null);
+  assert.deepEqual(result.comparison.evidence.map(s => [s.map_date, s.role]),
+    [[earlier, 'cumulative'], [earlier, 'exclusive'], [later, 'cumulative'], [later, 'exclusive']]);
+  for (const item of result.comparison.evidence) {
+    assert.equal(item.csv, archive[item.map_date][item.role].csv);
+    assert.equal(createHash('sha256').update(item.csv).digest('hex'), item.sha256);
+    assert.equal(item.official_url, archive[item.map_date][item.role].url);
+  }
+
+  function held(response, reason) {
+    assert.equal(response.status, 'review_required');
+    assert.equal(response.comparison, null);
+    assert.match(response.message, reason);
+  }
+  for (const [query, reason] of [
+    [{}, /Select the reporting question/], [{question: selection.question, previous: earlier}, /Select the reporting question/],
+    [{...selection, question: 'residents'}, /area question/], [{...selection, previous: later}, /one week after/],
+    [{...selection, previous: later, current: earlier}, /one week after/], [{...selection, current: '2026-12-15'}, /archived/],
+    [params.toString() + '&current=' + later, /Select the reporting question/], [{...selection, unit: 'population'}, /Select the reporting question/],
+  ]) held(readDroughtComparison(new URLSearchParams(query)), reason);
+
+  for (const [edit, reason] of [
+    [a => { delete a[later].exclusive; }, /missing/],
+    [a => { a[later].cumulative.url = a[later].cumulative.url.replace('AreaPercent', 'Population'); }, /area-percent source/],
+    [a => { a[later].exclusive.url = a[later].cumulative.url; }, /area-percent source/],
+    [a => { a[later].exclusive.csv = a[later].cumulative.csv; }, /statistic format/],
+    [a => { a[later].cumulative.csv = a[earlier].cumulative.csv; }, /map date/],
+    [a => { a[later].exclusive.csv = a[later].exclusive.csv.replace('CONUS', 'US'); }, /region/],
+    [a => { a[later].exclusive.csv = a[later].exclusive.csv.replace('2026-12-14', '2026-12-21'); }, /coverage period/],
+    [a => { a[later].cumulative.csv = a[later].cumulative.csv.replace(',D1,D2,', ',D2,D1,'); }, /columns or rows/],
+    [a => { a[later].cumulative.csv += a[later].cumulative.csv.split('\r\n')[1] + '\r\n'; }, /columns or rows/],
+    [a => { a[earlier].exclusive.csv = a[earlier].exclusive.csv.replace('20.06', ''); }, /area percentages/],
+    [a => { a[later].cumulative.csv = a[later].cumulative.csv.replace('34.06', '104.06'); }, /area percentages/],
+    [a => { a[later].cumulative.csv = a[later].cumulative.csv.replace('34.06', '32.06'); }, /disagree beyond rounding/],
+    // A plausible one-hundredth redistribution still changes the frozen edition.
+    [a => { a[earlier].exclusive.csv = a[earlier].exclusive.csv.replace('20.32,20.06', '20.31,20.07'); }, /archived SHA-256/],
+  ]) {
+    const altered = structuredClone(archive);
+    edit(altered);
+    held(readDroughtComparison(params, altered), reason);
+  }
+  return result;
+}
 
 export async function checkNewsWatchApplication({ owner, independent, project, db, start, session, ok, passed }) {
   const route = '/api/project/news-watch';
@@ -13,6 +73,16 @@ export async function checkNewsWatchApplication({ owner, independent, project, d
   assert.equal(other.desk, null);
   assert.notEqual(preview.desk_id, other.desk_id);
   assert.equal((await independent.request(route, undefined, { 'x-web-planning-project': project.project_id })).status, 403);
+  const expected = await checkDroughtArchive();
+  const catalog = await ok(owner, droughtComparisonPath);
+  assert.equal(catalog.choices.question.id, selection.question);
+  assert.deepEqual(catalog.choices.map_dates, [earlier, later]);
+  const compare = droughtComparisonPath + '?' + new URLSearchParams(selection);
+  assert.deepEqual(await ok(owner, compare), expected);
+  assert.equal((await independent.request(compare, undefined, {'x-web-planning-project': project.project_id})).status, 403);
+  assert.equal((await owner.request(compare, {})).status, 405);
+  assert.deepEqual(await ok(owner, route), preview, 'comparing the archive leaves the desk unapplied');
+  passed('News Watch: selected CONUS dates, four official source fingerprints, rounding, percentage-point direction, unmeasured population and review holds');
   const apply = { desk_id: preview.desk_id, request_key: randomUUID(), rules: 'Verify the daily source release.' };
   for (const rules of ['   ', 'x'.repeat(2001), {}])
     assert.equal((await owner.request(route, { ...apply, rules })).data.error, 'selected_source_context_invalid');

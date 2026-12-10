@@ -24,6 +24,7 @@ export async function checkContinuationClient(){
         replaceChildren(...items){this.textContent='';this.children=[];this.append(...items);},
         replaceWith(item){const siblings=this.parentElement.children;siblings[siblings.indexOf(this)]=item;item.parentElement=this.parentElement;},
         append(...items){for(const item of items){item.parentElement=this;this.children.push(item);}},
+        prepend(...items){for(const item of items)item.parentElement=this;this.children.unshift(...items);},
       });
       return elements.get(id);
     };
@@ -38,7 +39,7 @@ export async function checkContinuationClient(){
         if(denied)return new Response('{"error":"access_denied"}',{status:403,headers:{'X-Web-Planning-Response':'1'}});
         let status=200,value;
         if(options.method==='POST'){posts.push({path,body:JSON.parse(options.body)});({status=200,value}=responses.shift()??{});}
-        else value=manage?(path.endsWith('/history')?{revisions:[head]}:{grants:[],next:null}):{saved:head,history:[head],remaining_updates:1,max_updates:2,expires:Date.now()+3600000,obligation:'Keep the unknown noise condition',...readValue};
+        else value=manage?(path.endsWith('/history')?{revisions:[head],...readValue}:{grants:[],next:null}):{saved:head,history:[head],remaining_updates:1,max_updates:2,expires:Date.now()+3600000,obligation:'Keep the unknown noise condition',...readValue};
         if(options.method==='GET'&&readFailure){status=readFailure;readFailure=null;value={error:'storage_unavailable'};}
         return new Response(JSON.stringify(value??{error:'storage_unavailable'}),{status,headers:{'X-Web-Planning-Response':'1'}});
       },
@@ -57,7 +58,7 @@ export async function checkContinuationClient(){
   assert.deepEqual([...owner.storage.values()].map(JSON.parse),[{grant_id:key}]);
   const reopened=await client(true,owner.storage);assert.equal(reopened.element('grant-fields').disabled,true);
   reopened.responses.push({value:{outcome:'unknown',grant:null}});await reopened.element('grant-reconcile').onclick();
-  assert.equal(reopened.posts[0].path.endsWith('/resolve'),true);assert.equal(reopened.element('grant-fields').disabled,false);
+  assert.equal(reopened.posts[0].path.endsWith('/resolve'),true);assert.equal(reopened.element('grant-fields').disabled,false,reopened.element('status').textContent);
   assert.equal(reopened.posts.some(p=>p.path.endsWith('/create')),false,'checking cannot create a delegation');
   for(const [id,value] of Object.entries({recipient:'private@example.test',obligation:'Corrected obligation',expires:'2030-01-01T12:00','max-updates':'2'}))reopened.element(id).value=value;
   reopened.responses.push({value:{id:key}});reopened.element('grant-form').onsubmit({preventDefault(){}});await reopened.settled();
@@ -74,6 +75,70 @@ export async function checkContinuationClient(){
   assert.equal(fresh.element('work-context').children.length,0);assert.equal(fresh.element('report').value,'');assert.equal(fresh.element('update-submit').disabled,true);
   fresh.events.get('pageshow')({persisted:true});assert.equal(fresh.reloads(),1,'back/forward restoration must reauthorize');
   const regressions=await Promise.allSettled([
+    (async()=>{
+      const digest=ch=>'sha256:'+ch.repeat(64),work='802de492-a6d3-4713-8c3e-33d44378281f';
+      const rate={source_ref:digest('1'),why_included:'New candidate',bounded_summary:'1.3643 CAD/USD',compatibility_source_ref:{external_id:'Bank of Canada Valet'}};
+      const source={...head,work_id:work,fingerprint:digest('a'),sources:[rate]},saved={...source,revision:2,fingerprint:digest('b')};
+      const ref=r=>({work_id:work,revision:r.revision,fingerprint:r.fingerprint});
+      const q={question:'What is the reverse for that same day?',basis:ref(source),source_ref:rate.source_ref,
+        ref:{...ref(saved),source_ref:digest('2')},source:{attribution:'Bank of Canada Valet',excerpt:rate.bounded_summary},
+        conditions:{as_of:'2025-06-30',unit:'CAD/USD',correction:null},previous:null};
+      const initial={revisions:[source,saved],follow_up_questions:[q]};
+      const author=await client(true,new Map(),{initial});
+      const selector=author.element('question-previous'),choice=selector.children.find(option=>option.textContent===q.question);
+      selector.value=choice.value;selector.onchange();
+      assert.equal(author.element('question-revision').value,source.fingerprint);
+      assert.equal(author.element('question-source').value,rate.source_ref);
+      assert.equal(author.element('question-correction').value,'Unknown');
+      author.element('question-region').value='Canada';
+      // A second tab replaces the selected version. Refresh must not turn the
+      // first tab's unsaved correction into a separate, newly created question.
+      const newer={...saved,revision:3,fingerprint:digest('c')};
+      const replacement={...q,ref:{...ref(newer),source_ref:digest('3')},previous:q.ref};
+      author.read({revisions:[source,saved,newer],follow_up_questions:[replacement]});
+      await author.element('refresh').onclick();
+      assert.equal(author.element('question-save').disabled,true);
+      assert.equal(author.element('question-region').value,'Canada');
+      author.element('question-form').onsubmit({preventDefault(){}});await author.settled();
+      assert.equal(author.posts.length,0);
+      selector.value=selector.children.find(option=>option.textContent===replacement.question).value;selector.onchange();
+      author.element('question-region').value='Canada';
+      author.responses.push({status:503});
+      author.element('question-form').onsubmit({preventDefault(){}});await author.settled();
+      const first=author.posts[0];
+      assert(first.path.endsWith('/continuation/question'));
+      assert.deepEqual(first.body.follow_up,{question:q.question,basis:q.basis,source_ref:q.source_ref,
+        conditions:{...q.conditions,region:'Canada'},previous:replacement.ref});
+      assert.deepEqual([...author.storage.values()].map(JSON.parse),[{question_key:first.body.request_key}]);
+      assert.equal(author.element('grant-submit').disabled,true);
+      const freshOwner=await client(true,author.storage,{initial:{revisions:[source,{...newer,request_key:first.body.request_key}],follow_up_questions:[replacement]}});
+      await freshOwner.element('grant-reconcile').onclick();
+      assert.equal(freshOwner.posts.length,0,'checking the saved question cannot create a grant');
+      assert.equal(freshOwner.storage.size,0);
+
+      const archived={...saved,sources:[{source_ref:q.ref.source_ref,why_included:'Open question',trust_class:'user_declaration',
+        compatibility_source_ref:{external_id:'augnes.follow-up-question.v1'},bounded_summary:JSON.stringify({
+          question:q.question,basis:q.basis,source_ref:q.source_ref,previous:null,conditions:q.conditions})}]};
+      const oldCard=await client(false,new Map(),{mode:'read-only',hash:choice.value,initial:{saved:newer,history:[source,archived,newer],
+        follow_up_questions:[replacement],recipient:'reader@example.test',role:'read-work-v1',remaining_updates:0,max_updates:0}});
+      const citedCard=descendants(oldCard.element('work-context')).find(e=>e.className==='record-workspace').children[0];
+      assert(descendants(citedCard).some(e=>e.textContent==='Cited follow-up question'));
+      assert(descendants(citedCard).some(e=>e.textContent==='2025-06-30'));
+      assert(descendants(citedCard).some(e=>e.href?.includes('revision=1')&&e.href.endsWith(rate.source_ref)));
+
+      const observer=await client(false,new Map(),{mode:'read-only',initial:{history:[source,saved],saved,follow_up_questions:[q],
+        recipient:'reader@example.test',role:'read-work-v1',remaining_updates:0,max_updates:0}});
+      const presentation=descendants(observer.element('work-context'));
+      assert(presentation.some(e=>e.textContent===q.question));
+      assert(presentation.some(e=>e.textContent==='2025-06-30'));
+      assert(presentation.some(e=>e.textContent==='Unknown'));
+      assert(presentation.some(e=>e.href?.includes('revision=1') && e.href.endsWith(rate.source_ref)));
+      assert(presentation.some(e=>e.textContent==='Signed in as reader@example.test · Read only'));
+      const exhausted=await client(false,new Map(),{initial:{saved,history:[source,saved],recipient:'writer@example.test',role:'continue-work-v1',remaining_updates:0}});
+      assert(descendants(exhausted.element('work-context')).some(e=>e.textContent==='Signed in as writer@example.test · Read only · update allowance used'));
+      assert.equal(exhausted.element('update-submit').disabled,true);
+    })(),
+
     (async()=>{
       const digest=char=>'sha256:'+char.repeat(64);
       const work='802de492-a6d3-4713-8c3e-33d44378281f',other='51465e9f-60f8-4c2c-978a-ad109b3122ce';

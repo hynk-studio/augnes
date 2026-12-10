@@ -66,20 +66,20 @@ async function downloadExchangeFile(file) {
   const link = document.createElement('a'); link.href = url; link.download = file.name; link.click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
-function addOriginalFileReader(container, file, source = null) {
+function addOriginalFileReader(container, file, source = null, {runRead=run,label=file.name}={}) {
   if (!file.download) return;
   const shownWork = work;
   addOriginalPngView(container, file, () => readExchangeBytes(file), () => !accessLost && work === shownWork);
   if (!textFile(file.name)) {
-    if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file);
+    if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file,runRead,label);
     return;
   }
-  if (file.bytes > 32768) { addPagedReader(container,file); return; }
+  if (file.bytes > 32768) { addPagedReader(container,file,runRead,label); return; }
   const read = document.createElement('button');
   read.type = 'button'; read.textContent = 'Read text';
-  read.setAttribute('aria-label', 'Read ' + file.name + ' as text');
+  read.setAttribute('aria-label', 'Read ' + label + ' as text');
   container.append(read);
-  read.onclick = () => run(async () => {
+  read.onclick = () => runRead(async () => {
     const bytes = await readExchangeBytes(file);
     if (!bytes) return;
     const { decodeExchangeText, replaceExchangePassage } = await import('/exchange-text.mjs');
@@ -100,20 +100,21 @@ function addOriginalFileReader(container, file, source = null) {
 }
 // Each page is a fresh authorized read of the exact listed file; no private
 // text is cached in tab storage. Byte positions include BOMs and line endings.
-function addPagedReader(container,file) {
+function addPagedReader(container,file,runRead,labelText) {
   const button=(label)=>{const el=document.createElement('button');el.type='button';el.textContent=label;return el;};
-  const open=button('Read text');open.setAttribute('aria-label','Read '+file.name+' as text');container.append(open);
+  const open=button('Read text');open.setAttribute('aria-label','Read '+labelText+' as text');container.append(open);
   open.onclick=()=>{
     const panel=document.createElement('section'),position=document.createElement('input'),find=document.createElement('input');
     position.type='number';position.min='0';position.max=String(file.bytes);position.value='0';
     find.type='search';find.placeholder='Exact text to find';
-    const label=(name,input)=>{const l=document.createElement('label');input.id='read-'+file.download.split('/').slice(-3).join('-')+'-'+input.type;l.htmlFor=input.id;l.textContent=name;l.append(input);return l;};
+    const fieldId='read-'+crypto.randomUUID();
+    const label=(name,input)=>{const l=document.createElement('label');input.id=fieldId+'-'+input.type;l.htmlFor=input.id;l.textContent=name;l.append(input);return l;};
     const read=button('Read from position'),search=button('Find from position'),next=button('Continue reading');
     const info=document.createElement('p'),text=document.createElement('pre');
     info.setAttribute('aria-live','polite');next.disabled=true;
     panel.append(label('Start byte',position),label('Find in this version',find),read,search,next,info,text);open.replaceWith(panel);
     let continuation=null;
-    const page=(at,needle)=>run(async()=>{
+    const page=(at,needle)=>runRead(async()=>{
       const result=await api(file.download+'/text',{offset:at,find:needle});
       if(accessLost || !panel.isConnected)return;
       if(result.file.digest!==file.digest || result.file.name!==file.name || result.total!==file.bytes ||

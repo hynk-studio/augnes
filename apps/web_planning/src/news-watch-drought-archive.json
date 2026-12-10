@@ -1,0 +1,22 @@
+{
+  "2026-12-01": {
+    "cumulative": {
+      "url": "https://usdmdataservices.unl.edu/api/USStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=conus&startdate=12%2F01%2F2026&enddate=12%2F01%2F2026&statisticsType=1",
+      "csv": "MapDate,AreaOfInterest,None,D0,D1,D2,D3,D4,ValidStart,ValidEnd,StatisticFormatID\r\n20261201,CONUS,41.85,58.15,37.83,17.76,8.16,2.88,2026-12-01,2026-12-07,1\r\n"
+    },
+    "exclusive": {
+      "url": "https://usdmdataservices.unl.edu/api/USStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=conus&startdate=12%2F01%2F2026&enddate=12%2F01%2F2026&statisticsType=2",
+      "csv": "MapDate,AreaOfInterest,None,D0,D1,D2,D3,D4,ValidStart,ValidEnd,StatisticFormatID\r\n20261201,CONUS,41.85,20.32,20.06,9.61,5.28,2.88,2026-12-01,2026-12-07,2\r\n"
+    }
+  },
+  "2026-12-08": {
+    "cumulative": {
+      "url": "https://usdmdataservices.unl.edu/api/USStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=conus&startdate=12%2F08%2F2026&enddate=12%2F08%2F2026&statisticsType=1",
+      "csv": "MapDate,AreaOfInterest,None,D0,D1,D2,D3,D4,ValidStart,ValidEnd,StatisticFormatID\r\n20261208,CONUS,45.42,54.58,34.06,15.88,6.81,1.72,2026-12-08,2026-12-14,1\r\n"
+    },
+    "exclusive": {
+      "url": "https://usdmdataservices.unl.edu/api/USStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=conus&startdate=12%2F08%2F2026&enddate=12%2F08%2F2026&statisticsType=2",
+      "csv": "MapDate,AreaOfInterest,None,D0,D1,D2,D3,D4,ValidStart,ValidEnd,StatisticFormatID\r\n20261208,CONUS,45.42,20.52,18.18,9.07,5.09,1.72,2026-12-08,2026-12-14,2\r\n"
+    }
+  }
+}

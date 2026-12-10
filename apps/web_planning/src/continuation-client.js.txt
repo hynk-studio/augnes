@@ -6,7 +6,13 @@ const pointer='augnes-continuation-pending:'+scope.project_id+':'+id+':'+manage;
 let current=null,busy=false,lost=false,pending=null,cursor=null,confirmedAbsent=false;
 const status=text=>{$('status').textContent=text;};
 function controls(){
-  if(manage){$('grant-fields').disabled=busy||!!pending&&!confirmedAbsent||!current;$('grant-submit').disabled=busy||!!pending&&!confirmedAbsent||!current;$('grant-reconcile').hidden=!pending;}
+  if(manage){
+    const frozen=busy || !current || (!!pending && !confirmedAbsent);
+    $('grant-fields').disabled=$('grant-submit').disabled=frozen || !!pending?.question_key;
+    $('question-fields').disabled=frozen || !!pending?.grant_id;
+    $('grant-reconcile').hidden=!pending;
+    $('grant-reconcile').textContent=pending?.question_key?'Check the pending question':'Check the pending delegation';
+  }
   else if(!readOnly){
     const canPrepare=current && current.remaining_updates>0 && (!pending||confirmedAbsent);
     $('update-fields').disabled=$('update-submit').disabled=busy||!canPrepare;
@@ -23,6 +29,7 @@ async function scopedResponse(path,body){
   if([401,403,410].includes(r.status)||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1'){
     lost=true;current=null;$('work-context').replaceChildren();
     if(!manage && !readOnly){showCitationChoices([]);clearHandoff();}
+    if(manage){questionTarget=null;for(const key of ['previous','revision','source'])$('question-'+key).replaceChildren();}
     for(const input of document.querySelectorAll('textarea,input'))input.value='';
     for(const button of document.querySelectorAll('button'))button.disabled=true;
     if($('grants'))$('grants').replaceChildren();if($('limits'))$('limits').textContent='';
@@ -195,6 +202,100 @@ function showFileDecision(parent,revision,useRecord,history,head){
   }
   recordLink(parent,revision.revision);
 }
+let questionTarget=null;
+const questionLabels={edition:'Source edition',period:'Period',as_of:'Reference date or time',region:'Region',
+  unit:'Unit',denominator:'Denominator',correction:'Correction'};
+
+function showFollowUpQuestions(parent,value,cited=false){
+  const questions=value.follow_up_questions??[];
+  if(!questions.length)return;
+  const section=recordElement('section',null,'record-handoff');
+  section.setAttribute('aria-label','Saved follow-up questions');
+  section.append(recordElement('h2',cited?'Cited follow-up question':'Saved follow-up questions'));
+  for(const item of questions){
+    const detail=recordElement('article'),facts=recordElement('dl');
+    detail.append(recordElement('h3',item.question));
+    if(item.source){
+      detail.append(recordElement('p',item.source.excerpt,'note-text'),
+        recordNoteLink((item.source.attribution??'Original note')+' · revision '+item.basis.revision,{...item.basis,source_ref:item.source_ref}));
+    }else{
+      facts.append(recordPair('Work revision',String(item.basis.revision)),recordPair('Original source note','Unspecified'));
+    }
+    for(const [field,label] of Object.entries(questionLabels)){
+      if(Object.hasOwn(item.conditions,field))facts.append(recordPair(label,item.conditions[field]??'Unknown'));
+    }
+    detail.append(facts,recordNoteLink('Reopen saved question · revision '+item.ref.revision,item.ref));
+    if(item.previous)detail.append(recordNoteLink('Previous question · revision '+item.previous.revision,item.previous));
+    section.append(detail);
+  }
+  if(cited)parent.prepend(section);else parent.append(section);
+}
+function citedFollowUp(head,history,revision,ref){
+  const note=revision.sources.find(n=>n.source_ref===ref.source_ref);
+  const material=revision.relations?.materials.find(m=>m.source_ref===ref.source_ref);
+  if(note?.compatibility_source_ref?.external_id!=='augnes.follow-up-question.v1' || note.why_included!=='Open question' ||
+    note.trust_class!=='user_declaration' || (material && material.kind!=='authored'))return null;
+  try{
+    const data=JSON.parse(note.bounded_summary),basis=data.basis,original=history[basis.revision-1];
+    if(!original || original.workspace_id!==head.workspace_id || original.project_id!==head.project_id ||
+      original.work_id!==head.work_id || basis.work_id!==head.work_id || basis.fingerprint!==original.fingerprint ||
+      basis.revision!==original.revision || basis.revision>=revision.revision || typeof data.question!=='string' ||
+      !data.conditions || typeof data.conditions!=='object' || Array.isArray(data.conditions) ||
+      Object.entries(data.conditions).some(([key,v])=>!Object.hasOwn(questionLabels,key) || v!==null && typeof v!=='string'))return null;
+    const source=original.sources.find(n=>n.source_ref===data.source_ref);
+    if(data.source_ref!==null && !source)return null;
+    if(data.previous && (data.previous.revision>=revision.revision || !citedRecord(history,data.previous,head)))return null;
+    return {...data,ref,source:source?{excerpt:source.bounded_summary,attribution:source.compatibility_source_ref?.external_id}:null};
+  }catch{return null;}
+}
+function questionOptions(select,placeholder,items,selected){
+  select.replaceChildren();
+  if(placeholder)addText(select,'option',placeholder).value='';
+  for(const [id,label] of items)addText(select,'option',label).value=id;
+  select.value=items.some(([id])=>id===selected)?selected:'';
+}
+function questionSources(selected){
+  const revision=current.history.find(row=>row.fingerprint===$('question-revision').value);
+  questionOptions($('question-source'),'Revision only · source note unspecified',(revision?.sources??[]).map(note=>
+    [note.source_ref,(note.compatibility_source_ref?.external_id??note.why_included)+' · '+note.bounded_summary.slice(0,110)]),selected);
+}
+function questionChoices(value){
+  const prior=questionTarget?recordNoteHash(questionTarget):'',revision=$('question-revision').value,source=$('question-source').value;
+  const choices=(value.follow_up_questions??[]).map(q=>[recordNoteHash(q.ref),q.question]);
+  const stale=!!prior && !choices.some(([ref])=>ref===prior);
+  if(stale)choices.unshift([prior,'Previously selected question (changed)']);
+  questionOptions($('question-previous'),'New question',choices,prior);
+  $('question-save').disabled=stale;
+  $('question-target-status').textContent=stale?'This question changed. Choose the current version to revise it, or choose New question.':'';
+  questionOptions($('question-revision'),null,value.history.slice().reverse().map(r=>[r.fingerprint,'Revision '+r.revision+' · '+r.definition.goal]),
+    revision||value.saved.fingerprint);
+  questionSources(source);
+}
+function fillQuestion(item){
+  questionTarget=item?.ref??null;
+  $('question-save').disabled=false;$('question-target-status').textContent='';
+  $('question-text').value=item?.question??'';
+  for(const field of Object.keys(questionLabels)){
+    const values=item?.conditions??{};
+    $('question-'+field).value=Object.hasOwn(values,field)?values[field]??'Unknown':'';
+  }
+  $('question-revision').value=item?.basis.fingerprint??current.saved.fingerprint;
+  questionSources(item?.source_ref);
+}
+function followUpInput(){
+  const base=current.history.find(row=>row.fingerprint===$('question-revision').value);
+  if(!base)throw Error('Choose a saved revision for the question.');
+  const conditions={};
+  for(const field of Object.keys(questionLabels)){
+    const value=$('question-'+field).value.trim();
+    if(value)conditions[field]=value.toLowerCase()==='unknown'?null:value;
+  }
+  if(questionTarget && !current.follow_up_questions?.some(q=>recordNoteHash(q.ref)===recordNoteHash(questionTarget)))
+    throw Error('The selected question changed. Choose its current version or start a new question.');
+  return {question:$('question-text').value.trim(),basis:{work_id:base.work_id,revision:base.revision,fingerprint:base.fingerprint},
+    source_ref:$('question-source').value||null,conditions,previous:questionTarget};
+}
+
 function showRecipientBrief(box,value,history){
   const head=value.saved;
   addText(box,'h1',head.definition.goal);
@@ -202,6 +303,11 @@ function showRecipientBrief(box,value,history){
   limits.id='limits';
   box.append(limits);
   paragraph(limits,(readOnly?'Purpose of sharing: ':'Your assignment: ')+value.obligation);
+  if(value.recipient){
+    const permission=value.role==='continue-work-v1' && value.remaining_updates>0?'Read and add updates':
+      value.role==='continue-work-v1'?'Read only · update allowance used':'Read only';
+    paragraph(limits,'Signed in as '+value.recipient+' · '+permission);
+  }
   const access=readOnly?'Read only':value.remaining_updates+' of '+value.max_updates+' updates remaining';
   addText(limits,'small',access+' · Access ends '+new Date(value.expires).toLocaleString());
   if(!readOnly && value.remaining_updates>0){
@@ -211,6 +317,7 @@ function showRecipientBrief(box,value,history){
   }
   box.append(sharedRecord(head,history));
 
+  if(!value.resume)showFollowUpQuestions(box,value);
   // Reassessments refer to one particular use. A later recipient report or a
   // decision about another use cannot replace that use's recorded judgment.
   const decisions=new Map();
@@ -274,7 +381,12 @@ function sharedRecord(head,history){
   const fragment=location.hash??'',citation=recordNoteCitation(fragment);
   const resolve=ref=>ref.work_id===head.work_id && citedRecord(history,ref,head);
   const revision=citation?resolve(citation):fragment.startsWith('#work=')?null:head;
-  return recordWorkspace(head,revision,citation?.source_ref,{canOpenOrigin:resolve});
+  const record=recordWorkspace(head,revision,citation?.source_ref,{canOpenOrigin:resolve,...(current?.resume?{resume:current.resume}:{})});
+  if(citation && revision && revision.fingerprint!==head.fingerprint){
+    const selected=citedFollowUp(head,history,revision,citation);
+    if(selected)showFollowUpQuestions(record,{follow_up_questions:[selected]},true);
+  }
+  return record;
 }
 function show(value){
   current=value;const h=value.saved,box=$('work-context'),history=value.history??[h];box.replaceChildren();
@@ -284,6 +396,8 @@ function show(value){
     paragraph(box,'Success criteria: '+h.definition.success_criteria.join('; '));
     if(h.definition.non_goals?.length)paragraph(box,'Outside this work: '+h.definition.non_goals.join('; '));
     box.append(sharedRecord(h,history));
+    showFollowUpQuestions(box,value);
+    questionChoices(value);
   }else{
     showRecipientBrief(box,value,history);
     archive=document.createElement('details');
@@ -310,7 +424,7 @@ function show(value){
 }
 async function read(){
   const value=manage?await api('/api/work/'+id+'/history'):await api(root);
-  show(manage?{saved:value.revisions.at(-1),history:value.revisions}:value);
+  show(manage?{saved:value.revisions.at(-1),history:value.revisions,follow_up_questions:value.follow_up_questions}:value);
 }
 async function grants(more=false){
   const value=await api(root+(more&&cursor?'?cursor='+cursor:''));cursor=value.next;
@@ -325,6 +439,10 @@ async function grants(more=false){
         (delivery?'Delivery reported to '+delivery.continuation.handoff.delivered_to:'Delivery unobserved'));
     }
     const link=document.createElement('a');link.href=g.link;link.textContent=g.link;row.append(link);
+    for(const q of current?.follow_up_questions??[]){
+      const direct=addText(row,'a','Recipient link to “'+q.question+'” · revision '+q.ref.revision);
+      direct.href=g.link+recordNoteHash(q.ref);
+    }
     const revoke=document.createElement('button');revoke.textContent='Revoke';revoke.disabled=!!g.revoked_at;revoke.onclick=()=>run(async()=>{await api(root+'/revoke',{grant_id:g.id});await grants();status('Delegation revoked. Existing updates and obligations remain.');});row.append(revoke);$('grants').append(row);}
   $('grants-more').hidden=!cursor;
 }
@@ -333,17 +451,40 @@ function clearPending(){sessionStorage.removeItem(pointer);pending=null;controls
 async function run(fn){if(busy||lost)return;busy=true;controls();try{await fn();}catch(e){status(e.message);}finally{busy=false;if(!lost)controls();}}
 $('refresh').onclick=()=>run(async()=>{await read();if(manage)await grants();status(pending?'Read current work. Reconcile the pending operation before another write.':'Current work read.');});
 if(manage){
+  $('question-previous').onchange=()=>fillQuestion(current.follow_up_questions?.find(q=>recordNoteHash(q.ref)===$('question-previous').value));
+  $('question-revision').onchange=()=>questionSources('');
+  $('question-form').onsubmit=e=>{e.preventDefault();run(async()=>{
+    if(!current || pending && (!pending.question_key || !confirmedAbsent))return;
+    const key=pending?.question_key??crypto.randomUUID(),follow_up=followUpInput();
+    const expected={revision:current.saved.revision,fingerprint:current.saved.fingerprint};
+    confirmedAbsent=false;remember({question_key:key});
+    await api(root+'/question',{request_key:key,expected,follow_up});
+    clearPending();$('question-previous').value='';fillQuestion(null);
+    current=null;controls();
+    try{await read();status('Follow-up question saved. Choose a recipient and permission to share this work.');}
+    catch(error){if(lost)throw error;status('Question saved. Read current work to reopen it.');}
+  });};
   $('grant-permission').onchange=()=>{
     const reading=$('grant-permission').value==='read-only';
     $('update-allowance').hidden=reading;$('max-updates').disabled=reading;
   };
   $('grant-form').onsubmit=e=>{e.preventDefault();run(async()=>{
+    if(pending?.question_key)return;
     const body={grant_id:pending?.grant_id??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},recipient:$('recipient').value,
       obligation:$('obligation').value,expires:new Date($('expires').value).getTime(),max_updates:$('grant-permission').value==='read-only'?0:Number($('max-updates').value),confirm:'share-this-work-history'};
     // Keep one operation key through reconciliation; retain no recipient or private obligation.
     confirmedAbsent=false;remember({grant_id:body.grant_id});await api(root+'/create',body);clearPending();await grants();status('Delegation created. Share its link deliberately; the link grants nothing without the recipient sign-in.');
   });};
   $('grant-reconcile').onclick=()=>run(async()=>{
+    if(pending?.question_key){
+      await read();
+      if(current.history.some(row=>row.request_key===pending.question_key)){
+        clearPending();confirmedAbsent=false;$('question-previous').value='';fillQuestion(null);status('The question was saved.');
+      }else{
+        confirmedAbsent=true;status('The question is not visible in this history. Review its source and fields before saving again with the same key.');
+      }
+      return;
+    }
     const result=await api(root+'/resolve',pending);await read();await grants();
     if(result.outcome==='created'){clearPending();confirmedAbsent=false;status('The delegation already exists; its lifetime and limit were not renewed.');}
     else{confirmedAbsent=true;status('No committed delegation was found. Review the current work and prepare the grant again; the same operation key is retained.');}

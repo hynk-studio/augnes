@@ -35,6 +35,13 @@ function matchesReceipt(check, item) {
   return isDeepStrictEqual(check, exchangeReceipt({ ...check, grant_id: item.contributor?.grant_id ?? null }, item));
 }
 
+function resumeFields(saved, resume) {
+  if (resume === undefined) return {};
+  if (!isDeepStrictEqual(resume?.head,{work_id:saved.work_id,revision:saved.revision,fingerprint:saved.fingerprint}))
+    fail('The resume information does not match the selected revision.');
+  return {resume};
+}
+
 function confirmedReleaseWait(wait, work) {
   const basis = wait?.basis, observation = wait?.observation;
   if (!fingerprint.test(wait?.note_ref) || basis?.work_id !== work.work_id || !fingerprint.test(basis.fingerprint) ||
@@ -136,10 +143,10 @@ async function openFileConnection(origin,entryPath='/',selectedScope,projectId,a
     return page;
   }
   async function continuation() {
-    const {saved, release_wait_count} = await (await request('/api/project/continuation')).json();
+    const {saved, resume, release_wait_count} = await (await request('/api/project/continuation')).json();
     if (!saved || saved.workspace_id !== project.workspace_id || saved.project_id !== project.project_id)
       fail('Project continuation unavailable.');
-    return {saved, ...await releaseWaitFields(request, saved, release_wait_count)};
+    return {saved, ...resumeFields(saved,resume), ...await releaseWaitFields(request, saved, release_wait_count)};
   }
   async function search(query,cursor) {
     if(typeof query!=='string' || !query.trim() || Buffer.byteLength(query)>256 || /[\u0000-\u001f\u007f]/u.test(query))
@@ -188,8 +195,8 @@ export async function openFileTaskBytes(selected, expectedSetupDigest) {
   const planning = {
     async current() { return (await json('')).saved; },
     async resume() {
-      const {saved, release_wait_count} = await ownerWork();
-      return {saved, ...await releaseWaitFields(request, saved, release_wait_count)};
+      const {saved, resume, release_wait_count} = await ownerWork();
+      return {saved, ...resumeFields(saved,resume), ...await releaseWaitFields(request, saved, release_wait_count)};
     },
     async prepareReleaseWait(condition) {
       const {saved} = await ownerWork();

@@ -51,6 +51,7 @@ async function readNewsDesk() {
   newsDeskId = null;
   $('news-watch-heading').textContent = 'News Watch';
   $('news-watch-picker').hidden = true;
+  $('news-drought').hidden = false;
   $('news-watch-desk').hidden = true;
   $('news-watch-setup').hidden = true;
   $('news-watch-retry').hidden = true;
@@ -90,7 +91,7 @@ async function openNewsWatchTemplate(selected = false) {
   if (selected || newsApplication) return readNewsDesk();
   $('news-watch-heading').textContent = 'Use a template';
   $('news-watch-picker').hidden = false;
-  for (const id of ['news-watch-setup','news-watch-desk','news-watch-recheck','news-watch-retry']) $(id).hidden = true;
+  for (const id of ['news-watch-setup','news-watch-desk','news-watch-recheck','news-watch-retry','news-drought']) $(id).hidden = true;
   newsStatus('');
   $('choose-news-watch').focus();
 }
@@ -101,6 +102,74 @@ function configuredNewsRules() {
     return input.labels[0].textContent+': '+input.value.trim();
   }).join('\n');
 }
+
+function showDroughtComparison(result) {
+  const output = $('news-drought-result');
+  output.replaceChildren();
+  if (result.status !== 'draft_for_review') {
+    $('news-drought-status').textContent = 'Review required. ' + result.message;
+    return;
+  }
+  $('news-drought-status').textContent = 'Draft for review. ' + result.message;
+  const comparison = result.comparison;
+  const figure = recordElement('figure', null, 'public-specimen');
+  const table = recordElement('table');
+  table.createCaption().textContent = comparison.measure + ' as a share of ' + comparison.denominator;
+  const heading = table.createTHead().insertRow();
+  for (const label of ['Map date', 'Valid through', 'Area (%)']) {
+    const cell = recordElement('th', label);
+    cell.scope = 'col';
+    heading.append(cell);
+  }
+  const body = table.createTBody();
+  for (const edition of [comparison.previous, comparison.current]) {
+    const row = body.insertRow();
+    row.insertCell().textContent = edition.map_date;
+    row.insertCell().textContent = edition.valid_through;
+    row.insertCell().textContent = edition.d1_plus_percent.toFixed(2);
+  }
+  const change = comparison.change;
+  const signed = (change.value > 0 ? '+' : '') + change.value.toFixed(2);
+  figure.append(recordElement('figcaption', comparison.source + ' · ' + comparison.geography), table,
+    recordElement('p', 'Signed change of ' + signed + ' ' + change.unit));
+  const evidence = recordElement('details');
+  evidence.append(recordElement('summary', 'Inspect the four source tables'), recordElement('p', comparison.method));
+  for (const item of comparison.evidence) {
+    const role = item.role === 'cumulative' ? 'Cumulative thresholds' : 'Mutually exclusive classes';
+    const entry = recordElement('details');
+    const link = recordElement('a', 'Open official table');
+    link.href = item.official_url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    entry.append(recordElement('summary', item.map_date + ' · ' + role), link,
+      recordElement('pre', item.csv), recordElement('p', 'SHA-256 ' + item.sha256));
+    evidence.append(entry);
+  }
+  output.append(figure, recordElement('p', comparison.population_exposure.explanation), evidence);
+}
+
+const droughtForm = $('news-drought-form');
+const droughtSelection = () => new URLSearchParams(new FormData(droughtForm)).toString();
+droughtForm.oninput = () => {
+  $('news-drought-result').replaceChildren();
+  $('news-drought-status').textContent = '';
+};
+droughtForm.onsubmit = event => {
+  event.preventDefault();
+  const selection = droughtSelection();
+  run(async () => {
+    $('news-drought-result').replaceChildren();
+    $('news-drought-status').textContent = 'Checking the selected maps…';
+    try {
+      const result = await api(droughtForm.dataset.route + '?' + selection);
+      if (droughtSelection() === selection) showDroughtComparison(result);
+    } catch (error) {
+      if (accessLost) return;
+      if (droughtSelection() === selection)
+        $('news-drought-status').textContent = 'Review required. The comparison could not be read. Check the selected maps again.';
+    }
+  });
+};
 
 async function applyNewsWatch() {
   if (!newsApplication) {

@@ -10,6 +10,32 @@ event that would prompt a follow-up. **Download my draft** saves an editable
 Markdown file on your device. You can also download the blank template or
 read the same Markdown from `news_watch.markdown` in the public entry JSON.
 
+## Compare two archived drought maps
+
+In a signed-in project, open **Use a template → News Watch → Compare official
+drought editions**. Choose the weekly drought area question, the previous map
+date and the current map date. **Compare editions** shows a draft for editorial
+review. You can use it before applying desk rules. Open **Inspect the four
+source tables** to read the archived rows, inspect their SHA-256 digests and
+follow the dated official sources.
+
+The U.S. Drought Monitor reported moderate drought or worse (D1–D4) across
+37.83% of the contiguous U.S. area on December 1, 2026 and 34.06% on December
+8. The change was −3.77 percentage points. For each date the check compares the
+cumulative thresholds with the sum of the corresponding mutually exclusive
+classes, allowing for rounding to hundredths. The denominator is total CONUS
+area. Resident exposure remains unmeasured. [Archived official tables and source URLs](../apps/web_planning/src/news-watch-drought-archive.json)
+
+An authenticated agent with access to the project can follow the related link
+on `GET /api/project/news-watch`. A GET to `/api/project/news-watch/comparison`
+lists the question and available map dates. Send `question=conus-d1-weekly-area`,
+`previous=2026-12-01` and `current=2026-12-08` as query parameters with the
+usual project selection header. The editor displays that same response. An
+unsupported selection, reversed dates, missing table, source change or
+inconsistent data returns `review_required` with the reason. A successful
+comparison stays a read-only draft. An editor can use the existing article
+workflow to record a judgment.
+
 ## Bring a local draft into a project
 
 1. Keep your completed Markdown file. From the public draft page choose

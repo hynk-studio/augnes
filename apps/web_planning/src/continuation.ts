@@ -1,6 +1,8 @@
 import { login, projectEntryEnabled, requireSharedHomeSchema, sharedHomeEnabled, type Access } from './access';
-import { binding, boundedText, canonical, exact, fail, hash, headBinding, makeRevision, sameBinding, UUID, type Revision } from './contract';
+import { binding, boundedText, canonical, exact, fail, hash, headBinding, makeRevision, normalizePayload, sameBinding, selectedWorkSourceInput, UUID, type Revision } from './contract';
 import { append, readWork } from './store';
+import { editedPayload } from './relations';
+import { followUpView, prepareFollowUp } from './follow-up-questions';
 
 import { handoffEvidence, validateHandoffLineage } from './handoff-evidence';
 
@@ -63,6 +65,36 @@ export async function createContinuation(s:Access,id:string,input:Record<string,
   const saved=await read();if(!saved)fail('refresh_required',409);
   if(saved.creation_fingerprint!==fingerprint)fail('altered_replay',409);return view(s,saved);
 }
+// Preparing a question saves selected work material. Sharing stays a separate,
+// explicit operation under the existing whole-work grant.
+export async function saveFollowUpQuestion(s: Access, id: string, input: Record<string, unknown>) {
+  owner(s);
+  await available(s);
+  exact(input, 'workspace_id,project_id,request_key,expected,follow_up');
+  if (typeof input.request_key !== 'string' || !UUID.test(input.request_key)) fail('invalid_request_key');
+  const expected = binding(input.expected);
+  const chain = await readWork(s, id);
+  const base = chain[expected.revision - 1];
+  if (!base || !sameBinding(headBinding(base), expected)) fail('refresh_required', 409);
+  const prefix = chain.slice(0, expected.revision);
+  const {note, replaces} = prepareFollowUp(prefix, input.follow_up);
+  const notes = base.sources.filter(entry => entry.source_ref !== replaces).map(selectedWorkSourceInput);
+  notes.push(note);
+  const payload = editedPayload(s, normalizePayload(s, base.definition, notes), notes, undefined, prefix);
+  if (base.files !== undefined) payload.files = base.files;
+  const next = makeRevision(s, id, expected, input.request_key, payload, new Date().toISOString());
+  const prior = chain.find(row => row.request_key === input.request_key);
+  if (prior) {
+    if (prior.request_fingerprint !== next.request_fingerprint) fail('altered_replay', 409);
+    return {saved: prior};
+  }
+  if (!sameBinding(headBinding(chain.at(-1)), expected)) fail('refresh_required', 409);
+  await append(s, chain, next);
+  const saved = (await readWork(s, id)).find(row => row.request_key === input.request_key);
+  if (!saved) fail('refresh_required', 409);
+  if (saved.request_fingerprint !== next.request_fingerprint) fail('altered_replay', 409);
+  return {saved};
+}
 export async function revokeContinuation(s:Access,id:string,input:Record<string,unknown>) {
   owner(s);await available(s);exact(input,'workspace_id,project_id,grant_id');
   if(!UUID.test(String(input.grant_id)))fail('invalid_continuation');
@@ -93,9 +125,9 @@ export async function continuationContext(s:Access) {
 type Context=Awaited<ReturnType<typeof continuationContext>>;
 export function continuationView(s:Access,{g,chain}:Context) {
   return {workspace_id:s.workspace_id,project_id:s.project_id,work_id:g.work_id,grant_id:g.grant_id,
-    role:grantRole(g),obligation:g.obligation,expires:g.expires,max_updates:g.max_updates,
+    role:grantRole(g),recipient:g.recipient_login,principal_ref:s.principalHash,obligation:g.obligation,expires:g.expires,max_updates:g.max_updates,
     remaining_updates:g.max_updates-chain.filter(r=>r.continuation?.grant_id===g.grant_id).length,
-    saved:chain.at(-1),history:chain,attribution:'Updates identify the authenticated sign-in; human, agent and model authorship are not independently verified.'};
+    saved:chain.at(-1),history:chain,...followUpView(chain),attribution:'Updates identify the authenticated sign-in; human, agent and model authorship are not independently verified.'};
 }
 export async function writeContinuation(s:Access,c:Context,input:Record<string,unknown>,resolve=false) {
   if(!resolve && c.g.max_updates===0)fail('continuation_read_only',403);

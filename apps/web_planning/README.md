@@ -1015,6 +1015,22 @@ The ordinary task, download, history and recovery readers retain their full
 validation. No storage format, migration or new status record is required.
 
 
+### Resume a saved work
+
+Opening a work shows **Resume this work** with its current revision, the decision
+revision, the original request attachments and the currently adopted file. A later
+recipient proposal has its own attribution. A read-only recipient can open files
+within the shared history. Each file link identifies its exact revision and digest
+in the authenticated JSON returned by `GET /api/work/:id` or the live continuation
+grant. The owner file client's `resume` and `continue-project` commands return
+this same projection alongside the saved revision.
+
+In **Share work**, the owner can save a follow-up question and identify the
+earlier revision or source note it refers to. Include the applicable edition,
+period, reference date, region, unit, denominator or correction. The recipient
+can reopen that evidence and earlier question versions. The active sharing grant
+controls who can read and how many updates its recipient can record.
+
 ## Use saved notes in your current work
 
 ### Find work from a remembered phrase
