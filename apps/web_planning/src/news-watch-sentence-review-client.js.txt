@@ -1,0 +1,514 @@
+// This panel stages ordinary files. The work editor owns tickets, conflicts and Save.
+const newsSentenceReview = (() => {
+  const panel = $('news-sentence-review'), choice = $('news-sentence-comparison'), picker = $('news-sentence-file');
+  const field = $('authored-text'), claims = $('news-sentence-claims'), apply = $('news-sentence-apply');
+  const history = $('news-sentence-history'), message = $('news-sentence-status');
+  const format = 'augnes_news_watch_sentence_review.v1', reportPattern = /^news-watch-review-([a-f0-9]{64})\.json$/;
+  const disposition = {revise:'Revise', keep:'Keep', hold:'Hold'};
+  const staged = new Map();
+  let preview = null, requestId = 0, loading = false, catalogRequest = null;
+
+  function button(label, action) {
+    const control = recordElement('button', label);
+    control.type = 'button';
+    control.onclick = action;
+    return control;
+  }
+
+  function currentAddress() {
+    if (!location.hash.startsWith('#work=')) return true;
+    if (saved && location.hash === '#work='+saved.work_id) return true;
+    const citation = recordNoteCitation(location.hash);
+    return citation && saved && citation.work_id === work && citation.fingerprint === saved.fingerprint &&
+      citation.revision === saved.revision && saved.sources.some(note => note.source_ref === citation.source_ref);
+  }
+
+  function article() {
+    if (accessLost || panel.dataset.owner !== 'true' || !editingNewsArticle || activeScene ||
+        authored?.name !== 'article.md' || !currentAddress()) return null;
+    return selectedFiles.find(file => file.name === 'article.md' && file.role === 'report');
+  }
+
+  function editable() {
+    return article() && !field.disabled && !field.readOnly && !authoredUnavailable &&
+      $('authored-file').value === 'article.md' && !pending && !relationPending && !sceneReviewPending &&
+      !$('edit-fields').disabled && $('conflict').hidden && (!saved || $('work-record').dataset.unavailable !== work);
+  }
+
+  function clearPreview(text = '') {
+    requestId++;
+    preview = null;
+    loading = false;
+    claims.replaceChildren();
+    apply.hidden = apply.disabled = true;
+    message.textContent = text;
+  }
+
+  function reset() {
+    clearPreview();
+    staged.clear();
+    catalogRequest = null;
+    history.replaceChildren();
+    picker.value = '';
+    choice.replaceChildren(new Option('Choose a comparison', ''));
+    for (const id of ['news-sentence-example','news-sentence-eurostat','news-sentence-instructions']) $(id).textContent = '';
+    $('news-sentence-custom').hidden = true;
+    $('news-sentence-save').hidden = true;
+    panel.open = false;
+    panel.hidden = true;
+  }
+
+  function authorChanged() {
+    clearPreview();
+    visibility();
+    if (!panel.hidden) showHistory();
+  }
+
+  function visibility() {
+    panel.hidden = !article();
+    const entry = $('news-sentence-open');
+    if (entry) entry.hidden = panel.hidden;
+    $('news-sentence-save').hidden = !selectedFiles.some(file => staged.has(file.name));
+  }
+
+  function draftChanged() {
+    visibility();
+    if (preview || loading) clearPreview('The draft or its selection changed. Compare with the article again.');
+  }
+
+  // Capture the working bytes, including the textarea's existing line-ending policy for
+  // manual edits. An untouched imported article can contain mixed line endings or a BOM.
+  function workingText() {
+    if (field.value === authored.display) return authored.text;
+    return authored.crlf ? field.value.replaceAll('\n', '\r\n') : field.value;
+  }
+
+  function stillCurrent(basis) {
+    return basis.request === requestId && editable() && work === basis.work && saved === basis.head &&
+      showEpoch === basis.show && openEpoch === basis.open && authored === basis.authored &&
+      fileSelectionVersion === basis.files && field.value === basis.display && choice.value === basis.choice &&
+      picker.files[0] === basis.file;
+  }
+
+  function evidencePanel(items) {
+    const details = recordElement('details');
+    details.append(recordElement('summary', 'Inspect edition evidence'));
+    for (const item of items) {
+      const entry = recordElement('section', null, 'record-evidence');
+      entry.append(recordElement('h4', [item.subscription, item.edition, item.publicationDate].filter(Boolean).join(' · ')));
+      const facts = recordElement('dl');
+      for (const [label, value] of [
+        ['Period', item.period], ['Scope', item.scope], ['Unit', item.unit], ['Value', item.value ?? 'Unavailable'],
+        ['Location in source', item.locator], ['Table', item.table], ['Measure and denominator', item.definition],
+        ['Series', item.series], ['Geography', item.geography], ['Adjustment', item.basis], ['Publisher', item.publisher],
+        ['Release date', item.releaseDate], ['Published or corrected', item.publicationDate],
+        ['Edition note', item.editionNote], ['Archive status', item.archiveDisposition], ['Preliminary', item.preliminary ? 'Yes' : ''],
+        ['Source', item.sourceKind === 'supplied' ? 'Editor-supplied transcription' : ''], ['SHA-256', item.sha256],
+      ]) {
+        if (value !== undefined && value !== null && value !== '') facts.append(recordElement('dt',label),recordElement('dd',String(value)));
+      }
+      entry.append(facts);
+      let url;
+      try { url = new URL(item.url); } catch {}
+      if (url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
+        const link = recordElement('a', 'Open source edition · '+(item.publisher || url.hostname));
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        entry.append(link);
+      } else entry.append(recordElement('p', 'Primary-source link unavailable.'));
+      if (item.issue) entry.append(recordElement('p',item.issue));
+      details.append(entry);
+    }
+    return details;
+  }
+
+  function showHistory() {
+    history.replaceChildren();
+    const head = saved;
+    const reports = head?.files?.filter(file => file.role === 'report' && reportPattern.test(file.name)) ?? [];
+    if (!reports.length) return;
+    history.append(recordElement('h3', 'Saved sentence reviews'));
+    for (const file of reports) {
+      const section = recordElement('section');
+      const read = button('Read saved review · '+reportPattern.exec(file.name)[1].slice(0,8)+' · attached in revision '+head.revision, async () => {
+        if (!read.isConnected || saved !== head || !article()) return;
+        read.disabled = true;
+        try {
+          const body = await fileText(file, head);
+          const digest = await exchangeDigest(new TextEncoder().encode(body));
+          if (accessLost || saved !== head || !article() || !read.isConnected) return;
+          const report = JSON.parse(body);
+          if (report.format !== format || report.article?.name !== 'article.md' || digest.slice(7) !== reportPattern.exec(file.name)[1] ||
+              !Array.isArray(report.decisions) || !report.decisions.length) throw Error();
+          const content = recordElement('details');
+          content.open = true;
+          content.append(recordElement('summary', report.comparison.label+' · attached in revision '+head.revision),
+            recordElement('p',report.comparison.provenance));
+          const basis = recordElement('details');
+          basis.append(recordElement('summary','Article version used for this review'),
+            recordElement('p',report.article.base_revision === 0 ? 'Reviewed before the first article save.' : 'Reviewed from saved revision '+report.article.base_revision+' · '+report.article.base_fingerprint),
+            recordElement('p','Article before staging · '+report.article.before_sha256),
+            recordElement('p','Article after staging · '+report.article.after_sha256));
+          content.append(basis);
+          for (const decision of report.decisions) {
+            const row = recordElement('section',null,'context-note');
+            row.dataset.claimId = decision.claim_id;
+            row.append(recordElement('h4',disposition[decision.disposition]+' · article line '+decision.line),
+              recordElement('p',decision.original,'note-text'),recordElement('p',decision.reason));
+            if (decision.match === 'editor_linked') row.append(recordElement('p','Linked statistical statement · '+decision.earlier_statement,'note-text'));
+            if (decision.disposition === 'revise') row.append(recordElement('p','Staged wording · '+decision.proposed,'note-text'));
+            row.append(evidencePanel(decision.evidence));
+            content.append(row);
+          }
+          section.replaceChildren(content);
+          content.querySelector('summary').focus();
+        } catch {
+          if (!accessLost && read.isConnected) {
+            read.disabled = false;
+            message.textContent = 'This saved review could not be verified. Its original attachment is available in Saved context.';
+          }
+        }
+      });
+      section.append(read);
+      history.append(section);
+    }
+  }
+
+  async function readCatalog() {
+    if (!article() || !panel.open || choice.options.length > 1 || catalogRequest) return;
+    const request = catalogRequest = {};
+    message.textContent = 'Reading available source editions…';
+    try {
+      const catalog = await api(panel.dataset.route);
+      if (catalogRequest !== request || !article()) return;
+      for (const item of catalog.comparisons) choice.add(new Option(item.label, item.id));
+      choice.add(new Option('Use my edition pair', 'custom'));
+      $('news-sentence-example').textContent = JSON.stringify(catalog.example,null,2);
+      $('news-sentence-eurostat').textContent = JSON.stringify(catalog.eurostatExample,null,2);
+      $('news-sentence-instructions').textContent = catalog.instructions;
+      message.textContent = 'Choose a source comparison for this article.';
+    } catch {
+      if (catalogRequest === request && !accessLost) message.textContent = 'The list could not be read. Choose Compare with article to try again.';
+    } finally {
+      if (catalogRequest === request) catalogRequest = null;
+    }
+  }
+
+  // Keep offsets in the actual UTF-16 article string. Only complete sentences in
+  // ordinary prose are candidates. Readers can inspect source quotations as written.
+  function proseSentences(text) {
+    const sentences = [], segmenter = new Intl.Segmenter('en', {granularity:'sentence'});
+    let start = -1, end = 0, firstLine = 1, number = 0;
+    let fence = '', literal = '', quote = '', sourceLevel = 0, attributionLevel = 0, continuation = false, skipParagraph = false;
+    const attribution = /\b(?:according to|as of|originally|edition|release|reported|bulletin)\b/iu;
+    function finish() {
+      if (start >= 0) {
+        const paragraph = text.slice(start,end);
+        // Hold marked-up or quoted paragraphs as a whole, including quotations spanning sentences.
+        let quoted = Boolean(quote);
+        const closing = {'"':'"', '“':'”', '«':'»', '‘':'’', "'":"'"};
+        for (const {0:mark,index} of paragraph.matchAll(/["“”«»‘’']/gu)) {
+          const previous = paragraph[index-1] ?? ' ', next = paragraph[index+1] ?? ' ';
+          if ((mark === "'" || mark === '’') && /[\p{L}\p{N}]/u.test(previous) && /[\p{L}\p{N}]/u.test(next)) continue;
+          if (mark === quote) { quoted = true; quote = ''; }
+          else if (!quote && closing[mark] && (!(mark === '"' || mark === "'") || /[\s([{—]/u.test(previous))) {
+            quoted = true;
+            quote = closing[mark];
+          }
+        }
+        if (!quoted && !/[\x60<>\[\]]/u.test(paragraph)) {
+          let line = firstLine;
+          let needsLink = Boolean(attributionLevel) || continuation;
+          for (const {segment,index} of segmenter.segment(paragraph)) {
+            const sentence = segment.trim(), leading = segment.length-segment.trimStart().length;
+            const from = start+index+leading;
+            line += (segment.slice(0,leading).match(/\r\n|\r|\n/g) ?? []).length;
+            if (/[.!?。！？]$/u.test(sentence)) sentences.push({start:from,end:from+sentence.length,text:sentence,line,auto:!needsLink});
+            if (sentence.endsWith(':') || attribution.test(sentence)) needsLink = true;
+            line += (segment.slice(leading).match(/\r\n|\r|\n/g) ?? []).length;
+          }
+        }
+        continuation = /:\s*$/u.test(paragraph);
+      }
+      start = -1;
+    }
+    for (const match of text.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
+      number++;
+      const line = match[0].replace(/[\r\n]+$/u,'');
+      const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/u.exec(line);
+      if (fence) {
+        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = '';
+        continue;
+      }
+      if (marker) { finish(); fence = marker[1]; continue; }
+      if (literal) { if (line.toLowerCase().includes(literal)) literal = ''; continue; }
+      const block = /<!--|<(pre|blockquote|q|cite|script|style|code)(?:\s|>)/iu.exec(line);
+      if (block) {
+        finish();
+        const close = block[1] ? '</'+block[1].toLowerCase()+'>' : '-->';
+        if (!line.toLowerCase().includes(close)) literal = close;
+        continue;
+      }
+      if (!line.trim()) { finish(); skipParagraph = false; continue; }
+      const heading = /^ {0,3}(#{1,6})\s+(.+)$/u.exec(line);
+      if (heading) {
+        finish();
+        if (heading[1].length <= sourceLevel) sourceLevel = 0;
+        if (heading[1].length <= attributionLevel) attributionLevel = 0;
+        if (/^(?:first source|sources?|references|citations|quotations?)(?:\s*[:#]|$)/iu.test(heading[2].trim())) sourceLevel ||= heading[1].length;
+        if (attribution.test(heading[2]) || heading[2].trim().endsWith(':')) attributionLevel ||= heading[1].length;
+        continuation = false;
+        skipParagraph = false;
+        continue;
+      }
+      if (/^(?: {4}|\t| {0,3}(?:>|[-*+]\s|\d+[.)]\s|\|))/u.test(line)) { finish(); skipParagraph = true; }
+      if (sourceLevel || skipParagraph) continue;
+      if (start < 0) { start = match.index; firstLine = number; }
+      end = match.index+line.length;
+    }
+    finish();
+    return sentences;
+  }
+
+  function exactMatch(claim, sentences, text) {
+    const matches = sentences.filter(sentence => sentence.text === claim.before);
+    const first = text.indexOf(claim.before);
+    return matches.length === 1 && matches[0].auto && text.indexOf(claim.before,first+1) < 0 ? matches[0] : null;
+  }
+
+  function selectedRows() {
+    return preview?.rows.filter(row => row.checkbox.checked && row.anchor) ?? [];
+  }
+
+  function refreshSelection() {
+    const count = selectedRows().length;
+    apply.disabled = !count || Boolean(preview?.staging);
+    if (preview) {
+      const found = new Set(preview.rows.filter(row => row.anchor).map(row => row.anchor.start)).size;
+      preview.coverage.textContent = found+' of '+preview.sentences.length+' complete prose sentences linked to these editions. '+
+        (preview.sentences.length-found)+' unassessed. Quotations, source sections and marked-up passages are outside this count.';
+      message.textContent = count ? count+' selected. Stage these decisions to prepare the next save.' :
+        'Review the article wording and source editions, then select the decisions to stage.';
+    }
+  }
+
+  function showClaim(review, claim) {
+    const section = recordElement('section',null,'context-note');
+    section.dataset.claimId = claim.id;
+    const heading = recordElement('h3'), wording = recordElement('p', null, 'note-text');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    const label = recordElement('label');
+    const uniqueRule = review.result.claims.filter(item => item.before === claim.before).length === 1;
+    const row = {claim, checkbox, anchor:uniqueRule ? exactMatch(claim,review.sentences,review.original) : null, match:'exact'};
+    const update = () => {
+      heading.textContent = row.anchor ? disposition[claim.disposition]+' · article line '+row.anchor.line : 'Hold · sentence needs a link';
+      wording.textContent = row.anchor ? 'Article sentence · '+row.anchor.text : 'The article needs an explicit sentence link for this statement.';
+      checkbox.disabled = !row.anchor;
+    };
+    update();
+    label.append(checkbox, 'Include this '+({revise:'revision',keep:'unchanged sentence',hold:'hold'})[claim.disposition]+' in the review');
+    checkbox.onchange = refreshSelection;
+    section.append(heading,wording,recordElement('p','Earlier statistical statement · '+claim.before,'note-text'),
+      recordElement('p',claim.reason));
+    if (claim.disposition === 'revise') section.append(recordElement('p','Suggested replacement · '+claim.after, 'note-text'));
+    if (claim.disposition === 'hold') section.append(recordElement('p','The article wording will be held for follow-up.'));
+    section.append(evidencePanel(claim.evidence));
+    if (!row.anchor) {
+      const help = recordElement('p','To link your own wording, highlight the whole sentence in Article text and confirm that it makes the earlier statistical statement.', 'hint');
+      const link = button('Link highlighted sentence to this statistic', () => {
+        if (preview !== review || !stillCurrent(review.basis)) { draftChanged(); return; }
+        const start = field.selectionStart, end = field.selectionEnd;
+        const anchor = review.sentences.find(s => s.displayStart === start && s.displayEnd === end);
+        if (!anchor) {
+          message.textContent = 'Highlight one complete sentence of ordinary article prose, including its final punctuation.';
+          field.focus();
+          return;
+        }
+        row.anchor = anchor;
+        row.match = 'editor_linked';
+        checkbox.checked = false;
+        update(); refreshSelection();
+        checkbox.focus();
+      });
+      link.dataset.linkSentence = '';
+      section.append(help,link);
+    }
+    section.append(label);
+    claims.append(section);
+    review.rows.push(row);
+  }
+
+  async function compare() {
+    if (!editable() || busy) return;
+    if (choice.options.length <= 1) { await readCatalog(); return; }
+    clearPreview();
+    if (!choice.value) { message.textContent = 'Choose a comparison.'; choice.focus(); return; }
+    const basis = {request:requestId,work,head:saved,show:showEpoch,open:openEpoch,authored,files:fileSelectionVersion,
+      display:field.value,choice:choice.value,file:picker.files[0]};
+    const original = workingText();
+    loading = true;
+    message.textContent = 'Checking the source editions against this draft…';
+    try {
+      let result;
+      if (basis.choice === 'custom') {
+        if (!basis.file || basis.file.size > 65536) throw Error('Choose a JSON edition pair of at most 64 KiB.');
+        let pair;
+        try { pair = JSON.parse(await basis.file.text()); } catch { throw Error('Choose a readable JSON file with previous and current editions.'); }
+        if (!stillCurrent(basis)) return;
+        if (!pair?.previous || !pair.current || Object.keys(pair).some(key => !['previous','current','period'].includes(key)))
+          throw Error('Use the example format with previous and current editions and an optional period.');
+        if (new TextEncoder().encode(JSON.stringify({...scope,...pair})).length > 65536)
+          throw Error('The edition pair and its project identifiers exceed the 64 KiB request limit.');
+        result = await api(panel.dataset.route,pair);
+      } else result = await api(panel.dataset.route+'?comparison='+encodeURIComponent(basis.choice));
+      if (!stillCurrent(basis)) return;
+      if (result.id !== basis.choice || !Array.isArray(result.claims) ||
+          result.claims.some(c => !Object.hasOwn(disposition,c.disposition) || !c.before || !Array.isArray(c.evidence) ||
+            c.disposition === 'revise' && typeof c.after !== 'string')) throw Error('The edition comparison could not be read.');
+      const review = {basis,original,result,sentences:proseSentences(original),rows:[],coverage:recordElement('p')};
+      review.coverage.id = 'news-sentence-coverage';
+      // A textarea normalizes CRLF to LF. Preserve that mapping once for highlighted ranges.
+      let rawOffset = 0, displayOffset = 0;
+      for (const sentence of review.sentences) {
+        displayOffset += original.slice(rawOffset,sentence.start).replace(/\r\n/g,'\n').length;
+        sentence.displayStart = displayOffset;
+        displayOffset += sentence.text.replace(/\r\n/g,'\n').length;
+        sentence.displayEnd = displayOffset;
+        rawOffset = sentence.end;
+      }
+      claims.append(recordElement('h3',result.label),recordElement('p',result.provenance),review.coverage);
+      for (const claim of result.claims) showClaim(review,claim);
+      preview = review;
+      apply.hidden = false;
+      refreshSelection();
+      if (!review.rows.length) message.textContent = 'The editions yield no supported statistical sentences for this comparison.';
+    } catch (error) {
+      if (stillCurrent(basis)) clearPreview(error.detail ?? (error.status ? 'The comparison could not be read. Check the editions and try again.' : error.message));
+    } finally {
+      if (requestId === basis.request) {
+        loading = false;
+        if (!accessLost && !stillCurrent(basis)) clearPreview('The draft or selection changed. Compare again.');
+      }
+    }
+  }
+
+  function saveProblem() {
+    if (preview?.staging) return 'The selected sentence decisions are still being checked. Wait to save the article.';
+    let last;
+    for (const [name,entry] of staged) {
+      const file = selectedFiles.find(file => file.name === name);
+      // Removing an attachment through the normal file selector is an explicit editorial decision.
+      if (!file) continue;
+      if (entry.head !== saved || !currentAddress() || file.role !== 'report' || file.data !== entry.reportData)
+        return 'This sentence review or its saved basis changed. Remove its draft attachment and review the current edition before saving.';
+      if (last && last.afterDigest !== entry.beforeDigest)
+        return 'The selected sentence reviews have a gap between their article versions. Restore the intervening review or remove the affected draft review attachments before saving.';
+      last = entry;
+    }
+    if (!last) return null;
+    const selected = selectedFiles.find(file => file.name === 'article.md' && file.role === 'report');
+    if (!selected || selected.data !== last.article.data || selected.digest !== last.article.digest)
+      return 'Article text changed after staging its sentence review. Restore the staged wording, or remove the draft review attachment and compare the edited article again.';
+    return null;
+  }
+
+  function selectedSignature() {
+    return JSON.stringify(selectedRows().map(row => [row.claim.id,row.anchor.start,row.anchor.end,row.match]));
+  }
+
+  async function stage() {
+    const review = preview;
+    if (!review || review.staging || busy) return;
+    if (!stillCurrent(review.basis)) { clearPreview('The draft or selection changed. Compare again.'); return; }
+    const rows = selectedRows(), signature = selectedSignature();
+    if (!rows.length) return;
+    const priorProblem = saveProblem();
+    if (priorProblem) { message.textContent = priorProblem; return; }
+    const decisions = rows.map(({claim,anchor,match}) => ({
+      claim_id:claim.id,disposition:claim.disposition,match,line:anchor.line,original:anchor.text,
+      earlier_statement:claim.before,proposed:claim.after,reason:claim.reason,evidence:claim.evidence,
+    }));
+    let after = review.original, limit = after.length;
+    for (const {anchor,claim} of [...rows].sort((a,b) => b.anchor.start-a.anchor.start)) {
+      if (anchor.end > limit || review.original.slice(anchor.start,anchor.end) !== anchor.text) {
+        message.textContent = 'Select one decision per article sentence. Overlapping selections need separate review.';
+        return;
+      }
+      limit = anchor.start;
+      if (claim.disposition === 'revise') after = after.slice(0,anchor.start)+claim.after+after.slice(anchor.end);
+    }
+    const beforeFile = article();
+    review.staging = true;
+    apply.disabled = true;
+    message.textContent = 'Checking the selected wording and its edition evidence…';
+    try {
+      if (!after.isWellFormed() || !review.original.isWellFormed()) throw Error(messages.invalid_authored_unicode);
+      const bytes = new TextEncoder();
+      const nextBytes = bytes.encode(after);
+      if (nextBytes.length > 262144) throw Error(messages.file_bytes_exceeded);
+      // Confirm the owner's currently readable article before touching the local draft.
+      // Save still obtains its own ticket against the exact head.
+      const current = await api(saved ? '/api/work/'+work : '/api/project');
+      if (!stillCurrent(review.basis) || preview !== review) return;
+      if (saved ? current.saved?.work_id !== work || current.saved.fingerprint !== saved.fingerprint ||
+          !current.resume?.permission.can_record_owner_decision :
+          current.workspace_id !== scope.workspace_id || current.project_id !== scope.project_id) {
+        clearPreview('This article’s saved basis changed. Refresh the saved version and review the editions again.');
+        return;
+      }
+      const [beforeDigest,afterDigest] = await Promise.all([exchangeDigest(bytes.encode(review.original)),exchangeDigest(nextBytes)]);
+      const report = {format,comparison:{id:review.result.id,label:review.result.label,provenance:review.result.provenance},
+        article:{name:'article.md',work_id:saved?.work_id ?? null,base_revision:saved?.revision ?? 0,
+          base_fingerprint:saved?.fingerprint ?? null,before_sha256:beforeDigest,after_sha256:afterDigest},decisions};
+      const reportBytes = bytes.encode(JSON.stringify(report,null,2)+'\n');
+      if (reportBytes.length > 262144) throw Error('The selected evidence exceeds the per-file limit. Choose a smaller set of decisions.');
+      const digest = await exchangeDigest(reportBytes);
+      if (!stillCurrent(review.basis) || preview !== review || busy) return;
+      if (signature !== selectedSignature()) { message.textContent = 'Your choices changed. Review them and stage again.'; return; }
+      const name = 'news-watch-review-'+digest.slice(7)+'.json';
+      if (selectedFiles.some(file => file.name.toLowerCase() === name)) throw Error('A review with this filename is already selected. The existing attachment was kept.');
+      if (selectedFiles.length >= 8) throw Error(messages.file_count_exceeded);
+      const remaining = selectedFiles.filter(file => file !== beforeFile).reduce((size,file) => size+fileSize(file),0);
+      if (remaining+nextBytes.length+reportBytes.length > 524288) throw Error(messages.file_selection_bytes_exceeded);
+      const nextFile = after === review.original ? beforeFile : {name:'article.md',role:'report',data:encodedBytes(nextBytes)};
+      const attachment = {name,role:'report',data:encodedBytes(reportBytes)};
+      selectedFiles = [...selectedFiles.map(file => file === beforeFile ? nextFile : file),attachment];
+      fileSelectionVersion++;
+      staged.set(name,{head:saved,reportData:attachment.data,article:{...nextFile},beforeDigest,afterDigest});
+      if (after !== review.original) displayAuthored(nextFile,after,'Reviewed statistical wording is staged.');
+      renderFiles();
+      changed();
+      clearPreview('Staged '+decisions.length+' sentence decision'+(decisions.length === 1 ? '' : 's')+' and the edition evidence. Choose Save article to record this revision.');
+      message.focus();
+    } catch (error) {
+      if (!accessLost && preview === review) message.textContent = error.status ?
+        'This article could not be confirmed. Check the saved version before staging.' : error.message;
+    } finally {
+      review.staging = false;
+      if (!accessLost && preview === review) {
+        if (!stillCurrent(review.basis)) clearPreview('The draft or selection changed. Compare again.');
+        else apply.disabled = selectedRows().length === 0;
+      }
+    }
+  }
+
+  // These controls inspect evidence. Only Stage sends a change to the work form.
+  panel.addEventListener('input', event => event.stopPropagation());
+  panel.addEventListener('change', event => event.stopPropagation());
+  panel.addEventListener('toggle', () => {
+    if (panel.open) readCatalog();
+    else if (loading || preview?.staging) clearPreview();
+  });
+  choice.onchange = () => {
+    clearPreview();
+    picker.value = '';
+    $('news-sentence-custom').hidden = choice.value !== 'custom';
+  };
+  picker.onchange = () => clearPreview();
+  $('news-sentence-compare').onclick = compare;
+  apply.onclick = stage;
+  window.addEventListener('hashchange',authorChanged);
+  return {reset,authorChanged,draftChanged,saveProblem};
+})();

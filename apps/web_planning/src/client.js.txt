@@ -29,6 +29,7 @@ function deny(){
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
   openedResume=null;
+  newsSentenceReview.reset();
   clearNewsDraft();
   newsOriginal=null;
   preparedResearchReview=null;stagedResearchReviews.clear();
@@ -42,7 +43,12 @@ async function request(path,body){
   if(accessLost||response.status===403||response.status===401||response.type==='opaqueredirect'||
     (response.ok&&response.headers.get('X-Web-Planning-Response')!=='1')){deny();throw new Error('access_denied');}
   if(!response.ok){
-    let code='storage_unavailable';try{code=(await response.json()).error;}catch{}
+    let code='storage_unavailable',detail;
+    try{
+      const failure=await response.json();
+      code=failure.error;
+      if(code==='invalid_news_watch_edition' && typeof failure.message==='string') detail=failure.message;
+    }catch{}
     if(saved && ['work_erased','work_not_found'].includes(code)){
       const own='/api/work/'+saved.work_id;
       if([own,own+'/history',own+'/history?view=notes',own+'/context',own+'/save'].includes(path)){
@@ -50,7 +56,7 @@ async function request(path,body){
         panel.replaceChildren(recordElement('p','This work is no longer available.'));
       }
     }
-    const e=new Error(code);e.status=response.status;throw e;
+    const e=new Error(code);e.status=response.status;if(detail)e.detail=detail;throw e;
   }
   return response;
 }
@@ -79,6 +85,7 @@ function changed(event){
   // Every semantic button mutation uses this owner; capture listeners also cover
   // selection and input changes before asynchronous handlers finish.
   inputEpoch++;
+  newsSentenceReview.draftChanged();
   if(['scene-choice','authored-file'].includes(event?.target.id))return;
   if(event?.target.id==='criteria')criteriaError();
   invalidateDirectionRequest();
@@ -193,6 +200,7 @@ async function showOwnerRecord(head,citation=null){
   panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,options));
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=null){openedResume=resume;const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+  newsSentenceReview.reset();
   stagedResearchReviews.clear();clearResearchReview(r);
   editingNewsArticle=false;
   $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
@@ -295,7 +303,10 @@ function fitWorkNavigation(){
 compactWorkspace.addEventListener('change',fitWorkNavigation);
 function setWorkLocation(id){
   const hash=id?'#work='+id:'';
-  if(location.hash!==hash)history.replaceState(history.state,'',location.pathname+location.search+hash);
+  if(location.hash!==hash){
+    history.replaceState(history.state,'',location.pathname+location.search+hash);
+    newsSentenceReview.authorChanged();
+  }
 }
 async function openWork(id,listed=null,record=null,citation=null,fromLocation=false){
   if(!mayLeave()){status(pending?'Resolve the pending save before leaving this work.':'Unsaved edits retained.');return;}
@@ -425,6 +436,8 @@ messages.first_work_success_criteria_invalid='Check Success criteria. '+capacity
 $('work-form').onsubmit=e=>{e.preventDefault();runWorkChange(async()=>{if(exchangeDraft||exchangePending){status("Finish or cancel your file request first.");return;}if(pending||relationPending||sceneReviewPending)return;
   if(authoredUnavailable){status('Original writing is unavailable. Refresh the saved version before saving; your draft is retained.');return;}
   syncAuthored();
+  const reviewProblem=newsSentenceReview.saveProblem();
+  if(reviewProblem){reportError(reviewProblem);return;}
   if(newsOriginal){
     for(const row of $('notes').children)reviewNewsQuote(row);
     const original=selectedFiles.find(f=>f.name===newsOriginal.name);

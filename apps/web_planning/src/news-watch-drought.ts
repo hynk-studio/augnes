@@ -1,3 +1,4 @@
+import type { NewsWatchReviewEvidence, NewsWatchSentenceReview } from './news-watch-sentence-review';
 import { hash } from './contract';
 import captured from './news-watch-drought-archive.json';
 
@@ -128,4 +129,44 @@ export function readDroughtComparison(params: URLSearchParams, sources: Archive 
     if (error instanceof EvidenceIssue) return review(error.message);
     throw error;
   }
+}
+
+export const droughtSentencePair = {
+  id: 'usdm-weekly',
+  label: 'U.S. Drought Monitor · December 1 and 8, 2026',
+};
+
+export function reviewDroughtSentences(): NewsWatchSentenceReview {
+  const previous = '2026-12-01', current = '2026-12-08';
+  const result = readDroughtComparison(new URLSearchParams({question: droughtQuestion.id, previous, current}));
+  const provenance = 'Archived U.S. Drought Monitor area tables, checked against the separate class totals.';
+  if (!result.comparison) return {...droughtSentencePair, provenance: result.message, claims: []};
+  const comparison = result.comparison;
+  const evidence: NewsWatchReviewEvidence[] = comparison.evidence.filter(item => item.role === 'cumulative').map(item => {
+    const edition = item.map_date === previous ? comparison.previous : comparison.current;
+    return {
+      edition: comparison.source + ' · ' + edition.map_date, url: item.official_url, sha256: item.sha256,
+      locator: 'Cumulative thresholds, CONUS row, D1 column', period: edition.map_date,
+      publisher: comparison.source, series: comparison.measure, table: 'Cumulative area thresholds',
+      subscription: item.map_date === previous ? 'previous edition' : 'current edition',
+      scope: comparison.geography, unit: 'percent of total CONUS area',
+      value: edition.d1_plus_percent.toFixed(2), sourceKind: 'curated',
+    };
+  });
+  const onCurrentMap = (value: number) =>
+    'The current map puts ' + value.toFixed(2) + '% of the contiguous U.S. area in moderate drought or worse.';
+  const earlier = comparison.previous.d1_plus_percent;
+  const later = comparison.current.d1_plus_percent;
+  const historical = 'On December 1, 2026, moderate drought or worse covered ' + earlier.toFixed(2) + '% of the contiguous U.S. area.';
+  return {...droughtSentencePair, provenance, claims: [
+    {id: 'current-area', before: onCurrentMap(earlier), after: onCurrentMap(later),
+      disposition: earlier === later ? 'keep' : 'revise',
+      reason: 'The current map in this pair changed from ' + previous + ' to ' + current + '. Both observations measure the same area share.',
+      evidence},
+    {id: 'historical-area', before: historical, after: historical, disposition: 'keep',
+      reason: 'The sentence cites the December 1 observation. The December 8 map covers a later week.',
+      evidence: [{...evidence[0], subscription: 'fixed edition'}]},
+    {id: 'resident-share', before: 'On the current map, ' + earlier.toFixed(2) + '% of residents of the contiguous U.S. are in moderate drought or worse.',
+      after: null, disposition: 'hold', reason: comparison.population_exposure.explanation, evidence},
+  ]};
 }
