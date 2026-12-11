@@ -5,7 +5,7 @@ import { escape } from './page';
 
 const projectRoutes = new Set([
   '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/planning-review.mjs', '/palmer-review-basis.mjs', '/favicon.ico',
-  '/api/projects', '/api/project', '/api/project/continuation', '/api/project/news-watch', '/api/project/news-watch/comparison', '/api/works', '/api/works/search',
+  '/api/projects', '/api/project', '/api/project/continuation', '/api/project/news-watch', '/api/project/news-watch/comparison', '/api/project/news-watch/sentence-review', '/api/works', '/api/works/search',
   '/api/works/match', '/api/drafts', '/api/capacity',
 ]);
 // Project-bound editor and file exchange. The optional project directory has

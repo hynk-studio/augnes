@@ -12,6 +12,7 @@ function setNewsWritingLabel() {
   field.labels[0].textContent = article ? 'Article text' : ordinaryWritingLabel;
   if (article) field.placeholder = 'Write your article. Cite the source, its date and the next observation that could change the story.';
   else field.removeAttribute('placeholder');
+  newsSentenceReview.authorChanged();
 }
 
 function newsRuleNotes(revision) {
@@ -222,6 +223,17 @@ function newsArticleContext(locators) {
   const save = recordElement('button','Save article');
   save.type = 'submit'; save.setAttribute('form','work-form');
   context.append(save);
+  const entry = recordElement('button','Review statistical sentences');
+  entry.id = 'news-sentence-open';
+  entry.type = 'button'; entry.hidden = true;
+  entry.setAttribute('aria-controls','news-sentence-review');
+  entry.onclick = () => {
+    const panel = $('news-sentence-review');
+    if (panel.hidden) return;
+    panel.open = true;
+    panel.querySelector('summary').focus();
+  };
+  context.append(entry);
   context.hidden = false;
 }
 

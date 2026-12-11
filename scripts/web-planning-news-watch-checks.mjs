@@ -65,6 +65,52 @@ export async function checkDroughtArchive() {
   return result;
 }
 
+export async function checkNewsWatchSentenceReview({ owner, independent, project, db, ok }) {
+  const path = '/api/project/news-watch/sentence-review';
+  const count = () => db.prepare('SELECT COUNT(*) AS n FROM web_planning_revision').first('n');
+  const before = await count();
+  const { comparisons, example } = await ok(owner, path);
+  for (const id of ['bls-routine', 'bls-correction', 'eurostat-turnover', 'usdm-weekly', 'bls-missing-issue'])
+    assert.ok(comparisons.some(item => item.id === id), 'comparison can be discovered: ' + id);
+  const drought = await ok(owner, path + '?comparison=usdm-weekly');
+  const area = drought.claims.find(c => c.id === 'current-area');
+  assert.equal(area.disposition, 'revise');
+  assert.match(area.before, /37\.83%/);
+  assert.match(area.after, /34\.06%/);
+  assert.deepEqual(area.evidence.map(e => [e.period, e.value]), [[earlier, '37.83'], [later, '34.06']]);
+  for (const item of area.evidence) {
+    assert.equal(item.unit, 'percent of total CONUS area');
+    assert.match(item.sha256, /^[a-f0-9]{64}$/);
+    assert.ok(item.url.startsWith('https://usdmdataservices.unl.edu/'));
+  }
+  const historical = drought.claims.find(c => c.id === 'historical-area');
+  assert.equal(historical.disposition, 'keep');
+  assert.equal(historical.after, historical.before);
+  const residents = drought.claims.find(c => c.id === 'resident-share');
+  assert.equal(residents.disposition, 'hold');
+  assert.equal(residents.after, null);
+  const archive = await ok(owner, path + '?comparison=bls-missing-issue');
+  assert.equal(archive.claims[0].disposition, 'hold');
+  assert.equal(archive.claims[0].evidence[0].archiveDisposition, 'not published');
+  assert.equal(archive.claims[0].evidence[0].value, null);
+  const custom = await ok(owner, path, example);
+  assert.equal(custom.id, 'custom');
+  assert.ok(custom.claims.length > 0);
+  assert.ok(custom.claims.flatMap(c => c.evidence).every(e => e.sourceKind === 'supplied'));
+  const malformed = await owner.request(path, {previous: {}, current: {}});
+  assert.equal(malformed.status, 422);
+  assert.equal(malformed.data.error, 'invalid_news_watch_edition');
+  assert.ok(malformed.data.message);
+  assert.equal((await owner.request(path + '?comparison=usdm-weekly&comparison=bls-routine')).status, 422);
+  assert.equal((await owner.request(path + '?comparison=custom')).status, 422);
+  assert.equal((await owner.request(path + '?comparison=usdm-weekly', example)).status, 405);
+  assert.equal((await owner.request(path, {previous: 'x'.repeat(65536), current: {}})).status, 413);
+  assert.equal((await owner.request(path, example, {'x-csrf-token': ''})).status, 403);
+  assert.equal((await independent.request(path, undefined, {'x-web-planning-project': project.project_id})).status, 403);
+  assert.equal((await independent.request(path, {...example, project_id: project.project_id})).status, 403);
+  assert.equal(await count(), before, 'reading a comparison cannot create a work revision');
+}
+
 export async function checkNewsWatchApplication({ owner, independent, project, db, start, session, ok, passed }) {
   const route = '/api/project/news-watch';
   const preview = await ok(owner, route);
@@ -73,6 +119,8 @@ export async function checkNewsWatchApplication({ owner, independent, project, d
   assert.equal(other.desk, null);
   assert.notEqual(preview.desk_id, other.desk_id);
   assert.equal((await independent.request(route, undefined, { 'x-web-planning-project': project.project_id })).status, 403);
+  await checkNewsWatchSentenceReview({ owner, independent, project, db, ok });
+  passed('News Watch sentence review: authenticated catalog, custom transcription, three drought decisions, project isolation and zero saved changes');
   const expected = await checkDroughtArchive();
   const catalog = await ok(owner, droughtComparisonPath);
   assert.equal(catalog.choices.question.id, selection.question);

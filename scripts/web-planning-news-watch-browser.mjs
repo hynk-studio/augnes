@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { click, fill, ready, readText, startBetaBrowser, wait } from './web-planning-beta-browser-fixture.mjs';
 import { CDP, downloadBrowserFiles } from './web-planning-cdp.mjs';
+import { checkSentenceReview } from './web-planning-news-watch-sentence-browser.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 
@@ -497,11 +498,14 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   assert.equal(await resumed.eval('document.querySelector("#news-watch-context a").href'), rulesURL);
   const excerpts = await resumed.eval('Array.from(document.querySelectorAll("#work-record .record-passages .note-text"), el => el.textContent)');
   assert(excerpts.includes(story.source) && excerpts.includes(story.judgment ?? story.question), 'fresh record retains the evidence and judgment or open question');
-  assert((await readText(resumed, '#work-record .record-handoff')).includes(story.trigger));
+  const nextChecks = await resumed.eval(`Array.from(document.querySelectorAll('#work-record .record-resume h3'))
+    .filter(heading => heading.textContent === 'Next check · revision 1').map(heading => heading.nextElementSibling.textContent)`);
+  assert(nextChecks.includes(story.trigger), 'the reopened first edition offers its original next check');
   await fill(resumed, {'#authored-file': story.filename});
   await click(resumed, '#open-authored', 'Open text');
   await ready(resumed, 'document.querySelector("#authored-text")?.value === ' + JSON.stringify(originalText) + ' && !busy',
     'fresh owner session reads the unchanged saved source');
+  let sentenceReview;
   if (fresh) {
     await click(page, '#change-project');
     await ready(page, 'Boolean(document.querySelector("#projects a"))', 'returned to the project chooser');
@@ -510,18 +514,16 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   } else {
     // The same owner's next ordinary article can still start with an empty editor.
     await openNewsWatch(page);
-    await fill(page, {'#news-watch-title': 'Another station report'});
+    await fill(page, {'#news-watch-title': 'June employment report'});
     await click(page, '#news-watch-story button[type=submit]', 'Create article');
     await ready(page, 'editingNewsArticle && !busy && document.querySelector("#authored-text").value === ""', 'article without a carried draft');
     assert(!(await readText(page, '#file-selection')).includes(story.filename));
-    await fill(page, {'#authored-text': 'A new report from the project desk.'});
-    await click(page, '#news-watch-context button', 'Save article');
-    await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ") && !busy', 'independently written article saved');
+    sentenceReview = await checkSentenceReview({page, secondSession: resumed, browser, root});
   }
   return {entry: fresh ? 'new project' : 'existing project', title, article_revision: 1,
     current_rules_revision: 2, reopened_rules_revision: 1, lost_acknowledgement: !fresh, lost_article_acknowledgement: fresh,
     draft_entry: fresh ? 'public HTML download' : 'public JSON Markdown', reopened_original_digest: digest,
-    viewport: fresh ? 'desktop' : '390px'};
+    viewport: fresh ? 'desktop' : '390px', ...(sentenceReview && {sentence_review: sentenceReview})};
 }
 
 const port = await availablePort();

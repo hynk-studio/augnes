@@ -222,4 +222,7 @@ canvas[data-original-png]{display:block;max-width:100%;height:auto;margin-block:
 #news-watch-saved-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
 .news-watch-context { display: flex; flex-wrap: wrap; gap: .65rem 1rem; align-items: center; margin-block: 1rem; }
 #news-drought-result table :is(th,td):last-child { text-align: end; }
+#news-sentence-review { overflow-wrap: anywhere; }
+#news-sentence-review .record-evidence { margin-block: .65rem; }
+#news-sentence-review :is(#news-sentence-compare,#news-sentence-apply) { margin-block-start: .65rem; }
 `;

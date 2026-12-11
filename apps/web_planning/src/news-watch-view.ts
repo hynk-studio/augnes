@@ -1,6 +1,30 @@
 import { newsWatchFields, newsWatchHeading } from './news-watch-format';
 import { droughtComparisonPath, droughtDates, droughtQuestion } from './news-watch-drought';
+import { newsWatchSentenceReviewPath } from './news-watch-sentence-review';
 import { escape } from './page';
+
+export function newsWatchSentenceReview(owner: boolean) {
+  return `<details id="news-sentence-review" data-owner="${owner}" data-route="${newsWatchSentenceReviewPath}" hidden>
+    <summary>Review statistical sentences</summary>
+    <div id="news-sentence-history"></div>
+    <p>Check the sentences in Article text against source editions or an archive. Select the decisions to include with your next saved revision.</p>
+    <label for="news-sentence-comparison">Source editions</label>
+    <select id="news-sentence-comparison"><option value="">Choose a comparison</option></select>
+    <div id="news-sentence-custom" hidden>
+      <label for="news-sentence-file">Edition pair (.json)</label>
+      <input id="news-sentence-file" type="file" accept=".json,application/json" aria-describedby="news-sentence-file-help">
+      <p class="hint" id="news-sentence-file-help">Compare sends the two extracts to this project. The request must fit 64 KiB including project identifiers.</p>
+      <p id="news-sentence-instructions"></p>
+      <details><summary>BLS payroll example</summary><pre id="news-sentence-example"></pre></details>
+      <details><summary>Eurostat unemployment example</summary><pre id="news-sentence-eurostat"></pre></details>
+    </div>
+    <button id="news-sentence-compare" type="button">Compare with article</button>
+    <p id="news-sentence-status" role="status" tabindex="-1"></p>
+    <div id="news-sentence-claims"></div>
+    <button id="news-sentence-apply" type="button" hidden disabled>Stage selected decisions</button>
+    <button id="news-sentence-save" type="submit" form="work-form" hidden>Save article</button>
+  </details>`;
+}
 
 export function newsWatchDialog(deskPrefix: string, projectName: string) {
   const format = escape(JSON.stringify({ heading: newsWatchHeading, fields: newsWatchFields }));

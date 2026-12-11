@@ -36,6 +36,51 @@ inconsistent data returns `review_required` with the reason. A successful
 comparison stays a read-only draft. An editor can use the existing article
 workflow to record a judgment.
 
+## Review the statistical sentences in an article
+
+Open a News Watch article in the signed-in project editor. Choose **Review
+statistical sentences** next to **Save article**, choose the source editions
+and select **Compare with article**. The catalog covers two BLS payroll revisions,
+Eurostat's change from a 19-country to a 20-country euro area, and the two
+U.S. Drought Monitor maps above. A separate BLS archive entry identifies the
+October 2025 issue as unpublished. A figure attributed to that specific issue
+stays on hold.
+
+For a later BLS payroll or Eurostat unemployment release, choose **Use my
+edition pair** and open **BLS payroll example** or **Eurostat unemployment
+example**. Supply the earlier and later table extracts and, optionally, an
+observation month. Each extract identifies its original publication, digest,
+table, periods, rows, units and population. The
+editor labels imported evidence as an unverified transcription so you can
+check it against the linked publication.
+
+Read the earlier sentence, suggested wording, reason and cited cells. For
+example, the BLS June 2024 payroll gain changed from 206,000 to 179,000 jobs.
+The sentence reporting the exact gain needs a revision. A sentence saying
+that payrolls rose still holds. Two Eurostat editions both print 6.6% for
+October 2022, but one headline covers EA19 and the other covers EA20. A
+comparison of those headlines stays **Hold**.
+
+The editor can match a unique occurrence of supported wording. To review a
+sentence you worded differently, highlight it and link it to the corresponding
+claim after checking its meaning. The coverage count shows how many eligible
+prose sentences still need review. Quotations, source sections and marked-up
+passages need a separate reading. Select the decisions you accept and choose
+**Stage selected decisions**. A selected **Revise** changes its linked sentence in the draft.
+**Keep** and **Hold** record your decision and evidence alongside the wording.
+Choose **Save article** to store the edited Markdown and review record in the
+same work revision. Reopen that revision to inspect what the editor accepted
+and the editions cited at the time.
+
+An authenticated project client can discover the same comparison resource
+through the related link on `GET /api/project/news-watch`. Use
+`GET /api/project/news-watch/sentence-review` for the catalog and example,
+or add `?comparison=<id>` for a curated result. To compare later extracts,
+POST the catalog's `previous` and `current` objects with an optional
+`period` (`YYYY-MM`), the selected project scope and the normal CSRF token.
+The request body limit is 65,536 bytes. Both routes return a preview. The
+ordinary work save records the editor's selection.
+
 ## Bring a local draft into a project
 
 1. Keep your completed Markdown file. From the public draft page choose
@@ -57,7 +102,7 @@ workflow to record a judgment.
    the context notes and a citation to the selected editorial rules.
 4. After signing in again, open the same article from **Your work**. Compare
    the original file under **Saved context** with the editable article. Read
-   **Handoff** for the next check and open the cited rules to see the edition
+   **Resume this work** for the next check and open the cited rules to see the edition
    that governed this save.
 
 To use the ordinary file controls, enter an article title and choose **Create

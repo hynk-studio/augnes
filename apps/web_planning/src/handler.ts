@@ -30,9 +30,11 @@ import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
 import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
 import { droughtComparisonPath, readDroughtComparison } from './news-watch-drought';
+import { newsWatchSentenceReviewPath, newsWatchReviewCatalog, reviewNewsWatchEditions, NewsWatchReviewInputError } from './news-watch-sentence-review';
 import { readWorkResume } from './work-resume';
 import { followUpView } from './follow-up-questions';
 import newsWatchClient from './news-watch-client.js.txt?raw';
+import newsSentenceReviewClient from './news-watch-sentence-review-client.js.txt?raw';
 import { directoryEnabled, ownerListing, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
 import { agenticReviewResponse } from './agentic-review-http';
@@ -428,6 +430,26 @@ export async function handle(request:Request,env:Environment,principal:Principal
       await listPublicRequests(access,publications[2]);const chain=await readWork(access,publications[2]);if(!chain.length)fail('work_not_found',404);
       const csrf=csrfToken(access,request);return html(publicationPage(access,csrf,publications[2]),{'Set-Cookie':csrfCookie(access,csrf)});
     }
+    if(path===newsWatchSentenceReviewPath) {
+      try {
+        if(request.method==='GET') {
+          if(!url.search) return json(newsWatchReviewCatalog());
+          const id=url.searchParams.get('comparison');
+          if(url.searchParams.size!==1 || !id || id==='custom') fail('invalid_news_watch_comparison');
+          return json(reviewNewsWatchEditions(id));
+        }
+        if(request.method!=='POST' || url.search) fail('method_not_allowed',405);
+        requireCsrf(access,request);
+        const input=await body(request,65_536);
+        if(!input || typeof input!=='object' || Array.isArray(input)) fail('invalid_body');
+        requireScope(access,input);
+        const {workspace_id,project_id,...pair}=input;
+        return json(reviewNewsWatchEditions('custom',pair));
+      } catch(error) {
+        if(error instanceof NewsWatchReviewInputError) return json({error:'invalid_news_watch_edition',message:error.message},422);
+        throw error;
+      }
+    }
     if(request.method==="GET") {
       if(path==="/favicon.ico" && !url.search)return new Response(null,{status:204,headers});
       if(path==='/publications.js'&&!url.search)return new Response(publicationsScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
@@ -435,7 +457,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
-      if(path==="/client.js" && !url.search) return new Response(client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
@@ -447,6 +469,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/api/project/news-watch' && !url.search) {
         const response=json(await readNewsWatchDesk(access));
         response.headers.set('Link','<'+droughtComparisonPath+'>; rel="related"; type="application/json"; title="Compare official drought editions"');
+        response.headers.append('Link','<'+newsWatchSentenceReviewPath+'>; rel="related"; type="application/json"; title="Review statistical sentences"');
         return response;
       }
       if(path==='/api/project/continuation'&&!url.search){
