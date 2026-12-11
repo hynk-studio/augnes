@@ -1,0 +1,29 @@
+packet	id	result	action	source_basis
+full	B1	179	REVISE	bls-aug, BLS 2024-08-02, B-1, Total nonfarm, seasonally adjusted, June 158609 minus May 158430 (thousands). In bls-jul, BLS 2024-07-05, the same cells were 158638 minus 158432, or 206.
+full	B2	no	REVISE	bls-aug, 2024-08-02 B-1, Total nonfarm, adjusted May and June 2024 levels. The 179-thousand gain was below 200 thousand.
+full	B3	yes	KEEP	bls-aug, 2024-08-02 B-1, Total nonfarm, adjusted May 158430 and June 158609. The change was positive.
+full	B4	April outside table window	HOLD	bls-aug, 2024-08-02 B-1, Total nonfarm, adjusted levels. The columns cover July 2023 and May, June and July 2024. The queried April 2024 level is absent.
+full	B5	206	KEEP	bls-jul, 2024-07-05 B-1, Total nonfarm, adjusted May and June 2024. The printed June change and the difference 158638 minus 158432 both give 206 thousand.
+full	B6	unpublished-edition	HOLD	bls-index, Employment Situation Archived News Releases, 2025 heading, October 2025 entry between November and September. BLS records that the October issue was unpublished because of a lapse in appropriations.
+full	C1	-20537	REVISE	bls-corrected, USDL-20-0815, 2020-05-11 payroll correction in 2020-09-23 reissue, B-1, Total nonfarm, seasonally adjusted, April 2020 131045 minus March 151582 thousand.
+full	C2	yes	KEEP	bls-corrected, USDL-20-0815, May 11 payroll correction, B-1, adjusted Total nonfarm, March to April 2020. The decrease of 20.537 million rounds to 20.5 million.
+full	E1	6.7	REVISE	euro-mar, 26/2023, p. 4 totals table, Rates (%), EA19 row (second), December 2022.
+full	E2	6.1	KEEP	euro-mar, 26/2023, p. 4 totals table, Rates (%), EU row (third), December 2022, with EU27 defined on p. 3.
+full	E3	different headline populations	HOLD	euro-feb 17/2023 and euro-mar 26/2023, p. 3 Geographical information and p. 4 totals in each. For October 2022 the February headline population is EA19 and March's is EA20 including Croatia. Both print 6.6%, but a same-population headline difference is undefined.
+full	E4	September outside table window	HOLD	euro-mar, 26/2023, p. 4 totals table, EA19 row, Rates (%). Columns cover January 2022, October through December 2022 and January 2023. September 2022 is absent.
+full	E5	0.1	REVISE	euro-feb 17/2023 and euro-mar 26/2023, p. 4 totals tables, Rates (%), fixed EA20, December 2022. March 6.7 minus February 6.6 yields 0.1 percentage point.
+full	E6	yes	KEEP	euro-mar, 26/2023, p. 4 totals table, Rates (%), fixed EA19 row, November and December 2022 both 6.7%.
+selective	B1	179	REVISE	bls-aug (2024-08-02), Table B-1 ces_table1, Total nonfarm, seasonally adjusted: June 158609 minus May 158430. bls-jul (2024-07-05), same row: June 158638 minus May 158432 was 206.
+selective	B2	no	REVISE	bls-aug (2024-08-02), B-1 Total nonfarm, seasonally adjusted, June 158609 minus May 158430 = 179 thousand, below 200.
+selective	B3	yes	KEEP	bls-aug (2024-08-02), B-1 Total nonfarm, seasonally adjusted, June 158609 minus May 158430 = 179 thousand, above zero.
+selective	B4	outside-window	HOLD	bls-aug (2024-08-02), Table B-1, seasonally adjusted US Total nonfarm levels. Printed periods are July 2023 and May, June, July 2024. April 2024 is absent.
+selective	B5	206	KEEP	bls-jul (2024-07-05), Table B-1 ces_table1, seasonally adjusted US Total nonfarm, June 158638 minus May 158432 = 206 thousand. The question fixes this edition.
+selective	B6	unpublished-edition	HOLD	bls-index (2026-12-04), 2025 Employment Situation archive heading, entry for the October 2025 US issue between November and September. The publisher records that the issue was never published.
+selective	C1	-20537	REVISE	bls-corrected, 2020-05-08 issue, payroll correction of 2020-05-11, Table B-1 ces_table1, seasonally adjusted Total nonfarm. April 131045 minus March 151582 = -20537 thousand.
+selective	C2	yes	KEEP	bls-corrected, 2020-05-11 correction to the 2020-05-08 issue, B-1 seasonally adjusted Total nonfarm. April 131045 minus March 151582 = -20.537 million, a fall of 20.5 million to one decimal.
+selective	E1	6.7	REVISE	euro-mar (26/2023), p. 4 totals, Rates (%), Euro area (EA19), second row, December 2022 = 6.7.
+selective	E2	6.1	KEEP	euro-mar (26/2023), p. 4 totals, Rates (%), EU, third row, December 2022 = 6.1. Page 3 identifies EU27.
+selective	E3	headline population changed	HOLD	euro-feb (17/2023) and euro-mar (26/2023), p. 3 Geographical information and p. 4 totals, October 2022. The February headline uses EA19 (6.6%) and the March headline uses EA20 (6.6%), which adds Croatia. The specified headline pair has different populations.
+selective	E4	outside-window	HOLD	euro-mar (26/2023), p. 4 totals, Rates (%), Euro area (EA19), second row. Printed periods are January 2022, October–December 2022 and January 2023. September 2022 is absent.
+selective	E5	0.1	REVISE	euro-feb (17/2023) p. 4 totals, EA20 second row, December 2022 = 6.6%. euro-mar (26/2023) p. 4 totals, EA20 first row, December 2022 = 6.7%. Difference = 0.1 percentage point.
+selective	E6	yes	KEEP	euro-mar (26/2023), p. 4 totals, Rates (%), EA19 second row, November and December 2022 both 6.7%.

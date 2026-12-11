@@ -1,0 +1,15 @@
+id,before,after,action
+B1,206,179,REVISE
+B2,yes,no,REVISE
+B3,yes,yes,KEEP
+B4,158214,hold:outside-window,HOLD
+B5,206,206,KEEP
+B6,hold:unpublished-edition,hold:unpublished-edition,HOLD
+C1,-20500,-20537,REVISE
+C2,yes,yes,KEEP
+E1,6.6,6.7,REVISE
+E2,6.1,6.1,KEEP
+E3,0.0,hold:incompatible-population-or-basis,HOLD
+E4,6.7,hold:outside-window,HOLD
+E5,0.0,0.1,REVISE
+E6,yes,yes,KEEP

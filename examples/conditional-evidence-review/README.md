@@ -92,6 +92,13 @@ action and static conclusion together. This comparison detected no gain in
 accuracy. The two readers were controlled AI participants. Human effort and
 external adoption are open questions. [Individual decisions](reference/reader-decisions.csv)
 
+## 3. Recheck published statistical editions
+
+A follow-up compares US payroll revisions and Eurostat unemployment tables across a
+change in euro-area membership. It scores corrections, justified carry-forward and
+holds against a separate source reading, including a release the publisher never
+issued. [Results and replay](release-editions/README.md)
+
 ## Replay
 
 Run from the repository root with Python 3.10 or newer and the repository's

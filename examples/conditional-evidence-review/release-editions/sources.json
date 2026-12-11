@@ -1,0 +1,282 @@
+{
+  "bls-jul": {
+    "publisher": "BLS",
+    "series": "Total nonfarm payroll employment",
+    "unit": "thousands of payroll jobs",
+    "basis": "seasonally adjusted",
+    "table": "Table B-1. Employees on nonfarm payrolls by industry sector and selected industry detail",
+    "definition": "The establishment survey counts each US nonfarm payroll job of an employee who worked or received pay during the pay period containing the 12th of the month. Coverage includes private nonfarm employers and government.",
+    "edition": "2024-07-05 | The Employment Situation, June 2024 | USDL-24-1270",
+    "release_date": "2024-07-05",
+    "url": "https://www.bls.gov/news.release/archives/empsit_07052024.htm",
+    "sha256": "741127f51b82032563c0344a274e048dbbcab8d136904be6f4e810f76ff69b51",
+    "periods": [
+      "2023-06",
+      "2024-04",
+      "2024-05",
+      "2024-06"
+    ],
+    "rows": [
+      {
+        "scope": "US",
+        "label": "Total nonfarm",
+        "position": 1,
+        "values": [
+          "156027",
+          "158214",
+          "158432",
+          "158638"
+        ]
+      }
+    ],
+    "preliminary_periods": [
+      "2024-05",
+      "2024-06"
+    ],
+    "locator": "HTML table ces_table1, first body row. Seasonally adjusted period-level headers ces_table1.h.2.6 through .9; final adjusted header .10 is a separately printed change."
+  },
+  "bls-aug": {
+    "publisher": "BLS",
+    "series": "Total nonfarm payroll employment",
+    "unit": "thousands of payroll jobs",
+    "basis": "seasonally adjusted",
+    "table": "Table B-1. Employees on nonfarm payrolls by industry sector and selected industry detail",
+    "definition": "The establishment survey counts each US nonfarm payroll job of an employee who worked or received pay during the pay period containing the 12th of the month. Coverage includes private nonfarm employers and government.",
+    "edition": "2024-08-02 | The Employment Situation, July 2024 | USDL-24-1571",
+    "release_date": "2024-08-02",
+    "url": "https://www.bls.gov/news.release/archives/empsit_08022024.htm",
+    "sha256": "71a2c3159e0c63112e64032a2cfdedb3286c10b6d8ba0c3932cf17456c6a81f1",
+    "periods": [
+      "2023-07",
+      "2024-05",
+      "2024-06",
+      "2024-07"
+    ],
+    "rows": [
+      {
+        "scope": "US",
+        "label": "Total nonfarm",
+        "position": 1,
+        "values": [
+          "156211",
+          "158430",
+          "158609",
+          "158723"
+        ]
+      }
+    ],
+    "preliminary_periods": [
+      "2024-06",
+      "2024-07"
+    ],
+    "locator": "HTML table ces_table1, first body row. Seasonally adjusted period-level headers ces_table1.h.2.6 through .9; final adjusted header .10 is a separately printed change."
+  },
+  "euro-feb": {
+    "publisher": "Eurostat",
+    "series": "Total unemployment rate",
+    "unit": "percent of the labour force",
+    "basis": "seasonally adjusted",
+    "table": "Seasonally adjusted unemployment, totals",
+    "definition": "Unemployed people aged 15–74 as a percentage of the labour force (the employed plus the unemployed) aged 15–74, both sexes. Source dataset une_rt_m.",
+    "edition": "2023-02-01 | December 2022 | 17/2023",
+    "release_date": "2023-02-01",
+    "url": "https://ec.europa.eu/eurostat/documents/2995521/15893630/3-01022023-BP-EN.pdf/e907214e-5496-dfa0-cd00-2d68dbf62f2b",
+    "sha256": "8f3c78497ad634e788aa874cd836a3757ff73e7833d6ad8c4044160d0925a16f",
+    "periods": [
+      "2021-12",
+      "2022-09",
+      "2022-10",
+      "2022-11",
+      "2022-12"
+    ],
+    "rows": [
+      {
+        "scope": "EA19",
+        "label": "Euro area (EA19)",
+        "position": 1,
+        "values": [
+          "7.0",
+          "6.7",
+          "6.6",
+          "6.6",
+          "6.6"
+        ]
+      },
+      {
+        "scope": "EA20",
+        "label": "Euro area (EA20)",
+        "position": 2,
+        "values": [
+          "7.0",
+          "6.7",
+          "6.6",
+          "6.6",
+          "6.6"
+        ]
+      },
+      {
+        "scope": "EU27",
+        "label": "EU",
+        "position": 3,
+        "values": [
+          "6.4",
+          "6.1",
+          "6.1",
+          "6.1",
+          "6.1"
+        ]
+      }
+    ],
+    "headline": "EA19",
+    "locator": "PDF p. 4, first three body rows, five Rates (%) columns. PDF p. 3, Geographical information and Methods and definitions.",
+    "geography": "Eurostat bases its euro-area commentary on the membership at the latest reference month in the edition. Through December 2022 the commentary uses EA19; from January 2023 it uses EA20, which adds Croatia. The row labelled EU is EU27."
+  },
+  "euro-mar": {
+    "publisher": "Eurostat",
+    "series": "Total unemployment rate",
+    "unit": "percent of the labour force",
+    "basis": "seasonally adjusted",
+    "table": "Seasonally adjusted unemployment, totals",
+    "definition": "Unemployed people aged 15–74 as a percentage of the labour force (the employed plus the unemployed) aged 15–74, both sexes. Source dataset une_rt_m.",
+    "edition": "2023-03-02 | January 2023 | 26/2023",
+    "release_date": "2023-03-02",
+    "url": "https://ec.europa.eu/eurostat/documents/2995521/16138291/3-02032023-BP-EN.pdf/40695304-0f6a-616d-2440-0884ea8a0220",
+    "sha256": "a452b566d11da99140e82e169e5560feff8466f650b49acbe0f00717d1a35c3c",
+    "periods": [
+      "2022-01",
+      "2022-10",
+      "2022-11",
+      "2022-12",
+      "2023-01"
+    ],
+    "rows": [
+      {
+        "scope": "EA20",
+        "label": "Euro area (EA20)",
+        "position": 1,
+        "values": [
+          "6.9",
+          "6.6",
+          "6.7",
+          "6.7",
+          "6.7"
+        ]
+      },
+      {
+        "scope": "EA19",
+        "label": "Euro area (EA19)",
+        "position": 2,
+        "values": [
+          "6.9",
+          "6.6",
+          "6.7",
+          "6.7",
+          "6.7"
+        ]
+      },
+      {
+        "scope": "EU27",
+        "label": "EU",
+        "position": 3,
+        "values": [
+          "6.3",
+          "6.1",
+          "6.1",
+          "6.1",
+          "6.1"
+        ]
+      }
+    ],
+    "headline": "EA20",
+    "locator": "PDF p. 4, first three body rows, five Rates (%) columns. PDF p. 3, Geographical information and Methods and definitions.",
+    "geography": "Eurostat bases its euro-area commentary on the membership at the latest reference month in the edition. Through December 2022 the commentary uses EA19; from January 2023 it uses EA20, which adds Croatia. The row labelled EU is EU27."
+  },
+  "bls-original": {
+    "publisher": "BLS",
+    "series": "Total nonfarm payroll employment",
+    "unit": "thousands of payroll jobs",
+    "basis": "seasonally adjusted",
+    "table": "Table B-1. Employees on nonfarm payrolls by industry sector and selected industry detail",
+    "definition": "The establishment survey counts each US nonfarm payroll job of an employee who worked or received pay during the pay period containing the 12th of the month. Coverage includes private nonfarm employers and government.",
+    "edition": "2020-05-08 | The Employment Situation, April 2020 | USDL-20-0815 | first printing",
+    "release_date": "2020-05-08",
+    "url": "https://fraser.stlouisfed.org/files/docs/releases/bls/bls_employnews_202004.pdf",
+    "sha256": "08d73bc76b14f505e16bb40451b327ef07bbb3a4e7486e61adc4dcbd29e9efc2",
+    "periods": [
+      "2019-04",
+      "2020-02",
+      "2020-03",
+      "2020-04"
+    ],
+    "rows": [
+      {
+        "scope": "US",
+        "label": "Total nonfarm",
+        "position": 1,
+        "values": [
+          "150492",
+          "152442",
+          "151572",
+          "131072"
+        ]
+      }
+    ],
+    "preliminary_periods": [
+      "2020-03",
+      "2020-04"
+    ],
+    "locator": "FRASER reproduction of the BLS release, PDF p. 31 (1-based), Table B-1, first data row. The second block contains four adjusted monthly levels followed by an adjacent change.",
+    "archive_record": "https://fraser.stlouisfed.org/title/employment-situation-144/april-2020-589619"
+  },
+  "bls-corrected": {
+    "publisher": "BLS",
+    "series": "Total nonfarm payroll employment",
+    "unit": "thousands of payroll jobs",
+    "basis": "seasonally adjusted",
+    "table": "Table B-1. Employees on nonfarm payrolls by industry sector and selected industry detail",
+    "definition": "The establishment survey counts each US nonfarm payroll job of an employee who worked or received pay during the pay period containing the 12th of the month. Coverage includes private nonfarm employers and government.",
+    "edition": "2020-05-08 | The Employment Situation, April 2020 | USDL-20-0815 | payroll correction 2020-05-11; reissued 2020-09-23",
+    "release_date": "2020-05-08",
+    "url": "https://www.bls.gov/news.release/archives/empsit_05082020.htm",
+    "sha256": "3b99dcbb75b9b5fd6d01e96b095fe851e1ed1467faf9018686f89c4c9cd94793",
+    "periods": [
+      "2019-04",
+      "2020-02",
+      "2020-03",
+      "2020-04"
+    ],
+    "rows": [
+      {
+        "scope": "US",
+        "label": "Total nonfarm",
+        "position": 1,
+        "values": [
+          "150492",
+          "152463",
+          "151582",
+          "131045"
+        ]
+      }
+    ],
+    "preliminary_periods": [
+      "2020-03",
+      "2020-04"
+    ],
+    "locator": "HTML table ces_table1, first body row. Seasonally adjusted period-level headers ces_table1.h.2.6 through .9; final adjusted header .10 is a separately printed change.",
+    "correction_date": "2020-05-11",
+    "reissue_date": "2020-09-23",
+    "edition_note": "The May 11 publisher note covers February, March and April payrolls, including total nonfarm in B-1. The September 23 note concerns a household-survey occupation correction in A tables. Both appear above the release text."
+  },
+  "bls-index": {
+    "publisher": "BLS",
+    "edition": "Employment Situation Archived News Releases | last modified 2026-12-04",
+    "url": "https://www.bls.gov/bls/news-release/empsit.htm",
+    "sha256": "9d0d07e9d76121e5f88b97afa72692ad8c123202a533d23d89267300578420ec",
+    "table": "2025 Employment Situation",
+    "locator": "Archive heading id=\"2025\", October 2025 list entry between November and September.",
+    "entries": {
+      "2025-10": "not published"
+    },
+    "source_note": "October 2025 Employment Situation – Not published because of 2025 lapse in federal government appropriations"
+  }
+}
