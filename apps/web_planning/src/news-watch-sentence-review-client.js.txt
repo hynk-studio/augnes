@@ -206,13 +206,18 @@ const newsSentenceReview = (() => {
       if (start >= 0) {
         const paragraph = text.slice(start,end);
         // Hold marked-up or quoted paragraphs as a whole, including quotations spanning sentences.
-        const quoted = Boolean(quote);
+        let quoted = Boolean(quote);
         const closing = {'"':'"', '“':'”', '«':'»', '‘':'’', "'":"'"};
-        for (const m of paragraph.matchAll(/["“”«»‘’]|(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])/gu)) {
-          if (m[0] === quote) quote = '';
-          else if (!quote && closing[m[0]]) quote = closing[m[0]];
+        for (const {0:mark,index} of paragraph.matchAll(/["“”«»‘’']/gu)) {
+          const previous = paragraph[index-1] ?? ' ', next = paragraph[index+1] ?? ' ';
+          if ((mark === "'" || mark === '’') && /[\p{L}\p{N}]/u.test(previous) && /[\p{L}\p{N}]/u.test(next)) continue;
+          if (mark === quote) { quoted = true; quote = ''; }
+          else if (!quote && closing[mark] && (!(mark === '"' || mark === "'") || /[\s([{—]/u.test(previous))) {
+            quoted = true;
+            quote = closing[mark];
+          }
         }
-        if (!quoted && !/["“”«»‘\x60<>\[\]]|(?:^|\s)'/u.test(paragraph)) {
+        if (!quoted && !/[\x60<>\[\]]/u.test(paragraph)) {
           let line = firstLine;
           let needsLink = Boolean(attributionLevel) || continuation;
           for (const {segment,index} of segmenter.segment(paragraph)) {
@@ -405,7 +410,7 @@ const newsSentenceReview = (() => {
     if (!last) return null;
     const selected = selectedFiles.find(file => file.name === 'article.md' && file.role === 'report');
     if (!selected || selected.data !== last.article.data || selected.digest !== last.article.digest)
-      return 'Article text changed after staging its sentence review. Review the edited wording or remove the draft review attachment before saving.';
+      return 'Article text changed after staging its sentence review. Restore the staged wording, or remove the draft review attachment and compare the edited article again.';
     return null;
   }
 
