@@ -1,5 +1,50 @@
 # Find an Augnes host integration
 
+## Connect an assistant to Augnes
+
+Start with the user's question. For “What projects am I involved in, where do they stand, and what can I do next?”, read the account overview. A signed-in person opens **Account overview** from their workspace. A hosted assistant uses the account MCP profile when the installation offers it. A local agent with the existing private Access connection can run `node apps/augnes_apps/scripts/file-exchange.mjs overview`. All three use the same Web projection for the principal and ingress that authenticated them. Its links reopen the original project, shared work or file invitation. [Account overview and connection setup](../apps/web_planning/README.md#account-overview)
+
+An unfamiliar client can follow `assistant_connections.url` from `/public-entry.json`. The catalogue lists operations by route, transport, authority scope and references to retain when resuming. The Web MCP HTTP resources include their protocol version, OAuth metadata URL and scope for each operation. A site route describes the installation's configuration. Each private call checks the current principal and grant. Entries marked `separate_setup` have their own connection, and the checkout inventory labels its entries `source_declaration`. Only the authenticated overview carries account activity.
+
+| Question the assistant needs to answer | Discovery request |
+| --- | --- |
+| Which connection can read my account on this site? | `/assistant-connections.json?need=account_overview` |
+| Where can an agent using its own registration check the offers it made? | `/assistant-connections.json?need=registration_overview&need=read_offer_status` |
+| Can an HTTP MCP client return a result and recover its status on the same route? | `/assistant-connections.json?transport=mcp_http&need=submit_result&need=read_result` |
+| Can the client's route request a stop for the delegation it started? | `/assistant-connections.json?need=delegate_task&need=cancel_task` |
+| Can my assistant prepare a result file for me to inspect and save? | `/assistant-connections.json?transport=file&need=handoff_result_file` |
+
+The checkout supports the same matching rules. For example, run `node scripts/host-integrations.mjs --connections --transport mcp_stdio --need read_evidence --need submit_result`. Each result satisfies every requested operation on its own. An empty `profiles` array means the requested combination has no declared route. The unfiltered catalogue also identifies event subscriptions. A cancellation request, unsubscribing from events and observing a stopped execution have distinct outcomes.
+
+A separate agent may authenticate on behalf of a verified user or use its own admitted registration. A user-bound connection can read that user's account overview. A registered machine can reopen its own offers across public requests and check each owner's response. Its registration keeps a separate history. [Agent registration and offer status](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
+
+### What transfers to another assistant
+
+| Operation | Evidence needed to claim compatibility |
+| --- | --- |
+| Discover and resume | In a fresh session with its own authorized connection, find the same account item or scoped work. Reopen its purpose, recorded progress, unresolved work and available actions. Keep the origin and scope when following its link. |
+| Read evidence | Open the referenced revision, packet or selected file. Preserve source identifiers, uncertainty and partial reads. Refresh an advanced basis before using it for a new submission. |
+| Submit and recover | Bind the result to the original work, evidence version and operation key. After a lost response, look up that key. Reopen the original record and compare the saved result. Record the owner's review or use as a separate observation. |
+| Receive an event | Establish a subscription for the intended destination, receive an event, then reopen the scoped work to check its current state. |
+| Delegate and cancel | Bind the run to the original execution grant, attempt limits and remaining budget. Retain its handle through a disconnect. Verify a requested stop at the original controller. |
+
+The architecture owns `TaskContextPacket`, `RunReceipt`, `ReviewDecision` and `CapabilityGrant`. Native adapters use the records their operation actually reads. Web account items and file receipts carry Web work references and their existing authority boundaries. A successor uses its own credentials and the original work references. It can reconsider a prior judgment and submit a new attributed result within the remaining allowance. [Architecture and protocol](vnext/02_AUGNES_VNEXT_ARCHITECTURE_AND_PROTOCOL.md)
+
+### Candidate assistant hosts
+
+The following host documentation identifies connection options to test. Record the actual profile, transport and observed operation when qualifying a host. A documented client capability or a successful tool listing alone provides no evidence of a returned result.
+
+| Host | First connection to try | Separate qualification |
+| --- | --- | --- |
+| ChatGPT dots | Connect the account tool through an authorized MCP plugin. | Dots supports opted-in webhook subscriptions. Test delivery separately on an event-capable Augnes route. [OpenAI plugin events](https://developers.openai.com/plugins/build/mcp-events) |
+| Meta Muse | Test the account read with a private Custom Connector and its supported API/authentication configuration. | Confirm the connector can negotiate the selected transport, handle its credentials and reopen the same account. [Meta Custom Connectors](https://www.meta.com/help/superintelligence/1687253048996149/) |
+| OpenClaw | Select an external MCP server matching the deployment or local setup and check its offered tools. | In the documented A2A plugin, task polling is available and `CancelTask` is refused. [MCP connections](https://docs.openclaw.ai/tools/mcp) · [A2A plugin](https://docs.openclaw.ai/channels/a2a) |
+| Hermes Agent | Select its local or HTTP MCP client and verify the endpoint's protocol version. | For a future A2A connection, check incoming and outgoing capabilities independently, including what happens to an interrupted run. [MCP client](https://hermesagent.com/docs/user-guide/features/mcp) · [A2A plugin](https://github.com/NousResearch/hermes-agent/blob/main/plugins/platforms/a2a/README.md) |
+
+On 11 December 2026, OpenClaw 2026.12.8 in a fresh local profile discovered the account tool with `openclaw mcp probe augnes --json`. The isolated recipient received `server/discover` and `tools/list` over MCP HTTP `2026-07-28`. On the same endpoint, MCP Inspector 2.18.0 used the same test account's bearer to call the tool and read its owned project. OpenClaw discovery and the Inspector account read are separate observations. [Account reader verification](../scripts/test-mcp-account-overview.mjs)
+
+## Existing integrations by task
+
 Run `node scripts/host-integrations.mjs` in the checkout to list declared plugins, skills, hooks and MCP tools. The table links to the checks and observed results. A host such as ChatGPT, Codex or pi runs the user's agent session. Model settings choose the inference provider and payer when Augnes runs the review.
 
 | User intent | Entry and authority | Source owner | Target or observed outcome |

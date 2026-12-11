@@ -6,11 +6,18 @@ import { workspaceHeader, workspaceHeading, type WorkspaceEntry } from './worksp
 type SharedItem = {grant_id:string; work_id:string; goal:string; obligation:string};
 type SharedPage = {items:SharedItem[]; next:string|null};
 
-export async function receivedWork(home:SharedHomeAccess,cursor:string):Promise<SharedPage> {
+type SharedSummary = SharedItem & {
+  project_id:string; revision:number; fingerprint:string; expires:number; max_updates:number; remaining_updates:number;
+};
+
+async function sharedWorkPage(home:SharedHomeAccess,cursor:string,summary:boolean) {
   if(cursor && !UUID.test(cursor))fail('invalid_cursor');
   const {DB,env}=home;
   await requireSharedHomeSchema(DB);
-  const {results}=await DB.prepare(`SELECT g.grant_id,g.work_id,g.obligation,json_extract(r.envelope,'$.definition.goal') AS goal
+  const fields=summary ? `,g.project_id,r.revision,r.fingerprint,g.expires,g.max_updates,
+    g.max_updates-(SELECT COUNT(*) FROM web_planning_revision v WHERE v.workspace_id=g.workspace_id
+      AND v.project_id=g.project_id AND v.work_id=g.work_id AND v.envelope ->> '$.continuation.grant_id'=g.grant_id) AS remaining_updates` : '';
+  const {results}=await DB.prepare(`SELECT g.grant_id,g.work_id,g.obligation,json_extract(r.envelope,'$.definition.goal') AS goal${fields}
     FROM web_planning_continuation g INDEXED BY web_planning_continuation_recipient
     JOIN web_planning_workspace w ON w.workspace_id=g.workspace_id AND w.project_id=g.project_id AND w.owner_login_hash=g.issuer_hash
     JOIN web_planning_revision r ON r.workspace_id=g.workspace_id AND r.project_id=g.project_id AND r.work_id=g.work_id
@@ -22,8 +29,16 @@ export async function receivedWork(home:SharedHomeAccess,cursor:string):Promise<
         WHERE e.workspace_id=g.workspace_id AND e.project_id=g.project_id AND e.work_id=g.work_id)
     ORDER BY g.grant_id LIMIT 21`)
     .bind(env.WORKSPACE_ID,home.principalHash,cursor,Date.now(),env.PROJECT_ID,env.AUTHOR_REF,hash(login(env.OWNER_EMAIL)!))
-    .all<SharedItem>();
+    .all<SharedSummary>();
   return {items:results.slice(0,20),next:results.length>20?results[19].grant_id:null};
+}
+
+export function receivedWork(home:SharedHomeAccess,cursor:string):Promise<SharedPage> {
+  return sharedWorkPage(home,cursor,false);
+}
+
+export function sharedWorkSummaries(home:SharedHomeAccess,cursor:string) {
+  return sharedWorkPage(home,cursor,true);
 }
 
 export function sharedSection(page:SharedPage,continued:boolean) {

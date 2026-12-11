@@ -146,18 +146,22 @@ async function approveFixture(url, issuer, callback, ca) {
 // Inspector obtains both tokens itself. Only terminal interaction and the
 // resource owner's consent are simulated. The CLI's navigation hook prints
 // its authorization URL, and its real callback listener receives the redirect.
-export async function callInspector({ packagePath, secretDir, tls, issuer, resource, callback, args, refresh }) {
+export async function callInspector({ packagePath, secretDir, tls, issuer, resource, callback, args, refresh,
+  tool = 'augnes_lookup_participant_file_return', bearer }) {
   const pkg = JSON.parse(await readFile(path.join(packagePath, 'package.json'), 'utf8'));
   assert.equal(pkg.name, '@modelcontextprotocol/inspector');
   assert.equal(pkg.version, inspectorVersion);
   const entry = path.join(packagePath, 'clients/cli/build/index.js');
   const tty = 'data:text/javascript,' + encodeURIComponent("Object.defineProperty(process.stderr, 'isTTY', {value:true})");
   let stdout = '', stderr = '', approval, consentError;
+  const method = args === undefined ? ['--method', 'tools/list'] :
+    ['--method', 'tools/call', '--tool-name', tool, '--tool-args-json', JSON.stringify(args)];
+  const auth = bearer ? ['--header', 'Authorization: Bearer ' + bearer, '--stored-auth-only'] :
+    ['--client-id', clientId, '--callback-url', callback, ...(refresh ? ['--stored-auth-only'] : [])];
   const child = await runCanonicalChild({
-    suite: 'mcp-participant', label: refresh ? 'inspector-refresh' : 'inspector-pkce',
-    command: process.execPath, args: ['--import', tty, entry, '--transport', 'http', '--protocol-era', 'modern', '--server-url', resource, '--client-id', clientId, '--format', 'json',
-      '--callback-url', callback, ...(refresh ? ['--stored-auth-only'] : []), '--method', 'tools/call', '--tool-name',
-      'augnes_lookup_participant_file_return', '--tool-args-json', JSON.stringify(args)], timeoutMs: 30000,
+    suite: 'mcp-participant', label: bearer ? 'inspector-review' : refresh ? 'inspector-refresh' : 'inspector-pkce',
+    command: process.execPath, args: ['--import', tty, entry, '--transport', 'http', '--protocol-era', 'modern',
+      '--server-url', resource, '--format', 'json', ...auth, ...method], timeoutMs: 30000,
     env: { PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
       NODE_EXTRA_CA_CERTS: tls.certificate, NO_COLOR: '1', MCP_AUTO_OPEN_ENABLED: 'false', MCP_STORAGE_DIR: secretDir,
       MCP_INSPECTOR_SECRET_STORE: 'file', MCP_INSPECTOR_PERSIST_TOKENS: 'all' },
@@ -165,7 +169,7 @@ export async function callInspector({ packagePath, secretDir, tls, issuer, resou
     stderr: { write: chunk => {
       stderr += chunk;
       const url = stderr.match(/https:\/\/127\.0\.0\.1:\d+\/authorize\?[^\s\u001b\u0007]+/)?.[0];
-      if (!refresh && !approval && url) approval = approveFixture(new URL(url), issuer, callback, tls.cert).catch(error => { consentError = error; });
+      if (!bearer && !refresh && !approval && url) approval = approveFixture(new URL(url), issuer, callback, tls.cert).catch(error => { consentError = error; });
     } },
   });
   await approval;

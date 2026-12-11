@@ -3,7 +3,7 @@ import type { Environment } from './access';
 import { agentApplicantKey, agentMetadataPath, agentOfferPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
 import { fail, hash, Refusal, UUID } from './contract';
 import { readJsonBody } from './handler';
-import { applicationStatus, submitApplication } from './request-applications';
+import { applicationStatus, listRegistrationApplications, submitApplication } from './request-applications';
 import { boundedDatabase } from './store';
 
 type Policy = NonNullable<ReturnType<typeof agentOfferPolicy>>;
@@ -41,24 +41,32 @@ async function verifiedRegistration(request: Request, policy: Policy) {
 // endpoint never turns a bearer into a browser session, owner or file recipient.
 export async function agentOfferResponse(request: Request, env: Environment, url: URL) {
   const metadata = url.pathname === agentMetadataPath;
-  if (!metadata && !url.pathname.startsWith(agentOfferPath + '/')) return;
+  const collection = url.pathname === agentOfferPath;
+  if (!metadata && !collection && !url.pathname.startsWith(agentOfferPath + '/')) return;
   const policy = agentOfferPolicy(env);
   try {
-    if (!policy || url.search) fail('not_found', 404);
+    if (!policy || !collection && url.search) fail('not_found', 404);
     if (metadata) {
       if (request.method !== 'GET') fail('method_not_allowed', 405);
       return Response.json({ resource: policy.resource, authorization_servers: [policy.issuer],
         scopes_supported: [agentOfferScope], bearer_methods_supported: ['header'] }, { headers: responseHeaders });
     }
     const publicationId = url.pathname.slice(agentOfferPath.length + 1);
-    if (!UUID.test(publicationId)) fail('not_found', 404);
-    if (request.method !== 'GET' && request.method !== 'POST') fail('method_not_allowed', 405);
+    if (!collection && !UUID.test(publicationId)) fail('not_found', 404);
+    if (request.method !== 'GET' && (collection || request.method !== 'POST')) fail('method_not_allowed', 405);
     if (request.headers.has('Cookie') || request.headers.has('x-web-planning-project') ||
         ['cross-site','same-site'].includes(request.headers.get('sec-fetch-site') ?? '')) fail('agent_token_only', 403);
     const login = await verifiedRegistration(request, policy);
     const DB = boundedDatabase(env.DB);
     if (!await agentOfferSchemaReady(DB)) fail('agent_offer_migration_required', 503);
-    const subject = { env: { ...env, DB }, DB, login, principalHash: hash(login), publicationId };
+    const context = {env: {...env, DB}, DB};
+    if (collection) {
+      const cursor = url.searchParams.get('cursor');
+      if ([...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length > 1 ||
+          cursor !== null && !UUID.test(cursor)) fail('invalid_cursor', 400);
+      return Response.json(await listRegistrationApplications(context, login, cursor ?? ''), {headers: responseHeaders});
+    }
+    const subject = {...context, login, principalHash: hash(login), publicationId};
     const state = request.method === 'GET' ? await applicationStatus(subject) :
       await submitApplication(subject, await readJsonBody(request, 8192));
     return Response.json(state, { headers: responseHeaders });
@@ -66,7 +74,7 @@ export async function agentOfferResponse(request: Request, env: Environment, url
     const status = error instanceof Refusal ? error.status : 503;
     const headers = new Headers(responseHeaders);
     if (status === 401) headers.set('WWW-Authenticate', 'Bearer resource_metadata="' + env.APP_ORIGIN + agentMetadataPath + '"');
-    if (status === 405) headers.set('Allow', metadata ? 'GET' : 'GET, POST');
+    if (status === 405) headers.set('Allow', metadata || collection ? 'GET' : 'GET, POST');
     return Response.json({ error: error instanceof Refusal ? error.code : 'agent_offer_unavailable' }, { status, headers });
   }
 }

@@ -1,4 +1,4 @@
-import { emailApplicantMode, requestOrigin, type Environment } from './access';
+import { emailApplicantMode, requestOrigin, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
 import { style } from './page';
@@ -13,6 +13,10 @@ import { boundedDatabase } from './store';
 import { reviewConfiguration, reviewDiscovery, studyPath } from './agentic-review-site';
 import { modelPageSources } from './model-connection-policy';
 import modelConnectionStyle from './model-connection-style.css.txt?raw';
+import { assistantConnections, connectionCatalogPath } from '../../../lib/assistant-connections.mjs';
+import { accountMcpPolicy } from './account-mcp-policy';
+import { participantMcpPolicy } from './participant-mcp-auth';
+import { agentOfferPolicy } from './agent-offer-policy';
 
 export const publicEntryPath = '/public-entry.json';
 const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
@@ -30,6 +34,7 @@ export async function publicEntry(env: Environment) {
     : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
+    assistant_connections: { url: connectionCatalogPath },
     title: 'What would you like to do?', description: 'Augnes keeps project decisions, evidence and next steps together. You can explore evidence or draft a story without an account.',
     news_watch: newsWatchDraft,
     featured_example: featuredResearchExample, examples: publicResearchExamples, directory, evidence_review:reviewDiscovery,
@@ -82,6 +87,27 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
 
 export async function researchResponse(request:Request, url:URL, env:Environment,recipient=false):Promise<Response|undefined> {
   if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,recipient);
+  if (recipient && url.pathname === connectionCatalogPath) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
+    try {
+      const scopes = (policy: typeof accountMcpPolicy | typeof participantMcpPolicy) => {
+        try { return policy(env).scopes; } catch (error) {
+          if (error instanceof Refusal) return [];
+          throw error;
+        }
+      };
+      const catalog = assistantConnections(url.searchParams, {
+        account: sharedHomeEnabled(env),
+        browserInvitation: betaEnabled(env) && env.PARTICIPATION_MODE === 'verified-recipient-v1',
+        agentRegistration: !!agentOfferPolicy(env),
+        accountScopes: scopes(accountMcpPolicy), participantScopes: scopes(participantMcpPolicy),
+      });
+      return readResponse(request, JSON.stringify(catalog), 'application/json; charset=utf-8');
+    } catch (error) {
+      if (!(error instanceof RangeError) || error.message !== 'invalid_connection_query') throw error;
+      return readResponse(request, JSON.stringify({error:'invalid_connection_query'}), 'application/json; charset=utf-8', 400);
+    }
+  }
   if(url.search) {
     const home = recipient && url.pathname === '/' && request.method === 'GET';
     const study = publicResearchPages.has(url.pathname) && (request.method === 'GET' || request.method === 'HEAD');

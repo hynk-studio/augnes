@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { assistantConnections } from '../lib/assistant-connections.mts';
 import {
   AUGNES_BRIDGE_TOOL_NAMES, AUGNES_WORK_READ_TOOL_NAMES, PUBLIC_TOOL_NAMES,
 } from '../apps/augnes_apps/src/lib/tool-names.ts';
@@ -102,4 +104,11 @@ const inventory = {
     },
   },
 };
-console.log(JSON.stringify(inventory, null, 2));
+const { values } = parseArgs({ options: {
+  connections: { type: 'boolean' }, need: { type: 'string', multiple: true }, transport: { type: 'string' },
+} });
+const query = new URLSearchParams();
+for (const need of values.need ?? []) query.append('need', need);
+if (values.transport !== undefined) query.set('transport', values.transport);
+const connections = assistantConnections(query);
+console.log(JSON.stringify(values.connections || query.size ? connections : { ...inventory, assistant_connections: connections }, null, 2));

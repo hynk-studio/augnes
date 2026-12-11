@@ -1,6 +1,6 @@
 import type { Access } from './access';
 import { betaEnrollment, betaProjectBindings, currentBetaPrimary, type BetaBindings } from './beta-enrollment';
-import { boundedText, canonical, exact, fail, hash, makeRevision, normalizePayload, UUID } from './contract';
+import { boundedText, canonical, exact, fail, hash, makeRevision, normalizePayload, workRef, UUID } from './contract';
 import { readWork } from './store';
 
 type ProjectRow={singleton:number;workspace_id:string;project_id:string;author_ref:string;owner_login_hash:string;
@@ -23,24 +23,90 @@ function createdProject(s:Access, mappingKey:string, bindings?:BetaBindings) {
     .bind(s.env.WORKSPACE_ID,s.principalHash,mappingKey).first<ProjectRow>();
 }
 
-export async function listProjects(s:Access,cursor=''){
+// The verified-email beta admits at most 16 works per author. Seek directly
+// between IDs on the existing (workspace, project, work, revision) index. For
+// a larger private project there is no indexed cross-work timestamp order.
+const activityWorkLimit = 16;
+const latestProjectActivity = `(WITH RECURSIVE ids(n,id) AS (
+    SELECT 0,'' UNION ALL
+    SELECT n+1,(SELECT MIN(v.work_id) FROM web_planning_revision v
+      WHERE v.workspace_id=w.workspace_id AND v.project_id=w.project_id AND v.work_id>ids.id
+        AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=v.workspace_id
+          AND e.project_id=v.project_id AND e.work_id=v.work_id))
+    FROM ids WHERE id IS NOT NULL AND n<${activityWorkLimit+1}
+  ) SELECT CASE WHEN EXISTS (SELECT 1 FROM ids WHERE n=${activityWorkLimit+1} AND id IS NOT NULL)
+    THEN '{"limited":true}' ELSE (
+      SELECT json_object('work_id',h.work_id,'revision',h.revision,'fingerprint',h.fingerprint,
+        'goal',h.envelope ->> '$.definition.goal','recorded_at',h.envelope ->> '$.recorded_at')
+      FROM ids JOIN web_planning_revision h ON h.workspace_id=w.workspace_id AND h.project_id=w.project_id
+        AND h.work_id=ids.id AND h.revision=(SELECT MAX(v.revision) FROM web_planning_revision v
+          WHERE v.workspace_id=w.workspace_id AND v.project_id=w.project_id AND v.work_id=ids.id)
+      WHERE ids.n>0 AND ids.id IS NOT NULL ORDER BY h.envelope ->> '$.recorded_at' DESC,h.work_id LIMIT 1
+    ) END)`;
+
+// Plain saves can retain an old instruction after someone recorded a new
+// decision. Show a single selected Next check only when this head introduced it.
+const planNextStep = `COALESCE(NULLIF(r.envelope ->> '$.return_reassessment.next_action',''),
+  NULLIF(r.envelope ->> '$.return_use.next_action',''),NULLIF(r.envelope ->> '$.continuation.next_action',''),
+  NULLIF(r.envelope ->> '$.exchange.next_action',''),(SELECT CASE WHEN COUNT(*)=1 THEN MAX(
+    CASE WHEN r.revision=1 OR NOT EXISTS (
+      SELECT 1 FROM web_planning_revision prior,json_each(prior.envelope,'$.sources') previous
+      WHERE prior.workspace_id=r.workspace_id AND prior.project_id=r.project_id AND prior.work_id=r.work_id
+        AND prior.revision=r.revision-1 AND previous.value ->> '$.source_ref'=source.value ->> '$.source_ref')
+    THEN source.value ->> '$.bounded_summary' END) END FROM json_each(r.envelope,'$.sources') source
+    WHERE source.value ->> '$.why_included'='Next check'))`;
+
+type ProjectSummary = ProjectRow & {
+  continuation_available:number; revision?:number|null; fingerprint?:string|null; goal?:string|null;
+  next_action?:string|null; activity?:string|null;
+};
+
+function activitySummary(serialized:string|null|undefined) {
+  if (!serialized) return {};
+  const activity=JSON.parse(serialized);
+  if (activity.limited===true) return {activity_status:'scan_limit' as const};
+  const {work_id,revision,fingerprint,goal,recorded_at}=activity;
+  const ref=workRef({work_id,revision,fingerprint});
+  if (typeof goal!=='string' || !goal || !Number.isFinite(Date.parse(recorded_at))) fail('history_observation_incomplete',503);
+  return {latest_activity:{ref,goal,recorded_at:String(recorded_at)}};
+}
+
+async function projectRows(s:Access,cursor:string,withSummary:boolean){
   if(!s.projectEntry)fail('scope_denied',403);
   if(cursor&&!UUID.test(cursor))fail('invalid_cursor');
   const bindings=s.betaAuthor ? await betaProjectBindings(s.DB) : undefined;
-  const member=bindings ? await betaEnrollment(s.env,s.DB,s.principalHash,bindings) : undefined;
-  // Keep the original binding after erasure. A chooser can check availability
-  // against the same project without reading a private revision or its notes.
-  const {results}=await s.DB.prepare(`SELECT w.*,
-    (EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=w.workspace_id
-      AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id)
-    AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=w.workspace_id
-      AND e.project_id=w.project_id AND e.work_id=w.continuation_work_id)) AS continuation_available
-    FROM web_planning_workspace w
+  const unErased = `NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=w.workspace_id
+    AND e.project_id=w.project_id AND e.work_id=w.continuation_work_id)`;
+  // The ordinary chooser reads only existence. The account overview reads the
+  // continuing plan and the newest visible work head in that same owner scope.
+  const columns = withSummary
+    ? `r.revision IS NOT NULL AS continuation_available,r.revision,r.fingerprint,r.envelope ->> '$.definition.goal' AS goal,
+       ${planNextStep} AS next_action, ${latestProjectActivity} AS activity`
+    : `(EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=w.workspace_id
+        AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id) AND ${unErased}) AS continuation_available`;
+  const latest = withSummary ? `LEFT JOIN web_planning_revision r ON r.workspace_id=w.workspace_id
+    AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id AND ${unErased}
+    AND r.revision=(SELECT MAX(v.revision) FROM web_planning_revision v WHERE v.workspace_id=w.workspace_id
+      AND v.project_id=w.project_id AND v.work_id=w.continuation_work_id)` : '';
+  const {results}=await s.DB.prepare(`SELECT w.*, ${columns} FROM web_planning_workspace w ${latest}
     WHERE w.workspace_id=? AND w.owner_login_hash=? AND w.project_id>?${betaProjectOnly(bindings)}
     ORDER BY w.project_id LIMIT 21`)
-    .bind(s.env.WORKSPACE_ID,s.principalHash,cursor).all<ProjectRow & {continuation_available:number}>();
-  return {projects:results.slice(0,20).map(row=>view(s,row)),next:results.length>20?results[19].project_id:null,
+    .bind(s.env.WORKSPACE_ID,s.principalHash,cursor).all<ProjectSummary>();
+  return {rows:results.slice(0,20),next:results.length>20?results[19].project_id:null,bindings};
+}
+
+export async function listProjects(s:Access,cursor=''){
+  const {rows,next,bindings}=await projectRows(s,cursor,false);
+  const member=bindings ? await betaEnrollment(s.env,s.DB,s.principalHash,bindings) : undefined;
+  return {projects:rows.map(row=>view(s,row)),next,
     ...(member ? {can_create_project:member.status==='enrolled' && (!member.projectId || !!member.secondProjectAvailable)} : {})};
+}
+
+export async function projectSummaries(s:Access,cursor:string) {
+  const {rows,next}=await projectRows(s,cursor,true);
+  return {items:rows.map(row=>({...view(s,row),revision:row.revision,fingerprint:row.fingerprint,goal:row.goal,
+    next_action:row.next_action && [...row.next_action].length<=500 ? row.next_action : undefined,
+    ...activitySummary(row.activity)})),next};
 }
 export async function createProject(s:Access,input:Record<string,unknown>){
   if(!s.projectEntry)fail('scope_denied',403);

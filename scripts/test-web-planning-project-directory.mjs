@@ -245,7 +245,58 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       bindings: { ...betaBindings, ...overrides } });
     const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
     await enterOwnerHost(openEmailBeta);
-    const {evidence_review: review} = await success(await visit('/public-entry.json'));
+    const {evidence_review: review, assistant_connections: connections} = await success(await visit('/public-entry.json'));
+    const profiles = async query => (await success(await visit(connections.url + query))).profiles;
+    const accountQuery = '?need=account_overview&transport=mcp_http';
+    const reviewQuery = '?transport=mcp_http&need=read_evidence&need=submit_result&need=read_result';
+    assert.deepEqual(await profiles(accountQuery), []);
+    assert.deepEqual(await profiles(reviewQuery), []);
+    const offerQuery = '?transport=https&need=registration_overview&need=read_offer_status';
+    assert.deepEqual(await profiles(offerQuery), []);
+    assert.deepEqual((await profiles('?transport=cli&need=account_overview')).map(p => [p.id,p.availability]),
+      [['local-account','separate_setup']]);
+    assert.deepEqual((await profiles('?need=delegate_task&need=cancel_task')).map(p => [p.id,p.availability]),
+      [['managed-delegation','separate_setup']]);
+    assert.deepEqual(await profiles('?need=receive_events&need=delegate_task'), []);
+    assert.deepEqual(await profiles('?transport=file&need=submit_result'), []);
+    assert.deepEqual((await profiles('?transport=file&need=handoff_result_file')).map(p => p.id), ['palmer-review-file']);
+    assert.deepEqual(await profiles('?transport=a2a'), []);
+    assert.equal((await visit(connections.url+'?need=missing')).status,400);
+    assert.equal((await server.mf.dispatchFetch(publicOrigin+connections.url,{method:'POST'})).status,405);
+    const head = await server.mf.dispatchFetch(publicOrigin+connections.url,{method:'HEAD'});
+    assert.equal(head.status,200); assert.equal(await head.text(),''); assert.equal(head.headers.get('set-cookie'),null);
+
+    const mcpIssuer = 'https://assistant-issuer.example.test';
+    const connected = { ...openEmailBeta, ACCOUNT_MCP_MODE:'workos-overview-read-v1',
+      WORKOS_ACCOUNT_MCP_CLIENT_ID:'client_account', WORKOS_ACCOUNT_MCP_ISSUER:mcpIssuer,
+      PARTICIPATION_MODE:'verified-recipient-v1', WORKOS_PARTICIPANT_MCP_CLIENT_ID:'client_participant',
+      WORKOS_PARTICIPANT_MCP_ISSUER:mcpIssuer };
+    await enterOwnerHost({...connected,PARTICIPANT_MCP_MODE:'workos-return-read-v1'});
+    const accountRoutes = await profiles(accountQuery);
+    assert.equal(accountRoutes.length,1);
+    const [accountRoute] = accountRoutes;
+    assert.equal(accountRoute.entry,'/mcp/account');
+    assert.deepEqual(accountRoute.operations,{account_overview:'augnes_get_account_overview'});
+    assert.deepEqual(accountRoute.scope_by_operation,{account_overview:'augnes:read-overview'});
+    assert.equal(accountRoute.protocol_version,'2026-07-28');
+    assert.equal(accountRoute.resource_metadata_url,'/.well-known/oauth-protected-resource/mcp/account');
+    assert.deepEqual(await profiles(reviewQuery),[]);
+    const [receiptRoute] = await profiles('?transport=mcp_http&need=read_result');
+    assert.deepEqual(receiptRoute.operations,{read_result:'augnes_lookup_participant_file_return'});
+    assert.deepEqual(receiptRoute.scope_by_operation,{read_result:'augnes:read-return'});
+    await enterOwnerHost({...connected,PARTICIPANT_MCP_MODE:'workos-request-review-v1'});
+    const [reviewRoute] = await profiles(reviewQuery);
+    assert.equal(reviewRoute.availability,'site_route');
+    assert.equal(reviewRoute.operations.submit_result,'augnes_submit_participant_review');
+    assert.equal(reviewRoute.scope_by_operation.submit_result,'augnes:submit-review');
+    assert.deepEqual(await profiles('?need=account_overview&need=submit_result'),[]);
+    await enterOwnerHost({...openEmailBeta,WORKOS_AGENT_ISSUER:mcpIssuer,BETA_AGENT_REGISTRATION:'agent_reg_demo'});
+    const [offerRoute] = await profiles(offerQuery);
+    assert.equal(offerRoute.entry,'/api/agent-applications');
+    assert.equal(offerRoute.scope_by_operation.registration_overview,'augnes:offer');
+    assert.deepEqual(await profiles('?need=registration_overview&need=account_overview'),[]);
+    await enterOwnerHost(openEmailBeta);
+    passed('Assistant catalogue discovers scoped capabilities on one route, separates local setup and reflects both optional OAuth resources');
     const study = await visit(review.study);
     assert(study.headers.get('link').includes('<' + review.manifest + '>'));
     const across = (path, init = {}) => server.mf.dispatchFetch(publicOrigin + path, {

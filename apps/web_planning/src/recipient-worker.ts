@@ -15,6 +15,8 @@ import { publicBrowseHeader, publicResearchHome, publicSpecimen } from './public
 import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
+import { accountMcpResponse } from './account-mcp-http';
+import { isAccountOverviewEntry } from './account-overview-query';
 import { workspaceAssetResponse } from './workspace-assets';
 import { agenticReviewResponse } from './agentic-review-http';
 import { modelConnectionResponse } from './model-connection-http';
@@ -65,7 +67,7 @@ function redirect(location:string) {
 }
 function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(typeof value!=='string')return false;
-  if(['/','/projects','/shared-work'].includes(value))return true;
+  if(['/','/projects','/shared-work'].includes(value) || isAccountOverviewEntry(value))return true;
   const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
   if(uuidAfter('/continue/'))return true;
   if(uuidAfter('/apply/'))return emailApplicantMode(env);
@@ -147,6 +149,8 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if(asset)return asset;
   const participant = await participantMcpResponse(request, env, url);
   if (participant) return participant;
+  const account = await accountMcpResponse(request, env, url);
+  if (account) return account;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
   const publicRead=await researchResponse(request,url,env,true) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});

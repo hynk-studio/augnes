@@ -28,6 +28,9 @@ import { betaEnabled, betaEnrollment, betaQuotaRefusal, betaSchemaReady, enrollB
 import { betaFileRoute, betaProjectRoute, betaPublicationRoute, betaStartSection } from './beta-entry';
 import { fileRequestSection, receivedFileRequests } from './beta-invitations';
 import { createProject, listProjects } from './projects';
+import { readAccountOverview } from './account-overview';
+import { accountOverviewPage } from './account-overview-page';
+import { accountOverviewQuery } from './account-overview-query';
 import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
 import { droughtComparisonPath, readDroughtComparison } from './news-watch-drought';
 import { newsWatchSentenceReviewPath, newsWatchReviewCatalog, reviewNewsWatchEditions, NewsWatchReviewInputError } from './news-watch-sentence-review';
@@ -59,7 +62,7 @@ import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
 import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, LARGE_PAIR_REQUEST_BYTES, EXCHANGE_REQUEST_BYTES, historyFiles, selectedFiles, validateFileExport } from "./files";
-import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, participantToolSession, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, type Access, type Environment, type Principal } from "./access";
+import { authorize, authorizeApplicant, authorizeSharedHome, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, participantToolSession, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, signoutPath, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { readJsonBody as body, requestText } from "./request-json";
@@ -92,7 +95,7 @@ function json(value:unknown,status=200) { return new Response(JSON.stringify(val
 function html(value:string,extra:Record<string,string>={}) { return new Response(value,{headers:{...headers,"Content-Type":"text/html; charset=utf-8",...extra}}); }
 function workspaceNavigation(env:Environment,principal:Principal):WorkspaceEntry {
   const directory=directoryEnabled(env);
-  return {directory,explore:directory || principal.ingress==='public-recipient'};
+  return {directory,explore:directory || principal.ingress==='public-recipient',accountOverview:projectEntryEnabled(env)};
 }
 function workspacePublicWork(entry:WorkspaceEntry):string {
   if(entry.directory)return browseDirectoryLink;
@@ -184,6 +187,13 @@ export async function handle(request:Request,env:Environment,principal:Principal
       }
       const publicRead=await directoryResponse(request,env,url);
       if(publicRead) return publicRead;
+    }
+    if(path==='/account/overview' || path==='/api/account/overview') {
+      if(request.method!=='GET')fail('method_not_allowed',405);
+      const {section,cursor}=accountOverviewQuery(url.searchParams);
+      const overview=await readAccountOverview(request,env,principal,section,cursor);
+      return path==='/api/account/overview' ? json(overview)
+        : html(accountOverviewPage(overview,signoutPath(principal),workspaceNavigation(env,principal),url.searchParams));
     }
     const listingPageId=listingProjectId(path);
     const listingRoute=listingPageId!==null || path==='/api/project-listing';

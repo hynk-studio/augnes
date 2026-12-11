@@ -15,23 +15,29 @@ const peer = process.argv[2];
 assert(peer && process.argv.length === 3, 'Supply the installed @modelcontextprotocol/inspector@' + inspectorVersion + ' package directory.');
 const root = await mkdtemp(path.join(tmpdir(), 'augnes-participant-mcp-'));
 const tool = 'augnes_lookup_participant_file_return';
+const readRequest = 'augnes_read_participant_request';
+const readText = 'augnes_read_participant_text';
+const submitReview = 'augnes_submit_participant_review';
+const readScope = 'augnes:read-request', submitScope = 'augnes:submit-review';
+const selectedText = 'Draft notice\n' + 'é'.repeat(4096) + '\nArrival begins at 18:00.\n';
 const endpoint = '/mcp/participant';
 const opened = [];
 
-function textFile(text) {
+function textFile(text, name = 'notice.txt') {
   const bytes = Buffer.from(text);
-  return { name: 'notice.txt', media_type: 'text/plain', bytes: bytes.length,
+  return { name, media_type: 'text/plain', bytes: bytes.length,
     digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'), data: bytes.toString('base64') };
 }
 
-async function requestFile(owner, saved, recipient) {
+async function requestFile(owner, saved, recipient, files = [textFile('Draft notice.')], indices = [0]) {
   const work = '/api/work/' + saved.work_id;
   const request = await projectOk(owner, work + '/exchanges/save', { kind: 'request', basis: null, expected: headBinding(saved),
-    request_key: randomUUID(), message: 'Review the notice.', next_action: '', files: [textFile('Draft notice.')] });
+    request_key: randomUUID(), message: 'Review the notice.', next_action: '', files });
   const grant = (lifetime = 3600000) => projectOk(owner, work + '/participation/create', { grant_id: randomUUID(), recipient,
-    request: request.item.ref, expected: request.head, indices: [0], brief: 'Update the notice.', next_action: 'Return the file.',
+    request: request.item.ref, expected: request.head, indices, brief: 'Update the notice.', next_action: 'Return the file.',
     expires: Date.now() + lifetime });
-  return { work, id: (await grant()).id, workId: saved.work_id, grant };
+  const invitation = await grant();
+  return { work, id: invitation.id, workId: saved.work_id, grant, ref: request.item.ref, head: request.head, expires: invitation.expires };
 }
 
 async function seed(worker) {
@@ -49,7 +55,8 @@ async function seed(worker) {
   const other = await projectOk(owner, '/api/work/' + draft.work_id + '/save', {
     ticket: draft.ticket, definition: { goal: 'A separate notice.', success_criteria: ['Return the review.'], non_goals: [] }, notes: [],
   });
-  const second = await requestFile(owner, other.saved, participantEmail);
+  const second = await requestFile(owner, other.saved, participantEmail,
+    [textFile('Owner only.', 'private.txt'), textFile(selectedText)], [1]);
   const privateOwner = await projectSession(worker, 'A', privateProject.project);
   const privateRequest = await requestFile(privateOwner, privateProject.saved, participantEmail);
   const participant = await participantClient(worker, first.id);
@@ -62,6 +69,98 @@ async function seed(worker) {
   assert.equal(saved.outcome, 'saved');
   const expected = { outcome: 'saved', work_id: first.workId, request_key: key, artifacts: [metadata], ref: saved.item.ref };
   return { owner, first, second, expiring, privateRequest, key, expected };
+}
+
+async function checkRequestReview({ worker, second, project, metadataUrl, usePublic, usePrivate, provider, inspector, invoke }) {
+  const scopes = [scope, readScope, submitScope];
+  const bearer = (...allowed) => provider.token({ scope: allowed.join(' ') });
+  const full = bearer(...scopes), reader = bearer(readScope);
+  const list = async token => {
+    const response = await callInspector({ ...inspector, bearer: token });
+    return response.tools.map(({ name }) => name).sort();
+  };
+  const call = async (token, name, args) => {
+    const response = await callInspector({ ...inspector, bearer: token, tool: name, args });
+    const result = response.structuredContent.result;
+    assert.deepEqual(JSON.parse(response.content[0].text), result);
+    return result;
+  };
+
+  // The operator's lookup-only installation keeps its original surface even if a client obtained more scopes.
+  assert.deepEqual(await list(full), [tool]);
+  await usePublic('workos-request-review-v1');
+  const metadata = await worker.mf.dispatchFetch(metadataUrl);
+  assert.equal(metadata.status, 200);
+  assert.deepEqual((await metadata.json()).scopes_supported.toSorted(), scopes.toSorted());
+  assert.deepEqual(await list(full), [tool, readRequest, readText, submitReview].sort());
+  assert.deepEqual(await list(reader), [readRequest, readText].sort());
+  assert.deepEqual(await list(bearer(scope)), [tool]);
+  assert.deepEqual(await list(bearer(submitScope)), [submitReview]);
+
+  const grant = { grant_id: second.id };
+  const assignment = await call(full, readRequest, grant);
+  const { data: _data, ...source } = textFile(selectedText);
+  assert.deepEqual(assignment.request, { ref: second.ref, message: 'Update the notice.', next_action: 'Return the file.',
+    files: [{ index: 1, ...source }] });
+  assert.deepEqual(assignment.save_base, second.head);
+  assert.equal(assignment.expires, second.expires);
+  assert.equal(assignment.can_submit, true);
+  const selection = { ...grant, ref: assignment.request.ref, index: 1, digest: source.digest };
+  const undisclosed = textFile('Owner only.', 'private.txt');
+  const hidden = await invoke(reader, { ...selection, index: 0, digest: undisclosed.digest }, {}, readText);
+  assert.equal(hidden.status, 403);
+  assert(!(await hidden.text()).includes('Owner only.'));
+  const first = await call(reader, readText, selection);
+  assert.deepEqual(first.ref, assignment.request.ref);
+  assert.equal(first.file.digest, source.digest);
+  assert.equal(first.total, source.bytes);
+  assert.equal(first.start, 0);
+  assert.equal(first.next, first.end);
+  assert(first.next > 0 && first.next < first.total);
+  const last = await call(reader, readText, { ...selection, offset: first.next });
+  assert.equal(last.start, first.next);
+  assert.equal(last.next, null);
+  assert.equal(last.end, source.bytes);
+  assert.equal(first.text + last.text, selectedText);
+
+  const review = '# Review\n\nThe notice confirms that arrival begins at 18:00.\n';
+  const body = { ...grant, basis: assignment.request.ref, expected: assignment.save_base, request_key: randomUUID(),
+    summary: 'Checked the arrival time.', next_action: 'Confirm the room number.', review };
+  const lookup = { ...grant, request_key: body.request_key };
+  const unknown = { work_id: second.workId, request_key: body.request_key, outcome: 'unknown' };
+  for (const readOnly of [reader, bearer(scope)]) {
+    const refused = await invoke(readOnly, body, {}, submitReview);
+    assert.equal(refused.status, 403);
+    assert.match(refused.headers.get('www-authenticate') ?? '', /augnes:submit-review/);
+  }
+  assert.deepEqual(await call(full, tool, lookup), unknown);
+  const receipt = await call(bearer(submitScope), submitReview, body);
+  const artifact = { name: 'review.md', bytes: Buffer.byteLength(review), media_type: 'text/markdown',
+    digest: 'sha256:' + createHash('sha256').update(review).digest('hex') };
+  assert.deepEqual(receipt, { ...unknown, outcome: 'saved', ref: receipt.ref, artifacts: [artifact] });
+  assert.equal(receipt.ref.work_id, second.workId);
+  assert.equal(receipt.ref.revision, second.head.revision + 1);
+  assert.deepEqual(await call(bearer(scope), tool, lookup), receipt);
+  assert.deepEqual(await call(full, submitReview, body), receipt);
+  assert.equal((await invoke(full, { ...body, review: 'A different finding.' }, {}, submitReview)).status, 409);
+  assert.equal((await invoke(full, { ...body, request_key: randomUUID() }, {}, submitReview)).status, 409);
+  assert.equal((await call(full, readRequest, grant)).can_submit, false);
+  const savedPage = await call(reader, readText, { ...grant, ref: receipt.ref, index: 0, digest: artifact.digest });
+  assert.equal(savedPage.text, review);
+  assert.equal(savedPage.next, null);
+
+  await usePrivate();
+  const owner = await projectSession(worker, 'A', project);
+  const history = await projectOk(owner, second.work + '/exchanges');
+  assert.deepEqual(history.items.map(item => item.kind), ['request', 'return']);
+  assert.deepEqual(history.decisions, []);
+  const returned = history.items[1];
+  assert.deepEqual(returned.ref, receipt.ref);
+  assert.deepEqual(returned.basis, second.ref);
+  assert.equal(returned.contributor.grant_id, second.id);
+  assert.equal(returned.message, body.summary);
+  assert.equal(returned.next_action, body.next_action);
+  assert.equal(await projectOk(owner, returned.files[0].download), review);
 }
 
 async function check() {
@@ -111,7 +210,7 @@ async function check() {
   assert.equal(metadata.status, 200); assert(!metadata.headers.has('set-cookie'));
   const document = await metadata.json();
   assert.equal(document.resource, resourceUrl); assert.deepEqual(document.authorization_servers, [issuer.origin]);
-  assert(document.scopes_supported.includes(scope));
+  assert.deepEqual(document.scopes_supported, [scope]);
 
   const args = { grant_id: first.id, request_key: key };
   const call = refresh => callInspector({ packagePath: path.resolve(peer), secretDir: path.join(root, 'inspector'), tls, issuer: issuer.origin,
@@ -175,8 +274,11 @@ async function check() {
   await usePublic();
   await denial(await invoke(valid), 403, 'owner revoked the existing grant');
   assert.deepEqual(await grantRows(), originalGrants, 'renewal and revocation do not create another grant');
+  await checkRequestReview({ worker, second, project: owner.project, metadataUrl: resource.origin + metadataPath, usePublic, usePrivate,
+    provider, invoke, inspector: { packagePath: path.resolve(peer), secretDir: path.join(root, 'review-inspector'), tls, resource: resourceUrl } });
   assert.deepEqual(issuer.failures, []); assert.deepEqual(resource.failures, []);
   console.log('Inspector ' + inspectorVersion + ' completed one PKCE exchange and one rotating refresh in a fresh process. Both read the same committed return. Credential, work and live-grant denials passed.');
+  console.log('Scoped Inspector clients discovered the invitation tools, read two evidence pages, submitted review.md once and reopened its bytes. The original owner read the same file with no adoption decision.');
 }
 
 try { await check(); }

@@ -2,38 +2,35 @@ import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import { login, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
 import { fail } from './contract';
+import { httpsOrigin } from './recipient-origins';
 
 export const participantMcpPath = '/mcp/participant';
 export const participantMetadataPath = '/.well-known/oauth-protected-resource' + participantMcpPath;
 export const participantScope = 'augnes:read-return';
+export const readRequestScope = 'augnes:read-request';
+export const submitReviewScope = 'augnes:submit-review';
 
-type ParticipantEnvironment = Environment & { WORKOS_CLIENT_ID: string };
+type ParticipantEnvironment = Environment & { WORKOS_CLIENT_ID?: string };
 
 export function participantMcpPolicy(env: ParticipantEnvironment) {
-  if (env.PARTICIPANT_MCP_MODE !== 'workos-return-read-v1' || !sharedHomeEnabled(env) ||
+  const review = env.PARTICIPANT_MCP_MODE === 'workos-request-review-v1';
+  if ((!review && env.PARTICIPANT_MCP_MODE !== 'workos-return-read-v1') || !sharedHomeEnabled(env) ||
       !betaEnabled(env) || env.PARTICIPATION_MODE !== 'verified-recipient-v1' ||
       env.PUBLIC_RECIPIENT_ORIGIN !== env.APP_ORIGIN) fail('not_found', 404);
   const issuer = env.WORKOS_PARTICIPANT_MCP_ISSUER;
   const clientId = env.WORKOS_PARTICIPANT_MCP_CLIENT_ID;
-  if (!issuer || !httpsOrigin(issuer) || !httpsOrigin(env.APP_ORIGIN) || !clientId ||
-      !/^client_[A-Za-z0-9]{1,100}$/.test(clientId) || clientId === env.WORKOS_CLIENT_ID) {
+  const validClient = /^client_[A-Za-z0-9]{1,100}$/;
+  if (!issuer || !httpsOrigin(issuer) || !httpsOrigin(env.APP_ORIGIN) || !env.WORKOS_CLIENT_ID || !validClient.test(env.WORKOS_CLIENT_ID) ||
+      !clientId || !validClient.test(clientId) || clientId === env.WORKOS_CLIENT_ID) {
     fail('participant_mcp_configuration', 503);
   }
-  return { issuer, clientId, resource: env.APP_ORIGIN + participantMcpPath };
-}
-
-function httpsOrigin(value: string) {
-  try {
-    const url = new URL(value);
-    return url.origin === value && url.protocol === 'https:';
-  } catch {
-    return false;
-  }
+  const scopes = review ? [readRequestScope, submitReviewScope, participantScope] : [participantScope];
+  return { issuer, clientId, resource: env.APP_ORIGIN + participantMcpPath, scopes };
 }
 
 let jwks: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
 
-export async function verifyParticipantToken(request: Request, policy: ReturnType<typeof participantMcpPolicy>) {
+export async function verifyMcpUserToken(request: Request, policy: {issuer: string; clientId: string; resource: string; scopes: string[]}) {
   const authorization = request.headers.get('Authorization');
   if (authorization === null) fail('participant_token_required', 401);
   const bearer = authorization.length <= 8192 &&
@@ -63,15 +60,15 @@ export async function verifyParticipantToken(request: Request, policy: ReturnTyp
   if (typ !== undefined && (typeof typ !== 'string' || !['jwt', 'at+jwt', 'application/at+jwt'].includes(typ.toLowerCase())) ||
       payload.aud !== policy.resource || payload.client_id !== policy.clientId ||
       typeof payload.iat !== 'number' || payload.iat > Date.now() / 1000 ||
-      typeof payload.exp !== 'number' || payload.exp <= payload.iat ||
+      typeof payload.exp !== 'number' || !Number.isFinite(payload.exp * 1000) || payload.exp <= payload.iat ||
       typeof payload.sub !== 'string' || !/^user_[A-Za-z0-9]{1,100}$/.test(payload.sub) ||
       typeof payload.sid !== 'string' || !payload.sid || typeof payload.jti !== 'string' || !payload.jti ||
       payload.sub_profile === 'ai_agent' || payload.act !== undefined || payload.impersonator !== undefined) {
     fail('participant_token_invalid', 401);
   }
-  if (typeof payload.scope !== 'string' || !payload.scope.split(' ').includes(participantScope)) {
-    fail('insufficient_scope', 403);
-  }
+  const granted = typeof payload.scope === 'string' ? payload.scope.split(' ') : [];
+  const scopes = policy.scopes.filter(scope => granted.includes(scope));
+  if (!scopes.length) fail('insufficient_scope', 403);
   // WorkOS Connect user-token template sourced exclusively from user.id,
   // user.email and user.email_verified in the same AuthKit environment.
   const identity = payload.augnes_participant;
@@ -81,5 +78,5 @@ export async function verifyParticipantToken(request: Request, policy: ReturnTyp
   }
   const email = login(identity.email);
   if (!email || email.length > 254) fail('participant_identity_unavailable', 403);
-  return { email, expiresAt: payload.exp * 1000 };
+  return { email, expiresAt: payload.exp * 1000, scopes };
 }

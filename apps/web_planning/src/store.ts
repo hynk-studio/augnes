@@ -13,7 +13,7 @@ export interface Statement {
 }
 export interface Database { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown[]> }
 export type Store = Scope & { DB: Database; contributionSource?: Scope & WorkRef;
-  disclosureGrant?: {workspace_id:string;project_id:string;work_id:string;id:string;recipient_hash:string;disclosure_fingerprint:string;request:WorkRef}; historyRead?: { rows:number; bytes:number }; continuationGrant?: { id:string; recipient_hash:string; issuer_hash:string }; participantGrant?: { id:string; recipient_hash:string; disclosure_fingerprint:string } };
+  disclosureGrant?: {workspace_id:string;project_id:string;work_id:string;id:string;recipient_hash:string;disclosure_fingerprint:string;request:WorkRef}; historyRead?: { rows:number; bytes:number }; continuationGrant?: { id:string; recipient_hash:string; issuer_hash:string }; participantGrant?: { id:string; recipient_hash:string; disclosure_fingerprint:string; credentialExpiry:number } };
 // Includes authentication and batch statements; leave ten queries below D1's
 // Free invocation ceiling. No retry or replica/session substitution is used.
 export function boundedDatabase(db:Database):Database {
@@ -126,7 +126,7 @@ export async function append(s: Store, chain: Revision[], r: Revision, source?: 
     AND COALESCE((SELECT MAX(revision) FROM web_planning_revision WHERE ${where}),0) = ?
     AND (? = 0 OR EXISTS (SELECT 1 FROM web_planning_revision WHERE ${where} AND revision = ? AND fingerprint = ?))
     ${s.participantGrant ? `AND EXISTS (SELECT 1 FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND grant_id=? AND work_id=?
-      AND recipient_hash=? AND disclosure_fingerprint=? AND revoked_at IS NULL AND expires > (julianday('now')-2440587.5)*86400000)` : ""}
+      AND recipient_hash=? AND disclosure_fingerprint=? AND revoked_at IS NULL AND MIN(expires, ?) > (julianday('now')-2440587.5)*86400000)` : ""}
     ${s.continuationGrant ? `AND EXISTS (SELECT 1 FROM web_planning_continuation g WHERE g.workspace_id=? AND g.project_id=? AND g.grant_id=? AND g.work_id=?
       AND g.recipient_hash=? AND g.issuer_hash=? AND g.revoked_at IS NULL AND g.expires > (julianday('now')-2440587.5)*86400000
       AND g.max_updates > (SELECT COUNT(*) FROM web_planning_revision v WHERE v.workspace_id=g.workspace_id AND v.project_id=g.project_id
@@ -145,7 +145,7 @@ export async function append(s: Store, chain: Revision[], r: Revision, source?: 
        (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=src.workspace_id AND e.project_id=src.project_id AND e.work_id=src.work_id)))` : ""}
     ON CONFLICT DO NOTHING`).bind(s.workspace_id,s.project_id,r.work_id,r.revision,r.fingerprint,r.request_key,r.request_fingerprint,canonical(r),
       ...args(s,r.work_id),...args(s,r.work_id),r.revision-1,r.revision-1,...args(s,r.work_id),r.revision-1,r.predecessor,
-      ...(s.participantGrant?[s.workspace_id,s.project_id,s.participantGrant.id,r.work_id,s.participantGrant.recipient_hash,s.participantGrant.disclosure_fingerprint]:[]),
+      ...(s.participantGrant?[s.workspace_id,s.project_id,s.participantGrant.id,r.work_id,s.participantGrant.recipient_hash,s.participantGrant.disclosure_fingerprint,s.participantGrant.credentialExpiry]:[]),
       ...(s.continuationGrant?[s.workspace_id,s.project_id,s.continuationGrant.id,r.work_id,s.continuationGrant.recipient_hash,s.continuationGrant.issuer_hash]:[]),...(s.disclosureGrant?[s.disclosureGrant.workspace_id,s.disclosureGrant.project_id,s.disclosureGrant.id,s.disclosureGrant.work_id,s.disclosureGrant.recipient_hash,s.disclosureGrant.disclosure_fingerprint,s.disclosureGrant.request.revision,s.disclosureGrant.request.fingerprint]:[]),
       ...(publication?publicationWriteBindings(s,r.work_id,publication):[]),
       ...(s.contributionSource?sourceArgs(s.contributionSource,s.contributionSource):[]),...(source?sourceArgs(s,source):[]),

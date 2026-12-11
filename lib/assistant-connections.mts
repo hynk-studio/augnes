@@ -1,0 +1,160 @@
+// A profile describes one independently configured route. Matching capabilities
+// across different profiles would lose the principal, work store or grant.
+export const connectionCatalogPath = '/assistant-connections.json';
+export const assistantMcpVersion = '2026-07-28';
+export const connectionOperations = [
+  'account_overview', 'registration_overview', 'submit_offer', 'read_offer_status',
+  'discover_work', 'resume_work', 'read_evidence', 'submit_result',
+  'read_result', 'handoff_result_file', 'receive_events', 'delegate_task', 'cancel_task',
+] as const;
+const transports = ['https', 'mcp_http', 'mcp_stdio', 'webmcp', 'cli', 'file', 'a2a'] as const;
+type Operation = typeof connectionOperations[number];
+type Profile = {
+  id: string;
+  transport: typeof transports[number];
+  scope: string;
+  setup: string;
+  entry: string;
+  resume_by: string[];
+  operations: Partial<Record<Operation, string>>;
+  protocol_version?: string;
+  resource_metadata_url?: string;
+  scope_by_operation?: Partial<Record<Operation, string>>;
+};
+
+const webGuide = 'https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md';
+const appGuide = 'https://github.com/hynk-studio/augnes/blob/main/apps/augnes_apps/README.md';
+const account: Profile = {
+  id: 'web-account', transport: 'https', scope: 'Signed-in Web account',
+  setup: webGuide + '#account-overview', entry: '/account/overview',
+  resume_by: ['origin', 'account', 'item.url'],
+  operations: { account_overview: 'GET /api/account/overview' },
+};
+const accountMcp: Profile = {
+  ...account, id: 'account-mcp', transport: 'mcp_http', entry: '/mcp/account',
+  operations: { account_overview: 'augnes_get_account_overview' },
+};
+const publicWork: Profile = {
+  id: 'public-explore', transport: 'https', scope: 'Published studies and listed projects',
+  setup: webGuide + '#start-with-your-own-email-and-resume-shared-work', entry: '/public-entry.json',
+  resume_by: ['origin', 'published URL'], operations: { discover_work: 'GET /explore.json' },
+};
+const registration: Profile = {
+  id: 'registered-agent', transport: 'https', scope: 'Own offers from the selected agent registration',
+  setup: webGuide + '#mailbox-free-agent-offer-pilot', entry: '/api/agent-applications',
+  resume_by: ['origin', 'registration', 'publication_id', 'operation_id'],
+  operations: { registration_overview: 'GET /api/agent-applications',
+    submit_offer: 'POST /api/agent-applications/{publication_id}', read_offer_status: 'GET /api/agent-applications/{publication_id}' },
+  resource_metadata_url: '/.well-known/oauth-protected-resource/api/agent-applications',
+  scope_by_operation: { registration_overview: 'augnes:offer', submit_offer: 'augnes:offer', read_offer_status: 'augnes:offer' },
+};
+const requestMcp: Profile = {
+  id: 'participant-mcp', transport: 'mcp_http', scope: 'One file invitation for the verified recipient',
+  setup: webGuide + '#remote-mcp-lookup-of-a-participants-file-return', entry: '/mcp/participant',
+  resume_by: ['origin', 'grant_id', 'request.ref', 'save_base', 'request_key'],
+  operations: {
+    resume_work: 'augnes_read_participant_request', read_evidence: 'augnes_read_participant_text',
+    submit_result: 'augnes_submit_participant_review', read_result: 'augnes_lookup_participant_file_return',
+  },
+};
+
+const browserRead: Profile = {
+  id: 'participant-webmcp', transport: 'webmcp', scope: 'One signed-in invitation in an opted-in browser tab',
+  setup: webGuide + '#browser-agent-reads-on-a-participant-invitation', entry: '/participate/{grant_id}',
+  resume_by: ['origin', 'grant_id', 'request.ref', 'request_key'],
+  operations: { resume_work: 'augnes_participant_assignment', read_evidence: 'augnes_participant_text',
+    read_result: 'augnes_participant_return_status' },
+};
+const separateProfiles: Profile[] = [
+  {
+    ...account, id: 'local-account', transport: 'cli', scope: 'Web account at the configured private Access origin',
+    entry: 'node apps/augnes_apps/scripts/file-exchange.mjs overview',
+    operations: { account_overview: 'overview [owned|shared|requests [CURSOR]]' },
+  },
+  {
+    id: 'work-loop', transport: 'mcp_http', scope: 'WorkBrief in the selected work-loop scope',
+    setup: appGuide + '#read-selected-work', entry: 'work_loop_readonly',
+    resume_by: ['scope', 'work_id'],
+    operations: { discover_work: 'augnes_list_work_items', resume_work: 'augnes_get_work_brief' },
+  },
+  {
+    id: 'native-project', transport: 'mcp_stdio', scope: 'One explicitly connected native project',
+    setup: appGuide + '#opt-in-connection-to-one-native-project', entry: 'plugins/augnes-operator/mcp/connected-project-reader.mjs',
+    resume_by: ['project.project_key', 'snapshot.binding', 'packet_fingerprint'],
+    operations: { resume_work: 'augnes_read_connected_project_work', read_evidence: 'augnes_read_connected_project_work' },
+  },
+  {
+    id: 'native-review', transport: 'mcp_stdio', scope: 'Selected material for the configured reviewer',
+    setup: appGuide + '#opt-in-request-bound-review-1433', entry: 'plugins/augnes-operator/mcp/request-bound-review.mjs',
+    resume_by: ['request_ref', 'read_binding'],
+    operations: { discover_work: 'augnes_list_review_requests', resume_work: 'augnes_read_review_request',
+      read_evidence: 'augnes_read_review_request', submit_result: 'augnes_reply_to_review',
+      read_result: 'augnes_get_review_status', receive_events: 'events/subscribe' },
+  },
+  {
+    id: 'managed-delegation', transport: 'mcp_stdio', scope: 'One confirmed repository delegation within its remaining budget',
+    setup: 'https://github.com/hynk-studio/augnes/tree/main/plugins/augnes-operator/mcp/managed-delegation-tasks',
+    entry: 'plugins/augnes-operator/mcp/managed-delegation-tasks/server.mjs',
+    resume_by: ['endpoint', 'taskId'],
+    operations: { delegate_task: 'augnes_start_managed_delegation', read_result: 'tasks/get', cancel_task: 'tasks/cancel' },
+  },
+  {
+    id: 'web-file-review', transport: 'mcp_stdio', scope: 'One Web task or invitation bound to the local assistant setup',
+    setup: webGuide + '#connect-a-local-or-hosted-assistant', entry: 'apps/augnes_apps/scripts/file-review-stdio.mjs',
+    resume_by: ['origin', 'work_id', 'request_key'],
+    operations: { discover_work: 'list_file_requests', read_evidence: 'read_exchange_text',
+      submit_result: 'return_text_edit', read_result: 'lookup_file_return' },
+  },
+];
+const palmerFile: Profile = {
+  id: 'palmer-review-file', transport: 'file', scope: 'A Palmer review selected in one saved Web work',
+  setup: webGuide + '#review-palmer-in-your-own-agent-session', entry: 'Review Palmer with your own agent',
+  resume_by: ['binding.revision', 'binding.fingerprint', 'binding.challenge'],
+  operations: { read_evidence: 'Read downloaded request', handoff_result_file: 'Give palmer-review-result.json to the owner for inspection and save' },
+};
+
+export interface AssistantSiteProfiles {
+  account: boolean;
+  browserInvitation: boolean;
+  agentRegistration: boolean;
+  accountScopes: readonly string[];
+  participantScopes: readonly string[];
+}
+
+export function assistantConnections(query: URLSearchParams, site?: AssistantSiteProfiles) {
+  const needs = query.getAll('need');
+  const transport = query.get('transport');
+  if ([...query.keys()].some(key => key !== 'need' && key !== 'transport') ||
+      needs.length > connectionOperations.length || needs.some(need => !connectionOperations.some(op => op === need)) ||
+      query.getAll('transport').length > 1 || (transport !== null && !transports.some(value => value === transport)))
+    throw new RangeError('invalid_connection_query');
+
+  const profiles: (Profile & {availability: 'site_route' | 'separate_setup' | 'source_declaration'})[] = [];
+  function add(profile: Profile, separate = false) {
+    if ((transport === null || profile.transport === transport) && needs.every(need => Object.hasOwn(profile.operations, need)))
+      profiles.push({ ...profile, availability: !site ? 'source_declaration' : separate ? 'separate_setup' : 'site_route' });
+  }
+  function addRemote(profile: Profile, required: Partial<Record<Operation, string>>, enabled?: readonly string[]) {
+    const operations: Profile['operations'] = {};
+    const scopes: Partial<Record<Operation, string>> = {};
+    for (const name of connectionOperations) {
+      const scope = required[name], tool = profile.operations[name];
+      if (scope && tool && (!enabled || enabled.includes(scope))) {
+        operations[name] = tool;
+        scopes[name] = scope;
+      }
+    }
+    if (Object.keys(operations).length) add({ ...profile, operations, scope_by_operation: scopes,
+      protocol_version: assistantMcpVersion, resource_metadata_url: '/.well-known/oauth-protected-resource' + profile.entry });
+  }
+  add(publicWork);
+  if (!site || site.agentRegistration) add(registration);
+  if (!site || site.account) add(account);
+  addRemote(accountMcp, {account_overview: 'augnes:read-overview'}, site?.accountScopes);
+  addRemote(requestMcp, {resume_work: 'augnes:read-request', read_evidence: 'augnes:read-request',
+    submit_result: 'augnes:submit-review', read_result: 'augnes:read-return'}, site?.participantScopes);
+  if (!site || site.browserInvitation) add(browserRead);
+  add(palmerFile, true);
+  for (const profile of separateProfiles) add(profile, true);
+  return { schema: 'augnes.assistant-connections.v1', operations: connectionOperations, profiles };
+}

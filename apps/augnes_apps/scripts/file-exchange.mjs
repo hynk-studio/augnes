@@ -114,6 +114,11 @@ async function readPending(pending, selection) {
   return { journal, journalText, operation: JSON.parse(journalText) };
 }
 async function run() {
+  if (setup === 'overview') {
+    if ((action !== undefined && !['owned','shared','requests'].includes(action)) || args.length > 1)
+      throw Error('Use overview [owned|shared|requests [CURSOR]].');
+    return (await openFileProjects()).overview(action, args[0]);
+  }
   if(setup==='shared-work'){
     if(args.length)throw Error('Use shared-work [CURSOR].');
     return (await openFileProjects()).shared(action);

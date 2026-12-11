@@ -5,6 +5,7 @@ import { boundedDatabase, type Database, type Store } from "./store";
 import { betaEnabled, betaEnrollment, betaProjectBindings } from "./beta-enrollment";
 import type { AgenticInferenceEnvironment } from "./agentic-review-inference";
 import { httpsOrigin } from './recipient-origins';
+import { isAccountOverviewEntry } from './account-overview-query';
 export interface Environment extends AgenticInferenceEnvironment {
   DB: Database; APP_ORIGIN: string; OWNER_EMAIL: string; WORKSPACE_ID: string;
   PROJECT_ID: string; PROJECT_NAME?: string; AUTHOR_REF: string; REQUEST_SECRET: string;
@@ -30,7 +31,7 @@ export interface Ticket { kind: "save"; workspace_id: string; project_id: string
   work_id: string; request_key: string; expected: Binding; expires: number; payload_fingerprint?: string; draft_fingerprint?: string }
 const loginPattern = /^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/;
 export function login(value: unknown): string | null { return typeof value==="string" && loginPattern.test(value) ? value.toLowerCase() : null; }
-function signoutPath(principal:Principal) {
+export function signoutPath(principal:Principal) {
   if(principal.ingress==='public-recipient')return '/auth/logout';
   return principal.ingress==='cloudflare-access'?'/cdn-cgi/access/logout':'/signout-with-chatgpt';
 }
@@ -150,7 +151,7 @@ export function authorizeSharedHome(request:Request,env:Environment,principal:Pr
   const url=new URL(request.url);
   const fileRequests=principal.ingress==='public-recipient' && betaEnabled(env) && url.pathname==='/file-requests'
     && (!url.search || url.searchParams.size===1 && UUID.test(url.searchParams.get('cursor')??''));
-  const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests);
+  const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests || isAccountOverviewEntry(url.pathname+url.search));
   const refuse=authenticateRequest(request,env,principal,entry);
   const email=login(principal.login);
   if(!email || email.length>254 || (!principal.localFixture&&!principal.ingress) || request.headers.has('x-web-planning-project'))fail('access_denied',403);
@@ -166,7 +167,7 @@ export async function authorize(request: Request, env: Environment, principal: P
   const projectNavigation=url.searchParams.getAll('project').length===1 && [...url.searchParams.keys()].every(k=>k==='project') &&
     UUID.test(url.searchParams.get('project')??'') && (!request.headers.has('x-web-planning-project') || request.headers.get('x-web-planning-project')===url.searchParams.get('project'));
   const listingEntry=multi && !url.search && listingProjectId(url.pathname)!==null;
-  const entry=request.method==='GET' && (listingEntry || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
+  const entry=request.method==='GET' && (listingEntry || (projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search)) || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
   const refuse:(reason:string,code:string,status:number)=>never=authenticateRequest(request,env,principal,Boolean(entry));
   const selection=selectedProject(request);
   let publicAuthor = false;

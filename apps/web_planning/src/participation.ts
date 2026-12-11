@@ -178,10 +178,11 @@ export function participantFile(c:ParticipantContext,revision:number,fingerprint
   if(!r||r.fingerprint!==fingerprint||!(r===c.r&&c.d.files.some(f=>f.index===index) || r===c.answer))fail('scope_denied',403);
   return r;
 }
-export async function participantWrite(s:Access,c:ParticipantContext,input:Record<string,unknown>,resolve:boolean,project?:ContributionSource) {
+export async function participantWrite(s:Access,c:ParticipantContext,input:Record<string,unknown>,resolve:boolean,project?:ContributionSource,credentialExpiry=c.g.expires) {
   if(input.kind!=='return'||canonical(input.basis)!==canonical(c.d.request)||canonical(input.expected)!==canonical(c.d.expected))fail('scope_denied',403);
   const attribution:Contributor={...(project?{project}:{}),grant_id:c.g.grant_id,principal_ref:c.g.recipient_hash,authentication:s.local?'local_fixture_email':'verified_ingress_email'};
-  s.participantGrant={id:c.g.grant_id,recipient_hash:c.g.recipient_hash,disclosure_fingerprint:c.g.disclosure_fingerprint};
+  s.participantGrant={id:c.g.grant_id,recipient_hash:c.g.recipient_hash,disclosure_fingerprint:c.g.disclosure_fingerprint,
+    credentialExpiry};
   let result=await writeExchange(s,c.g.work_id,input,resolve,attribution);
   const refreshed=await participantContext(s,c.g.grant_id);
   // The original writer may have completed between the lookup and the grant recheck.
