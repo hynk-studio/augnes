@@ -44,31 +44,37 @@ export async function listenTLS(tls, handle) {
   } };
 }
 
-export function authorizationServer(email) {
+// Keep the Inspector's cold-key and short-token cases as defaults. Real host
+// runtimes can exercise the normal issuer path independently of those faults.
+export function authorizationServer(email, {
+  clientId: registeredId = clientId, scopes = [scope], firstKeyDelayMs = 5500, firstLifetime = 10,
+} = {}) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'participant-oauth-fixture', alg: 'RS256', use: 'sig' };
-  const codes = new Map(), refreshTokens = new Set();
+  const codes = new Map(), refreshTokens = new Map();
   const observations = { authorization: 0, code: 0, refresh: 0, keys: 0, issued: [] };
-  let issuer, resource, callback;
+  let issuer, resource, callback, deny = false;
   function token(changes = {}, typ = 'JWT') {
     const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: issuer, aud: resource, azp: clientId, client_id: clientId, sub: subject, sid: 'app_consent_01JZ0000000000000000000001',
-      scope, iat: now, exp: now + 300, jti: randomUUID(), augnes_participant: { user_id: subject, email, email_verified: true }, ...changes };
+    const claims = { iss: issuer, aud: resource, azp: registeredId, client_id: registeredId, sub: subject, sid: 'app_consent_01JZ0000000000000000000001',
+      scope: scopes.join(' '), iat: now, exp: now + 300, jti: randomUUID(), augnes_participant: { user_id: subject, email, email_verified: true }, ...changes };
     const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
     const input = encode({ alg: 'RS256', kid: jwk.kid, typ }) + '.' + encode(claims);
     return input + '.' + sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url');
   }
-  function issue() {
-    const lifetime = observations.issued.length === 0 ? 10 : 300;
+  function issue(granted) {
+    const lifetime = observations.issued.length === 0 ? firstLifetime : 300;
     const expires = Math.floor(Date.now() / 1000) + lifetime;
-    const access = token({ exp: expires }), refresh = randomUUID();
+    const access = token({ exp: expires, scope: granted }), refresh = randomUUID();
     if (!observations.issued.length) observations.firstExpiry = expires;
     observations.issued.push(access);
-    refreshTokens.add(refresh);
-    return Response.json({ access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: lifetime, scope });
+    refreshTokens.set(refresh, granted);
+    return Response.json({ access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: lifetime, scope: granted });
   }
   return {
     token, observations,
+    denyNextConsent() { deny = true; },
+    revokeRefreshToken(value) { assert(refreshTokens.delete(value)); },
     async waitForExpiry() { await delay(Math.max(0, observations.firstExpiry * 1000 - Date.now() + 50)); },
     configure(input) { ({ issuer, resource, callback } = input); },
     async handle(request) {
@@ -79,54 +85,63 @@ export function authorizationServer(email) {
       if (url.pathname === '/.well-known/oauth-authorization-server' && request.method === 'GET') {
         return Response.json({ issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
           jwks_uri: issuer + '/oauth2/jwks', response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
-          code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: [scope, 'offline_access'] });
+          code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: [...scopes, 'offline_access'] });
       }
       if (url.pathname === '/oauth2/jwks' && request.method === 'GET') {
         observations.keys++;
         // Exercise a cold issuer response that exceeds jose's default five-second deadline.
-        if (observations.keys === 1) await delay(5500);
+        if (observations.keys === 1 && firstKeyDelayMs) await delay(firstKeyDelayMs);
         return Response.json({ keys: [jwk] });
       }
       if (url.pathname === '/authorize' && request.method === 'GET') {
         const query = url.searchParams;
         assert.equal(query.get('response_type'), 'code');
-        assert.equal(query.get('client_id'), clientId);
+        assert.equal(query.get('client_id'), registeredId);
         assert.equal(query.get('redirect_uri'), callback);
         assert.equal(query.get('resource'), resource);
         assert.equal(query.get('code_challenge_method'), 'S256');
         assert.match(query.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
-        assert(query.get('scope').split(' ').includes(scope));
+        const requested = query.get('scope').split(' ').filter(value => value !== 'offline_access');
+        assert(requested.length && requested.every(value => scopes.includes(value)));
         assert(query.get('state'));
-        const code = randomUUID(), location = new URL(callback);
-        codes.set(code, query.get('code_challenge'));
-        location.searchParams.set('code', code);
+        const location = new URL(callback);
         location.searchParams.set('state', query.get('state'));
+        if (deny) {
+          deny = false;
+          location.searchParams.set('error', 'access_denied');
+          return Response.redirect(location.href, 302);
+        }
+        const code = randomUUID();
+        codes.set(code, { challenge: query.get('code_challenge'), granted: requested.join(' ') });
+        location.searchParams.set('code', code);
         observations.authorization++;
         return Response.redirect(location.href, 302);
       }
       if (url.pathname === '/token' && request.method === 'POST') {
         const form = new URLSearchParams(await request.text());
-        assert.equal(form.get('client_id'), clientId);
+        assert.equal(form.get('client_id'), registeredId);
         assert.equal(form.get('resource'), resource);
         if (form.get('grant_type') === 'authorization_code') {
           assert.equal(form.get('redirect_uri'), callback);
-          const code = form.get('code'), challenge = codes.get(code);
-          assert(challenge && codes.delete(code));
-          assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'), challenge);
+          const code = form.get('code'), grant = codes.get(code);
+          assert(grant && codes.delete(code));
+          assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'), grant.challenge);
           observations.code++;
+          return issue(grant.granted);
         } else {
           assert.equal(form.get('grant_type'), 'refresh_token');
-          assert(refreshTokens.delete(form.get('refresh_token')), 'a refresh token is usable once');
+          const key = form.get('refresh_token'), granted = refreshTokens.get(key);
+          if (!refreshTokens.delete(key)) return Response.json({error: 'invalid_grant'}, {status: 400});
           observations.refresh++;
+          return issue(granted);
         }
-        return issue();
       }
       return new Response(null, { status: 404 });
     },
   };
 }
 
-async function approveFixture(url, issuer, callback, ca) {
+export async function approveFixture(url, issuer, callback, ca) {
   assert.equal(url.origin, issuer);
   const location = await new Promise((resolve, reject) => {
     const req = https.get(url, { ca, timeout: 4000 }, response => {

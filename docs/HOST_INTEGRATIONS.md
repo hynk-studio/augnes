@@ -43,6 +43,30 @@ The following host documentation identifies connection options to test. Record t
 
 On 11 December 2026, OpenClaw 2026.12.8 in a fresh local profile discovered the account tool with `openclaw mcp probe augnes --json`. The isolated recipient received `server/discover` and `tools/list` over MCP HTTP `2026-07-28`. On the same endpoint, MCP Inspector 2.18.0 used the same test account's bearer to call the tool and read its owned project. OpenClaw discovery and the Inspector account read are separate observations. [Account reader verification](../scripts/test-mcp-account-overview.mjs)
 
+### Test assistant connections without external accounts
+
+Run the opt-in checks from the repository root with Node 24, OpenSSL and the installed root and Web planning dependencies. They use a temporary local D1 database, the recipient Worker, loopback TLS and synthetic identities. The owner and recipient are distinct. The two hosts act for the same recipient with separate credentials. No model, production configuration or external account is required.
+
+For the host checks, set `OPENCLAW` to the package directory of [OpenClaw 2026.12.8](https://www.npmjs.com/package/openclaw/v/2026.12.8). Set `HERMES` to a clean [Hermes v1.0.2 checkout](https://github.com/NousResearch/hermes-agent/tree/750c82d8c6ea29fe0d431cd71d4baef86692eb64) and `PYTHON` to its Python 3.14 environment with the locked MCP extra (`mcp==2.3.0`). For example, run `uv sync --frozen --extra mcp --no-dev --no-install-project --python 3.14` in that separate checkout. These peer paths point to trusted executable code. The drivers call version-specific host internals and may require adjustment on upgrade.
+
+```sh
+node --import tsx scripts/assistant-hosts/contract.mjs
+node --import tsx scripts/assistant-hosts/account.mjs openclaw "$OPENCLAW"
+node --import tsx scripts/assistant-hosts/account.mjs hermes "$HERMES" "$PYTHON"
+node --import tsx scripts/assistant-hosts/handoff.mjs openclaw "$OPENCLAW" "$HERMES" "$PYTHON"
+node --import tsx scripts/assistant-hosts/handoff.mjs hermes "$OPENCLAW" "$HERMES" "$PYTHON"
+node --import tsx scripts/assistant-hosts/profiles.mjs
+```
+
+| Check | Evidence required |
+| --- | --- |
+| Contract | Consent denial issues no credential. Each resource refuses the other's token. Refresh rotation and withdrawal prevent reuse while an unexpired access token can still read. Expiry blocks the old token. |
+| Account | A fresh host process follows the actual cursor to collect all 21 shared grants, alongside the owned project and invitation. Each call must reach the Worker once and preserve its response in the host's tool output. OpenClaw uses a supplied test bearer. Hermes obtains a code with PKCE and simulated consent, refreshes after expiry and clears its local credentials. |
+| Handoff | The named host submits. The other host looks up the original key. The OpenClaw submission receives a simulated 503 after storage. Both directions check scoped tools, a UTF-8 byte offset across processes, one stored return, matching owner download, no adoption and 403 after grant revocation. |
+| Profiles | Simulate a plugin connecting before tool discovery and a signed-in Web client reopening the original invitation across a return. This exercises candidate interfaces for Dots and Muse. |
+
+Keep evidence for model-driven tool choice, live user consent, provider revocation and each vendor UI separate. The profiles check cannot qualify Dots or Muse. OpenClaw's bearer run leaves its OAuth setup open. The Inspector's cold-key test retains its separate delay.
+
 ## Existing integrations by task
 
 Run `node scripts/host-integrations.mjs` in the checkout to list declared plugins, skills, hooks and MCP tools. The table links to the checks and observed results. A host such as ChatGPT, Codex or pi runs the user's agent session. Model settings choose the inference provider and payer when Augnes runs the review.
