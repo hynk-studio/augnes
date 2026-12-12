@@ -2120,8 +2120,21 @@ One destination revision saves the chosen file and
 source revision and fingerprint, selected edition and digest, delivery work and
 revision, recipient principal reference and recorded time. The reader can see
 these references. Access to the source work follows its own grants. Existing
-file slots and byte limits apply to both files, including 256 KiB per file. The destination needs two free
-names and slots. The source may advance by the one return to this request.
+file slots and byte limits apply to both files, including 256 KiB per file.
+The destination needs two free names and slots. If fewer than two slots remain,
+`publication_requires_two_file_slots` refuses a new or replacement mandate.
+Any prior mandate stays in place. Review the destination and its current
+revision before delegating again.
+
+If a saved mandate encounters a capacity limit during delivery, including an
+older mandate issued with too few slots, `publication-resume` and exact replay
+return `pending` with the reason, mandate ID, version and `revocation` fields.
+No edition or receipt was delivered by that attempt. To withdraw the mandate,
+review the returned `revocation` object, add a fresh `operation_id` and submit
+it with `publication-revoke`. To replace it, review the new destination and
+use the current version with a fresh operation ID.
+
+The source may advance by the one return to this request.
 A changed source, destination, terms, edition, scope or recipient requires
 review. Issuance does not adopt a file for the requester or publish it on the
 public internet. Deployment requires migration `0018_return_publication.sql`;
