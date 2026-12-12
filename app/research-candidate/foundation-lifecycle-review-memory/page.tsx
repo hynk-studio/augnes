@@ -18,6 +18,7 @@ export default function FoundationLifecycleReviewMemoryPage() {
 
 const pageShellStyle = {
   minHeight: "100vh",
+  overflowWrap: "anywhere",
   padding: "clamp(16px, 4vw, 32px)",
   background: "#f7f8fa",
   color: "#18212f",
