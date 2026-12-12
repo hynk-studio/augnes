@@ -30,6 +30,7 @@ import {
 } from "@/lib/vnext/protocol-primitives";
 import {
   assertGrantedRepositoryExecutionDecisionInsideTransactionV01,
+  assertRepositoryExecutionDecisionUnexpiredV01,
   baselineMatchesObservation,
   consumeRepositoryExecutionDecisionInsideTransactionV01,
   createRepositoryExecutionDecisionRequestV01,
@@ -253,7 +254,7 @@ export async function resumeRepositoryManagedDelegationV01(
       true,
     );
   }
-  const now = strictNowV01(dependencies.now);
+  const observedAt = strictNowV01(dependencies.now);
   const existing = readRepositoryManagedResumeAttemptForDecisionV01(
     db,
     input.decision_request_fingerprint,
@@ -273,7 +274,7 @@ export async function resumeRepositoryManagedDelegationV01(
     input.config,
     service,
     dependencies,
-    now,
+    observedAt,
   );
   if ("preparation" in observed) {
     const raced = readRepositoryManagedResumeAttemptForDecisionV01(
@@ -353,6 +354,8 @@ export async function resumeRepositoryManagedDelegationV01(
   db.exec("BEGIN IMMEDIATE");
   let attempt!: RepositoryManagedResumeAttemptV01;
   try {
+    // Source observation and lock acquisition do not reserve the grant.
+    const now = strictNowV01(dependencies.now);
     const granted = assertGrantedRepositoryExecutionDecisionInsideTransactionV01(
       db,
       {
@@ -478,6 +481,7 @@ export async function resumeRepositoryManagedDelegationV01(
       result_fingerprint: attempt.attempt_fingerprint,
     });
     dependencies.after_decision_consume_inside_transaction?.();
+    assertRepositoryExecutionDecisionUnexpiredV01(granted, strictNowV01(dependencies.now));
     db.exec("COMMIT");
   } catch (error) {
     if (db.inTransaction) db.exec("ROLLBACK");
