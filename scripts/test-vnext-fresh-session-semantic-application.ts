@@ -42,6 +42,7 @@ import {
   readVNextOperatorPilotSemanticReviewV01,
   validateVNextOperatorPilotReviewDecisionProvenanceV01,
 } from "../lib/vnext/runtime/operator-pilot-review-material";
+import { projectVNextOperatorPilotContinuityV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   prepareVNextOperatorPilotSemanticCommitPreviewV01,
   confirmVNextOperatorPilotSemanticCommitV01,
@@ -263,6 +264,17 @@ function prepareFixture() {
 }
 
 type Fixture = ReturnType<typeof prepareFixture>;
+function assertPendingAcceptances(f: Fixture, expected: number) {
+  const changes = f.db.prepare("SELECT total_changes()").pluck();
+  const before = changes.get();
+  const continuity = projectVNextOperatorPilotContinuityV01(f.db, {
+    config: f.config,
+    clock: f.clock,
+  });
+  assert.equal(continuity.pending_accepted_decision_count, expected);
+  assert.equal(changes.get(), before, "continuity must not mutate review history");
+}
+
 function fresh(f: Fixture) {
   f.set("2026-07-11T09:01:00.000Z");
   f.revoke(f.a);
@@ -395,6 +407,7 @@ try {
       request,
     });
     assert.equal(applied.status, "applied");
+    assertPendingAcceptances(f, 0);
     assert.equal(f.count("review_decision"), 1);
     assert.equal(f.count("state_transition_receipt"), 1);
     assert.deepEqual(
@@ -692,40 +705,49 @@ try {
         "ready_to_complete",
       );
     });
-  fixture((f) => {
+  for (const withSibling of [false, true]) fixture((f) => {
     const b = fresh(f),
       preview = f.preview(b);
     f.set("2026-07-11T09:03:00.000Z");
     const confirmed = confirm(f, b, preview);
+    const record = (candidate: Fixture["candidate"], decision: "accept" | "reject") =>
+      recordVNextOperatorPilotReviewDecisionV01(f.db, {
+        config: f.config,
+        credential: f.session(),
+        clock: f.clock,
+        request: {
+          proposal_id: f.proposal.proposal_id,
+          proposal_fingerprint: f.proposal.integrity.fingerprint,
+          candidate_id: candidate.candidate_id,
+          candidate_fingerprint: createEpisodeDeltaCandidateFingerprintV01(candidate),
+          decision,
+          revisit: null,
+          rationale_summary: "Synthetic explicit review of one bounded candidate.",
+        },
+      });
+    if (withSibling) {
+      f.set("2026-07-11T09:03:30.000Z");
+      record(f.proposal.proposed_deltas[1]!, "accept");
+    }
+    assertPendingAcceptances(f, withSibling ? 2 : 1);
     f.set("2026-07-11T09:04:00.000Z");
-    // A distinct, explicitly authored fixture Decision supersedes the old one.
-    // This is adversarial input, not an automatic continuation side effect.
-    recordVNextOperatorPilotReviewDecisionV01(f.db, {
-      config: f.config,
-      credential: f.session(),
-      clock: f.clock,
-      request: {
-        proposal_id: f.proposal.proposal_id,
-        proposal_fingerprint: f.proposal.integrity.fingerprint,
-        candidate_id: f.candidate.candidate_id,
-        candidate_fingerprint: createEpisodeDeltaCandidateFingerprintV01(
-          f.candidate,
-        ),
-        decision: "reject",
-        revisit: null,
-        rationale_summary: "Synthetic explicit superseding review decision.",
-      },
-    });
-    assert.equal(f.count("review_decision"), 2);
+    // Only an explicitly authored decision supersedes the original acceptance.
+    record(f.candidate, "reject");
+    const review = f.review(null);
+    assert.equal(review.decision_application_summary.status, "rejected");
+    assert.equal(review.decision_history.length, withSibling ? 3 : 2);
+    assert.deepEqual(review.decision_history[0]?.decision, f.decision);
+    assertPendingAcceptances(f, withSibling ? 1 : 0);
+    const suffix = withSibling ? "_with_pending_sibling" : "";
     rejected(
       f,
-      "superseded_decision_cannot_preview",
+      `superseded_decision_cannot_preview${suffix}`,
       () => f.preview(confirmed.session_admission.credential),
       /operator_pilot_decision_not_current/,
     );
     rejected(
       f,
-      "superseded_decision_cannot_apply_old_gate",
+      `superseded_decision_cannot_apply_old_gate${suffix}`,
       () =>
         apply(f, confirmed.session_admission.credential, confirmed.gate_record),
       /operator_pilot_decision_not_current/,

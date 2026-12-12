@@ -5,7 +5,7 @@ import { AUTHORED_SUCCESSOR_TASK_V01 } from "@/lib/vnext/authored-successor-task
 import { isStandaloneAuthoredSuccessorV01 } from "@/lib/vnext/runtime/authored-successor-task";
 import { TextDecoder } from "node:util";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, rmdirSync } from "node:fs";
+import { lstatSync, mkdirSync, rmdirSync, type BigIntStats } from "node:fs";
 import path from "node:path";
 
 import Database from "better-sqlite3";
@@ -536,28 +536,30 @@ export function importPortableProjectV01(
   if (!path.isAbsolute(input.destination_root_base)) {
     refuseV01("portable_project_destination_invalid");
   }
-  ensureSafeExistingDirectoryV01(rootBase, "portable_project_destination_invalid");
   const projectSegment = portablePackage.manifest.project.project_id.slice("project:".length);
   const destinationRoot = path.join(rootBase, projectSegment);
   if (path.dirname(destinationRoot) !== rootBase) {
     refuseV01("portable_project_destination_invalid");
   }
-  const existingProject = readCanonicalProjectWithRootV01(db, {
-    workspace_id: portablePackage.manifest.workspace.workspace_id,
-    project_id: portablePackage.manifest.project.project_id,
-  });
-  let createdRoot = false;
-  if (!existingProject) {
-    try {
-      mkdirSync(destinationRoot, { mode: 0o700 });
-      createdRoot = true;
-    } catch {
-      refuseV01("portable_project_destination_conflict", 409);
-    }
-  }
-
+  // Acquire our own write transaction before creating a root. A failed BEGIN
+  // must never roll back a transaction that belongs to the caller.
+  let createdRoot: BigIntStats | undefined;
   db.exec("BEGIN IMMEDIATE");
   try {
+    ensureSafeExistingDirectoryV01(rootBase, "portable_project_destination_invalid");
+    const existingProject = readCanonicalProjectWithRootV01(db, {
+      workspace_id: portablePackage.manifest.workspace.workspace_id,
+      project_id: portablePackage.manifest.project.project_id,
+    });
+    if (!existingProject) {
+      try {
+        mkdirSync(destinationRoot, { mode: 0o700 });
+        createdRoot = lstatSync(destinationRoot, { bigint: true });
+      } catch {
+        refuseV01("portable_project_destination_conflict", 409);
+      }
+      if (!createdRoot.isDirectory()) refuseV01("portable_project_destination_conflict", 409);
+    }
     const admission = admitPortableProjectIdentityInsideTransactionV01(db, {
       workspace: portablePackage.manifest.workspace,
       project: portablePackage.manifest.project,
@@ -636,9 +638,15 @@ export function importPortableProjectV01(
     if (db.inTransaction) db.exec("ROLLBACK");
     if (createdRoot) {
       try {
-        rmdirSync(destinationRoot);
+        const current = lstatSync(destinationRoot, { bigint: true });
+        if (
+          current.isDirectory() &&
+          current.dev === createdRoot.dev &&
+          current.ino === createdRoot.ino &&
+          current.birthtimeNs === createdRoot.birthtimeNs
+        ) rmdirSync(destinationRoot);
       } catch {
-        // A non-empty or identity-changed root is not removed blindly.
+        // rmdir refuses non-empty roots. Preserve the original import error.
       }
     }
     throw error;
