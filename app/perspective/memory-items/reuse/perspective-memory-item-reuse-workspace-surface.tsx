@@ -716,7 +716,9 @@ function ReuseOutputPanel({
           aria-label="Perspective memory reuse packet JSON"
         >
           <div className={styles.outputHeader}>
-            <h3>Structured Reuse Packet JSON</h3>
+            <h3>
+              <label htmlFor="reuse-packet-json">Structured Reuse Packet JSON</label>
+            </h3>
             <button
               type="button"
               className={styles.button}
@@ -727,6 +729,7 @@ function ReuseOutputPanel({
             </button>
           </div>
           <textarea
+            id="reuse-packet-json"
             className={styles.outputTextArea}
             data-augnes-memory-items-reuse-packet-json="true"
             readOnly
@@ -736,7 +739,9 @@ function ReuseOutputPanel({
 
         <section className={styles.outputBlock} aria-label="Codex Memory Brief">
           <div className={styles.outputHeader}>
-            <h3>Codex Memory Brief</h3>
+            <h3>
+              <label htmlFor="reuse-codex-brief">Codex Memory Brief</label>
+            </h3>
             <button
               type="button"
               className={styles.button}
@@ -773,6 +778,7 @@ function ReuseOutputPanel({
             />
           </dl>
           <textarea
+            id="reuse-codex-brief"
             className={styles.outputTextArea}
             data-augnes-memory-items-reuse-codex-brief="true"
             readOnly

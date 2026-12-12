@@ -753,8 +753,11 @@ export function ResearchCandidateReviewMemoryDbPanel() {
           onSubmit={appendReviewerNoteSummary}
           aria-label="Add reviewer note summary"
         >
-          <h2 style={sectionHeadingStyle}>Add Reviewer Note Summary</h2>
+          <h2 style={sectionHeadingStyle}>
+            <label htmlFor="review-memory-activity-summary">Add Reviewer Note Summary</label>
+          </h2>
           <textarea
+            id="review-memory-activity-summary"
             value={activitySummary}
             onChange={(event) => handleSafeTextChange(event.target.value, setActivitySummary)}
             style={smallTextareaStyle}
@@ -766,9 +769,12 @@ export function ResearchCandidateReviewMemoryDbPanel() {
         </form>
 
         <form style={panelStyle} onSubmit={discardReviewRecord} aria-label="Discard with reason">
-          <h2 style={sectionHeadingStyle}>Discard With Reason</h2>
+          <h2 style={sectionHeadingStyle}>
+            <label htmlFor="review-memory-discard-reason">Discard Reason</label>
+          </h2>
           <p style={hintStyle}>Discard is lifecycle transition, not delete.</p>
           <textarea
+            id="review-memory-discard-reason"
             value={discardReason}
             onChange={(event) => handleSafeTextChange(event.target.value, setDiscardReason)}
             style={smallTextareaStyle}
