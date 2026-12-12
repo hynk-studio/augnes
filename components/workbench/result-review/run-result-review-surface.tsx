@@ -157,6 +157,8 @@ export function RunResultReviewSurface({
             <dl className={styles.statusGrid}>
               <Metric label="Checks passed" value={String(view.verification.passed)} />
               <Metric label="Checks failed" value={String(view.verification.failed)} />
+              <Metric label="Checks blocked" value={String(view.verification.blocked)} />
+              <Metric label="Checks with unknown results" value={String(view.verification.unknown_checks)} />
               <Metric label="Checks skipped" value={String(view.verification.skipped)} />
               <Metric label="Requirements satisfied" value={String(view.verification.satisfied)} />
               <Metric label="Requirements not satisfied" value={String(view.verification.unsatisfied)} />

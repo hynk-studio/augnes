@@ -52,7 +52,13 @@ const SUGGESTED_QUESTIONS: Record<
 
 export function guideBriefConversationCanonicalQuestionV01(
   intent: GuideBriefConversationIntentV01,
+  originalQuestion?: string,
 ): string {
+  // Resolving a paraphrase to an intent must not discard its time qualifier.
+  if (intent === "meaningful_change" && originalQuestion &&
+      /\bsince\b/u.test(normalizeGuideBriefConversationQuestionV01(originalQuestion))) {
+    return "What changed since then?";
+  }
   return SUGGESTED_QUESTIONS[intent];
 }
 
@@ -600,7 +606,7 @@ function matchesIntentV01(
       );
     case "meaningful_change":
       return !question.includes("saved project") &&
-        /(?:^|\b)(what changed|latest meaningful change|what is different now|what changed since (?:i|we) last looked)(?:$|\b)/u.test(
+        /(?:^|\b)(what (?:has )?changed|latest meaningful change|what is different now)(?:$|\b)/u.test(
           question,
         );
     case "human_attention_reason":
@@ -651,6 +657,13 @@ function answerForIntentV01(
     case "current_situation":
       return currentSituationAnswerV01(input);
     case "meaningful_change":
+      // A timeline position and a previous conversation turn are not read receipts.
+      if (/\bsince\b/u.test(normalizedQuestion)) {
+        return unavailableAnswerV01(
+          "There is no confirmed comparison point for that period. Ask “What changed?” for the latest recorded change.",
+          "The available history does not establish the start of the requested interval.",
+        );
+      }
       return meaningfulChangeAnswerV01(input);
     case "human_attention_reason":
       return humanAttentionAnswerV01(input);
@@ -742,44 +755,48 @@ function meaningfulChangeAnswerV01(
     );
   }
   const timelineItem = currentTimelineItemV01(input.timeline ?? null);
-  const change =
-    timelineItem?.meaning_change ??
-    input.guide.coordinate.recent_meaningful_change;
+  const change = input.selected_work_scope
+    ? timelineItem?.meaning_change
+    : input.guide.coordinate.recent_meaningful_change;
   if (!change) {
     return unavailableAnswerV01(
       "No exact meaningful change is available in the current bounded sources.",
       "A current GuideBrief change or selected-work timeline change is missing.",
     );
   }
+  const refs = timelineItem
+    ? timelineRefsV01(timelineItem)
+    : input.guide.source_refs
+        .filter((ref) =>
+          ref.kind === "change" && input.guide.observed.some((item) =>
+            item.statement === change && item.source_refs.includes(ref.ref_id),
+          ),
+        )
+        .map((ref) => guideRefV01(ref, "guide_brief"));
+  const limitation = refs.length === 0
+    ? "The change summary has no matching source in the current read."
+    : input.guide.source_status === "partial"
+      ? "The bounded source read is incomplete."
+      : null;
   return {
-    availability:
-      input.guide.source_status === "partial" ? "partial" : "available",
+    availability: limitation ? "partial" : "available",
     direct_answer: change,
     sections: {
-      observed_or_exact_basis:
-        timelineItem
-          ? timelineItem.summary
-          : input.guide.observed.at(-1)?.statement ?? null,
+      observed_or_exact_basis: timelineItem
+        ? timelineItem.summary
+        : refs.length ? change : null,
       bounded_interpretation:
         timelineItem?.basis === "bounded_interpretation"
           ? timelineItem.meaning_change
-          : input.guide.inferred[0]?.statement ?? null,
-      uncertainty_conflict_or_limitation:
-        input.guide.source_status === "partial"
-          ? "The bounded source read is incomplete."
           : null,
+      uncertainty_conflict_or_limitation: limitation,
       human_attention_meaning: attentionMeaningV01(input.guide),
       next_meaningful_action: nextMeaningfulActionV01(input),
     },
-    internal_source_refs: timelineItem
-      ? timelineRefsV01(timelineItem)
-      : guideRefsV01(input.guide),
+    internal_source_refs: refs,
     source_completeness: {
-      status: input.guide.source_status === "partial" ? "partial" : "complete",
-      summary:
-        input.guide.source_status === "partial"
-          ? "The known change is shown, but the bounded project read is incomplete."
-          : "The current meaningful change is available from its existing projection owner.",
+      status: limitation ? "partial" : "complete",
+      summary: limitation ?? "The current meaningful change is available from its existing projection owner.",
     },
     secondary_destinations: timelineItem?.destination
       ? [{
@@ -1365,9 +1382,9 @@ function intentAvailableV01(
     case "current_situation":
       return input.guide.source_status !== "unavailable";
     case "meaningful_change":
-      return Boolean(
-        currentTimelineItemV01(input.timeline ?? null)?.meaning_change ??
-          input.guide.coordinate.recent_meaningful_change,
+      return Boolean(input.selected_work_scope
+        ? currentTimelineItemV01(input.timeline ?? null)?.meaning_change
+        : input.guide.coordinate.recent_meaningful_change,
       );
     case "human_attention_reason":
       return input.guide.source_status !== "unavailable";

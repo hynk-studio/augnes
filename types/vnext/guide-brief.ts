@@ -2,6 +2,7 @@ import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import type { ProspectiveDecisionCriteria } from "@/lib/vnext/prospective-agenda";
 import type {
   BlankStateAttentionCategoryV01,
+  BlankStateContinuityItemV01,
   BlankStateFocusV01,
   BlankStatePrimaryActionV01,
   BlankStateRouteModeV01,
@@ -115,11 +116,8 @@ export interface GuideBriefCurrentCoordinateV02 {
   work_status: string;
   result_available: boolean;
   result_summary: string | null;
-  verification: null | {
-    passed: number;
-    failed: number;
-    skipped: number;
-  };
+  result_task?: { relation: "current" | "different" | "unknown"; goal: string | null } | null;
+  verification: BlankStateContinuityItemV01["verification"];
   material_blocker_or_uncertainty: string | null;
   unresolved_user_judgment: string | null;
   recent_meaningful_change: string | null;

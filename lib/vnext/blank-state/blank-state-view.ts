@@ -138,7 +138,7 @@ export function blankStateAttentionLabelV01(
       reconciliation: "Needs you: reconcile observation",
       result_review: "Needs you: review saved result",
       project_recovery: "Needs you: reconnect project",
-      project_activation: "Needs you: activate viewed project",
+      project_activation: "Choose the default project",
       pending_review: "Needs you: consequential review",
     }[item.attention_category];
   }

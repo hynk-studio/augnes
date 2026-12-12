@@ -132,7 +132,19 @@ function spawnBridgeToolProfileSnapshot(env: Record<string, string | undefined>)
         const { MockAugnesCoreAdapter } = await import('./src/adapters/mock-core.ts');
         const { MockStateRuntimeBridgeAdapter } = await import('./scripts/mock-state-runtime.ts');
         const { AUGNES_BRIDGE_TOOL_NAMES, createMcpAppServer, WIDGET_URI } = await import('./src/server.ts');
-        const server = createMcpAppServer(new MockAugnesCoreAdapter(), new MockStateRuntimeBridgeAdapter(), { enableAgentBridge: true });
+        const { GuideBriefResultSchema } = await import('./src/lib/state-runtime-types.ts');
+        const runtime = new MockStateRuntimeBridgeAdapter();
+        const readGuide = runtime.getGuideBrief.bind(runtime);
+        runtime.getGuideBrief = async (input) => {
+          const guide = await readGuide(input);
+          if (!input.projectId) {
+            guide.coordinate.work_status = "Result for a different task or revision";
+            guide.coordinate.result_task = { relation: "different", goal: "Check the earlier source" };
+            guide.coordinate.verification = { status: "partial", passed: 2, failed: 0, blocked: 1, unknown: 1, skipped: 1 };
+          }
+          return GuideBriefResultSchema.parse(guide);
+        };
+        const server = createMcpAppServer(new MockAugnesCoreAdapter(), runtime, { enableAgentBridge: true });
         const args = {
           augnes_resume_repository: { repositoryRoot: process.cwd() },
           augnes_prepare_repository_execution: { repositoryRoot: process.cwd() },
@@ -757,6 +769,17 @@ async function main() {
     1,
     "augnes_get_guide_brief should summarize observed items"
   );
+  const resultGuide = bridgeSnapshot.profiles.augnes_get_guide_brief;
+  assert.deepEqual(resultGuide.guideBrief.coordinate.result_task, {
+    relation: "different", goal: "Check the earlier source",
+  });
+  assert.deepEqual(resultGuide.guideBriefSummary.verification, {
+    status: "partial", passed: 2, failed: 0, blocked: 1, unknown: 1, skipped: 1,
+  });
+  assert.match(resultGuide.text, /Check the earlier source/u);
+  assert.match(resultGuide.text, /1 blocked, 1 unknown, 1 skipped/u);
+  assert.equal(bridgeSnapshot.explicitGuide.coordinate.verification.blocked, undefined,
+    "an older v0.2 producer leaves unreported counts unavailable");
   assert.equal(
     bridgeSnapshot.profiles.augnes_get_guide_brief.guideBrief.authority.can_execute_codex,
     false,

@@ -1156,6 +1156,8 @@ function buildGuideBriefSummary(guideBrief: GuideBriefResult) {
     source_status: guideBrief.source_status,
     current_goal: guideBrief.coordinate.goal,
     work_status: guideBrief.coordinate.work_status,
+    result_task: guideBrief.coordinate.result_task,
+    verification: guideBrief.coordinate.verification,
     delegated_work: guideBrief.coordinate.delegated_work,
     material_blocker_or_uncertainty:
       guideBrief.coordinate.material_blocker_or_uncertainty,
@@ -1337,10 +1339,17 @@ function buildGuideBriefStructuredContent({
 
 function describeGuideBrief(guideBrief: GuideBriefResult): string {
   const summary = buildGuideBriefSummary(guideBrief);
+  const checks = summary.verification;
 
   return [
     `GuideBrief v0.2 for ${summary.project_name ?? "project choice"}: ${summary.work_status}.`,
     summary.current_goal ? `Current goal: ${summary.current_goal}.` : "No current goal is available.",
+    ...(summary.result_task
+      ? [`Saved result task (${summary.result_task.relation}) · ${summary.result_task.goal ?? "unavailable"}.`]
+      : []),
+    ...(checks
+      ? [`Saved result verification (${checks.status?.replaceAll("_", " ") ?? "status unavailable"}) · ${checks.passed} passed, ${checks.failed} failed, ${checks.blocked ?? "unreported"} blocked, ${checks.unknown ?? "unreported"} unknown, ${checks.skipped} skipped.`]
+      : []),
     summary.delegated_work
       ? `Delegated Codex work: ${summary.delegated_work.stage}. Latest checkpoint: ${summary.delegated_work.latest_checkpoint ?? "not yet available"}.`
       : "No delegated Codex work is currently summarized.",

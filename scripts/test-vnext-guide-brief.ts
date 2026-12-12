@@ -329,6 +329,45 @@ async function main() {
   assert.equal(JSON.stringify(resultGuide).includes("/Users/private"), false);
   assert.equal(JSON.stringify(resultGuide).includes("secret-value"), false);
   assert.equal(resultGuide.coordinate.verification?.passed, 2);
+  assert.equal(resultGuide.coordinate.result_task?.relation, "unknown");
+  assert.notEqual(resultGuide.projections.blank_state.highlighted_item.work_name, resultGuide.coordinate.goal);
+
+  const separate = resultProjection();
+  const frame = separate.coordination.task_frame;
+  frame.goal = "B: Review French translation";
+  frame.packet_id = "task:B";
+  frame.packet_fingerprint = "fingerprint:B";
+  const result = separate.run_results.latest_result!;
+  result.source_task = { goal: "A: Review English source", packet_id: "task:A", packet_fingerprint: "fingerprint:A" };
+  result.summary = "English source reviewed.";
+  result.check_counts = { passed: 2, failed: 0, blocked: 1, unknown: 1, skipped: 1 };
+  separate.recent_activity.items = [{
+    activity_kind: "run_receipt", summary: result.summary, occurred_at: NOW,
+    outcome: "completed", workbench_entry: separate.run_results.workbench_entry, lineage: [],
+  }];
+  const resumed = build(source(separate));
+  assert.equal(resumed.coordinate.goal, frame.goal);
+  assert.deepEqual(resumed.coordinate.result_task, { relation: "different", goal: result.source_task.goal });
+  assert.equal(resumed.primary_guidance.href, result.review_href);
+  assert.equal(resumed.projections.blank_state.highlighted_item.work_name, result.source_task.goal);
+  assert.match(resumed.projections.blank_state.highlighted_item.meaningful_state, /different/u);
+  assert.match(resumed.projections.chatgpt.status, /different/u);
+  assert.match(resumed.projections.codex.current_coordinate, /different/u);
+  assert.match(resumed.projections.ai_workplane.work_or_result_status, /different/u);
+  assert.deepEqual(resumed.coordinate.verification, { status: "partial", ...result.check_counts });
+  const checkObservation = resumed.observed.find((item) => item.statement.includes("2 passed"));
+  assert.match(checkObservation?.statement ?? "", /1 blocked, 1 unknown, 1 skipped/u);
+  assert.deepEqual(checkObservation?.source_refs, resumed.primary_guidance.source_refs);
+  const change = resumed.source_refs.find((ref) => ref.kind === "change");
+  assert.ok(change && resumed.observed.some((item) =>
+    item.statement === resumed.coordinate.recent_meaningful_change && item.source_refs.includes(change.ref_id)));
+
+  frame.goal = result.source_task.goal;
+  assert.equal(build(source(separate)).coordinate.result_task?.relation, "different");
+  frame.packet_id = result.source_task.packet_id;
+  assert.equal(build(source(separate)).coordinate.result_task?.relation, "different");
+  frame.packet_fingerprint = result.source_task.packet_fingerprint;
+  assert.equal(build(source(separate)).coordinate.result_task?.relation, "current");
   assert.equal(resultGuide.needs_user_judgment[0]?.resolved, false);
   assert.equal(resultGuide.projections.chatgpt.goal, resultGuide.coordinate.goal);
   assert.equal(resultGuide.projections.chatgpt.status, resultGuide.coordinate.work_status);

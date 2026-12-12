@@ -100,6 +100,8 @@ export interface ProjectHomeWorkingProjectionSummaryV01 {
 
 export interface ProjectHomeTaskFrameV01 {
   state: ProjectHomeSectionStateV01;
+  packet_id: string | null;
+  packet_fingerprint: string | null;
   goal: string | null;
   success_criteria: string[];
   non_goals: string[];
@@ -167,7 +169,9 @@ export interface ProjectHomeRecentActivityV01 {
 export interface ProjectHomeRunResultsV01 {
   state: ProjectHomeSectionStateV01;
   current_run: ProjectRunResultCurrentRunV01 | null;
-  latest_result: ProjectRunResultSummaryV01 | null;
+  latest_result: (ProjectRunResultSummaryV01 & {
+    source_task?: { packet_id: string; packet_fingerprint: string; goal: string } | null;
+  }) | null;
   latest_result_state:
     | "available"
     | "empty"

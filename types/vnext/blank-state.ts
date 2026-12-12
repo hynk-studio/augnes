@@ -1,5 +1,6 @@
 import type { RecentProjectEntryV01 } from "./project-onboarding";
 import type { ProjectHomeProjectionV01 } from "./project-home";
+import type { ProjectRunResultSummaryV01 } from "./project-run-result";
 import type { DelegatedWorkProjectionV01 } from "./delegated-work";
 import type {
   ContinuityPinEligibilityV01,
@@ -94,11 +95,7 @@ export interface BlankStateContinuityItemV01 {
   consequential_detail: string | null;
   next_action: BlankStatePrimaryActionV01 | null;
   secondary_action: BlankStateContinuityLinkV01 | null;
-  verification: null | {
-    passed: number;
-    failed: number;
-    skipped: number;
-  };
+  verification: null | (ProjectRunResultSummaryV01["check_counts"] & { status: string });
   exact_detail_href: string | null;
   pinning: ContinuityPinEligibilityV01;
   projection_only: true;
