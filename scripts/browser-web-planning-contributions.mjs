@@ -60,7 +60,12 @@ export async function browserCrossProjectContributions({owner,participant,local,
   assert.equal(await b.eval("busy&&$('own-work').matches(':disabled')&&$('project-return-fields').matches(':disabled')"),true,'an in-flight return locks selection and result fields');
   await returning.release('disconnect');await settled(b);
   assert.equal(await b.eval("!busy&&pendingChoices.length>0&&$('own-work').matches(':disabled')&&$('project-return-fields').matches(':disabled')"),true,'a pending return keeps selection and result fields locked');
-  assert.equal(await b.eval('pending.operation'),'project-return');await enter(b,link);assert.equal(await b.eval('pending'),null);
+  assert.equal(await b.eval('pending.operation'),'project-return');
+  const originalReturn=await b.eval('pending');
+  b.beforeRequest={method:'POST',path:api+'/project-return-resolve',response:{status:200,data:{outcome:'saved'}}};
+  await click(b,'check');await settled(b);
+  assert.deepEqual(await b.eval('pending'),originalReturn,'a missing receipt scope cannot acknowledge the pending return');
+  await enter(b,link);assert.equal(await b.eval('pending'),null);
   assert.equal(await b.eval("!state.can_submit&&$('project-return-fields').matches(':disabled')"),true,'an answered request cannot submit another selected return');
   const sent=await b.eval('state.items[1]');assert.equal(sent.contributor.project.work.fingerprint,made.fingerprint);
   assert(!JSON.stringify(sent).includes('B_PRIVATE'));assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(a.work_id).first()).n,3);
@@ -107,8 +112,19 @@ async function browserSelectedMethod({owner,participant,local,root,click,set,set
   assert.match(await b.eval("$('files').innerText"),/packages = ceil\(items \/ capacity\)/);
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',project.project_id);
   await set(b,'own-title','B prepares seed envelopes for the garden club');await set(b,'own-next','Pack 23 seed envelopes in boxes of capacity 6; verify the count.');
+  await set(b,'message','Keep my separate return draft.');
+  b.beforeRequest={method:'POST',path:'/api/participation/'+link.split('/').at(-1)+'/project-works',unavailable:true};
   await click(b,'retain');await settled(b);
+  assert.match(await b.eval("$('status').innerText"),/saved.*refresh/i);
+  assert.equal(await b.eval("!pending&&!$('own-title').value&&!$('own-next').value&&$('message').value==='Keep my separate return draft.'"),true);
+  const receipt=await b.eval("$('retained-link').querySelector('a').href");
+  // A second click after a failed list refresh must not repeat the retention.
+  await click(b,'retain');await settled(b);
+  await click(b,'load-own-works');await settled(b);
+  assert.equal(await b.eval('ownWorks.length'),1);
   const retained=await b.eval('ownWorks[0]'),ownLink=await b.eval("document.querySelector('#own-works a').href");assert(retained);
+  assert.equal(receipt,ownLink);
+  checks.push('Successful retention survives a list failure and a second click, preserving the separate return draft and the exact saved work link');
   await navigate(b,ownLink);await wait(()=>b.eval(`typeof saved!=='undefined'&&saved?.work_id===${JSON.stringify(retained.ref.work_id)}&&!busy`),'retained method work');
   await click(b,'saved-context');await settled(b);
   const context=await b.eval("$('context-view').innerText");for(const text of [brief,conditions])assert(context.includes(text));

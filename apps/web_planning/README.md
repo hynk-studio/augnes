@@ -652,6 +652,10 @@ after B edits or erases its own source. Revoked/expired source access stops sour
 reads and reconciliation; B's retained project work remains available under B's
 own authority. Existing local recovery downloads retain unknown drafts.
 
+After a confirmed retention, **Open saved work** links to that exact work,
+even if refreshing the contribution list fails. Read the list again instead
+of creating another copy. Retention leaves an unsent direct return intact.
+
 The downloaded participant setup also exposes these methods through
 `openFileTask(setupPath).cooperation` in the ordinary supported local client:
 
@@ -1754,6 +1758,15 @@ save outcome and does not restore access. Disabling participation altogether als
 disables this route; preserve recovery copies before an operational shutdown. A stale
 unrecorded draft can be exported before releasing it; a failed read or unknown
 acknowledgement is never permission to submit a replacement.
+
+Blank return text or a blank next action stays editable without a save. If an
+older browser journal contains input rejected before writing, **Download and
+edit rejected draft** preserves a copy and reopens the input after a matching
+validation refusal. Other pending operations still need to be checked first.
+If the login ends, sign in again and reopen the invitation with the original
+account. The page locks and the local recovery record remains available after
+authentication. A stale form token can be refreshed by reading the same
+authorized invitation, without automatically resending a return.
 
 The original work receives the return through its ordinary request list. Use
 **Inspect return and decide** to compare actual returned bytes with current
