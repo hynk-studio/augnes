@@ -8,6 +8,7 @@ import type {
 } from "@/lib/vnext/model-gateway/model-gateway";
 import {
   MODEL_INVOCATION_ENVELOPE_VERSION_V01,
+  PLANNER_MESSAGE_MAX_BYTES_V01,
   PLANNER_MODEL_GATEWAY_PURPOSE_V01,
   type ModelGatewayBudgetV01,
   type ModelGatewayExecutionModeV01,
@@ -22,6 +23,22 @@ const CANONICAL_WORKSPACE_PATTERN =
 const CANONICAL_PROJECT_PATTERN =
   /^project:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_MESSAGE_LENGTH = 8_000;
+
+export function plannerMessageBudget(message: string) {
+  const bytes = Buffer.byteLength(message, "utf8");
+  const limit = PLANNER_MESSAGE_MAX_BYTES_V01;
+  return {
+    used_bytes: bytes, max_bytes: limit, remaining_bytes: Math.max(0, limit - bytes),
+    used_code_units: message.length, max_code_units: MAX_MESSAGE_LENGTH,
+    remaining_code_units: Math.max(0, MAX_MESSAGE_LENGTH - message.length),
+  };
+}
+
+export class PlannerMessageLimitError extends Error {
+  constructor(readonly budget: ReturnType<typeof plannerMessageBudget>) {
+    super("Planner message exceeds the UTF-8 byte or length limit.");
+  }
+}
 
 export type PlanRequest = {
   workspace_id: string;
@@ -82,9 +99,12 @@ export function validatePlanRequest(body: unknown): PlanRequest {
   if (typeof body.message !== "string" || body.message.trim().length === 0) {
     throw new Error("message is required.");
   }
-  const message = body.message.trim();
-  if (message.length > MAX_MESSAGE_LENGTH) {
-    throw new Error(`message must be ${MAX_MESSAGE_LENGTH} characters or fewer.`);
+  // Keep the exact submitted sequence for hashing and transport, including
+  // surrounding whitespace, combining marks and supplementary characters.
+  const message = body.message;
+  const budget = plannerMessageBudget(message);
+  if (budget.used_code_units > budget.max_code_units || budget.used_bytes > budget.max_bytes) {
+    throw new PlannerMessageLimitError(budget);
   }
   const executionMode = body.execution_mode ?? "live";
   if (executionMode !== "live" && executionMode !== "deterministic") {

@@ -41,7 +41,8 @@ import {
   buildCurrentWorkingPerspectiveRuntimeReadModel,
   collectCurrentWorkingPerspectiveInput,
 } from "../lib/perspective/current-working-perspective-source";
-import { buildMockRecommendations } from "../lib/planner/planner";
+import { buildMockRecommendations, validatePlanRequest } from "../lib/planner/planner";
+import { projectPlannerModelMaterial } from "../lib/vnext/model-gateway/openai/planner-codec";
 import { createPlannerPostHandlerV01 } from "../lib/planner/planner-route-handler";
 import { buildStateBrief } from "../lib/state/brief";
 import { buildTemporalPreviewContext } from "../lib/temporal-interpretation/context";
@@ -1442,6 +1443,41 @@ async function runRemainingCallerCases(fixture: Fixture) {
     gateway_dependencies: { adapter: plannerAdapter },
     create_uuid: () => "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   });
+  // Measure the original UTF-8 sequence. No normalization, truncation or provider calls.
+  const composed = "가".repeat(2_730);
+  for (const message of ["가".repeat(2_731), composed + "abc", composed.normalize("NFD"), "a".repeat(8_001)]) {
+    assert.throws(() => validatePlanRequest(plannerRequestBody(fixture, { message })));
+    const refused = await plannerHandler(plannerRequest(fixture, { message, execution_mode: "live" }));
+    assert.equal(refused.status, 400);
+    const body = await refused.json();
+    assert.equal(body.error_code, "planner_message_limit_exceeded");
+    assert.equal(body.message_budget.used_bytes, Buffer.byteLength(message));
+    assert.equal(body.message_budget.remaining_bytes, Math.max(0, 8_192 - Buffer.byteLength(message)));
+    assert.equal(body.message_budget.remaining_code_units, Math.max(0, 8_000 - message.length));
+    assert.equal(JSON.stringify(body).includes(message), false);
+    if (Buffer.byteLength(message) > 8_192) {
+      assert.throws(() => projectPlannerModelMaterial({
+        canonical_project_id: fixture.projectAId, input_kind: PLANNER_MODEL_GATEWAY_PURPOSE_V01,
+        message, brief: buildStateBrief(fixture.projectAId),
+      }));
+    }
+  }
+  const validateBounded = createPlannerPostHandlerV01({ gateway_dependencies: { adapter: plannerAdapter } });
+  for (const message of [composed + "ab", "a".repeat(8_000), " 가 ", "가".normalize("NFD"), "🙂".repeat(2_048)]) {
+    const accepted = validatePlanRequest(plannerRequestBody(fixture, { message }));
+    assert.equal(accepted.message, message);
+    assert.equal(projectPlannerModelMaterial({
+      canonical_project_id: fixture.projectAId, input_kind: PLANNER_MODEL_GATEWAY_PURPOSE_V01,
+      message, brief: buildStateBrief(fixture.projectAId),
+    }).message, message);
+    const response = await validateBounded(plannerRequest(fixture, { message, execution_mode: "deterministic" }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-augnes-planner-remaining-bytes"), String(8_192 - Buffer.byteLength(message)));
+    assert.equal(response.headers.get("x-augnes-planner-remaining-code-units"), String(8_000 - message.length));
+    assert.equal((await response.json()).message, message);
+  }
+  assert.equal(metrics.planner_live_transport_calls, 0);
+
   const plannerResponse = await plannerHandler(
     plannerRequest(fixture, {
       message: "Plan a bounded next step.",

@@ -59,6 +59,7 @@ export const MODEL_INVOCATION_ENVELOPE_VERSION_V01 =
 
 export const OBSERVE_MODEL_GATEWAY_PURPOSE_V01 =
   "observe_delta_compile" as const;
+export const PLANNER_MESSAGE_MAX_BYTES_V01 = 8_192;
 export const PLANNER_MODEL_GATEWAY_PURPOSE_V01 = "planner_plan" as const;
 /** Public, non-invocable configuration projection. The Gateway validates it
  * against its adapter-owned route; callers do not own provider configuration. */

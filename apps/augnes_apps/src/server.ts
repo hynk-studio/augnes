@@ -3129,7 +3129,7 @@ export function createMcpAppServer(
       "augnes_plan",
       {
         title: "Plan from Augnes state",
-        description: "Ask the canonically project-scoped Augnes runtime planner for state-grounded recommendations and a privacy-safe invocation receipt without committing state changes.",
+        description: "Ask the canonically project-scoped Augnes runtime planner for state-grounded recommendations and a privacy-safe invocation receipt without committing state changes. Messages allow up to 8,192 UTF-8 bytes and 8,000 UTF-16 code units.",
         inputSchema: {
           workspaceId: z
             .string()
@@ -3163,6 +3163,23 @@ export function createMcpAppServer(
         executionMode,
       }) => {
         try {
+          // This bridge also runs as a standalone package. Match the Core
+          // Planner request contract before dispatch, including in mock mode.
+          const usedBytes = Buffer.byteLength(message, "utf8");
+          const maxBytes = 8_192;
+          const maxUnits = 8_000;
+          const message_budget = {
+            used_bytes: usedBytes, max_bytes: maxBytes, remaining_bytes: Math.max(0, maxBytes - usedBytes),
+            used_code_units: message.length, max_code_units: maxUnits,
+            remaining_code_units: Math.max(0, maxUnits - message.length),
+          };
+          if (usedBytes > maxBytes || message.length > maxUnits) {
+            const structuredContent = { profile: config.appProfile, error_code: "planner_message_limit_exceeded", message_budget };
+            return {
+              isError: true, structuredContent, _meta: structuredContent,
+              content: narrative("Shorten the message to 8,192 UTF-8 bytes and 8,000 UTF-16 code units or fewer."),
+            };
+          }
           const plan = await stateRuntimeAdapter.plan({
             workspaceId,
             projectId,
@@ -3175,6 +3192,7 @@ export function createMcpAppServer(
           const firstTitle = plan.recommendations[0]?.title;
           const structuredContent = {
             profile: config.appProfile,
+            message_budget,
             plan: sanitizeModelGatewayBridgeResult(plan, "planner_plan"),
           };
           return {
