@@ -81,7 +81,7 @@ function manageApplications(row, publication) {
       }
       throw error;
     }
-    await showCommitted('', operation.enabled ? 'Applications are open.' : 'Applications are closed. Existing recipient grants keep their own terms.');
+    await showCommitted('', operation.enabled ? 'Application review is enabled.' : 'Applications are closed. Existing recipient grants keep their own terms.');
   }
   async function resolve(application, pending) {
     retryAllowed.delete(application.id);
@@ -251,7 +251,10 @@ function manageApplications(row, publication) {
   function render() {
     panel.replaceChildren();
     reviewButton.textContent = 'Refresh participation applications';
-    paragraph(panel, listing.intake.enabled ? 'Application intake is open.' : 'Application intake is closed.');
+    const { enabled, at_capacity } = listing.intake;
+    paragraph(panel, at_capacity
+      ? 'This request has reached its application limit. ' + (enabled ? 'You can still review existing offers.' : 'Approvals are paused.')
+      : enabled ? 'Application intake is open.' : 'Application intake is closed.');
     let operation = retained('intake');
     if (operation && (listing.intake.operation_id === operation.operation_id || listing.intake.version > operation.expected_version)) {
       sessionStorage.removeItem(locator + 'intake');
@@ -260,8 +263,9 @@ function manageApplications(row, publication) {
     if (operation) {
       button(panel, 'Retry the same intake change', 'toggle-intake', () => toggle(operation));
     } else {
-      const enabling = !listing.intake.enabled;
-      const toggleButton = button(panel, enabling ? 'Open applications' : 'Close applications', 'toggle-intake', () =>
+      const enabling = !enabled;
+      const label = at_capacity ? (enabling ? 'Resume approvals' : 'Pause approvals') : (enabling ? 'Open applications' : 'Close applications');
+      const toggleButton = button(panel, label, 'toggle-intake', () =>
         toggle({ operation_id: crypto.randomUUID(), expected_version: listing.intake.version, enabled: enabling }));
       toggleButton.disabled = enabling && (!!publication.revoked_at || publication.expires <= Date.now() ||
         current?.revision !== publication.expected.revision || current.fingerprint !== publication.expected.fingerprint);

@@ -1,6 +1,7 @@
 import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, type Access, type Environment } from './access';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
+import { publicationHasCapacity } from './application-limits';
 import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
 import { detectPrivacyRedactionRuntimeGuardFindingsV01 } from '../../../lib/privacy/redaction-guard';
@@ -233,10 +234,11 @@ export async function readPublicRequest(env:Environment,publicId:string,response
     "SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('web_planning_intake_event','web_planning_request_application')"
   ).first<{count:number}>();
   if(p.grant_id===null && (!intakeTables || intakeTables.count!==2)) return tombstone(p,'response_unavailable');
-  const intakeColumn=intakeTables && intakeTables.count===2
-    ? "(SELECT enabled FROM web_planning_intake_event WHERE publication_id=p.publication_id ORDER BY version DESC LIMIT 1)"
-    : "NULL";
-  const current=await DB.prepare(`SELECT p.revoked_at,p.expires,g.revoked_at AS grant_revoked,g.expires AS grant_expires, ${intakeColumn} AS intake_open,
+  const intakeColumns=intakeTables && intakeTables.count===2
+    ? `(SELECT enabled FROM web_planning_intake_event WHERE publication_id=p.publication_id ORDER BY version DESC LIMIT 1) AS intake_open,
+       ${publicationHasCapacity} AS has_capacity`
+    : "NULL AS intake_open,NULL AS has_capacity";
+  const current=await DB.prepare(`SELECT p.revoked_at,p.expires,g.revoked_at AS grant_revoked,g.expires AS grant_expires, ${intakeColumns},
       EXISTS(SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id AND e.work_id=p.work_id) AS erased,
       (SELECT MAX(v.revision) FROM web_planning_revision v WHERE v.workspace_id=p.workspace_id AND v.project_id=p.project_id AND v.work_id=p.work_id) AS revision,
       (SELECT v.fingerprint FROM web_planning_revision v WHERE v.workspace_id=p.workspace_id AND v.project_id=p.project_id AND v.work_id=p.work_id ORDER BY v.revision DESC LIMIT 1) AS head_fingerprint
@@ -246,14 +248,17 @@ export async function readPublicRequest(env:Environment,publicId:string,response
     WHERE p.publication_id=? AND p.workspace_id=? AND p.project_id=? AND p.work_id=? AND p.issuer_hash=? AND p.material_fingerprint=?
       AND p.grant_id IS ? AND p.grant_fingerprint IS ? AND w.author_ref=? ${ownerScope}`)
     .bind(publicId,p.workspace_id,p.project_id,p.work_id,p.issuer_hash,p.material_fingerprint,p.grant_id,p.grant_fingerprint,m.issuer_ref)
-    .first<{revoked_at:string|null;expires:number;grant_revoked:string|null;grant_expires:number|null;intake_open:number|null;erased:number;revision:number|null;head_fingerprint:string|null}>();
+    .first<{revoked_at:string|null;expires:number;grant_revoked:string|null;grant_expires:number|null;intake_open:number|null;has_capacity:number|null;erased:number;revision:number|null;head_fingerprint:string|null}>();
   if(!current && emailOnly)fail('public_request_unavailable',404);
   if(!current || current.erased) return tombstone(p,'source_unavailable');
   if(current.revoked_at!==null) return tombstone(p,'withdrawn');
   if(current.expires<=Date.now()) return tombstone(p,'expired');
   if(p.grant_id!==null && (current.grant_revoked!==null || current.grant_expires===null || current.grant_expires<=Date.now())) return tombstone(p,'response_unavailable');
   if(current.revision!==chain.at(-1)!.revision || current.head_fingerprint!==chain.at(-1)!.fingerprint) fail('public_request_changed',409);
-  const policy = status === 'active' && current.intake_open === 1 && responseOrigin === env.APP_ORIGIN ? agentOfferPolicy(env) : null;
+  const enabled = status === 'active' && current.intake_open === 1;
+  const accepting = enabled && current.has_capacity === 1;
+  const applicationUrl = responseOrigin + '/apply/' + publicId;
+  const policy = accepting && responseOrigin === env.APP_ORIGIN ? agentOfferPolicy(env) : null;
   const agent = policy && await agentOfferSchemaReady(DB) ? {
     url: policy.resource + '/' + publicId, resource_metadata: env.APP_ORIGIN + agentMetadataPath,
     scope: agentOfferScope, admission: 'selected_registration', shared_with_owner: ['offer', 'registration_id'],
@@ -264,10 +269,11 @@ export async function readPublicRequest(env:Environment,publicId:string,response
     issuer:{author_ref:m.issuer_ref,authentication:m.authentication,
       boundary:'This request was published by the authenticated project principal. This is attribution, not independently verified real-world or agent identity.'},
     expires:p.expires,observed_at:new Date().toISOString(),
-    ...(status === 'active' && current.intake_open === 1 ? {
+    ...(enabled && current.has_capacity === 0 ? {intake_at_capacity:{status_url:applicationUrl}} : {}),
+    ...(accepting ? {
       intake: {
         schema: 'augnes.public-request-intake.v1',
-        url: responseOrigin + '/apply/' + publicId,
+        url: applicationUrl,
         sign_in: emailOnly ? 'verified_email' : 'configured_account',
         requester_seat_required: false,
         shared_with_owner: ['offer', 'verified_email'],

@@ -37,7 +37,9 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,canExplore
   <p>${details.reply.can_submit?'The designated participant may currently submit under the existing grant.':'New submission is not currently available; this is a historical request.'}</p>
   <p><a href="${escape(details.reply.url)}">Open the request with your invited account</a></p>` :
     `<p>The owner reviews offers and chooses which files each approved applicant can receive. Approved applicants return their work through their own grant.</p>
-    ${details.intake?'':'<p>Applications are currently closed. If you already applied, use your saved application link to check its status.</p>'}`}
+    ${details.intake||details.intake_at_capacity?'':'<p>Applications are currently closed. If you already applied, use your saved application link to check its status.</p>'}`}
+  ${details.intake_at_capacity ? `<p>This request has reached its application limit. If you already applied, sign in with the same account.</p>
+  <p><a href="${escape(details.intake_at_capacity.status_url)}">Check my application</a></p>` : ''}
   ${details.intake ? `<h2>Apply to participate</h2>
   <p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
   <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
