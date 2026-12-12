@@ -104,6 +104,7 @@ export const participantMcpTools = [
       throw new ProtocolError(INVALID_PARAMS, 'Use bounded UTF-8 review text and a trimmed summary and next action.');
     const bytes = Buffer.from(review);
     const context = await participantContext(access, args.grant_id);
+    access.mcpConnection = identity.connection;
     const result = await participantWrite(access, context, { workspace_id: access.workspace_id, project_id: access.project_id,
       expected: args.expected, request_key: args.request_key, kind: 'return', basis: args.basis,
       message: args.summary, next_action: args.next_action,

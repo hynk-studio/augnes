@@ -8,7 +8,7 @@ import { bundleWebPlanning, webRoot } from '../build-web-planning.mjs';
 import { availablePort, startLocal } from '../web-planning-local-runtime.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from '../web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from '../web-planning-recipient-signin-checks.mjs';
-import { authorizationServer, fixtureTLS, listenTLS } from '../web-planning-participant-oauth-fixture.mjs';
+import { authorizationServer, fixtureTLS, listenTLS, subject } from '../web-planning-participant-oauth-fixture.mjs';
 
 export const overview = 'augnes_get_account_overview', assignment = 'augnes_read_participant_request';
 export const read = 'augnes_read_participant_text', submit = 'augnes_submit_participant_review';
@@ -56,7 +56,7 @@ async function seed(worker) {
   return {primary, self, shares: shares.sort(), grant_id: invite.id, basis: event.item.ref, head: event.head, work, email};
 }
 
-export async function withFixture(run, {firstLifetime = 300} = {}) {
+export async function withFixture(run, {firstLifetime = 300, accountClients, sharedClient = false} = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'augnes-hosts-'));
   const opened = [];
   try {
@@ -67,7 +67,7 @@ export async function withFixture(run, {firstLifetime = 300} = {}) {
       return listener.origin;
     };
     const calls = [];
-    let loseReceipt = false;
+    let loseReceipt = false, afterList;
     const origin = await listen(async request => {
       assert(!request.headers.has('cookie'));
       const pathname = new URL(request.url).pathname;
@@ -75,6 +75,11 @@ export async function withFixture(run, {firstLifetime = 300} = {}) {
       const body = request.body ? await request.text() : undefined;
       const rpc = body && JSON.parse(body);
       const response = await worker.mf.dispatchFetch(request.url, {method: request.method, headers: request.headers, body});
+      if (rpc?.method === 'tools/list' && response.ok && afterList) {
+        const change = afterList;
+        afterList = undefined;
+        await change();
+      }
       if (rpc?.method !== 'tools/call') return response;
       const {name, arguments: args} = rpc.params;
       assert.equal(request.headers.get('mcp-protocol-version'), '2026-07-28');
@@ -120,14 +125,17 @@ export async function withFixture(run, {firstLifetime = 300} = {}) {
     }
     const account = await endpoint('account', ['augnes:read-overview']);
     const participant = await endpoint('participant', ['augnes:read-request', 'augnes:submit-review', 'augnes:read-return']);
+    const participantClient = sharedClient ? account : participant;
     const {code} = await bundleWebPlanning(path.join(webRoot, 'src/recipient-worker.ts'), ['workerd']);
-    const auth = fixtureProvider();
+    const auth = fixtureProvider([[data.email, subject]]);
+    const cookiePassword = randomUUID() + randomUUID();
     const usePublic = () => worker.setOptions({script: code, bindings: {
       ...worker.env, APP_ORIGIN: origin, WORKOS_ISSUER: fixtureIssuer, WORKOS_CLIENT_ID: fixtureClientId,
-      WORKOS_COOKIE_PASSWORD: randomUUID() + randomUUID(), ACCOUNT_MCP_MODE: 'workos-overview-read-v1',
-      WORKOS_ACCOUNT_MCP_ISSUER: account.issuer, WORKOS_ACCOUNT_MCP_CLIENT_ID: account.clientId,
-      PARTICIPANT_MCP_MODE: 'workos-request-review-v1', WORKOS_PARTICIPANT_MCP_ISSUER: participant.issuer,
-      WORKOS_PARTICIPANT_MCP_CLIENT_ID: participant.clientId,
+      WORKOS_COOKIE_PASSWORD: cookiePassword, ACCOUNT_MCP_MODE: 'workos-overview-read-v1',
+      WORKOS_ACCOUNT_MCP_ISSUER: account.issuer,
+      ...(accountClients ? {WORKOS_ACCOUNT_MCP_CLIENTS: JSON.stringify(accountClients)} : {WORKOS_ACCOUNT_MCP_CLIENT_ID: account.clientId}),
+      PARTICIPANT_MCP_MODE: 'workos-request-review-v1', WORKOS_PARTICIPANT_MCP_ISSUER: participantClient.issuer,
+      WORKOS_PARTICIPANT_MCP_CLIENT_ID: participantClient.clientId,
     }, outboundService: request => {
       const target = new URL(request.url).origin;
       const endpoint = [account, participant].find(item => item.issuer === target);
@@ -140,8 +148,9 @@ export async function withFixture(run, {firstLifetime = 300} = {}) {
     };
     await usePublic();
     await run({root, tls, origin, worker, data, account, participant, auth, asOwner, calls,
+      afterNextList(change) { afterList = change; },
       withholdReceipt() { loseReceipt = true; }});
-    assert(!loseReceipt);
+    assert(!loseReceipt && !afterList);
   } finally {
     const closed = await Promise.allSettled(opened.map(resource => resource.close()));
     await rm(root, {recursive: true, force: true});
@@ -177,4 +186,33 @@ export function checkOverview(data, first, last) {
   assert.deepEqual(request.actions, ['read_request', 'submit_return']);
   assert(!JSON.stringify([first, last]).includes(hidden));
   return request;
+}
+
+export async function webSession({origin, worker, auth, data}) {
+  const page = '/account/overview';
+  let cookie = '';
+  const get = (path, method = 'GET') => worker.mf.dispatchFetch(origin + path, {
+    method, redirect: 'manual', headers: {...(cookie && {cookie}), ...(method === 'POST' && {origin})},
+  });
+  const html = await (await get(page)).text();
+  const login = html.match(/<form method="post" action="(\/auth\/login[^"]*)">/)[1];
+  const start = await get(login, 'POST');
+  assert.equal(start.status, 303);
+  const challenge = new URL(start.headers.get('location')).searchParams;
+  const code = auth.issue(challenge.get('code_challenge'), data.email);
+  cookie = start.headers.getSetCookie()[0].split(';')[0];
+  const callback = await get('/auth/callback?' + new URLSearchParams({code, state: challenge.get('state')}));
+  assert.equal(callback.status, 303);
+  assert.equal(callback.headers.get('location'), page);
+  cookie = callback.headers.getSetCookie().find(value => value.startsWith('__Host-augnes-recipient=')).split(';')[0];
+  return {
+    get, cookie,
+    async logout() {
+      const response = await get('/auth/logout', 'POST');
+      assert.equal(response.status, 303);
+      assert(response.headers.getSetCookie().some(value => value.startsWith('__Host-augnes-recipient=') && value.includes('Max-Age=0')));
+      cookie = '';
+      assert.equal((await get('/api/account/overview')).status, 401);
+    },
+  };
 }

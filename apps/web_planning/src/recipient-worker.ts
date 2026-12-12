@@ -1,7 +1,7 @@
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
-import { emailApplicantMode, listingProjectId, login, sharedHomeEnabled } from './access';
+import { emailApplicantMode, listingProjectId, login, mcpConnectionsEnabled, mcpConnectionsPath, sharedHomeEnabled } from './access';
 import { recipientEnvironmentForOrigin, type RecipientEnvironment } from './recipient-origins';
 import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
@@ -15,6 +15,7 @@ import { publicBrowseHeader, publicResearchHome, publicSpecimen } from './public
 import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
+import { connectionResponse } from './mcp-connection-page';
 import { accountMcpResponse } from './account-mcp-http';
 import { isAccountOverviewEntry } from './account-overview-query';
 import { workspaceAssetResponse } from './workspace-assets';
@@ -67,6 +68,7 @@ function redirect(location:string) {
 }
 function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(typeof value!=='string')return false;
+  if(value===mcpConnectionsPath)return mcpConnectionsEnabled(env);
   if(['/','/projects','/shared-work'].includes(value) || isAccountOverviewEntry(value))return true;
   const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
   if(uuidAfter('/continue/'))return true;
@@ -205,7 +207,9 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
     if(request.method==='GET' && entryPath(requestedEntry,env))return signin(requestedEntry,env);
     return denied(401);
   }
-  const result=await handle(request,env,{ingress:'public-recipient',login:email,sessionId:auth.sessionId});
+  const result=path===mcpConnectionsPath
+    ? await connectionResponse(request,env,url,{id:auth.user.id,email,sessionId:auth.sessionId},headers)
+    : await handle(request,env,{ingress:'public-recipient',login:email,sessionId:auth.sessionId});
   return refreshedSessionData?withCookies(result,(await service.saveSession(undefined,refreshedSessionData)).headers):result;
 }
 export default {

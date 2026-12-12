@@ -11,7 +11,7 @@ export function host(fixture, kind, peer, python, permission) {
   const {root, tls, calls, account, participant} = fixture;
   const openclaw = kind === 'openclaw';
   const credentials = new Map();
-  return async (name, args = {}, {expected = 200, logout = false} = {}) => {
+  return async (name, args = {}, {expected = 200, logout = false, refusal = 'participation_unavailable'} = {}) => {
     const endpoint = name === overview ? account : participant;
     const {url, issuer, callback, provider} = endpoint;
     const scope = name === overview ? endpoint.scopes[0] : 'augnes:read-request ' + permission;
@@ -55,7 +55,7 @@ export function host(fixture, kind, peer, python, permission) {
     console.log(kind, name, withheld ? '200 stored, 503 delivered' : status, openclaw ? 'bearer' : 'oauth-' + tokenIndex);
     if (expected !== 200) {
       if (expected === 503) assert(withheld && status === 200);
-      else assert.equal(error, 'participation_unavailable');
+      else assert.equal(error, refusal);
       assert(openclaw ? output.failed : output.error);
       return;
     }

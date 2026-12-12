@@ -128,6 +128,20 @@ The assistant uses MCP HTTP `2026-07-28`. Resource metadata is at `/.well-known/
 
 From the checkout, run `node --import tsx --test scripts/test-assistant-account-overview.mjs` to exercise the Web, file requests and local CLI with separate accounts. To exercise the remote account reader with a local recipient and a controlled issuer, pass the installed `@modelcontextprotocol/inspector@2.18.0` package directory to `node --import tsx scripts/test-mcp-account-overview.mjs`.
 
+#### Manage assistant connections
+
+On a recipient site with account or participant MCP enabled, sign in and choose **Account overview** → **Manage assistant connections**. The page at `/account/connections` shows 20 connections at a time, starting with each consent's first authenticated use. **Active** means Augnes allows that connection. The provider, token permissions and current invitation still determine what it can do.
+
+- **Pause** blocks the next discovery or tool call. **Resume access** allows a valid token to work again.
+- **Disconnect permanently** blocks existing and renewed tokens for that consent. Reconnecting requires the issuer to supply a different consent ID. Manage the provider's consent and refresh tokens separately.
+- Every device, host and resource using the same issuer, user, client and [WorkOS Connect consent](https://workos.com/docs/authkit/connect/token-claims) (`sid`) in this workspace shares one control. Use distinct client registrations for independent controls. Each label shows the client's configured routes. Browser and private CLI sessions, independent agent registrations, invitations and saved returns keep their existing authority and history.
+
+An authenticated browser session and a current form are required to change a connection. MCP tokens cannot operate these controls. A change invalidates older forms and requests still awaiting their final check. Participant saves also check the connection version in the database write. A save that committed before a disconnect stays saved, even if the receipt was interrupted. Use the original request key through an authorized connection to check the outcome.
+
+**Installation.** Apply `0020_mcp_connection.sql` before serving either remote MCP resource. Use the same WorkOS environment for browser and delegated users so the verified browser user ID matches the token subject. The account tool reads project data only. First authentication records the workspace, hashes identifying the user, client and consent, first-use time, local state and version. This table holds no email, token or raw consent ID. Retain disconnected rows. If the store is unavailable the Worker refuses authenticated MCP calls.
+
+Each resource accepts its existing single client setting or one JSON list in `WORKOS_ACCOUNT_MCP_CLIENTS` or `WORKOS_PARTICIPANT_MCP_CLIENTS`. For example, use `[{"id":"client_first","name":"First assistant"},{"id":"client_second","name":"Second assistant"}]` with the registered public client IDs for that resource. Configure 1–16 distinct IDs, separate from browser sign-in. Setting both the single value and the list on one resource disables its use until corrected. The deployment defaults keep both resources off. [Local controls and host checks](../../docs/HOST_INTEGRATIONS.md#test-assistant-connections-without-external-accounts)
+
 ### Review a published study
 
 Open `/research/palmer-penguins` and choose **Check the claims**. The browser
@@ -490,7 +504,7 @@ ledger. A full SQL dump may list child rows before their parent table exists.
 
 | Import order | Application tables |
 | --- | --- |
-| 1 | `workspace` |
+| 1 | `workspace`, `mcp_connection` (from 0020) |
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `beta_author`, `project_listing` (from 0015) |
 | 3 | `file`, `intake_event`, `request_application`, `return_publication` (from 0018) |
 | 4 | `file_part` |
@@ -498,7 +512,9 @@ ledger. A full SQL dump may list child rows before their parent table exists.
 Compare migration names, application rows, binding and grant status, and the
 original and returned bytes. Run `PRAGMA quick_check` and
 `PRAGMA foreign_key_check`. Reconcile writes, expiry, grant revocations and
-directory withdrawals since the checkpoint before serving traffic. For delegated
+directory withdrawals since the checkpoint before serving traffic. Keep remote
+MCP disabled until pauses and disconnects since the checkpoint are reconciled.
+Keep it disabled on a rollback to code that cannot enforce them. For delegated
 file releases, also reconcile mandate revocations, the recipient’s current read
 grant, and any delivery receipt committed after the checkpoint. An interrupted restore stays isolated until
 verified. Run the focused local checks from the repository root. Set
@@ -1797,6 +1813,8 @@ leaves the original return unconfirmed. A renewed connection uses the same
 grant and return key. In Inspector 2.18.0, the verified renewal path used
 `--stored-auth-only` in a new process after the first access token expired.
 Revoking the Augnes grant ends access on the next lookup.
+An invited user can also [pause or disconnect an assistant](#manage-assistant-connections)
+inside Augnes while keeping the invitation available to other authorized clients.
 The Worker checks signed access tokens locally through their expiry, so a
 provider-side consent withdrawal alone can leave an issued token valid until
 that time. [WorkOS revocation semantics](https://workos.com/docs/authkit/mcp#revoking-access)

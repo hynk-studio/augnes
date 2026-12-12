@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { participantClient } from '../web-planning-participation-checks.mjs';
-import { assignment, checkOverview, hidden, overview, read, submit, withFixture } from './fixture.mjs';
+import { assignment, checkOverview, hidden, overview, read, submit, webSession, withFixture } from './fixture.mjs';
 import { authorize, result, rpc } from './contract.mjs';
 
 async function connector({worker}, endpoint, scopes, tools) {
@@ -20,35 +20,6 @@ async function connector({worker}, endpoint, scopes, tools) {
   const catalog = await (await call()).json();
   assert.deepEqual(catalog.result.tools.map(tool => tool.name).sort(), tools.toSorted());
   return call;
-}
-
-async function webSession({origin, worker, auth, data}) {
-  const page = '/account/overview';
-  let cookie = '';
-  const get = (path, method = 'GET') => worker.mf.dispatchFetch(origin + path, {
-    method, redirect: 'manual', headers: {...(cookie && {cookie}), ...(method === 'POST' && {origin})},
-  });
-  const html = await (await get(page)).text();
-  const login = html.match(/<form method="post" action="(\/auth\/login[^"]*)">/)[1];
-  const start = await get(login, 'POST');
-  assert.equal(start.status, 303);
-  const challenge = new URL(start.headers.get('location')).searchParams;
-  const code = auth.issue(challenge.get('code_challenge'), data.email);
-  cookie = start.headers.getSetCookie()[0].split(';')[0];
-  const callback = await get('/auth/callback?' + new URLSearchParams({code, state: challenge.get('state')}));
-  assert.equal(callback.status, 303);
-  assert.equal(callback.headers.get('location'), page);
-  cookie = callback.headers.getSetCookie().find(value => value.startsWith('__Host-augnes-recipient=')).split(';')[0];
-  return {
-    get, cookie,
-    async logout() {
-      const response = await get('/auth/logout', 'POST');
-      assert.equal(response.status, 303);
-      assert(response.headers.getSetCookie().some(value => value.startsWith('__Host-augnes-recipient=') && value.includes('Max-Age=0')));
-      cookie = '';
-      assert.equal((await get('/api/account/overview')).status, 401);
-    },
-  };
 }
 
 await withFixture(async fixture => {

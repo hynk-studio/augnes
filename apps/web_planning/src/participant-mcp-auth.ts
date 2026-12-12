@@ -1,3 +1,4 @@
+import { authenticateConnection, mcpClients } from './mcp-connections';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import { login, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
@@ -18,19 +19,17 @@ export function participantMcpPolicy(env: ParticipantEnvironment) {
       !betaEnabled(env) || env.PARTICIPATION_MODE !== 'verified-recipient-v1' ||
       env.PUBLIC_RECIPIENT_ORIGIN !== env.APP_ORIGIN) fail('not_found', 404);
   const issuer = env.WORKOS_PARTICIPANT_MCP_ISSUER;
-  const clientId = env.WORKOS_PARTICIPANT_MCP_CLIENT_ID;
-  const validClient = /^client_[A-Za-z0-9]{1,100}$/;
-  if (!issuer || !httpsOrigin(issuer) || !httpsOrigin(env.APP_ORIGIN) || !env.WORKOS_CLIENT_ID || !validClient.test(env.WORKOS_CLIENT_ID) ||
-      !clientId || !validClient.test(clientId) || clientId === env.WORKOS_CLIENT_ID) {
-    fail('participant_mcp_configuration', 503);
-  }
+  if (!issuer || !httpsOrigin(issuer) || !httpsOrigin(env.APP_ORIGIN)) fail('participant_mcp_configuration', 503);
+  const clients = mcpClients(env.WORKOS_CLIENT_ID, env.WORKOS_PARTICIPANT_MCP_CLIENT_ID,
+    env.WORKOS_PARTICIPANT_MCP_CLIENTS, 'participant_mcp_configuration');
   const scopes = review ? [readRequestScope, submitReviewScope, participantScope] : [participantScope];
-  return { issuer, clientId, resource: env.APP_ORIGIN + participantMcpPath, scopes };
+  return { issuer, clients, resource: env.APP_ORIGIN + participantMcpPath, scopes };
 }
 
 let jwks: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
 
-export async function verifyMcpUserToken(request: Request, policy: {issuer: string; clientId: string; resource: string; scopes: string[]}) {
+export async function verifyMcpUserToken(request: Request, env: Environment,
+  policy: {issuer: string; clients: Map<string, string>; resource: string; scopes: string[]}) {
   const authorization = request.headers.get('Authorization');
   if (authorization === null) fail('participant_token_required', 401);
   const bearer = authorization.length <= 8192 &&
@@ -58,7 +57,7 @@ export async function verifyMcpUserToken(request: Request, policy: {issuer: stri
   }
   const { payload, protectedHeader: { typ } } = verified;
   if (typ !== undefined && (typeof typ !== 'string' || !['jwt', 'at+jwt', 'application/at+jwt'].includes(typ.toLowerCase())) ||
-      payload.aud !== policy.resource || payload.client_id !== policy.clientId ||
+      payload.aud !== policy.resource || typeof payload.client_id !== 'string' || !policy.clients.has(payload.client_id) ||
       typeof payload.iat !== 'number' || payload.iat > Date.now() / 1000 ||
       typeof payload.exp !== 'number' || !Number.isFinite(payload.exp * 1000) || payload.exp <= payload.iat ||
       typeof payload.sub !== 'string' || !/^user_[A-Za-z0-9]{1,100}$/.test(payload.sub) ||
@@ -78,5 +77,6 @@ export async function verifyMcpUserToken(request: Request, policy: {issuer: stri
   }
   const email = login(identity.email);
   if (!email || email.length > 254) fail('participant_identity_unavailable', 403);
-  return { email, expiresAt: payload.exp * 1000, scopes };
+  const connection = await authenticateConnection(env, policy.issuer, payload.sub, payload.client_id, payload.sid);
+  return { email, expiresAt: payload.exp * 1000, scopes, connection };
 }

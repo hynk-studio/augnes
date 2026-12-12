@@ -11,7 +11,7 @@ import { runCanonicalChild } from './canonical-child-runner.mjs';
 export const inspectorVersion = '2.18.0';
 export const clientId = 'client_01JZ0000000000000000000001';
 export const scope = 'augnes:read-return';
-const subject = 'user_01JZ0000000000000000000001';
+export const subject = 'user_01JZ0000000000000000000001';
 
 export async function fixtureTLS(root) {
   const certificate = path.join(root, 'ca.pem'), key = path.join(root, 'key.pem');

@@ -1,0 +1,1791 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "04d1f364-963a-4450-b3cb-4ab7ea0b8509",
+  "prevId": "ba9d4921-8a35-47d4-ad6a-6e15a3323b60",
+  "tables": {
+    "web_planning_beta_author": {
+      "name": "web_planning_beta_author",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "principal_hash": {
+          "name": "principal_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_beta_project": {
+          "name": "web_planning_beta_project",
+          "columns": [
+            "workspace_id",
+            "project_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_beta_author_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_beta_author_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_beta_author",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_beta_author_workspace_id_principal_hash_pk": {
+          "columns": [
+            "workspace_id",
+            "principal_hash"
+          ],
+          "name": "web_planning_beta_author_workspace_id_principal_hash_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "web_planning_beta_second_project": {
+      "name": "web_planning_beta_second_project",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "principal_hash": {
+          "name": "principal_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "primary_project_id": {
+          "name": "primary_project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_beta_second_assigned": {
+          "name": "web_planning_beta_second_assigned",
+          "columns": [
+            "workspace_id",
+            "project_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_beta_second_project_workspace_id_principal_hash_web_planning_beta_author_workspace_id_principal_hash_fk": {
+          "name": "web_planning_beta_second_project_workspace_id_principal_hash_web_planning_beta_author_workspace_id_principal_hash_fk",
+          "tableFrom": "web_planning_beta_second_project",
+          "tableTo": "web_planning_beta_author",
+          "columnsFrom": [
+            "workspace_id",
+            "principal_hash"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "principal_hash"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "web_planning_beta_second_project_workspace_id_primary_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_beta_second_project_workspace_id_primary_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_beta_second_project",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "primary_project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "web_planning_beta_second_project_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_beta_second_project_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_beta_second_project",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_beta_second_project_workspace_id_principal_hash_pk": {
+          "columns": [
+            "workspace_id",
+            "principal_hash"
+          ],
+          "name": "web_planning_beta_second_project_workspace_id_principal_hash_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_beta_second_distinct": {
+          "name": "web_planning_beta_second_distinct",
+          "value": "\"web_planning_beta_second_project\".\"project_id\" <> \"web_planning_beta_second_project\".\"primary_project_id\""
+        }
+      }
+    },
+    "web_planning_continuation": {
+      "name": "web_planning_continuation",
+      "columns": {
+        "grant_id": {
+          "name": "grant_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "work_id": {
+          "name": "work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "issuer_hash": {
+          "name": "issuer_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recipient_login": {
+          "name": "recipient_login",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recipient_hash": {
+          "name": "recipient_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "obligation": {
+          "name": "obligation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "creation_fingerprint": {
+          "name": "creation_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires": {
+          "name": "expires",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "max_updates": {
+          "name": "max_updates",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_continuation_work": {
+          "name": "web_planning_continuation_work",
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "work_id",
+            "grant_id"
+          ],
+          "isUnique": false
+        },
+        "web_planning_continuation_recipient": {
+          "name": "web_planning_continuation_recipient",
+          "columns": [
+            "workspace_id",
+            "recipient_hash",
+            "grant_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "web_planning_continuation_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_continuation_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_continuation",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_continuation_limit": {
+          "name": "web_planning_continuation_limit",
+          "value": "\"web_planning_continuation\".\"max_updates\" BETWEEN 0 AND 20"
+        }
+      }
+    },
+    "web_planning_erased": {
+      "name": "web_planning_erased",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "work_id": {
+          "name": "work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "web_planning_erased_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_erased_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_erased",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_erased_workspace_id_project_id_work_id_pk": {
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "work_id"
+          ],
+          "name": "web_planning_erased_workspace_id_project_id_work_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "web_planning_file": {
+      "name": "web_planning_file",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "work_id": {
+          "name": "work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body": {
+          "name": "body",
+          "type": "blob",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "web_planning_file_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_file_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_file",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_file_workspace_id_project_id_work_id_digest_pk": {
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "work_id",
+            "digest"
+          ],
+          "name": "web_planning_file_workspace_id_project_id_work_id_digest_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_file_size": {
+          "name": "web_planning_file_size",
+          "value": "\"web_planning_file\".\"bytes\" BETWEEN 0 AND 6291456"
+        },
+        "web_planning_file_body": {
+          "name": "web_planning_file_body",
+          "value": "(\"web_planning_file\".\"bytes\" <= 262144 AND typeof(\"web_planning_file\".\"body\") = 'blob' AND length(\"web_planning_file\".\"body\") = \"web_planning_file\".\"bytes\") OR (\"web_planning_file\".\"bytes\" > 262144 AND \"web_planning_file\".\"body\" IS NULL)"
+        }
+      }
+    },
+    "web_planning_file_part": {
+      "name": "web_planning_file_part",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "work_id": {
+          "name": "work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ordinal": {
+          "name": "ordinal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "data": {
+          "name": "data",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "web_planning_file_part_workspace_id_project_id_work_id_digest_web_planning_file_workspace_id_project_id_work_id_digest_fk": {
+          "name": "web_planning_file_part_workspace_id_project_id_work_id_digest_web_planning_file_workspace_id_project_id_work_id_digest_fk",
+          "tableFrom": "web_planning_file_part",
+          "tableTo": "web_planning_file",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id",
+            "work_id",
+            "digest"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id",
+            "work_id",
+            "digest"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_file_part_workspace_id_project_id_work_id_digest_ordinal_pk": {
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "work_id",
+            "digest",
+            "ordinal"
+          ],
+          "name": "web_planning_file_part_workspace_id_project_id_work_id_digest_ordinal_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_part_ordinal": {
+          "name": "web_planning_part_ordinal",
+          "value": "typeof(\"web_planning_file_part\".\"ordinal\") = 'integer' AND \"web_planning_file_part\".\"ordinal\" BETWEEN 0 AND 31"
+        },
+        "web_planning_part_size": {
+          "name": "web_planning_part_size",
+          "value": "typeof(\"web_planning_file_part\".\"data\") = 'text' AND length(\"web_planning_file_part\".\"data\") BETWEEN 4 AND 262144"
+        }
+      }
+    },
+    "web_planning_intake_event": {
+      "name": "web_planning_intake_event",
+      "columns": {
+        "publication_id": {
+          "name": "publication_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_intake_operation": {
+          "name": "web_planning_intake_operation",
+          "columns": [
+            "publication_id",
+            "operation_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_intake_event_publication_id_web_planning_public_request_publication_id_fk": {
+          "name": "web_planning_intake_event_publication_id_web_planning_public_request_publication_id_fk",
+          "tableFrom": "web_planning_intake_event",
+          "tableTo": "web_planning_public_request",
+          "columnsFrom": [
+            "publication_id"
+          ],
+          "columnsTo": [
+            "publication_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_intake_event_publication_id_version_pk": {
+          "columns": [
+            "publication_id",
+            "version"
+          ],
+          "name": "web_planning_intake_event_publication_id_version_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_intake_version": {
+          "name": "web_planning_intake_version",
+          "value": "typeof(\"web_planning_intake_event\".\"version\") = 'integer' AND \"web_planning_intake_event\".\"version\" BETWEEN 1 AND 9007199254740991"
+        },
+        "web_planning_intake_enabled": {
+          "name": "web_planning_intake_enabled",
+          "value": "\"web_planning_intake_event\".\"enabled\" IN (0, 1)"
+        }
+      }
+    },
+    "web_planning_mcp_connection": {
+      "name": "web_planning_mcp_connection",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_hash": {
+          "name": "user_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "client_hash": {
+          "name": "client_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "first_seen": {
+          "name": "first_seen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "web_planning_mcp_connection_workspace_id_user_hash_connection_id_pk": {
+          "columns": [
+            "workspace_id",
+            "user_hash",
+            "connection_id"
+          ],
+          "name": "web_planning_mcp_connection_workspace_id_user_hash_connection_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_mcp_state": {
+          "name": "web_planning_mcp_state",
+          "value": "\"web_planning_mcp_connection\".\"state\" IN ('active','paused','disconnected')"
+        },
+        "web_planning_mcp_version": {
+          "name": "web_planning_mcp_version",
+          "value": "\"web_planning_mcp_connection\".\"version\" BETWEEN 1 AND 9007199254740991"
+        }
+      }
+    },
+    "web_planning_participation": {
+      "name": "web_planning_participation",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "grant_id": {
+          "name": "grant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "work_id": {
+          "name": "work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recipient_login": {
+          "name": "recipient_login",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recipient_hash": {
+          "name": "recipient_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "disclosure": {
+          "name": "disclosure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "disclosure_fingerprint": {
+          "name": "disclosure_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires": {
+          "name": "expires",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_participation_request": {
+          "name": "web_planning_participation_request",
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "work_id"
+          ],
+          "isUnique": false
+        },
+        "web_planning_participation_recipient": {
+          "name": "web_planning_participation_recipient",
+          "columns": [
+            "workspace_id",
+            "recipient_hash",
+            "grant_id"
+          ],
+          "isUnique": false
+        },
+        "web_planning_participation_identity": {
+          "name": "web_planning_participation_identity",
+          "columns": [
+            "grant_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_participation_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_participation_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_participation",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_participation_workspace_id_project_id_grant_id_pk": {
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "grant_id"
+          ],
+          "name": "web_planning_participation_workspace_id_project_id_grant_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_participation_disclosure": {
+          "name": "web_planning_participation_disclosure",
+          "value": "json_valid(\"web_planning_participation\".\"disclosure\")"
+        }
+      }
+    },
+    "web_planning_project_listing": {
+      "name": "web_planning_project_listing",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "listing_id": {
+          "name": "listing_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "issuer_hash": {
+          "name": "issuer_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "issuer_ref": {
+          "name": "issuer_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "listed_at": {
+          "name": "listed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "material": {
+          "name": "material",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "search_name": {
+          "name": "search_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "search_text": {
+          "name": "search_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_listing_recent": {
+          "name": "web_planning_listing_recent",
+          "columns": [
+            "workspace_id",
+            "listed_at",
+            "listing_id"
+          ],
+          "isUnique": false,
+          "where": "\"web_planning_project_listing\".\"material\" IS NOT NULL"
+        },
+        "web_planning_listing_identity": {
+          "name": "web_planning_listing_identity",
+          "columns": [
+            "listing_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_project_listing_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_project_listing_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_project_listing",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_project_listing_workspace_id_project_id_pk": {
+          "columns": [
+            "workspace_id",
+            "project_id"
+          ],
+          "name": "web_planning_project_listing_workspace_id_project_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_listing_revision": {
+          "name": "web_planning_listing_revision",
+          "value": "typeof(\"web_planning_project_listing\".\"revision\") = 'integer' AND \"web_planning_project_listing\".\"revision\" BETWEEN 1 AND 9007199254740991"
+        },
+        "web_planning_listing_material": {
+          "name": "web_planning_listing_material",
+          "value": "(\"web_planning_project_listing\".\"material\" IS NULL AND \"web_planning_project_listing\".\"search_name\" IS NULL AND \"web_planning_project_listing\".\"search_text\" IS NULL)\n    OR (\"web_planning_project_listing\".\"material\" IS NOT NULL AND json_valid(\"web_planning_project_listing\".\"material\") AND \"web_planning_project_listing\".\"search_name\" IS NOT NULL AND \"web_planning_project_listing\".\"search_text\" IS NOT NULL)"
+        }
+      }
+    },
+    "web_planning_public_request": {
+      "name": "web_planning_public_request",
+      "columns": {
+        "publication_id": {
+          "name": "publication_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "work_id": {
+          "name": "work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "issuer_hash": {
+          "name": "issuer_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "grant_id": {
+          "name": "grant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "grant_fingerprint": {
+          "name": "grant_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "material": {
+          "name": "material",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "material_fingerprint": {
+          "name": "material_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires": {
+          "name": "expires",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_public_request_work": {
+          "name": "web_planning_public_request_work",
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "work_id",
+            "publication_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "web_planning_public_request_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_public_request_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_public_request",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_public_request_material": {
+          "name": "web_planning_public_request_material",
+          "value": "json_valid(\"web_planning_public_request\".\"material\")"
+        },
+        "web_planning_public_request_grant_pair": {
+          "name": "web_planning_public_request_grant_pair",
+          "value": "(\"web_planning_public_request\".\"grant_id\" IS NULL) = (\"web_planning_public_request\".\"grant_fingerprint\" IS NULL)"
+        }
+      }
+    },
+    "web_planning_request_application": {
+      "name": "web_planning_request_application",
+      "columns": {
+        "publication_id": {
+          "name": "publication_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "application_id": {
+          "name": "application_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "applicant_login": {
+          "name": "applicant_login",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "applicant_hash": {
+          "name": "applicant_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "material_fingerprint": {
+          "name": "material_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "offer": {
+          "name": "offer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body_fingerprint": {
+          "name": "body_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires": {
+          "name": "expires",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "decision_operation_id": {
+          "name": "decision_operation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "decision_fingerprint": {
+          "name": "decision_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "grant_id": {
+          "name": "grant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "invalidated_at": {
+          "name": "invalidated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "owner_interested": {
+          "name": "owner_interested",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "web_planning_request_application_pending": {
+          "name": "web_planning_request_application_pending",
+          "columns": [
+            "applicant_hash",
+            "expires"
+          ],
+          "isUnique": false,
+          "where": "\"web_planning_request_application\".\"decision\" IS NULL AND \"web_planning_request_application\".\"invalidated_at\" IS NULL"
+        },
+        "web_planning_request_application_principal": {
+          "name": "web_planning_request_application_principal",
+          "columns": [
+            "publication_id",
+            "applicant_hash"
+          ],
+          "isUnique": true
+        },
+        "web_planning_request_application_operation": {
+          "name": "web_planning_request_application_operation",
+          "columns": [
+            "publication_id",
+            "decision_operation_id"
+          ],
+          "isUnique": true
+        },
+        "web_planning_request_application_grant": {
+          "name": "web_planning_request_application_grant",
+          "columns": [
+            "grant_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_request_application_publication_id_web_planning_public_request_publication_id_fk": {
+          "name": "web_planning_request_application_publication_id_web_planning_public_request_publication_id_fk",
+          "tableFrom": "web_planning_request_application",
+          "tableTo": "web_planning_public_request",
+          "columnsFrom": [
+            "publication_id"
+          ],
+          "columnsTo": [
+            "publication_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_request_application_publication_id_application_id_pk": {
+          "columns": [
+            "publication_id",
+            "application_id"
+          ],
+          "name": "web_planning_request_application_publication_id_application_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_request_application_offer": {
+          "name": "web_planning_request_application_offer",
+          "value": "length(\"web_planning_request_application\".\"offer\") BETWEEN 1 AND 500"
+        },
+        "web_planning_request_application_decision": {
+          "name": "web_planning_request_application_decision",
+          "value": "\n    (\"web_planning_request_application\".\"decision\" IS NULL AND \"web_planning_request_application\".\"decision_operation_id\" IS NULL AND \"web_planning_request_application\".\"decision_fingerprint\" IS NULL AND \"web_planning_request_application\".\"grant_id\" IS NULL)\n    OR (\"web_planning_request_application\".\"decision\" IS NOT NULL AND \"web_planning_request_application\".\"invalidated_at\" IS NULL AND \"web_planning_request_application\".\"decision_operation_id\" IS NOT NULL AND \"web_planning_request_application\".\"decision_fingerprint\" IS NOT NULL\n      AND ((\"web_planning_request_application\".\"decision\" = 'approved' AND \"web_planning_request_application\".\"grant_id\" IS NOT NULL) OR (\"web_planning_request_application\".\"decision\" = 'declined' AND \"web_planning_request_application\".\"grant_id\" IS NULL)))"
+        }
+      }
+    },
+    "web_planning_return_publication": {
+      "name": "web_planning_return_publication",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_work_id": {
+          "name": "source_work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_fingerprint": {
+          "name": "request_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mandate_id": {
+          "name": "mandate_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "operation_fingerprint": {
+          "name": "operation_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "material": {
+          "name": "material",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "material_fingerprint": {
+          "name": "material_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_work_id": {
+          "name": "destination_work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "grant_id": {
+          "name": "grant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "issuer_hash": {
+          "name": "issuer_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recipient_hash": {
+          "name": "recipient_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "starts": {
+          "name": "starts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expires": {
+          "name": "expires",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "released_revision": {
+          "name": "released_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "released_fingerprint": {
+          "name": "released_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_return_publication_identity": {
+          "name": "web_planning_return_publication_identity",
+          "columns": [
+            "mandate_id"
+          ],
+          "isUnique": true
+        },
+        "web_planning_return_publication_operation": {
+          "name": "web_planning_return_publication_operation",
+          "columns": [
+            "operation_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_return_publication_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_return_publication_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_return_publication",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_return_publication_workspace_id_project_id_source_work_id_request_fingerprint_pk": {
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "source_work_id",
+            "request_fingerprint"
+          ],
+          "name": "web_planning_return_publication_workspace_id_project_id_source_work_id_request_fingerprint_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_publication_result": {
+          "name": "web_planning_publication_result",
+          "value": "(\"web_planning_return_publication\".\"released_revision\" IS NULL) = (\"web_planning_return_publication\".\"released_fingerprint\" IS NULL)"
+        }
+      }
+    },
+    "web_planning_revision": {
+      "name": "web_planning_revision",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "work_id": {
+          "name": "work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_fingerprint": {
+          "name": "request_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "envelope": {
+          "name": "envelope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_return_destination": {
+          "name": "web_planning_return_destination",
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "envelope ->> '$.return_use.returned.fingerprint'",
+            "envelope ->> '$.return_use.index'",
+            "work_id",
+            "revision"
+          ],
+          "isUnique": false,
+          "where": "(envelope ->> '$.return_use.returned.fingerprint') IS NOT NULL"
+        },
+        "web_planning_return_reassessment_evidence": {
+          "name": "web_planning_return_reassessment_evidence",
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "envelope ->> '$.return_reassessment.evidence.ref.fingerprint'",
+            "envelope ->> '$.return_reassessment.evidence.index'",
+            "work_id",
+            "revision"
+          ],
+          "isUnique": false,
+          "where": "(envelope ->> '$.return_reassessment.evidence.kind') = 'return'"
+        },
+        "web_planning_revision_request": {
+          "name": "web_planning_revision_request",
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "request_key"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "web_planning_revision_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk": {
+          "name": "web_planning_revision_workspace_id_project_id_web_planning_workspace_workspace_id_project_id_fk",
+          "tableFrom": "web_planning_revision",
+          "tableTo": "web_planning_workspace",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "web_planning_revision_workspace_id_project_id_work_id_revision_pk": {
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "work_id",
+            "revision"
+          ],
+          "name": "web_planning_revision_workspace_id_project_id_work_id_revision_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_revision_positive": {
+          "name": "web_planning_revision_positive",
+          "value": "typeof(\"web_planning_revision\".\"revision\") = 'integer' AND \"web_planning_revision\".\"revision\" BETWEEN 1 AND 9007199254740991"
+        },
+        "web_planning_revision_json": {
+          "name": "web_planning_revision_json",
+          "value": "json_valid(\"web_planning_revision\".\"envelope\")"
+        }
+      }
+    },
+    "web_planning_schema": {
+      "name": "web_planning_schema",
+      "columns": {
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_schema_version": {
+          "name": "web_planning_schema_version",
+          "value": "\"web_planning_schema\".\"version\" = 6"
+        }
+      }
+    },
+    "web_planning_workspace": {
+      "name": "web_planning_workspace",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "author_ref": {
+          "name": "author_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "owner_login_hash": {
+          "name": "owner_login_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "continuation_work_id": {
+          "name": "continuation_work_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "creation_key": {
+          "name": "creation_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "creation_fingerprint": {
+          "name": "creation_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "web_planning_workspace_owner": {
+          "name": "web_planning_workspace_owner",
+          "columns": [
+            "owner_login_hash",
+            "project_id"
+          ],
+          "isUnique": false
+        },
+        "web_planning_workspace_scope": {
+          "name": "web_planning_workspace_scope",
+          "columns": [
+            "workspace_id",
+            "project_id"
+          ],
+          "isUnique": true
+        },
+        "web_planning_workspace_creation": {
+          "name": "web_planning_workspace_creation",
+          "columns": [
+            "owner_login_hash",
+            "creation_key"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "web_planning_workspace_positive": {
+          "name": "web_planning_workspace_positive",
+          "value": "\"web_planning_workspace\".\"singleton\" >= 1"
+        }
+      }
+    }
+  },
+  "views": {
+    "web_planning_beta_project_bindings": {
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "principal_hash": {
+          "name": "principal_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "name": "web_planning_beta_project_bindings",
+      "isExisting": false,
+      "definition": "SELECT workspace_id, principal_hash, project_id FROM web_planning_beta_author WHERE project_id IS NOT NULL\nUNION ALL\nSELECT s.workspace_id, s.principal_hash, s.project_id FROM web_planning_beta_second_project s\nJOIN web_planning_beta_author b ON b.workspace_id=s.workspace_id AND b.principal_hash=s.principal_hash AND b.project_id=s.primary_project_id\nJOIN web_planning_workspace p ON p.workspace_id=s.workspace_id AND p.project_id=s.primary_project_id AND p.owner_login_hash=s.principal_hash AND p.singleton<>1\nJOIN web_planning_workspace w ON w.workspace_id=s.workspace_id AND w.project_id=s.project_id AND w.owner_login_hash=s.principal_hash AND w.singleton<>1"
+    }
+  },
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {
+      "web_planning_return_destination": {
+        "columns": {
+          "envelope ->> '$.return_use.returned.fingerprint'": {
+            "isExpression": true
+          },
+          "envelope ->> '$.return_use.index'": {
+            "isExpression": true
+          }
+        }
+      },
+      "web_planning_return_reassessment_evidence": {
+        "columns": {
+          "envelope ->> '$.return_reassessment.evidence.ref.fingerprint'": {
+            "isExpression": true
+          },
+          "envelope ->> '$.return_reassessment.evidence.index'": {
+            "isExpression": true
+          }
+        }
+      }
+    }
+  }
+}
