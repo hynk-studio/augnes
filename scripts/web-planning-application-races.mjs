@@ -160,16 +160,50 @@ export async function checkApplicationRaces({server, owner, seed, applicantClien
   passed('applications: a competing decline leaves no grant; failed issuance rolls back the decision, concurrent approval issues once, and exact replay preserves grant expiry');
 
   const quota = await open(await seed('last place'));
+  const listing = {name: 'Workshop', purpose: 'Check arrival times.', keywords: '', result_url: null, publication_id: quota.publicationId};
+  const listed = await server.mf.dispatchFetch(server.origin + '/api/project-listing', {
+    method: 'POST', headers: {cookie: owner.cookies, origin: server.origin, 'x-csrf-token': owner.csrf,
+      'content-type': 'application/json', 'x-web-planning-project': scope.project_id},
+    body: JSON.stringify({revision: 0, listing}),
+  });
+  assert.equal(listed.status, 200, await listed.text());
+  const brief = '/public-requests/' + quota.publicationId;
+  const publicRead = async path => {
+    const response = await server.mf.dispatchFetch(server.origin + path);
+    assert.equal(response.status, 200, path);
+    return path === brief ? response.text() : response.json();
+  };
+  const openListings = async () => (await publicRead('/public-projects.json?open=1')).projects.map(p => p.request_url);
   // The first 24 offers use separately verified local test principals and the
   // production intake owner. The final two contend through independent sessions.
   for (let index = 0; index < 24; index++) await submitFrom(quota, `cohort-${index}@example.test`);
+  assert.deepEqual(await openListings(), [brief]);
+  const before = await publicRead(brief + '.json');
+  assert.equal(before.intake.url, server.origin + '/apply/' + quota.publicationId);
+  assert.equal(before.intake_at_capacity, undefined);
   const last = await Promise.all([applicantClient(quota.publicationId), applicantClient(quota.publicationId, env.LOCAL_OTHER_SESSION)]);
   const contenders = await Promise.all(last.map(app => app.request('/apply', submitBody(quota))));
   assert.equal(contenders.filter(r => r.status === 200).length, 1, JSON.stringify(contenders));
   assert([409, 429].includes(contenders.find(r => r.status !== 200).status));
   const count = await db.prepare('SELECT count(*) AS n FROM web_planning_request_application WHERE publication_id=?').bind(quota.publicationId).first();
   assert.equal(count.n, 25);
+  assert.deepEqual(await openListings(), []);
+  const atCapacity = await publicRead(brief + '.json');
+  assert.equal(atCapacity.intake, undefined);
+  assert.deepEqual(atCapacity.intake_at_capacity, {status_url: before.intake.url});
+  const {intake, ...unchanged} = before;
+  assert.deepEqual(atCapacity, {...unchanged, observed_at: atCapacity.observed_at, intake_at_capacity: {status_url: intake.url}});
+  const html = await publicRead(brief);
+  assert(html.includes(`href="${before.intake.url}">Check my application</a>`));
+  assert(!html.includes('Apply or check my application'));
+  const winner = contenders.findIndex(r => r.status === 200);
+  const pendingOffer = contenders[winner].data.application;
+  for (const value of [pendingOffer.id, env.LOCAL_APPLICANT_LOGIN, env.LOCAL_OTHER_LOGIN]) assert(!html.includes(value));
+  const outsider = await last[1 - winner].request();
+  assert.deepEqual(outsider.data, {available: false, publication_fingerprint: null, application: null});
+  assert.deepEqual((await last[winner].request()).data.application, pendingOffer);
   const firstPage = await ownerWrite(quota.api);
+  assert.equal(firstPage.intake.at_capacity, true);
   assert.equal(firstPage.applications.length, 10);
   const secondPage = await ownerWrite(quota.api + '?cursor=' + firstPage.next);
   assert.equal(secondPage.applications.length, 10);
@@ -177,6 +211,41 @@ export async function checkApplicationRaces({server, owner, seed, applicantClien
   assert.equal(lastPage.applications.length, 5);
   assert.equal(lastPage.next, null);
   assert.equal(new Set([...firstPage.applications, ...secondPage.applications, ...lastPage.applications].map(a => a.id)).size, 25);
+  await ownerWrite(quota.api + '/intake', {operation_id: randomUUID(), enabled: false, expected_version: 1});
+  assert.equal((await publicRead(brief + '.json')).intake_at_capacity, undefined);
+  assert.equal((await owner.request(quota.api + '/decide', approval(pendingOffer.id))).status, 409);
+  await ownerWrite(quota.api + '/intake', {operation_id: randomUUID(), enabled: true, expected_version: 2});
+  const approved = await ownerWrite(quota.api + '/decide', approval(pendingOffer.id));
+  const reopened = await applicantClient(quota.publicationId, winner ? env.LOCAL_OTHER_SESSION : env.LOCAL_APPLICANT_SESSION);
+  assert.equal((await reopened.request()).data.application.grant_url, server.origin + '/participate/' + approved.grant_id);
+  assert.deepEqual((await publicRead(brief + '.json')).intake_at_capacity, atCapacity.intake_at_capacity);
+  assert.deepEqual(await openListings(), []);
+  passed('applications: directory and direct brief agree at 24 and 25 offers, the status link reveals only the signed-in applicant’s offer and pausing still blocks approval');
+
+  // For an open call, commit an identical last offer from another session
+  // between the first applicant read and the public brief recheck.
+  const call = await open({...quota, input: {...quota.input, grant_id: null}}, randomUUID());
+  for (let index = 0; index < 24; index++) await submitFrom(call, `cohort-${index}@example.test`);
+  const sameOffer = submitBody(call), sender = await applicantClient(call.publicationId);
+  const applicant = authorizeApplicant(new Request(server.origin + '/apply/' + call.publicationId),
+    {...env, DB: db}, {login: env.LOCAL_APPLICANT_LOGIN, localFixture: true}, call.publicationId);
+  let committed;
+  const delayedBrief = {prepare(sql) {
+    const statement = applicant.DB.prepare(sql);
+    return {...statement, async all() {
+      committed ??= await sender.request('/apply', sameOffer);
+      return statement.all();
+    }};
+  }};
+  const recovered = await submitApplication({...applicant, env: {...applicant.env, DB: delayedBrief}}, sameOffer);
+  assert.equal(committed.status, 200);
+  assert.deepEqual(recovered, committed.data);
+  assert.equal((await sender.request('/apply', {...sameOffer, offer: 'Altered offer'})).status, 409);
+  const grantless = await publicRead('/public-requests/' + call.publicationId + '.json');
+  assert.equal(grantless.reply, null);
+  assert.equal(grantless.intake, undefined);
+  assert.deepEqual(grantless.intake_at_capacity, {status_url: server.origin + '/apply/' + call.publicationId});
+  passed('applications: identical last offer during a grantless public recheck recovers the same receipt, changed replay refuses');
 
   const duplicate = await open(await seed('same applicant in two sessions'));
   const sessions = await Promise.all([applicantClient(duplicate.publicationId), applicantClient(duplicate.publicationId)]);

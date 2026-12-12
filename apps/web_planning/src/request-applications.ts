@@ -1,5 +1,6 @@
 import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment } from './access';
 import { agentApplicantKey, agentOfferPolicy, storedAgentRegistration } from './agent-offer-policy';
+import { APPLICATION_LIMITS, publicationHasCapacity } from './application-limits';
 import { betaProjectBindings, betaPublicationOwner, betaSecondSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
 import { assignedBetaPair, betaSecondTable, prepareGrantDisclosure, verifyGrantSelection } from './participation';
@@ -7,7 +8,7 @@ import { ownedPublication, readPublicRequest } from './public-requests';
 import type { Database } from './store';
 
 const DAY = 86_400_000;
-export const APPLICATION_LIMITS = { perPublication: 25, pendingPerPrincipal: 5, pendingDays: 7, pageSize: 10 } as const;
+export { APPLICATION_LIMITS, publicationHasCapacity };
 const now = "CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)";
 type Context = { DB:Database; env:Environment };
 type Input = Record<string,any>;
@@ -58,7 +59,6 @@ accepting AS NOT MATERIALIZED (
   SELECT p.* FROM live p WHERE (SELECT enabled FROM web_planning_intake_event WHERE publication_id=p.publication_id ORDER BY version DESC LIMIT 1)=1
 )`;
 
-export const publicationHasCapacity = `(SELECT COUNT(*) FROM web_planning_request_application t WHERE t.publication_id=p.publication_id)<${APPLICATION_LIMITS.perPublication}`;
 const capacity = `${publicationHasCapacity} AND (SELECT COUNT(*) FROM (SELECT 1 FROM web_planning_request_application t
     WHERE t.applicant_hash=? AND t.decision IS NULL AND t.invalidated_at IS NULL AND t.expires>${now}
       AND EXISTS (SELECT 1 FROM live q WHERE q.publication_id=t.publication_id AND q.material_fingerprint=t.material_fingerprint)
@@ -172,6 +172,12 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
   if(!prior.available || prior.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
   // Validate the published material and, for a named route, its original disclosure.
   const published=await readPublicRequest(s.env,s.publicationId);
+  if(published.available && published.intake_at_capacity) {
+    // An identical in-flight submission may have filled the last place after
+    // the eligibility read. Reconcile only this principal's recorded offer.
+    const saved=await readApplicant(s,ownerScope);
+    if(saved.application_id)return replay(saved);
+  }
   if(!published.available || !published.intake || published.source.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
   if(storedAgentRegistration(s.login) && !published.intake.agent)fail('application_unavailable',409);
   await s.DB.prepare(`${publications} INSERT INTO web_planning_request_application
@@ -226,15 +232,16 @@ export async function configureIntake(s:Access,workId:string,pub:string,input:In
 export async function listApplications(s:Access,workId:string,pub:string,cursor:string) {
   if(cursor)identifier(cursor);
   await ownerPublication(s,workId,pub);
-  const current=await s.DB.prepare('SELECT version,operation_id,enabled FROM web_planning_intake_event WHERE publication_id=? ORDER BY version DESC LIMIT 1')
-    .bind(pub).first<IntakeEvent>();
+  const current=await s.DB.prepare(`SELECT version,operation_id,enabled,${publicationHasCapacity} AS has_capacity
+    FROM web_planning_intake_event p WHERE p.publication_id=? ORDER BY version DESC LIMIT 1`)
+    .bind(pub).first<IntakeEvent & {has_capacity:number}>();
   const {results}=await s.DB.prepare(`${publications} SELECT ${applicationColumns} FROM scoped p
     JOIN web_planning_request_application a ON a.publication_id=p.publication_id
     WHERE p.publication_id=? AND p.project_id=? AND p.work_id=? AND p.issuer_hash=? AND a.application_id>?
     ORDER BY a.application_id LIMIT ?`).bind(...publicationScopeValues(s.env),pub,s.project_id,workId,s.principalHash,cursor,APPLICATION_LIMITS.pageSize+1)
     .all<ApplicationRow>();
   const page=results.slice(0,APPLICATION_LIMITS.pageSize);
-  return {intake:intakeView(current),applications:page.map(row=>ownerView(s.env,row)),
+  return {intake:{...intakeView(current),at_capacity:current?.has_capacity===0},applications:page.map(row=>ownerView(s.env,row)),
     next:results.length>page.length?page[page.length-1].application_id:null};
 }
 const betaEnrollmentTable="SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_author'";
@@ -311,7 +318,9 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
   if(approve) {
     if(!Number.isSafeInteger(input.expires)||input.expires<=Date.now()||input.expires>Date.now()+90*DAY)fail('invalid_participation_expiry');
     const view=await readPublicRequest(s.env,pub);
-    if(!view.available || !view.intake)fail('application_unavailable',409);
+    // Filling the last place stops new offers. The owner can still approve a
+    // pending one while intake is enabled, rechecked by the accepting CTE below.
+    if(!view.available || (!view.intake && !view.intake_at_capacity))fail('application_unavailable',409);
     prepared=await prepareGrantDisclosure(s,publication.material.request,publication.material.expected,input);
     await verifyGrantSelection(s,prepared);
   }

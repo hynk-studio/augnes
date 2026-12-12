@@ -1545,7 +1545,7 @@ The anonymous exception covers only these two exact GET paths, not private APIs.
 
 For a publication with a designated recipient, the v1 projection links to
 `/participate/<grant-id>` for that identity. An open call uses
-`augnes.public-request.v2` with `reply: null`. Once the owner opens intake,
+`augnes.public-request.v2` with `reply: null`. While the request accepts offers,
 its `intake.url` takes an applicant to verified sign-in and their own status.
 Only the approved applicant sees their file grant there. Reading the public request or possessing its URL grants
 no submission, other-work access, external contact, spending, execution or
@@ -1651,8 +1651,14 @@ a grant. After expiry, revocation or erasure, the historical decision can
 remain visible while the grant link and private material are unavailable.
 
 For a small owner-reviewed cohort, each publication accepts 25 applications
-over its lifetime, with one offer per verified principal. The owner reads ten
-per page. An offer is limited to 500 Unicode code points and expires after
+over its lifetime, with one offer per verified principal. At capacity the
+directory stops listing the request as open. While the request is active and
+intake remains enabled, the direct public brief replaces `intake` with
+`intake_at_capacity.status_url` for existing applicants to check their own status.
+The owner can still decide pending offers. Approval, refusal and expiry never
+free a place. The owner reads ten offers per page.
+
+An offer is limited to 500 Unicode code points and expires after
 seven days or at publication expiry, whichever comes first. One principal can
 have five undecided, unexpired offers on live requests in the workspace.
 Pausing intake keeps its undecided offers in that limit so reopening cannot
@@ -1668,7 +1674,8 @@ on a changed or answered request cannot silently move to a new revision.
   The entry page issues an application CSRF token bound to the principal,
   workspace, publication and apply operation.
 - `GET /api/work/<work-id>/public-requests/<publication-id>/applications`
-  lists the owner queue, current intake version and next cursor. Owner writes
+  lists the owner queue, current intake version and next cursor. At capacity,
+  `intake.at_capacity` is true and `intake.enabled` still controls approvals. Owner writes
   use the ordinary project scope and owner CSRF. `POST .../intake` takes
   `enabled`, `expected_version` and `operation_id`.
 - `POST .../decide` takes `application_id`, `operation_id` and `decision`.

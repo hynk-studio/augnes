@@ -306,7 +306,7 @@ export async function checkPublicRequests({ start, client, newWork, save, passed
   passed('public requests: compiled direct Worker and Wrangler-applied migrations accept the simulated Access applicant only on its application path; clearing Access preserves the anonymous projection and refuses private requests');
 
   const applications = await start('public-request-applications', { bindings: {
-    ...bindings, REQUEST_APPLICATION_MODE: 'verified-applicant-v1',
+    ...bindings, REQUEST_APPLICATION_MODE: 'verified-applicant-v1', PUBLIC_PROJECT_DIRECTORY_MODE: 'owner-listed-v1',
     PROJECT_ENTRY_MODE: 'admitted-private-v1', PROJECT_ADMITTED_EMAILS: '[]',
     LOCAL_APPLICANT_SESSION: randomUUID(), LOCAL_APPLICANT_LOGIN: 'workshop-volunteer@example.test',
     LOCAL_OTHER_SESSION: randomUUID(), LOCAL_OTHER_LOGIN: 'other-reader@example.test',

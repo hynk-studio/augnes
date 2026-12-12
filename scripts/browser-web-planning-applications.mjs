@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { authorizeApplicant } from '../apps/web_planning/src/access.ts';
+import { APPLICATION_LIMITS, submitApplication } from '../apps/web_planning/src/request-applications.ts';
 
 // The original recipient exercises return/check/use in the surrounding journey.
 // This applicant receives a different, deliberately selected ordinary grant.
@@ -145,6 +147,28 @@ export async function browserApplications({publisher,visitor,newContext,local,ma
   await action(owner,'toggle-intake');
   assert.equal(await owner.eval(selected('toggle-intake')+'.textContent'),'Close applications');
   checks.push('Anonymous application link; isolated applicant and unrelated reader; read-only recovery of lost offer and owner approval; explicit single-file disclosure; fresh login uses separate recipient grant after intake closes');
+
+  // The approved offer still counts. Fill the remaining places with distinct
+  // local principals, then return through the same public link.
+  for(let i=1;i<APPLICATION_LIMITS.perPublication;i++){
+    const access=await authorizeApplicant(new Request(applicationUrl),{...local.env,DB:local.db},
+      {login:'reader-'+i+'@example.test',localFixture:true},publication);
+    await submitApplication(access,{operation_id:crypto.randomUUID(),publication_fingerprint:published.source.publication_fingerprint,
+      offer:'I can check the notice.'});
+  }
+  await navigate(visitor,link);
+  assert.equal(await visitor.eval(`document.querySelector('a[href="${applicationUrl}"]').textContent`),'Check my application');
+  await applicantPage(other);
+  assert.equal(await other.eval("document.getElementById('offer-form').hidden && !current.application"),true);
+  await applicantPage(applicant);
+  assert.equal(await applicant.eval("document.getElementById('grant-link').href"),recipientLink);
+  await action(owner,'review-applications');
+  assert.equal(await owner.eval(selected('toggle-intake')+'.textContent'),'Pause approvals');
+  await action(owner,'toggle-intake');
+  assert.equal(await owner.eval(selected('toggle-intake')+'.textContent'),'Resume approvals');
+  await action(owner,'toggle-intake');
+  assert.equal(await owner.eval(selected('toggle-intake')+'.textContent'),'Pause approvals');
+  checks.push('At capacity the direct brief offers only a status check, the applicant recovers the grant, the outsider cannot apply and the owner controls approvals');
 
   return async function checkApplicantAfterAnswer() {
     await navigate(fresh,recipientLink);
