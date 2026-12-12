@@ -14,6 +14,7 @@ import { StateRuntimeHttpAdapter } from "../src/adapters/state-runtime-http.js";
 import { config } from "../src/lib/config.js";
 import type { WorkBrief } from "../src/lib/state-runtime-types.js";
 import { AUGNES_BRIDGE_TOOL_NAMES, AUGNES_WORK_READ_TOOL_NAMES, PUBLIC_TOOL_NAMES, createMcpAppServer } from "../src/server.js";
+import { requestHealthz } from "./health-fixture.js";
 import { assertWorkReadWidgetProjection } from "./widget-bridge-fixture.js";
 
 function structured(result: Record<string, unknown>): Record<string, unknown> {
@@ -29,17 +30,20 @@ export async function assertWorkReadContract() {
   const previousDatabasePath = process.env.AUGNES_DB_PATH;
   const previousFetch = globalThis.fetch;
   const previousProfile = config.appProfile;
+  const previousCoreMode = config.coreMode;
   const rootImport = (specifier: string) => tsImport(specifier, {
     parentURL: import.meta.url,
     tsconfig: fileURLToPath(new URL("../../../tsconfig.json", import.meta.url)),
   });
   let disposition: "routes" | "unavailable" | "malformed" | "legacy-empty" = "routes";
   const requests: URL[] = [];
+  let substitutedResponse: unknown;
 
   try {
     process.env.AUGNES_DB_PATH = databasePath;
     await rootImport("../../../scripts/demo-seed.mjs");
     const listRoute = await rootImport("../../../app/api/work/route.ts");
+    const workRoute = await rootImport("../../../app/api/work/[work_id]/route.ts");
     const briefRoute = await rootImport("../../../app/api/work/[work_id]/brief/route.ts");
     const legacyFallback = await rootImport("../../../lib/empty-runtime-startup-fallback.ts");
     globalThis.fetch = async (input, init) => {
@@ -48,6 +52,7 @@ export async function assertWorkReadContract() {
       assert.equal(url.origin, "http://127.0.0.1:1");
       assert.equal(request.method, "GET");
       requests.push(url);
+      if (substitutedResponse !== undefined) return Response.json(substitutedResponse);
       if (disposition === "unavailable") throw new Error("Fixture transport unavailable");
       if (disposition === "malformed") return Response.json({ scope: "project:augnes" });
       if (disposition === "legacy-empty") {
@@ -87,6 +92,7 @@ export async function assertWorkReadContract() {
         scope: string; workItems: Array<{ work_id: string; scope: string; status: string }>;
       };
       assert.ok(list.workItems.length > 0, "the normal demo writer must provide work");
+      assert.equal(list.scope, "project:augnes");
       const selected = list.workItems[0];
       const opened = await client.callTool({
         name: "augnes_get_work_brief",
@@ -101,6 +107,18 @@ export async function assertWorkReadContract() {
       assert.deepEqual(opened._meta, opened.structuredContent);
       assert.deepEqual(listed._meta, listed.structuredContent);
       assert.ok(JSON.stringify(opened.content).includes(selected.work_id));
+
+      const normalized = await client.callTool({
+        name: "augnes_get_work_brief",
+        arguments: { scope: ` ${list.scope} `, workId: ` ${selected.work_id.toLowerCase()} ` },
+      });
+      assert.equal((structured(normalized).brief as WorkBrief).work_id, selected.work_id);
+      assert.equal(requests.at(-1)?.searchParams.get("scope"), list.scope);
+      const omitted = await client.callTool({
+        name: "augnes_get_work_brief", arguments: { workId: selected.work_id },
+      });
+      assert.equal((structured(omitted).brief as WorkBrief).scope, list.scope);
+      assert.equal((await runtime.getWorkBrief(` ${list.scope} `, selected.work_id)).scope, list.scope);
 
       const empty = await client.callTool({
         name: "augnes_list_work_items", arguments: { scope: "project:empty-fixture" },
@@ -144,11 +162,64 @@ export async function assertWorkReadContract() {
         assert.equal(structured(result).brief, undefined);
       }
       const beforeInvalid = requests.length;
-      for (const args of [{}, { workId: "" }, { workId: selected.work_id, scope: "" }]) {
+      for (const args of [{}, { workId: "" }, { workId: "   " }, { workId: selected.work_id, scope: "" }]) {
         const result = await client.callTool({ name: "augnes_get_work_brief", arguments: args });
         assert.equal(result.isError, true, "MCP input validation must reject invalid arguments");
       }
+      for (const scope of ["", " ", "\t\n", "\u3000"]) {
+        for (const name of AUGNES_WORK_READ_TOOL_NAMES) {
+          const result = await client.callTool({ name, arguments: { scope, workId: selected.work_id } });
+          assert.equal(result.isError, true);
+        }
+        await assert.rejects(runtime.listWorkItems(scope), /work scope is required/);
+        await assert.rejects(runtime.getWorkBrief(scope, selected.work_id), /work scope is required/);
+        const query = `?scope=${encodeURIComponent(scope)}`;
+        const path = "http://127.0.0.1:1/api/work";
+        const params = Promise.resolve({ work_id: selected.work_id });
+        assert.equal(listRoute.GET(new Request(path + query)).status, 400);
+        assert.equal((await workRoute.GET(new Request(`${path}/${selected.work_id}${query}`), { params })).status, 400);
+        assert.equal((await briefRoute.GET(new Request(`${path}/${selected.work_id}/brief${query}`), { params })).status, 400);
+      }
       assert.equal(requests.length, beforeInvalid);
+
+      // Valid payload shapes from another scope or work must never reach the
+      // picker, brief, narrative or widget, even when the backend returns 200.
+      const other = "project:other";
+      const wrongWork = "OTHER-WORK";
+      for (const response of [
+        { scope: other, work_items: [] },
+        { scope: list.scope, work_items: [{ ...brief.work, scope: other }] },
+        { scope: list.scope, work_items: [{ ...brief.work, work_id: " " }] },
+        { scope: list.scope, work_items: [{ ...brief.work, work_id: "lowercase-alias" }] },
+      ]) {
+        substitutedResponse = response;
+        await assert.rejects(runtime.listWorkItems(list.scope), /invalid work list payload/);
+      }
+      for (const fields of [
+        { scope: other }, { work_id: wrongWork },
+        { work: { ...brief.work, scope: other } }, { work: { ...brief.work, work_id: wrongWork } },
+        { recent_events: [{ id: "1", actor: "codex", event_type: "note", summary: "", created_at: "",
+          scope: other, work_id: selected.work_id }] },
+        { coordination_events: [{ scope: list.scope, work_id: wrongWork }] },
+        { codex_handoff: { ...brief.codex_handoff, work_event_template: { scope: list.scope, work_id: wrongWork } } },
+      ]) {
+        substitutedResponse = { ...brief, ...fields };
+        await assert.rejects(runtime.getWorkBrief(list.scope, selected.work_id), /invalid work brief payload/);
+      }
+      substitutedResponse = undefined;
+
+      const { listWorkItems, getWorkBrief } = runtime;
+      try {
+        runtime.listWorkItems = async () => [{ ...brief.work, scope: other }];
+        runtime.getWorkBrief = async () => ({ ...brief, work_id: wrongWork });
+        for (const name of AUGNES_WORK_READ_TOOL_NAMES) {
+          const result = await client.callTool({ name, arguments: { workId: selected.work_id } });
+          assert.equal(result.isError, true);
+          assert.doesNotMatch(JSON.stringify(result), /project:other|OTHER-WORK/);
+        }
+      } finally {
+        Object.assign(runtime, { listWorkItems, getWorkBrief });
+      }
 
       for (const mode of ["unavailable", "malformed"] as const) {
         disposition = mode;
@@ -165,6 +236,11 @@ export async function assertWorkReadContract() {
       // Registration, bridge enablement, presentation and legacy backing are
       // independent axes. Exercise actual SDK discovery AND rejected dispatch;
       // a readOnlyHint or health mode is not the capability boundary.
+      config.coreMode = "mock";
+      const writeNames = new Set<string>([
+        ...AUGNES_BRIDGE_TOOL_NAMES.slice(1, 13),
+        "augnes_observe", "augnes_record_action_result", "augnes_record_work_event",
+      ]);
       for (const profile of ["public", "chrono_lab"] as const) {
         config.appProfile = profile;
         for (const enableAgentBridge of [false, true]) {
@@ -182,7 +258,19 @@ export async function assertWorkReadContract() {
             try {
               await gatedServer.connect(toolTransport);
               await gatedClient.connect(readTransport);
-              assert.deepEqual((await gatedClient.listTools()).tools.map((tool) => tool.name).sort(), [...expected].sort());
+              const registered = (await gatedClient.listTools()).tools;
+              assert.deepEqual(registered.map((tool) => tool.name).sort(), [...expected].sort());
+              const writes = registered.filter((tool) => tool.annotations?.readOnlyHint !== true);
+              const expectedWrites = expected.filter((name) => writeNames.has(name));
+              assert.deepEqual(writes.map((tool) => tool.name).sort(), expectedWrites.sort());
+              const response = await requestHealthz(options);
+              assert.equal(response.statusCode, 200);
+              const health = JSON.parse(response.body);
+              assert.equal(health.mode, "mock");
+              assert.equal(health.profile, profile);
+              assert.equal(health.toolSurface, toolSurface);
+              assert.equal(health.agentBridgeEnabled, enableAgentBridge);
+              assert.equal(health.readOnly, writes.length === 0);
               const beforeRefusals = requests.length;
               for (const name of ["augnes_list_review_requests", "augnes_read_review_request", "augnes_reply_to_review", "augnes_review_repository_work"]) {
                 const refused = await gatedClient.callTool({ name, arguments: { request_ref: "forged", answer: "not authorized" } });
@@ -203,7 +291,7 @@ export async function assertWorkReadContract() {
           }
         }
       }
-      console.log("Work-read contract passed: disposable demo writer/routes, MCP list/call, empty/unavailable/404, 16 profile/surface/bridge catalogs, review-write refusal and widget contrasts; zero external calls.");
+      console.log("Work-read contract passed: disposable demo writer/routes, MCP list/call, empty/unavailable/404, 16 profile/surface/bridge catalogs matched to /healthz, review-write refusal and widget contrasts; zero external calls.");
     } finally {
       await client.close();
       await server.close();
@@ -211,6 +299,7 @@ export async function assertWorkReadContract() {
   } finally {
     globalThis.fetch = previousFetch;
     config.appProfile = previousProfile;
+    config.coreMode = previousCoreMode;
     if (previousDatabasePath === undefined) delete process.env.AUGNES_DB_PATH;
     else process.env.AUGNES_DB_PATH = previousDatabasePath;
     await rm(root, { recursive: true, force: true });

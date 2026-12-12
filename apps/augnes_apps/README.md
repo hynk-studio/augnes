@@ -40,8 +40,11 @@ Use this path when the user needs recorded Augnes project work context:
    `scope`. No token, database path or manually discovered internal ID is needed
    in these tool arguments.
 
-Omitted scope means the legacy scope `project:augnes`; it does not follow the
-active Browser project or resolve a native project identity. The picker
+Only an omitted scope defaults to the legacy scope `project:augnes`. The work
+reads trim input and reject blank scopes and work IDs. The App checks the
+returned scope and the selected uppercase work ID before displaying work.
+These reads do not follow the active Browser project or resolve a native
+project identity. The picker
 recommendation is a display heuristic over returned order/status, not a current
 work selection, priority decision or execution grant. Do not use these tools for
 unrelated questions or independent audits that do not need project context.
@@ -735,10 +738,20 @@ Expected response:
   "name": "augnes-console",
   "version": "0.1.0",
   "mode": "mock",
-  "readOnly": true,
-  "profile": "public"
+  "profile": "public",
+  "toolSurface": "public",
+  "agentBridgeEnabled": false,
+  "readOnly": true
 }
 ```
+
+`mode` describes the legacy adapter and `profile` controls presentation.
+`toolSurface` and `agentBridgeEnabled` show the MCP registration settings.
+`readOnly` describes the registered tools. It is false only with the bridge
+explicitly enabled on `public` or `companion_repository_attachment`.
+Both `work_loop_readonly` and `companion_repository_readonly` remain read-only
+with either bridge setting. Registration does not grant a caller permission to
+use a particular write operation.
 
 ## Modes
 

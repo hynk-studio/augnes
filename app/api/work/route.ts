@@ -2,7 +2,7 @@ import {
   buildEmptyRuntimeStartupFallbackMetadata,
   getMissingEmptyRuntimeOptionalTables,
 } from "@/lib/empty-runtime-startup-fallback";
-import { listWorkItems, normalizeScope } from "@/lib/work";
+import { listWorkItems, normalizeWorkReadScope } from "@/lib/work";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -10,7 +10,10 @@ export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const scope = normalizeScope(searchParams.get("scope"));
+  const scope = normalizeWorkReadScope(searchParams.get("scope"));
+  if (!scope) {
+    return NextResponse.json({ error: "Scope must not be blank." }, { status: 400 });
+  }
 
   try {
     return NextResponse.json({

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +13,6 @@ import { ModelInvocationReceiptSchema } from "../src/lib/state-runtime-types.js"
 import {
   AUGNES_BRIDGE_TOOL_NAMES,
   buildHealthPayload,
-  createHttpServer,
   createMcpAppServer,
   LEGACY_PUBLIC_TOOL_NAMES,
   PUBLIC_TOOL_NAMES,
@@ -22,6 +20,7 @@ import {
   WIDGET_URI,
 } from "../src/server.js";
 import { assertFileModeFixturePaths, readFileModeEnv } from "./load-file-env.js";
+import { requestHealthz } from "./health-fixture.js";
 import { MockStateRuntimeBridgeAdapter } from "./mock-state-runtime.js";
 import { assertAppsModelInvocationReceiptSemanticMatrix } from "./model-invocation-receipt-semantic-matrix.js";
 import { assertConsoleWidgetBridge } from "./widget-bridge-fixture.js";
@@ -336,43 +335,6 @@ function spawnBridgeToolProfileSnapshot(env: Record<string, string | undefined>)
       env: childEnv,
     }
   );
-}
-
-async function requestHealthz() {
-  const server = createHttpServer(new MockAugnesCoreAdapter());
-
-  try {
-    return await new Promise<{ statusCode: number; body: string }>((resolve) => {
-      const req = new EventEmitter() as EventEmitter & {
-        method: string;
-        url: string;
-        headers: Record<string, string>;
-      };
-      req.method = "GET";
-      req.url = "/healthz";
-      req.headers = { host: "localhost" };
-
-      const res = new EventEmitter() as EventEmitter & {
-        statusCode?: number;
-        headers?: Record<string, string>;
-        writeHead: (statusCode: number, headers?: Record<string, string>) => typeof res;
-        end: (body?: string) => void;
-      };
-      res.headers = {};
-      res.writeHead = (statusCode, headers = {}) => {
-        res.statusCode = statusCode;
-        res.headers = headers;
-        return res;
-      };
-      res.end = (body = "") => {
-        resolve({ statusCode: res.statusCode ?? 200, body });
-      };
-
-      server.emit("request", req, res);
-    });
-  } finally {
-    server.close();
-  }
 }
 
 async function assertWidgetResourceSecurity() {
@@ -690,7 +652,9 @@ async function main() {
 
   const healthPayload = buildHealthPayload();
   assert.equal(healthPayload.profile, config.appProfile, "health payload should include the active profile");
-  assert.deepEqual(Object.keys(healthPayload).sort(), ["mode", "name", "ok", "profile", "readOnly", "version"]);
+  assert.deepEqual(Object.keys(healthPayload).sort(), [
+    "agentBridgeEnabled", "mode", "name", "ok", "profile", "readOnly", "toolSurface", "version",
+  ]);
   assert.ok(
     !JSON.stringify(healthPayload).match(/token|secret|providerSession|threadId|workspaceId|runId|traceId|auth/i),
     "health payload should not expose unsafe identifiers"
