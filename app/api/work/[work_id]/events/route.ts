@@ -5,7 +5,8 @@ import {
   type ActionResultStatus,
 } from "@/lib/actions/local-tools";
 import {
-  appendWorkEvent,
+  appendWorkEventWithReceipt,
+  WorkEventConflictError,
   normalizeScope,
   normalizeWorkId,
   WorkNotFoundError,
@@ -45,7 +46,10 @@ export async function POST(
       "result_kind",
       ACTION_RESULT_KINDS,
     );
-    const event = appendWorkEvent({
+    const receipt = appendWorkEventWithReceipt({
+      idempotency_key: body.idempotency_key === undefined
+        ? undefined
+        : requireString(body, "idempotency_key"),
       work_id: workId,
       scope,
       actor,
@@ -58,8 +62,13 @@ export async function POST(
       related_state_keys: readOptionalStringArray(body, "related_state_keys"),
     });
 
-    return NextResponse.json({ scope, event }, { status: 201 });
+    return NextResponse.json({ scope, ...receipt }, {
+      status: receipt.idempotent_replay ? 200 : 201,
+    });
   } catch (error) {
+    if (error instanceof WorkEventConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     if (error instanceof WorkNotFoundError) {
       return NextResponse.json({ error: error.message }, { status: 404 });
     }

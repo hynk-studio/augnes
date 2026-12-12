@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   appendCoordinationEvent,
+  getCoordinationEvent,
   listCoordinationEvents,
   type CoordinationEvent,
 } from "@/lib/coordination-events";
@@ -94,6 +96,7 @@ export type WorkEvent = {
 };
 
 export type WorkEventInput = {
+  idempotency_key?: string;
   work_id: string;
   scope?: string;
   actor?: WorkActor;
@@ -339,21 +342,36 @@ export function listWorkEvents({
 }
 
 export function appendWorkEvent(input: WorkEventInput) {
+  return appendWorkEventWithReceipt(input).event;
+}
+
+export function appendWorkEventWithReceipt(input: WorkEventInput) {
   const scope = normalizeScope(input.scope);
   const workId = normalizeWorkId(input.work_id);
-  const db = openDatabase();
-  const now = input.created_at ?? new Date().toISOString();
-  let event: WorkEvent;
+  const key = input.idempotency_key === undefined ? randomUUID() : input.idempotency_key.trim();
+  if (!key) throw new Error("idempotency_key must be non-empty.");
 
+  // Distinct unkeyed notes remain distinct. The returned key can replay this
+  // particular write without storing caller-controlled text in the event ID.
+  const digest = createHash("sha256").update(JSON.stringify([scope, workId, key])).digest("hex");
+  const id = `work-event:${digest}`;
+  const db = openDatabase();
+  let event: WorkEvent;
+  let replay = false;
   try {
     event = db.transaction(() => {
-      const workItem = selectWorkItemRow(db, workId, scope);
-      if (!workItem) {
+      if (!selectWorkItemRow(db, workId, scope)) {
         throw new WorkNotFoundError(workId, scope);
       }
 
-      const row = {
-        id: `work-event:${randomUUID()}`,
+      const read = db.prepare<[string], WorkEventRow>(`
+        SELECT id, work_id, scope, actor, event_type, summary, result_status,
+               result_kind, related_action_id, related_pr, related_state_keys, created_at
+        FROM work_events WHERE id = ?
+      `);
+      const previous = read.get(id);
+      const row: WorkEventRow = {
+        id,
         work_id: workId,
         scope,
         actor: input.actor ?? "codex",
@@ -364,10 +382,15 @@ export function appendWorkEvent(input: WorkEventInput) {
         related_action_id: cleanNullableString(input.related_action_id),
         related_pr: cleanNullableString(input.related_pr),
         related_state_keys: stringifyStringArray(input.related_state_keys ?? []),
-        created_at: now,
+        created_at: input.created_at ?? previous?.created_at ?? new Date().toISOString(),
       };
+      if (previous) {
+        if (!isDeepStrictEqual(previous, row)) throw new WorkEventConflictError();
+        replay = true;
+        return parseWorkEventRow(previous);
+      }
 
-      db.prepare(
+      const inserted = db.prepare(
         `
           INSERT INTO work_events (
             id,
@@ -400,57 +423,59 @@ export function appendWorkEvent(input: WorkEventInput) {
         `,
       ).run(row);
 
-      db.prepare(
+      const updated = db.prepare(
         `
           UPDATE work_items
           SET updated_at = ?
           WHERE scope = ? AND work_id = ?
         `,
-      ).run(now, scope, workId);
+      ).run(row.created_at, scope, workId);
 
-      const inserted = db
-        .prepare(
-          `
-            SELECT
-              id,
-              work_id,
-              scope,
-              actor,
-              event_type,
-              summary,
-              result_status,
-              result_kind,
-              related_action_id,
-              related_pr,
-              related_state_keys,
-              created_at
-            FROM work_events
-            WHERE id = ?
-          `,
-        )
-        .get(row.id) as WorkEventRow;
-
-      return parseWorkEventRow(inserted);
-    })();
+      if (inserted.changes !== 1 || updated.changes !== 1) {
+        throw new Error("Failed to persist the work event and its timestamp.");
+      }
+      const saved = read.get(id);
+      if (!saved) throw new Error("Failed to read back the work event.");
+      return parseWorkEventRow(saved);
+    }).immediate();
   } finally {
     db.close();
   }
 
-  appendCoordinationEvent({
+  return {
+    event,
+    idempotency_key: key,
+    idempotent_replay: replay,
+    coordination_status: recordWorkEventTrace(event, replay),
+  };
+}
+
+// The Work event and timestamp are committed. A failure here can also mean
+// the trace was inserted but its readback failed. Reconcile by its stable ID.
+function recordWorkEventTrace(event: WorkEvent, replay: boolean) {
+  const trace = {
     event_id: `event:${event.id}`,
     event_type: "work_event_recorded",
     scope: event.scope,
     work_id: event.work_id,
     actor: event.actor,
+    target: null,
     source_surface: "local_runtime",
     authority_level: "execution_trace",
     state_keys: event.related_state_keys,
+    causal_parent_id: null,
     payload_ref: event.id,
     result_status: event.result_status,
     created_at: event.created_at,
-  });
+  } as const;
 
-  return event;
+  try {
+    const existing = replay ? getCoordinationEvent(trace.event_id, event.scope) : null;
+    const stored = existing ?? appendCoordinationEvent(trace);
+    return isDeepStrictEqual(stored, trace) ? "recorded" : "unconfirmed";
+  } catch {
+    return "unconfirmed";
+  }
 }
 
 export function buildWorkBrief(workId: string, scope = DEFAULT_SCOPE): WorkBrief | null {
@@ -599,6 +624,13 @@ function formatWorkProofActionRecord(
     linked_work_event_ids: linkedEventIdsByActionId[record.id] ?? [],
     created_at: record.created_at,
   };
+}
+
+export class WorkEventConflictError extends Error {
+  constructor() {
+    super("idempotency_key is already bound to a different work event.");
+    this.name = "WorkEventConflictError";
+  }
 }
 
 export class WorkNotFoundError extends Error {
