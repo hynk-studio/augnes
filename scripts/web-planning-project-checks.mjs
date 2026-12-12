@@ -79,9 +79,16 @@ export async function checkIndependentProjects({ start, root, passed }) {
   await checkBetaAuthorLimits(s.db,s.env,input('A'));
   passed('public beta: atomic last-seat and one-project limits, explicit admission, paused members, private creation-key isolation and transactional rollback');
   const entryA = await session(s, 'A'), entryB = await session(s, 'B');
-  const ia = input('A'), ib = input('B');
+  const ia = { ...input('A'), success_criterion: 'The corrected notice specifies an exact arrival time.' }, ib = input('B');
   const createdA = await ok(entryA, '/api/projects', ia);
+  assert.deepEqual(createdA.saved.definition.success_criteria, [ia.success_criterion]);
+  assert.equal(createdA.saved.sources.find(note=>note.why_included==='Next check').bounded_summary,ia.next_action);
+  assert.deepEqual((await ok(entryA,'/api/projects',ia)).saved, createdA.saved);
+  assert.equal((await entryA.request('/api/projects',{...ia,success_criterion:'Different evidence'})).status,409);
+  assert.equal((await entryA.request('/api/projects',{...ia,request_key:randomUUID(),success_criterion:'   '})).status,422);
   const createdB = await agentSession(s, 'B', async () => (await openFileProjects()).create(ib));
+  assert.deepEqual(createdB.saved.definition.success_criteria, [ib.next_action]);
+  assert.equal((await entryB.request('/api/projects',{...ib,success_criterion:ia.success_criterion})).status,409);
   const a = createdA.project, b = createdB.project;
   for (const p of [a, b]) for (const key of ['workspace_id', 'project_id', 'author_ref', 'continuation_work_id']) assert.match(p[key], /^[a-f0-9-]{36}$/);
   assert.notEqual(a.project_id, b.project_id); assert.notEqual(a.author_ref, b.author_ref);

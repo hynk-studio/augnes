@@ -186,6 +186,7 @@ p('project-create').onsubmit=async e=>{
   pending??={template:p('project-template').value,body:{
     request_key:crypto.randomUUID(),name:p('project-name').value,purpose:p('project-purpose').value,
     judgment:{text:p('project-judgment').value,source:p('project-source').value},unfinished:p('project-unfinished').value,next_action:p('project-next').value,
+    ...(p('project-criterion').value.trim()?{success_criterion:p('project-criterion').value.trim()}:{}),
   }};
   busy=true;p('project-fields').disabled=true;p('project-submit').disabled=true;
   try{

@@ -28,16 +28,21 @@ export async function checkProjectEntryClient(){
   });
   new vm.Script(source).runInContext(context);
   await vm.runInContext('projects()',context);
+  element('project-criterion').value='   ';
   responses.push(422);
   await element('project-create').onsubmit({preventDefault(){}});
   assert.equal(element('project-fields').disabled,false);
   assert.equal(vm.runInContext('pending',context),null);
   assert.match(element('project-status').textContent,/Correct the fields/);
+  assert(!Object.hasOwn(calls[0],'success_criterion'));
   element('project-name').value='Corrected project';
+  element('project-criterion').value=' Evidence from three responses, including refusals. ';
   responses.push(503);
   await element('project-create').onsubmit({preventDefault(){}});
   assert.equal(element('project-fields').disabled,true);
+  assert.equal(calls.at(-1).success_criterion,'Evidence from three responses, including refusals.');
   const frozen=JSON.stringify(calls.at(-1));
+  element('project-criterion').value='Revised after the unconfirmed request';
   assert.notEqual(calls[0].request_key,calls[1].request_key);
   // A local field mutation cannot rewrite an uncertain exact request.
   element('project-name').value='Not the pending operation';

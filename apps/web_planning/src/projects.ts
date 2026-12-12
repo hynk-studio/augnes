@@ -116,13 +116,17 @@ export async function projectSummaries(s:Access,cursor:string) {
 }
 export async function createProject(s:Access,input:Record<string,unknown>){
   if(!s.projectEntry)fail('scope_denied',403);
-  exact(input,'request_key,name,purpose,judgment,unfinished,next_action');
+  const hasCriterion=input && Object.hasOwn(input,'success_criterion');
+  exact(input,'request_key,name,purpose,judgment,unfinished,next_action'+(hasCriterion?',success_criterion':''));
   exact(input.judgment,'text,source');
   if(!UUID.test(String(input.request_key)))fail('invalid_request_key');
   const name=boundedText(input.name,true);
   if([...name].length>120)fail('invalid_project_name');
   const unfinished=boundedText(input.unfinished,true),next_action=boundedText(input.next_action,true);
-  const material={name,purpose:input.purpose,judgment:input.judgment,unfinished,next_action};
+  const criterion=hasCriterion ? boundedText(input.success_criterion,true) : next_action;
+  // Omission keeps the fingerprint of previously submitted creation requests.
+  const material={name,purpose:input.purpose,judgment:input.judgment,unfinished,next_action,
+    ...(hasCriterion ? {success_criterion:criterion} : {})};
   const fingerprint=hash(canonical(material)),key=String(input.request_key);
   const mappingKey=s.betaAuthor ? 'beta:'+key : key;
   const bindings=s.betaAuthor ? await betaProjectBindings(s.DB) : undefined;
@@ -135,7 +139,7 @@ export async function createProject(s:Access,input:Record<string,unknown>){
   }
   const scope={workspace_id:s.env.WORKSPACE_ID,project_id:crypto.randomUUID(),author_ref:crypto.randomUUID()};
   const work_id=crypto.randomUUID();
-  const payload=normalizePayload(scope,{goal:input.purpose,success_criteria:[next_action],non_goals:[]},[
+  const payload=normalizePayload(scope,{goal:input.purpose,success_criteria:[criterion],non_goals:[]},[
     {text:input.judgment.text,source:input.judgment.source,provenance:'derived_interpretation',observed_at:null,label:'New candidate'},
     {text:unfinished,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Open question'},
     {text:next_action,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Next check'},
