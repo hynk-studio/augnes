@@ -49,7 +49,16 @@ export async function browserPublicRequest({publisher,visitor,newContext,local,r
   const cookies=(await visitor.send('Network.getCookies',{urls:[origin]})).cookies;
   assert(!cookies.some(c=>c.value===local.env.LOCAL_SESSION||c.value===local.env.LOCAL_PARTICIPANT_SESSION),'anonymous visitor cannot borrow private credentials');
   await navigate(visitor,link);
-  assert.deepEqual(await visitor.eval("[...document.querySelectorAll('dd')].map(e=>e.textContent)"),Object.values(summary));
+  const visibleSummary=await visitor.eval(`(()=>{
+    const main=document.querySelector('main.public-request');
+    const text=selector=>main.querySelector(selector).textContent;
+    return {context:text('.record-context'),title:text('h1'),purpose:text(':scope > .note-text'),
+      evidence:text('.record-evidence .note-text'),
+      needs:[...main.querySelectorAll('.record-annotation .note-text')].map(p=>p.textContent),
+      handoff:[...main.querySelectorAll('.record-handoff .note-text')].map(p=>p.textContent)};
+  })()`);
+  assert.deepEqual(visibleSummary,{context:summary.project+' · Public request',title:summary.title,purpose:summary.purpose,
+    evidence:summary.evidence,needs:[summary.need,summary.reason],handoff:[summary.expected_return,summary.checking_use]});
   assert.equal(await visitor.eval('globalThis.publicRequestInjected'),undefined);
   assert.equal(await visitor.eval('document.scripts.length'),0);
   assert.equal(await visitor.eval("document.body.innerText.includes('PRIVATE_')||document.body.innerText.includes('budget-private.txt')"),false);
