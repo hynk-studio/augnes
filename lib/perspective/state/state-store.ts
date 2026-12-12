@@ -478,6 +478,35 @@ export function applyDurablePerspectiveStateV01(
     return blockedResult(durablePerspectiveStatusForValidationFailuresV01(validation.failure_codes));
   }
 
+  // Serialize the entire read/validate/derive/write sequence. A different
+  // receipt can advance this perspective while we are waiting for the writer.
+  let transactionStarted = false;
+  try {
+    db.prepare("BEGIN IMMEDIATE").run();
+    transactionStarted = true;
+    const outcome = applyInsideWriteTransaction(input, db);
+    db.prepare(outcome.status === "applied" ? "COMMIT" : "ROLLBACK").run();
+    transactionStarted = false;
+    return outcome;
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        db.prepare("ROLLBACK").run();
+      } catch {
+        // Rollback failure still returns a bounded blocked result.
+      }
+    }
+    if (isDuplicateReceiptApplyError(error)) {
+      return blockedResult("blocked_already_applied_receipt", alreadyAppliedReceiptReasonCodes());
+    }
+    return blockedResult("blocked_invalid_input");
+  }
+}
+
+function applyInsideWriteTransaction(
+  input: DurablePerspectiveStateApplyInput,
+  db: DurablePerspectiveDbLike,
+): DurablePerspectiveStateApplyResult {
   const priorState = durablePerspectiveStateSchemaExistsV01(db) ? readStateById(db, input.perspective_id) : null;
   const receiptLineage = validateFormationReceiptLineageV01(input, db, priorState);
   if (!receiptLineage.passed) {
@@ -520,58 +549,34 @@ export function applyDurablePerspectiveStateV01(
     priorStateVersion: priorState?.state_version ?? input.prior_state_version,
   });
 
-  let transactionStarted = false;
-  try {
-    db.prepare("BEGIN IMMEDIATE").run();
-    transactionStarted = true;
-    if (applyEventExistsForReceipt(db, input.formation_receipt_id)) {
-      db.prepare("ROLLBACK").run();
-      transactionStarted = false;
-      return blockedResult("blocked_already_applied_receipt", alreadyAppliedReceiptReasonCodes());
-    }
-    upsertStateRow(db, state);
-    replaceStateRefs(db, state);
-    insertApplyEvent(db, event);
-    insertActivity(db, {
-      activity_id: `${event.apply_event_id}:activity:applied`,
-      perspective_id: event.perspective_id,
-      activity_kind: "durable_perspective_state_applied",
-      actor_ref: event.operator_actor_ref,
-      summary: "Durable Perspective state applied from Formation Receipt-backed operator decision.",
-      reason_codes: [
-        "durable_state_applied",
-        "formation_receipt_required_before_state_apply",
-        "product_write_denied",
-      ],
-      created_at: event.applied_at,
-    });
-    db.prepare("COMMIT").run();
-    transactionStarted = false;
-    const storedState = readStateById(db, state.perspective_id) ?? state;
-    return result("applied", storedState, [storedState], event, listApplyEvents({ perspective_id: state.perspective_id }, db), [
+  upsertStateRow(db, state);
+  replaceStateRefs(db, state);
+  insertApplyEvent(db, event);
+  insertActivity(db, {
+    activity_id: `${event.apply_event_id}:activity:applied`,
+    perspective_id: event.perspective_id,
+    activity_kind: "durable_perspective_state_applied",
+    actor_ref: event.operator_actor_ref,
+    summary: "Durable Perspective state applied from Formation Receipt-backed operator decision.",
+    reason_codes: [
       "durable_state_applied",
-      "formation_receipt_written",
       "formation_receipt_required_before_state_apply",
-      "promotion_not_executed",
-      "proof_not_created",
-      "evidence_not_created",
-      "claim_evidence_not_written",
       "product_write_denied",
-      "db_write_executed_for_state_apply_only",
-    ]);
-  } catch (error) {
-    if (transactionStarted) {
-      try {
-        db.prepare("ROLLBACK").run();
-      } catch {
-        // Rollback failure still returns a bounded blocked result.
-      }
-    }
-    if (isDuplicateReceiptApplyError(error)) {
-      return blockedResult("blocked_already_applied_receipt", alreadyAppliedReceiptReasonCodes());
-    }
-    return blockedResult("blocked_invalid_input");
-  }
+    ],
+    created_at: event.applied_at,
+  });
+  const storedState = readStateById(db, state.perspective_id) ?? state;
+  return result("applied", storedState, [storedState], event, listApplyEvents({ perspective_id: state.perspective_id }, db), [
+    "durable_state_applied",
+    "formation_receipt_written",
+    "formation_receipt_required_before_state_apply",
+    "promotion_not_executed",
+    "proof_not_created",
+    "evidence_not_created",
+    "claim_evidence_not_written",
+    "product_write_denied",
+    "db_write_executed_for_state_apply_only",
+  ]);
 }
 
 export function readDurablePerspectiveStateV01(
