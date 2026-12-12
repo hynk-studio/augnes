@@ -42,6 +42,10 @@ import {
   validateReviewDecisionAgainstEpisodeDeltaProposalV01,
   validateReviewDecisionV01,
 } from "@/lib/vnext/review-decision";
+import {
+  compareEffectiveReviewDecisionsV01,
+  type ReviewDecisionLineageComparableV01,
+} from "@/lib/vnext/review-decision-lineage";
 import { validateRunReceiptV01 } from "@/lib/vnext/run-receipt";
 import { validateStateTransitionReceiptV01 } from "@/lib/vnext/state-transition-receipt";
 import { validateTaskContextPacketV01 } from "@/lib/vnext/task-context-packet";
@@ -327,19 +331,34 @@ function projectContinuitySnapshotV01(
     );
     latestReceipt = receipt;
   }
-  const decisionsByProposal = new Map<string, Set<string>>();
-  let pendingAcceptedDecisionCount = 0;
+  // loadDecisions validates both proposal and candidate fingerprints. Preserve
+  // the oldest-first input to the same per-candidate lineage sort as review.
+  type DecisionIndexEntry = ReviewDecisionLineageComparableV01 & { accepted: boolean };
+  const decisionsByProposal = new Map<string, Map<string, DecisionIndexEntry[]>>();
   for (const decision of loadDecisions(db, input.config, readProposal)) {
-    const settled =
-      decisionsByProposal.get(decision.source_proposal.proposal_id) ??
-      new Set<string>();
-    settled.add(decision.candidate.candidate_id);
-    decisionsByProposal.set(decision.source_proposal.proposal_id, settled);
-    if (
-      decision.decision === "accept" &&
-      decision.requested_transition_intent !== null &&
-      !receiptDecisionKeys.has(`${decision.decision_id}\0${decision.integrity.fingerprint}`)
-    ) pendingAcceptedDecisionCount += 1;
+    const { proposal_id } = decision.source_proposal;
+    const { candidate_id } = decision.candidate;
+    const candidates = decisionsByProposal.get(proposal_id) ?? new Map<string, DecisionIndexEntry[]>();
+    const history = candidates.get(candidate_id) ?? [];
+    history.push({
+      decision_id: decision.decision_id,
+      decided_at: decision.decided_at,
+      integrity: { fingerprint: decision.integrity.fingerprint },
+      lineage: { prior_decisions: decision.lineage.prior_decisions },
+      accepted: decision.decision === "accept" && decision.requested_transition_intent !== null,
+    });
+    candidates.set(candidate_id, history);
+    decisionsByProposal.set(proposal_id, candidates);
+  }
+  let pendingAcceptedDecisionCount = 0;
+  for (const candidates of decisionsByProposal.values()) {
+    for (const history of candidates.values()) {
+      const effective = history.sort(compareEffectiveReviewDecisionsV01)[0];
+      if (
+        effective?.accepted &&
+        !receiptDecisionKeys.has(`${effective.decision_id}\0${effective.integrity.fingerprint}`)
+      ) pendingAcceptedDecisionCount += 1;
+    }
   }
   let pendingProposalCount = 0;
   for (const proposal of loadProposals(db, input.config)) {

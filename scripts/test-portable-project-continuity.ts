@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -148,11 +149,27 @@ try {
   initializeDatabase(destinationDbPath);
   const destination = new Database(destinationDbPath, { fileMustExist: true });
   destination.pragma("foreign_keys = ON");
-  const imported = importPortableProjectV01(destination, {
+  const firstImport = () => importPortableProjectV01(destination, {
     bytes: exported.bytes,
     destination_root_base: destinationProjects,
     imported_at: "2026-07-21T03:05:00.000Z",
   });
+  const writer = new Database(destinationDbPath, { fileMustExist: true });
+  const busyTimeout = destination.pragma("busy_timeout", { simple: true });
+  try {
+    destination.pragma("busy_timeout = 0");
+    writer.exec("BEGIN IMMEDIATE");
+    assert.throws(firstImport, { code: "SQLITE_BUSY" });
+    assert.equal(writer.inTransaction, true);
+    assert.equal(destination.inTransaction, false);
+    assert.equal(tableCount(destination, "vnext_project_identities"), 0);
+    assert.equal(tableCount(destination, "vnext_core_records"), 0);
+    assert.deepEqual(readdirSync(destinationProjects), [], "a locked first import must leave no root");
+  } finally {
+    writer.close();
+    destination.pragma(`busy_timeout = ${busyTimeout}`);
+  }
+  const imported = firstImport();
   assert.equal(imported.status, "imported");
   assert.equal(imported.projection_reader_verification, "verified");
   assert.equal(imported.semantic_authority_created, false);
@@ -294,6 +311,51 @@ try {
     }),
     (error: unknown) => error instanceof PortableProjectErrorV01,
   );
+  assert.equal(tableCount(rollback, "vnext_project_identities"), 0);
+  assert.equal(tableCount(rollback, "vnext_core_records"), 0);
+  const attempt = () => importPortableProjectV01(rollback, {
+    bytes: exported.bytes,
+    destination_root_base: rollbackProjects,
+    imported_at: "2026-07-21T03:10:00.000Z",
+  });
+  rollback.exec("BEGIN IMMEDIATE");
+  try {
+    assert.throws(attempt, /cannot start a transaction within a transaction/);
+    assert.equal(rollback.inTransaction, true, "the caller owns this transaction");
+    assert.deepEqual(readdirSync(rollbackProjects), []);
+  } finally {
+    if (rollback.inTransaction) rollback.exec("ROLLBACK");
+  }
+
+  // The identity registry reports SQL constraint failures as replay conflicts.
+  // Only the unchanged, empty import root may be removed on rollback.
+  const segment = fixtureManifest.project_id.slice("project:".length);
+  const projectPath = path.join(rollbackProjects, segment);
+  let changeRoot = () => {};
+  rollback.function("observe_import_root", () => {
+    assert.deepEqual(readdirSync(projectPath), []);
+    changeRoot();
+    return 1;
+  });
+  rollback.exec(`CREATE TEMP TRIGGER fail_import BEFORE INSERT ON vnext_project_identities
+    BEGIN SELECT observe_import_root(); SELECT RAISE(ABORT, 'late import failure'); END`);
+  assert.throws(attempt, { code: "project_identity_replay_conflict" });
+  assert.deepEqual(readdirSync(rollbackProjects), []);
+  changeRoot = () => writeFileSync(path.join(projectPath, "new"), "preserve");
+  assert.throws(attempt, { code: "project_identity_replay_conflict" });
+  assert.equal(readFileSync(path.join(projectPath, "new"), "utf8"), "preserve");
+  renameSync(projectPath, path.join(rollbackProjects, "nonempty"));
+  changeRoot = () => {
+    renameSync(projectPath, path.join(rollbackProjects, "original"));
+    mkdirSync(projectPath);
+  };
+  assert.throws(attempt, { code: "project_identity_replay_conflict" });
+  assert.deepEqual(readdirSync(projectPath), [], "an empty replacement must survive rollback");
+  rollback.exec("DROP TRIGGER fail_import");
+  writeFileSync(path.join(projectPath, "existing"), "preserve");
+  assert.throws(attempt, { code: "portable_project_destination_conflict" });
+  assert.equal(readFileSync(path.join(projectPath, "existing"), "utf8"), "preserve");
+  assert.equal(rollback.inTransaction, false);
   assert.equal(tableCount(rollback, "vnext_project_identities"), 0);
   assert.equal(tableCount(rollback, "vnext_core_records"), 0);
   rollback.close();
@@ -702,6 +764,9 @@ try {
     new_import_display_name: true,
     existing_replay_preserves_local_display_name: true,
     atomic_rollback: true,
+    locked_first_import_same_destination_retry: true,
+    caller_transaction_preserved: true,
+    rollback_preserves_nonempty_and_replaced_roots: true,
     project_home_fidelity: true,
     workbench_fidelity: true,
     inspector_fidelity: true,
