@@ -3121,9 +3121,14 @@ Sign out clears the tab immediately and visits `/cdn-cgi/access/logout`.
 Cloudflare's [logout and AJAX contract](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)
 revokes the user's sessions across Access applications; previously issued
 tokens may remain accepted for 20–30 seconds. This is not per-application logout.
-The client sends the documented AJAX header, treats 401/403, login redirects and
-unmarked successful responses as lost access, clears private drafts/bindings,
-and refuses further requests until reload/sign-in. Ordinary transport/503
+The client sends the documented AJAX header. Access denial (401/403), login
+redirects and unmarked successes clear private drafts and bindings and block
+further requests until reload or sign-in. A marked project POST refusal with
+`403 csrf_required` triggers a fresh authenticated read of the project page.
+The editor checks the owner, origin, workspace, project and author against the
+original page before refreshing the token. A different identity clears the view.
+Only a capacity check for the same draft can repeat once automatically. Review
+the retained edits before submitting again. Ordinary transport/503
 failures still preserve drafts and original uncertain requests. A response
 marker distinguishes product data from a login page; it is not authentication.
 
@@ -3622,7 +3627,7 @@ unresolved question, the earlier source/target bindings, and the unsaved-work
 warning. Currentness remains unconfirmed and the
 old preview is invalidated. A complete explicit comparison must succeed before
 a fresh preview: only exact source bindings retain their choices; removed or
-changed units are shown for review. HTTP 401/403 instead clears private content
+changed units are shown for review. Loss of access clears private content
 and draft state. These drafts are held only in the current tab's memory.
 New target notes encountered during refresh start retained; a choice is carried
 forward only for its exact source reference. Target-choice edits invalidate the

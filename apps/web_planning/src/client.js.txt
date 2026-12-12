@@ -1,7 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const scope={workspace_id:document.querySelector('meta[name=workspace]').content,project_id:document.querySelector('meta[name=project]').content};
-const csrf=document.querySelector('meta[name=csrf-token]').content;
+const csrfField=document.querySelector('meta[name=csrf-token]');
+const editorIdentity=document.querySelector('meta[name=editor-identity]')?.content;
+let editorRecheck=null;
 const labels=['Changed assumption / user correction','New candidate','Rejection reason','Deferred item / revisit condition','Open question','Next check','Unclassified / needs review'];
 let selectedFiles=[],fileSelectionVersion=0;
 let newsOriginal=null;
@@ -34,10 +36,33 @@ function deny(){
   newsOriginal=null;
   preparedResearchReview=null;stagedResearchReviews.clear();
   clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
+// Use the normal authenticated project entry. Never navigate, insert its HTML,
+// submit a draft, or use a new account's token in the old editor.
+async function recheckEditor(){
+  const response=await request('/?project='+scope.project_id);
+  const entry=new DOMParser().parseFromString(await readPrivate(response,'text'),'text/html');
+  const meta=name=>entry.querySelector('meta[name="'+name+'"]')?.content;
+  const replacement=meta('csrf-token');
+  if(!editorIdentity || meta('editor-identity')!==editorIdentity ||
+    meta('workspace')!==scope.workspace_id || meta('project')!==scope.project_id || !replacement){
+    deny();throw new Error('access_denied');
+  }
+  csrfField.content=replacement;
+}
 async function request(path,body){
   if(accessLost)throw new Error('access_denied');
+  const csrf=csrfField.content;
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',
     headers:{'X-Requested-With':'XMLHttpRequest','X-Web-Planning-Project':scope.project_id,...(body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf})},body:body===undefined?undefined:JSON.stringify({...scope,...body}),signal:AbortSignal.timeout(15000)});
+  if(!accessLost && body!==undefined && response.status===403 &&
+    response.headers.get('X-Web-Planning-Response')==='1' &&
+    (await response.json().catch(()=>null))?.error==='csrf_required' && !accessLost){
+    if(csrf===csrfField.content){
+      editorRecheck??=recheckEditor().finally(()=>{editorRecheck=null;});
+      await editorRecheck;
+    }
+    if(!accessLost)throw new Error('editor_rechecked');
+  }
   // Access can return 401/403, a login redirect, or an HTML challenge. None is
   // product data. An ordinary storage/transport failure still retains the draft.
   if(accessLost||response.status===403||response.status===401||response.type==='opaqueredirect'||
@@ -275,7 +300,14 @@ async function checkCapacity(epoch){
   const current=draft(false),signature=JSON.stringify(current),id=work,expected=binding(saved),check=crypto.randomUUID();
   const stillCurrent=()=>!accessLost && epoch===capacityEpoch && work===id && signature===JSON.stringify(draft(false)) && JSON.stringify(expected)===JSON.stringify(binding(saved));
   try {
-    const data=await api(saved?'/api/work/'+id+'/capacity':'/api/capacity',{check_id:check,...current,...(saved?{expected}:{})});
+    const inspect=()=>api(saved?'/api/work/'+id+'/capacity':'/api/capacity',{check_id:check,...current,...(saved?{expected}:{})});
+    // Only the advisory read may retry, once, for the same live draft.
+    let data;
+    try{data=await inspect();}
+    catch(error){
+      if(error.message!=='editor_rechecked'||!stillCurrent())throw error;
+      data=await inspect();
+    }
     if(!stillCurrent())return;
     if(!validCapacity(data,check,expected))throw new Error('invalid_capacity_response');
     $('draft-capacity').dataset.state=data.fits?'fits':'blocked';
@@ -410,6 +442,7 @@ async function list(append=false){
 }
 async function run(fn){if(busy)return;busy=true;const edits=inputEpoch,picker=$('work-files'),pickerDisabled=picker?.disabled;if(picker)picker.disabled=true;try{await fn();}catch(e){if(e.status===422||e.status===413){reportError('Save refused: '+(messages[e.message]??e.message.replaceAll('_',' '))+'. Your draft is retained.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');return;}if(e.message==='refresh_required'&&saved)$('conflict').hidden=false;reportError(messages[e.message]??'The request could not be completed. Your draft is retained.',edits===inputEpoch);}finally{if(picker?.isConnected)picker.disabled=pickerDisabled;busy=false;}}
 const messages={
+  editor_rechecked:'Your access was refreshed. Your draft is still in this tab. Review it before trying again.',
   beta_work_limit:'Your beta membership has used its 16 work slots. You can keep editing an existing work item.',
   beta_grant_limit:'Your beta membership has used its 64 file invitations. You can still open or end an existing invitation.',
   public_recipient_origin_unavailable:'File invitations are temporarily unavailable. Your request is saved.',
@@ -433,7 +466,7 @@ async function dispatch(){
       $('conflict').hidden=limited;reportError(limited?messages.beta_work_limit:'Save refused. Your draft remains intact. Review the latest saved version.',edits===inputEpoch);}
     else if(e.status===422||e.status===413){pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;criteriaRefused(e,criteria);reportError('Save refused: '+(messages[e.message]??e.message.replaceAll('_',' '))+'. No clipping or partial save was performed.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');}
     else if(e.status===410){pending=null;$('uncertain').hidden=true;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
-    else{$('uncertain').hidden=false;status('Save outcome unknown. Keep this tab open and check the original request.');}
+    else{$('uncertain').hidden=false;status(e.message==='editor_rechecked'?'Access refreshed. Check the original save before retrying.':'Save outcome unknown. Keep this tab open and check the original request.');}
     queueCapacity();return;}
   await acknowledged(data.saved);
 }

@@ -300,6 +300,14 @@ export function unseal(access: Pick<Access,"env">, value: unknown): Record<strin
   try { return JSON.parse(Buffer.from(data,"base64url").toString("utf8")); } catch { fail("invalid_request_binding",403); }
 }
 function identity(s: Scope) { return {workspace_id:s.workspace_id,project_id:s.project_id,author_ref:s.author_ref}; }
+// Comparison only. Never accepted as a credential or as a substitute for CSRF.
+export function editorIdentity(access: Access): string {
+  if (!access.ownerHash || access.ownerHash !== access.principalHash ||
+      access.recipientHash || access.successorId || access.projectEntry) fail("access_denied",403);
+  return createHmac("sha256",access.env.REQUEST_SECRET)
+    .update(canonical(["planning-editor.v1",access.env.APP_ORIGIN,access.principalHash,identity(access)]))
+    .digest("hex");
+}
 export function ticket(access: Access, work_id: string, expected: Binding, payloadFingerprint?:string,draftFingerprint?:string): string {
   return seal(access,{kind:"save",...identity(access),work_id,request_key:crypto.randomUUID(),expected,expires:Date.now()+86_400_000,...(payloadFingerprint?{payload_fingerprint:payloadFingerprint}:{}),...(draftFingerprint?{draft_fingerprint:draftFingerprint}:{})});
 }
