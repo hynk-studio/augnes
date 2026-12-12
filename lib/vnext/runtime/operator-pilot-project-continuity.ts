@@ -317,13 +317,8 @@ function projectContinuitySnapshotV01(
     proposalCache.set(id, proposal);
     return proposal;
   };
-  // The history, state entries and target heads can refer to the same receipt.
-  // Share authenticated sources only for this synchronous database snapshot.
-  let transitionSession: VNextSemanticTransitionRelationReadSessionV01 | undefined;
-  const readTransition: VNextSemanticTransitionRelationReadSessionV01 = (source) => {
-    transitionSession ??= createValidatedVNextSemanticTransitionRelationReadSessionV01(db, input.config);
-    return transitionSession(source);
-  };
+  const readers = packetLineageReadersInsideReadV01(db, input.config);
+  const { readTransition } = readers;
   const receiptDecisionKeys = new Set<string>();
   let latestReceipt: StateTransitionReceiptV01 | null = null;
   for (const receipt of loadTransitionReceipts(db, input.config, readTransition)) {
@@ -356,7 +351,7 @@ function projectContinuitySnapshotV01(
         : !decisionsByProposal.has(proposal.proposal_id)
     ) pendingProposalCount += 1;
   }
-  const stateEntries = validateCurrentSemanticState(db, input.config, readTransition);
+  const stateEntries = readers.validateSemanticState();
   const targetHeads = listVNextSemanticTargetHeadsV01(db, {
     workspace_id: input.config.workspace_id,
     project_id: input.config.project_id,
@@ -366,7 +361,7 @@ function projectContinuitySnapshotV01(
     throw continuityError("operator_pilot_target_head_bound_exceeded", 422);
   }
   validateTargetHeads(targetHeads, readTransition);
-  const latestPacketBinding = readCurrentProjectWorkPacketLineageV01(db, input.config);
+  const latestPacketBinding = currentPacketInsideReadV01(db, input.config, readers);
   const latestPacket = latestPacketBinding?.packet ?? null;
   // Validate every page, including older records unrelated to the current task.
   // Keep only the last match in the existing (created_at, record_id) order.
@@ -481,7 +476,7 @@ export function inspectVNextOperatorPilotPacketLineageV01(
     packet_fingerprint: string;
   },
 ): VNextOperatorPilotPacketLineageInspectionV01 {
-  return db.transaction(() => inspectPacketLineageInsideReadV01(db, input, revisionLineageReaderInsideReadV01(db, input.config)))();
+  return db.transaction(() => inspectPacketLineageInsideReadV01(db, input, packetLineageReadersInsideReadV01(db, input.config)))();
 }
 
 /** Current-work projection owns this synchronous read transaction. Its lazy
@@ -497,10 +492,10 @@ export function inspectVNextOperatorPilotPacketLineagesV01(
   },
 ): Array<VNextOperatorPilotPacketLineageInspectionV01 | null> {
   return db.transaction(() => {
-    const readRevision = revisionLineageReaderInsideReadV01(db, input.config);
+    const readers = packetLineageReadersInsideReadV01(db, input.config);
     return input.packets.map((identity) => {
       try {
-        return inspectPacketLineageInsideReadV01(db, { config: input.config, ...identity }, readRevision);
+        return inspectPacketLineageInsideReadV01(db, { ...identity, config: input.config }, readers);
       } catch {
         return null;
       }
@@ -537,11 +532,27 @@ function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNext
   };
 }
 
+/** One synchronous snapshot per public read. Reuse successful state and
+ * immutable receipt checks across history, target heads and packets. Never
+ * carry a reader or a result into another request or database. */
+function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
+  let transitionSession: VNextSemanticTransitionRelationReadSessionV01 | undefined;
+  const readTransition: VNextSemanticTransitionRelationReadSessionV01 = (source) => {
+    transitionSession ??= createValidatedVNextSemanticTransitionRelationReadSessionV01(db, config);
+    return transitionSession(source);
+  };
+  let entries: ReturnType<typeof validateCurrentSemanticState> | undefined;
+  return {
+    readTransition,
+    readRevision: revisionLineageReaderInsideReadV01(db, config),
+    validateSemanticState: () => entries ??= validateCurrentSemanticState(db, config, readTransition),
+  };
+}
+
 function inspectPacketLineageInsideReadV01(
   db: Database.Database,
   input: { config: VNextLocalOperatorPilotConfigV01; packet_id: string; packet_fingerprint: string },
-  readRevision = revisionLineageReaderInsideReadV01(db, input.config),
-  validateSemanticState = () => { validateCurrentSemanticState(db, input.config); },
+  readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
 ): VNextOperatorPilotPacketLineageInspectionV01 {
   assertVNextDurableSemanticStoreSchemaV01(db);
   const packet = loadPacket(
@@ -550,7 +561,17 @@ function inspectPacketLineageInsideReadV01(
     input.packet_id,
     input.packet_fingerprint,
   );
-  validateSemanticState();
+  return inspectLoadedLineageV01(db, input, packet, readers);
+}
+
+function inspectLoadedLineageV01(
+  db: Database.Database,
+  input: { config: VNextLocalOperatorPilotConfigV01 },
+  packet: TaskContextPacketV01,
+  readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
+): VNextOperatorPilotPacketLineageInspectionV01 {
+  readers.validateSemanticState();
+  const { readRevision } = readers;
   if (isStatelessTerminalSuccessor(packet)) return inspectStatelessTerminalSuccessor(db, { config: input.config, packet });
   if (isStatelessReplacement(packet)) return inspectStatelessReplacement(db, { config: input.config, packet });
   if (packet.compatibility.source_contracts.includes(PROSPECTIVE_PREPARATION_PACKET)) {
@@ -569,7 +590,7 @@ function inspectPacketLineageInsideReadV01(
       throw continuityError("prospective_preparation_authorization_conflict", 409);
     // Authorization's source reader requires a null-grant authored packet, so
     // this recursion cannot follow another preparation or an authority cycle.
-    const prior = inspectPacketLineageInsideReadV01(db, { config: input.config, ...work.source_packet }, readRevision, validateSemanticState);
+    const prior = inspectPacketLineageInsideReadV01(db, { config: input.config, ...work.source_packet }, readers);
     const expected = buildBoundedAutomationTaskContextPacketV01({ ...input.config, source_packet: prior.packet, work, grant,
       work_ref: createAutomationWorkRefV01(work), grant_ref: createBoundedAutomationGrantRefV01(grant), generated_at: packet.generated_at });
     if (canonicalizeProtocolValueV01(expected) !== canonicalizeProtocolValueV01(packet)) throw continuityError("prospective_preparation_packet_conflict", 409);
@@ -657,7 +678,7 @@ function inspectPacketLineageInsideReadV01(
       VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
     )
   ) {
-    const lineage = validateCompiledPacketLineage(db, input.config, packet);
+    const lineage = validateCompiledPacketLineage(db, input.config, packet, readers.readTransition);
     return hasContinuationSuccessor
       ? { ...lineage, projection_current: false }
       : lineage;
@@ -1042,50 +1063,44 @@ export function resolveCurrentProjectWorkLineageV01(
 /** Packet currentness is shared by preparation readers. It validates packet and
  * semantic lineage, not the separate operator-specific review projection. */
 export function readCurrentProjectWorkPacketLineageV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
-  const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(loadCurrentWorkPackets(db, config));
-  if (ambiguous) throw continuityError("operator_pilot_current_packet_ambiguous", 409);
-  return current;
+  return db.transaction(() => currentPacketInsideReadV01(db, config, packetLineageReadersInsideReadV01(db, config)))();
 }
 
-function loadCurrentWorkPackets(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
-  return db.transaction(() => {
-    const readRevision = revisionLineageReaderInsideReadV01(db, config);
-    // Every packet sees the same synchronous read snapshot. Validate shared
-    // state lazily after the first packet loads, preserving error order and
-    // empty-history behavior. Only success is reused; nothing escapes this read.
-    let semanticStateValidated = false;
-    const validateSemanticState = () => {
-      if (!semanticStateValidated) {
-        validateCurrentSemanticState(db, config);
-        semanticStateValidated = true;
-      }
-    };
-    return readProjectWorkPacketHistoryV01(db, config)
-      .map((record) => loadPacket(db, config, record.record_id, record.fingerprint))
-      .filter(
-        (packet) =>
-          isStatelessTerminalSuccessor(packet) || isStatelessReplacement(packet) || packet.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_TASK_V01) ||
-          packet.compatibility.source_contracts.includes(
-            VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
-          ) ||
-          packet.compatibility.source_contracts.includes(
-            INITIAL_PROJECT_WORK_CONTEXT_COMPILER_VERSION_V01,
-          ) ||
-          packet.compatibility.source_contracts.some(contract => (contract === PRE_EXECUTION_PROJECT_WORK_REVISION_COMPILER_VERSION_V01 || contract === PRE_EXECUTION_NEW_WORK_COMPILER_VERSION_V01)) ||
-          packet.compatibility.source_contracts.includes(
-            SOURCE_LINKED_OPERATIONAL_CONTINUATION_VERSION_V01,
-          ),
-      )
-      .map((packet) => inspectPacketLineageInsideReadV01(db, {
-        config, packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint,
-      }, readRevision, validateSemanticState));
-  })();
+function currentPacketInsideReadV01(
+  db: Database.Database,
+  config: VNextLocalOperatorPilotConfigV01,
+  readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
+) {
+  assertVNextDurableSemanticStoreSchemaV01(db);
+  // Preserve the scoped lookup and idempotency check even for filtered
+  // history, then pass that exact validated row to the lineage reader.
+  const lineages = readProjectWorkPacketHistoryV01(db, config)
+    .map((record) => loadPacket(db, config, record.record_id, record.fingerprint))
+    .filter(
+      (packet) =>
+        isStatelessTerminalSuccessor(packet) || isStatelessReplacement(packet) || packet.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_TASK_V01) ||
+        packet.compatibility.source_contracts.includes(
+          VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
+        ) ||
+        packet.compatibility.source_contracts.includes(
+          INITIAL_PROJECT_WORK_CONTEXT_COMPILER_VERSION_V01,
+        ) ||
+        packet.compatibility.source_contracts.some(contract => (contract === PRE_EXECUTION_PROJECT_WORK_REVISION_COMPILER_VERSION_V01 || contract === PRE_EXECUTION_NEW_WORK_COMPILER_VERSION_V01)) ||
+        packet.compatibility.source_contracts.includes(
+          SOURCE_LINKED_OPERATIONAL_CONTINUATION_VERSION_V01,
+        ),
+    )
+    .map((packet) => inspectLoadedLineageV01(db, { config }, packet, readers));
+  const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(lineages);
+  if (ambiguous) throw continuityError("operator_pilot_current_packet_ambiguous", 409);
+  return current;
 }
 
 function validateCompiledPacketLineage(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
   packet: TaskContextPacketV01,
+  readTransition: VNextSemanticTransitionRelationReadSessionV01,
 ): VNextOperatorPilotTransitionPacketLineageInspectionV01 {
   if (
     !packet.compatibility.source_contracts.includes(
@@ -1147,8 +1162,6 @@ function validateCompiledPacketLineage(
   // Validate every candidate in one read snapshot. Shared immutable ancestors
   // need one exact validation here; the bounded session never escapes this read.
   const transitionCandidates = db.transaction(() => {
-    const readTransition =
-      createValidatedVNextSemanticTransitionRelationReadSessionV01(db, config);
     return receiptRefs.map((receiptRef) => {
       if (!receiptRef.source_ref) {
         throw continuityError("operator_pilot_compiled_packet_lineage_invalid", 422);
