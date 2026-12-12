@@ -297,7 +297,7 @@ export function validateChain(scope: Scope, work_id: string, values: unknown[]):
     }
     validateRetainedContext(revisions,work_id,payload,scope);
     if(used)payload.return_use=returnUse(value.return_use,payload,work_id,revisions);
-    if(reassessed)payload.return_reassessment=reassessmentRecord(value.return_reassessment,payload,work_id,revisions);
+    if(reassessed)payload.return_reassessment=reassessmentRecord(value.return_reassessment,payload,work_id,revisions,"history");
     if (exchanged) {
       payload.exchange=validateExchange(value.exchange,revisions);
       if (!prior || canonical(payload.definition)!==canonical(prior.definition) || canonical(payload.sources)!==canonical(prior.sources) ||

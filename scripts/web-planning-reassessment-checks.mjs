@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID,createHash } from 'node:crypto';
-import { canonical,hash,reference,headBinding } from '../apps/web_planning/src/contract.ts';
+import { canonical,hash,reference,headBinding,makeRevision } from '../apps/web_planning/src/contract.ts';
+import { exportFiles } from '../apps/web_planning/src/files.ts';
 import { returnReferencesQuery } from '../apps/web_planning/src/return-references.ts';
 import { planningDraft,prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
 import { participantBindings,participantClient,participantEmail } from './web-planning-participation-checks.mjs';
@@ -103,6 +104,8 @@ export async function checkReturnReassessment({start,client,newWork,save,passed}
   const aView=(await req(route(a,'exchanges'))).decisions[0];assert.equal(aView.current.status,'ended');assert.equal(aView.current.output,null);assert(aView.download);
   const stillB=(await req(route(b,'exchanges'))).decisions[0];assert.equal(stillB.current.output.digest,b.return_use.output.digest);
   passed('consumer CAS: unrelated source movement, context-only update, no-op refusal, concurrent destination writes, atomic file failure and end-use preserve other consumers');
+  await checkReturnSelection({start,client,c,req,create,edit,inspect,judgment,preview,finish,resolve,first:view.selection,old});
+  passed('consumer selection: ending a removed adoption preserves an identical independent return, its attribution, replay and v0.9 recovery');
   const earlierUse=await use('Recheck access after repairs','Keep the original preparation pending a second inspection.');
   await checkRecordedReferences({create,req,c,server,participant,earlierUse,
     reassess:async selection=>finish(await preview(earlierUse,judgment('retained'),selection))});
@@ -136,6 +139,64 @@ export async function checkReturnReassessment({start,client,newWork,save,passed}
   passed('consumer recovery: original/evidence erasure disclosure, exact replay after erasure, independent v0.9 reconstruction and unchanged v0.8 exports');
   console.log(JSON.stringify({consumer_reassessment:{old_output:a.return_use.output,new_output:aAfter.return_reassessment.output,retained_output:bAfter.return_reassessment.output,
     a:reference(aAfter),b:reference(bAfter),ended:reference(ended),original_disposition:'deferred',authentication:'controlled local owner and separate recipient',hosted_adoption:false}}));
+}
+
+async function checkReturnSelection({start,client,c,req,create,edit,inspect,judgment,preview,finish,resolve,first,old}){
+  const adopt=async(saved,selection)=>{
+    const draft=await prepareReturnDraft(req,selection,{decision:'unchanged',name:'chosen.md',
+      rationale:'Keep this exact reply.',next_action:'Inspect the basis.'},{saved});
+    return (await req(route(saved,'save'),draft.body)).saved;
+  };
+  const a=await adopt(await create('Review independent returns',[{name:'other.txt',role:'source',data:'YQ=='}]),first);
+  const removed=await edit(a,d=>d.files.pop());
+  const request=await req(route(removed,'exchanges/save'),{kind:'request',basis:null,expected:headBinding(removed),
+    request_key:randomUUID(),message:'Check this independently.',next_action:'',files:[old]});
+  const reply=await req(route(removed,'exchanges/save'),{kind:'return',basis:request.item.ref,expected:request.head,
+    request_key:randomUUID(),message:'Independent reply.',next_action:'Review this return.',files:[old]});
+  const second=await req(route(removed,'inspect-return'),{returned:reply.item.ref,index:0,after:null});
+  const b=await adopt((await req(route(removed))).saved,second.selection);
+  assert.deepEqual(a.files,b.files);
+  assert.notDeepEqual(a.return_use.returned,b.return_use.returned);
+  assert.deepEqual(b.relations.file_materials.at(-1).from,b.return_use.returned);
+  const statuses=async()=> (await req(route(b,'exchanges'))).decisions.map(d=>d.current.status);
+  assert.deepEqual(await statuses(),['no_longer_selected','selected']);
+  const view=await inspect(a);
+  assert.equal(view.current.download,null);
+  const refuse=async choice=>(await c.request(route(a,'reassessment-preview'),{intent:{selection:view.selection,...choice}})).data.error;
+  assert.equal(await refuse(judgment('retained')),'current_output_unavailable');
+  assert.equal(await refuse(judgment('updated',{name:'chosen.md',text:'Overwrite the other output.'})),'return_output_name_in_use');
+  const independent=await preview(a,judgment('updated',{name:'another.md',text:'Independent output.'}));
+  assert.deepEqual(independent.payload.files.slice(0,-1),b.files);
+  const end=await preview(a,judgment('ended'));
+  assert.deepEqual(end.payload.files,b.files);
+  const saved=await finish(end);
+  assert.deepEqual(saved.relations,b.relations);
+  assert.deepEqual(await statuses(),['ended','selected']);
+  assert.equal((await resolve(end)).saved.fingerprint,saved.fingerprint);
+  assert.equal((await finish(end)).fingerprint,saved.fingerprint);
+  const {resume}=await req(route(saved));
+  assert.equal(resume.adoption.status,'ended');
+  assert.deepEqual(resume.other_adoptions.map(o=>o.decision.basis),[reference(b)]);
+  assert.equal((await c.request(resume.other_adoptions[0].adoption.file.download)).data,Buffer.from(old.data,'base64').toString());
+
+  // The previous v0.9 writer removed the identical later selection. Recover
+  // its actual sealed history without losing access to either earlier file.
+  const exported=await req(route(saved,'export'));
+  const legacy=count=>{
+    const payload={...end.payload,files:b.files.slice(0,count),
+      relations:{...b.relations,file_materials:b.relations.file_materials.slice(0,count)}};
+    const last=makeRevision(b,b.work_id,headBinding(b),saved.request_key,payload,saved.recorded_at);
+    return exportFiles([...exported.revisions.slice(0,-1),last],exported.files);
+  };
+  const restore=await client(await start('restore-previous-selection'));
+  const reconstruct=body=>restore.request('/api/reconstruct-exchange',{export:body,confirm:'reconstruct-empty-store'});
+  assert.equal((await reconstruct(legacy(0))).data.error,'reassessment_preserve_saved_work','unrelated removal must still fail');
+  const original=legacy(1);
+  assert.equal((await reconstruct(original)).status,200);
+  assert.deepEqual((await restore.request(route(b,'export'))).data,original);
+  const previous=(await restore.request(route(b,'exchanges'))).data.decisions;
+  assert.deepEqual(previous.map(d=>d.current.status),['ended','no_longer_selected']);
+  for(const decision of previous)assert.equal((await restore.request(decision.download)).data,Buffer.from(old.data,'base64').toString());
 }
 
 async function checkRecordedReferences({create,req,c,server,participant,earlierUse,reassess}) {
