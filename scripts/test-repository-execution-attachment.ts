@@ -95,6 +95,7 @@ async function main(): Promise<void> {
   process.env.AUGNES_CANONICAL_TEST_MODE = "1";
   process.env.AUGNES_CANONICAL_TEMP_ROOT = ROOT;
   process.env.AUGNES_DB_PATH = DATABASE_PATH;
+  await assertGitHeadObservationsV01();
   await assertRepositoryExecutionTypedRefusalRouteV01();
   assertSchemaParityV01();
   const rootA = createRepository("repository-a");
@@ -1707,6 +1708,46 @@ function selectProjectV01(db: Database.Database, workspaceId: string, projectId:
     expected_revision: active?.selection_revision ?? null,
     now: "2026-08-04T00:00:00.000Z",
   });
+}
+
+async function assertGitHeadObservationsV01(): Promise<void> {
+  const root = createRepository("head-observation");
+  const unborn = path.join(ROOT, "initial-observation");
+  execFileSync("git", ["init", "--quiet", unborn]);
+  const initial = await inspectRepositoryWorktreeV01(unborn);
+  assert.equal(initial.status, "exact");
+  assert.equal(initial.head_state, "unborn");
+  assert.equal(initial.head_commit, null);
+  const attached = await inspectRepositoryWorktreeV01(root);
+  assert.equal(attached.status, "exact");
+  assert.equal(attached.head_state, "branch");
+  assert.ok(attached.branch_name);
+  const failProbe = (directory: string, probe: string, code: string | number) =>
+    inspectRepositoryWorktreeV01(directory, {
+      process: {
+        async run(cwd, args) {
+          if ((probe === "head" && args.includes("--verify")) || args[0] === probe) {
+            throw Object.assign(new Error("injected probe failure"), { code });
+          }
+          return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: "pipe" });
+        },
+      },
+    });
+  for (const probe of ["head", "symbolic-ref", "status"]) {
+    for (const code of ["ETIMEDOUT", 128, 1]) {
+      const failure = await failProbe(root, probe, code);
+      assert.equal(failure.status, "unavailable", probe + " " + code);
+      assert.notEqual(failure.observation_fingerprint, attached.observation_fingerprint);
+    }
+  }
+  assert.equal((await failProbe(unborn, "head", "ETIMEDOUT")).status, "unavailable");
+  execFileSync("git", ["-C", root, "checkout", "--quiet", "--detach"]);
+  const detached = await inspectRepositoryWorktreeV01(root);
+  assert.equal(detached.status, "exact");
+  assert.equal(detached.head_state, "detached");
+  assert.equal(detached.head_commit, attached.head_commit);
+  assert.equal(detached.branch_name, null);
+  assert.equal((await failProbe(root, "symbolic-ref", "ETIMEDOUT")).status, "unavailable");
 }
 
 function createRepository(name: string): string {
