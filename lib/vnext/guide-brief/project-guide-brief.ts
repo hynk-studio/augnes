@@ -5,6 +5,7 @@ import { retryInspectionGuidanceV01 } from "../retry-inspection-outlook";
 import {
   buildBlankStateContinuityV01,
   continuityItemIdV01,
+  savedResultContextV01,
   type BlankStateContinuityCompositionV01,
 } from "@/lib/vnext/blank-state/blank-state-continuity";
 import {
@@ -70,6 +71,7 @@ export function buildProjectGuideBriefV02(
   const judgments = buildJudgmentsV02(decision, primarySourceRefs);
   const suggested = buildSuggestedV02(decision, primarySourceRefs);
   const result = projection?.run_results.latest_result ?? null;
+  const resultContext = projection ? savedResultContextV01(projection) : null;
   const goal = boundedTextV02(projection?.coordination.task_frame.goal ?? null);
   const currentWork = projection?.run_results.current_run ?? null;
   const blocker = boundedTextV02(decision.material_note);
@@ -90,13 +92,11 @@ export function buildProjectGuideBriefV02(
     work_status: workStatusV02(source, decision),
     result_available: Boolean(result),
     result_summary: boundedTextV02(result?.summary ?? null),
-    verification: result
-      ? {
-          passed: result.check_counts.passed,
-          failed: result.check_counts.failed,
-          skipped: result.check_counts.skipped,
-        }
-      : null,
+    result_task: resultContext && {
+      relation: resultContext.relation,
+      goal: boundedTextV02(resultContext.goal),
+    },
+    verification: resultContext?.verification ?? null,
     material_blocker_or_uncertainty: blocker,
     unresolved_user_judgment: judgments[0]?.question ?? null,
     recent_meaningful_change: boundedTextV02(recentChange?.summary ?? null),
@@ -474,7 +474,11 @@ function buildSourceRefsV02(
     }
     add({ ref_id: stableRefV02("project-state", projection.project_id), kind: "project_state", label: "Current project read model", href: "/" });
     if (projection.coordination.task_frame.goal) {
-      add({ ref_id: stableRefV02("task", projection.coordination.task_frame.goal), kind: "task", label: "Current work goal", href: WORKPLANE_HREF });
+      const task = projection.coordination.task_frame;
+      const key = task.packet_id && task.packet_fingerprint
+        ? `${task.packet_id}:${task.packet_fingerprint}`
+        : projection.coordination.task_frame.goal;
+      add({ ref_id: stableRefV02("task", key), kind: "task", label: "Current work goal", href: WORKPLANE_HREF });
     }
     const run = projection.run_results.current_run;
     if (run) add({ ref_id: stableRefV02("run", run.run_ref), kind: "run", label: "Current work", href: WORKPLANE_HREF });
@@ -522,6 +526,20 @@ function buildObservedV02(
     if (source.active_project_id) push("The saved current project could not be resolved from the current read model.", [projectRef]);
     return result.slice(0, GUIDE_BRIEF_LIMITS_V02.observed);
   }
+  // Keep exact evidence for the displayed change and all check outcomes
+  // inside the bounded observation list, even when other items need attention.
+  const change = projection.recent_activity.items[0];
+  if (change) {
+    push(change.summary, [stableRefV02("change", `${change.occurred_at}:${change.summary}`)]);
+  }
+  const savedResult = projection.run_results.latest_result;
+  const context = savedResultContextV01(projection);
+  if (savedResult && context) {
+    const resultRef = stableRefV02("result", savedResult.receipt_ref);
+    const checks = context.verification;
+    push(`${context.status} · ${context.summary}`, [resultRef]);
+    push(`Verification (${checks.status.replaceAll("_", " ")}) · ${checks.passed} passed, ${checks.failed} failed, ${checks.blocked} blocked, ${checks.unknown} unknown, ${checks.skipped} skipped.`, [resultRef]);
+  }
   const direction = source.project_direction?.effective;
   if (direction) push(`Working direction (not accepted factual state): ${publicGuideBriefTextV02(direction.value.content.purpose)}`, [direction.ref]);
   if (review) {
@@ -547,12 +565,6 @@ function buildObservedV02(
         : "Current work is still in progress and no terminal result is being inferred.",
       [runRef],
     );
-  }
-  const savedResult = projection.run_results.latest_result;
-  if (savedResult) {
-    const resultRef = stableRefV02("result", savedResult.receipt_ref);
-    push(`A saved result is available: ${publicGuideBriefTextV02(savedResult.summary)}`, [resultRef]);
-    push(`Verification reports ${savedResult.check_counts.passed} passed, ${savedResult.check_counts.failed} failed, and ${savedResult.check_counts.skipped} skipped checks.`, [resultRef]);
   }
   if (decision.known_attention_count > 0) {
     push(`${decision.known_attention_count} known ${pluralV02(decision.known_attention_count, "work item requires", "work items require")} attention.`, [projectRef]);
@@ -798,11 +810,15 @@ function workStatusV02(source: BlankStateSourceV01, decision: BlankStateContinui
   if (!projection.project_summary.is_active) return "Viewed project is not active";
   if (decision.highlighted_item.attention_category === "access_judgment") return "Bounded access decision required";
   if (decision.highlighted_item.attention_category === "explicit_resume") return "Explicit resume required";
-  if (source.delegated_work?.stage === "result_ready") return "Trusted result ready for review";
+  if (source.delegated_work?.stage === "result_ready" &&
+      source.delegated_work.result?.receipt_ref !== projection.run_results.latest_result?.receipt_ref) {
+    return "Saved delegated result ready for review";
+  }
   if (["preparing", "working", "cancelling"].includes(source.delegated_work?.stage ?? "")) return "Work in progress";
   if (projection.run_results.current_run?.reconciliation_required) return "Current work needs reconciliation";
   if (projection.run_results.current_run) return "Work in progress";
-  if (projection.run_results.latest_result) return "Result ready for review";
+  const result = savedResultContextV01(projection);
+  if (result) return result.status;
   if (decision.known_attention_count > 0) return "User attention required";
   if (decision.focus === "first_work_not_defined") return "First work has not been defined";
   if (decision.focus === "work_instructions_unavailable") return "Current work instructions are unavailable";

@@ -9,6 +9,7 @@ import type { SemanticReviewProposalDetailV01 } from "../components/workbench/se
 import {
   appendGuideBriefConversationTurnV01,
   buildGuideBriefConversationPlanV01,
+  guideBriefConversationCanonicalQuestionV01,
   buildGuideBriefConversationScopeKeyV01,
   createGuideBriefConversationContextV01,
   normalizeGuideBriefConversationQuestionV01,
@@ -196,7 +197,7 @@ function guide(overrides: {
     work_status: attentionRequired ? "User attention required" : "Ready to continue",
     result_available: true,
     result_summary: "The source work completed; usefulness is not established.",
-    verification: { passed: 2, failed: 0, skipped: 1 },
+    verification: { status: "partial", passed: 2, failed: 0, blocked: 0, unknown: 0, skipped: 1 },
     material_blocker_or_uncertainty: blocker,
     unresolved_user_judgment: judgment,
     recent_meaningful_change: overrides.recent_change === undefined
@@ -942,6 +943,50 @@ const changed = buildGuideBriefConversationPlanV01(planInput({
 }));
 assert.equal(changed.availability, "available");
 assert.match(changed.direct_answer, /current exact position/i);
+
+// The last observed item may be an attention count from a different source.
+const changeGuide = guide({ recent_change: "The English source review was saved." });
+const newChange = changeGuide.coordinate.recent_meaningful_change!;
+changeGuide.source_refs.push({ ref_id: "change:latest", kind: "change", label: "Recent change", href: "/" });
+changeGuide.observed.unshift({
+  item_id: "observed:change",
+  statement: newChange,
+  source_refs: ["change:latest"],
+});
+const latest = buildGuideBriefConversationPlanV01(planInput({
+  question: "What changed?", guide: changeGuide, timeline: null,
+}));
+assert.equal(latest.direct_answer, newChange);
+assert.equal(latest.sections.observed_or_exact_basis, newChange);
+assert.equal(latest.sections.bounded_interpretation, null);
+assert.deepEqual(latest.internal_source_refs.map((ref) => ref.record_id), ["change:latest"]);
+assert.equal(latest.source_completeness.status, "complete");
+const unboundChange = buildGuideBriefConversationPlanV01(planInput({
+  question: "What changed?", timeline: null,
+}));
+assert.equal(unboundChange.sections.observed_or_exact_basis, null);
+assert.deepEqual(unboundChange.internal_source_refs, []);
+assert.equal(unboundChange.source_completeness.status, "partial");
+for (const question of [
+  "What changed since I last looked?",
+  "What has changed since we last looked?",
+  "What changed since yesterday?",
+  guideBriefConversationCanonicalQuestionV01("meaningful_change", "Catch me up since my last visit."),
+]) {
+  for (const selectedTimeline of [null, timeline()]) {
+    const interval = buildGuideBriefConversationPlanV01(planInput({
+      question, guide: changeGuide, timeline: selectedTimeline,
+    }));
+    assert.equal(interval.routing.intent, "meaningful_change");
+    assert.equal(interval.availability, "unavailable");
+    assert.equal(interval.source_completeness.status, "unavailable");
+    assert.match(interval.direct_answer, /no confirmed comparison point/iu);
+    assert.equal(interval.direct_answer.includes(newChange), false);
+    assert.equal(interval.sections.observed_or_exact_basis, null);
+    assert.deepEqual(interval.internal_source_refs, []);
+    assert.equal(interval.answer_anchor, null);
+  }
+}
 
 const needsMe = buildGuideBriefConversationPlanV01(planInput({
   question: "Why does this need me?",

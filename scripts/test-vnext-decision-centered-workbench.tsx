@@ -684,6 +684,22 @@ try {
   assert.equal(delegatedResultHome.state, "result_ready");
   assert.equal(delegatedResultHome.primary_action?.label, "Review result");
 
+  const earlierResult = buildAIWorkplaneHomeViewV01({
+    access: "authenticated", loading: false, proposals: [], continuity: null,
+    guide: {
+      ...guide,
+      coordinate: {
+        ...guide.coordinate, result_available: true,
+        result_task: { relation: "different", goal: "Review English source" },
+        result_summary: "English source reviewed.",
+        goal: "Review French translation",
+      },
+    },
+  });
+  assert.equal(earlierResult.goal, "Review French translation");
+  assert.match(earlierResult.heading, /different/u);
+  assert.match(earlierResult.situation, /Review English source/u);
+
   const queue = buildAIWorkplaneQueueV01([
     {
       ...reviewListItem,
@@ -943,6 +959,47 @@ try {
   assert.equal(changeView.verification.unknown, 1);
   assert.equal(changeView.uncertainties.length <= 6, true);
   assert.deepEqual(changeView.authority, aiWorkplanePresentationAuthorityV01());
+
+  // The source may report its required checks passed while another check
+  // was blocked or unknown. Neither review should collapse this to success.
+  for (const status of ["passed", "failed", "blocked", "unknown", "skipped"] as const) {
+    const read = structuredClone(changeRead);
+    read.proposal.source_status.currentness = "fresh";
+    read.project_verify_reconciliation.completeness.status = "complete";
+    read.project_verify_reconciliation.criteria = reconciliation.criteria.slice(0, 1);
+    const receipt = read.source_run_receipts[0]!;
+    receipt.verification.status = "passed";
+    const required = { ...receipt.checks[0]!, required: true, status: "passed" as const };
+    receipt.checks = [required];
+    receipt.skipped_checks = [];
+    if (status === "skipped") {
+      receipt.skipped_checks.push({
+        check_id: "optional", required: false, reason: "Deferred", basis: "observed", source_refs: [],
+      });
+    } else {
+      receipt.checks.push({ ...required, check_id: "optional", required: false, status });
+    }
+    const reviewedChange = buildAIWorkplaneChangeReviewViewV01({
+      read, selected_candidate_id: read.candidates[0]!.candidate.candidate_id,
+    });
+    const detail = structuredClone(aiWorkplaneResultV01(productionSource));
+    detail.summary.verification_status = "passed";
+    detail.summary.check_counts = { passed: 1, failed: 0, blocked: 0, unknown: 0, skipped: 0 };
+    detail.summary.check_counts[status]++;
+    assert.equal(detail.criterion_assessment.status, "available");
+    detail.criterion_assessment.assessment.summary = {
+      ...detail.criterion_assessment.assessment.summary, unsatisfied: 0, unknown: 0,
+    };
+    for (const review of [reviewedChange, buildAIWorkplaneResultViewV01(detail)]) {
+      assert.equal(review.verification.status, status === "passed" ? "complete" : "partial");
+      assert.equal(review.verification.passed, 1 + Number(status === "passed"));
+      assert.equal(review.verification.failed, Number(status === "failed"));
+      assert.equal(review.verification.skipped, Number(status === "skipped"));
+      assert.equal(review.verification.blocked, Number(status === "blocked"));
+      assert.equal(review.verification.unknown_checks, Number(status === "unknown"));
+      assert.equal(review.verification.unknown, 0, "check and requirement uncertainty stay separate");
+    }
+  }
 
   const firstCandidate = changeRead.candidates[0]!;
   const secondCandidate = {

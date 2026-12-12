@@ -483,7 +483,7 @@ export function GuideBriefConversation({
       if (result.status === "resolved" && result.intent) {
         const plan = buildGuideBriefConversationPlanV01({
           ...sourceInput,
-          question: guideBriefConversationCanonicalQuestionV01(result.intent),
+          question: guideBriefConversationCanonicalQuestionV01(result.intent, input.utterance),
           conversation_context: input.currentContext,
         });
         if (plan.routing.intent !== result.intent) {

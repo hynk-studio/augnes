@@ -4,6 +4,7 @@ import { pendingDirectionReview } from "../project-direction-reconsideration";
 import {
   ordinaryActionLabelV02,
   publicGuideBriefTextV02,
+  savedResultStatusV01,
 } from "@/lib/vnext/guide-brief/public-guide-text";
 import {
   buildContinuityPinEligibilityV01,
@@ -20,6 +21,7 @@ import type {
 import type {
   ProjectHomeActivityItemV01,
   ProjectHomePendingAttentionItemV01,
+  ProjectHomeProjectionV01,
 } from "@/types/vnext/project-home";
 import type {
   ContinuityPinSupportedOwnerV01,
@@ -428,24 +430,24 @@ function projectLifecycleCompositionV01(
         requires_attention: true,
         attention_category: "project_activation",
         consequential_detail:
-          "Project-changing work remains blocked until you explicitly make this the current project.",
+          "Open protected work and authenticate this project to work in its own tab.",
         next_action: action,
       }),
       focus: "viewed_project_inactive",
       heading: `You are viewing ${name}`,
       situation: "Opening this link did not switch your current project.",
       material_note:
-        "Make this project active before changing controls or starting work.",
+        "Open protected work for this project and authenticate in its tab. Starting a run still requires separate permission.",
       continuity_summary:
-        "This viewed project needs explicit activation before project-changing work can continue.",
+        "You can work in this project's authenticated tab without changing the workspace default.",
       guide_action: action,
       action_reason:
-        "Project-changing work must stay bound to the active project.",
+        "Make this project active if you want workspace controls to use it by default.",
       project_management_emphasized: management,
       user_judgment: {
         question: `Should ${name} become the current project?`,
-        why: "Changing the active project changes where subsequent work is scoped.",
-        blocked: ["Starting or changing project-scoped work"],
+        why: "Changing the default leaves existing authenticated project tabs on their original projects.",
+        blocked: ["Using this project as the workspace default"],
       },
     });
   }
@@ -456,11 +458,7 @@ function delegatedCandidateV01(
   source: BlankStateSourceV01,
 ): ContinuityCandidateV01 {
   const delegated = source.delegated_work!;
-  const goal = textV01(
-    delegated.current.goal ??
-      source.projection?.coordination.task_frame.goal ??
-      "Delegated work",
-  );
+  const goal = textV01(delegated.current.goal ?? "Delegated work");
   const secondary = {
     label:
       delegated.stage === "result_ready" ? "Review result" : "View progress",
@@ -562,6 +560,9 @@ function delegatedCandidateV01(
     });
   }
   if (delegated.stage === "result_ready" && delegated.result?.review_href) {
+    const context = source.projection?.run_results.latest_result?.receipt_ref === delegated.result.receipt_ref
+      ? savedResultContextV01(source.projection)
+      : null;
     const action = linkActionV01(
       "Review result",
       delegated.result.review_href,
@@ -571,8 +572,8 @@ function delegatedCandidateV01(
       item: itemV01({
         family: "delegated_work",
         stable_basis: `delegated-result:${delegated.result.receipt_ref}`,
-        work_name: goal,
-        meaningful_state: "Trusted saved result ready for review",
+        work_name: context ? context.goal ?? "Latest saved result" : goal,
+        meaningful_state: context?.status ?? "Saved delegated result ready for review",
         requires_attention: true,
         attention_category: "result_review",
         last_change: change,
@@ -583,8 +584,8 @@ function delegatedCandidateV01(
         pinning: pinningInputV01(source, delegatedPinOwnerV01(source)),
       }),
       focus: "result_ready",
-      heading: "A result is ready",
-      situation: "The delegated Codex result was saved and is ready to review.",
+      heading: context?.status ?? "A delegated result is ready",
+      situation: context?.situation ?? "The delegated Codex result was saved and is ready to review.",
       material_note:
         "Result readiness comes from the trusted saved result, not host completion alone.",
       guide_action: action,
@@ -653,8 +654,9 @@ function currentRunCandidateV01(
 ): ContinuityCandidateV01 {
   const projection = source.projection!;
   const run = projection.run_results.current_run!;
+  const task = projection.coordination.task_frame;
   const goal = textV01(
-    projection.coordination.task_frame.goal ?? "Current work",
+    run.packet_ref && run.packet_ref === task.packet_id && task.goal ? task.goal : "Current work",
   );
   const action = linkActionV01(
     run.reconciliation_required ? "Review current work" : "View progress",
@@ -728,11 +730,36 @@ function currentRunCandidateV01(
   });
 }
 
+export function savedResultContextV01(projection: ProjectHomeProjectionV01) {
+  const result = projection.run_results.latest_result;
+  if (!result) return null;
+  const current = projection.coordination.task_frame;
+  const task = result.source_task;
+  // Titles can repeat across revisions. Only the exact validated source can
+  // establish that the saved result belongs to the current goal.
+  const relation = !task || !current.packet_id || !current.packet_fingerprint
+    ? "unknown" as const
+    : task.packet_id === current.packet_id && task.packet_fingerprint === current.packet_fingerprint
+      ? "current" as const
+      : "different" as const;
+  const goal = task ? textV01(task.goal) : null;
+  const status = savedResultStatusV01(relation);
+  const summary = textV01(result.summary);
+  return {
+    relation, goal, status, summary,
+    situation: relation !== "current" && current.goal
+      ? `Current goal · ${textV01(current.goal)}. ${status}${goal ? ` · ${goal}` : ""}. ${summary}`
+      : summary,
+    verification: { status: result.verification_status, ...result.check_counts },
+  };
+}
+
 function savedResultCandidateV01(
   source: BlankStateSourceV01,
 ): ContinuityCandidateV01 {
   const projection = source.projection!;
   const result = projection.run_results.latest_result!;
+  const context = savedResultContextV01(projection)!;
   const entry = projection.run_results.workbench_entry!;
   const action = linkActionV01(
     ordinaryActionLabelV02(entry.entry_state, entry.action_label),
@@ -744,25 +771,19 @@ function savedResultCandidateV01(
     item: itemV01({
       family: "saved_result",
       stable_basis: `saved-result:${result.receipt_ref}`,
-      work_name: textV01(
-        projection.coordination.task_frame.goal ?? "Latest saved result",
-      ),
-      meaningful_state: "Trusted saved result ready for review",
+      work_name: context.goal ?? "Latest saved result",
+      meaningful_state: context.status,
       requires_attention: true,
       attention_category: "result_review",
       last_change: {
-        summary: textV01(result.summary),
+        summary: context.summary,
         occurred_at: result.recorded_at,
       },
       consequential_detail: unresolved
         ? `${result.blocker_count} ${pluralV01(result.blocker_count, "blocker", "blockers")} and ${result.gap_count} ${pluralV01(result.gap_count, "open question", "open questions")} remain.`
         : "Execution completion is recorded, but verified task success remains a separate review judgment.",
       next_action: action,
-      verification: {
-        passed: result.check_counts.passed,
-        failed: result.check_counts.failed,
-        skipped: result.check_counts.skipped,
-      },
+      verification: context.verification,
       exact_detail_href: result.inspector_href,
       pinning: pinningInputV01(source, {
         kind: "managed_run",
@@ -770,8 +791,8 @@ function savedResultCandidateV01(
       }),
     }),
     focus: "result_ready",
-    heading: "A result is ready",
-    situation: textV01(result.summary),
+    heading: context.status,
+    situation: context.situation,
     material_note: unresolved
       ? `${result.blocker_count} ${pluralV01(result.blocker_count, "blocker", "blockers")} and ${result.gap_count} ${pluralV01(result.gap_count, "open question", "open questions")} remain.`
       : "Execution completion is recorded separately from verified task success.",
@@ -927,11 +948,8 @@ function recentChangeCandidateV01(
     item: itemV01({
       family: "recent_change",
       stable_basis: `${change.occurred_at}:${change.summary}`,
-      work_name: textV01(
-        source.projection?.coordination.task_frame.goal ??
-          "Recent project change",
-      ),
-      meaningful_state: "Meaningfully changed since the last review",
+      work_name: "Recent project change",
+      meaningful_state: "Recorded in the project history",
       last_change: {
         summary: textV01(change.summary),
         occurred_at: change.occurred_at,

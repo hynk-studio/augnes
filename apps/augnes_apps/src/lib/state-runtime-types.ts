@@ -1041,7 +1041,19 @@ export const GuideBriefResultSchema = z
       work_status: z.string(),
       result_available: z.boolean(),
       result_summary: z.string().nullable(),
-      verification: z.object({ passed: z.number(), failed: z.number(), skipped: z.number() }).nullable(),
+      // Earlier v0.2 runtimes omitted these fields. Absence does not mean zero.
+      result_task: z.object({
+        relation: z.enum(["current", "different", "unknown"]),
+        goal: z.string().nullable(),
+      }).nullable().optional(),
+      verification: z.object({
+        status: z.enum(["passed", "partial", "failed", "unknown", "not_run"]).optional(),
+        passed: z.number(),
+        failed: z.number(),
+        blocked: z.number().optional(),
+        unknown: z.number().optional(),
+        skipped: z.number(),
+      }).nullable(),
       material_blocker_or_uncertainty: z.string().nullable(),
       unresolved_user_judgment: z.string().nullable(),
       recent_meaningful_change: z.string().nullable(),

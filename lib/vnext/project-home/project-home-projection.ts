@@ -67,6 +67,7 @@ import {
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   readProjectRunResultDetailV01,
+  readProjectRunResultDetailWithTaskV01,
   readProjectRunResultOverviewV01,
 } from "@/lib/vnext/runtime/project-run-result-read-model";
 import {
@@ -821,6 +822,8 @@ function readTaskFrame(
         "empty",
         "No current TaskContextPacket is available for this project.",
       ),
+      packet_id: null,
+      packet_fingerprint: null,
       goal: null,
       success_criteria: [],
       non_goals: [],
@@ -856,6 +859,8 @@ function readTaskFrame(
         ? "The latest selected working context is expired and must not be treated as current."
         : "Task intent and selected working context are available from the latest exact packet.",
     ),
+    packet_id: packet.packet_id,
+    packet_fingerprint: packet.integrity.fingerprint,
     goal: safeSummary(packet.task.goal, TASK_GOAL_LIMIT),
     success_criteria: packet.task.success_criteria
       .slice(0, TASK_DETAIL_LIMIT)
@@ -2292,6 +2297,8 @@ function taskFrameError(): ProjectHomeProjectionV01["coordination"]["task_frame"
       "error",
       "Task intent and selected working context could not be validated safely.",
     ),
+    packet_id: null,
+    packet_fingerprint: null,
     goal: null,
     success_criteria: [],
     non_goals: [],
@@ -2338,16 +2345,19 @@ function projectHomeRunResultsV01(
   input: { workspace_id: string; project_id: string },
 ): ProjectHomeRunResultsV01 {
   const overview = readProjectRunResultOverviewV01(db, input);
-  const workbenchEntry = overview.latest_result
+  const linked = overview.latest_result
+    ? readProjectRunResultDetailWithTaskV01(db, {
+        ...input,
+        receipt_id: overview.latest_result.receipt_ref,
+      })
+    : null;
+  const workbenchEntry = linked
     ? (() => {
-        const detail = readProjectRunResultDetailV01(db, {
-          ...input,
-          receipt_id: overview.latest_result.receipt_ref,
-        });
+        const { detail } = linked;
         const origin = workbenchOrigin(detail.summary.mode);
         return createRunResultWorkbenchEntryV01({
           ...input,
-          receipt_id: overview.latest_result.receipt_ref,
+          receipt_id: detail.summary.receipt_ref,
           entry_state:
             detail.criterion_assessment.status === "available"
               ? "assessment"
@@ -2388,7 +2398,13 @@ function projectHomeRunResultsV01(
   return {
     state,
     current_run: overview.current_run,
-    latest_result: overview.latest_result,
+    latest_result: linked && {
+      ...linked.detail.summary,
+      source_task: linked.task && {
+        ...linked.task,
+        goal: safeSummary(linked.task.goal, TASK_GOAL_LIMIT),
+      },
+    },
     latest_result_state: overview.latest_result_state,
     workbench_entry: workbenchEntry,
   };

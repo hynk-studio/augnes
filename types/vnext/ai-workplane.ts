@@ -72,6 +72,8 @@ export interface AIWorkplaneVerificationViewV01 {
   label: string;
   passed: number;
   failed: number;
+  blocked: number;
+  unknown_checks: number;
   skipped: number;
   satisfied: number;
   unsatisfied: number;

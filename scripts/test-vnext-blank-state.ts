@@ -404,6 +404,11 @@ async function assertCompletedCardMarkup(
   assert.equal(link?.getAttribute("href"), delegatedHref, "Collapsed result card must open its exact project-scoped receipt");
   assert.equal(link?.closest("details"), null);
   assert.ok(card?.textContent?.includes(receipt.summary));
+  const uncertainty = card?.querySelector("[data-blank-state-uncertain-checks]");
+  assert.equal(uncertainty?.closest("details"), null);
+  assert.match(uncertainty?.textContent ?? "", /1 blocked, 1 unknown/u);
+  assert.match(card?.querySelector("[data-blank-state-verification]")?.textContent ?? "",
+    /partial.*2 passed, 0 failed, 1 blocked, 1 unknown, 1 skipped/u);
   assert.equal(home.querySelector("[data-current-host-run]"), null);
   assert.equal(home.querySelectorAll(primary).length, 1);
   assert.equal(home.querySelector(`.continuities-current-situation ${primary}`)?.getAttribute("href"), delegatedHref);
@@ -517,6 +522,8 @@ async function main() {
   );
   assert.equal(inactive.primary_action?.kind, "make_active");
   assert.equal(inactive.highlighted_item.attention_category, "project_activation");
+  assert.match(inactive.material_note ?? "", /authenticate in its tab/u);
+  assert.match(inactive.continuity_summary, /without changing the workspace default/u);
 
   const missingRoot = view(source(projection({ root: "missing" }), {
     recent_projects: [recentEntry({ root_availability: "missing", is_active: true })],
@@ -650,7 +657,7 @@ async function main() {
     artifact_count: 1,
     command_count: 1,
     action_count: 1,
-    check_counts: { passed: 2, failed: 0, blocked: 0, unknown: 0, skipped: 1 },
+    check_counts: { passed: 2, failed: 0, blocked: 1, unknown: 1, skipped: 1 },
     blocker_count: 0,
     gap_count: 1,
     trust_label: "observed",
@@ -670,14 +677,19 @@ async function main() {
   assert.equal(resultReady.highlighted_item.attention_category, "result_review");
   assert.equal(resultReady.situation.includes("RunReceipt"), false);
   assert.equal(resultReady.situation.includes("CriterionAssessment"), false);
-  assert.deepEqual(resultReady.highlighted_item.verification, { passed: 2, failed: 0, skipped: 1 });
+  assert.deepEqual(resultReady.highlighted_item.verification, { status: "partial", ...latestResult.check_counts });
   const delegatedResult = delegatedWork("result_ready");
   const delegatedReviewHref = delegatedResult.result!.review_href;
   const combinedResult = view(source(projection({
-    result: { ...latestResult, review_href: delegatedReviewHref },
+    result: {
+      ...latestResult, review_href: delegatedReviewHref,
+      receipt_ref: delegatedResult.result!.receipt_ref,
+      source_task: { packet_id: "task:A", packet_fingerprint: "fingerprint:A", goal: "Review English source" },
+    },
     entry: { ...resultEntry, href: delegatedReviewHref },
   }), { delegated_work: delegatedResult }));
   assert.equal(combinedResult.known_continuity_item_count, 1);
+  assert.equal(combinedResult.highlighted_item.work_name, "Review English source");
   assert.equal(
     combinedResult.highlighted_item.last_meaningful_change?.summary,
     latestResult.summary,
@@ -1020,6 +1032,7 @@ async function main() {
   );
 
   const recentChange = view(source(projection({
+    goal: "Separate work",
     recent: [{
       activity_kind: "review_decision",
       summary: "The verification plan changed",
@@ -1031,6 +1044,8 @@ async function main() {
   })));
   assert.equal(recentChange.known_attention_count, 0);
   assert.equal(recentChange.highlighted_item.source_family, "continuation");
+  assert.notEqual(recentChange.continuity_items[0]?.work_name, "Separate work");
+  assert.doesNotMatch(recentChange.continuity_items[0]!.meaningful_state, /since/u);
   assert.equal(
     recentChange.continuity_items[0]?.source_family,
     "recent_change",
@@ -1345,7 +1360,7 @@ async function main() {
   assert.equal(missing.projection?.project_summary.root_availability, "missing");
 
   console.log(JSON.stringify({
-    assertion_sites: 177,
+    assertion_sites: 185,
     rendered_completed_result_cards: true,
     rendered_guide_brief: true,
     blank_state_focuses: [

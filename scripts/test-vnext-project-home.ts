@@ -919,6 +919,30 @@ async function historyGrowthRegression() {
         const home = await readProjectHomeProjectionV01(database, project, {
           now: () => fixedGeneratedAt,
         });
+        if (kind === "proposal" && count === 1) {
+          const original = {
+            packet_id: material.prior_packet.packet_id,
+            packet_fingerprint: material.prior_packet.integrity.fingerprint,
+            goal: material.prior_packet.task.goal,
+          };
+          assert.deepEqual(home.run_results.latest_result?.source_task, original);
+          assert.equal(home.coordination.task_frame.packet_id, original.packet_id);
+          const copy = new Database(database.serialize());
+          try {
+            const next = insertTaskContextPacket(copy, project.workspace_id, project.project_id, {
+              marker: "A separate task prepared after the result",
+              perspective_ref: "perspective:next-task",
+              generated_at: fixedGeneratedAt,
+              expires_at: null,
+            });
+            const resumed = await readProjectHomeProjectionV01(copy, project, { now: () => fixedGeneratedAt });
+            assert.equal(resumed.coordination.task_frame.packet_id, next.packet_id);
+            assert.equal(resumed.coordination.task_frame.packet_fingerprint, next.integrity.fingerprint);
+            assert.deepEqual(resumed.run_results.latest_result?.source_task, original);
+          } finally {
+            copy.close();
+          }
+        }
         const recovery = kind === "transition" && count !== 129
           ? null : validateRecoveryCanonicalDatabaseV01(database);
         if (recovery) assert.equal(recovery.status, "valid", `${kind}:${count}:${recovery.code}`);
@@ -1713,6 +1737,7 @@ async function main() {
       compatibilityReceipt.receipt_id,
     );
     assert.equal(compatibilityHome.run_results.latest_result?.mode, "unknown");
+    assert.equal(compatibilityHome.run_results.latest_result?.source_task, null);
     const compatibilityAttention = compatibilityHome.attention.items.find(
       (item) => item.attention_id === `result:${compatibilityReceipt.receipt_id}`,
     );

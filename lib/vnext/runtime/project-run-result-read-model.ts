@@ -131,6 +131,15 @@ export function readProjectRunResultDetailV01(
   db: Database.Database,
   input: { workspace_id: string; project_id: string; receipt_id: string },
 ): ProjectRunResultDetailV01 {
+  return readProjectRunResultDetailWithTaskV01(db, input).detail;
+}
+
+// Project Home needs the task that produced this receipt. Keep the validated
+// binding and the detail on the same read, without exposing the packet in the API.
+export function readProjectRunResultDetailWithTaskV01(
+  db: Database.Database,
+  input: { workspace_id: string; project_id: string; receipt_id: string },
+) {
   const binding = readProjectRunResultSourceBindingV01(db, input);
   const { receipt, packet, criterion_assessment: criterionAssessment } = binding;
   const summary = projectReceiptSummaryV01(receipt);
@@ -170,7 +179,7 @@ export function readProjectRunResultDetailV01(
         ref.ref_type.startsWith("native_host_"),
     ),
   ]);
-  return {
+  const detail: ProjectRunResultDetailV01 = {
     read_model_version: PROJECT_RUN_RESULT_READ_MODEL_VERSION_V01,
     workspace_id: input.workspace_id,
     project_id: input.project_id,
@@ -253,6 +262,14 @@ export function readProjectRunResultDetailV01(
       evidence_accepted: false,
       work_closed: false,
       semantic_state_changed: false,
+    },
+  };
+  return {
+    detail,
+    task: packet && {
+      packet_id: packet.packet_id,
+      packet_fingerprint: packet.integrity.fingerprint,
+      goal: packet.task.goal,
     },
   };
 }

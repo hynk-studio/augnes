@@ -1610,6 +1610,11 @@ function ContinuityItem({
           >
             {item.meaningful_state}
           </p>
+          {item.verification && (item.verification.blocked > 0 || item.verification.unknown > 0) ? (
+            <p className="blank-state-meta" data-blank-state-uncertain-checks="true">
+              Checks · {item.verification.blocked} blocked, {item.verification.unknown} unknown
+            </p>
+          ) : null}
         </div>
         <div className="continuities-item-entry">
           {item.last_meaningful_change ? (
@@ -1669,8 +1674,11 @@ function ContinuityItem({
                 className="blank-state-meta"
                 data-blank-state-verification="true"
               >
-                Verification: {item.verification.passed} passed,{" "}
+                Verification ({item.verification.status.replaceAll("_", " ")}):{" "}
+                {item.verification.passed} passed,{" "}
                 {item.verification.failed} failed,{" "}
+                {item.verification.blocked} blocked,{" "}
+                {item.verification.unknown} unknown,{" "}
                 {item.verification.skipped} skipped.
               </p>
             ) : null}

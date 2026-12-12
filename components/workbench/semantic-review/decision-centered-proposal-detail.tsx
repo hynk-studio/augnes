@@ -1823,6 +1823,8 @@ function SelectedWorkSupport({
   const checks =
     view.verification.passed +
     view.verification.failed +
+    view.verification.blocked +
+    view.verification.unknown_checks +
     view.verification.skipped;
   const requirements =
     view.verification.satisfied +
@@ -1871,6 +1873,14 @@ function SelectedWorkSupport({
           <DataPoint
             label="Checks failed"
             value={String(view.verification.failed)}
+          />
+          <DataPoint
+            label="Checks blocked"
+            value={String(view.verification.blocked)}
+          />
+          <DataPoint
+            label="Checks with unknown results"
+            value={String(view.verification.unknown_checks)}
           />
           <DataPoint
             label="Checks skipped"

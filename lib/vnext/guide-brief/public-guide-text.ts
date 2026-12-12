@@ -1,3 +1,9 @@
+export function savedResultStatusV01(relation: "current" | "different" | "unknown" | undefined): string {
+  if (relation === "current") return "Result ready for review";
+  if (relation === "different") return "Result for a different task or revision";
+  return "Saved result with no confirmed link to the current task";
+}
+
 export function publicGuideBriefTextV02(value: string): string {
   const redacted = value
     .replace(/(?:file:\/\/)?\/(?:Users|home)\/[^\s,;)'"<>]+/giu, "[private path]")

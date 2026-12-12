@@ -1,4 +1,5 @@
 import { projectClientHref } from "../project-client-href";
+import { savedResultStatusV01 } from "../guide-brief/public-guide-text";
 import type { VNextOperatorPilotProjectContinuityV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import type { VNextOperatorPilotReviewListItemV01 } from "@/lib/vnext/runtime/operator-pilot-review-material";
 import type { ProjectRunResultDetailV01 } from "@/types/vnext/project-run-result";
@@ -160,7 +161,7 @@ export function buildAIWorkplaneHomeViewV01(input: {
     return state(
       base,
       "result_ready",
-      "A result is ready",
+      "A delegated result is ready",
       delegated.current.situation,
       delegated.current.latest_checkpoint,
       {
@@ -260,14 +261,15 @@ export function buildAIWorkplaneHomeViewV01(input: {
   }
 
   if (guide.coordinate.result_available) {
+    const task = guide.coordinate.result_task;
     const href = guide.primary_guidance.href?.startsWith("/workbench/")
       ? guide.primary_guidance.href
       : "/workbench/semantic-review";
     return state(
       base,
       "result_ready",
-      "A result is ready to review",
-      guide.coordinate.result_summary ?? guide.coordinate.work_status,
+      savedResultStatusV01(task?.relation),
+      [task?.goal, guide.coordinate.result_summary ?? guide.coordinate.work_status].filter(Boolean).join(" · "),
       guide.coordinate.material_blocker_or_uncertainty,
       { kind: "link", label: queue.length > 0 ? "Review suggested change" : "Review result", href },
     );
@@ -493,42 +495,49 @@ export function buildAIWorkplaneResultViewV01(
   };
 }
 
+function reviewChecks(
+  counts: ProjectRunResultDetailV01["summary"]["check_counts"],
+  reportedPassed: boolean,
+) {
+  const { passed, failed, blocked, unknown: unknown_checks, skipped } = counts;
+  const issues = [
+    ...(failed ? [`Failed checks · ${failed}`] : []),
+    ...(blocked ? [`Blocked checks · ${blocked}`] : []),
+    ...(unknown_checks ? [`Checks with unknown results · ${unknown_checks}`] : []),
+    ...(skipped ? [`Skipped checks · ${skipped}`] : []),
+  ];
+  if (!reportedPassed && !issues.length) issues.push("Source verification has not passed");
+  return { counts: { passed, failed, blocked, unknown_checks, skipped }, issues };
+}
+
 function verificationFromChange(
   read: SemanticReviewProposalDetailV01,
 ): AIWorkplaneVerificationViewV01 {
   const criteria = read.project_verify_reconciliation.criteria.map((entry) => entry.criterion);
-  const passed = read.source_run_receipts.reduce(
-    (count, receipt) => count + receipt.checks.filter((check) => check.status === "passed").length,
-    0,
-  );
-  const failed = read.source_run_receipts.reduce(
-    (count, receipt) => count + receipt.checks.filter((check) => check.status === "failed").length,
-    0,
-  );
-  const skipped = read.source_run_receipts.reduce(
-    (count, receipt) => count + receipt.skipped_checks.length,
-    0,
-  );
+  const counts = { passed: 0, failed: 0, blocked: 0, unknown: 0, skipped: 0 };
+  for (const receipt of read.source_run_receipts) {
+    for (const check of receipt.checks) counts[check.status]++;
+    counts.skipped += receipt.skipped_checks.length;
+  }
+  const checks = reviewChecks(counts, read.source_run_receipts.every((receipt) => receipt.verification.status === "passed"));
   const satisfied = criteria.filter((entry) => entry.status === "satisfied").length;
   const unsatisfied = criteria.filter((entry) => entry.status === "unsatisfied").length;
   const unknown = criteria.filter((entry) => entry.status === "unknown").length;
   const complete =
     read.project_verify_reconciliation.completeness.status === "complete" &&
     read.proposal.source_status.currentness === "fresh" &&
-    failed === 0 && unsatisfied === 0 && unknown === 0;
+    checks.issues.length === 0 && unsatisfied === 0 && unknown === 0;
   const unavailable = read.source_run_receipts.length === 0 && criteria.length === 0;
   return {
     status: unavailable ? "unavailable" : complete ? "complete" : "partial",
     label: unavailable ? "Verification unavailable" : complete ? "Verification complete" : "Verification is partial",
-    passed,
-    failed,
-    skipped,
+    ...checks.counts,
     satisfied,
     unsatisfied,
     unknown,
     source_current: read.proposal.source_status.currentness === "fresh",
     blockers: boundedUnique([
-      ...(failed > 0 ? [`${failed} checks failed`] : []),
+      ...checks.issues,
       ...(unsatisfied > 0 ? [`${unsatisfied} requirements were not satisfied`] : []),
       ...(unknown > 0 ? [`${unknown} requirements are not confirmed`] : []),
       ...(read.project_verify_reconciliation.completeness.status !== "complete"
@@ -542,28 +551,25 @@ function verificationFromChange(
 }
 
 function verificationFromResult(result: ProjectRunResultDetailV01): AIWorkplaneVerificationViewV01 {
+  const checks = reviewChecks(result.summary.check_counts, result.summary.verification_status === "passed");
   const assessment = result.criterion_assessment.status === "available"
     ? result.criterion_assessment.assessment.summary
     : null;
   const complete =
-    result.summary.verification_status === "passed" &&
-    result.summary.check_counts.failed === 0 &&
+    checks.issues.length === 0 &&
     (assessment?.unsatisfied ?? 0) === 0 &&
     (assessment?.unknown ?? 0) === 0;
   const unavailable = result.criterion_assessment.status === "unavailable";
   return {
     status: unavailable ? "unavailable" : complete ? "complete" : "partial",
     label: unavailable ? "Verification unavailable" : complete ? "Verification complete" : "Verification needs attention",
-    passed: result.summary.check_counts.passed,
-    failed: result.summary.check_counts.failed,
-    skipped: result.summary.check_counts.skipped,
+    ...checks.counts,
     satisfied: assessment?.satisfied ?? 0,
     unsatisfied: assessment?.unsatisfied ?? 0,
     unknown: assessment?.unknown ?? 0,
     source_current: true,
     blockers: boundedUnique([
-      ...(result.summary.check_counts.failed > 0 ? [`${result.summary.check_counts.failed} checks failed`] : []),
-      ...(result.summary.check_counts.skipped > 0 ? [`${result.summary.check_counts.skipped} checks were skipped`] : []),
+      ...checks.issues,
       ...result.blockers.map((item) => item.summary),
     ], 5),
   };
