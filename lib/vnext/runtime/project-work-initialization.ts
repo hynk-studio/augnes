@@ -5,7 +5,7 @@ import type { ProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import { parseWorkHandoff, readWorkHandoff, handoffCheck } from "../work-handoff";
 import { rootBinding } from "./stateless-source-review";
 import { effectiveDirection, assertPacketDirectionCurrent, readPacketDirectionInterpretation } from "../persistence/project-direction-store";
-import { hasProspectiveInput, SELECTED_SOURCE_INSPECTION } from "../prospective-agenda";
+import { hasProspectiveInput } from "../prospective-agenda";
 import { readProspectiveReviewEvidence } from "@/lib/temporal-interpretation/prospective-conditions";
 import { accessSync, constants, statSync } from "node:fs";
 
@@ -40,6 +40,7 @@ import {
 import {
   VNextOperatorPilotContinuityErrorV01,
   inspectVNextOperatorPilotPacketLineagesV01,
+  resolveCurrentProjectWorkLineageV01,
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
@@ -389,32 +390,9 @@ function readProjectWorkInitializationStrictV01(
       if (invalidReason) invalidPacketReasons.push(invalidReason);
       return [];
     }
-    return [{ packet, lineage_kind: lineage.lineage_kind,
-      prepared_from_result: lineage.lineage_kind === "authored_successor_task" ? lineage.prepared_from_result : undefined,
-      projection_current: lineage.projection_current, prior_packet: lineage.prior_packet }];
+    return [lineage];
   });
-  // A sparse predecessor may still select only current state. Work succession
-  // comes from validated packet lineage, not equality with all canonical state.
-  const semanticPredecessors = new Set(inspected.flatMap((entry) => [
-    ...((entry.lineage_kind === "stateless_review_terminal_successor" || entry.lineage_kind === "stateless_review_replacement" || entry.lineage_kind === "semantic_transition" || entry.lineage_kind === "authored_successor_task") && entry.prior_packet
-      ? [`${entry.prior_packet.packet_id}|${entry.prior_packet.packet_fingerprint}`] : []),
-    // The validated bounded preparation compiler retains its exact source
-    // packet as lineage, not a competing current task.
-    ...(entry.packet.compatibility.source_contracts.includes(SELECTED_SOURCE_INSPECTION)
-      ? entry.packet.compatibility.source_refs.filter(ref => ref.ref_type === "task_context_packet" &&
-        ref.compatibility_namespace === "vnext_bounded_automation_context_compiler.v0.1").map(ref => `${ref.external_id}|${ref.source_ref}`) : []),
-  ]));
-  const currentCandidates = inspected.filter((entry) =>
-    entry.projection_current &&
-    !semanticPredecessors.has(`${entry.packet.packet_id}|${entry.packet.integrity.fingerprint}`),
-  );
-  const current = currentCandidates
-    .sort(
-      (left, right) =>
-        left.packet.generated_at.localeCompare(right.packet.generated_at) ||
-        left.packet.packet_id.localeCompare(right.packet.packet_id),
-    )
-    .at(-1);
+  const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(inspected);
   const duplicateInitialCandidate = Boolean(
     current?.lineage_kind === "initial_user_defined" &&
       validInitialPacketCount > 1,
@@ -434,7 +412,6 @@ function readProjectWorkInitializationStrictV01(
   );
   if (
     current &&
-    currentCandidates.length === 1 &&
     !duplicateInitialCandidate &&
     !invalidBlocksCurrent
   ) {
@@ -485,7 +462,7 @@ function readProjectWorkInitializationStrictV01(
       state,
       reason,
       current_work: structuredClone(current.packet.task),
-      ...(dependencies.include_result_basis && taskOrigin?.prepared_from_result ? { prepared_from_result: taskOrigin.prepared_from_result } : {}),
+      ...(dependencies.include_result_basis && taskOrigin?.lineage_kind === "authored_successor_task" && taskOrigin.prepared_from_result ? { prepared_from_result: taskOrigin.prepared_from_result } : {}),
       ...(previous ? { previous_preparation: {
         goal: previous.packet.task.goal, packet_fingerprint: previous.packet.integrity.fingerprint, marked_complete: false as const,
       } } : {}),
@@ -524,7 +501,7 @@ function readProjectWorkInitializationStrictV01(
     };
   }
   const unresolvedReason: ProjectWorkInitializationV01["reason"] =
-    currentCandidates.length > 1 ||
+    ambiguous ||
     duplicateInitialCandidate ||
     validInitialPacketCount > 1
       ? "multiple_current_packet_candidates"

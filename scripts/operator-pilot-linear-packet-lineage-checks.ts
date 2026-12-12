@@ -9,6 +9,9 @@ import Database from "better-sqlite3";
 import { readVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import { compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
 import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
+import { projectVNextOperatorPilotContinuityV01, readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
+import { readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
+import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
 import type { EpisodeDeltaProposalV01 } from "../types/vnext/episode-delta-proposal";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 import { buildVNextOperatorBrowserFixtureV01, type VNextOperatorBrowserFixtureManifestV01 } from "./vnext-operator-browser-fixture-builder-v0-1";
@@ -61,8 +64,19 @@ export function assertOperatorPilotLinearPacketLineageV01(
     const read = () => readVNextOperatorPilotProposalDurableLineageV01(db!, {
       config, proposal, clock: { now: () => generatedAt },
     });
-    // The predecessor fails naturally here: the actual reader rejects multiple
-    // packets before recognizing their already validated A -> B -> C ancestry.
+    const continuity = () => projectVNextOperatorPilotContinuityV01(db!, {
+      config, clock: { now: () => generatedAt },
+    });
+    const initialization = () => readProjectWorkInitializationV01(db!, config, { root_available: () => true });
+    const assertLinearTip = () => {
+      const expected = third.later_packet;
+      const binding = continuity().latest_compiled_packet;
+      assert.equal(binding?.packet_id, expected.packet_id);
+      assert.equal(binding?.packet_fingerprint, expected.integrity.fingerprint);
+      assert.equal(initialization().current_packet?.packet_fingerprint, expected.integrity.fingerprint);
+      assert.equal(validateRecoveryCanonicalDatabaseV01(db!).status, "valid");
+    };
+    assertLinearTip();
     const lineage = read();
     const chain = lineage.chains.find(entry =>
       entry.transition.receipt_id === manifest.transition_receipt_id);
@@ -89,8 +103,18 @@ export function assertOperatorPilotLinearPacketLineageV01(
           clock: { now: () => new Date(Date.parse(generatedAt) + 1_000).toISOString() },
         }))();
       assert.equal(branched.status, "inserted");
+      const fork = logicalDatabaseState(db);
+      const unresolved = initialization();
+      assert.equal(unresolved.reason, "multiple_current_packet_candidates");
+      assert.equal(unresolved.current_packet, null);
+      assert.equal(unresolved.mutation_eligible, false);
+      assert.throws(continuity, (error: unknown) => hasCode(error, "operator_pilot_current_packet_ambiguous"));
+      assert.throws(() => readCurrentProjectWorkPacketLineageV01(db!, config),
+        (error: unknown) => hasCode(error, "operator_pilot_current_packet_ambiguous"));
       assert.throws(read, (error: unknown) => hasCode(error,
         "operator_pilot_workbench_lineage_packet_relation_ambiguous"));
+      assert.equal(validateRecoveryCanonicalDatabaseV01(db).code, "database_reader_incompatible");
+      assert.equal(logicalDatabaseState(db), fork, "No reader rewrites a branch to resolve ambiguity");
     } finally { db.exec("ROLLBACK TO disconnected_compiled_sibling; RELEASE disconnected_compiled_sibling"); }
     assert(logicalDatabaseState(db) === beforeBranch,
       "Sibling refusal and rollback preserve the complete schema and every stored row");
@@ -128,6 +152,7 @@ export function assertOperatorPilotLinearPacketLineageV01(
     db = new Database(databasePath, { fileMustExist: true });
     db.pragma("foreign_keys = ON");
     const reopened = read();
+    assertLinearTip();
     assert(reopened.chains.some(entry => entry.transition.receipt_id === manifest.transition_receipt_id &&
       entry.compiled_packet?.packet_id === third.later_packet.packet_id), "Reopen retains the exact linear successor");
     assert(logicalDatabaseState(db) === beforeReopen,
