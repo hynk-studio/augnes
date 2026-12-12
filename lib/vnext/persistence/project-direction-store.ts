@@ -195,6 +195,13 @@ export function appendOwnerContinuationDecision(db: Database.Database, value: Di
   return appendContinuationRecord(db, value);
 }
 function insertDirectionRecord<T extends DirectionRecord>(db: Database.Database, value: T): DirectionEntry<T> {
+  if (value.kind === "revocation") {
+    // Both renewal and explicit withdrawal close the old grant inclusively.
+    // A child project can have used it later than the issuer's own history.
+    const lastUse = db.prepare("SELECT MAX(recorded_at) AS at FROM vnext_project_direction_records WHERE workspace_id=? AND kind IN ('decision','proposal','return') AND json_extract(body_json,'$.authority_ref')=?")
+      .get(value.workspace_id, value.grant_ref) as { at: string | null };
+    directionCheck(!lastUse.at || lastUse.at < value.at, "revocation_time_conflict");
+  }
   const reference = hash(canonical(value));
   db.prepare("INSERT INTO vnext_project_direction_records(workspace_id,project_id,kind,ref,recorded_at,body_json) VALUES (?,?,?,?,?,?)").run(value.workspace_id,value.project_id,value.kind,reference,value.at,canonical(value));
   return { ref: reference, value };
@@ -208,11 +215,6 @@ export function revokeDirectionGrant(db: Database.Database, value: DirectionRevo
   directionCheck(grant?.value.kind === "grant" && grant.value.at <= value.at && canonical(grant.value.issuer) === canonical(value.principal), "grant_scope_conflict", 403);
   const prior = records.find((r): r is DirectionEntry<DirectionRevocation> => r.value.kind === "revocation" && r.value.grant_ref === value.grant_ref);
   if (prior) { directionCheck(prior.value.at <= value.at, "revocation_time_conflict"); return prior; }
-  // The existing historical contract uses inclusive timestamp cutoffs. Never
-  // backdate withdrawal onto an already committed use (including a clock tie).
-  const lastUse = db.prepare("SELECT MAX(recorded_at) AS at FROM vnext_project_direction_records WHERE workspace_id=? AND kind IN ('decision','proposal','return') AND json_extract(body_json,'$.authority_ref')=?")
-    .get(value.workspace_id, value.grant_ref) as { at: string | null };
-  directionCheck(!lastUse.at || lastUse.at < value.at, "revocation_time_conflict");
   directionCheck(records.length < COMPLETE_HISTORY_LIMIT, "history_bound");
   return insertDirectionRecord(db, value);
 }
