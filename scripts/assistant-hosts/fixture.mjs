@@ -188,8 +188,7 @@ export function checkOverview(data, first, last) {
   return request;
 }
 
-export async function webSession({origin, worker, auth, data}) {
-  const page = '/account/overview';
+export async function webSession({origin, worker, auth, data}, page = '/account/overview') {
   let cookie = '';
   const get = (path, method = 'GET') => worker.mf.dispatchFetch(origin + path, {
     method, redirect: 'manual', headers: {...(cookie && {cookie}), ...(method === 'POST' && {origin})},

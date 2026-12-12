@@ -295,6 +295,12 @@ authority on the public Worker. A new visitor chooses **Sign in with email** at 
 address, completes hosted AuthKit sign-in and returns to their shared-work home.
 An existing grant link returns to that work after sign-in.
 
+With JavaScript enabled, email sign-in keeps a project link to a particular
+work or cited note. A shared work link can also reopen a cited note within
+its grant. Augnes checks access again and matches the cited revision, fingerprint
+and note before showing it. A link to a later page of shared work or assistant
+connections resumes at that cursor within the signed-in account's own list.
+
 For an authorized, isolated hosted trial:
 
 1. Build the public Worker with `npm run web:build:recipient`. The generated

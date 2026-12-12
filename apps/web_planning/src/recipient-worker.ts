@@ -1,11 +1,12 @@
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
-import { emailApplicantMode, listingProjectId, login, mcpConnectionsEnabled, mcpConnectionsPath, sharedHomeEnabled } from './access';
+import { emailApplicantMode, listingProjectId, login, mcpConnectionsPath, recipientListEntry, sharedHomeEnabled } from './access';
 import { recipientEnvironmentForOrigin, type RecipientEnvironment } from './recipient-origins';
 import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
-import { hash, UUID } from './contract';
+import { FINGERPRINT, hash, UUID } from './contract';
+import { requestText } from './request-json';
 import { rememberWorkspaceVisit, workspaceVisitCookie } from './workspace-home';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
@@ -68,8 +69,7 @@ function redirect(location:string) {
 }
 function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(typeof value!=='string')return false;
-  if(value===mcpConnectionsPath)return mcpConnectionsEnabled(env);
-  if(['/','/projects','/shared-work'].includes(value) || isAccountOverviewEntry(value))return true;
+  if(['/','/projects'].includes(value) || recipientListEntry(value,env) || isAccountOverviewEntry(value))return true;
   const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
   if(uuidAfter('/continue/'))return true;
   if(uuidAfter('/apply/'))return emailApplicantMode(env);
@@ -77,6 +77,22 @@ function entryPath(value:unknown,env:RecipientEnvironment):value is string {
     value==='/file-requests' || uuidAfter('/file-requests?cursor=') ||
     uuidAfter('/participate/') || uuidAfter('/?project='));
 }
+// Fragments never reach the initial GET. Carry only the two addresses the
+// authenticated readers understand, inside the existing sealed PKCE flow.
+// The shared reader only accepts a pinned citation within its grant.
+const workPrefix='^#work='+UUID.source.slice(1,-1);
+const digest=FINGERPRINT.source.slice(1,-1);
+const citation='&revision=([1-9][0-9]{0,15})&fingerprint='+digest+'&note='+digest;
+const projectLocation=new RegExp(workPrefix+'(?:'+citation+')?$');
+const sharedLocation=new RegExp(workPrefix+citation+'$');
+function locationPattern(entry:string) {
+  return entry.startsWith('/?project=')?projectLocation:entry.startsWith('/continue/')?sharedLocation:undefined;
+}
+function validLocation(entry:string,fragment:string) {
+  const match=locationPattern(entry)?.exec(fragment);
+  return !!match && (!match[1] || Number.isSafeInteger(Number(match[1])));
+}
+
 const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta feedback</summary>
   <p>If your email code hasn't arrived, check the address you entered and your spam folder.
   After an interrupted sign-in, open the home page in the same browser to check your session.
@@ -86,11 +102,17 @@ const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta fe
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
-function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>) {
+function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>,pattern?:RegExp) {
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
-  const loginForm='<form method="post" action="'+action+'"><button>'+button+'</button></form>';
+  const nonce=pattern?crypto.randomUUID():null;
+  const capture=pattern?`<script nonce="${nonce}">
+    document.currentScript.previousElementSibling.addEventListener('formdata',event=>{
+      if(${pattern}.test(location.hash))event.formData.set('location',location.hash);
+    });
+  </script>`:'';
+  const loginForm='<form method="post" action="'+action+'"><button>'+button+'</button></form>'+capture;
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body=entry ? `<div class="entry-feature"><div><h1>${entry.title}</h1><p>${entry.description}</p>
     <ul class="entry-routes" aria-label="Ways to use Augnes">
@@ -110,6 +132,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     (entry?.title??title)+' · Augnes</title>'+alternate+'<link rel="stylesheet" href="/auth/style.css"></head><body>'+publicBrowseHeader+'<main class="public-entry">'+
     body+signInHelp+'</main></body></html>',
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
+      ...(nonce ? {'Content-Security-Policy':headers['Content-Security-Policy']+`; script-src 'nonce-${nonce}'`} : {}),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
 async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
@@ -117,7 +140,7 @@ async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|40
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
-    undefined,path==='/'?await publicEntry(env):undefined);
+    undefined,path==='/'?await publicEntry(env):undefined,locationPattern(path));
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);
@@ -164,7 +187,17 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
     if(path==='/auth/login'){
       const next=url.searchParams.get('next')??'/';
       if(!entryPath(next,env) || [...url.searchParams.keys()].some(k=>k!=='next') || url.searchParams.getAll('next').length>1)return denied(400);
-      const flow=await service.createSignIn(undefined,{returnPathname:next});
+      let fragment:string|undefined;
+      const body=request.body?await requestText(request,512).catch(()=>null):'';
+      if(body===null)return denied(400);
+      if(body){
+        if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')return denied(400);
+        const fields=new URLSearchParams(body);
+        const value=fields.get('location');
+        if(fields.size!==1 || !value || !validLocation(next,value))return denied(400);
+        fragment=value;
+      }
+      const flow=await service.createSignIn(undefined,{returnPathname:next,state:fragment});
       const response=withCookies(redirect(flow.url),flow.headers);
       const names=(request.headers.get('Cookie')??'').split(';').map(part=>part.trim().split('=',1)[0])
         .filter(name=>name.startsWith(cookiePrefix)).map(name=>name.slice(cookiePrefix.length));
@@ -192,7 +225,10 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
         const response=withCookies(await signin('/',env,403),(await service.clearSession(undefined)).headers);
         return withCookies(response,(await service.clearPendingVerifier(undefined,{state})).headers);
       }
-      const destination=entryPath(result.returnPathname,env)?result.returnPathname:'/';
+      // This is a navigation hint only. Re-enter through the usual project or
+      // grant authorization and exact work/revision checks after the redirect.
+      const entry=entryPath(result.returnPathname,env)?result.returnPathname:'/';
+      const destination=result.state && validLocation(entry,result.state)?entry+result.state:entry;
       const response=withCookies(redirect(destination),result.headers);
       return destination==='/'?response:rememberWorkspaceVisit(response,workspaceVisitCookie(request,env,hash(email)));
     } catch {

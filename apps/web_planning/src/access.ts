@@ -54,6 +54,19 @@ export function sharedHomeEnabled(env:Environment) {
   return projectEntryEnabled(env) && env.PUBLIC_SUCCESSION_MODE==='verified-email-home-v1';
 }
 
+// The sign-in return and the subsequent cross-site document navigation must
+// admit the same list links. A cursor only positions the signed-in user's list.
+export function recipientListEntry(path:string,env:Environment) {
+  if(path==='/shared-work')return true;
+  const shared='/shared-work?cursor=';
+  if(path.startsWith(shared))return UUID.test(path.slice(shared.length));
+  if(!mcpConnectionsEnabled(env))return false;
+  if(path===mcpConnectionsPath)return true;
+  const connections=mcpConnectionsPath+'?cursor=';
+  if(!path.startsWith(connections))return false;
+  return FINGERPRINT.test(path.slice(connections.length).replace(/^sha256%3[aA]/,'sha256:'));
+}
+
 export async function requireSharedHomeSchema(db:Database) {
   const ready=await db.prepare(`SELECT 1 FROM web_planning_schema WHERE version=6 AND EXISTS
     (SELECT 1 FROM sqlite_master WHERE type='index' AND name='web_planning_continuation_recipient')`).first();
@@ -160,7 +173,7 @@ export function authorizeSharedHome(request:Request,env:Environment,principal:Pr
   const fileRequests=principal.ingress==='public-recipient' && betaEnabled(env) && url.pathname==='/file-requests'
     && (!url.search || url.searchParams.size===1 && UUID.test(url.searchParams.get('cursor')??''));
   const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests ||
-    (principal.ingress==='public-recipient' && !url.search && url.pathname===mcpConnectionsPath && mcpConnectionsEnabled(env)) ||
+    (principal.ingress==='public-recipient' && recipientListEntry(url.pathname+url.search,env)) ||
     isAccountOverviewEntry(url.pathname+url.search));
   const refuse=authenticateRequest(request,env,principal,entry);
   const email=login(principal.login);
