@@ -161,8 +161,9 @@ async function main(): Promise<void> {
       console.log(JSON.stringify({
         status: "pass",
         contract: "cdx2b3b_windows_managed_delegation.v0.1",
-        windows_11_x64_source_start_and_resume: true,
-        windows_11_x64_source_resume_eligibility: "resume_ready",
+        windows_11_default_worker_refused: true,
+        windows_11_injected_source_start_and_resume: true,
+        windows_11_injected_source_resume_eligibility: "resume_ready",
         windows_packaged_runtime_status: "unsupported_no_run",
         windows_10_status: "unsupported_no_run",
         windows_arm64_resume_status: "unsupported_no_effect",
@@ -385,7 +386,8 @@ async function main(): Promise<void> {
       cross_runtime_transfer_failures_structured: true,
       consumed_resume_decision_mismatch_structured: true,
       provider_thread_resume_once_and_start_zero: true,
-      windows_11_x64_source_start_and_resume: true,
+      windows_11_default_worker_refused: true,
+      windows_11_injected_source_start_and_resume: true,
       windows_packaged_runtime_status: "unsupported_no_run",
       windows_10_status: "unsupported_no_run",
       linux_status: "non_product_no_run",
@@ -4208,6 +4210,21 @@ async function assertWindowsManagedDelegationV01(
     "2026-08-04T09:00:00.000Z",
   );
   const sourceDependencies = fixture.windows_dependencies;
+  // Physical attachment support cannot substitute for a compatible default worker.
+  const defaultService = new LiveNativeHostRunServiceV01({
+    open_database: () => openDatabaseV01(),
+    repository_execution_dependencies: sourceDependencies,
+  });
+  const beforeDefault = db.prepare("SELECT total_changes()").pluck().get();
+  const defaultPreparation = await prepareRepositoryManagedDelegationV01(db, {
+    workspace_id: fixture.workspace_id,
+    project_id: fixture.project_id,
+    attachment_id: fixture.attachment_id,
+  }, defaultService, { ...sourceDependencies, now: () => "2026-08-04T09:00:10.000Z" });
+  assert.equal(defaultPreparation.status, "blocked");
+  assert.equal(defaultPreparation.decision_request, null);
+  assert.match(defaultPreparation.ordinary_text, /worker/i);
+  assert.equal(db.prepare("SELECT total_changes()").pluck().get(), beforeDefault);
   const decisionsBefore = count(
     db,
     "vnext_repository_execution_decision_requests",
@@ -4236,6 +4253,7 @@ async function assertWindowsManagedDelegationV01(
   );
 
   process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD = "1";
+  let workerAvailable = true;
   let startInvocations = 0;
   let resumeInvocations = 0;
   const originalService = new LiveNativeHostRunServiceV01({
@@ -4246,6 +4264,7 @@ async function assertWindowsManagedDelegationV01(
       );
       return {
         ...adapter,
+        supports_repository_worker: () => workerAvailable,
         invoke(request, control) {
           if (control.resume_binding) resumeInvocations += 1;
           else startInvocations += 1;
@@ -4265,6 +4284,7 @@ async function assertWindowsManagedDelegationV01(
       );
       return {
         ...adapter,
+        supports_repository_worker: () => workerAvailable,
         invoke(request, control) {
           if (control.resume_binding) resumeInvocations += 1;
           else startInvocations += 1;
@@ -4294,7 +4314,7 @@ async function assertWindowsManagedDelegationV01(
       preparation.decision_request,
       "2026-08-04T09:00:11.000Z",
     );
-    const started = await startRepositoryManagedDelegationV01(db, {
+    const startRequest = {
       config,
       workspace_id: fixture.workspace_id,
       project_id: fixture.project_id,
@@ -4304,10 +4324,17 @@ async function assertWindowsManagedDelegationV01(
         preparation.execution_envelope.envelope_fingerprint,
       decision_request_fingerprint: grant.request_fingerprint,
       decision_grant_fingerprint: grant.grant_fingerprint!,
-    }, originalService, {
-      ...sourceDependencies,
-      now: () => "2026-08-04T09:00:12.000Z",
-    });
+    };
+    const startOptions = { ...sourceDependencies, now: () => "2026-08-04T09:00:12.000Z" };
+    const beforeStart = db.prepare("SELECT total_changes()").pluck().get();
+    await assert.rejects(startRepositoryManagedDelegationV01(db, startRequest, originalService, {
+      ...startOptions,
+      before_start_transaction: () => { workerAvailable = false; },
+    }), /repository_managed_delegation_platform_unsupported/);
+    assert.equal(db.prepare("SELECT total_changes()").pluck().get(), beforeStart);
+    assert.equal(startInvocations, 0);
+    workerAvailable = true;
+    const started = await startRepositoryManagedDelegationV01(db, startRequest, originalService, startOptions);
     assert.equal(started.status, "accepted", JSON.stringify(started));
     assert.equal(startInvocations, 1);
     await waitForWindowsManagedCheckpointCountV01(db, started.run_id, 4);
@@ -4464,6 +4491,20 @@ async function assertWindowsManagedDelegationV01(
       resume_invocations: resumeInvocations,
     }, beforeUnsupportedReads);
 
+    const beforePrepare = db.prepare("SELECT total_changes()").pluck().get();
+    const wrongWorker = await prepareRepositoryManagedResumeV01(db, { config }, defaultService, {
+      ...sourceDependencies, now: () => "2026-08-04T09:00:20.000Z",
+    });
+    assert.equal(wrongWorker.decision_request, null);
+    workerAvailable = false;
+    const unavailable = await prepareRepositoryManagedResumeV01(db, { config }, resumedService, {
+      ...sourceDependencies, now: () => "2026-08-04T09:00:20.000Z",
+    });
+    assert.equal(unavailable.status, "unsupported");
+    assert.equal(unavailable.decision_request, null);
+    assert.match(unavailable.ordinary_text, /worker/i);
+    assert.equal(db.prepare("SELECT total_changes()").pluck().get(), beforePrepare);
+    workerAvailable = true;
     const resumePreparation = await prepareRepositoryManagedResumeV01(
       db,
       { config },
@@ -4512,6 +4553,15 @@ async function assertWindowsManagedDelegationV01(
       decision_request_fingerprint: resumeGrant.request_fingerprint,
       decision_grant_fingerprint: resumeGrant.grant_fingerprint!,
     };
+    const beforeResume = db.prepare("SELECT total_changes()").pluck().get();
+    await assert.rejects(resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+      ...sourceDependencies,
+      now: () => "2026-08-04T09:00:22.000Z",
+      before_admission_transaction: () => { workerAvailable = false; },
+    }), /repository_managed_delegation_platform_unsupported/);
+    assert.equal(db.prepare("SELECT total_changes()").pluck().get(), beforeResume);
+    assert.equal(resumeInvocations, 0);
+    workerAvailable = true;
     const resumed = await resumeRepositoryManagedDelegationV01(
       db,
       resumeInput,
@@ -4546,6 +4596,7 @@ async function assertWindowsManagedDelegationV01(
     );
   } finally {
     delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
+    await defaultService.shutdown();
     await resumedService.shutdown();
     await originalService.shutdown();
   }

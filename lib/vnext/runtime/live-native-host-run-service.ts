@@ -297,6 +297,15 @@ export class LiveNativeHostRunServiceV01 {
     };
   }
 
+  supportsRepositoryWorkerV01(platform: NodeJS.Platform, architecture = process.arch): boolean {
+    try {
+      const adapter = this.currentAdapterContract();
+      return !adapter.supports_repository_worker || adapter.supports_repository_worker(platform, architecture);
+    } catch {
+      return false;
+    }
+  }
+
   readCapabilityContractV01(): {
     adapter_version: string;
     capability_version: string;

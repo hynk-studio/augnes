@@ -35,6 +35,7 @@ import {
 import {
   CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
   codexRuntimeCompatibilityProfileFingerprintV01,
+  selectPinnedCodexQualifiedRuntimeV01,
   type CodexQualifiedRuntimeArtifactV01,
   type CodexQualifiedRuntimeRegistryV01,
 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
@@ -1230,10 +1231,24 @@ async function testLocalArchiveCannotBypassReviewedIdentity(): Promise<void> {
   let networkCalls = 0;
   globalThis.fetch = async () => { networkCalls += 1; throw new Error("unexpected network"); };
   try {
-    await assert.rejects(ensurePinnedCodexManagedRuntimeV01({
+    // A foreign pin must be refused before archive inspection. Independently
+    // verify the digest gate on an eligible synthetic target on every host.
+    const { artifact } = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+    const eligibleHost = process.platform === artifact.platform && process.arch === artifact.architecture;
+    await expectCode(() => ensurePinnedCodexManagedRuntimeV01({
       root, reviewed_archive_bytes: archive,
-    }), (error: unknown) => error instanceof CodexManagedRuntimeStoreErrorV01 &&
-      error.code === "codex_managed_runtime_archive_identity_mismatch");
+    }), eligibleHost ? "codex_managed_runtime_archive_identity_mismatch" : "codex_managed_runtime_ineligible");
+    const matching = rootFor("local-unreviewed-matching-target");
+    let supplied = false;
+    await expectCode(() => ensurePinnedCodexManagedRuntimeForTestV01({
+      root: matching,
+      dependencies: dependencies(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, {
+        platform: artifact.platform, architecture: artifact.architecture,
+      }),
+      download_reviewed_archive: async () => { supplied = true; return Buffer.from(archive); },
+    }), "codex_managed_runtime_archive_identity_mismatch");
+    assert.equal(supplied, true);
+    assert.equal(existsSync(path.join(matching, "state")), false);
     assert.equal(networkCalls, 0, "local acquisition must not fall back to a download");
     assert.deepEqual(archive, before);
     assert.equal(existsSync(path.join(root, "state")), false);

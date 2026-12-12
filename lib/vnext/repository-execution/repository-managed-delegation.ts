@@ -199,6 +199,9 @@ export async function startRepositoryManagedDelegationV01(
   >;
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (!service.supportsRepositoryWorkerV01(material.envelope.platform, dependencies.architecture)) {
+      throw new RepositoryManagedDelegationErrorV01("repository_managed_delegation_platform_unsupported", 422);
+    }
     // Bind the claim and both consumptions to the same post-lock instant.
     const now = strictNowV01(dependencies.now);
     const decision = assertGrantedRepositoryExecutionDecisionInsideTransactionV01(db, {
@@ -426,6 +429,9 @@ async function observeStartMaterialV01(
   );
   if (platformCapability.status !== "available") {
     return blocked(platformCapability.reason, 422);
+  }
+  if (!service.supportsRepositoryWorkerV01(platformCapability.platform, dependencies.architecture)) {
+    return blocked("repository_managed_delegation_platform_unsupported", 422);
   }
   const attachment = readRepositoryExecutionAttachmentV01(db, input.attachment_id);
   if (
@@ -846,7 +852,7 @@ function errorCodeV01(error: unknown, fallback: string): string {
 
 function ordinaryBlockedTextV01(reason: string): string {
   if (reason === "repository_managed_delegation_platform_unsupported") {
-    return "Managed repository delegation is unavailable on this platform.";
+    return "A compatible managed repository worker is unavailable on this platform.";
   }
   if (reason === "repository_managed_delegation_windows_source_runtime_required") {
     return "Managed repository delegation on Windows requires the verified local source runtime; Windows packaged runtime support is not available.";

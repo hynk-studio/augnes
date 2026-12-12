@@ -311,8 +311,11 @@ proof at checkpoint `374a582b` and exact Windows 11 proof at pre-integration
 checkpoint `567c9bbb`, both on x64 local fixed NTFS. The integrated head is not
 claimed as Windows 10 exact-head verified without a rerun there. The current
 package builder refuses Windows, so packaged Windows preparation remains
-fail-closed. CDX2B3B enables CDX2B2B Start and CDX2B4B explicit same-run Resume
-on the verified Windows 11 x64 source-runtime lane only. A Codex
+fail-closed. CDX2B3B verifies the Windows 11 x64 source attachment path.
+Start and explicit same-run Resume also require a matching worker target.
+The current production pin is macOS arm64, so Windows cannot start or
+resume a managed worker. Windows tests with an injected adapter cover
+the execution contract only. A Codex
 build without plugin `mcpServers` support
 must be upgraded or use an explicitly configured direct test connection; the
 product docs do not pretend that limitation is solved.

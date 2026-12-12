@@ -9,8 +9,8 @@ they answer: can one worker start from the exact project, root, work, bounded
 repository state, adapter, and execution envelope the user established?
 
 CDX2B3A evolves the physical-root contract for Windows. CDX2B3B reuses that
-owner to authorize managed Start and explicit same-run Resume only for the
-verified Windows 11 x64 source-runtime lane. Source-runtime attachment
+owner to check Windows 11 x64 source-runtime eligibility. Managed Start
+and explicit same-run Resume also require an eligible worker target. Source-runtime attachment
 admission has exact Windows
 10 Pro 22H2 build 19045.6456 proof at checkpoint
 `374a582b766a10616667633eb911d3df2d49b85e` and exact Windows 11 Home 25H2
@@ -93,9 +93,12 @@ boundaries passed. Directory-symlink privilege and a second local fixed NTFS
 volume were unavailable on the Windows 11 node, so those cases are not claimed
 there. The package builder returned `package_build_runtime_unsupported`, so
 packaged Windows admission, managed Start, and explicit Resume remain disabled.
-Windows 11 x64 source-runtime managed Start and explicit same-run Resume are
-enabled only after the same exact physical identity, attachment, worktree,
-database, envelope, provider capability, checkpoint, and controller gates pass.
+For Windows 11 x64 source runtime, the physical identity, attachment, worktree,
+database, envelope, provider capability, checkpoint and controller gates
+remain required. Tests that supply a worker exercise these contracts. The
+default adapter checks its reviewed target against the host before requesting
+a decision and again before using a grant. These checks do not install or run
+a worker. Store verification and installation remain launch-time operations.
 
 New canonical onboarding observes and creates the project, root binding, and
 baseline in the same confirmation flow. Project/root/baseline writes commit
@@ -416,13 +419,12 @@ is not ReviewDecision, Transition, accepted state, or work closure.
 
 Backup/restore retains local attempt history. Portable project export excludes
 attempt, checkpoint, decision, provider, and controller identity, so another
-node cannot import resume-ready or resume-admitted authority. Product support
-covers verified local macOS and verified Windows 11 x64 source runtime on local
-fixed NTFS; startup never automatically resumes.
+node cannot import resume-ready or resume-admitted authority. Startup never automatically resumes.
 
-Managed repository delegation is product-supported on a verified local macOS
-filesystem and on the verified Windows 11 x64 source runtime on local fixed
-NTFS. Windows 10, packaged Windows, Linux, non-Git, network, virtual,
+The current pinned worker supports macOS arm64. Windows 11 x64
+source-runtime attachment on local fixed NTFS remains supported, but the
+default worker cannot start or resume there. Enabling that path requires
+a compatible reviewed worker and verification on the target host. Windows 10, packaged Windows, Linux, non-Git, network, virtual,
 unsupported, unavailable, and ambiguous roots fail before decision consumption,
 attachment consumption, run creation, controller/provider invocation, command,
 or project mutation.
