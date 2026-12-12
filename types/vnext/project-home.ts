@@ -164,6 +164,21 @@ export interface ProjectHomeActivityItemV01 {
 export interface ProjectHomeRecentActivityV01 {
   state: ProjectHomeSectionStateV01;
   items: ProjectHomeActivityItemV01[];
+  /** Opaque identities for the visible activity window, in display order. */
+  comparison?: {
+    scope: string;
+    entry_keys: string[];
+    has_older: boolean;
+  };
+}
+
+export interface ActivityComparison {
+  workspace_id: string;
+  project_id: string;
+  previous_view: string;
+  current_view: string;
+  added: ProjectHomeActivityItemV01[];
+  partial: boolean;
 }
 
 export interface ProjectHomeRunResultsV01 {

@@ -1,3 +1,4 @@
+import { activityDifferenceText, activityWindowLimit } from "@/lib/vnext/project-home/activity-checkpoint";
 import type {
   GuideBriefSourceRefV02,
   ProjectGuideBriefV02,
@@ -50,6 +51,10 @@ const SUGGESTED_QUESTIONS: Record<
   capability_boundary: "What can Augnes do here?",
 };
 
+// Group visits, arbitrary periods and selected-work timelines have no such marker.
+const personalActivityQuestion =
+  /^what (?:has )?changed since (?:i last (?:looked|checked)|my last (?:check|confirmation))$/u;
+
 export function guideBriefConversationCanonicalQuestionV01(
   intent: GuideBriefConversationIntentV01,
   originalQuestion?: string,
@@ -57,7 +62,9 @@ export function guideBriefConversationCanonicalQuestionV01(
   // Resolving a paraphrase to an intent must not discard its time qualifier.
   if (intent === "meaningful_change" && originalQuestion &&
       /\bsince\b/u.test(normalizeGuideBriefConversationQuestionV01(originalQuestion))) {
-    return "What changed since then?";
+    return personalActivityQuestion.test(normalizeGuideBriefConversationQuestionV01(originalQuestion))
+      ? "What changed since I last checked?"
+      : "What changed since then?";
   }
   return SUGGESTED_QUESTIONS[intent];
 }
@@ -659,6 +666,10 @@ function answerForIntentV01(
     case "meaningful_change":
       // A timeline position and a previous conversation turn are not read receipts.
       if (/\bsince\b/u.test(normalizedQuestion)) {
+        if (personalActivityQuestion.test(normalizedQuestion)) {
+          const answer = activityComparisonAnswer(input);
+          if (answer) return answer;
+        }
         return unavailableAnswerV01(
           "There is no confirmed comparison point for that period. Ask “What changed?” for the latest recorded change.",
           "The available history does not establish the start of the requested interval.",
@@ -742,6 +753,47 @@ function currentSituationAnswerV01(
           : "The current bounded GuideBrief sources are available.",
     },
     secondary_destinations: guideDestinationsV01(guide),
+  };
+}
+
+function activityComparisonAnswer(input: GuideBriefConversationPlanInputV01): AnswerDraftV01 | null {
+  const diff = input.activity_comparison;
+  const { identity } = input.guide;
+  if (!diff || input.selected_work_scope || input.timeline ||
+      diff.workspace_id !== identity.workspace_id || diff.project_id !== identity.project_id) return null;
+
+  const limitation = diff.partial ? activityWindowLimit : null;
+  const basis = `Checked view ${diff.previous_view}. Current view ${diff.current_view}.`;
+  const latest = diff.added[0];
+  return {
+    availability: limitation ? "partial" : "available",
+    direct_answer: `${activityDifferenceText(diff)}${latest ? " Latest of these — " + latest.summary : ""}`,
+    sections: {
+      observed_or_exact_basis: basis,
+      bounded_interpretation: "Compared saved results, review decisions and applied changes with the view you explicitly marked in this browser.",
+      uncertainty_conflict_or_limitation: limitation,
+      human_attention_meaning: null,
+      next_meaningful_action: nextMeaningfulActionV01(input),
+    },
+    internal_source_refs: diff.added.flatMap(item => {
+      const source = item.lineage.at(-1);
+      return source ? [{
+        owner: "project_activity" as const,
+        source_kind: source.record_kind,
+        record_id: source.record_id,
+        record_fingerprint: null,
+        href: item.workbench_entry?.href ?? null,
+      }] : [];
+    }),
+    source_completeness: {
+      status: limitation ? "partial" : "complete",
+      summary: limitation ?? "Both views cover the three recorded activity types.",
+    },
+    secondary_destinations: diff.added.flatMap(item => item.workbench_entry ? [{
+      label: item.summary,
+      href: item.workbench_entry.href,
+      secondary_only: true as const,
+    }] : []),
   };
 }
 

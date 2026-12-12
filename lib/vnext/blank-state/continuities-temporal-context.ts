@@ -34,21 +34,18 @@ export function buildContinuitiesTemporalContextV01({
         href: move.href,
       }))
     : fallbackNextItemsV01(view);
-  const recentItems = projection
-    ? deduplicateRecentItemsV01(
-        projection.recent_activity.items.map((activity) => ({
-          item_id: [
-            "recent",
-            activity.activity_kind,
-            activity.occurred_at,
-            activity.summary,
-          ].join(":"),
-          summary: publicGuideBriefTextV02(activity.summary),
-          occurred_at: activity.occurred_at,
-          href: activity.workbench_entry?.href ?? null,
-        })),
-      ).slice(0, MAX_RECENT_ITEMS)
-    : [];
+  const comparison = projection?.recent_activity.comparison;
+  const entries = projection ? projection.recent_activity.items.map((activity, index) => ({
+    item_id: comparison
+      ? `recent:${comparison.entry_keys[index]}`
+      : ["recent", activity.activity_kind, activity.occurred_at, activity.summary].join(":"),
+    summary: publicGuideBriefTextV02(activity.summary),
+    occurred_at: activity.occurred_at,
+    href: activity.workbench_entry?.href ?? null,
+  })) : [];
+  // Two different records can have the same public summary, time and destination.
+  const recentItems = (comparison ? entries : deduplicateRecentItemsV01(entries))
+    .slice(0, MAX_RECENT_ITEMS);
 
   return {
     temporal_context_version: CONTINUITIES_TEMPORAL_CONTEXT_VERSION_V01,

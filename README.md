@@ -97,6 +97,22 @@ uncertainty and judgment; reviewed decisions; and the next meaningful action.
 These responsibilities come from the
 [Product and Continuity Doctrine](docs/vnext/01_AUGNES_VNEXT_MASTERPLAN.md).
 
+## Compare recent activity
+
+In the active Native project, open **Compare recent activity** under **Recent
+and next**. Review the entries, then choose **Mark this view as checked**.
+Reload the project later and ask GuideBrief “What changed since I last
+looked?” The comparison covers saved results, review decisions and applied
+changes. Each view contains up to five entries. A partial comparison can miss
+changes outside those views.
+
+The point belongs to this browser profile, workspace, project and configured
+operator. Anyone sharing that profile and scope shares the point. Only the
+view time, opaque identifiers and a history limit flag are saved locally.
+Opening a page or asking a question leaves the point unchanged. **Clear
+comparison point** removes it. Neither control approves work or changes the
+project.
+
 ## Work in two projects
 
 Open a project's **Open protected work for this project** link to keep its work
