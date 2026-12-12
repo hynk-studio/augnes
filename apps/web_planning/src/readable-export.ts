@@ -1,4 +1,4 @@
-import { SCENE_FILE, type SceneNotebook } from "./scene-contract";
+import { isSceneNotebook, type SceneNotebook } from "./scene-contract";
 import { type Revision } from "./contract";
 import { decodeFile, revisionFiles, verifiedBodies } from "./files";
 import { escape, fileRelationsView } from "./page";
@@ -17,7 +17,7 @@ export function readableExport(chain: Revision[], bodies: unknown): string {
       names.add(file.name);
       namesByDigest.set(file.digest, names);
     }
-    for (const file of revision.files ?? []) if (file.name === SCENE_FILE) notebooks.add(file.digest);
+    for (const file of revision.files ?? []) if (isSceneNotebook(file)) notebooks.add(file.digest);
   }
   const list = (values: string[]) => `<ul>${values.map(v => `<li>${escape(v)}</li>`).join("")}</ul>`;
   const contents = files.map(file => {

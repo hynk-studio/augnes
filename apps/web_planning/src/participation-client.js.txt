@@ -158,7 +158,14 @@ let projectCursor=null,workCursor=null,ownWorks=[];
 function drawRetainFiles(){
   const kept=new Set([...$('retain-files').querySelectorAll('input:checked')].map(e=>e.value));
   const had=$('retain-files').children.length;$('retain-files').replaceChildren();
-  for(const f of state.items[0].files){const index=Number(f.download.split('/').at(-1)),label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=index;check.checked=had?kept.has(String(index)):f.bytes<=262144;label.append(check,document.createTextNode(f.name+' · '+f.bytes+' bytes'));$('retain-files').append(label);}
+  for(const f of state.items[0].files){
+    const index=Number(f.download.split('/').at(-1)),label=document.createElement('label'),check=document.createElement('input');
+    check.type='checkbox';check.value=index;
+    check.disabled=f.name==='augnes-scenes.v1.json';
+    check.checked=!check.disabled&&(had?kept.has(String(index)):f.bytes<=262144);
+    label.append(check,document.createTextNode(f.name+' · '+f.bytes+' bytes'+(check.disabled?' · Reserved name. Download the original or ask for a renamed copy.':'')));
+    $('retain-files').append(label);
+  }
 }
 async function loadProjects(append=false){
   const result=await json('/projects'+(append&&projectCursor?'?cursor='+encodeURIComponent(projectCursor):''));

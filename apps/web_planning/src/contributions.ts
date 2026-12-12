@@ -3,6 +3,7 @@ import type { Access } from './access';
 import { boundedText, canonical, exact, fail, headBinding, makeRevision, normalizePayload, reference, sameBinding, UUID, workRef } from './contract';
 import { contributionIndices, type ContributionRequest } from './contribution-contract';
 import { fileManifest } from './files';
+import { SCENE_FILE } from './scene-contract';
 import { append, downloadFile, readWork, requestRevision } from './store';
 import { participantWrite, type ParticipantContext } from './participation';
 
@@ -30,6 +31,9 @@ export async function retainContribution(a:Access,b:Access,c:ParticipantContext,
   const revision=makeRevision(b,id,{revision:0,fingerprint:null},id,payload,new Date().toISOString());
   const prior=await requestRevision(b,id);
   if(prior&&(prior.work_id!==id||prior.request_fingerprint!==revision.request_fingerprint))fail('altered_replay',409);
+  // The request can disclose a file with this name. A new private work cannot
+  // install it as its own scene notebook. Still reconcile pre-fix receipts.
+  if(!prior&&revision.files?.some(f=>f.name===SCENE_FILE))fail('reserved_scene_filename',422);
   if(!prior&&!resolve){
     const bodies=[];
     for(const f of retained.files){const {file,bytes}=await downloadFile(a,c.r,f.index,true);bodies.push({digest:file.digest,bytes:file.bytes,data:Buffer.from(bytes).toString('base64')});}

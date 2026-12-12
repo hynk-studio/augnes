@@ -624,6 +624,14 @@ ordinary retained-work limits remain 8 files, 256 KiB each and 512 KiB total;
 larger originals remain readable through the existing request reader. This does
 not copy undisclosed request text, other files or either complete workspace.
 
+The request can disclose `augnes-scenes.v1.json`, but this name is reserved
+for a private work's own scene notebook. Download the shared original or
+request a renamed copy. New selections containing it are refused before saving
+(`422 reserved_scene_filename`). Earlier retained copies remain readable,
+downloadable and exportable as source attachments with their original identity.
+To start a local notebook there, remove the source from the selection and save
+first. Its bytes and attribution remain in history.
+
 Open that work in its own project, edit or add files and save through the normal
 work editor. Back at the request, read **My saved contribution work**, select the
 exact saved revision's files, and explicitly confirm sharing their project author

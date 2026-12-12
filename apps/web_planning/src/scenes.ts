@@ -4,12 +4,12 @@ import { seal, unseal, type Access } from "./access";
 import { binding, canonical, exact, fail, hash, headBinding, makeRevision, reference, requestFingerprint, sameBinding, UUID, type Payload, type Revision } from "./contract";
 import { historyFiles, selectedFiles, type FileBody } from "./files";
 import { append, downloadFile, headsCurrent, readWork, requestRevision } from "./store";
-import { emptyNotebook, notebookFrom, SCENE_CONTEXT_BYTES, SCENE_FILE, sceneDraft, sceneParameters, sceneReview, sourceFiles, type SceneNotebook, DIRECTION_FORMAT, directionNotebook, sceneUnits, unitKey, validateProposalLinks } from "./scene-contract";
+import { emptyNotebook, isSceneNotebook, notebookFrom, SCENE_CONTEXT_BYTES, SCENE_FILE, sceneDraft, sceneParameters, sceneReview, sourceFiles, type SceneNotebook, DIRECTION_FORMAT, directionNotebook, sceneUnits, unitKey, validateProposalLinks } from "./scene-contract";
 
 const payloadOf=(r:Revision):Payload=>({definition:r.definition,sources:r.sources,...(r.relations?{relations:r.relations}:{}),files:r.files??[]});
 export async function notebook(a:Access,chain:Revision[]):Promise<SceneNotebook> {
   const r=chain.at(-1)!;
-  const index=r.files?.findIndex(f=>f.name===SCENE_FILE)??-1;
+  const index=r.files?.findIndex(isSceneNotebook)??-1;
   if(index<0)return emptyNotebook(r);
   const {file,bytes}=await downloadFile(a,r,index);
   return notebookFrom(r,[{digest:file.digest,bytes:file.bytes,data:Buffer.from(bytes).toString("base64")}]);
@@ -22,7 +22,11 @@ export function replaceNotebook(payload:Payload,book:SceneNotebook) {
 export async function prepareSceneDraft(a:Access,chain:Revision[],prepared:{payload:Payload;bodies:FileBody[]},input:unknown) {
   const r=chain.at(-1),old=r?.files?.find(f=>f.name===SCENE_FILE),next=prepared.payload.files?.find(f=>f.name===SCENE_FILE);
   // Generic uploads, removals, and ordinary saves cannot manufacture adoption.
-  if(canonical(old??null)!==canonical(next??null))fail("scene_notebook_owned",409);
+  if(old?.role==="source"){
+    // The owner may keep or explicitly deselect a legacy attachment. Save
+    // its removal before starting a local notebook in the freed slot.
+    if(input!==undefined||(next&&canonical(next)!==canonical(old)))fail("scene_notebook_owned",409);
+  }else if(canonical(old??null)!==canonical(next??null))fail("scene_notebook_owned",409);
   if(input===undefined)return prepared;
   if(!r)fail("scene_saved_source_required",409);
   const value=sceneDraft(input);let book=await notebook(a,chain);
