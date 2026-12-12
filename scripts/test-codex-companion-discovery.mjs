@@ -63,6 +63,24 @@ let connectedDiscoveryCalls = 0;
 const closedReader = createConnectedProjectReaderV01({ repositoryRoot: process.cwd(), projectKey: `sha256:${"a".repeat(64)}` }, {
   discover: async () => { connectedDiscoveryCalls++; return { status: "companion_ambiguous" }; },
 });
+for (const protocolVersion of ["2025-06-18", "2099-01-01", "unsupported"]) {
+  const response = await closedReader({ jsonrpc: "2.0", id: "init", method: "initialize", params: { protocolVersion } });
+  assert.equal(response.id, "init");
+  assert.equal(response.result.protocolVersion, "2025-06-18");
+}
+for (const method of ["initialize", "ping", "notifications/initialized", "notifications/cancelled",
+    "notifications/unknown", "tools/list", "tools/call", "unknown"]) {
+  assert.equal(await closedReader({ jsonrpc: "2.0", method, params: {
+    name: "augnes_read_connected_project_work", arguments: {},
+  } }), null);
+}
+for (const id of [null, false, [], 1.5]) {
+  assert.equal((await closedReader({ jsonrpc: "2.0", id, method: "tools/call",
+    params: { name: "augnes_read_connected_project_work", arguments: {} },
+  })).error.code, -32600);
+}
+assert.equal(connectedDiscoveryCalls, 0);
+assert.equal((await closedReader({ jsonrpc: "2.0", id: 0, method: "ping" })).id, 0);
 for (const args of [null, false, [], { repositoryRoot: process.cwd() }, { projectKey: `sha256:${"b".repeat(64)}` }, { method: "save" }]) {
   const response = await closedReader({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "augnes_read_connected_project_work", arguments: args } });
   assert.equal(response.error.message, "invalid_arguments");

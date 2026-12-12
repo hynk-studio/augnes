@@ -3,6 +3,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  LEGACY_MCP_PROTOCOL_VERSION,
   selectCompanionForReadonlyRouteV01,
   readRepositoryContinuityV01,
   readRepositoryWorkSourcesV01,
@@ -122,16 +123,22 @@ export function createConnectedProjectRead({ repositoryRoot, projectKey, compani
 export function createConnectedProjectReaderV01(configuration, dependencies) {
   const read = createConnectedProjectRead(configuration, dependencies);
   return async function handleMessage(message) {
-    if (!message || Array.isArray(message) || message.jsonrpc !== "2.0") {
-      return failure(null, -32600, "invalid_request");
+    const object = message !== null && typeof message === "object" && !Array.isArray(message);
+    const hasId = object && Object.hasOwn(message, "id");
+    const validId = hasId && (typeof message.id === "string" || Number.isSafeInteger(message.id));
+    if (!object || message.jsonrpc !== "2.0" || typeof message.method !== "string" ||
+        (hasId && !validId) || (message.params !== undefined &&
+          (message.params === null || typeof message.params !== "object" || Array.isArray(message.params)))) {
+      return failure(validId ? message.id : null, -32600, "invalid_request");
     }
-    const id = message.id ?? null;
+    // Notifications never dispatch discovery or a project read.
+    if (!hasId) return null;
+    const id = message.id;
     if (message.method === "initialize") return success(id, {
-      protocolVersion: message.params?.protocolVersion ?? "2025-06-18",
+      protocolVersion: LEGACY_MCP_PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: "augnes-connected-project-reader", version: "0.1.0" },
     });
-    if (message.method === "notifications/initialized" || message.method === "notifications/cancelled") return null;
     if (message.method === "ping") return success(id, {});
     if (message.method === "tools/list") return success(id, { tools: [structuredClone(connectedProjectTool)] });
     if (message.method !== "tools/call") return failure(id, -32601, "method_not_found");
