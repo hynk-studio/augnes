@@ -7,6 +7,7 @@ import { fail, type WorkRef } from './contract';
 import { projectSummaries } from './projects';
 import { sharedWorkSummaries } from './shared-work';
 import { boundedDatabase } from './store';
+import type { PlanStep } from './work-resume';
 
 export {accountOverviewSections, type AccountOverviewSection};
 export interface AccountOverviewItem {
@@ -23,6 +24,7 @@ export interface AccountOverviewItem {
   latest_activity?:{ref:WorkRef;goal:string;recorded_at:string;url:string};
   activity_status?:'scan_limit';
   obligation?:string;
+  plan_step?:PlanStep;
   next_action?:string;
   remaining_updates?:number;
   expires?:number;
@@ -42,11 +44,16 @@ async function ownedOverview(owner:Access,cursor:string):Promise<OverviewPage> {
     const work=project.continuation_work_id;
     const item:AccountOverviewItem={role:'owner',title:project.name,project_id:project.project_id,
       status:work?'continuing_work_unavailable':'no_continuing_work',url:projectUrl,actions:['open_project']};
-    if(work && project.revision && project.fingerprint && project.goal) {
+    if(work && project.ref && project.goal) {
       item.status='saved';
       item.goal=project.goal;
-      if(project.next_action)item.next_action=project.next_action;
-      item.ref={work_id:work,revision:project.revision,fingerprint:project.fingerprint};
+      item.ref=project.ref;
+      const step=project.plan_step;
+      if(step) {
+        item.plan_step=step;
+        // Older clients read next_action as the owner's own plan.
+        if(step.kind==='next_check' || step.kind==='owner_decision')item.next_action=step.text;
+      }
       item.url=projectUrl+'#work='+work;
       item.actions.push('resume_work');
     }

@@ -53,12 +53,13 @@ function savedPlanPreview(project){
     status.textContent='Reading the saved plan…';
     content.append(status);
     try{
-      const {saved}=await projectRequest('/api/project/continuation',undefined,project.project_id);
+      const {saved,resume}=await projectRequest('/api/project/continuation',undefined,project.project_id);
       if(denied || !status.isConnected || !details.open)return;
       if(saved?.workspace_id!==project.workspace_id || saved.project_id!==project.project_id ||
         saved.author_ref!==project.author_ref || saved.work_id!==project.continuation_work_id ||
         !Number.isSafeInteger(saved.revision) || saved.revision<1 || !/^sha256:[0-9a-f]{64}$/.test(saved.fingerprint) ||
-        !Array.isArray(saved.sources))throw Error('project_plan_mismatch');
+        !Array.isArray(saved.sources) || resume?.head?.work_id!==saved.work_id || resume.head.revision!==saved.revision ||
+        resume.head.fingerprint!==saved.fingerprint || !Array.isArray(resume.next_steps))throw Error('project_plan_mismatch');
       const fields=document.createElement('dl');
       function addField(label,value,source){
         const term=document.createElement('dt'),description=document.createElement('dd');
@@ -73,9 +74,20 @@ function savedPlanPreview(project){
         fields.append(term,description);
       }
       addField('Goal',saved.definition.goal);
-      const notes=saved.sources.filter(note=>note.why_included==='Open question' || note.why_included==='Next check');
-      for(const note of notes)addField(note.why_included,note.bounded_summary,note.compatibility_source_ref?.external_id);
-      if(!notes.length)addField('Open questions and next checks','None labeled in this revision.');
+      // The work view already resolves carried notes, decisions and proposals.
+      const labels={owner_decision:'Owner’s recorded next action',recipient_proposal:'Recipient’s proposed next step',
+        request:'Next action in the request',return:'Next action proposed in the return',next_check:'Next check',
+        open_question:'Open question',follow_up:'Follow-up question',comparison_question:'Next question from comparison'};
+      for(const step of resume.next_steps){
+        const basis=step.basis;
+        if(!Object.hasOwn(labels,step.kind) || basis?.work_id!==saved.work_id ||
+          !Number.isSafeInteger(basis.revision) || basis.revision<1 || basis.revision>saved.revision ||
+          !/^sha256:[0-9a-f]{64}$/.test(basis.fingerprint) ||
+          (basis.revision===saved.revision && basis.fingerprint!==saved.fingerprint))throw Error('project_plan_mismatch');
+        const note=step.source_ref && saved.sources.find(n=>n.source_ref===step.source_ref);
+        addField(labels[step.kind]+' · revision '+basis.revision,step.text,note?.compatibility_source_ref?.external_id);
+      }
+      if(!resume.next_steps.length)addField('Open questions and next checks','None labeled in this revision.');
       const record=document.createElement('details'),label=document.createElement('summary'),ref=document.createElement('code');
       label.textContent='Exact saved record';
       ref.textContent=saved.work_id+' · revision '+saved.revision+' · '+saved.fingerprint;
