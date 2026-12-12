@@ -6,6 +6,7 @@ import { betaSchemaReady } from '../apps/web_planning/src/beta-enrollment.ts';
 import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { checkBetaFileRequestPages } from './web-planning-beta-file-requests-checks.mjs';
+import { advancedClock } from './web-planning-history-checks.mjs';
 import { accessSimulation, migrationPrefix, startLocal } from './web-planning-local-runtime.mjs';
 import { projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
@@ -30,16 +31,22 @@ function publicClient(server, provider) {
   const send = (route, cookie = '', init = {}) => server.mf.dispatchFetch(origin + route, {
     redirect: 'manual', ...init, headers: { ...(cookie ? { cookie } : {}), ...init.headers },
   });
-  async function login(email, destination = '/') {
+  async function begin(destination, location) {
     const route = destination === '/' ? '/auth/login' : '/auth/login?next=' + encodeURIComponent(destination);
-    const start = await send(route, '', { method: 'POST', headers: { origin } });
+    return send(route, '', { method:'POST', headers:{origin}, body:location ? new URLSearchParams({location}) : undefined });
+  }
+  async function finish(start, email, verifier = start) {
     assert.equal(start.status, 303);
     const auth = new URL(start.headers.get('location'));
     const code = provider.issue(auth.searchParams.get('code_challenge'), email);
-    const callback = await send('/auth/callback?' + new URLSearchParams({ state: auth.searchParams.get('state'), code }),
-      cookiePair(start.headers.getSetCookie()[0]));
+    return send('/auth/callback?' + new URLSearchParams({ state: auth.searchParams.get('state'), code }),
+      cookiePair(verifier.headers.getSetCookie()[0]));
+  }
+  async function login(email, destination = '/', location = '') {
+    const start = await begin(destination, location);
+    const callback = await finish(start, email);
     assert.equal(callback.status, 303);
-    assert.equal(callback.headers.get('location'), destination);
+    assert.equal(callback.headers.get('location'), destination + location);
     const session = callback.headers.getSetCookie().find(value => value.startsWith('__Host-augnes-recipient='));
     assert(session, 'a verified callback must issue a public session');
     return [session, workspaceCookie(callback)].filter(Boolean).map(cookiePair).join('; ');
@@ -74,7 +81,7 @@ function publicClient(server, provider) {
       return { status: response.status, data: await response.json() };
     } };
   }
-  return { send, login, joinForm, projectSessionFor };
+  return { send, begin, finish, login, joinForm, projectSessionFor };
 }
 
 async function checkWorkspaceFromPublicResult(send, login, existingSession) {
@@ -185,7 +192,7 @@ try {
     bindings: { ...bindings, ...beta }, outboundService: request => provider.fetch(request) });
   const usePrivate = (email, beta = {}) => server.setOptions({ script: server.code, bindings: { ...server.env, ...beta },
     access: { ...accessSimulation, identity: { email } } });
-  const { send, login, joinForm, projectSessionFor } = publicClient(server, provider);
+  const { send, begin, finish, login, joinForm, projectSessionFor } = publicClient(server, provider);
   const countMembers = async () => (await server.db.prepare('SELECT count(*) AS n FROM web_planning_beta_author WHERE workspace_id=?')
     .bind(server.env.WORKSPACE_ID).first()).n;
   const ownerEmail = server.env.OWNER_EMAIL;
@@ -287,6 +294,37 @@ try {
   assert.equal((await account.request('/api/projects', projectInput('Second project'))).status, 409);
   assert.deepEqual((await projectOk(account, '/api/projects')).projects, [created.project]);
   const betaWork = await projectSessionFor(owner, created.project);
+  const entry = '/?project=' + created.project.project_id;
+  const fragment = '#work=' + created.saved.work_id;
+  const citation = fragment + '&revision=1&fingerprint=' + created.saved.fingerprint + '&note=' + created.saved.sources[0].source_ref;
+  const grantPage = '/continue/' + continued.id;
+  const disabled = '/account/connections?cursor=' + encodeURIComponent(hash('cursor'));
+  assert.equal((await send(disabled)).status, 401);
+  assert.equal((await begin(disabled)).status, 400);
+  assert.equal((await send('/api/shared-work?cursor=' + continued.id)).status, 401);
+  for (const [path, ref] of [['/projects', fragment], [entry + fragment, ''], [grantPage, fragment],
+    [entry, fragment + '&revision=1'], [entry, citation + '&extra=1'], [entry, '//other.example/'],
+    [entry, citation.replace('revision=1', 'revision=9999999999999999')], [entry, 'x'.repeat(513)]]) {
+    assert.equal((await begin(path, ref)).status, 400);
+  }
+  const pending = await begin(entry, citation), another = await begin(entry, fragment);
+  assert(!pending.headers.get('location').includes(created.saved.work_id));
+  const exchanges = provider.codeExchangeCount;
+  assert.equal((await finish(pending, ownerEmail, another)).status, 400);
+  await server.setOptions({script: advancedClock(publicCode, 1)});
+  assert.equal((await finish(pending, ownerEmail)).status, 400);
+  assert.equal(provider.codeExchangeCount, exchanges, 'wrong verifier and expired return must not exchange a code');
+  await server.setOptions({script: publicCode});
+  assert.equal((await send(entry, await login(outsideEmail, entry, citation))).status, 403);
+  assert.equal((await send(grantPage, await login(ownerEmail, grantPage, citation))).status, 403);
+  const privateRef = '#work=' + privateOwner.saved.work_id;
+  const ownSession = await projectSessionFor(await login(ownerEmail, entry, privateRef), created.project);
+  assert.equal((await ownSession.request('/api/work/' + privateOwner.saved.work_id)).status, 404);
+  const sharedSession = await login(admittedEmail, grantPage, citation);
+  assert.equal((await send(grantPage, sharedSession)).status, 200);
+  const sharedWork = await (await send('/api/continuation/' + continued.id, sharedSession)).json();
+  assert.equal(sharedWork.saved.work_id, privateOwner.saved.work_id, 'a foreign citation cannot change the work selected by a grant');
+  console.log('beta access: sign-in references are bound to one unexpired flow and cannot expand project or grant access');
   const current = await namedRequest(betaWork, created.saved, outsideEmail, 'Current beta invitation');
   assert.equal(current.grant.link, origin + '/participate/' + current.grant.id);
   const oldApi = '/api/participation/' + legacy.grant.id;

@@ -490,9 +490,11 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   if (!fresh) assert(history.some(v => v.revision === 1 && v.definition.goal === 'Preserve the station opening record.'));
   const projectURL = new URL(articleURL);
   projectURL.hash = '';
-  const resumed = await browser.signIn(name + '@example.test', projectURL.href);
-  await showWorkNavigation(resumed);
-  await click(resumed, '#work-list button', title);
+  const resumed = await browser.signIn(name + '@example.test', fresh ? projectURL.href : articleURL);
+  if (fresh) {
+    await showWorkNavigation(resumed);
+    await click(resumed, '#work-list button', title);
+  }
   await ready(resumed, savedArticleBody, 'fresh owner session reopens the edited first article');
   assert.equal(await resumed.eval(workId), articleId);
   assert.equal(await resumed.eval('document.querySelector("#news-watch-context a").href'), rulesURL);

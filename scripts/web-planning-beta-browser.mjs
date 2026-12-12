@@ -33,8 +33,13 @@ async function createRequest(page) {
   await click(page, '#project-submit');
   await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")', 'ordinary first project and work');
   const projectURL = await page.eval('location.href');
+  await ready(page, 'document.querySelectorAll("#work-record .record-pick").length > 1 && !busy', 'initial source notes');
+  await page.eval('Array.from(document.querySelectorAll("#work-record .record-pick")).at(-1).click()');
+  const citationURL = await page.eval('document.querySelector("#work-record .record-binding a").href');
+  assert.equal(citationURL.split('#')[0], projectURL);
+  assert.match(citationURL, /#work=.*&revision=1&fingerprint=sha256:.*&note=sha256:/);
   const link = await inviteToReviewNotice(page, original, brief);
-  return {projectURL,link};
+  return {projectURL,link,citationURL};
 }
 
 async function inviteToReviewNotice(page, notice, requestBrief) {
@@ -232,14 +237,24 @@ try {
   await server.setOptions({outboundService:request => provider.fetch(request)});
   browser = await startBetaBrowser(root, origin, provider, {participantTools});
   const owner = await browser.signIn(author, origin + '/');
-  const {projectURL, link} = await createRequest(owner);
+  const {projectURL, link, citationURL} = await createRequest(owner);
   assert.match(link.slice(origin.length), /^\/participate\/[0-9a-f-]{36}$/);
   assert.equal(new URL(link).origin, origin);
   const b = await browser.signIn(contributor, link);
   const returnKey = await submitWithLostAcknowledgement(b, link);
   await decide(owner, projectURL);
 
-  const aFresh = await browser.signIn(author, projectURL);
+  const aFresh = await browser.signIn(author, citationURL);
+  await ready(aFresh, 'document.querySelector("#work-record .record-binding a")?.href === ' +
+    JSON.stringify(citationURL) + ' && !busy', 'sign-in reopens the exact historical source note');
+  assert.match(await readText(aFresh, '#work-record'), /Cited revision 1 · Current work is revision 4/);
+  const wrong = citationURL.replace(/&fingerprint=sha256:[a-f0-9]{64}/, '&fingerprint=' + digest('another revision'));
+  await aFresh.eval('location.hash = ' + JSON.stringify(new URL(wrong).hash));
+  await ready(aFresh, 'document.querySelector("#work-record")?.innerText.includes("cited note is unavailable") && !busy',
+    'a mismatched citation cannot select a different note');
+  assert(!await aFresh.eval('Boolean(document.querySelector("#work-record .record-binding"))'));
+  await aFresh.eval('location.hash = ' + JSON.stringify(new URL(citationURL).hash.split('&')[0]));
+  await ready(aFresh, 'Boolean(document.querySelector("#work-record .record-resume")) && !busy', 'current work remains available');
   await click(aFresh, '#exchange-list button', 'Inspect return and decide');
   await ready(aFresh, 'document.querySelector("#return-decisions")?.innerText.includes("verified-notice.txt") && !busy', 'fresh owner sees adopted file');
   assert((await readText(aFresh, '#return-decisions')).includes(privateReason));

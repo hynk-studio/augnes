@@ -72,10 +72,21 @@ async function contract(fixture) {
   const web = await webSession(fixture);
   const other = await webSession({...fixture, data: {...data, email: 'other@example.test'}});
   assert((await (await web.get('/account/overview')).text()).includes('href="' + route + '"'));
-  const navigation = dest => dispatchNavigation(worker, origin + route, {headers: {cookie: web.cookie,
+  const navigation = (dest, path = route, session = web) => dispatchNavigation(worker, origin + path, {headers: {cookie: session.cookie,
     'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': dest}});
   assert.equal((await navigation('document')).status, 200);
   assert.equal((await navigation('iframe')).status, 403);
+  const shared = await (await web.get('/shared-work')).text();
+  const sharedMore = shared.match(/href="([^"]+)">More shared work/)[1];
+  const sharedSession = await webSession(fixture, sharedMore);
+  const sharedTail = await navigation('document', sharedMore, sharedSession);
+  assert.equal(sharedTail.status, 200);
+  const links = (await sharedTail.text()).matchAll(/href="\/continue\/([^"]+)"/g);
+  assert.deepEqual(Array.from(links, match => match[1]), data.shares.slice(20));
+  const otherPage = await navigation('document', sharedMore, other);
+  assert.equal(otherPage.status, 200);
+  assert(!(await otherPage.text()).includes(data.shares[20]));
+  assert.equal((await navigation('iframe', sharedMore, sharedSession)).status, 403);
   const auth = await authorize(account, account.scopes);
   const call = token => rpc(worker, account.url, token, overview);
   const one = auth.access_token;
@@ -158,7 +169,19 @@ async function contract(fixture) {
   }
   const page = await (await web.get(route)).text();
   const more = page.match(/href="([^"]+)">More connections/)[1];
-  const tail = await (await web.get(more)).text();
+  const connectionSession = await webSession(fixture, more);
+  const morePage = await navigation('document', more, connectionSession);
+  assert.equal(morePage.status, 200);
+  const tail = await morePage.text();
+  assert.equal((await navigation('iframe', more, connectionSession)).status, 403);
+  for (const path of [sharedMore, more]) {
+    for (const invalid of [path + '&cursor=extra', path + '&next=/', path + 'x', path.split('?')[0] + '?cursor=']) {
+      assert.equal((await worker.mf.dispatchFetch(origin + invalid)).status, 401);
+      assert.equal((await worker.mf.dispatchFetch(origin + '/auth/login?next=' + encodeURIComponent(invalid),
+        {method:'POST', redirect:'manual', headers:{origin}})).status, 400);
+    }
+    assert.equal((await worker.mf.dispatchFetch(origin + path, {method:'POST', headers:{origin}})).status, 401);
+  }
   const cards = html => [...html.matchAll(/Connection <code>([a-f0-9]+)<\/code>/g)].map(item => item[1]);
   assert.equal(cards(page).length, 20);
   assert.equal(cards(tail).length, 1);
