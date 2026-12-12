@@ -53,6 +53,7 @@ import {
 } from "../lib/vnext/persistence/durable-semantic-store";
 import {
   exportActivePortableProjectV01,
+  previewActivePortableProjectV01,
   importPortableProjectV01,
   parseAndValidatePortableProjectV01,
 } from "../lib/vnext/portability/portable-project";
@@ -523,7 +524,7 @@ async function assertUnexecutedSuccessorRevisionV01(): Promise<void> {
         "Missing successor origin is unavailable, never the current revision's identity");
     } finally { missingOrigin.close(); }
     const latePreview = revisionRequestV01(fixture, b2.packet, "authored_successor_task", { ...b2.packet.task, goal: "Revision previewed before Start" });
-    const exported = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: "2026-08-01T00:00:24.000Z" });
+    const exported = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: "2026-08-01T00:00:24.000Z" });
     parseAndValidatePortableProjectV01(exported.bytes);
     const importedDb = new Database(":memory:");
     try {
@@ -2357,7 +2358,7 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
               console.log(JSON.stringify({ settled_expired_refusals: "passed", cases: authorCalls, history_preserved_before_separate_semantic_drift: true, stale_context_refused: true, new_task_worker_launches: 0 }));
               continue;
             }
-            const historicalExport = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: expiredAt });
+            const historicalExport = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: expiredAt });
             const importedDb = new Database(":memory:");
             try {
               importedDb.pragma("foreign_keys = ON"); applyCanonicalDatabaseMigrations(importedDb);
@@ -2406,7 +2407,7 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
             assert.equal(readFileSync(oldDispositionPath, "utf8"), consumedDisposition);
             await assert.rejects(createPersistedCodexFeasibilityContinuationV01(fixture.db, input), /expired|stale|disposition/);
             const recovery = validateRecoveryCanonicalDatabaseV01(fixture.db); assert.equal(recovery.status, "valid", recovery.code);
-            const exported = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: expiredAt });
+            const exported = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: expiredAt });
             const portable = parseAndValidatePortableProjectV01(exported.bytes);
             assert(portable.records.some(r => r.record_id === renewed.packet.packet_id));
             console.log(JSON.stringify({ settled_expired_successor: "passed", currentness: fresh.packet_currentness,
@@ -2477,7 +2478,7 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
         const recovery = validateRecoveryCanonicalDatabaseV01(fixture.db);
         assert.equal(recovery.status, "valid", recovery.code);
         const portable = parseAndValidatePortableProjectV01(exportActivePortableProjectV01(fixture.db,
-          { include_personal_perspective: false }).bytes);
+          { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false }).bytes);
         for (const packet of [authored.packet, second.packet]) assert(portable.records.some(r => r.record_id === packet.packet_id));
         assert(portable.operator_provenance_sessions.some(s => s.session_id === sessionId));
         // Separate negative: genuinely revise the selected accepted state via
@@ -2765,7 +2766,7 @@ async function assertRetainedSourceRecallV01(): Promise<void> {
     assert.deepEqual(packetRows(fixture.db).filter((row) => preparationBytes.some((prior) => prior.record_id === row.record_id)), preparationBytes);
     // The boundary-5 actual-request branch above owns the representative full
     // recovery check. This branch exercises the normal portable end path.
-    const exported = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: "2026-08-01T00:00:25.000Z" });
+    const exported = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: "2026-08-01T00:00:25.000Z" });
     const portable = parseAndValidatePortableProjectV01(exported.bytes);
     assert.equal(portable.records.length, packetRows(fixture.db).length);
     const importedDb = new Database(":memory:");
@@ -3306,6 +3307,7 @@ function assertInitialWorkPortabilityV01(): void {
       clock: fixedClock(T2),
     });
     const exported = exportActivePortableProjectV01(source.db, {
+      preview_fingerprint: previewActivePortableProjectV01(source.db).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: "2026-08-01T00:00:03.000Z",
     });
@@ -3375,7 +3377,7 @@ function assertHistoricalNumericSelectionLineageV01(): void {
     assert.equal(canonicalizeProtocolValueV01(readVNextCoreRecordV01(fixture.db, {
       ...fixture, record_kind: "task_context_packet", record_id: historical.packet.packet_id,
     })!.payload), bytes);
-    const portable = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: "2026-08-01T00:00:03.000Z" });
+    const portable = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: "2026-08-01T00:00:03.000Z" });
     assert.equal(parseAndValidatePortableProjectV01(portable.bytes).records[0]?.fingerprint, historical.packet.integrity.fingerprint);
     assert.deepEqual(readActiveProjectSelectionV01(fixture.db, fixture.workspace_id), selection);
   } finally { fixture.db.close(); }
@@ -3549,6 +3551,7 @@ function assertRevisionPortabilityAndRecoveryV01(): void {
       clock: fixedClock("2026-08-01T00:00:03.000Z"),
     });
     const exported = exportActivePortableProjectV01(source.db, {
+      preview_fingerprint: previewActivePortableProjectV01(source.db).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: "2026-08-01T00:00:04.000Z",
     });
@@ -5460,7 +5463,7 @@ async function assertReviewedOutcomeReuseV01(overBudget = false): Promise<void> 
     const carried = compareResultWorkSourcesV01(fixture.db, { config: fixture.config, binding: later.binding,
       notes: [{ saved_source_id: reuse.entries[0]!.entry_id }], clock: fixedClock("2026-08-01T00:00:39.000Z") });
     assert.deepEqual(carried.entries, reuse.entries, "A later legitimate preparation may explicitly retain the complete historical snapshot");
-    const portable = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: "2026-08-01T00:00:40.000Z" });
+    const portable = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: "2026-08-01T00:00:40.000Z" });
     parseAndValidatePortableProjectV01(portable.bytes);
     const imported = new Database(":memory:");
     try {
@@ -5742,7 +5745,7 @@ async function assertSuccessorExpectationV01(finalRevisionOnly = false): Promise
       assert.equal(validateRecoveryCanonicalDatabaseV01(restored).status, "valid");
       assert.deepEqual(readProjectRunResultDetailV01(restored, { ...fixture, receipt_id: result.receipt.receipt_id }).expectation, detail.expectation);
     } finally { restored.close(); }
-    const portable = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: "2026-08-01T00:00:46.000Z" });
+    const portable = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: "2026-08-01T00:00:46.000Z" });
     parseAndValidatePortableProjectV01(portable.bytes);
     const imported = new Database(":memory:");
     try {
@@ -6010,7 +6013,7 @@ async function assertWorkExpectationMechanics(): Promise<void> {
       assert.equal(detail.expectation?.reports.length, 2); assert.equal(detail.expectation?.comparison, "unknown");
       assert.deepEqual(detail.expectation?.reports[0], reported.body.record);
       if (testCase.name === "match") {
-        const exportResult = exportActivePortableProjectV01(fixture.db, { include_personal_perspective: false, exported_at: "2026-08-01T00:00:40.000Z" });
+        const exportResult = exportActivePortableProjectV01(fixture.db, { preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective: false, exported_at: "2026-08-01T00:00:40.000Z" });
         const portable = parseAndValidatePortableProjectV01(exportResult.bytes);
         assert.equal(portable.records.filter(r => r.record_kind === "work_expectation_record").length, 5);
         const importedDb = new Database(":memory:");
@@ -7062,7 +7065,7 @@ async function assertNativeSelectedSourceBudgetV01(): Promise<void> {
             const admission=await admitPersistedHostTaskContextPacketV01(fresh,{config:fixture.config,packet_id:current.packet_id,packet_fingerprint:current.integrity.fingerprint,evaluated_at:'2026-08-01T00:00:04.000Z'});
             row.packet_bytes=measure(admission.packet);row.guide_bytes=measure(buildTaskStartGuideBriefCodexProjectionV02({packet:admission.packet,project_name:'Audit'}));
           }finally{fresh.close()}
-          const exported=exportActivePortableProjectV01(fixture.db,{include_personal_perspective:false,exported_at:'2026-08-01T00:00:04.000Z'});
+          const exported=exportActivePortableProjectV01(fixture.db,{ preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint, include_personal_perspective:false,exported_at:'2026-08-01T00:00:04.000Z'});
           parseAndValidatePortableProjectV01(exported.bytes);
           const imported=new Database(':memory:');
           try {

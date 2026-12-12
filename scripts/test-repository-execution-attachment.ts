@@ -67,7 +67,7 @@ import {
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
 import { inspectRepositoryWorktreeV01 } from "../lib/vnext/repository-execution/worktree-observation";
-import { exportActivePortableProjectV01 } from "../lib/vnext/portability/portable-project";
+import { previewActivePortableProjectV01, exportActivePortableProjectV01 } from "../lib/vnext/portability/portable-project";
 import { createProtocolSha256V01 } from "../lib/vnext/protocol-primitives";
 import {
   authenticateVNextLocalOperatorSessionV01,
@@ -572,6 +572,7 @@ async function main(): Promise<void> {
     ), /repository_execution_decision_expired/u);
 
     const portable = exportActivePortableProjectV01(db, {
+      preview_fingerprint: previewActivePortableProjectV01(db).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: "2026-08-04T00:00:16.500Z",
     });

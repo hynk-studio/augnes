@@ -48,6 +48,7 @@ import {
 } from "@/lib/vnext/persistence/project-lifecycle-registry";
 import {
   exportActivePortableProjectV01,
+  previewActivePortableProjectV01,
   importPortableProjectV01,
   parseAndValidatePortableProjectV01,
 } from "@/lib/vnext/portability/portable-project";
@@ -1000,6 +1001,7 @@ function assertContinuationPortabilityV01(
   completed: CandidateRunBV01,
 ): void {
   const exported = exportActivePortableProjectV01(fixture.db, {
+    preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint,
     include_personal_perspective: false,
     exported_at: "2026-07-18T15:30:00.000Z",
   });

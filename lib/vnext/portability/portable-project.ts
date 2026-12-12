@@ -204,21 +204,17 @@ export interface PortableProjectImportResultV01 {
 export function previewActivePortableProjectV01(
   db: Database.Database,
 ): PortableProjectPreviewV01 {
-  const scope = requireActiveProjectScopeV01(db);
-  if (db.prepare("SELECT 1 FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='capability_grant' AND json_extract(payload_json,'$.grant_version')='stateless_source_review_grant.v0.1' LIMIT 1").get(scope.workspace_id, scope.project_id)) refuseV01("portable_stateless_review_not_supported_use_recovery_backup", 409);
-  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='vnext_external_records'").get() && (db.prepare("SELECT 1 FROM vnext_external_records WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id) || db.prepare("SELECT 1 FROM vnext_external_materials WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id))) refuseV01("portable_external_response_not_supported_use_recovery_backup",409);
-  if (readDirectionRecords(db, scope).length) refuseV01("portable_project_direction_not_supported_use_recovery_backup", 409);
-  const all = readBoundedProjectRecordsV01(db, scope);
-  refuseImportedWorkHandoff(all);
-  const personal = readPersonalPerspectiveEffectiveScopeV01(db, scope);
+  const { project, all, personal, previewFingerprint } =
+    db.transaction(() => readPortableSourceV01(db))();
   const personalBound = all.filter(recordContainsPersonalPerspectiveV01);
   const selected = selectPortableRecordsV01(all, false);
   return {
     contract: "augnes.portable-project-preview.v1",
     active_project: true,
-    workspace_id: scope.workspace_id,
-    project_id: scope.project_id,
-    project_display_name: scope.display_name,
+    preview_fingerprint: previewFingerprint,
+    workspace_id: project.workspace_id,
+    project_id: project.project_id,
+    project_display_name: project.display_name,
     record_kinds: presentKindsV01(selected.records),
     record_counts: countKindsV01(selected.records),
     record_count: selected.records.length,
@@ -236,10 +232,19 @@ export function previewActivePortableProjectV01(
   };
 }
 
+interface PortableExportInputV01 {
+  preview_fingerprint: string;
+  include_personal_perspective: boolean;
+  exported_at?: string;
+}
+
 export function exportActivePortableProjectV01(
   db: Database.Database,
-  input: { include_personal_perspective: boolean; exported_at?: string },
+  input: PortableExportInputV01,
 ): PortableProjectExportResultV01 {
+  if (!validSha256V01(input.preview_fingerprint)) {
+    refuseV01("portable_project_request_invalid", 400);
+  }
   if (typeof input.include_personal_perspective !== "boolean") {
     refuseV01("portable_project_consent_invalid");
   }
@@ -247,40 +252,9 @@ export function exportActivePortableProjectV01(
   if (parseStrictIsoTimestampV01(exportedAt) === null) {
     refuseV01("portable_project_timestamp_invalid");
   }
-  const scope = requireActiveProjectScopeV01(db);
-  if (db.prepare("SELECT 1 FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='capability_grant' AND json_extract(payload_json,'$.grant_version')='stateless_source_review_grant.v0.1' LIMIT 1").get(scope.workspace_id, scope.project_id)) refuseV01("portable_stateless_review_not_supported_use_recovery_backup", 409);
-  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='vnext_external_records'").get() && (db.prepare("SELECT 1 FROM vnext_external_records WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id) || db.prepare("SELECT 1 FROM vnext_external_materials WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id))) refuseV01("portable_external_response_not_supported_use_recovery_backup",409);
-  if (readDirectionRecords(db, scope).length) refuseV01("portable_project_direction_not_supported_use_recovery_backup", 409);
-  const workspace = readDefaultWorkspaceIdentityV01(db);
-  const project = readCanonicalProjectIdentityV01(db, scope);
-  if (!workspace || !project) refuseV01("portable_project_scope_unavailable", 409);
-  const effectivePersonal = readPersonalPerspectiveEffectiveScopeV01(db, scope);
-  if (
-    input.include_personal_perspective &&
-    effectivePersonal.status !== "included"
-  ) {
-    refuseV01("portable_project_personal_scope_not_included", 409);
-  }
-  const sourceRecords = readBoundedProjectRecordsV01(db, scope);
-  refuseImportedWorkHandoff(sourceRecords);
-  const selected = selectPortableRecordsV01(
-    sourceRecords,
-    input.include_personal_perspective,
-  );
-  for (const record of selected.records) {
-    assertPortableRecordMaterialV01(record, scope);
-  }
-  const personalScope = input.include_personal_perspective
-    ? readPersonalPerspectiveProjectScopeV01(db, scope)
-    : null;
-  if (input.include_personal_perspective && personalScope?.selection !== "included") {
-    refuseV01("portable_project_personal_scope_not_included", 409);
-  }
-  const operatorProvenanceSessions = readPortableOperatorProvenanceSessionsV01(
-    db,
-    selected.records,
-    scope,
-  );
+  // Recheck the reviewed scope and read all package material from one SQLite snapshot.
+  const { workspace, project, effectivePersonal, selected, personalScope, operatorProvenanceSessions } =
+    db.transaction(() => readReviewedExportV01(db, input))();
   const contentFingerprint = portableContentFingerprintV01({
     workspace,
     project,
@@ -671,22 +645,65 @@ export function importPortableProjectV01(
   }
 }
 
-function requireActiveProjectScopeV01(db: Database.Database): {
-  workspace_id: string;
-  project_id: string;
-  display_name: string | null;
-} {
+function readPortableSourceV01(db: Database.Database) {
   const workspace = readDefaultWorkspaceIdentityV01(db);
   if (!workspace) refuseV01("portable_project_workspace_unavailable", 409);
   const active = readActiveProjectSelectionV01(db, workspace.workspace_id);
   if (!active) refuseV01("portable_project_active_project_unavailable", 409);
   const project = readCanonicalProjectIdentityV01(db, active);
   if (!project) refuseV01("portable_project_active_project_unavailable", 409);
-  return {
-    workspace_id: workspace.workspace_id,
-    project_id: active.project_id,
-    display_name: project.display_name,
-  };
+  const scope = { workspace_id: workspace.workspace_id, project_id: project.project_id };
+  if (db.prepare("SELECT 1 FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='capability_grant' AND json_extract(payload_json,'$.grant_version')='stateless_source_review_grant.v0.1' LIMIT 1").get(scope.workspace_id, scope.project_id)) refuseV01("portable_stateless_review_not_supported_use_recovery_backup", 409);
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='vnext_external_records'").get() && (db.prepare("SELECT 1 FROM vnext_external_records WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id) || db.prepare("SELECT 1 FROM vnext_external_materials WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id))) refuseV01("portable_external_response_not_supported_use_recovery_backup",409);
+  if (readDirectionRecords(db, scope).length) refuseV01("portable_project_direction_not_supported_use_recovery_backup", 409);
+  const all = readBoundedProjectRecordsV01(db, scope);
+  refuseImportedWorkHandoff(all);
+  const personal = readPersonalPerspectiveEffectiveScopeV01(db, scope);
+  // Selection and personal-scope revisions also detect changes that were undone.
+  const previewFingerprint = createProtocolSha256V01(canonicalizeProtocolValueV01({
+    contract: "augnes.portable-project-preview.v1",
+    workspace,
+    project,
+    selection_revision: active.selection_revision,
+    personal_scope: personal.status,
+    personal_scope_revision: personal.scope_revision,
+    records: all.map(({ record_kind, record_id, fingerprint }) =>
+      [record_kind, record_id, fingerprint]),
+  }));
+  return { workspace, project, scope, all, personal, previewFingerprint };
+}
+
+function readReviewedExportV01(db: Database.Database, input: PortableExportInputV01) {
+  const { workspace, project, scope, all, personal: effectivePersonal, previewFingerprint } =
+    readPortableSourceV01(db);
+  if (previewFingerprint !== input.preview_fingerprint) {
+    refuseV01("portable_project_preview_stale", 409);
+  }
+  if (
+    input.include_personal_perspective &&
+    effectivePersonal.status !== "included"
+  ) {
+    refuseV01("portable_project_personal_scope_not_included", 409);
+  }
+  const selected = selectPortableRecordsV01(
+    all,
+    input.include_personal_perspective,
+  );
+  for (const record of selected.records) {
+    assertPortableRecordMaterialV01(record, scope);
+  }
+  const personalScope = input.include_personal_perspective
+    ? readPersonalPerspectiveProjectScopeV01(db, scope)
+    : null;
+  if (input.include_personal_perspective && personalScope?.selection !== "included") {
+    refuseV01("portable_project_personal_scope_not_included", 409);
+  }
+  const operatorProvenanceSessions = readPortableOperatorProvenanceSessionsV01(
+    db,
+    selected.records,
+    scope,
+  );
+  return { workspace, project, effectivePersonal, selected, personalScope, operatorProvenanceSessions };
 }
 
 function readBoundedProjectRecordsV01(

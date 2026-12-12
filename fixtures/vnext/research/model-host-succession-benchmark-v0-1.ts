@@ -22,6 +22,7 @@ import {
 } from "@/lib/vnext/persistence/durable-semantic-store";
 import {
   exportActivePortableProjectV01,
+  previewActivePortableProjectV01,
   importPortableProjectV01,
 } from "@/lib/vnext/portability/portable-project";
 import {
@@ -300,6 +301,7 @@ export async function buildDeterministicModelHostSuccessionBenchmarkFixtureV01(
     const admitted = admitReusableOperationalContinuationPacketBV01(sourceFixture);
     const frozenCase = buildFrozenCaseV01(sourceFixture, admitted);
     const exported = exportActivePortableProjectV01(sourceFixture.db, {
+      preview_fingerprint: previewActivePortableProjectV01(sourceFixture.db).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: "2026-07-18T15:02:30.000Z",
     });
@@ -470,6 +472,7 @@ export async function buildUnavailableModelHostSuccessionBenchmarkFixtureV01(
     );
     const frozenCase = buildFrozenCaseV01(sourceFixture, admitted);
     const exported = exportActivePortableProjectV01(sourceFixture.db, {
+      preview_fingerprint: previewActivePortableProjectV01(sourceFixture.db).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: "2026-07-18T15:02:30.000Z",
     });

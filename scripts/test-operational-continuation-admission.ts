@@ -102,6 +102,7 @@ import { createDeterministicCodexAdapterV01 } from "@/lib/vnext/native-host/dete
 import { buildTaskContextPacketV01 } from "@/lib/vnext/task-context-packet";
 import {
   exportActivePortableProjectV01,
+  previewActivePortableProjectV01,
   importPortableProjectV01,
   parseAndValidatePortableProjectV01,
 } from "@/lib/vnext/portability/portable-project";
@@ -1984,6 +1985,7 @@ function assertRecoveryAndPortabilityV01(
   const recovery = validateRecoveryCanonicalDatabaseV01(fixture.db);
   assert.equal(recovery.status, "valid", JSON.stringify(recovery));
   const exported = exportActivePortableProjectV01(fixture.db, {
+    preview_fingerprint: previewActivePortableProjectV01(fixture.db).preview_fingerprint,
     include_personal_perspective: false,
     exported_at: "2026-07-18T15:01:30.000Z",
   });

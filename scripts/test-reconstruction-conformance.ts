@@ -28,6 +28,7 @@ import {
 import { readCodexCurrentContinuityV01 } from "../lib/vnext/codex-current-continuity/codex-current-continuity";
 import {
   exportActivePortableProjectV01,
+  previewActivePortableProjectV01,
   importPortableProjectV01,
 } from "../lib/vnext/portability/portable-project";
 import {
@@ -327,6 +328,7 @@ async function main(): Promise<void> {
       fixtureManifest,
     );
     const portableBaseline = exportActivePortableProjectV01(source, {
+      preview_fingerprint: previewActivePortableProjectV01(source).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: BOUNDARY_AT,
     });
@@ -421,6 +423,7 @@ async function main(): Promise<void> {
       fixtureManifest,
     );
     const portableReconstructed = exportActivePortableProjectV01(reconstructed, {
+      preview_fingerprint: previewActivePortableProjectV01(reconstructed).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: BOUNDARY_AT,
     });

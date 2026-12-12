@@ -67,6 +67,7 @@ export interface PortableProjectV01 {
 export interface PortableProjectPreviewV01 {
   contract: "augnes.portable-project-preview.v1";
   active_project: true;
+  preview_fingerprint: string;
   workspace_id: string;
   project_id: string;
   project_display_name: string | null;

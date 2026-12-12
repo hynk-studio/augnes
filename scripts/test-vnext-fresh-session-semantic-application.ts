@@ -50,6 +50,7 @@ import {
 } from "../lib/vnext/runtime/operator-pilot-semantic-transition";
 import {
   exportActivePortableProjectV01,
+  previewActivePortableProjectV01,
   parseAndValidatePortableProjectV01,
 } from "../lib/vnext/portability/portable-project";
 import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
@@ -438,6 +439,7 @@ try {
     assert.equal(f.count("state_transition_receipt"), 1);
     assert.equal(validateRecoveryCanonicalDatabaseV01(f.db).status, "valid");
     const portable = exportActivePortableProjectV01(f.db, {
+      preview_fingerprint: previewActivePortableProjectV01(f.db).preview_fingerprint,
       include_personal_perspective: false,
       exported_at: f.clock.now(),
     });

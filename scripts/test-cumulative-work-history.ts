@@ -12,7 +12,7 @@ import { hasAuthoredSuccessorOfPacketV01, inspectAuthoredSuccessorPacketV01, rea
 import { buildOrdinarySuccessorRevisionV01, ordinarySuccessorRevisionIdempotencyKeyV01, inspectCurrentOrdinarySuccessorRevisionChainV01 } from "../lib/vnext/runtime/authored-successor-revision";
 import { readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
 import { insertVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
-import { exportActivePortableProjectV01, importPortableProjectV01, parseAndValidatePortableProjectV01 } from "../lib/vnext/portability/portable-project";
+import { previewActivePortableProjectV01, exportActivePortableProjectV01, importPortableProjectV01, parseAndValidatePortableProjectV01 } from "../lib/vnext/portability/portable-project";
 import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
 import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
 import { canonicalizeProtocolValueV01 as canonical } from "../lib/vnext/protocol-primitives";
@@ -165,7 +165,7 @@ export async function cumulativeRevisionHistory(h: any, successor?: { fixture: a
         assert.notEqual(validateRecoveryCanonicalDatabaseV01(copy).status, "valid");
       } finally { copy.close(); }
     }
-    const exported = exportActivePortableProjectV01(f.db, { include_personal_perspective: false, exported_at: at(323) });
+    const exported = exportActivePortableProjectV01(f.db, { preview_fingerprint: previewActivePortableProjectV01(f.db).preview_fingerprint, include_personal_perspective: false, exported_at: at(323) });
     const parsed = parseAndValidatePortableProjectV01(exported.bytes); assert(parsed.records.length >= 321);
     const destination = new Database(":memory:"), base = path.join(h.ROOT, `cumulative-portable-${ordinary}`); mkdirSync(base);
     try {
