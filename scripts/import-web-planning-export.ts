@@ -23,12 +23,17 @@ function readJson(file: string, limit: number) {
   } finally { closeSync(fd); }
 }
 async function main() {
-  if (process.argv.length !== 4) throw new Error('Usage: node --import tsx scripts/import-web-planning-export.ts <planning-work.json> <admission.json>');
-  const request = readJson(process.argv[3], 24_000);
-  keys(request, ['repository_root', 'expected_material_ref', 'key', 'project_key', 'expected', 'selected_files', 'applicability', 'attribution']);
+  const compare = process.argv[2] === '--compare';
+  const args = process.argv.slice(compare ? 3 : 2);
+  if (args.length !== 2) throw new Error('Usage: node --import tsx scripts/import-web-planning-export.ts [--compare] <planning-work.json> <request.json>');
+  const request = readJson(args[1], 24_000);
+  keys(request, compare
+    ? ['repository_root', 'expected_material_ref', 'project_key', 'expected', 'corpus_ref']
+    : ['repository_root', 'expected_material_ref', 'key', 'project_key', 'expected', 'selected_files', 'applicability', 'attribution']);
   const { repository_root, expected_material_ref, ...data } = request;
-  const result = await handleExternalOperation({ repository_root, expected_material_ref, action: 'import_web_export',
-    data: { ...data, export: readJson(process.argv[2], FILE_EXPORT_REQUEST_BYTES) } });
+  const result = await handleExternalOperation({ repository_root, expected_material_ref,
+    action: compare ? 'compare_web_export' : 'import_web_export',
+    data: { ...data, export: readJson(args[0], FILE_EXPORT_REQUEST_BYTES) } });
   console.log(JSON.stringify(result, null, 2));
 }
 void main().catch(error => { console.error(error.code ?? error.message); process.exitCode = 1; });

@@ -37,6 +37,7 @@ import {
 } from "./external-response-transport.mjs";
 import { inspectSelectedCorpus, selectedCorpusInspection, retrieveSelectedSources } from "./selected-source-retrieval.mjs";
 import { admitWebExport } from "./web-export-admission";
+import { compareWebExport } from "./web-export-comparison";
 import { collectSelectedSources, inspectSelectedCollection } from "./selected-source-collection.mjs";
 
 type Scope = { workspace_id: string; project_id: string };
@@ -342,7 +343,7 @@ export async function handleExternalOperation(value: unknown, authorize: () => v
     let dispatch: any = null;
     const initial = transact(() => {
       const { config, project, current } = context();
-      const mutates = ![
+      const requiresCurrentBasis = ![
         "read",
         "discover",
         "read_experience",
@@ -353,7 +354,7 @@ export async function handleExternalOperation(value: unknown, authorize: () => v
         "act",
         "close",
       ].includes(input.action);
-      if (mutates && input.expected_material_ref !== current.material_ref)
+      if (requiresCurrentBasis && input.expected_material_ref !== current.material_ref)
         fail("external_work_basis_changed");
       const result = (status: string, extra: object = {}) =>
         externalProjection(status, extra);
@@ -589,6 +590,11 @@ export async function handleExternalOperation(value: unknown, authorize: () => v
       if (input.action === "import_web_export") {
         const admitted = admitWebExport({ db, scope, projectKey, current, data, inspectCorpus });
         return result(admitted.status, admitted);
+      }
+      if (input.action === "compare_web_export") {
+        const comparison = compareWebExport(data, { db, scope, projectKey, inspectCorpus,
+          readMaterial: collectionOwners.readMaterial });
+        return result("available", { material_basis: current.material_ref, ...comparison });
       }
       if (input.action === "inspect_corpus" || input.action === "retrieve_sources") {
         keys(data, input.action === "inspect_corpus" ? [] : ["query", "expected_corpus_binding"],
