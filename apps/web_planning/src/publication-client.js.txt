@@ -34,9 +34,10 @@ function controls(){
 }
 function deny(){
   lost=true;current=null;requests=[];grants=[];dirty=false;reviewed=null;
+  if(applicationsEnabled)applicationDrafts.clear();
+  for(const input of document.querySelectorAll('textarea,input')){input.value='';input.checked=false;}
   for(const id of ['source-context','grant-context','public-preview','publications'])$(id).replaceChildren();
   $('grant').replaceChildren();
-  for(const input of document.querySelectorAll('textarea,input')){input.value='';input.checked=false;}
   for(const button of document.querySelectorAll('button'))button.disabled=true;
   $('publication-fields').disabled=true;
 }
@@ -46,7 +47,7 @@ async function api(path,body){
     headers:{'x-web-planning-project':scope.project_id,...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':meta('csrf-token')})},
     ...(body===undefined?{}:{body:JSON.stringify({...scope,...body})})});
   if([401,403].includes(r.status)||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1'){
-    deny();throw Error('Access ended. Private source and draft text were cleared. A pending publication remains unresolved.');
+    deny();throw Error('Access ended. Private sources and drafts were cleared. Sign in again to check any unconfirmed publication or application decision.');
   }
   const value=await r.json();if(lost)throw Error('access_denied');
   if(!r.ok)throw Object.assign(Error(value.error??'storage_unavailable'),{httpStatus:r.status});return value;
@@ -176,5 +177,5 @@ try{const raw=sessionStorage.getItem(pointer);if(raw){const p=JSON.parse(raw);if
 catch{lost=true;status('The pending-publication locator is unavailable or invalid. Keep this tab and recover the original operation through the owner API before publishing again.');}
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 if(applicationsEnabled)window.addEventListener('pagehide',deny);
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||applicationsEnabled&&applicationDrafts.size){e.preventDefault();e.returnValue='';}});
 if(lost)controls();else run(async()=>{await read();await publications();status(pending?'An earlier publication needs reconciliation.':'Choose a request and explicitly select what to publish.');});

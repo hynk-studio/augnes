@@ -1683,6 +1683,17 @@ An explicit retry uses the original ID and exact input. Duplicate requests
 cannot create a second grant. The database commits an approval and its grant
 together.
 
+Keep the owner's **Manage public requests** page open while checking an
+unconfirmed approval. **Check earlier decision** reads the outcome. If the
+decision is still unknown and the application remains eligible, compare the
+original private terms with the form. **Restore original terms** resets the
+file selection, brief, return conditions and expiry. **Retry this exact
+approval** is a separate action. If you must leave, use **Copy original
+terms** and keep that private copy safe. The page clears private drafts on
+departure or loss of access. Only the operation ID and digest survive a
+reload in this tab. After a reload, check the outcome before manually
+re-entering the original terms for any retry.
+
 Operational activation requires the optional `0010_request_applications.sql`
 migration and the publication and recipient modes. Select the [applicant
 route](#public-project-directory) for the intended identities. The verified

@@ -67,10 +67,64 @@ export async function browserApplications({publisher,visitor,newContext,local,ma
     const expiry=new Date(Date.now()+1800000);
     form.elements.expires.value=new Date(expiry.getTime()-expiry.getTimezoneOffset()*60000).toISOString().slice(0,16);
   })()`);
+  // First lose the operation before it reaches D1. A negative read must
+  // restore the exact disclosure for explicit review without sending it.
+  const approvalFields = `(()=>{const form=${app}.querySelector('form');return {
+    selection:[...form.querySelectorAll('input[name=file]')].map(input=>input.checked),
+    brief:form.elements.brief.value,terms:form.elements.next_action.value,expires:form.elements.expires.value};})()`;
+  const original = await owner.eval(approvalFields);
+  const pendingKey = `'augnes-owner-application:'+scope.workspace_id+':'+scope.project_id+':${publication}:${locator.operation_id}'`;
+  const pendingApproval = () => owner.eval('JSON.parse(sessionStorage.getItem('+pendingKey+'))');
+  owner.beforeRequest={method:'POST',path:ownerApi+'/decide',unavailable:true};
+  await action(owner,'approve');
+  const pending = await pendingApproval();
+  assert.deepEqual(Object.keys(pending).sort(),['digest','operation_id']);
+  assert.equal(await owner.eval(selected('approve')+'===null'),true);
+  const terms = await owner.eval(app+'.querySelector("[name=original-terms]").value');
+  for (const text of ['notice.md',original.brief,original.terms]) assert(terms.includes(text));
+  assert(!terms.includes('budget-private.txt'));
+  await action(owner,'check-decision');
+  assert.deepEqual(await owner.eval(approvalFields),original);
+  await owner.eval(app+'.querySelector("form").elements.brief.value="Changed disclosure"');
+  await action(owner,'approve');
+  assert.deepEqual(await pendingApproval(),pending);
+  assert.equal((await local.db.prepare('SELECT decision FROM web_planning_request_application WHERE application_id=?')
+    .bind(locator.operation_id).first()).decision,null);
+  await action(owner,'restore-terms');
+  assert.deepEqual(await owner.eval(approvalFields),original);
+  assert.equal(await owner.eval('window.dispatchEvent(new Event("beforeunload",{cancelable:true}))'),false,'warn while the private copy is available');
+  owner.beforeRequest={method:'POST',path:ownerApi+'/resolve',response:{status:401,error:'access_denied'}};
+  await action(owner,'check-decision');
+  assert(await owner.eval("lost && !applicationDrafts.size && !document.getElementById('publications').childElementCount"));
+  assert.deepEqual(await pendingApproval(),pending);
+  await navigate(owner,management);
+  await wait(()=>owner.eval("typeof current!=='undefined'&&!!current&&!busy"),'reauthenticated publication owner');
+  await action(owner,'review-applications');
+  assert.equal(await owner.eval(selected('approve')+'===null'),true);
+  assert.equal(await owner.eval(app+'.querySelector("[name=original-terms]")===null'),true);
+  await action(owner,'check-decision');
+  assert.deepEqual(await owner.eval(approvalFields),{selection:[false,false],brief:'',terms:'',expires:''});
+  await owner.eval(`(()=>{const form=${app}.querySelector('form'),copy=${JSON.stringify(original)};
+    form.querySelector('input[name=file]').click();form.elements.brief.value=copy.brief;
+    form.elements.next_action.value=copy.terms;form.elements.expires.value=copy.expires;
+  })()`);
+  owner.beforeRequest={method:'POST',path:ownerApi+'/decide',unavailable:true};
+  await action(owner,'approve');
+  assert.deepEqual(await pendingApproval(),pending);
+  await action(owner,'check-decision');
+  assert.deepEqual(await owner.eval(approvalFields),original);
+  // Deliver this retry but lose the acknowledgement. The status lookup must
+  // find the very same operation, with no replacement grant.
   const approve=await barrier(owner,ownerApi+'/decide');
   await owner.eval(selected('approve')+'.click()'); await approve.wait(); await approve.release('disconnect');
+  assert.deepEqual(await pendingApproval(),pending);
+  assert.equal((await local.db.prepare('SELECT decision_operation_id FROM web_planning_request_application WHERE application_id=?')
+    .bind(locator.operation_id).first()).decision_operation_id,pending.operation_id);
   await action(owner,'check-decision');
+  assert.equal(await pendingApproval(),null);
+  assert.equal(await owner.eval(app+'.querySelector("[name=original-terms]")===null'),true);
   assert.equal(await owner.eval(app+'.innerText.includes("approved")'),true);
+  checks.push('Unobserved owner decision retains private terms in the page, rejects changed replay, clears text on access loss, and reconciles the same operation after a lost acknowledgement');
   const refresh = await barrier(owner,ownerApi);
   await owner.eval(selected('toggle-intake')+'.click()');
   await refresh.wait(); await refresh.release('unavailable');

@@ -1,13 +1,19 @@
-// The publication page supplies its authenticated API client and source selection.
+// Private fields live only in this authenticated document. The publication
+// client clears them on pagehide or denial. Storage holds only the locator.
+const applicationDrafts = new Map();
+
 function manageApplications(row, publication) {
   const base = root + '/' + publication.id + '/applications';
   const locator = 'augnes-owner-application:' + scope.workspace_id + ':' + scope.project_id + ':' + publication.id + ':';
+  const draftKey = application => JSON.stringify([locator, publication.work_id, publication.request.fingerprint,
+    publication.expected.fingerprint, application.id, application.applicant]);
   const panel = document.createElement('section');
   panel.className = 'note-text';
   panel.setAttribute('aria-label', 'Participation applications for ' + publication.summary.title);
   const reviewButton = button(row, 'Review participation applications', 'review-applications', () => load());
   row.append(panel);
-  let listing, pageCursor = '', retryAllowed = new Set();
+  const retryAllowed = new Map();
+  let listing, pageCursor = '';
 
   function button(parent, label, action, execute) {
     const control = document.createElement('button');
@@ -38,9 +44,15 @@ function manageApplications(row, publication) {
     if (!item || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(item.operation_id)) throw Error('The pending operation locator is invalid.');
     return item;
   }
-  async function load(cursor = '') {
+  function forgetDecision(application) {
+    applicationDrafts.delete(draftKey(application));
+    retryAllowed.delete(application.id);
+    sessionStorage.removeItem(locator + application.id);
+  }
+  async function load(cursor = '', retry) {
     listing = await api(base + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
     pageCursor = cursor;
+    if (retry) retryAllowed.set(retry.id, retry.operation_id);
     render();
   }
   async function showCommitted(cursor, confirmation) {
@@ -72,36 +84,69 @@ function manageApplications(row, publication) {
     await showCommitted('', operation.enabled ? 'Applications are open.' : 'Applications are closed. Existing recipient grants keep their own terms.');
   }
   async function resolve(application, pending) {
+    retryAllowed.delete(application.id);
     const result = await api(base + '/resolve', { application_id: application.id, operation_id: pending.operation_id });
-    if (result.outcome === 'decided' && result.application?.decision_operation_id === pending.operation_id) {
-      sessionStorage.removeItem(locator + application.id);
+    if (result.outcome === 'decided' && result.application?.id === application.id &&
+        result.application.decision_operation_id === pending.operation_id) {
+      forgetDecision(application);
       await showCommitted(pageCursor, 'The earlier decision was saved. Current grant availability is checked separately.');
-    } else {
-      retryAllowed.add(application.id);
-      await load(pageCursor);
-      status('That operation was not visible at this check. Review the current application before explicitly retrying the same decision.');
-    }
+    } else if (result.outcome === 'unknown') {
+      await load(pageCursor, { id: application.id, operation_id: pending.operation_id });
+      status(retained(application.id) ? 'That decision was not visible at this check. Review the application before retrying the same decision.'
+        : 'The earlier decision is now visible.');
+    } else throw Error('Could not verify the earlier decision. Check again.');
   }
-  async function decide(application, input) {
-    const key = application.id, pending = retained(key);
+  async function decide(application, input, pending, files) {
+    const key = application.id;
     const bytes = new TextEncoder().encode(JSON.stringify(input));
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     const digest = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
-    if (pending && (!retryAllowed.has(key) || digest !== pending.digest))
+    if (lost) return;
+    const stored = retained(key);
+    if (stored?.operation_id !== pending?.operation_id || (pending && (retryAllowed.get(key) !== pending.operation_id ||
+        digest !== pending.digest || digest !== stored.digest)))
       throw Error('Check the unconfirmed decision and use its original terms for an exact retry.');
-    const operation = pending ?? { operation_id: crypto.randomUUID(), digest };
+    const operation = { operation_id: pending?.operation_id ?? crypto.randomUUID(), digest };
     remember(key, operation);
     retryAllowed.delete(key);
+    if (input.decision === 'approve') {
+      const selection = input.indices.map(index => 'File ' + (index + 1) + ' · ' + files[index].name + ' · ' + files[index].digest);
+      applicationDrafts.set(draftKey(application), { input, ...operation, selection });
+    }
     try {
       await api(base + '/decide', { application_id: key, operation_id: operation.operation_id, ...input });
-      sessionStorage.removeItem(locator + key);
     } catch (error) {
-      if (error.httpStatus >= 400 && error.httpStatus < 500) sessionStorage.removeItem(locator + key);
+      // A rejected retry cannot prove that the original request never committed.
+      if (!pending && [400, 404, 409, 422].includes(error.httpStatus)) {
+        sessionStorage.removeItem(locator + key);
+        if (input.decision === 'approve') applicationDrafts.set(draftKey(application), { input });
+      }
       if (!lost) render();
       if (!lost && (!error.httpStatus || error.httpStatus >= 500)) throw Error('The decision is unconfirmed. Check the earlier decision before sending another.');
       throw error;
     }
+    forgetDecision(application);
     await showCommitted(pageCursor, input.decision === 'approve' ? 'Approved. The applicant can check their own grant.' : 'Application declined.');
+  }
+  function showOriginal(section, draft) {
+    const { input, selection } = draft;
+    const original = field(section, 'Original private approval terms', 'original-terms', 'textarea');
+    original.readOnly = true;
+    original.rows = 6;
+    original.value = [...selection, 'Brief: ' + input.brief, 'Return conditions: ' + input.next_action,
+      'Expires: ' + new Date(input.expires).toISOString()].join('\n');
+    paragraph(section, 'These terms stay on this page only. Copy them privately before leaving or reloading.');
+    button(section, 'Copy original terms', 'copy-terms', async () => {
+      try {
+        await navigator.clipboard.writeText(original.value);
+        if (!lost) status('Original private terms copied.');
+      } catch {
+        if (lost) return;
+        original.focus();
+        original.select();
+        status('Original terms selected. Use Copy on your device.');
+      }
+    });
   }
   function applicationRow(application) {
     const section = document.createElement('section');
@@ -114,17 +159,28 @@ function manageApplications(row, publication) {
     paragraph(section, 'Status: ' + application.status + ' · Application expiry: ' + new Date(application.expires).toLocaleString());
     if (agent && application.owner_interested) paragraph(section, 'You expressed interest in this offer.');
     panel.append(section);
+    const key = draftKey(application);
+    const sent = applicationDrafts.get(key);
     let pending = retained(application.id);
+    if (!pending && sent?.operation_id) {
+      pending = { operation_id: sent.operation_id, digest: sent.digest };
+      remember(application.id, pending);
+    }
     if (pending && application.decision_operation_id === pending.operation_id) {
-      sessionStorage.removeItem(locator + application.id);
+      forgetDecision(application);
       pending = null;
     }
+    if (application.status !== 'pending') applicationDrafts.delete(key);
+    const draft = applicationDrafts.get(key);
+    const original = pending && draft?.operation_id === pending.operation_id && draft.digest === pending.digest;
     if (pending) {
+      if (original) showOriginal(section, draft);
+      else paragraph(section, 'This page has no copy of the original terms. A retry requires the exact original decision.');
       button(section, 'Check earlier decision', 'check-decision', () => resolve(application, pending));
-      if (!retryAllowed.has(application.id)) return;
+      if (retryAllowed.get(application.id) !== pending.operation_id) return;
     }
     if (application.status !== 'pending') return;
-    button(section, 'Decline this application', 'decline', () => decide(application, { decision: 'decline' }));
+    if (!original) button(section, 'Decline this application', 'decline', () => decide(application, { decision: 'decline' }, pending));
     if (agent) {
       paragraph(section, 'The agent can check your response while its registration is admitted. This offer grants no private file access.');
       if (!application.owner_interested) button(section, 'Express interest', 'interest', async () => {
@@ -138,6 +194,7 @@ function manageApplications(row, publication) {
     if (!listing.intake.enabled || !request || publication.revoked_at || publication.expires <= Date.now() ||
         current?.revision !== publication.expected.revision || current.fingerprint !== publication.expected.fingerprint) return;
     const form = document.createElement('form');
+    form.autocomplete = 'off';
     const fields = document.createElement('fieldset');
     const legend = document.createElement('legend');
     legend.textContent = 'Select the disclosure for ' + application.applicant;
@@ -154,18 +211,41 @@ function manageApplications(row, publication) {
     const expiry = field(fields, 'Recipient grant expires', 'expires', 'datetime-local');
     expiry.required = true;
     paragraph(fields, 'Approval issues this applicant a separate recipient grant. The request still accepts one answer across recipients. Approval reserves no work or payment.');
+    const selection = () => selected.filter(input => input.checked).map(input => Number(input.value));
+    function restore() {
+      const { input } = draft;
+      selected.forEach((file, index) => { file.checked = input.indices.includes(index); });
+      brief.value = input.brief;
+      terms.value = input.next_action;
+      const when = new Date(input.expires);
+      expiry.value = Number.isSafeInteger(input.expires)
+        ? new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+    }
+    if (original || (!pending && draft && !draft.operation_id)) restore();
+    if (original) button(fields, 'Restore original terms', 'restore-terms', restore);
+    // Rendering another applicant's decision must not discard this unsent draft.
+    if (!pending) form.oninput = () => {
+      const input = { brief: brief.value, next_action: terms.value, indices: selection(), expires: new Date(expiry.value).getTime() };
+      if (input.brief || input.next_action || input.indices.length || expiry.value) applicationDrafts.set(key, { input });
+      else applicationDrafts.delete(key);
+    };
     const approve = document.createElement('button');
-    approve.type = 'submit'; approve.textContent = 'Approve and issue this grant'; approve.dataset.action = 'approve';
+    approve.type = 'submit'; approve.textContent = pending ? 'Retry this exact approval' : 'Approve and issue this grant'; approve.dataset.action = 'approve';
     fields.append(approve); form.append(fields); section.append(form);
     form.onsubmit = event => {
       event.preventDefault();
-      const indices = selected.filter(input => input.checked).map(input => Number(input.value));
+      const indices = selection();
       const expires = new Date(expiry.value).getTime();
       if (!indices.length) { status('Select at least one file for this applicant.'); return; }
       if (!brief.value.trim() || !Number.isSafeInteger(expires) || expires <= Date.now()) {
         status('Enter a brief and a future expiry for this grant.'); return;
       }
-      run(() => decide(application, { decision: 'approve', brief: brief.value.trim(), next_action: terms.value.trim(), indices, expires }));
+      run(async () => {
+        fields.disabled = true;
+        try {
+          await decide(application, { decision: 'approve', brief: brief.value.trim(), next_action: terms.value.trim(), indices, expires }, pending, request.files);
+        } finally { if (!lost) fields.disabled = false; }
+      });
     };
   }
   function render() {
