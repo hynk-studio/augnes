@@ -1,9 +1,9 @@
 import { login, projectEntryEnabled, type Access } from './access';
-import { canonical, exact, fail, FINGERPRINT, hash, headBinding, makeRevision, reference, UUID, workRef, type Payload, type Revision, type WorkRef } from './contract';
+import { canonical, exact, fail, FINGERPRINT, hash, headBinding, makeRevision, reference, Refusal, UUID, workRef, type Payload, type Revision, type WorkRef } from './contract';
 import { relationsOf } from "./relations";
 import { fileMaterials, hasSceneFile } from './file-relations';
 import { SCENE_FILE } from './scene-contract';
-import { digestBytes, FILE_LIMIT, fileManifest, historyFiles, validFileName, type FileBody, type FileEntry } from './files';
+import { digestBytes, FILE_COUNT, FILE_LIMIT, validFileName, type FileBody, type FileEntry } from './files';
 import { audienceBindings, livePublicationAudience, publicationNow } from './publication-gate';
 import { choosePublication, parsePublicationPolicy, permitsPublicationEditions, publicationTermsFilename } from './publication-policy';
 import { append, downloadFile, readEnvelopes, type Store } from './store';
@@ -107,6 +107,8 @@ async function confirmedOutput(s:Store,row:Publication) {
 function pending(row:Publication,reason:string) {
   return {status:'pending',reason,mandate_id:row.mandate_id,version:row.version};
 }
+const deliveryCapacity = new Set(['file_count_exceeded','file_selection_bytes_exceeded','file_history_count_exceeded',
+  'file_history_bytes_exceeded','relation_budget_exceeded','history_read_budget_exceeded']);
 function body(file:FileEntry, bytes:Uint8Array):FileBody {
   return {digest:file.digest,bytes:file.bytes,data:Buffer.from(bytes).toString('base64')};
 }
@@ -156,20 +158,26 @@ async function fulfill(s:Store, source:Revision[], row:Publication, verify=true)
   const receiptBytes=Buffer.from(canonical(issued));
   const receipt={name,role:'report' as const,bytes:receiptBytes.length,digest:digestBytes(receiptBytes)};
   const selectedFiles=[...files,file,receipt];
-  fileManifest(selectedFiles);
   const payload:Payload={definition:target.definition,sources:target.sources,files:selectedFiles};
   payload.relations={...relationsOf(target),file_materials:[...fileMaterials(target),
     {file,kind:'incorporated',from:reference(src)},{file:receipt,kind:'authored',from:null}]};
-  const next=makeRevision(s,row.destination_work_id,headBinding(target),row.mandate_id,payload,recordedAt);
-  historyFiles([...destination,next]);
   // This is a separate write by the owner-issued mandate. The submitting participant's grant cannot authorize it.
-  const publisher:Store={workspace_id:s.workspace_id,project_id:s.project_id,author_ref:s.author_ref,DB:s.DB,historyRead:s.historyRead};
+  const publisher:Store={workspace_id:s.workspace_id,project_id:s.project_id,author_ref:s.author_ref,DB:s.DB,
+    historyRead:s.historyRead,fileHistoryLimit:s.fileHistoryLimit};
   const selectedBytes=Uint8Array.from(result.bytes).buffer;
-  await append(publisher,destination,next,reference(head),[body(file,result.bytes),body(receipt,receiptBytes)],[],{
-    id:row.mandate_id,version:row.version,material:row.material_fingerprint,issuer:row.issuer_hash,recipient:row.recipient_hash,
-    grant:row.grant_id,after:selected.kind==='original'?policy.grace_until:-1,sourceId:req.work_id,
-    outputs:[{digest:file.digest,bytes:selectedBytes},{digest:receipt.digest,bytes:Uint8Array.from(receiptBytes).buffer}],
-    proof:[{digest:termsFile.file.digest,bytes:Uint8Array.from(termsFile.bytes).buffer},{digest:file.digest,bytes:selectedBytes}]});
+  try {
+    const next=makeRevision(s,row.destination_work_id,headBinding(target),row.mandate_id,payload,recordedAt);
+    await append(publisher,destination,next,reference(head),[body(file,result.bytes),body(receipt,receiptBytes)],[],{
+      id:row.mandate_id,version:row.version,material:row.material_fingerprint,issuer:row.issuer_hash,recipient:row.recipient_hash,
+      grant:row.grant_id,after:selected.kind==='original'?policy.grace_until:-1,sourceId:req.work_id,
+      outputs:[{digest:file.digest,bytes:selectedBytes},{digest:receipt.digest,bytes:Uint8Array.from(receiptBytes).buffer}],
+      proof:[{digest:termsFile.file.digest,bytes:Uint8Array.from(termsFile.bytes).buffer},{digest:file.digest,bytes:selectedBytes}]});
+  } catch (error) {
+    // A capacity refusal leaves an existing mandate intact, including one issued
+    // before the two-slot check. Never classify an unknown write as a refusal.
+    if(!(error instanceof Refusal) || !deliveryCapacity.has(error.code))throw error;
+    return {...pending(row,error.code),revocation:{request:material.request,expected_version:row.version}};
+  }
   const observed=await readRow(s,material.request);
   if(observed && observed.released_revision!==null)return verify?confirmedOutput(s,observed):completed(observed);
   return pending(row,'publication_conditions_changed');
@@ -235,6 +243,11 @@ export async function manageReturnPublication(s:Access,id:string,action:string,i
       fail('publication_edition_forbidden',409);
     const starts=policy.opens, expires=Math.min(expiresAt,policy.expires), target=material.destination;
     if(expires<=Date.now()||expires<=starts)fail('publication_expired',409);
+    // Both the edition and the receipt need a slot in this exact destination.
+    // The SQL gate below still checks the reviewed head at issuance.
+    const destination=(await readEnvelopes(s,target.work_id)).at(-1);
+    if(!destination || !same(reference(destination),target))fail('publication_changed',409);
+    if((destination.files?.length??0)+2>FILE_COUNT)fail('publication_requires_two_file_slots');
     const gate=`${livePublicationAudience} AND ${publicationNow}<? AND NOT EXISTS(SELECT 1 FROM web_planning_erased WHERE workspace_id=? AND project_id=? AND work_id IN (?,?))
       AND (SELECT fingerprint FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? ORDER BY revision DESC LIMIT 1)=?
       AND (SELECT fingerprint FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=? AND revision=(SELECT MAX(revision)

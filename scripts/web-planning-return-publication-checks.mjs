@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { headBinding, reference, hash } from '../apps/web_planning/src/contract.ts';
+import { canonical, headBinding, reference, hash } from '../apps/web_planning/src/contract.ts';
 import { manageReturnPublication } from '../apps/web_planning/src/return-publication.ts';
 import { projectBindings, projectInput, projectOk as ok, projectSession } from './web-planning-project-checks.mjs';
 import { participantClient } from './web-planning-participation-checks.mjs';
@@ -29,7 +29,7 @@ export async function checkReturnPublication({start,passed}) {
   const route=(id,part)=>'/api/work/'+id+'/'+part;
   async function work(goal,existing){
     const draft={definition:{goal,success_criteria:['Read the authorized edition'],non_goals:[]},notes:[],
-      ...(existing?{files:[{name:'previous.txt',role:'other',data:existing.data}]}:{})};
+      ...(existing?{files:Array.isArray(existing)?existing:[{name:'previous.txt',role:'other',data:existing.data}]}:{})};
     const {work_id,ticket}=await ok(owner,'/api/drafts',existing?draft:{});
     return (await ok(owner,route(work_id,'save'),{ticket,...draft})).saved;
   }
@@ -104,23 +104,85 @@ export async function checkReturnPublication({start,passed}) {
   assert.equal((await ok(owner,route(d.dest.work_id,'history'))).revisions.length,1);
   passed('mandate withdrawal and revoked recipient access stop the publication while the original return is still saved');
 
+  const occupied=(count,bytes=1)=>Array.from({length:count},(_,i)=>({
+    name:'previous-'+i+'.txt',role:'other',data:Buffer.alloc(bytes,65+i).toString('base64')}));
+  const fits=await make({past:true,destinationFile:occupied(6)});
+  const delivery=await ok(owner,fits.publish+'delegate',fits.delegate);
+  assert.equal(delivery.status,'published');
+  assert.equal((await ok(owner,route(fits.dest.work_id,'history'))).revisions.at(-1).files.length,8);
+  assert.deepEqual(await fits.resume(),delivery);
+  const full=await make({past:true,destinationFile:occupied(7)});
+  const refuseSlots=async (context,input)=>{
+    const response=await owner.request(context.publish+'delegate',input);
+    assert.equal(response.status,422);
+    assert.equal(response.data.error,'publication_requires_two_file_slots');
+  };
+  await refuseSlots(full,full.delegate);
+  assert.deepEqual(await full.resume(),{status:'not_delegated'});
+  const large=await make({past:true,destinationFile:occupied(2,262144)});
+  const saved=await ok(owner,large.publish+'delegate',large.delegate);
+  assert.deepEqual(saved,{status:'pending',mandate_id:large.delegate.operation_id,version:1,
+    reason:'file_selection_bytes_exceeded',revocation:{request:large.request,expected_version:1}});
+  await refuseSlots(large,{...large.delegate,destination:full.delegate.destination,grant_id:full.grant.id,
+    expected_version:1,operation_id:randomUUID()});
+  assert.deepEqual(await large.resume(),saved);
+  assert.deepEqual(await ok(owner,large.publish+'delegate',large.delegate),saved);
+  assert.equal((await ok(owner,route(large.dest.work_id,'history'))).revisions.length,1);
+  passed('two slots admit both files, one slot prevents issuance or replacement, and a byte refusal reports the saved mandate');
+
+  // Recreate a valid mandate issued before the two-slot check, without adding a
+  // production path that skips the check. Its operation can be replayed exactly.
+  const {workspace_id,project_id}=project;
+  const {request,source_head,destination,grant_id,edition,fallback,terms_digest,expires_at,operation_id}=full.delegate;
+  const recipient_hash=hash(recipient);
+  const material=canonical({request,source_head,destination,grant_id,recipient_hash,edition,fallback,terms_digest,expires_at});
+  await server.db.prepare(`INSERT INTO web_planning_return_publication(workspace_id,project_id,source_work_id,
+    request_fingerprint,mandate_id,version,operation_id,operation_fingerprint,material,material_fingerprint,
+    destination_work_id,grant_id,issuer_hash,recipient_hash,starts,expires) VALUES(?,?,?,?,?,1,?,?,?,?,?,?,?,?,0,?)`)
+    .bind(workspace_id,project_id,request.work_id,request.fingerprint,operation_id,operation_id,
+      hash(canonical({workspace_id,project_id,...full.delegate})),material,hash(material),destination.work_id,grant_id,
+      hash(server.env.OWNER_EMAIL.toLowerCase()),recipient_hash,Date.parse(expires_at)).run();
+  const pending={status:'pending',mandate_id:operation_id,version:1,reason:'file_count_exceeded',
+    revocation:{request,expected_version:1}};
+  assert.deepEqual(await full.resume(),pending);
+  assert.deepEqual(await ok(owner,full.publish+'resume',{request,mandate_id:operation_id,version:1}),pending);
+  assert.deepEqual(await ok(owner,full.publish+'delegate',full.delegate),pending);
+  assert.equal((await owner.request(full.publish+'delegate',{...full.delegate,fallback:null})).data.error,'altered_replay');
+  const revoke={...pending.revocation,operation_id:randomUUID()};
+  const revoked=await ok(owner,full.publish+'revoke',revoke);
+  assert.deepEqual(revoked,{status:'revoked',mandate_id:operation_id,version:2});
+  assert.deepEqual(await ok(owner,full.publish+'revoke',revoke),revoked);
+  assert.deepEqual(await full.resume(),revoked);
+  assert.equal((await ok(owner,full.publish+'resume',{request,mandate_id:operation_id,version:1})).status,'superseded');
+  assert.equal((await owner.request(full.publish+'delegate',full.delegate)).status,409);
+  assert.equal((await ok(owner,route(full.dest.work_id,'history'))).revisions.length,1);
+  passed('the owner can recover and explicitly revoke an older full-destination mandate, with no delivery or implicit cancellation');
+
   // Change state after the verified reads, at the destination batch, against real D1.
   async function race(change,options={},expectedStatus='pending') {
     const r=await make({past:true,...options});
     let intercepted=false;
     const db={prepare:server.db.prepare.bind(server.db),async batch(stmts){
       if(!intercepted){intercepted=true;await change(r);}
-      return server.db.batch(stmts);
+      const result=await server.db.batch(stmts);
+      if(options.loseAck)throw new Error('delivery_acknowledgement_lost');
+      return result;
     }};
     const access={...project,DB:db,workspace_id:project.workspace_id,project_id:project.project_id,author_ref:project.author_ref,
       env:server.env,principalHash:hash(server.env.OWNER_EMAIL.toLowerCase()),ownerHash:hash(server.env.OWNER_EMAIL.toLowerCase())};
-    const result=await manageReturnPublication(access,r.src.work_id,'delegate',{workspace_id:project.workspace_id,project_id:project.project_id,...r.delegate});
+    const delivery=manageReturnPublication(access,r.src.work_id,'delegate',{workspace_id:project.workspace_id,project_id:project.project_id,...r.delegate});
+    if(options.loseAck)await assert.rejects(delivery,/delivery_acknowledgement_lost/);
+    const result=options.loseAck?await r.resume():await delivery;
     assert(intercepted);assert.equal(result.status,expectedStatus,JSON.stringify(result));
     const revisions=(await ok(owner,route(r.dest.work_id,'history'))).revisions;
     assert.equal(revisions.some(rev=>(rev.files??[]).some(f=>f.name.startsWith('augnes-publication-'))),expectedStatus==='published');
     return r;
   }
   await race(async()=>{},{destinationFile:original},'published');
+  const lost=await race(async()=>{},{loseAck:true},'published');
+  assert.equal((await ok(owner,lost.publish+'delegate',lost.delegate)).status,'published');
+  assert.equal((await ok(owner,route(lost.dest.work_id,'history'))).revisions.length,2);
+  passed('a lost delivery acknowledgement remains unknown until the owner recovers the original publication once');
   await race(r=>ok(owner,route(r.dest.work_id,'continuation/revoke'),{grant_id:r.grant.id}));
   const replaced=await race(r=>ok(owner,r.publish+'delegate',{...r.delegate,fallback:null,expected_version:1,operation_id:randomUUID()}));
   assert.equal((await ok(owner,replaced.publish+'resume',{request:replaced.request,mandate_id:replaced.delegate.operation_id,version:1})).status,'superseded');
