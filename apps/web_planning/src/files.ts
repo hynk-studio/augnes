@@ -85,15 +85,20 @@ export function selectedFiles(payload:Payload,input:unknown,previous?:Revision,e
 export function revisionFiles(r: Revision): FileEntry[] {
   return [...(r.files ?? []), ...(r.exchange?.artifacts.map(a => a.file) ?? [])];
 }
-export function historyFiles(chain:Revision[]):Map<string,number> {
+export function historyFileUsage(chain:Revision[]) {
   const result=new Map<string,number>();
   for(const r of chain)for(const f of revisionFiles(r)){
     if(result.has(f.digest)&&result.get(f.digest)!==f.bytes)fail("file_identity_conflict");
     result.set(f.digest,f.bytes);
   }
   if(result.size>HISTORY_FILES)fail("file_history_count_exceeded");
-  if([...result.values()].reduce((a,b)=>a+b,0)>(chain.some(r=>r.exchange)?EXCHANGE_HISTORY_BYTES:HISTORY_BYTES))fail("file_history_bytes_exceeded");
-  return result;
+  const bytes=[...result.values()].reduce((a,b)=>a+b,0);
+  const byteLimit=chain.some(r=>r.exchange)?EXCHANGE_HISTORY_BYTES:HISTORY_BYTES;
+  if(bytes>byteLimit)fail("file_history_bytes_exceeded");
+  return {contents:result,bytes,byteLimit};
+}
+export function historyFiles(chain:Revision[]):Map<string,number> {
+  return historyFileUsage(chain).contents;
 }
 export function verifiedBodies(chain:Revision[],value:unknown):FileBody[] {
   const expected=historyFiles(chain);

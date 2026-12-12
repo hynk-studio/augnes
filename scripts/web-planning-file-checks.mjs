@@ -142,10 +142,23 @@ export async function checkFiles({start,client,newWork,save,passed,root,open}) {
  const concurrentExport=(await c.request(`/api/work/${cr.work_id}/export`)).data;assert.equal(concurrentExport.revisions.length,2);assert.equal(concurrentExport.files.length,2);
  const counts=await newWork(c);counts.input.files=Array.from({length:8},(_,i)=>({name:'count-'+i,role:'other',data:Buffer.from([i]).toString('base64')}));let nr=(await save(c,counts)).data.saved;
  nr=(await save(c,await write(nr,Array.from({length:8},(_,i)=>({name:'count-'+(i+8),role:'other',data:Buffer.from([i+8]).toString('base64')}))))).data.saved;
+ const fileCapacity=async head=>{
+   const result=await c.request(`/api/work/${head.work_id}/capacity`,{check_id:randomUUID(),expected:headBinding(head),
+     definition:head.definition,notes:head.sources.map(selectedWorkSourceInput),material_edits:head.sources.map(()=>({dependencies:[],adapts:null}))});
+   assert.equal(result.status,200,JSON.stringify(result.data));assert.equal(result.data.fits,true);
+   return result.data.history;
+ };
+ const fullCount=await fileCapacity(nr);
+ assert.deepEqual(fullCount.file_contents,{used:16,limit:16,remaining:0});
+ assert.deepEqual(fullCount.file_bytes,{used:16,limit:1048576,remaining:1048560});
+ const priorCountExport=(await c.request(`/api/work/${nr.work_id}/export`)).data;
  const nt=await c.request(`/api/work/${nr.work_id}/ticket`,{expected:headBinding(nr)});
  assert.equal((await save(c,{id:nr.work_id,input:{...counts.input,ticket:nt.data.ticket,files:[{name:'17th',role:'other',data:Buffer.from([16]).toString('base64')}]}})).data.error,'file_history_count_exceeded');
  await assert.rejects(server.db.prepare('INSERT INTO web_planning_file VALUES (?,?,?,?,?,?)').bind(fixtureScope.workspace_id,fixtureScope.project_id,nr.work_id,'sha256:'+'f'.repeat(64),1,Buffer.from([16])).run(),/file_history_count_exceeded/);
  await checkFullQuota(nr.work_id,Buffer.from([16]),'file_history_count_exceeded');
+ assert.deepEqual((await c.request(`/api/work/${nr.work_id}/export`)).data,priorCountExport);
+ const reused=(await save(c,await write(nr,[nr.files[0]],'Keep a saved file and update this plan'))).data.saved;
+ assert.deepEqual((await fileCapacity(reused)).file_contents,fullCount.file_contents);
  passed('files: competing same-head saves leave only winner bodies; 16 unique-body history count enforced in both admission and SQL');
  const largestManifest=Array.from({length:8},(_,i)=>({name:'"'.repeat(159)+i,role:'results',bytes:262144,digest:'sha256:'+'f'.repeat(64)}));
  const exportBound=capacityEnvelopeEstimates(fixtureScope)[0].request_bytes_upper_bound+32*Buffer.byteLength(',"files":'+canonical(largestManifest))+1398144+4096;
@@ -169,6 +182,9 @@ export async function checkFiles({start,client,newWork,save,passed,root,open}) {
  const q=await newWork(c);q.input.files=[maxFile(1),maxFile(2)];let qr=(await save(c,q)).data.saved;
  qr=(await save(c,await write(qr,[maxFile(3),maxFile(4)]))).data.saved;
  assert.equal([...historyFiles((await c.request(`/api/work/${q.id}/history`)).data.revisions).values()].reduce((a,b)=>a+b),1048576);
+ const fullBytes=await fileCapacity(qr);
+ assert.deepEqual(fullBytes.file_contents,{used:4,limit:16,remaining:12});
+ assert.deepEqual(fullBytes.file_bytes,{used:1048576,limit:1048576,remaining:0});
  const qt=await c.request(`/api/work/${q.id}/ticket`,{expected:headBinding(qr)});
  const exceed={...q.input,ticket:qt.data.ticket,files:[{name:'extra',role:'other',data:'YQ=='}]};
  assert.equal((await c.request(`/api/work/${q.id}/save`,exceed)).data.error,'file_history_bytes_exceeded');
