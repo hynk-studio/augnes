@@ -498,8 +498,22 @@ $('work-form').onsubmit=e=>{e.preventDefault();runWorkChange(async()=>{if(exchan
   }
   const criteria=$('criteria').value;
   try{
-  if(!saveTicket){if(saved)saveTicket=(await api('/api/work/'+work+'/ticket',{expected:binding(saved),...draft()})).ticket;else {const d=await api('/api/drafts',draft());work=d.work_id;saveTicket=d.ticket;}}
-  pending={ticket:saveTicket,...draft()};await dispatch();
+    const material=draft();
+    if(!saveTicket){
+      // A ticket prepares one draft. Keep its identity local until the editable form still matches.
+      const edits=inputEpoch,id=work,base=saved;
+      const prepared=base
+        ? await api('/api/work/'+id+'/ticket',{expected:binding(base),...material})
+        : await api('/api/drafts',material);
+      if(accessLost)return;
+      if(edits!==inputEpoch||work!==id||saved!==base){
+        status('The draft changed while preparing to save. No save was sent. Review your edits and press Save again.');
+        return;
+      }
+      if(!base)work=prepared.work_id;
+      saveTicket=prepared.ticket;
+    }
+    pending={ticket:saveTicket,...material};await dispatch();
   }catch(e){criteriaRefused(e,criteria);throw e;}});};
 $('new-work').onclick=()=>run(async()=>{if(!mayLeave()){status('Resolve the pending save or retain your unsaved edits.');return;}work=null;await show();status('New draft. Nothing is stored until Save.');$('goal').focus();});
 $('add-note').onclick=()=>{if($('notes').children.length>=8){status('Eight whole notes are already selected. Explicitly remove one before adding another.');return;}noteRow();syncDependencies();changed();$('notes').lastElementChild.querySelector('textarea').focus();};

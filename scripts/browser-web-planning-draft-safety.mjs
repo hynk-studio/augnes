@@ -14,6 +14,30 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
   let accept=true;
   const dialogs=m=>{if(m.method==='Page.javascriptDialogOpening')void c.send('Page.handleJavaScriptDialog',{accept});};c.handlers.push(dialogs);
   try {
+    await check('Editing during a new or existing work ticket requires a fresh explicit Save',async()=>{
+      await click(c,'new-work');await settled(c);await set(c,'criteria','Retain my edits');
+      for(const [route,revision] of [['/api/drafts',1],['/ticket',2]]){
+        const goal='Revised draft '+revision;
+        await set(c,'goal',revision===1?'Initial draft':goal);
+        const before=await c.eval("api('/api/works')"),id=await c.eval('work'),start=requests.length;
+        const count=suffix=>requests.slice(start).filter(r=>r.method==='POST'&&r.path.endsWith(suffix)).length;
+        const held=await barrier(c,route);await click(c,'save');await held.wait();
+        try {
+          assert(await c.eval("!$('goal').matches(':disabled')"));
+          // The second draft returns to its original text but belongs to a newer edit.
+          if(revision===2)await set(c,'goal','Temporary edit');
+          await set(c,'goal',goal);
+        } finally {await held.release();}
+        assert.equal(count('/save'),0);assert.equal(count(route),1);
+        assert.equal(await c.eval('work'),id);assert.equal(await c.eval("$('goal').value"),goal);
+        assert(await c.eval("dirty&&!pending&&!saveTicket&&$('conflict').hidden&&$('uncertain').hidden&&!$('save').disabled"));
+        assert.match(await c.eval("$('status').textContent"),/changed.*no save.*save again/i);
+        assert.deepEqual(await c.eval("api('/api/works')"),before);
+        await click(c,'save');await saved(c,revision);
+        assert.equal(count(route),2);assert.equal(count('/save'),1);
+        assert.equal(await c.eval('saved.definition.goal'),goal);
+      }
+    });
     await create();
     const exported=await c.eval("api('/api/work/'+work+'/export')");
     const reconstructionRoute=['web_planning_export.v0.3','web_planning_export.v0.4','web_planning_export.v0.5'].includes(exported.format)?'/api/reconstruct-files':'/api/reconstruct';
