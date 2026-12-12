@@ -549,8 +549,10 @@ the checked-in default does not enable it or invite anyone.
 Creating a project requires a name, continuing purpose, a current judgment and
 its source attribution, unfinished work and the next meaningful action. The
 mapping and an ordinary initial planning work commit atomically. Purpose is its
-goal; the initial next action is its first success criterion. The selected notes
-retain the authored interpretation/source, open question and next check. Opening
+goal. You can supply a separate first success criterion using the optional
+`success_criterion` field on `POST /api/projects`. Omit it to keep the next action
+as the first criterion. Either way, the action remains the next check. Saving a
+criterion makes no claim about whether it has been met. The selected notes retain the authored interpretation/source, open question and next check. Opening
 the project opens this work, and **Open project continuation** reopens its current
 head. Continue through the ordinary editor, source-selection/history, ticket,
 save and resolve operations. Standalone tasks within the project remain supported.

@@ -21,7 +21,9 @@ export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,recei
   <label for="project-judgment">Current judgment (your interpretation)</label><textarea id="project-judgment" required maxlength="2000"></textarea>
   <label for="project-source">Source / attribution for that judgment</label><input id="project-source" required maxlength="256">
   <label for="project-unfinished">Unfinished work or open question</label><textarea id="project-unfinished" required maxlength="500"></textarea>
-  <label for="project-next">Next meaningful action</label><textarea id="project-next" required maxlength="500"></textarea><p class="hint">The initial work uses this next action as its first success criterion. You can revise its criteria and notes through the ordinary editor.</p>
+  <label for="project-next">Next meaningful action</label><textarea id="project-next" required maxlength="500"></textarea>
+  <label for="project-criterion">First success criterion (optional)</label><textarea id="project-criterion" maxlength="500" aria-describedby="project-criterion-hint"></textarea>
+  <p class="hint" id="project-criterion-hint">What evidence would let you judge the result? Leave this blank to use the next action as the first criterion. You can edit it later.</p>
   </fieldset><button type="submit" id="project-submit">Create private project</button></form></details>
   </section>${other}</main></body></html>`;
 }
