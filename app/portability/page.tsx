@@ -38,6 +38,9 @@ export default function PortabilityPage() {
   }, []);
 
   async function loadPreview(signal?: AbortSignal) {
+    setIncludePersonal(false);
+    setPreview(null);
+    setPreviewState("checking");
     try {
       const response = await fetch("/api/vnext/portability", {
         cache: "no-store",
@@ -46,7 +49,11 @@ export default function PortabilityPage() {
       const value = (await response.json()) as PortableProjectPreviewV01 & {
         reason_code?: string;
       };
-      if (!response.ok || value.contract !== "augnes.portable-project-preview.v1") {
+      if (
+        !response.ok ||
+        value.contract !== "augnes.portable-project-preview.v1" ||
+        !/^sha256:[a-f0-9]{64}$/u.test(value.preview_fingerprint)
+      ) {
         throw new Error(value.reason_code ?? "portable_project_preview_unavailable");
       }
       setPreview(value);
@@ -65,6 +72,7 @@ export default function PortabilityPage() {
   }
 
   async function exportProject() {
+    if (!preview || busy) return;
     setBusy("export");
     setNotice(null);
     try {
@@ -73,11 +81,17 @@ export default function PortabilityPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "export",
+          preview_fingerprint: preview.preview_fingerprint,
           include_personal_perspective: includePersonal,
         }),
       });
       if (!response.ok) {
         const refusal = (await response.json()) as ImportResultV01;
+        if (response.status === 409) {
+          setNotice("No package was created. The project or export scope changed. Review the current project and choose what to include again.");
+          await loadPreview();
+          return;
+        }
         throw new Error(refusal.reason_code);
       }
       const blob = await response.blob();

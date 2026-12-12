@@ -60,8 +60,9 @@ export async function POST(request: Request): Promise<Response> {
       const body = await readBoundedJsonV01(request, 1_024);
       if (
         Object.keys(body).sort().join(",") !==
-          "action,include_personal_perspective" ||
+          "action,include_personal_perspective,preview_fingerprint" ||
         body.action !== "export" ||
+        typeof body.preview_fingerprint !== "string" ||
         typeof body.include_personal_perspective !== "boolean"
       ) {
         throw new PortableProjectErrorV01("portable_project_request_invalid", 400);
@@ -70,6 +71,7 @@ export async function POST(request: Request): Promise<Response> {
       const db = openDatabase();
       try {
         const result = exportActivePortableProjectV01(db, {
+          preview_fingerprint: body.preview_fingerprint,
           include_personal_perspective: body.include_personal_perspective,
         });
         recordPortableResultBestEffortV01({

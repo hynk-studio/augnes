@@ -7,7 +7,7 @@ import { readProjectSelectionStateV02 } from "./persistence/project-lifecycle-re
 import { withProjectVerifyReceiptMaterialSnapshotV01 } from "./persistence/project-verify-material-store";
 import { isCurrentProjectSelectionRevision } from "./project-selection";
 import { countVNextCoreRecordsV01, iterateVNextCoreRecordsV01 } from "./persistence/durable-semantic-store";
-import { exportActivePortableProjectV01, MAX_PORTABLE_PROJECT_BYTES_V01, PORTABLE_PROJECT_SUPPORTED_RECORD_KINDS_V01 } from "./portability/portable-project";
+import { previewActivePortableProjectV01, exportActivePortableProjectV01, MAX_PORTABLE_PROJECT_BYTES_V01, PORTABLE_PROJECT_SUPPORTED_RECORD_KINDS_V01 } from "./portability/portable-project";
 import { readProjectVerifyLineageV01 } from "./runtime/project-verify-lineage";
 import { readProjectVerifyReconciliationV01 } from "./runtime/project-verify-reconciliation";
 import { projectVNextOperatorPilotContinuityV01, resolveVNextOperatorPilotPendingContextUseReviewV01 } from "./runtime/operator-pilot-project-continuity";
@@ -102,6 +102,7 @@ async function observe(input: CollectionInput): Promise<ObservationRead> {
     }
     stage = "portable_history";
     const portable = exportActivePortableProjectV01(db, {
+      preview_fingerprint: previewActivePortableProjectV01(db).preview_fingerprint,
       include_personal_perspective: portableInput.manifest.personal_perspective.consented,
       exported_at: portableInput.manifest.exported_at,
     }).package;

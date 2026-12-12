@@ -58,6 +58,7 @@ import {
 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import {
   exportActivePortableProjectV01,
+  previewActivePortableProjectV01,
 } from "../lib/vnext/portability/portable-project";
 import {
   readProjectHomeDatabaseCompatibilityV01,
@@ -685,6 +686,7 @@ async function main(): Promise<void> {
   assert.equal(staleRouteMutation.body.current_revision, 7);
 
   const portable = exportActivePortableProjectV01(db, {
+    preview_fingerprint: previewActivePortableProjectV01(db).preview_fingerprint,
     include_personal_perspective: false,
     exported_at: "2026-07-29T06:08:00.000Z",
   });

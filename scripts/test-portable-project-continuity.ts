@@ -22,6 +22,8 @@ import {
 } from "../lib/vnext/portability/portable-project";
 import { mutateProjectControlV01 } from "../lib/vnext/persistence/project-control-store";
 import {
+  getOrCreateCanonicalProjectForLocalRootV01,
+  normalizeLocalProjectRootRefV01,
   readCanonicalProjectIdentityV01,
   renameCanonicalProjectDisplayNameV01,
 } from "../lib/vnext/persistence/project-identity-registry";
@@ -31,7 +33,7 @@ import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/ru
 import { readSharedProjectInspectorV01 } from "../lib/vnext/runtime/shared-project-inspector";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../lib/vnext/protocol-primitives";
 import type { EpisodeDeltaProposalV01 } from "../types/vnext/episode-delta-proposal";
-import type { PortableProjectV01 } from "../types/vnext/portable-project";
+import type { PortableProjectPreviewV01, PortableProjectV01 } from "../types/vnext/portable-project";
 import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
 import { DISTRIBUTABLE_APPLICATION_SCOPE_FINGERPRINT } from "./distributable-package-contract.mjs";
 import { validateRecoveryBackup } from "./recovery-backup.mjs";
@@ -126,12 +128,14 @@ try {
   assert.equal(preview.record_kinds.includes("automation_work_item"), false);
 
   const withoutPersonal = exportActivePortableProjectV01(source, {
+    preview_fingerprint: preview.preview_fingerprint,
     include_personal_perspective: false,
     exported_at: observedAt,
   });
   assert.equal(withoutPersonal.package.personal_perspective_scope, null);
   assert.equal(withoutPersonal.package.manifest.personal_perspective.included, false);
   const exported = exportActivePortableProjectV01(source, {
+    preview_fingerprint: preview.preview_fingerprint,
     include_personal_perspective: true,
     exported_at: observedAt,
   });
@@ -345,9 +349,32 @@ try {
   try {
     const routeGet = portabilityGet(localRequestV01("GET"));
     assert.equal(routeGet.status, 200);
-    const routePreview = await routeGet.json() as { contract: string; project_id: string };
+    const routePreview = await routeGet.json() as PortableProjectPreviewV01;
     assert.equal(routePreview.contract, "augnes.portable-project-preview.v1");
     assert.equal(routePreview.project_id, fixtureManifest.project_id);
+
+    assert.equal(routePreview.preview_fingerprint, preview.preview_fingerprint);
+    async function requestExport(fingerprint: string | undefined, includePersonal: boolean) {
+      return portabilityPost(localRequestV01("POST", {
+        contentType: "application/json",
+        body: JSON.stringify({
+          action: "export",
+          preview_fingerprint: fingerprint,
+          include_personal_perspective: includePersonal,
+        }),
+      }));
+    }
+    async function assertStale(fingerprint: string, includePersonal: boolean) {
+      const response = await requestExport(fingerprint, includePersonal);
+      assert.equal(response.status, 409);
+      assert.equal(response.headers.get("content-disposition"), null);
+      assert.equal((await response.json()).reason_code, "portable_project_preview_stale");
+      const history = readContinuityOperationalStatus({ databasePath: sourceDbPath }).portability;
+      assert.equal(history?.outcome, "refused");
+      assert.equal(history?.personal_perspective_included, false);
+    }
+    assert.equal((await requestExport(undefined, true)).status, 400);
+    assert.equal((await requestExport("not-a-fingerprint", false)).status, 400);
 
     const headerCases = [
       {
@@ -386,18 +413,15 @@ try {
       });
       assert.equal(renamed.status, "updated");
       headerCurrentName = headerCase.projectName.trim();
+      await assertStale(routePreview.preview_fingerprint, true);
+      const namedPreview = previewActivePortableProjectV01(source);
       const namedExport = exportActivePortableProjectV01(source, {
+        preview_fingerprint: namedPreview.preview_fingerprint,
         include_personal_perspective: true,
         exported_at: observedAt,
       });
       assert.equal(namedExport.filename, headerCase.unicodeFilename);
-      const namedResponse = await portabilityPost(localRequestV01("POST", {
-        contentType: "application/json",
-        body: JSON.stringify({
-          action: "export",
-          include_personal_perspective: true,
-        }),
-      }));
+      const namedResponse = await requestExport(namedPreview.preview_fingerprint, true);
       assert.equal(namedResponse.status, 200);
       const disposition = namedResponse.headers.get("content-disposition") ?? "";
       const expectedEncodedFilename = encodeURIComponent(
@@ -431,13 +455,8 @@ try {
       }).status,
       "updated",
     );
-    const routeExport = await portabilityPost(localRequestV01("POST", {
-      contentType: "application/json",
-      body: JSON.stringify({
-        action: "export",
-        include_personal_perspective: true,
-      }),
-    }));
+    const restoredPreview = previewActivePortableProjectV01(source);
+    const routeExport = await requestExport(restoredPreview.preview_fingerprint, true);
     assert.equal(routeExport.status, 200);
     assert.match(routeExport.headers.get("content-disposition") ?? "", /\.augnes-project\.json/u);
     assert.match(
@@ -545,16 +564,63 @@ try {
       );
     }
 
+    // Even two identically named projects with personal material enabled need separate consent.
+    const workspaceId = fixtureManifest.workspace_id;
+    const second = getOrCreateCanonicalProjectForLocalRootV01(source, {
+      workspace_id: workspaceId,
+      local_root: normalizeLocalProjectRootRefV01(path.join(root, "second"), { base_path: root }),
+      display_name: exportedProjectName,
+    }).project;
+    function selectProject(projectId: string) {
+      const current = readProjectSelectionStateV02(source, workspaceId)!;
+      return selectActiveProjectV01(source, {
+        workspace_id: workspaceId,
+        project_id: projectId,
+        now: "2026-07-21T03:12:00.000Z",
+        expected_project_id: current.project_id,
+        expected_revision: current.selection_revision,
+      });
+    }
+    function setPersonal(included: boolean, revision: number | null) {
+      const selected = readActiveProjectSelectionV01(source, workspaceId)!;
+      mutateProjectControlV01(source, {
+        workspace_id: workspaceId,
+        project_id: selected.project_id,
+        action: included ? "include_personal_perspective" : "exclude_personal_perspective",
+        expected_control_revision: revision,
+        expected_active_project_id: selected.project_id,
+        expected_active_selection_revision: selected.selection_revision,
+      });
+    }
+    selectProject(second.project_id);
+    setPersonal(true, null);
+    await assertStale(restoredPreview.preview_fingerprint, true);
+    await assertStale(restoredPreview.preview_fingerprint, false);
+    const secondPreview = await portabilityGet(localRequestV01("GET")).json() as PortableProjectPreviewV01;
+    assert.equal(secondPreview.project_id, second.project_id);
+    const secondResponse = await requestExport(secondPreview.preview_fingerprint, true);
+    assert.equal(secondResponse.status, 200);
+    const secondPackage = parseAndValidatePortableProjectV01(new Uint8Array(await secondResponse.arrayBuffer()));
+    assert.equal(secondPackage.manifest.project.project_id, second.project_id);
+    assert.equal(secondPackage.personal_perspective_scope?.project_id, second.project_id);
+    selectProject(fixtureManifest.project_id);
+    await assertStale(restoredPreview.preview_fingerprint, true);
+    const returned = previewActivePortableProjectV01(source);
+    setPersonal(false, 1);
+    await assertStale(returned.preview_fingerprint, true);
+    setPersonal(true, 2);
+    await assertStale(returned.preview_fingerprint, true);
+    const renewed = previewActivePortableProjectV01(source);
+    const renewedResponse = await requestExport(renewed.preview_fingerprint, false);
+    assert.equal(renewedResponse.status, 200);
+    const renewedPackage = parseAndValidatePortableProjectV01(new Uint8Array(await renewedResponse.arrayBuffer()));
+    assert.equal(renewedPackage.manifest.project.project_id, fixtureManifest.project_id);
+    assert.equal(renewedPackage.personal_perspective_scope, null);
+
     const beforeClear = readProjectSelectionStateV02(source, fixtureManifest.workspace_id)!;
     removeRecentProjectV01(source, { workspace_id: fixtureManifest.workspace_id, project_id: beforeClear.project_id!,
       expected_project_id: beforeClear.project_id, expected_revision: beforeClear.selection_revision });
-    const refusedExport = await portabilityPost(localRequestV01("POST", {
-      contentType: "application/json",
-      body: JSON.stringify({
-        action: "export",
-        include_personal_perspective: false,
-      }),
-    }));
+    const refusedExport = await requestExport(renewed.preview_fingerprint, false);
     assert.equal(refusedExport.status, 409);
     const refusedExportBody = await refusedExport.json() as {
       reason_code: string;
@@ -628,6 +694,7 @@ try {
     imported_records: imported.record_count,
     exact_replay: true,
     export_current_display_name: true,
+    export_bound_to_reviewed_project_selection_and_personal_scope: true,
     safe_display_name_filename: true,
     safe_ascii_content_disposition_fallback: true,
     unicode_content_disposition_filename: true,

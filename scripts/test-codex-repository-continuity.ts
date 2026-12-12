@@ -5,7 +5,7 @@ import type { CodexRepositoryWorkSourcesV01, CodexRepositoryWorkDefinitionSource
 import assert from "node:assert/strict";
 import { buildEvidenceRecordV01, buildClaimRecordV01, createClaimApplicabilityScopeV01 } from "../lib/vnext/project-verify-material";
 import { admitEvidenceRecordV01, readEvidenceRecordV01, admitClaimRecordV01 } from "../lib/vnext/persistence/project-verify-material-store";
-import { exportActivePortableProjectV01, importPortableProjectV01 } from "../lib/vnext/portability/portable-project";
+import { previewActivePortableProjectV01, exportActivePortableProjectV01, importPortableProjectV01 } from "../lib/vnext/portability/portable-project";
 import { readProjectWorkRevisionEligibilityV01 } from "../lib/vnext/runtime/project-work-revision";
 import { spawnSync } from "node:child_process";
 import { admitPersistedHostTaskContextPacketV01 } from "../lib/vnext/runtime/direct-native-host-round-trip";
@@ -1847,7 +1847,7 @@ async function assertSupportMaterialRevisionV01(): Promise<void> {
 
     const destination = databaseV01("support-material-import");
     try {
-      const exported = exportActivePortableProjectV01(db, { include_personal_perspective: false, exported_at: clock.now() });
+      const exported = exportActivePortableProjectV01(db, { preview_fingerprint: previewActivePortableProjectV01(db).preview_fingerprint, include_personal_perspective: false, exported_at: clock.now() });
       const destinationBase = projectRootV01("support-material-import-root");
       assert.equal(importPortableProjectV01(destination, { bytes: exported.bytes,
         destination_root_base: destinationBase, imported_at: clock.now() }).status, "imported");
