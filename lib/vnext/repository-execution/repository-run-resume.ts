@@ -65,6 +65,7 @@ export interface RepositoryRunResumeDependenciesV01
     runId: string,
   ) => RepositoryRunControllerObservationV01;
   read_capability?: () => RepositoryRunResumeCapabilityV01;
+  on_ready_binding?: (binding: string) => void;
   before_checkpoint_transaction?: () => void;
   before_checkpoint_insert?: () => void;
   after_checkpoint_insert?: () => void;
@@ -370,6 +371,17 @@ export async function admitRepositoryRunResumeCheckpointV01(
   return { status, checkpoint };
 }
 
+// The private checkpoint commits to the workspace, project, run, attachment,
+// physical root and operation boundary. Keep its identifier off the read surface.
+export function repositoryResumeRequestBindingV01(
+  checkpoint: RepositoryRunResumeCheckpointV01,
+): string {
+  return createProtocolSha256V01(canonicalizeProtocolValueV01({
+    purpose: "codex-repository-resume-request.v0.1",
+    checkpoint_fingerprint: checkpoint.checkpoint_fingerprint,
+  }));
+}
+
 export async function readRepositoryRunResumeEligibilityV01(
   db: Database.Database,
   input: { config: VNextLocalOperatorPilotConfigV01; generated_at?: string },
@@ -419,15 +431,14 @@ export async function readRepositoryRunResumeEligibilityV01(
           gap: "controller_generation_mismatch",
         });
       }
-      return projectionV01(generatedAt, "active_owned", {
-        summary: "The exact live controller still owns this run.",
-        checkpoint: readLatestDisplayCheckpointV01(db, input.config, run),
-      });
     }
     const pending = pendingApprovalV01(run.metadata.pending_approval, run);
     if (pending) {
       return projectionV01(generatedAt, "approval_pending", {
-        summary: "One exact operation approval is waiting for review.",
+        summary: controller?.owned
+          ? "The live controller owns this run and is waiting for approval of one exact operation."
+          : "One exact operation approval is waiting for review.",
+        controller_owned: controller?.owned,
         pending,
         checkpoint: readLatestDisplayCheckpointV01(db, input.config, run),
       });
@@ -436,6 +447,12 @@ export async function readRepositoryRunResumeEligibilityV01(
       return projectionV01(generatedAt, "reconciliation_required", {
         summary: "The durable approval state is malformed or ambiguous.",
         gap: "approval_state_ambiguous",
+      });
+    }
+    if (controller?.owned) {
+      return projectionV01(generatedAt, "active_owned", {
+        summary: "The exact live controller still owns this run.",
+        checkpoint: readLatestDisplayCheckpointV01(db, input.config, run),
       });
     }
     if (run.metadata.reconciliation_required === true) {
@@ -727,6 +744,7 @@ export async function readRepositoryRunResumeEligibilityV01(
         gap: "checkpoint_worktree_drift",
       });
     }
+    dependencies.on_ready_binding?.(repositoryResumeRequestBindingV01(latest));
     return projectionV01(generatedAt, "resume_ready", {
       summary:
         "This disconnected run has one exact safe checkpoint and can request explicit resume.",
@@ -772,6 +790,7 @@ function projectionV01(
     summary: string;
     gap?: string;
     checkpoint?: RepositoryRunResumeCheckpointV01;
+    controller_owned?: boolean;
     pending?: NonNullable<RepositoryRunResumeEligibilityV01["pending_approval"]>;
   },
 ): RepositoryRunResumeEligibilityV01 {
@@ -792,7 +811,7 @@ function projectionV01(
     generated_at: generatedAt,
     status,
     summary: boundedTextV01(input.summary),
-    run_state: status === "active_owned"
+    run_state: status === "active_owned" || (status === "approval_pending" && input.controller_owned)
       ? "active"
       : status === "terminal"
         ? "terminal"

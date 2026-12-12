@@ -1671,6 +1671,17 @@ const CodexRepositoryAuthoritySchema = z.object({
   starts_background_work: z.literal(false),
 }).strict();
 
+const repositoryResumeNextActions = {
+  resume_ready: "request_explicit_resume",
+  active_owned: "view_progress",
+  terminal: "review_result",
+  approval_pending: "review_approval",
+  reconciliation_required: "review_uncertain_operation",
+  stale: "restore_checkpoint_state",
+  unsupported: "restore_resume_support",
+  unavailable: "restore_continuity",
+} as const;
+
 export const CodexRepositoryContinuityResultSchema = z.object({
   projection_version: z.literal("codex_repository_continuity.v0.1"),
   generated_at: z.string().datetime(),
@@ -1688,6 +1699,7 @@ export const CodexRepositoryContinuityResultSchema = z.object({
     message: z.string(),
   }).strict(),
   continuity: CodexCurrentContinuityProjectionSchema.nullable(),
+  resume_request_binding: z.string().regex(/^sha256:[a-f0-9]{64}$/u).optional(),
   resume_eligibility: z.object({
     projection_version: z.literal("repository_run_resume_eligibility.v0.1"),
     generated_at: z.string().datetime(),
@@ -1737,7 +1749,7 @@ export const CodexRepositoryContinuityResultSchema = z.object({
         "view_progress",
         "review_result",
         "review_approval",
-        "explicit_resume_not_yet_available",
+        "request_explicit_resume",
         "review_uncertain_operation",
         "restore_checkpoint_state",
         "restore_resume_support",
@@ -1763,7 +1775,7 @@ export const CodexRepositoryContinuityResultSchema = z.object({
       mutates_accepted_state_or_closes_work: z.literal(false),
       calls_github_or_external_network: z.literal(false),
     }).strict(),
-  }).strict().nullable(),
+  }).strict().refine((value) => repositoryResumeNextActions[value.status] === value.next_action.kind).nullable(),
   current_situation: z.string(),
   next_meaningful_action: z.object({
     label: z.string(),
@@ -1772,7 +1784,9 @@ export const CodexRepositoryContinuityResultSchema = z.object({
   }).strict(),
   browser_deep_link: z.string().url().nullable(),
   authority: CodexRepositoryAuthoritySchema,
-}).strict();
+}).strict().refine(value => value.resume_request_binding === undefined ||
+  (value.repository_resolution.status === "resolved_exact" && value.continuity !== null &&
+    value.resume_eligibility?.status === "resume_ready"));
 
 export type CodexRepositoryContinuityResult = z.infer<typeof CodexRepositoryContinuityResultSchema>;
 
@@ -2062,6 +2076,31 @@ const LiveRepositoryRunProjectionSchema = z.object({
   semantic_authority_granted: z.literal(false),
 }).strict();
 
+function validManagedPreparation(action: "start_repository_managed_delegation" | "resume_repository_managed_delegation") {
+  return (value: {
+    status: string;
+    next_action: string | null;
+    ordinary_text: string;
+    project: { project_id: string } | null;
+    decision_request: z.infer<typeof RepositoryExecutionDecisionRequestSchema> | null;
+    authority: Record<string, boolean>;
+  }) => {
+    const decision = value.decision_request;
+    const created = value.authority.decision_request_created;
+    if (Object.entries(value.authority).some(([key, flag]) => key !== "decision_request_created" && flag)) return false;
+    if (value.status !== "decision_required" && value.status !== "granted") {
+      return decision === null && value.next_action === null && !created;
+    }
+    if (!decision || decision.action !== action || decision.project_id !== value.project?.project_id ||
+        decision.ordinary_text !== value.ordinary_text || !/^sha256:[a-f0-9]{64}$/u.test(decision.request_fingerprint) ||
+        !/^sha256:[a-f0-9]{64}$/u.test(decision.expected_state_fingerprint)) return false;
+    return value.status === "granted"
+      ? !created && decision.status === "granted" && value.next_action === action &&
+        /^sha256:[a-f0-9]{64}$/u.test(decision.grant_fingerprint ?? "")
+      : decision.status === "pending" && decision.grant_fingerprint === null && value.next_action === "confirm_in_browser";
+  };
+}
+
 export const RepositoryExecutionResultSchema = z.union([
   RepositoryExecutionPreparationSchema,
   PhysicalRootMutationProjectionSchema,
@@ -2069,7 +2108,8 @@ export const RepositoryExecutionResultSchema = z.union([
   RepositoryAttachmentRevocationPreviewSchema,
   z.object({
     preparation_version: z.literal("repository_managed_resume_preparation.v0.1"),
-    status: z.enum(["decision_required", "active_owned", "approval_pending", "terminal", "reconciliation_required", "stale", "unsupported", "blocked"]),
+    next_action: z.enum(["confirm_in_browser", "resume_repository_managed_delegation"]).nullable(),
+    status: z.enum(["decision_required", "granted", "active_owned", "approval_pending", "terminal", "reconciliation_required", "stale", "unsupported", "blocked"]),
     ordinary_text: z.string(),
     project: z.object({ project_id: z.string(), display_name: z.string().nullable() }).strict().nullable(),
     run_id: z.string().nullable(),
@@ -2081,7 +2121,7 @@ export const RepositoryExecutionResultSchema = z.union([
     decision_request: RepositoryExecutionDecisionRequestSchema.nullable(),
     expires_at: z.string().datetime().nullable(),
     authority: RepositoryManagedResumeAuthoritySchema,
-  }).strict(),
+  }).strict().refine(validManagedPreparation("resume_repository_managed_delegation")),
   z.object({
     resume_version: z.literal("repository_managed_resume.v0.1"),
     status: z.enum(["accepted", "exact_replay", "active_owned", "approval_pending", "blocked", "reconciliation_required"]),
@@ -2102,14 +2142,15 @@ export const RepositoryExecutionResultSchema = z.union([
   }).strict(),
   z.object({
     preparation_version: z.literal("repository_managed_delegation_preparation.v0.1"),
-    status: z.enum(["decision_required", "blocked"]),
+    next_action: z.enum(["confirm_in_browser", "start_repository_managed_delegation"]).nullable(),
+    status: z.enum(["decision_required", "granted", "blocked"]),
     ordinary_text: z.string(),
     project: z.object({ project_id: z.string(), display_name: z.string().nullable() }).strict().nullable(),
     attachment_id: z.string().nullable(),
     execution_envelope: RepositoryExecutionEnvelopeSchema.nullable(),
     decision_request: RepositoryExecutionDecisionRequestSchema.nullable(),
-    authority: RepositoryManagedDelegationAuthoritySchema,
-  }).strict(),
+    authority: RepositoryManagedDelegationAuthoritySchema.extend({ decision_request_created: z.boolean() }),
+  }).strict().refine(validManagedPreparation("start_repository_managed_delegation")),
   z.object({
     start_version: z.literal("repository_managed_delegation_start.v0.1"),
     status: z.enum(["accepted", "exact_replay", "blocked"]),
@@ -2138,7 +2179,33 @@ export const RepositoryExecutionResultSchema = z.union([
     work_closed: z.literal(false),
   }).strict(),
 ]);
-export type RepositoryExecutionResult = z.infer<typeof RepositoryExecutionResultSchema>;
+export const RepositoryExecutionRefusalSchema = z.object({
+  response_version: z.literal("repository_execution_route_response.v0.1"),
+  error: z.object({ code: z.string(), status: z.number().int() }).strict(),
+  authority: z.object({
+    project_files_written: z.literal(false),
+    project_commands_executed: z.literal(false),
+    managed_run_created: z.literal(false),
+    execution_started: z.literal(false),
+    provider_called: z.literal(false),
+    semantic_authority_granted: z.literal(false),
+    execution_authority_granted: z.literal(false),
+  }).strict(),
+}).strict();
+
+export type ManagedExecutionAction = "start" | "resume_run" | "cancel_run";
+export function isManagedExecutionAction(action: unknown): action is ManagedExecutionAction {
+  return action === "start" || action === "resume_run" || action === "cancel_run";
+}
+
+export type RepositoryExecutionResult = z.infer<typeof RepositoryExecutionResultSchema> | {
+  refusal_version: "repository_execution_proxy_refusal.v0.1";
+  status: "blocked";
+  action: ManagedExecutionAction;
+  reason: string;
+  ordinary_text: string;
+  authority: z.infer<typeof RepositoryExecutionRefusalSchema>["authority"];
+};
 
 export interface StateRuntimeBridgeAdapter {
   getRepositoryContinuity(input: { repositoryRoot: string }): Promise<CodexRepositoryContinuityResult>;

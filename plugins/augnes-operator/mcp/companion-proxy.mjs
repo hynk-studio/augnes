@@ -64,13 +64,29 @@ const REQUEST_TIMEOUT_MS = 2_000;
 const ROUTE_MARKER = "codex-repository-continuity-v0.1";
 const SOURCES_ROUTE_MARKER = "codex-repository-work-sources-v0.1";
 const EXECUTION_ROUTE_MARKER = "repository-execution-attachment-v0.1";
-const TYPED_START_REFUSAL_STATUS_V01 = new Map([
-  ["repository_managed_delegation_platform_unsupported", 422],
-  ["repository_managed_delegation_windows_architecture_unsupported", 422],
-  ["repository_managed_delegation_windows_version_unsupported", 422],
-  ["repository_managed_delegation_windows_source_runtime_required", 422],
-  ["repository_delegation_attachment_not_prepared", 409],
+const MANAGED_ACTIONS_V01 = new Map([
+  [START_DELEGATION_TOOL_NAME, "start"],
+  [RESUME_DELEGATION_TOOL_NAME, "resume_run"],
+  [CANCEL_DELEGATION_TOOL_NAME, "cancel_run"],
 ]);
+const TYPED_EXECUTION_REFUSALS_V01 = {
+  start: new Map([
+    ["repository_managed_delegation_platform_unsupported", 422],
+    ["repository_managed_delegation_windows_architecture_unsupported", 422],
+    ["repository_managed_delegation_windows_version_unsupported", 422],
+    ["repository_managed_delegation_windows_source_runtime_required", 422],
+    ["repository_delegation_attachment_not_prepared", 409],
+    ["repository_delegation_workspace_scope_mismatch", 409],
+  ]),
+  resume_run: new Map([
+    ["repository_managed_resume_workspace_scope_mismatch", 409],
+    ["repository_managed_resume_input_invalid", 422],
+  ]),
+  cancel_run: new Map([
+    ["repository_delegation_workspace_scope_mismatch", 409],
+    ["repository_delegation_cancel_binding_mismatch", 409],
+  ]),
+};
 const PROXY_ACCESS_VERSION = "augnes-companion-proxy-access.v0.1";
 
 export async function discoverVerifiedCompanionV01(environment = process.env) {
@@ -280,6 +296,7 @@ export async function readRepositoryContinuityV01(companion, repositoryRoot) {
       "content-type": "application/json",
       accept: "application/json",
       "x-augnes-local-readonly": ROUTE_MARKER,
+      "x-augnes-resume-request-binding": "v0.1",
       "x-augnes-companion-proxy": companion.proxy_token,
     },
     body: JSON.stringify({ repository_root: repositoryRoot }),
@@ -934,6 +951,7 @@ async function callRepositoryExecutionV01(companion, body) {
   const route = new URL("/api/augnes/repository-execution", `${companion.ui_url}/`);
   const response = await fetch(route, {
     method: "POST",
+    redirect: "error",
     headers: {
       "content-type": "application/json",
       accept: "application/json",
@@ -954,13 +972,23 @@ async function callRepositoryExecutionV01(companion, body) {
     throw new Error("live_companion_execution_route_response_too_large");
   }
   const parsed = JSON.parse(text);
-  return response.ok
-    ? parseRepositoryExecutionResponseV01(parsed, body.action)
-    : parseRepositoryExecutionRefusalResponseV01(
-        parsed,
-        body.action,
-        response.status,
-      );
+  if (!response.ok) return parseRepositoryExecutionRefusalResponseV01(parsed, body.action, response.status);
+  const result = parseRepositoryExecutionResponseV01(parsed, body.action);
+  if (["start", "resume_run", "cancel_run"].includes(body.action)) {
+    if (!result.run_id || result.attachment_id !== body.attachment_id) invalidExecutionContractV01();
+    if (body.action === "start") {
+      if (result.attachment_binding_fingerprint !== body.expected_attachment_binding_fingerprint ||
+          result.execution_envelope_fingerprint !== body.expected_execution_envelope_fingerprint) invalidExecutionContractV01();
+    } else if (result.run_id !== body.run_id) invalidExecutionContractV01();
+    if (body.action === "resume_run" && result.controller_generation !== body.expected_controller_generation) invalidExecutionContractV01();
+    if (body.action === "resume_run" && result.projection === null) {
+      if (result.status !== "blocked" || Object.values(result.authority).some(Boolean)) invalidExecutionContractV01();
+    } else {
+      repositoryRunProjectionV01(result.projection);
+      if (result.projection.run_ref !== result.run_id) invalidExecutionContractV01();
+    }
+  }
+  return result;
 }
 
 export function parseRepositoryExecutionRefusalResponseV01(
@@ -969,7 +997,6 @@ export function parseRepositoryExecutionRefusalResponseV01(
   httpStatus,
 ) {
   if (
-    action !== "start" ||
     !value ||
     typeof value !== "object" ||
     Array.isArray(value) ||
@@ -984,7 +1011,8 @@ export function parseRepositoryExecutionRefusalResponseV01(
     value.error.status !== httpStatus
   ) invalidExecutionContractV01();
   rejectPrivatePhysicalMaterialV01(value);
-  const expectedStatus = TYPED_START_REFUSAL_STATUS_V01.get(value.error.code);
+  if (typeof action !== "string" || !Object.hasOwn(TYPED_EXECUTION_REFUSALS_V01, action)) invalidExecutionContractV01();
+  const expectedStatus = TYPED_EXECUTION_REFUSALS_V01[action].get(value.error.code);
   if (expectedStatus === undefined || expectedStatus !== httpStatus) {
     invalidExecutionContractV01();
   }
@@ -1017,7 +1045,35 @@ export function parseRepositoryExecutionRefusalResponseV01(
   };
 }
 
-function parseRepositoryExecutionResponseV01(value, action) {
+function managedDecisionPreparationV01(value, action) {
+  const decision = value.decision_request;
+  const created = value.authority.decision_request_created;
+  if (Object.entries(value.authority).some(([key, flag]) => key !== "decision_request_created" && flag !== false)) {
+    invalidExecutionContractV01();
+  }
+  if (!["decision_required", "granted"].includes(value.status)) {
+    if (decision !== null || value.next_action !== null || created) invalidExecutionContractV01();
+    return;
+  }
+  exactObjectV01(decision, ["action", "decision_request_version", "expected_state_fingerprint", "expires_at",
+    "grant_fingerprint", "ordinary_text", "project_id", "request_fingerprint", "requested_at", "status", "workspace_id"]);
+  if (decision.decision_request_version !== "repository_execution_decision_request.v0.1" ||
+      decision.action !== action || decision.project_id !== value.project?.project_id ||
+      decision.ordinary_text !== value.ordinary_text) invalidExecutionContractV01();
+  stringV01(decision.workspace_id);
+  stringV01(decision.project_id);
+  fingerprintV01(decision.request_fingerprint);
+  fingerprintV01(decision.expected_state_fingerprint);
+  isoTimestampV01(decision.requested_at);
+  isoTimestampV01(decision.expires_at);
+  if (value.status === "granted") {
+    if (created || decision.status !== "granted" || value.next_action !== action) invalidExecutionContractV01();
+    fingerprintV01(decision.grant_fingerprint);
+  } else if (decision.status !== "pending" || decision.grant_fingerprint !== null ||
+      value.next_action !== "confirm_in_browser") invalidExecutionContractV01();
+}
+
+export function parseRepositoryExecutionResponseV01(value, action) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("live_companion_execution_route_contract_invalid");
   }
@@ -1029,10 +1085,10 @@ function parseRepositoryExecutionResponseV01(value, action) {
     preview_revoke: ["authority", "decision_request", "ordinary_text", "preview_version", "status"],
     rebind_root: ["authority", "baseline_fingerprint", "ordinary_text", "project_id", "status"],
     revoke: ["attachment", "status"],
-    request_start: ["attachment_id", "authority", "decision_request", "execution_envelope", "ordinary_text", "preparation_version", "project", "status"],
+    request_start: ["attachment_id", "authority", "decision_request", "execution_envelope", "next_action", "ordinary_text", "preparation_version", "project", "status"],
     start: ["attachment_binding_fingerprint", "attachment_id", "authority", "execution_envelope_fingerprint", "ordinary_text", "projection", "run_id", "start_version", "status"],
     cancel_run: ["attachment_id", "decision_created", "ordinary_text", "projection", "run_id", "semantic_authority_granted", "status", "transition_created", "work_closed"],
-    request_resume: ["attachment_binding_fingerprint", "attachment_id", "authority", "decision_request", "expected_controller_generation", "expected_run_control_revision", "expected_state_fingerprint", "expires_at", "ordinary_text", "preparation_version", "project", "run_id", "status"],
+    request_resume: ["attachment_binding_fingerprint", "attachment_id", "authority", "decision_request", "expected_controller_generation", "expected_run_control_revision", "expected_state_fingerprint", "expires_at", "next_action", "ordinary_text", "preparation_version", "project", "run_id", "status"],
     resume_run: ["attachment_id", "authority", "controller_generation", "ordinary_text", "projection", "resume_version", "run_id", "status"],
   };
   const expectedKeys = keysByAction[action];
@@ -1067,9 +1123,10 @@ function parseRepositoryExecutionResponseV01(value, action) {
   } else if (action === "revoke" && value.status !== "revoked") {
     invalidExecutionContractV01();
   } else if (action === "request_start") {
-    if (value.preparation_version !== "repository_managed_delegation_preparation.v0.1" || !["decision_required", "blocked"].includes(value.status)) invalidExecutionContractV01();
+    if (value.preparation_version !== "repository_managed_delegation_preparation.v0.1" || !["decision_required", "granted", "blocked"].includes(value.status)) invalidExecutionContractV01();
     stringV01(value.ordinary_text);
-    repositoryManagedAuthorityV01(value.authority);
+    repositoryManagedAuthorityV01(value.authority, true);
+    managedDecisionPreparationV01(value, "start_repository_managed_delegation");
   } else if (action === "start") {
     if (value.start_version !== "repository_managed_delegation_start.v0.1" || !["accepted", "exact_replay", "blocked"].includes(value.status)) invalidExecutionContractV01();
     stringV01(value.ordinary_text);
@@ -1079,20 +1136,46 @@ function parseRepositoryExecutionResponseV01(value, action) {
     if (!["cancel_requested", "cancelled", "exact_replay", "reconciliation_required"].includes(value.status) || value.semantic_authority_granted !== false || value.decision_created !== false || value.transition_created !== false || value.work_closed !== false) invalidExecutionContractV01();
     stringV01(value.ordinary_text);
   } else if (action === "request_resume") {
-    if (value.preparation_version !== "repository_managed_resume_preparation.v0.1" || !["decision_required", "active_owned", "approval_pending", "terminal", "reconciliation_required", "stale", "unsupported", "blocked"].includes(value.status)) invalidExecutionContractV01();
+    if (value.preparation_version !== "repository_managed_resume_preparation.v0.1" || !["decision_required", "granted", "active_owned", "approval_pending", "terminal", "reconciliation_required", "stale", "unsupported", "blocked"].includes(value.status)) invalidExecutionContractV01();
     stringV01(value.ordinary_text);
     repositoryResumeAuthorityV01(value.authority);
+    managedDecisionPreparationV01(value, "resume_repository_managed_delegation");
   } else if (action === "resume_run") {
     if (value.resume_version !== "repository_managed_resume.v0.1" || !["accepted", "exact_replay", "active_owned", "approval_pending", "blocked", "reconciliation_required"].includes(value.status)) invalidExecutionContractV01();
     stringV01(value.ordinary_text);
     stringV01(value.run_id);
+    if (!Number.isInteger(value.controller_generation) || value.controller_generation < 1) invalidExecutionContractV01();
     repositoryResumeAuthorityV01(value.authority);
   }
   return value;
 }
 
-function repositoryManagedAuthorityV01(value) {
+function repositoryRunProjectionV01(value) {
+  exactObjectV01(value, [
+    "capability", "control_revision", "handoff_paste_actions", "internal_id_entry_actions",
+    "mode", "packet_copy_actions", "pending_approval", "public_reason", "receipt",
+    "reconciliation_required", "result_paste_actions", "run_ref", "semantic_authority_granted",
+    "service_version", "status",
+  ], "managed run projection");
+  if (
+    value.service_version !== "live_native_host_run_service.v0.1" ||
+    !["idle", "queued", "starting", "running", "waiting_for_approval", "cancelling", "paused", "blocked", "completed", "failed", "cancelled", "timed_out"].includes(value.status) ||
+    ![null, "interactive", "policy_triggered", "repository_attachment"].includes(value.mode) ||
+    !Number.isInteger(value.control_revision) || value.control_revision < 0 ||
+    typeof value.reconciliation_required !== "boolean" || value.semantic_authority_granted !== false ||
+    value.packet_copy_actions !== 0 || value.handoff_paste_actions !== 0 ||
+    value.result_paste_actions !== 0 || value.internal_id_entry_actions !== 0
+  ) invalidExecutionContractV01();
+  nullableStringV01(value.run_ref);
+  nullableStringV01(value.public_reason);
+  exactObjectV01(value.capability, ["adapter_version", "capability_version", "cli_version", "public_reason", "status"], "managed capability");
+  if (!["not_checked", "checking", "available", "unavailable", "disconnected"].includes(value.capability.status)) invalidExecutionContractV01();
+  for (const key of ["adapter_version", "capability_version", "cli_version", "public_reason"]) nullableStringV01(value.capability[key]);
+}
+
+function repositoryManagedAuthorityV01(value, preparation = false) {
   const keys = [
+    ...(preparation ? ["decision_request_created"] : []),
     "accepted_state_mutated", "arbitrary_network_access_granted",
     "attachment_consumed", "decision_created", "github_authority_granted",
     "managed_run_created", "project_commands_may_be_executed",
@@ -1183,6 +1266,7 @@ function invalidExecutionContractV01() {
 }
 
 export function parseRepositoryContinuityResponseV01(value) {
+  const hasResumeBinding = Object.hasOwn(value ?? {}, "resume_request_binding");
   exactObjectV01(value, [
     "authority",
     "browser_deep_link",
@@ -1193,6 +1277,7 @@ export function parseRepositoryContinuityResponseV01(value) {
     "projection_version",
     "repository_resolution",
     "resume_eligibility",
+    ...(hasResumeBinding ? ["resume_request_binding"] : []),
   ], "repository continuity");
   if (value.projection_version !== "codex_repository_continuity.v0.1") invalidContractV01();
   isoTimestampV01(value.generated_at);
@@ -1216,22 +1301,38 @@ export function parseRepositoryContinuityResponseV01(value) {
   }
   authorityV01(value.authority);
   if (value.resume_eligibility !== null) resumeEligibilityV01(value.resume_eligibility);
+  if (hasResumeBinding) {
+    if (value.repository_resolution.status !== "resolved_exact" ||
+        value.resume_eligibility?.status !== "resume_ready") invalidContractV01();
+    fingerprintV01(value.resume_request_binding);
+  }
   if (value.continuity !== null) continuityV01(value.continuity);
   if (value.repository_resolution.status === "resolved_exact" && value.continuity === null) invalidContractV01();
   if (value.repository_resolution.status !== "resolved_exact" && value.continuity !== null) invalidContractV01();
   return value;
 }
 
+const REPOSITORY_RESUME_NEXT_ACTIONS_V01 = new Map([
+  ["resume_ready", "request_explicit_resume"],
+  ["active_owned", "view_progress"],
+  ["terminal", "review_result"],
+  ["approval_pending", "review_approval"],
+  ["reconciliation_required", "review_uncertain_operation"],
+  ["stale", "restore_checkpoint_state"],
+  ["unsupported", "restore_resume_support"],
+  ["unavailable", "restore_continuity"],
+]);
+
 function resumeEligibilityV01(value) {
   exactObjectV01(value, ["authority", "gaps", "generated_at", "last_confirmed_operation", "next_action", "pending_approval", "projection_version", "run_state", "status", "summary"], "resume eligibility");
   if (value.projection_version !== "repository_run_resume_eligibility.v0.1") invalidContractV01();
   isoTimestampV01(value.generated_at);
-  if (!["active_owned", "terminal", "approval_pending", "resume_ready", "reconciliation_required", "stale", "unsupported", "unavailable"].includes(value.status)) invalidContractV01();
   if (!["active", "paused_or_disconnected", "terminal", "not_available"].includes(value.run_state)) invalidContractV01();
   stringV01(value.summary);
   stringArrayV01(value.gaps);
   exactObjectV01(value.next_action, ["executes", "kind", "label", "reason"], "resume next action");
   stringV01(value.next_action.kind);
+  if (REPOSITORY_RESUME_NEXT_ACTIONS_V01.get(value.status) !== value.next_action.kind) invalidContractV01();
   stringV01(value.next_action.label);
   stringV01(value.next_action.reason);
   if (value.next_action.executes !== false) invalidContractV01();
@@ -1414,7 +1515,7 @@ function toolDescriptionV01() {
   return exposeRequiredInputsInDescriptionV01({
     name: TOOL_NAME,
     title: "Resume this repository with Augnes",
-    description: "Resolve the current local repository through the live supervised Augnes Companion and return exact read-only project/work/run/result/review continuity plus attachment-backed resume eligibility. This tool never starts or resumes work.",
+    description: "Resolve the current local repository through the live supervised Augnes Companion and return exact read-only project/work/run/result/review continuity plus attachment-backed resume eligibility. For resume_ready, use resume_request_binding with the same repositoryRoot to request Browser confirmation via augnes_request_repository_resume. This tool never starts or resumes work.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -1773,7 +1874,7 @@ function repositoryExecutionToolDescriptionsV01() {
     {
       name: REQUEST_DELEGATION_TOOL_NAME,
       title: "Request one managed repository run",
-      description: "Create one exact Browser-confirmed start decision for a prepared repository attachment. This does not consume the attachment or start a worker. After Browser confirmation, call this tool again with the same workspace, project, and attachment; exact replay returns the already-issued grant binding and does not create a second request.",
+      description: "Request or read back one exact Browser decision for a prepared repository attachment. This does not consume the attachment or start a worker. After Browser confirmation, call this tool again with the same workspace, project, and attachment; exact replay returns the already-issued grant binding and does not create a second request.",
       inputSchema: {
         type: "object", additionalProperties: false,
         required: ["workspaceId", "projectId", "attachmentId"],
@@ -1825,11 +1926,19 @@ function repositoryExecutionToolDescriptionsV01() {
     {
       name: REQUEST_RESUME_TOOL_NAME,
       title: "Request exact repository resume",
-      description: "Create one expiring exact resume decision for Browser confirmation only when canonical eligibility is resume-ready. This never starts a controller or provider.",
+      description: "For resume_ready, supply repositoryRoot and expectedResumeRequestBinding from augnes_resume_repository's resume_request_binding. Existing clients can instead supply workspaceId and projectId. Request one expiring Browser decision. After the user confirms, repeat the same inputs and verify the same request fingerprint and granted status before using the returned exact grant. This tool never confirms a decision or starts a worker.",
       inputSchema: {
         type: "object", additionalProperties: false,
-        required: ["workspaceId", "projectId"],
+        required: [], minProperties: 2, maxProperties: 2,
+        dependentRequired: {
+          repositoryRoot: ["expectedResumeRequestBinding"],
+          expectedResumeRequestBinding: ["repositoryRoot"],
+          workspaceId: ["projectId"],
+          projectId: ["workspaceId"],
+        },
         properties: {
+          repositoryRoot: { type: "string", minLength: 1 },
+          expectedResumeRequestBinding: { type: "string", pattern: "^sha256:[a-f0-9]{64}$" },
           workspaceId: { type: "string", minLength: 1 },
           projectId: { type: "string", minLength: 1 },
         },
@@ -1862,11 +1971,30 @@ function repositoryExecutionToolDescriptionsV01() {
 }
 
 function exposeRequiredInputsInDescriptionV01(tool) {
+  if (tool.inputSchema.required.length === 0) return tool;
   const required = tool.inputSchema.required.join(", ");
   return {
     ...tool,
     description: `${tool.description} Required input fields: ${required}.`,
   };
+}
+
+function managedExecutionErrorV01(action, sent) {
+  const situation = sent
+    ? "The outcome of this repository execution request is unknown. Do not retry or request a new grant."
+    : "No verified Companion was available. The repository execution request was not sent.";
+  const label = sent
+    ? "First use augnes_resume_repository on the same repository. Check the original workspace, project, attachment, run ID (if known) and decision request or control revision. If the outcome cannot be matched, stop for review."
+    : "Check the supervised Companion connection.";
+  const structuredContent = {
+    companion: { status: "unavailable", mode: "http", binding: null },
+    status: sent ? "outcome_unknown" : "failed",
+    action,
+    reason: sent ? "execution_outcome_unknown" : "request_not_sent",
+    current_situation: situation,
+    next_meaningful_action: { label, reason: situation, executes: false },
+  };
+  return { isError: true, structuredContent, content: [{ type: "text", text: situation + " " + label }] };
 }
 
 function unavailableToolResultV01(reason) {
@@ -1922,6 +2050,16 @@ function hasRequiredToolArgumentsV01(args, schema) {
   });
 }
 
+function validResumeRequestTargetV01(args) {
+  if (exactKeysV01(args, ["repositoryRoot", "expectedResumeRequestBinding"])) {
+    return typeof args.repositoryRoot === "string" && path.isAbsolute(args.repositoryRoot) &&
+      !args.repositoryRoot.includes("\0") && typeof args.expectedResumeRequestBinding === "string" &&
+      /^sha256:[a-f0-9]{64}$/u.test(args.expectedResumeRequestBinding);
+  }
+  return exactKeysV01(args, ["workspaceId", "projectId"]) &&
+    [args.workspaceId, args.projectId].every(id => typeof id === "string" && id.length > 0 && !id.includes("\0"));
+}
+
 export async function handleMessageV01(message) {
   const object = message !== null && typeof message === "object" && !Array.isArray(message);
   const hasId = object && Object.hasOwn(message, "id");
@@ -1957,7 +2095,8 @@ export async function handleMessageV01(message) {
     if (!args || typeof args !== "object" || Array.isArray(args)) {
       return { jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "invalid_repository_tool_request" } };
     }
-    if (!hasRequiredToolArgumentsV01(args, tool.inputSchema)) {
+    if (!hasRequiredToolArgumentsV01(args, tool.inputSchema) ||
+        (toolName === REQUEST_RESUME_TOOL_NAME && !validResumeRequestTargetV01(args))) {
       const reason = [LIFECYCLE_STATUS_TOOL_NAME, LIFECYCLE_START_TOOL_NAME].includes(toolName)
         ? "invalid_companion_lifecycle_request"
         : toolName === "augnes_review_repository_work" ? "invalid_review_tool_request" : "invalid_repository_tool_request";
@@ -2018,10 +2157,12 @@ export async function handleMessageV01(message) {
     )) return { jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "invalid_repository_tool_request" } };
     if (RESULT_WORK_ACTIONS.has(toolName) && !validResultWorkArgumentsV01(args, RESULT_WORK_ACTIONS.get(toolName)))
       return { jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "invalid_repository_tool_request" } };
+    const managedAction = MANAGED_ACTIONS_V01.get(toolName);
     const discovery = [TOOL_NAME, SOURCES_TOOL_NAME, OUTLOOK_TOOL_NAME, RETAINED_SOURCES_TOOL_NAME, ...RESULT_WORK_ACTIONS.keys()].includes(toolName)
       ? await selectCompanionForReadonlyRouteV01()
       : await discoverVerifiedCompanionV01();
     if (discovery.status !== "resolved") {
+      if (managedAction) return { jsonrpc: "2.0", id: message.id, result: managedExecutionErrorV01(managedAction, false) };
       const reason = discovery.status === "companion_ambiguous"
         ? "Multiple verified live Augnes Companions were found; no runtime was selected."
         : "No verified live Augnes Companion was found.";
@@ -2168,6 +2309,11 @@ export async function handleMessageV01(message) {
           expected_attachment_binding_fingerprint: args.expectedAttachmentBindingFingerprint,
           run_id: args.runId, control_revision: args.controlRevision,
         };
+      } else if (toolName === REQUEST_RESUME_TOOL_NAME && Object.hasOwn(args, "repositoryRoot")) {
+        body = {
+          action: "request_resume", repository_root: args.repositoryRoot,
+          expected_resume_request_binding: args.expectedResumeRequestBinding,
+        };
       } else if (toolName === REQUEST_RESUME_TOOL_NAME && exactKeysV01(args, ["workspaceId", "projectId"])) {
         body = {
           action: "request_resume", workspace_id: args.workspaceId,
@@ -2202,6 +2348,7 @@ export async function handleMessageV01(message) {
         },
       };
     } catch (error) {
+      if (managedAction) return { jsonrpc: "2.0", id: message.id, result: managedExecutionErrorV01(managedAction, true) };
       if (WORK_SAVE_TOOLS.includes(toolName) || toolName === RESULT_WORK_SAVE_TOOL_NAME) return { jsonrpc: "2.0", id: message.id, result: unknownWorkSaveResultV01() };
       const reason = ["companion_channel_refused", "companion_identity_changed", "companion_unavailable",
         "live_companion_route_identity_invalid", "live_companion_sources_refused", "live_companion_route_contract_invalid"].includes(error?.message)

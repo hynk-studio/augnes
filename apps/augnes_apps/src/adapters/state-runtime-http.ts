@@ -7,6 +7,8 @@ import {
   ControlPacketSchema,
   CodexRepositoryContinuityResultSchema,
   RepositoryExecutionResultSchema,
+  RepositoryExecutionRefusalSchema,
+  isManagedExecutionAction,
   EvidencePackResultSchema,
   GuideBriefResultSchema,
   MailboxSummaryResultSchema,
@@ -97,6 +99,46 @@ export class AugnesStateRuntimeHttpError extends Error {
     super(message);
     this.name = "AugnesStateRuntimeHttpError";
   }
+}
+
+export class RepositoryExecutionNotSentError extends AugnesStateRuntimeHttpError {}
+
+const typedExecutionRefusals = {
+  start: new Map([
+    ["repository_managed_delegation_platform_unsupported", 422],
+    ["repository_managed_delegation_windows_architecture_unsupported", 422],
+    ["repository_managed_delegation_windows_version_unsupported", 422],
+    ["repository_managed_delegation_windows_source_runtime_required", 422],
+    ["repository_delegation_attachment_not_prepared", 409],
+    ["repository_delegation_workspace_scope_mismatch", 409],
+  ]),
+  resume_run: new Map([
+    ["repository_managed_resume_workspace_scope_mismatch", 409],
+    ["repository_managed_resume_input_invalid", 422],
+  ]),
+  cancel_run: new Map([
+    ["repository_delegation_workspace_scope_mismatch", 409],
+    ["repository_delegation_cancel_binding_mismatch", 409],
+  ]),
+};
+
+function parseExecutionRefusal(action: unknown, httpStatus: number, value: unknown): RepositoryExecutionResult {
+  const parsed = RepositoryExecutionRefusalSchema.safeParse(value);
+  if (isManagedExecutionAction(action) && parsed.success) {
+    const { error, authority } = parsed.data;
+    const expectedStatus = typedExecutionRefusals[action].get(error.code);
+    if (error.status === httpStatus && expectedStatus === httpStatus) {
+      return {
+        refusal_version: "repository_execution_proxy_refusal.v0.1",
+        status: "blocked",
+        action,
+        reason: error.code,
+        ordinary_text: "Augnes refused this repository execution request before any execution effect.",
+        authority,
+      };
+    }
+  }
+  throw new AugnesStateRuntimeHttpError("Augnes repository execution refusal could not be verified.");
 }
 
 interface StateRuntimeHttpAdapterConfig {
@@ -220,6 +262,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
         headers: {
           "content-type": "application/json",
           "x-augnes-local-readonly": CODEX_REPOSITORY_CONTINUITY_LOCAL_READ_MARKER,
+          "x-augnes-resume-request-binding": "v0.1",
           "x-augnes-companion-proxy": this.companionProxyToken,
         },
         body: JSON.stringify({ repository_root: input.repositoryRoot }),
@@ -247,14 +290,21 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
 
   async callRepositoryExecution(input: Record<string, unknown>): Promise<RepositoryExecutionResult> {
     if (!this.companionProxyToken || !this.runtimeIdentity.instance || !this.runtimeIdentity.generation || !this.runtimeIdentity.repository) {
-      throw new AugnesStateRuntimeHttpError("Live supervised Augnes Companion identity is unavailable.");
+      throw new RepositoryExecutionNotSentError("Live supervised Augnes Companion identity is unavailable.");
     }
-    const url = buildUrl(this.apiBaseUrl, endpointContract.repositoryExecution.path);
+    const managed = isManagedExecutionAction(input.action);
+    let url: URL;
+    try {
+      url = buildUrl(this.apiBaseUrl, endpointContract.repositoryExecution.path);
+    } catch {
+      throw new RepositoryExecutionNotSentError("Invalid Augnes state runtime API base URL.");
+    }
     let response: Response;
     try {
       response = await fetch(url, {
         method: endpointContract.repositoryExecution.method,
         cache: "no-store",
+        ...(managed ? { redirect: "error" as const, signal: AbortSignal.timeout(10_000) } : {}),
         headers: {
           "content-type": "application/json",
           "x-augnes-repository-execution": REPOSITORY_EXECUTION_MARKER,
@@ -265,7 +315,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
     } catch {
       throw new AugnesStateRuntimeHttpError("Live supervised Augnes Companion is unavailable.");
     }
-    if (!response.ok) {
+    if (!managed && !response.ok) {
       throw new AugnesStateRuntimeHttpError(`Augnes repository execution request failed with status ${response.status}.`);
     }
     if (
@@ -276,11 +326,26 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
     ) {
       throw new AugnesStateRuntimeHttpError("Augnes repository execution runtime identity did not match the supervised Companion.");
     }
-    return parseResponse(
-      RepositoryExecutionResultSchema,
-      await readJson(response, "repository execution"),
-      "repository execution",
-    );
+    const value = await readJson(response, "repository execution");
+    if (!response.ok) return parseExecutionRefusal(input.action, response.status, value);
+    const result = parseResponse(RepositoryExecutionResultSchema, value, "repository execution");
+    if (managed && (
+      !("run_id" in result && "projection" in result) ||
+      result.attachment_id !== input.attachment_id ||
+      (result.projection !== null && result.projection.run_ref !== result.run_id) ||
+      (input.action === "start" && (
+        !("start_version" in result) || !result.run_id ||
+        result.attachment_binding_fingerprint !== input.expected_attachment_binding_fingerprint ||
+        result.execution_envelope_fingerprint !== input.expected_execution_envelope_fingerprint
+      )) ||
+      (input.action === "resume_run" && (
+        !("resume_version" in result) || result.run_id !== input.run_id ||
+        result.controller_generation !== input.expected_controller_generation ||
+        (result.projection === null && (result.status !== "blocked" || Object.values(result.authority).some(Boolean)))
+      )) ||
+      (input.action === "cancel_run" && (!("semantic_authority_granted" in result) || result.run_id !== input.run_id))
+    )) throw new AugnesStateRuntimeHttpError("Augnes repository execution result did not match the request.");
+    return result;
   }
 
   async getStateBrief(scope: StateRuntimeScope): Promise<StateBrief> {

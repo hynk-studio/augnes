@@ -1227,6 +1227,10 @@ export function chooseCodexCurrentContinuityNextActionV01(input: {
   if (input.review.state === "accepted_decision_awaiting_transition") return actionV01("complete_authorized_transition", "Complete the authorized Transition", "The accepted Decision is recorded, but project meaning has not changed yet.", true);
   if (input.review.state === "transition_blocked") return actionV01("review_proposal", "Review the blocked Transition", "Exact admission or currentness must be restored before Transition completion.", true);
   if (input.review.state === "transition_applied") return actionV01("understand_updated_project", "Review the resulting project state", "The completed Transition changed later project context.", false);
+  if (input.result.state === "result_present" && input.result.currentness !== "current") {
+    return actionV01("revise_or_refresh_work", "Check the current work and earlier result",
+      "The saved result is not verified for the current work. Check its packet before starting or reviewing work.", false);
+  }
   if (input.result.state === "result_present") return actionV01("review_result", "Review the result", "Execution completion is not result acceptance or a project Decision.", true);
   if (input.work.status === "no_current_work") return actionV01("define_work", "Define current work", "Defining work creates instructions but does not start execution.", true);
   if (["stale_current_work", "current_work_unavailable", "current_work_ambiguous"].includes(input.work.status)) return actionV01("revise_or_refresh_work", "Restore exact current work", "Start remains blocked until one fresh current packet is validated.", true);

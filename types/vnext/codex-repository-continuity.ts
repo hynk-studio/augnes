@@ -28,6 +28,8 @@ export interface CodexRepositoryContinuityV01 {
   };
   continuity: CodexCurrentContinuityV01 | null;
   resume_eligibility: RepositoryRunResumeEligibilityV01 | null;
+  /** Opaque target for requesting Browser confirmation of this ready checkpoint. */
+  resume_request_binding?: string;
   current_situation: string;
   next_meaningful_action: {
     label: string;

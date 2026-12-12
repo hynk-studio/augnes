@@ -290,6 +290,7 @@ const ui = createServer(async (request, response) => {
   }
   if (url.pathname === "/api/augnes/read/codex-repository-continuity" && request.method === "POST") {
     continuityCalls += 1;
+    assert.equal(request.headers["x-augnes-resume-request-binding"], "v0.1");
     if (
       request.headers["x-augnes-companion-proxy"] !== proxyToken ||
       request.headers["x-augnes-local-readonly"] !== "codex-repository-continuity-v0.1"
@@ -316,6 +317,12 @@ const ui = createServer(async (request, response) => {
       }));
     }
     assert(executionScenario, "execution response scenario must be selected");
+    if (executionScenario.expectedBody) {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      assert.deepEqual(JSON.parse(body), executionScenario.expectedBody);
+      assert.equal(request.headers.cookie, undefined);
+    }
     for (const [name, value] of Object.entries(executionScenario.headers)) {
       response.setHeader(name, value);
     }
@@ -412,6 +419,10 @@ try {
     ["augnes_validate_repository_execution_attachment", { attachmentId: 123 }],
     ["augnes_request_repository_resume", { workspaceId: "workspace" }],
     ["augnes_request_repository_resume", { workspaceId: "workspace", projectId: false }],
+    ["augnes_request_repository_resume", { repositoryRoot: process.cwd() }],
+    ["augnes_request_repository_resume", { repositoryRoot: "relative", expectedResumeRequestBinding: argumentBinding }],
+    ["augnes_request_repository_resume", { repositoryRoot: process.cwd(), expectedResumeRequestBinding: "invalid" }],
+    ["augnes_request_repository_resume", { repositoryRoot: process.cwd(), expectedResumeRequestBinding: argumentBinding, projectId: "project" }],
     ["augnes_cancel_repository_delegation", { ...cancelArguments, controlRevision: "0" }],
     ["augnes_preview_repository_initial_work", { repositoryRoot: process.cwd(), expectedSnapshotBinding: argumentBinding, changes: [] }],
     ["augnes_external_repository_work", { action: "read" }],
@@ -424,6 +435,8 @@ try {
   }));
   const validOfflineCalls = [
     ["augnes_resume_repository", { repositoryRoot: process.cwd() }],
+    ["augnes_request_repository_resume", { repositoryRoot: process.cwd(), expectedResumeRequestBinding: argumentBinding }],
+    ["augnes_request_repository_resume", { workspaceId: "workspace", projectId: "project" }],
     ["augnes_read_repository_work_sources", { repositoryRoot: process.cwd(), expectedSnapshotBinding: argumentBinding, includeWorkDefinition: true }],
     ["augnes_cancel_repository_delegation", cancelArguments],
   ].map(([name, args], index) => ({ jsonrpc: "2.0", id: `valid-offline-${index}`, method: "tools/call", params: { name, arguments: args } }));
@@ -439,9 +452,15 @@ try {
     assert.deepEqual(offlineReplies[index].error, { code: -32602, message: reason });
     assert.equal(offlineReplies[index].result, undefined, "invalid input must not recommend service repair");
   }
-  for (const reply of offlineReplies.slice(invalidArgumentCases.length)) {
+  for (const [index, reply] of offlineReplies.slice(invalidArgumentCases.length).entries()) {
     assert.equal(reply.error, undefined);
-    assert.equal(reply.result.structuredContent.repository_resolution.status, "companion_unavailable");
+    if (validOfflineCalls[index].params.name === "augnes_cancel_repository_delegation") {
+      assert.equal(reply.result.structuredContent.status, "failed");
+      assert.equal(reply.result.structuredContent.reason, "request_not_sent");
+      assert.equal(reply.result.structuredContent.repository_resolution, undefined);
+    } else {
+      assert.equal(reply.result.structuredContent.repository_resolution.status, "companion_unavailable");
+    }
   }
   const trafficBeforeBoundary = transportCalls;
   const wire = [
@@ -592,6 +611,14 @@ try {
     assert.equal(byName.get("augnes_companion_lifecycle_status")?.annotations?.readOnlyHint, true);
     assert.equal(byName.get("augnes_start_companion_service")?.annotations?.readOnlyHint, false);
     const deferredToolInventory = tools.tools.map(({ name, description }) => ({ name, description }));
+    const requestResume = byName.get("augnes_request_repository_resume");
+    assert.equal(requestResume.inputSchema.minProperties, 2);
+    assert.equal(requestResume.inputSchema.maxProperties, 2);
+    for (const [first, second] of [["repositoryRoot", "expectedResumeRequestBinding"], ["workspaceId", "projectId"]]) {
+      assert.deepEqual(requestResume.inputSchema.dependentRequired[first], [second]);
+      assert.deepEqual(requestResume.inputSchema.dependentRequired[second], [first]);
+      for (const field of [first, second]) assert(requestResume.description.includes(field));
+    }
     for (const tool of tools.tools) {
       const deferredDescription = deferredToolInventory.find(({ name }) => name === tool.name)?.description ?? "";
       for (const requiredInput of tool.inputSchema?.required ?? []) {
@@ -1212,6 +1239,19 @@ try {
 }
 
 async function assertRepositoryExecutionProxyRefusalContractV01(client) {
+  const root = process.cwd(), binding = `sha256:${"6".repeat(64)}`;
+  for (const [args, expectedBody] of [
+    [{ repositoryRoot: root, expectedResumeRequestBinding: binding },
+      { action: "request_resume", repository_root: root, expected_resume_request_binding: binding }],
+    [{ workspaceId: "workspace", projectId: "project" },
+      { action: "request_resume", workspace_id: "workspace", project_id: "project" }],
+  ]) {
+    executionScenario = { ...typedStartRefusalScenarioV01(), expectedBody };
+    const callsBefore = executionCalls;
+    const response = await client.callTool({ name: "augnes_request_repository_resume", arguments: args });
+    assert.equal(executionCalls, callsBefore + 1);
+    assert.equal(response.isError, true, "a Start refusal cannot stand in for a Resume decision");
+  }
   const callStart = () => client.callTool({
     name: "augnes_start_repository_delegation",
     arguments: {

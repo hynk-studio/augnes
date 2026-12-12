@@ -236,7 +236,13 @@ exposes one Browser-granted repository run over a dedicated stdio connection.
 CDX2B2B adds `augnes_request_repository_delegation`,
 `augnes_start_repository_delegation`, and
 `augnes_cancel_repository_delegation`. Request creates one exact start decision
-but no run. The user confirms it in the same Browser-only decision session.
+but no run. For `decision_required`, the user confirms the exact request in
+the Browser-only decision session. Repeating the same request returns the
+same fingerprint and reports `granted` in both the preparation and its
+`decision_request`. Verify those fields before calling Start separately.
+The `next_action` field identifies the next step. Only a new request sets
+`authority.decision_request_created`. A changed target requires fresh
+confirmation.
 Start atomically consumes that grant and one prepared attachment into one
 managed run, then rechecks physical root, worktree, database state, adapter,
 capability, and execution envelope before the first worker invocation. Exact
@@ -245,13 +251,30 @@ to the exact attachment/run and creates no semantic decision. Use
 `augnes_resume_repository` for current status, result, receipt, and review
 continuity. For attachment-backed runs it also returns the one canonical
 read-only resume-eligibility projection and last confirmed operation summary.
-`resume_ready` means a later explicit same-run resume could be safe; it does
-not itself resume, launch, call a provider, or create a controller. To continue,
-call `augnes_request_repository_resume`, have the user confirm the exact Resume
-card in Browser, then submit the returned grant with
-`augnes_resume_repository_delegation`. The MCP proxy cannot issue or confirm
-that grant. The request preserves the same run, consumed attachment, execution
-envelope, and provider thread; it uses `thread/resume`, never `thread/start`.
+`resume_ready` allows an explicit same-run request. A fresh session needs
+only the registered folder. No attachment preparation or Browser project
+switch is needed.
+
+1. Read `augnes_resume_repository` with the absolute `repositoryRoot`. For
+   `resume_ready`, pass that same `repositoryRoot` and the returned
+   `resume_request_binding` as `expectedResumeRequestBinding` to
+   `augnes_request_repository_resume`. The binding identifies the exact
+   checkpoint and grants no authority. Existing callers with both
+   `workspaceId` and `projectId` can still use that pair alone.
+2. Have the user confirm the exact Resume card in Browser. Repeat the same
+   request and verify that `decision_request.request_fingerprint` is unchanged
+   and both `status` and `decision_request.status` are `granted`.
+   Stop if the binding is absent,
+   stale or refused, or if the request changed. Refresh the folder read before
+   requesting a new decision.
+3. Call `augnes_resume_repository_delegation` using the confirmed response.
+   Use `decision_request.workspace_id`, `project_id`, `request_fingerprint`
+   and `grant_fingerprint` from that decision, plus the returned run,
+   attachment, attachment binding, expected state, controller generation and
+   run control revision. The MCP proxy cannot issue or confirm a grant.
+
+Resume preserves the same run, consumed attachment, execution envelope and
+provider thread via `thread/resume`.
 Exact replay starts no second controller. Pending approval remains
 `approval_pending`, and uncertain effects remain `reconciliation_required`.
 

@@ -246,12 +246,15 @@ learning or an advantage over a capable source-linked adaptive memo.
    remains unsupported and must remain truthfully distinguished.
 11. To start managed repository work, call
    `augnes_request_repository_delegation` for the exact prepared attachment.
-   Ask the user to confirm the displayed start card in Augnes Browser. Never
+   For `decision_required`, ask the user to confirm the displayed start card
+   in Augnes Browser. Never
    request, infer, or reproduce the Browser session, challenge, cookie, or
    nonce. After confirmation, call `augnes_request_repository_delegation`
    again with the same workspace, project, and attachment. This is an exact
    replay of the existing request, not a second Start request, and returns the
    Browser-issued grant binding without exposing Browser-session material.
+   Verify that the request fingerprint is unchanged, both statuses are
+   `granted` and `next_action` is `start_repository_managed_delegation`.
    Then call `augnes_start_repository_delegation` with the exact attachment,
    envelope, request, and grant binding returned by that canonical replay.
    Never guess a grant or reuse the request fingerprint as the grant.
@@ -261,9 +264,18 @@ learning or an advantage over a capable source-linked adaptive memo.
     status and last confirmed operation without invoking resume. Treat
     `approval_pending` as approval review and `reconciliation_required` as an
     uncertain operation boundary; never translate either into resume-ready.
-    For exact `resume_ready`, call `augnes_request_repository_resume`, ask the
-    user to confirm the exact Resume card in Browser, and only then call
-    `augnes_resume_repository_delegation` with the returned exact grant. Never
+    For `resume_ready`, call `augnes_request_repository_resume` with the same
+    `repositoryRoot` and `expectedResumeRequestBinding` from the read's
+    `resume_request_binding`. No project switch or new attachment is needed.
+    For `decision_required`, ask the user to confirm the exact Resume card in
+    Browser. Repeat the same request and verify the same
+    `decision_request.request_fingerprint`, both `granted` statuses and
+    `next_action=resume_repository_managed_delegation`.
+    For a missing, stale or changed target, stop and refresh
+    the folder read. Use only the confirmed response for
+    `augnes_resume_repository_delegation`. Take workspace, project, request
+    and grant from `decision_request` and run, attachment, binding and expected
+    state, generation and revision from the enclosing response. Never
     request, infer, or reproduce Browser decision-session, cookie, challenge,
     or nonce material. Exact replay must preserve the same run and report
     `worker_started=false`.
