@@ -9,13 +9,14 @@ import {
   serializeModelEgressJson,
 } from "@/lib/model-egress/bounded-model-payload";
 import {
+  PLANNER_MESSAGE_MAX_BYTES_V01,
   PLANNER_MODEL_GATEWAY_PURPOSE_V01,
   type PlannerModelInvocationEnvelopeV01,
   type PlannerRecommendationV01,
 } from "@/lib/vnext/model-gateway/contracts";
 
 export const PLANNER_MODEL_EGRESS_LIMITS = Object.freeze({
-  messageBytes: 8_192,
+  messageBytes: PLANNER_MESSAGE_MAX_BYTES_V01,
   stateItems: 64,
   stateBucketItems: 32,
   tensionItems: 16,

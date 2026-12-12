@@ -608,14 +608,29 @@ async function main() {
       structuredObserve.model_invocation_receipt,
       "Observe bridge should preserve the strict canonical receipt"
     );
-    const bridgePlanResult = await gatewayBridgeTools.augnes_plan.handler({
+    const planArgs = {
       workspaceId: canonicalSuccessReceipt.workspace_id,
       projectId: canonicalSuccessReceipt.project_id,
       expectedActiveProjectId: canonicalSuccessReceipt.project_id,
       expectedActiveSelectionRevision: "selection:00000000000000000000000000000001",
       message: "Validate the Planner bridge receipt boundary.",
       executionMode: "deterministic",
-    });
+    };
+    const bridgePlanResult = await gatewayBridgeTools.augnes_plan.handler(planArgs);
+    for (const [message, remaining, rejected] of [
+      ["가".repeat(2_730) + "ab", 0, false],
+      ["가".repeat(2_731), 0, true],
+      ["a".repeat(8_000), 192, false],
+      ["a".repeat(8_001), 191, true],
+    ] as const) {
+      const result = await gatewayBridgeTools.augnes_plan.handler({ ...planArgs, message });
+      const response = result.structuredContent as {
+        message_budget: { remaining_bytes: number }; error_code?: string; plan?: unknown;
+      };
+      assert.equal(response.message_budget.remaining_bytes, remaining);
+      assert.equal(response.error_code, rejected ? "planner_message_limit_exceeded" : undefined);
+      assert.equal(Boolean(response.plan), !rejected);
+    }
     const structuredPlan = (
       bridgePlanResult.structuredContent as {
         plan?: { model_invocation_receipt?: unknown };

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 import {
   buildPlan,
+  plannerMessageBudget,
+  PlannerMessageLimitError,
   validatePlanRequest,
   type PlannerGatewayDependenciesV01,
 } from "@/lib/planner/planner";
@@ -19,7 +21,13 @@ export function createPlannerPostHandlerV01(
     let planRequest;
     try {
       planRequest = validatePlanRequest(await request.json());
-    } catch {
+    } catch (error) {
+      if (error instanceof PlannerMessageLimitError) {
+        return NextResponse.json({
+          error: error.message, error_code: "planner_message_limit_exceeded",
+          message_budget: error.budget,
+        }, { status: 400 });
+      }
       return NextResponse.json(
         { error: "Invalid Planner request." },
         { status: 400 },
@@ -27,12 +35,18 @@ export function createPlannerPostHandlerV01(
     }
 
     try {
+      const budget = plannerMessageBudget(planRequest.message);
       return NextResponse.json(
         await buildPlan(planRequest, {
           cancellation_signal: request.signal,
           gateway_dependencies: dependencies.gateway_dependencies,
           create_uuid: dependencies.create_uuid,
         }),
+        // Existing clients validate the exact JSON response shape.
+        { headers: {
+          "x-augnes-planner-remaining-bytes": String(budget.remaining_bytes),
+          "x-augnes-planner-remaining-code-units": String(budget.remaining_code_units),
+        } },
       );
     } catch (error) {
       if (isModelGatewayInvocationErrorV01(error)) {

@@ -580,7 +580,7 @@ function validatePurposeInput(
     if (
       typeof message !== "string" ||
       message.trim().length === 0 ||
-      message.length > PLANNER_MODEL_EGRESS_LIMITS.messageBytes ||
+      Buffer.byteLength(message, "utf8") > PLANNER_MODEL_EGRESS_LIMITS.messageBytes ||
       readOwn(brief, "scope") !== projectId
     ) {
       invalid();
