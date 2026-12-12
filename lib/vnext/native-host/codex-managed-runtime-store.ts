@@ -828,10 +828,7 @@ function selectFromStoreV01(input: {
       continue;
     }
     if (
-      registrySelection.artifact.platform !== input.dependencies.platform ||
-      registrySelection.artifact.architecture !== input.dependencies.architecture ||
-      !codexRuntimeSelectionHasImplementedCompatibilityV01(registrySelection) ||
-      !managedDirectNativeAdmittedV01(registrySelection.artifact)
+      !supportsManagedRuntimeTargetV01(registrySelection, input.dependencies.platform, input.dependencies.architecture)
     ) {
       if (input.mode === "pinned_exact") throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_ineligible");
       continue;
@@ -1413,6 +1410,18 @@ function artifactKeyV01(artifact: CodexQualifiedRuntimeArtifactV01, scopedCodeMo
     canonicalizeProtocolValueV01(storeArtifactIdentityV01(artifact)),
   ).slice("sha256:".length);
   return `${artifact.entry_id}--${tupleFingerprint}${scopedCodeMode ? `--code-mode-${CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01.slice(7)}` : ""}`;
+}
+
+/** Same target and launch requirements as store selection. No disk or network access. */
+export function supportsManagedRuntimeTargetV01(
+  selection: CodexQualifiedRuntimeSelectionV01,
+  platform: NodeJS.Platform,
+  architecture: string,
+): boolean {
+  return selection.artifact.platform === platform &&
+    selection.artifact.architecture === architecture &&
+    codexRuntimeSelectionHasImplementedCompatibilityV01(selection) &&
+    managedDirectNativeAdmittedV01(selection.artifact);
 }
 
 function managedDirectNativeAdmittedV01(

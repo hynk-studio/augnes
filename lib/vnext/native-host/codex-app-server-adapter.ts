@@ -37,6 +37,7 @@ import {
   assertCodexManagedRuntimeSelectionUnchangedV01,
   ensurePinnedCodexManagedRuntimeV01,
   managedRootFromEnvironmentV01,
+  supportsManagedRuntimeTargetV01,
   recordCodexManagedRuntimeLastKnownGoodV01,
   type CodexManagedRuntimeSelectionV01,
 } from "@/lib/vnext/native-host/codex-managed-runtime-store";
@@ -1082,6 +1083,11 @@ export function createCodexAppServerAdapterV01(
     capability_version: CODEX_APP_SERVER_CAPABILITY_VERSION_V01,
     execution_profile: "native_host_managed_model",
     provider_egress: "native_host_managed",
+    supports_repository_worker(platform, architecture) {
+      if (options.candidate_canary || options.scoped_task) return false;
+      const selected = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+      return supportsManagedRuntimeTargetV01(selected, platform, architecture);
+    },
     resume_capability: {
       binding_version: "native_host_resume_binding.v0.1",
       resumable_after_detach: !options.candidate_canary && !options.scoped_task,

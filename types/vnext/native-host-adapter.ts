@@ -412,6 +412,9 @@ export interface NativeHostAdapterV01 {
   readonly capability_version: string;
   readonly execution_profile: NativeHostExecutionProfileV01;
   readonly provider_egress: NativeHostProviderEgressV01;
+  /** Optional host-only target check for adapters that require a native worker.
+   * Must not install, launch or contact the worker. */
+  readonly supports_repository_worker?: (platform: NodeJS.Platform, architecture: string) => boolean;
   /** In-process adapters default to the original deterministic delivery check. */
   readonly required_local_delivery_check?: "deterministic_packet_delivery" | "validated_packet_delivery";
   /**

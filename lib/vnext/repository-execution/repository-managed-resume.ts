@@ -354,6 +354,9 @@ export async function resumeRepositoryManagedDelegationV01(
   db.exec("BEGIN IMMEDIATE");
   let attempt!: RepositoryManagedResumeAttemptV01;
   try {
+    if (!service.supportsRepositoryWorkerV01(platformCapability.platform, dependencies.architecture)) {
+      refuse("repository_managed_delegation_platform_unsupported", 422);
+    }
     // Source observation and lock acquisition do not reserve the grant.
     const now = strictNowV01(dependencies.now);
     const granted = assertGrantedRepositoryExecutionDecisionInsideTransactionV01(
@@ -1000,6 +1003,12 @@ async function observeResumeReadySourceV01(
     return { preparation: blockedPreparationV01(
       status,
       eligibility.summary,
+    ) };
+  }
+  if (!service.supportsRepositoryWorkerV01(platformCapability.platform, dependencies.architecture)) {
+    return { preparation: blockedPreparationV01(
+      "unsupported",
+      "A compatible managed repository worker is unavailable on this platform.",
     ) };
   }
   const run = selectCanonicalRepositoryAttachmentRunV01(db, config);

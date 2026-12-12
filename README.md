@@ -529,8 +529,11 @@ insufficient. Ordinary exact preparation remains silent. Starting consumes one
 exact attachment only after one Browser confirmation, then permits bounded
 reversible local repository work within its deterministic envelope. Later
 operation approval and semantic result review remain separate. The
-managed-delegation product boundary covers verified local macOS and the
-verified Windows 11 x64 source-runtime lane on local fixed NTFS. Linux has no
+default managed worker currently targets macOS arm64. Windows 11 x64
+source-runtime tests cover local fixed NTFS attachment and injected adapters.
+Managed Start and Resume require a compatible pinned worker before a new
+decision or consumption. The current default worker cannot run on Windows.
+Linux has no
 separate product filesystem/runtime proof. CDX2B3A source-runtime attachment
 admission has exact Windows 10 Pro 22H2 build 19045.6456 proof at checkpoint
 `374a582b766a10616667633eb911d3df2d49b85e` and exact Windows 11 Home 25H2
