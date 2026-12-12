@@ -1,4 +1,4 @@
-import { buildWorkBrief, normalizeScope, normalizeWorkId } from "@/lib/work";
+import { buildWorkBrief, normalizeWorkReadScope, normalizeWorkId } from "@/lib/work";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -10,8 +10,14 @@ export async function GET(
 ) {
   const { work_id } = await params;
   const { searchParams } = new URL(request.url);
-  const scope = normalizeScope(searchParams.get("scope"));
+  const scope = normalizeWorkReadScope(searchParams.get("scope"));
+  if (!scope) {
+    return NextResponse.json({ error: "Scope must not be blank." }, { status: 400 });
+  }
   const workId = normalizeWorkId(work_id);
+  if (!workId) {
+    return NextResponse.json({ error: "work_id must not be blank." }, { status: 400 });
+  }
   const brief = buildWorkBrief(workId, scope);
 
   if (!brief) {

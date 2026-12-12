@@ -29,6 +29,10 @@ import {
   StateRuntimeActionResultKindSchema,
   StateRuntimeActionResultStatusSchema,
   VerificationEvidenceRecordsToolInputSchema,
+  WorkReadIdSchema,
+  WorkReadScopeSchema,
+  matchesWorkBrief,
+  matchesWorkList,
   type AutonomyContractPreviewResult,
   type AutonomyRunnerPreflightPreviewResult,
   type ConstellationPreviewResult,
@@ -290,14 +294,17 @@ async function repositoryExecutionToolResultV01(
   }
 }
 
-export function buildHealthPayload(liveCoreReady = false) {
+export function buildHealthPayload(liveCoreReady = false, options: McpAppServerOptions = {}) {
+  const registration = resolveToolRegistration(options);
   return {
     ok: true,
     name: APP_NAME,
     version: APP_VERSION,
     mode: config.coreMode,
-    readOnly: true,
     profile: config.appProfile,
+    toolSurface: registration.toolSurface,
+    agentBridgeEnabled: registration.enableAgentBridge,
+    readOnly: !(registration.enableBridgeTools || registration.enableRepositoryAttachmentTools),
     ...(config.runtimeInstanceId
       ? { runtime_instance_id: config.runtimeInstanceId }
       : {}),
@@ -2007,11 +2014,9 @@ export type McpAppServerOptions = {
   toolSurface?: AugnesAppToolSurface;
 };
 
-export function createMcpAppServer(
-  adapter: AugnesCoreAdapter = createAugnesCoreAdapter(),
-  stateRuntimeAdapter: StateRuntimeBridgeAdapter = new StateRuntimeHttpAdapter(),
-  options: McpAppServerOptions = {}
-) {
+// Health and registration must use identical gates, including per-server
+// overrides. The presentation profile never grants tools.
+function resolveToolRegistration(options: McpAppServerOptions) {
   const enableAgentBridge = options.enableAgentBridge ?? config.enableAgentBridge;
   const toolSurface = options.toolSurface ?? config.appToolSurface;
   const enableLegacyPublicTools = toolSurface === "public";
@@ -2022,6 +2027,24 @@ export function createMcpAppServer(
       toolSurface === "companion_repository_attachment");
   const enableRepositoryAttachmentTools = enableAgentBridge &&
     (toolSurface === "public" || toolSurface === "companion_repository_attachment");
+  return {
+    toolSurface,
+    enableAgentBridge,
+    enableLegacyPublicTools,
+    enableBridgeTools,
+    enableRepositoryTool,
+    enableRepositoryAttachmentTools,
+  };
+}
+
+export function createMcpAppServer(
+  adapter: AugnesCoreAdapter = createAugnesCoreAdapter(),
+  stateRuntimeAdapter: StateRuntimeBridgeAdapter = new StateRuntimeHttpAdapter(),
+  options: McpAppServerOptions = {}
+) {
+  const {
+    enableLegacyPublicTools, enableBridgeTools, enableRepositoryTool, enableRepositoryAttachmentTools,
+  } = resolveToolRegistration(options);
   const server = new McpServer({ name: APP_NAME, version: APP_VERSION });
 
   registerAppResource(
@@ -2667,7 +2690,7 @@ export function createMcpAppServer(
       title: "List Augnes work items",
       description:
         "Use when the user needs to choose recorded work in an Augnes project scope. Returns read-only operational work items; pass a returned work_id as workId to augnes_get_work_brief with the same scope. Omitted scope defaults to project:augnes, not the active Browser project. Requires the state-runtime work backend even in legacy mock/file mode. Do not use for unrelated questions or independent audits that do not need project context; this does not identify native current work or accepted Core state.",
-      inputSchema: { scope: z.string().min(1).optional() },
+      inputSchema: { scope: WorkReadScopeSchema.optional() },
       annotations: bridgeReadAnnotations,
       _meta: widgetToolMeta,
     },
@@ -2676,6 +2699,9 @@ export function createMcpAppServer(
 
       try {
         const workItems = await stateRuntimeAdapter.listWorkItems(resolvedScope);
+        if (!matchesWorkList(workItems, resolvedScope)) {
+          throw new Error("Work list does not match the requested scope.");
+        }
         const workPickerCard = buildWorkPickerCard(resolvedScope, workItems);
         const structuredContent = sanitizePayload({
           profile: config.appProfile,
@@ -2707,8 +2733,8 @@ export function createMcpAppServer(
       title: "Get Augnes work brief",
       description: "Use after selecting a returned work_id from augnes_list_work_items: pass it as workId with the same scope (default project:augnes). Returns recorded status, next action, operational events and source/proof references from the state-runtime work backend. References and read time do not verify source currentness, proof validity or resolution of all gaps. Do not use for unrelated questions, independent audits without project context, native TaskContextPacket retrieval or accepted semantic history. A missing work or unavailable backend is an error, not an empty-work result.",
       inputSchema: {
-        scope: z.string().min(1).optional(),
-        workId: z.string().min(1),
+        scope: WorkReadScopeSchema.optional(),
+        workId: WorkReadIdSchema,
       },
       annotations: bridgeReadAnnotations,
       _meta: widgetToolMeta,
@@ -2718,6 +2744,9 @@ export function createMcpAppServer(
 
       try {
         const brief = await stateRuntimeAdapter.getWorkBrief(resolvedScope, workId);
+        if (!matchesWorkBrief(brief, resolvedScope, workId)) {
+          throw new Error("Work brief does not match the requested scope and work_id.");
+        }
         const structuredContent = sanitizePayload({
           profile: config.appProfile,
           panel: "work_brief",
@@ -3558,7 +3587,7 @@ export function createHttpServer(
       const liveCoreReady = await verifyLiveCoreHealth();
       const status = config.coreMode === "http" && !liveCoreReady ? 503 : 200;
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(
-        JSON.stringify(buildHealthPayload(liveCoreReady))
+        JSON.stringify(buildHealthPayload(liveCoreReady, options))
       );
       return;
     }

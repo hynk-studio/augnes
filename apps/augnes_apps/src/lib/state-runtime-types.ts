@@ -622,6 +622,9 @@ export const PlanResultSchema = z
 
 export const ActionRecordResultSchema = z.record(z.unknown());
 
+export const WorkReadScopeSchema = z.string().trim().min(1);
+export const WorkReadIdSchema = z.string().trim().min(1).toUpperCase();
+
 export const WorkItemSchema = z
   .object({
     work_id: z.string(),
@@ -662,6 +665,9 @@ export const WorkBriefSchema = z
     next_action: z.string(),
     user_attention_required: z.boolean(),
     recent_events: z.array(WorkEventSchema),
+    coordination_events: z.array(
+      z.object({ scope: z.string(), work_id: z.string() }).passthrough()
+    ).optional(),
     related_state_keys: z.array(z.string()),
     related_proof: z
       .object({
@@ -688,6 +694,24 @@ export const WorkListResultSchema = z
     work_items: z.array(WorkItemSchema),
   })
   .passthrough();
+
+// Both the HTTP boundary and the MCP projection must verify the selected
+// identity. A custom bridge adapter can bypass the HTTP implementation.
+export function matchesWorkList(items: WorkItem[], scope: string): boolean {
+  // A noncanonical ID could select a different row when the brief lookup
+  // uppercases and trims the picker's work ID.
+  return items.every((item) => item.scope === scope && item.work_id.length > 0 &&
+    item.work_id === item.work_id.trim().toUpperCase());
+}
+
+export function matchesWorkBrief(brief: WorkBrief, scope: string, workId: string): boolean {
+  const matches = (value: Record<string, unknown>) =>
+    value.scope === scope && value.work_id === workId;
+  return matches(brief) && matches(brief.work) &&
+    brief.recent_events.every(matches) &&
+    (brief.coordination_events ?? []).every(matches) &&
+    matches(brief.codex_handoff.work_event_template);
+}
 
 export const EvidencePackToolInputSchema = z
   .object({

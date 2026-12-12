@@ -176,6 +176,12 @@ export function normalizeScope(scope?: string | null) {
   return scope?.trim() || DEFAULT_SCOPE;
 }
 
+// Work read routes distinguish an omitted query from an explicitly blank one.
+// Keep the legacy normalizer for callers with different omission semantics.
+export function normalizeWorkReadScope(scope: string | null) {
+  return scope?.trim() ?? DEFAULT_SCOPE;
+}
+
 export function listWorkItems(scope = DEFAULT_SCOPE): WorkItem[] {
   const db = openDatabase();
 

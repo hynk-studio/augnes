@@ -24,6 +24,10 @@ import {
   WorkBriefSchema,
   WorkEventResultSchema,
   WorkListResultSchema,
+  WorkReadScopeSchema,
+  WorkReadIdSchema,
+  matchesWorkBrief,
+  matchesWorkList,
   type ActionRecordResult,
   type AutonomyContractPreviewResult,
   type AutonomyRunnerPreflightPreviewResult,
@@ -185,6 +189,14 @@ function parseScope(scope: StateRuntimeScope): StateRuntimeScope {
     throw new AugnesStateRuntimeHttpError("Augnes state runtime scope is required.");
   }
 
+  return parsed.data;
+}
+
+function parseWorkReadScope(scope: StateRuntimeScope): string {
+  const parsed = WorkReadScopeSchema.safeParse(scope);
+  if (!parsed.success) {
+    throw new AugnesStateRuntimeHttpError("Augnes work scope is required.");
+  }
   return parsed.data;
 }
 
@@ -588,14 +600,15 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
   }
 
   async listWorkItems(scope: StateRuntimeScope): Promise<WorkItem[]> {
+    const normalizedScope = parseWorkReadScope(scope);
     const result = await this.requestJson(
       endpointContract.workItems.method,
       endpointContract.workItems.path,
-      WorkListResultSchema,
+      WorkListResultSchema.refine((list) =>
+        list.scope === normalizedScope && matchesWorkList(list.work_items, normalizedScope)
+      ),
       "work list",
-      {
-        query: { scope: parseScope(scope) },
-      }
+      { query: { scope: normalizedScope } }
     );
 
     // The route deliberately labels startup fallback data. The array-only
@@ -610,19 +623,18 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
   }
 
   async getWorkBrief(scope: StateRuntimeScope, workId: string): Promise<WorkBrief> {
-    const normalizedWorkId = workId.trim().toUpperCase();
-    if (!normalizedWorkId) {
+    const normalizedScope = parseWorkReadScope(scope);
+    const normalizedWorkId = WorkReadIdSchema.safeParse(workId);
+    if (!normalizedWorkId.success) {
       throw new AugnesStateRuntimeHttpError("Augnes work_id is required.");
     }
 
     return this.requestJson(
       endpointContract.workBrief.method,
-      `${endpointContract.workBrief.path}/${encodeURIComponent(normalizedWorkId)}/brief`,
-      WorkBriefSchema,
+      `${endpointContract.workBrief.path}/${encodeURIComponent(normalizedWorkId.data)}/brief`,
+      WorkBriefSchema.refine((brief) => matchesWorkBrief(brief, normalizedScope, normalizedWorkId.data)),
       "work brief",
-      {
-        query: { scope: parseScope(scope) },
-      }
+      { query: { scope: normalizedScope } }
     );
   }
 
