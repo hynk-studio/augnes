@@ -18,6 +18,30 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
     const exported=await c.eval("api('/api/work/'+work+'/export')");
     const reconstructionRoute=['web_planning_export.v0.3','web_planning_export.v0.4','web_planning_export.v0.5'].includes(exported.format)?'/api/reconstruct-files':'/api/reconstruct';
     const exportPath=path.join(root,'draft-safety-export.json');await writeFile(exportPath,JSON.stringify(exported));
+    await check('Stale project token rechecks the same owner without losing edits or repeating a write',async()=>{
+      const checked=()=>wait(()=>c.eval("!capacityInFlight&&$('draft-capacity')?.dataset.state==='fits'"),'draft capacity');
+      const dropToken=()=>c.send('Network.deleteCookies',{name:'web_planning_csrf',url:c.origin+'/'});
+      await checked();
+      await dropToken();
+      const start=requests.length;
+      await set(c,'goal','Unsaved revision after the project token changed');
+      await click(c,'check-capacity');await checked();
+      assert.equal(await c.eval("$('goal').value"),'Unsaved revision after the project token changed');
+      assert.equal(await c.eval('dirty && saved.revision===1 && !pending'),true);
+      const posts=()=>requests.slice(start).filter(r=>r.method==='POST');
+      assert.equal(posts().filter(r=>r.path.endsWith('/capacity')).length,2);
+      assert(!posts().some(r=>r.path.endsWith('/save')));
+      await dropToken();await click(c,'save');await settled(c);
+      assert.equal(await c.eval('dirty && saved.revision===1 && !pending'),true);
+      assert.equal(posts().filter(r=>r.path.endsWith('/ticket')).length,1);
+      assert(!posts().some(r=>r.path.endsWith('/save')));
+      await click(c,'save');await saved(c,2);await checked();
+      assert.equal(await c.eval('saved.definition.goal'),'Unsaved revision after the project token changed');
+      assert.equal(posts().filter(r=>r.path.endsWith('/save')).length,1);
+      await c.send('Network.deleteCookies',{name:'web_planning_local',url:c.origin+'/'});
+      await set(c,'goal','Private text');await click(c,'check-capacity');
+      await wait(()=>c.eval("accessLost && !$('goal') && !saved && !dirty"),'real session loss clears draft');
+    });
     for(const boundary of ['file','response'])await check('H6 actual Add context during '+boundary,async()=>{
       await replaceRuntime();await click(c,'new-work');await settled(c);await pick('import-file',exportPath);
       let held;
