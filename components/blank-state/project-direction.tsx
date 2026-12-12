@@ -123,7 +123,7 @@ export function ProjectDirection({ projectId, initial }: { projectId: string; in
       : value.error === "project_direction_define_ordinary_work_first" ? "Define the current work before preparing an inspection."
       : value.error === "project_direction_stale_revision" ? "Direction changed while this form was open. Refresh and review the current version."
       : value.error === "project_direction_revocation_committed_readback_unavailable" ? "Revocation was saved, but current direction could not be loaded. Refresh direction to inspect the saved withdrawal."
-      : value.error === "project_direction_revocation_time_conflict" ? "The last use of this role has the same or a later recorded time. Refresh direction and revoke again after that time."
+      : value.error === "project_direction_revocation_time_conflict" ? "Role access is unchanged. Refresh direction and retry the same action once the clock is past the role’s last recorded use."
       : value.error === "project_direction_history_bound" ? "Direction history has reached its limit for this action. Refresh direction to see the space for owner decisions. Existing roles can still be revoked."
       : value.error === "project_direction_decision_time_conflict" ? "Another project record has the same or a later time. Refresh direction and save after that time."
       : "The request was not confirmed. Refresh direction to inspect its outcome. If access expired, reopen protected project review before continuing.");
