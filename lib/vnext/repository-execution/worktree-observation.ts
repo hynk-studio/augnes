@@ -43,6 +43,23 @@ const SYSTEM_GIT_PROCESS_V01: WorktreeObservationProcessV01 = {
   },
 };
 
+// Both quiet probes use exit 1 for the expected absence. A timeout, a
+// diagnostic, or an empty success is not evidence for an absent Git ref.
+async function quietRefV01(probe: Promise<string>): Promise<string | null> {
+  try {
+    const value = (await probe).trim();
+    if (!value) throw new Error("empty_git_ref");
+    return value;
+  } catch (error) {
+    const failure = error as {
+      code?: unknown; signal?: string; killed?: boolean; stdout?: string; stderr?: string;
+    };
+    if (error && failure.code === 1 && !failure.signal &&
+        !failure.killed && !failure.stdout && !failure.stderr) return null;
+    throw error;
+  }
+}
+
 export async function inspectRepositoryWorktreeV01(
   root: string,
   options: {
@@ -58,18 +75,29 @@ export async function inspectRepositoryWorktreeV01(
     const inside = (await git.run(root, ["rev-parse", "--is-inside-work-tree"])).trim();
     if (inside !== "true") return nonGit(observedAt);
 
-    const [commonDirRaw, gitDirRaw, headRaw, branchRaw, indexRaw, statusRaw, unstagedDiffRaw, submoduleStatusRaw] =
+    const [commonDirRaw, gitDirRaw, headCommit, branchName, indexRaw, statusRaw, unstagedDiffRaw, branchStatus] =
       await Promise.all([
         git.run(root, ["rev-parse", "--git-common-dir"]),
         git.run(root, ["rev-parse", "--git-dir"]),
-        git.run(root, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
-        git.run(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => ""),
+        quietRefV01(git.run(root, ["rev-parse", "--verify", "--quiet", "HEAD"])),
+        quietRefV01(git.run(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])),
         git.run(root, ["ls-files", "--stage", "-z"]),
         git.run(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"]),
         git.run(root, ["diff", "--binary", "--no-ext-diff", "--no-textconv", "--submodule=short", "--"]),
-        git.run(root, ["status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=none"]),
+        git.run(root, ["status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "--untracked-files=no", "--ignore-submodules=none"]),
       ]);
 
+    // Cross-check the independent porcelain report. Strip its headers to
+    // preserve the existing content fingerprint for unchanged repositories.
+    const headers = branchStatus.match(/^(?:# [^\0]*\0)+/u)?.[0] ?? "";
+    const fields = headers.split("\0");
+    if ((!headCommit && !branchName) ||
+        (headCommit && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(headCommit)) ||
+        !fields.includes("# branch.oid " + (headCommit ?? "(initial)")) ||
+        !fields.includes("# branch.head " + (branchName ?? "(detached)"))) {
+      return unavailable(observedAt, "git_head_observation_inconsistent");
+    }
+    const submoduleStatusRaw = branchStatus.slice(headers.length);
     const boundedGitBytes = [indexRaw, statusRaw, unstagedDiffRaw, submoduleStatusRaw]
       .reduce((total, value) => total + Buffer.byteLength(value, "utf8"), 0);
     if (boundedGitBytes > MAX_TOTAL_INSPECTED_BYTES) {
@@ -186,8 +214,6 @@ export async function inspectRepositoryWorktreeV01(
 
     const commonDir = await resolve(path.resolve(root, commonDirRaw.trim()));
     const gitDir = await resolve(path.resolve(root, gitDirRaw.trim()));
-    const headCommit = headRaw.trim() || null;
-    const branchName = branchRaw.trim() || null;
     const material = {
       observation_version: REPOSITORY_WORKTREE_OBSERVATION_VERSION_V01,
       status: "exact" as const,
