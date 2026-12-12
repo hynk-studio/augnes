@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { startLocal, fixtureScope } from './web-planning-local-runtime.mjs';
 import { canonical, hash, headBinding, makeRevision, normalizePayload } from '../apps/web_planning/src/contract.ts';
@@ -14,7 +14,7 @@ import { getOrCreateDefaultWorkspaceIdentityV01, getOrCreateCanonicalProjectForL
 import { readCodexRepositoryContinuityV01 } from '../lib/vnext/codex-repository-continuity/codex-repository-continuity.ts';
 import { initializeCodexRepositoryWorkV01, reviseCodexRepositoryWorkV01 } from '../lib/vnext/codex-repository-continuity/codex-repository-work-revision.ts';
 import { handleExternalOperation } from '../lib/vnext/external-response.ts';
-import { scopeKey, validateExternalStore } from '../lib/vnext/persistence/external-response-store.mjs';
+import { putMaterial, scopeKey, validateExternalStore } from '../lib/vnext/persistence/external-response-store.mjs';
 import { EXTERNAL_VERSION, hashBytes, LIMITS } from '../lib/vnext/external-response-rules.mjs';
 import { exerciseSelectedCollections } from './selected-source-collection-checks.mjs';
 import { checkWebSuccessorNativeHandoff } from './web-successor-native-handoff-checks.mjs';
@@ -86,9 +86,9 @@ const updated = Buffer.from(original.toString().replace('18:00', '19:00'));
 const upload = (name, body, role = 'source') => ({ name, role, data: body.toString('base64') });
 // Negative controls may use the exact Web constructors; positives below use the
 // real authenticated Web handler, D1 writer and complete-export route.
-function negativeExport(files) {
+function negativeExport(files, workId = randomUUID()) {
   const selected = selectedFiles(normalizePayload(fixtureScope, definition, []), files);
-  const revision = makeRevision(fixtureScope, randomUUID(), { revision: 0, fingerprint: null }, randomUUID(), selected.payload, new Date().toISOString());
+  const revision = makeRevision(fixtureScope, workId, { revision: 0, fingerprint: null }, randomUUID(), selected.payload, new Date().toISOString());
   return exportFiles([revision], selected.bodies);
 }
 const expected = e => ({ export_fingerprint: e.fingerprint, work_id: e.revisions.at(-1).work_id,
@@ -185,6 +185,34 @@ try {
   assert.equal(originalOutput.text, ordinaryTask.heading + '\n\n' + original.toString()); assert.equal(originalOutput.used.length, 1);
   await revise([upload('안내.md', updated)]); const nextExport = await exportCurrent('updated');
   const nextRequest = request(target, nextExport.data, 'updated');
+  const compare = (admission, value) => ({
+    project_key: admission.project_key, corpus_ref: admission.corpus_ref, expected: expected(value), export: value,
+  });
+  const compareFirst = compare(first, nextExport.data);
+  const comparisonOwner = createCanonicalTestResourceDirectory(path.join(owner.root, 'compare-cli'));
+  try {
+    const source = path.join(comparisonOwner.root, 'planning-work.json'), input = path.join(comparisonOwner.root, 'comparison.json');
+    const { export: ignored, ...data } = compareFirst;
+    writeFileSync(source, nextExport.raw);
+    writeFileSync(input, JSON.stringify({ repository_root: target.root, expected_material_ref: basis, ...data }));
+    const prior = state();
+    const invoked = await child('compare-before-import', 'scripts/import-web-planning-export.ts', ['--compare', source, input], comparisonOwner);
+    const observed = JSON.parse(invoked.stdout);
+    assert.equal(state(), prior);
+    assert.deepEqual(observed.admitted, firstRequest.expected);
+    assert.deepEqual(observed.supplied, nextRequest.expected);
+    assert.deepEqual(observed.web_origin, fixtureScope);
+    assert.equal(observed.ingested_at, first.ingested_at);
+    assert.equal(observed.admitted_recorded_at, firstExport.data.revisions[0].recorded_at);
+    assert.equal(observed.supplied_recorded_at, nextExport.data.revisions.at(-1).recorded_at);
+    assert.deepEqual(observed.files, [{ material_ref: first.files[0].material_ref, before: selected[0],
+      after: nextRequest.selected_files[0], change: 'content_changed' }]);
+    assert.equal(observed.live_web_head_verified, false);
+    assert.equal(observed.supersession, 'unknown');
+    assert.equal(observed.writes, 0);
+    assert.deepEqual(observed.native_correction_refs, []);
+    assert.deepEqual(observed.authority, { semantic: false, approval: false, execution_grant: false });
+  } finally { assert(cleanupCanonicalTestResources([comparisonOwner]).every(c => c.completed)); }
   const next = await op(target, 'import_web_export', nextRequest, basis); admissions.push(next); keep('updated/admission.json', next);
   const nextOutput = await consume('updated-use', target, next.corpus_ref);
   assert.equal(nextOutput.text, ordinaryTask.heading + '\n\n' + updated.toString()); assert.notDeepEqual(nextOutput.used, originalOutput.used);
@@ -246,6 +274,20 @@ try {
   // reader's 16 groups/32 materials. The existing reader regression covers both.
   await refuses('selection_count_bound', () => op(target, 'import_web_export', { ...nextRequest, selected_files: Array(9).fill(nextRequest.selected_files[0]) }, basis), /selection_invalid/);
   const otherBasis = (await op(other, 'read')).material_basis;
+  const inspect = (data, at = basis) => op(target, 'compare_web_export', data, at);
+  const fork = negativeExport([upload('안내.md', original)], firstRequest.expected.work_id);
+  await refuses('same_id_same_text_different_history', () => inspect(compare(first, fork)), /history_diverged/);
+  await refuses('older_than_import', () => inspect(compare(next, firstExport.data)), /older_than_admission/);
+  await refuses('other_web_work', () => inspect(compare(first, negativeExport([upload('안내.md', original)]))), /origin_mismatch/);
+  await refuses('stale_comparison_head', () => inspect({ ...compareFirst, expected: firstRequest.expected }), /basis_changed/);
+  await refuses('wrong_comparison_target', () => op(other, 'compare_web_export', compareFirst, otherBasis), /target_mismatch/);
+  await refuses('cross_project_comparison', () => op(other, 'compare_web_export', {
+    ...compareFirst, project_key: scopeKey(other.scope) }, otherBasis), /access_refused/);
+  await refuses('comparison_cannot_import', () => inspect({ ...compareFirst, key: 'unwanted-import' }), /invalid_input/);
+  const corrupt = mutateExport(e => e.files[0].data = 'QQ==');
+  await refuses('comparison_corrupt_body', () => inspect(compare(first, corrupt)), /file_content_integrity/);
+  assert.equal((await inspect(compare(first, firstExport.data))).selected_files_changed, false);
+  checks.push('read-only CLI before admission; exact ancestry, scope, native ownership, head and historical file validation');
   await refuses('unknown_native_target', () => op({ root: path.join(owner.root, 'unknown') }, 'import_web_export', nextRequest, basis), /access_refused/);
   await refuses('wrong_native_target', () => op(other, 'import_web_export', nextRequest, otherBasis), /target_mismatch/);
   await refuses('unauthorized_cross_project_corpus', () => op(other, 'inspect_corpus', { corpus_ref: first.corpus_ref }), /access_refused/);
@@ -277,6 +319,14 @@ try {
       return op(target, 'read');
     } });
   newBasis = collectionCase.basis;
+  await refuses('comparison_stale_native_basis', () => inspect(compareFirst), /work_basis_changed/);
+  const corrected = await inspect(compareFirst, newBasis);
+  assert.equal(corrected.native_correction_refs.length, 2);
+  assert.notEqual(corrected.corpus_binding, first.corpus_binding);
+  assert.deepEqual(corrected.review_candidates.collections.map(c => c.ref), [collectionCase.collection]);
+  const retainedComparison = await inspect(compare(first, firstExport.data), newBasis);
+  assert.equal(retainedComparison.selected_files_changed, false);
+  assert.deepEqual(retainedComparison.native_correction_refs, corrected.native_correction_refs);
   checks.push('stable incremental collection; natural question versus literal miss; exact/conflicting replay; explicit corrections/conflicts; selective output; direct-read equality; atomic bounds/access refusals');
   validateExternalStore(db);
   const retained = state(); db.close();
@@ -302,6 +352,8 @@ try {
   db.close();
   await restoreRuntimeDatabase({ ...lifecycle, selectedBackupId: backup.manifest.backup_id });
   await prepareRuntimeDatabase(lifecycle); db = new Database(dbPath); assert.equal(state(), retained); validateExternalStore(db);
+  assert.deepEqual(await inspect(compareFirst, newBasis), corrected);
+  assert.equal(state(), retained);
   const recovered = await consume('recovered-fresh-use', target, next.corpus_ref);
   assert.equal(recovered.output_sha256, nextOutput.output_sha256); assert.deepEqual(recovered.used, nextOutput.used);
   const recoveredCollection = await consume('collection-recovered', target, null, { ...collectionCase.task, collection: collectionCase.collection });
@@ -314,6 +366,69 @@ try {
   await checkWebSuccessorNativeHandoff({ root: path.join(owner.root, 'successor-web'), code: server.code,
     db, target: other, channel, op, request });
   checks.push('local task -> Web recipient home and two attributed updates with identical files -> source-bound decisions on the original native task, fresh SQLite readback, explicit offline copy and revocation');
+  // Bind real outputs and work with the ordinary writers. Preparing an attempt
+  // requires a local envelope but neither sends it nor contacts its destination.
+  const input = Buffer.from('[]');
+  const put = async (name, dependencies, p = target, at = newBasis) =>
+    (await op(p, 'put_material', { metadata: { name, media_type: 'application/json', version: 'fixture.v1',
+      source: 'Workshop analysis', applicability, dependencies, sha256: hashBytes(input), size: input.length },
+      base64: input.toString('base64') }, at)).material_ref;
+  const direct = await put('direct.json', [first.files[0].material_ref]);
+  const indirect = await put('summary.json', [direct, first.corpus_ref]);
+  const independent = await put('independent.json', [next.files[0].material_ref]);
+  await put('outside.json', [direct], other, (await op(other, 'read')).material_basis);
+  const envelope = { id: 'comparison', project_keys: [scopeKey(target.scope)], endpoint: 'http://127.0.0.1:1',
+    instance: 'never-dispatched', secret: randomBytes(32).toString('base64url'), expires_at: new Date(Date.now() + 600000).toISOString(),
+    max_calls: 1, max_amendments: 0, max_input_bytes: 128, timeout_ms: 100, input_sha256: [hashBytes(input)] };
+  config.envelopes.push(envelope); configure();
+  const prepare = async (key, experience_refs, input_ref) => (await op(target, 'prepare', { key, purpose: 'Check workshop figures',
+    experience_refs, envelope_id: envelope.id, input_ref, expectation: 'Count rows', reconsider_when: 'The notice changes',
+    owners: { receive: 'staff', check: 'editor', use: 'author' },
+    terms: { operation: 'aggregate', format: 'json', population: 'all', deadline: envelope.expires_at, max_rows: 10 } }, newBasis)).work_ref;
+  const declaredWork = await prepare('declared', [first.experience_ref], independent);
+  const inputWork = await prepare('input', [], indirect);
+  await prepare('unrelated', [next.experience_ref], independent);
+  config.envelopes.pop(); configure();
+  const beforeCompare = state();
+  const review = (await inspect(compareFirst, newBasis)).review_candidates;
+  assert.deepEqual(new Set(review.materials.map(m => m.ref)), new Set([direct, indirect]));
+  assert.equal(review.materials.length, 2);
+  assert.deepEqual(review.materials.find(m => m.ref === indirect).via, [direct, first.corpus_ref]);
+  assert.deepEqual(review.work.map(w => [w.ref, w.declared_experience, w.attempt_refs.length]),
+    [[declaredWork, true, 0], [inputWork, false, 1]]);
+  const noChange = await inspect(compare(next, unrelatedExport.data), newBasis);
+  assert.equal(noChange.files[0].change, 'unchanged');
+  assert.equal(noChange.review_status, 'no_selected_file_change');
+  assert.deepEqual(noChange.review_candidates, { materials: [], work: [], collections: [] });
+  assert.equal(state(), beforeCompare);
+  await revise([upload('안내.md', updated, 'report')]);
+  const roleChange = (await exportCurrent('role-change')).data;
+  assert.equal((await inspect(compare(next, roleChange), newBasis)).files[0].change, 'role_changed');
+  assert.equal((await inspect(compare(first, roleChange), newBasis)).files[0].change, 'content_and_role_changed');
+  await revise([upload('renamed.md', updated)]);
+  const missing = await inspect(compare(next, (await exportCurrent('renamed')).data), newBasis);
+  assert.equal(missing.files[0].change, 'no_longer_selected');
+  assert.equal(missing.files[0].after, null);
+  assert.equal(state(), beforeCompare);
+  // The 128-result budget excludes roots, unrelated and foreign materials.
+  // A wider graph still yields exact file differences and correction refs.
+  const addDependent = n => putMaterial(db, target.scope, { name: `derived-${n}.json`,
+    media_type: 'application/json', version: 'fixture.v1', source: 'Workshop analysis', applicability,
+    dependencies: [indirect], sha256: hashBytes(input), size: input.length }, input.toString('base64'));
+  db.transaction(() => { for (let n = 3; n <= 128; n++) addDependent(n); })();
+  const atLimit = await inspect(compareFirst, newBasis);
+  assert.equal(atLimit.review_status, 'declared_links_checked');
+  assert.equal(atLimit.review_candidates.materials.length, 128);
+  addDependent(129);
+  const beforeOverflow = state();
+  const limited = await inspect(compareFirst, newBasis);
+  assert.equal(limited.review_status, 'linked_material_limit_exceeded');
+  assert.equal(limited.review_candidates, null);
+  assert.deepEqual(limited.files, corrected.files);
+  assert.deepEqual(limited.native_correction_refs, corrected.native_correction_refs);
+  assert.equal(state(), beforeOverflow);
+  validateExternalStore(db);
+  checks.push('restored comparison, separate native corrections, scoped collection and work, direct and indirect material dependencies, unrelated edit, role change and same-byte rename');
   assert.equal(server.externalRequests(), 0); assert.equal(guard.attempts.length, 0, JSON.stringify(guard.attempts));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM vnext_external_shares').get().n, 0);
   const usage = db.prepare('SELECT COUNT(*) materials, SUM(length(body)) body_bytes FROM vnext_external_materials').get();

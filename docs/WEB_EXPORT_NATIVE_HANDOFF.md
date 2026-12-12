@@ -158,6 +158,65 @@ request ceiling. Import is supported through this local command; the HTTP limit
 and Companion tool catalog are unchanged. Existing native read tools can consume
 the resulting corpus.
 
+## Compare a later export before importing it
+
+Use the original import acknowledgement's `corpus_ref`, the current Native
+project key and material basis from step 2, and the expected head from the
+new download. Save these fields in a separate comparison request.
+
+```json
+{
+  "repository_root": "/absolute/registered/target",
+  "project_key": "sha256:<native-project-key>",
+  "expected_material_ref": "sha256:<current-native-material-basis>",
+  "corpus_ref": "sha256:<original-import-corpus-ref>",
+  "expected": {
+    "export_fingerprint": "sha256:<supplied-export-fingerprint>",
+    "work_id": "<Web-work-UUID>",
+    "revision": 3,
+    "fingerprint": "sha256:<supplied-revision-fingerprint>"
+  }
+}
+```
+
+```sh
+node --import tsx scripts/import-web-planning-export.ts --compare \
+  /absolute/download/planning-work.json /absolute/input/comparison.json
+```
+
+The read-only `compare_web_export` operation verifies the supplied history,
+rebuilds its prefix at admission and matches the original export fingerprint,
+Native source bindings, materials and corpus. An older download, a fork before
+admission or a different origin cannot establish the comparison. A matching
+prefix proves only shared history through admission. Another branch may have
+diverged since then. No live Web head, authorship or supersession is verified.
+
+Check `web_origin` for the supplied workspace, project and author. Web
+recording times and Native ingestion time are separate. Read `files` for
+the before and after tuples under each originally selected
+name. A change to content, role or both is distinct from a name leaving the
+selection. A matching digest under a new name cannot prove a rename. Only the
+two endpoints are compared. Changes to unrelated files leave the Web review
+list empty.
+
+For a changed file, `review_candidates` follows declared links in the same
+Native project. It lists dependent materials with their immediate references,
+collections that explicitly added this corpus, and work that declared the
+experience or used a linked input or output. Whole-corpus and experience
+references establish possible exposure to any selected file. Collection
+membership alone does not establish use. Up to 128 linked downstream materials
+can be inspected. Beyond this, `review_status` is
+`linked_material_limit_exceeded` and `review_candidates` is null. The file
+differences and correction references remain available. A null list gives no
+assurance that downstream work is unaffected.
+Unrecorded copies, other projects and decisions inferred from text are outside
+this search.
+
+Check `native_correction_refs` separately even when the files match. Use
+`read_experience` and the current corpus binding to inspect the evidence before
+acting. Comparison saves nothing, consumes no operation key and grants no
+authority. To keep a new selection, run the original import with a fresh key.
+
 ## Integrity and attribution
 
 Candidate file exports are `web_planning_export.v0.3`, `.v0.4`, `.v0.5`, `.v0.7`,

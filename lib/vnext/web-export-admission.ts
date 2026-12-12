@@ -2,7 +2,7 @@
 // importing it does not open Web storage or use Web identity as native authority.
 import type Database from 'better-sqlite3';
 import { validateFileExport, FILE_EXPORT_REQUEST_BYTES, type FileEntry } from '../../apps/web_planning/src/files';
-import { UUID } from '../../apps/web_planning/src/contract';
+import { UUID, type Revision } from '../../apps/web_planning/src/contract';
 import { canonical, digest, hashBytes, keys, text, ref, fail, LIMITS } from './external-response-rules.mjs';
 import { append, putMaterial } from './persistence/external-response-store.mjs';
 import { SELECTED_CORPUS_VERSION, retrieveSelectedSources } from './selected-source-retrieval.mjs';
@@ -10,7 +10,7 @@ import { SELECTED_CORPUS_VERSION, retrieveSelectedSources } from './selected-sou
 export const WEB_ADMISSION_VERSION = 'augnes.web-export-admission.v1';
 // Adding a Web reader alone must not expand the Native import contract.
 const nativeFileExports = new Set([3, 4, 5, 7, 8, 9, 10, 11, 12].map(version => `web_planning_export.v0.${version}`));
-export function selectWebExport(value: any, expected: any, selection: unknown) {
+export function checkedWebExport(value: any, expected: any) {
   if (value?.format === 'web_planning_export.v0.6') fail('incompatible_format', 422);
   if (Buffer.byteLength(canonical(value)) > FILE_EXPORT_REQUEST_BYTES) fail('web_export_request_bound', 413);
   const first = value?.revisions?.[0];
@@ -23,6 +23,11 @@ export function selectWebExport(value: any, expected: any, selection: unknown) {
   if (expected.export_fingerprint !== value.fingerprint || expected.work_id !== current.work_id ||
       expected.revision !== current.revision || expected.fingerprint !== current.fingerprint)
     fail('web_export_basis_changed');
+  return { chain, bodies, current };
+}
+
+export function selectWebExport(value: any, expected: any, selection: unknown) {
+  const { current, bodies } = checkedWebExport(value, expected);
   if (!Array.isArray(selection) || !selection.length || selection.length > LIMITS.dependencies)
     fail('web_export_selection_invalid', 422);
   const names = new Set<string>();
@@ -42,6 +47,25 @@ export function selectWebExport(value: any, expected: any, selection: unknown) {
     return { file, base64: body.data, media_type: extension === 'txt' ? 'text/plain' : 'text/markdown' };
   }).sort((a, b) => a.file.name < b.file.name ? -1 : a.file.name > b.file.name ? 1 : 0);
   return { current, files };
+}
+
+export function webSource(value: { format: string; compatibility: string; schema: number; fingerprint: string }, r: Revision, file: FileEntry) {
+  const web = { format: value.format, compatibility: value.compatibility, schema: value.schema,
+    export_fingerprint: value.fingerprint, workspace_id: r.workspace_id, project_id: r.project_id,
+    author_ref: r.author_ref, work_id: r.work_id, revision: r.revision, revision_fingerprint: r.fingerprint,
+    recorded_at: r.recorded_at, file };
+  return { source_binding: digest(web), source_locator: `web-export:${value.fingerprint}:${encodeURIComponent(file.name)}`, web };
+}
+
+export function webCorpus(projectKey: string, r: Revision, experience: { ref: string; operation_key: string }, exportFingerprint: string, applicability: string) {
+  const corpus = { version: SELECTED_CORPUS_VERSION, project_key: projectKey,
+    groups: [{ experience_ref: experience.ref, source: { identity: `web-work:${r.work_id}`, revision: `${r.revision}:${r.fingerprint}`,
+      work: r.work_id, session: null, source_time: r.recorded_at, event_time: null, valid_from: null, valid_until: null,
+      meaning: 'unknown', adoption: 'unknown', original_context: 'complete_selected_material' } }] };
+  const body = Buffer.from(canonical(corpus));
+  return { metadata: { name: 'web-selected-corpus.json', media_type: 'application/json', version: SELECTED_CORPUS_VERSION,
+    source: canonical({ operation_key: experience.operation_key, export_fingerprint: exportFingerprint, project_key: projectKey }),
+    applicability, dependencies: [], sha256: hashBytes(body), size: body.length }, base64: body.toString('base64') };
 }
 
 /** Must run inside the external owner's immediate transaction, after exact
@@ -64,13 +88,7 @@ export function admitWebExport({ db, scope, projectKey, current, data, inspectCo
   // exact key collision in another project refuses without reading its content.
   if (db.prepare('SELECT 1 FROM vnext_external_records WHERE workspace_id=? AND operation_key=? AND project_id<>?')
     .get(scope.workspace_id, operation_key, scope.project_id)) fail('external_replay_conflict');
-  const sources = selected.files.map(({ file }) => {
-    const web = { format: data.export.format, compatibility: data.export.compatibility, schema: data.export.schema,
-      export_fingerprint: data.export.fingerprint, workspace_id: r.workspace_id, project_id: r.project_id,
-      author_ref: r.author_ref, work_id: r.work_id, revision: r.revision, revision_fingerprint: r.fingerprint,
-      recorded_at: r.recorded_at, file };
-    return { source_binding: digest(web), source_locator: `web-export:${data.export.fingerprint}:${encodeURIComponent(file.name)}`, web };
-  });
+  const sources = selected.files.map(({ file }) => webSource(data.export, r, file));
   const materials = selected.files.map(({ file, base64, media_type }, i) => putMaterial(db, scope, {
     // Native filenames retain their existing ASCII contract. The exact Web name
     // and role remain in the bound source metadata; no filesystem write uses it.
@@ -82,14 +100,8 @@ export function admitWebExport({ db, scope, projectKey, current, data, inspectCo
     payload: { title: `Web export ${r.work_id} revision ${r.revision}`, sources, conditions: data.applicability,
       association: data.attribution, assessment: 'Supplied Web source metadata; unverified authorship, meaning and adoption. No native acceptance or authority.',
       materials, targets: [], material_basis: current.material_ref } });
-  const corpus = { version: SELECTED_CORPUS_VERSION, project_key: projectKey,
-    groups: [{ experience_ref: saved.record.ref, source: { identity: `web-work:${r.work_id}`, revision: `${r.revision}:${r.fingerprint}`,
-      work: r.work_id, session: null, source_time: r.recorded_at, event_time: null, valid_from: null, valid_until: null,
-      meaning: 'unknown', adoption: 'unknown', original_context: 'complete_selected_material' } }] };
-  const body = Buffer.from(canonical(corpus));
-  const corpus_ref = putMaterial(db, scope, { name: 'web-selected-corpus.json', media_type: 'application/json', version: SELECTED_CORPUS_VERSION,
-    source: canonical({ operation_key, export_fingerprint: data.export.fingerprint, project_key: projectKey }),
-    applicability: data.applicability, dependencies: [], sha256: hashBytes(body), size: body.length }, body.toString('base64'));
+  const corpus = webCorpus(projectKey, r, saved.record, data.export.fingerprint, data.applicability);
+  const corpus_ref = putMaterial(db, scope, corpus.metadata, corpus.base64);
   // Use the real access/scan/output owners before committing. No clipped source
   // group may be acknowledged as a completed import.
   const snapshot = inspectCorpus(corpus_ref);
