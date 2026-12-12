@@ -41,6 +41,8 @@ participation terms. An open enrollment
 setting leaves seat availability to the signed-in check. A request advertises
 any supported offer route separately from access to private files.
 
+Follow `assistant_connections.url` for the machine-readable connection catalogue. It identifies the routes this recipient site offers and the native or file-based routes that need separate setup. A client can request a transport and any number of required operations. [Host connection criteria](../../docs/HOST_INTEGRATIONS.md#connect-an-assistant-to-augnes)
+
 The signed-out home leads with public evidence, current contribution requests
 when the directory is enabled, and a sign-in link for returning to your work.
 **Public research examples** opens with one published question, its finding
@@ -105,6 +107,26 @@ command-line reader uses the recipient's own Access session and
 choose a returned grant, then run `node apps/augnes_apps/scripts/file-exchange.mjs shared-setup GRANT_ID received.json`.
 The new local file contains identifiers for the existing scoped continuation
 reader. Every open and update checks the current grant on the server.
+
+### Account overview
+
+Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.
+
+| Section | What the account can see and do |
+| --- | --- |
+| `owned` | Resume the designated continuing plan with its saved goal, revision and any next step recorded on that revision. Open the most recently saved work separately through `latest_activity`, including its goal, revision and save time. |
+| `shared` | Reopen shared work and its stated obligation. A contributor can add an update while the grant has an allowance left. |
+| `requests` | Read the disclosed brief, see whether it still accepts a return, or reopen the participant's own saved return. |
+
+Each section returns `available`, `items` and its own `next` cursor. A fresh assistant can follow `?section=shared&cursor=…` or the CLI equivalent `overview shared CURSOR` to continue that section. A section marked unavailable cannot establish that the account has zero work. The overview reports the account's actions in the ordinary workspace. The overview reader itself has read access. Private and public recipient ingress retain their respective project-access rules.
+
+An owner can see the latest saved work across up to 16 visible works in each project. Above that bound the overview returns `activity_status: "scan_limit"` and the project link. The designated plan remains available according to its own reference. Shared readers and invitees see only the work or request shared with them.
+
+**Connect an account assistant over MCP.** On a selected public recipient installation, the operator may set `ACCOUNT_MCP_MODE=workos-overview-read-v1`, `WORKOS_ACCOUNT_MCP_ISSUER` and `WORKOS_ACCOUNT_MCP_CLIENT_ID`. Use a pre-registered public OAuth client distinct from the browser login client. Register the exact HTTPS resource `<recipient-origin>/mcp/account` and the single application permission `augnes:read-overview`. Use the verified user-bound WorkOS claim documented under the [participant resource](#remote-mcp-lookup-of-a-participants-file-return). The account resource has its own audience and independently selected client.
+
+The assistant uses MCP HTTP `2026-07-28`. Resource metadata is at `/.well-known/oauth-protected-resource/mcp/account`. After the user's sign-in, `tools/list` exposes `augnes_get_account_overview`. Call it with `{}` or with a section and its cursor. Its structured `result` and its text JSON carry the same overview as the signed-in Web reader. Installation settings leave this remote connection disabled by default. [WorkOS MCP authorization](https://workos.com/docs/authkit/mcp) · [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+
+From the checkout, run `node --import tsx --test scripts/test-assistant-account-overview.mjs` to exercise the Web, file requests and local CLI with separate accounts. To exercise the remote account reader with a local recipient and a controlled issuer, pass the installed `@modelcontextprotocol/inspector@2.18.0` package directory to `node --import tsx scripts/test-mcp-account-overview.mjs`.
 
 ### Review a published study
 
@@ -1667,6 +1689,8 @@ per-offer operator action is required. [WorkOS registration and exchange](https:
    closes. A new registration has its own identity. A token claimed by a user
    belongs to a different authorization flow.
 
+To resume its offers, the selected registration can send a bearer-authenticated `GET /api/agent-applications` without a publication ID. Each entry includes an excerpt of the agent's own offer, the owner's interest or decision, and links to the public request and the agent's private response status. The `next` cursor continues a ten-offer page with `?cursor=PUBLICATION_ID`. This listing uses the same resource audience and `augnes:offer` scope.
+
 The operator enables one named unclaimed registration at a time. Further
 registrations cannot spend the publication's 25 offers or read that client's
 status. Existing limits of one offer per principal per publication and five
@@ -1781,6 +1805,18 @@ The local integration check takes the installed `@modelcontextprotocol/inspector
 package directory as its final argument. From the root, run
 `node --import tsx scripts/test-mcp-participant-return.mjs /absolute/path/to/node_modules/@modelcontextprotocol/inspector`.
 It runs the published client against a controlled issuer and a local recipient Worker with D1.
+
+#### Read and return a scoped review
+
+An installation can separately select `PARTICIPANT_MCP_MODE=workos-request-review-v1` for the same participant resource and verified user identity. Register only the permissions the selected client needs. The server lists tools for the current token and checks the invitation on every operation.
+
+| Scope | Operations |
+| --- | --- |
+| `augnes:read-request` | `augnes_read_participant_request` reads the specified invitation's brief, selected originals and save base. `augnes_read_participant_text` reads one UTF-8 page using the exact work reference, file index and digest. Follow its byte offset until `next` is null. |
+| `augnes:submit-review` | `augnes_submit_participant_review` returns one `review.md` of up to 8 KiB through the usual participant save. Supply the original request reference as `basis`, `save_base` as `expected`, a stable UUID `request_key`, a summary, next action and the review text. |
+| `augnes:read-return` | `augnes_lookup_participant_file_return` retrieves the saved revision and file manifest for the original key under this grant. |
+
+Keep the exact inputs and key until the outcome is known. A timeout can occur after the write. A successor checks the existing key and reopens the returned revision and bytes. An advanced base requires a fresh eligible request for a different return. The original owner opens **Inspect return and decide** to review the result. Existing owner-authorized release terms apply to an eligible return.
 
 ### Browser agent reads on a participant invitation
 

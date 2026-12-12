@@ -179,7 +179,7 @@ applied Transition.
 
 ## What works today
 
-[Host integrations by task](docs/HOST_INTEGRATIONS.md) shows where to resume work, read evidence, return a review, or delegate execution, with the permissions and last verified result for each route.
+Open **Account overview** in the signed-in Web workspace to see your projects, shared work, file requests and available actions. An account assistant or a separate Web or local agent can discover the connection it needs and reopen that work with its own authorized session. [Assistant connections and verified integrations](docs/HOST_INTEGRATIONS.md)
 
 The checked-in runtime currently provides:
 

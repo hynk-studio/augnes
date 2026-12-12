@@ -84,6 +84,12 @@ export async function openFileProject(origin = process.env.AUGNES_WEB_ORIGIN,pro
 export async function openFileProjects(origin=process.env.AUGNES_WEB_ORIGIN){
   const {request}=await openFileConnection(origin,'/projects',{},undefined,true);
   return {list:async cursor=>(await request('/api/projects'+(cursor?'?cursor='+encodeURIComponent(cursor):''))).json(),
+    async overview(section, cursor) {
+      const query = new URLSearchParams();
+      if (section !== undefined) query.set('section', section);
+      if (cursor !== undefined) query.set('cursor', cursor);
+      return (await request('/api/account/overview' + (query.size ? '?' + query : ''))).json();
+    },
     shared:async cursor=>(await request('/api/shared-work'+(cursor?'?cursor='+encodeURIComponent(cursor):''))).json(),
     async sharedSetup(grantId){
       if(!uuid.test(grantId))fail('Choose a listed delegation ID.');

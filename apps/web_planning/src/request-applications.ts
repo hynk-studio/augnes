@@ -1,5 +1,5 @@
 import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment } from './access';
-import { storedAgentRegistration } from './agent-offer-policy';
+import { agentApplicantKey, agentOfferPolicy, storedAgentRegistration } from './agent-offer-policy';
 import { betaProjectBindings, betaPublicationOwner, betaSecondSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
 import { assignedBetaPair, betaSecondTable, prepareGrantDisclosure, verifyGrantSelection } from './participation';
@@ -70,19 +70,22 @@ interface ApplicationRow {
   decision_fingerprint:string|null; grant_id:string|null; invalidated_at:string|null; source_live:number; grant_active:number;
   owner_interested?:number;
 }
-const applicationColumns = `a.*,EXISTS(SELECT 1 FROM live l WHERE l.publication_id=p.publication_id
+const applicationAvailability = `EXISTS(SELECT 1 FROM live l WHERE l.publication_id=p.publication_id
   AND l.material_fingerprint=a.material_fingerprint) AS source_live,
   EXISTS(SELECT 1 FROM web_planning_participation g WHERE g.workspace_id=p.workspace_id AND g.project_id=p.project_id
     AND g.work_id=p.work_id AND g.grant_id=a.grant_id AND g.recipient_hash=a.applicant_hash AND g.revoked_at IS NULL AND g.expires>${now}
     AND NOT EXISTS(SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id AND e.work_id=p.work_id)
   ) AS grant_active`;
-function status(row:ApplicationRow) {
+const applicationColumns = 'a.*,' + applicationAvailability;
+type ApplicantState = Pick<ApplicationRow,'application_id'|'applicant_login'|'expires'|'decision'|'invalidated_at'|
+  'source_live'|'grant_id'|'grant_active'|'owner_interested'>;
+function status(row:ApplicantState) {
   if(row.decision) return row.decision;
   if(row.invalidated_at!==null) return 'unavailable';
   if(row.expires<=Date.now()) return 'expired';
   return row.source_live?'pending':'unavailable';
 }
-function applicantView(env:Environment,row:ApplicationRow) {
+function applicantView(env:Environment,row:ApplicantState) {
   const agent = storedAgentRegistration(row.applicant_login);
   if (agent && (row.decision === 'approved' || row.grant_id !== null)) fail('application_integrity',503);
   return {id:row.application_id,status:status(row),expires:row.expires,
@@ -123,6 +126,36 @@ export async function applicationStatus(s:ApplicationSubject) {
   await requireApplications(s);
   return applicantResult(s,await readApplicant(s,await applicantProject(s)));
 }
+
+export async function listRegistrationApplications(s:Context, registrationLogin:string, cursor:string) {
+  const policy=agentOfferPolicy(s.env);
+  if (!policy || registrationLogin!==agentApplicantKey(policy.issuer,policy.registration)) fail('agent_not_admitted',403);
+  await requireApplications(s);
+  const ownerScope=await applicantProject(s);
+  // One offer per (publication, applicant). The current beta owner and the
+  // issuer-bound stored login must still match, including for past decisions.
+  // Read in index order so LIMIT stops before the next page’s status checks.
+  const {results}=await s.DB.prepare(`${publications} SELECT a.publication_id,a.application_id,a.applicant_login,a.offer,
+    a.expires,a.decision,a.invalidated_at,a.grant_id,a.owner_interested,${applicationAvailability}
+    FROM web_planning_request_application a INDEXED BY web_planning_request_application_principal
+    CROSS JOIN scoped p ON p.publication_id=a.publication_id
+    WHERE a.publication_id>? AND a.applicant_hash=? AND a.applicant_login=?${ownerScope}
+    ORDER BY a.publication_id LIMIT ?`)
+    .bind(...publicationScopeValues(s.env),cursor,hash(registrationLogin),registrationLogin,APPLICATION_LIMITS.pageSize+1)
+    .all<ApplicantState & {publication_id:string;offer:string}>();
+  const page=results.slice(0,APPLICATION_LIMITS.pageSize);
+  const items=page.map(row=>{
+    const application=applicantView(s.env,row);
+    const characters=[...row.offer.trim().replace(/\s+/gu,' ')];
+    const excerpt=characters.length>160?characters.slice(0,159).join('')+'…':characters.join('');
+    return {id:application.id,publication_id:row.publication_id,offer_excerpt:excerpt,status:application.status,
+      owner_interested:application.owner_interested,expires:application.expires,
+      source_url:s.env.APP_ORIGIN+'/public-requests/'+row.publication_id,status_url:policy.resource+'/'+row.publication_id,
+      actions:['check_response']};
+  });
+  return {schema:'augnes.agent-applications.v1',items,next:results.length>page.length?page[page.length-1].publication_id:null};
+}
+
 export async function submitApplication(s:ApplicationSubject,input:Input) {
   await requireApplications(s);
   exact(input,'operation_id,publication_fingerprint,offer');

@@ -7,6 +7,7 @@ import { modelSettingsPath } from './model-connection-policy';
 export type WorkspaceEntry = {
   explore: boolean;
   directory: boolean;
+  accountOverview?: boolean;
   welcome?: boolean;
 };
 
@@ -28,9 +29,10 @@ export function rememberWorkspaceVisit(response:Response,cookie?:string):Respons
   return response;
 }
 
-export function workspaceHeader(signout:string,entry:WorkspaceEntry,projects=false,workspaceCurrent=true):string {
+export function workspaceHeader(signout:string,entry:WorkspaceEntry,projects=false,workspaceCurrent:boolean|'account-overview'=true):string {
   return `<header><a href="/" class="wordmark" aria-label="Augnes workspace">${brandLogo}</a>
-    <nav class="workspace-nav" aria-label="Main navigation"><a href="/"${workspaceCurrent?' aria-current="page"':''}>Workspace</a>
+    <nav class="workspace-nav" aria-label="Main navigation"><a href="/"${workspaceCurrent===true?' aria-current="page"':''}>Workspace</a>
+    ${entry.accountOverview?`<a href="/account/overview"${workspaceCurrent==='account-overview'?' aria-current="page"':''}>Account overview</a>`:''}
     ${entry.explore?'<a href="/explore">Explore</a>':''} <a href="${modelSettingsPath}">Model settings</a></nav>
     ${projects?'<a href="#workspace-projects">Your projects</a>':''}<a href="${escape(signout)}">Sign out</a></header>`;
 }
