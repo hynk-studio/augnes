@@ -52,6 +52,21 @@ const TYPED_START_REFUSAL_STATUS_V01 = new Map<string, number>([
   ["repository_delegation_attachment_not_prepared", 409],
 ]);
 
+const TYPED_EXECUTION_REFUSALS_V01 = {
+  start: new Map([
+    ...TYPED_START_REFUSAL_STATUS_V01,
+    ["repository_delegation_workspace_scope_mismatch", 409],
+  ]),
+  resume_run: new Map([
+    ["repository_managed_resume_workspace_scope_mismatch", 409],
+    ["repository_managed_resume_input_invalid", 422],
+  ]),
+  cancel_run: new Map([
+    ["repository_delegation_workspace_scope_mismatch", 409],
+    ["repository_delegation_cancel_binding_mismatch", 409],
+  ]),
+};
+
 export async function POST(request: Request) {
   if (!localRequestV01(request)) return routeError("local_access_refused", 403);
   if (!constantTimeEqualV01(
@@ -126,12 +141,14 @@ export function repositoryExecutionTypedRefusalResponseV01(
   action: unknown,
   error: unknown,
 ): Response | null {
-  if (
-    action !== "start" ||
-    !(error instanceof RepositoryManagedDelegationErrorV01) ||
-    !liveCompanionIdentityV01()
-  ) return null;
-  const expectedStatus = TYPED_START_REFUSAL_STATUS_V01.get(error.code);
+  if (!liveCompanionIdentityV01()) return null;
+  // Only stamp typed refusals that precede admission. Later conflicts can
+  // follow a committed run, control revision or resume attempt.
+  if (!(
+    (action === "resume_run" && error instanceof RepositoryManagedResumeErrorV01) ||
+    ((action === "start" || action === "cancel_run") && error instanceof RepositoryManagedDelegationErrorV01)
+  )) return null;
+  const expectedStatus = TYPED_EXECUTION_REFUSALS_V01[action].get(error.code);
   if (expectedStatus === undefined || error.status !== expectedStatus) return null;
   return routeError(error.code, error.status, { runtime_identity: true });
 }
@@ -163,17 +180,27 @@ async function dispatchV01(db: ReturnType<typeof openDatabase>, body: Record<str
       kind === "start" ? { kind } : { kind, taskId: requiredString(body.task_id) }, getLiveNativeHostRunServiceV01());
   }
   if (body.action === "request_resume") {
-    exactKeys(body, ["action", "workspace_id", "project_id"]);
-    const workspaceId = requiredString(body.workspace_id);
-    const projectId = requiredString(body.project_id);
+    const byRoot = Object.hasOwn(body, "repository_root");
+    exactKeys(body, byRoot
+      ? ["action", "repository_root", "expected_resume_request_binding"]
+      : ["action", "workspace_id", "project_id"]);
+    const binding = byRoot ? requiredString(body.expected_resume_request_binding) : undefined;
+    if (binding !== undefined && !/^sha256:[a-f0-9]{64}$/u.test(binding)) {
+      throw new RepositoryExecutionErrorV01("repository_execution_request_invalid", 400);
+    }
+    const target = byRoot ? await resolveProject(db, body.repository_root) : {
+      workspace_id: requiredString(body.workspace_id),
+      project_id: requiredString(body.project_id),
+    };
     const baseConfig = readVNextLocalOperatorPilotConfigV01();
-    if (baseConfig.workspace_id !== workspaceId) {
+    if (baseConfig.workspace_id !== target.workspace_id) {
       throw new RepositoryManagedResumeErrorV01(
         "repository_managed_resume_workspace_scope_mismatch",
       );
     }
     return prepareRepositoryManagedResumeV01(db, {
-      config: { ...baseConfig, workspace_id: workspaceId, project_id: projectId },
+      config: { ...baseConfig, project_id: target.project_id },
+      expected_resume_request_binding: binding,
     }, getLiveNativeHostRunServiceV01());
   }
   if (body.action === "resume_run") {

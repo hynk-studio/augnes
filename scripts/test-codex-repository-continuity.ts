@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import Database from "better-sqlite3";
 import { NextRequest } from "next/server";
 
-import { readCodexCurrentContinuitySnapshotV01, readCodexProjectContinuityV01 } from "../lib/vnext/codex-current-continuity/codex-current-continuity";
+import { chooseCodexCurrentContinuityNextActionV01, readCodexCurrentContinuitySnapshotV01, readCodexProjectContinuityV01 } from "../lib/vnext/codex-current-continuity/codex-current-continuity";
 import { reviseCodexRepositoryWorkV01 } from "../lib/vnext/codex-repository-continuity/codex-repository-work-revision";
 import { buildPreExecutionProjectWorkRevisionPacketV01, inspectPreExecutionProjectWorkRevisionChainV01 } from "../lib/vnext/runtime/pre-execution-project-work-revision";
 import { inspectNativeHostPhysicalRootIdentityV01 } from "../lib/vnext/native-host/project-root-identity";
@@ -71,6 +71,11 @@ const ROOT = mkdtempSync(path.join(tmpdir(), "augnes-cdx2b1-"));
 void main().finally(() => rmSync(ROOT, { recursive: true, force: true }));
 
 async function main(): Promise<void> {
+  if (process.argv.includes("--repository-bridge-only")) {
+    await assertLiveRouteAndBridgeIdentityV01();
+    console.log("Apps and Companion passed 8 valid and 64 invalid resume pairs each, plus managed execution outcome checks.");
+    return;
+  }
   if (process.argv.includes("--work-revision-envelope-only")) { await assertCompanionWorkRevisionEnvelopeV01(ROOT); return; }
   if (process.argv.includes("--fresh-preparation-read")) {
     const db = new Database(process.argv[3]!, { readonly: true, fileMustExist: true });
@@ -1247,6 +1252,9 @@ async function assertLiveRouteAndBridgeIdentityV01(): Promise<void> {
     });
     assert.equal((await adapter.getRepositoryContinuity({ repositoryRoot })).repository_resolution.status, "resolved_exact");
 
+    const { assertRepositoryBridgeOutcomes } = await import("./repository-bridge-outcome-checks.mjs");
+    await assertRepositoryBridgeOutcomes(ROOT, repositoryRoot, adapter, routeResponse);
+
     const foreignAdapter = new StateRuntimeHttpAdapter({
       apiBaseUrl: "http://127.0.0.1:3000",
       runtimeInstanceId: "foreign-instance",
@@ -1412,6 +1420,32 @@ async function assertRepositoryAttachmentUsesExactProjectContinuityV01(): Promis
     assert.equal(beforeSelection.continuity?.current_work.start_eligible, true);
     assert.equal(beforeSelection.continuity?.current_work.start_blocker, null);
     assert.equal(beforeSelection.continuity?.next_action.kind, "start_current_work");
+    // A historic terminal attachment is still visible, but is not a result for this packet.
+    const withHistory = await readCodexRepositoryContinuityV01(db, {
+      repository_root: rootA,
+      generated_at: beforeSelection.generated_at,
+    }, {
+      ...continuityDependenciesV01(config),
+      read_resume_eligibility: async () => ({
+        ...beforeSelection.resume_eligibility!,
+        status: "terminal", run_state: "terminal", gaps: [],
+        summary: "This run is terminal.",
+        next_action: { kind: "review_result", label: "Review result", reason: "Prior run.", executes: false },
+      }),
+    });
+    assert.equal(withHistory.resume_eligibility?.status, "terminal");
+    assert.equal(withHistory.current_situation, beforeSelection.current_situation);
+    assert.deepEqual(withHistory.next_meaningful_action, beforeSelection.next_meaningful_action);
+    const packet = beforeSelection.continuity!;
+    for (const currentness of ["current", "stale", "unavailable_or_ambiguous"] as const) {
+      const next = chooseCodexCurrentContinuityNextActionV01({
+        project_status: packet.project.status, work: packet.current_work,
+        execution: packet.managed_execution, review: packet.review_continuity,
+        source_unavailable: false,
+        result: { ...packet.latest_result, state: "result_present", currentness },
+      });
+      assert.equal(next.kind, currentness === "current" ? "review_result" : "revise_or_refresh_work");
+    }
     assert.match(beforeSelection.browser_deep_link ?? "", /^http:\/\/127\.0\.0\.1:3000\/projects\//u);
     const browserProjection = await readProjectHomeProjectionV01(db, {
       workspace_id: workspace.workspace_id,

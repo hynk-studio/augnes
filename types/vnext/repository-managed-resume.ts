@@ -140,6 +140,7 @@ export interface RepositoryManagedResumePreparationV01 {
   preparation_version: typeof REPOSITORY_MANAGED_RESUME_PREPARATION_VERSION_V01;
   status:
     | "decision_required"
+    | "granted"
     | "active_owned"
     | "approval_pending"
     | "terminal"
@@ -147,6 +148,7 @@ export interface RepositoryManagedResumePreparationV01 {
     | "stale"
     | "unsupported"
     | "blocked";
+  next_action: "confirm_in_browser" | "resume_repository_managed_delegation" | null;
   ordinary_text: string;
   project: { project_id: string; display_name: string | null } | null;
   run_id: string | null;

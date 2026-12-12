@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
+import { isAbsolute } from "node:path";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
@@ -11,11 +12,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { createAugnesCoreAdapter } from "./adapters/index.js";
-import { StateRuntimeHttpAdapter } from "./adapters/state-runtime-http.js";
+import { RepositoryExecutionNotSentError, StateRuntimeHttpAdapter } from "./adapters/state-runtime-http.js";
 import { config, type AugnesAppToolSurface } from "./lib/config.js";
 import { withPresentation } from "./lib/profile.js";
 import { sanitizeValue } from "./lib/sanitize.js";
 import {
+  isManagedExecutionAction,
+  type ManagedExecutionAction,
   AutonomyContractPreviewToolInputSchema,
   AutonomyRunnerPreflightToolInputSchema,
   EvidencePackToolInputSchema,
@@ -100,7 +103,7 @@ export const WIDGET_CSP = {
   resourceDomains: [],
   frameDomains: [],
   baseUriDomains: [],
-} as const;
+};
 const legacyWidgetCsp = {
   connect_domains: WIDGET_CSP.connectDomains,
   resource_domains: WIDGET_CSP.resourceDomains,
@@ -229,21 +232,39 @@ function buildRepositoryCompanionError(error: unknown) {
   };
 }
 
+function managedExecutionErrorV01(action: ManagedExecutionAction, sent: boolean) {
+  const situation = sent
+    ? "The outcome of this repository execution request is unknown. Do not retry or request a new grant."
+    : "No verified Companion was available. The repository execution request was not sent.";
+  const label = sent
+    ? "First use augnes_resume_repository on the same repository. Check the original workspace, project, attachment, run ID (if known) and decision request or control revision. If the outcome cannot be matched, stop for review."
+    : "Check the supervised Companion connection.";
+  const structuredContent = {
+    profile: config.appProfile,
+    companion: { status: "unavailable", mode: config.coreMode, binding: null },
+    status: sent ? "outcome_unknown" : "failed",
+    action,
+    reason: sent ? "execution_outcome_unknown" : "request_not_sent",
+    current_situation: situation,
+    next_meaningful_action: { label, reason: situation, executes: false },
+  };
+  return { isError: true, structuredContent, content: narrative(situation + " " + label), _meta: structuredContent };
+}
+
 async function repositoryExecutionToolResultV01(
   adapter: StateRuntimeBridgeAdapter,
   request: Record<string, unknown>,
 ) {
   if (config.coreMode !== "http") {
+    if (isManagedExecutionAction(request.action)) return managedExecutionErrorV01(request.action, false);
     return buildRepositoryCompanionError(
       new Error("Repository execution attachment tools require the live HTTP Companion profile."),
     );
   }
   try {
     const result = await adapter.callRepositoryExecution(request);
-    // The HTTP adapter has already parsed the route through the strict
-    // RepositoryExecutionResultSchema. Preserve its explicit false authority
-    // fields and opaque workspace/run bindings instead of applying the broad
-    // legacy payload sanitizer a second time.
+    // The adapter has verified the result or typed pre-admission refusal.
+    // Preserve its explicit false authority fields and opaque workspace/run bindings.
     const structuredContent = {
       profile: config.appProfile,
       companion: {
@@ -262,6 +283,9 @@ async function repositoryExecutionToolResultV01(
       _meta: structuredContent,
     };
   } catch (error) {
+    if (isManagedExecutionAction(request.action)) {
+      return managedExecutionErrorV01(request.action, !(error instanceof RepositoryExecutionNotSentError));
+    }
     return buildRepositoryCompanionError(error);
   }
 }
@@ -2043,7 +2067,7 @@ export function createMcpAppServer(
       {
         title: "Resume this repository with Augnes",
         description:
-          "Use for requests such as 'Resume this repository with Augnes', 'Can this run resume safely?', 'What was the last confirmed operation?', or 'Is an approval pending?'. Resolves one supplied local physical repository root through the live supervised Augnes Companion and returns exact read-only project/work/run/result/review and attachment-backed resume-eligibility continuity. It never starts or resumes work.",
+          "Use for requests such as 'Resume this repository with Augnes', 'Can this run resume safely?', 'What was the last confirmed operation?', or 'Is an approval pending?'. Resolves one supplied local physical repository root through the live supervised Augnes Companion and returns exact read-only project/work/run/result/review and attachment-backed resume-eligibility continuity. For resume_ready, use resume_request_binding and the same repositoryRoot with augnes_request_repository_resume. It never starts or resumes work.",
         inputSchema: { repositoryRoot: z.string().min(1) },
         annotations: localRouteReadAnnotations,
         _meta: modelOnlyToolMeta,
@@ -2236,7 +2260,7 @@ export function createMcpAppServer(
       "augnes_request_repository_delegation",
       {
         title: "Request one managed repository run",
-        description: "Create one exact start decision for confirmation in the Augnes Browser. This does not consume the attachment, create a run, or start a worker.",
+        description: "Request or read back one exact Start decision. After Browser confirmation, repeat the same inputs to verify the granted request. Starting the run requires a separate action.",
         inputSchema: {
           workspaceId: z.string().min(1),
           projectId: z.string().min(1),
@@ -2316,19 +2340,32 @@ export function createMcpAppServer(
       "augnes_request_repository_resume",
       {
         title: "Request exact repository resume",
-        description: "Create one expiring exact resume decision for Browser confirmation only when canonical eligibility is resume-ready. This read/preparation path never starts a controller or calls a provider.",
+        description: "For resume_ready, provide repositoryRoot and expectedResumeRequestBinding from the same folder read. Legacy clients can use workspaceId and projectId instead. Confirm the exact request in Browser, then repeat the same request to verify the matching granted decision. Resuming requires a separate action.",
         inputSchema: {
-          workspaceId: z.string().min(1),
-          projectId: z.string().min(1),
+          repositoryRoot: z.string().min(1).optional(),
+          expectedResumeRequestBinding: z.string().regex(/^sha256:[a-f0-9]{64}$/u).optional(),
+          workspaceId: z.string().min(1).optional(),
+          projectId: z.string().min(1).optional(),
         },
         annotations: localRepositoryAttachmentAnnotations,
         _meta: modelOnlyToolMeta,
       },
-      async (input) => repositoryExecutionToolResultV01(stateRuntimeAdapter, {
-        action: "request_resume",
-        workspace_id: input.workspaceId,
-        project_id: input.projectId,
-      }),
+      async ({ repositoryRoot, expectedResumeRequestBinding, workspaceId, projectId }) => {
+        if (repositoryRoot !== undefined || expectedResumeRequestBinding !== undefined) {
+          if (!repositoryRoot || !isAbsolute(repositoryRoot) || !expectedResumeRequestBinding ||
+              workspaceId !== undefined || projectId !== undefined) {
+            throw new Error("Use the exact folder and binding from one resume-ready read.");
+          }
+          return repositoryExecutionToolResultV01(stateRuntimeAdapter, {
+            action: "request_resume", repository_root: repositoryRoot,
+            expected_resume_request_binding: expectedResumeRequestBinding,
+          });
+        }
+        if (!workspaceId?.trim() || !projectId?.trim()) throw new Error("Both workspace and project are required.");
+        return repositoryExecutionToolResultV01(stateRuntimeAdapter, {
+          action: "request_resume", workspace_id: workspaceId, project_id: projectId,
+        });
+      },
     );
 
     registerAppTool(

@@ -97,6 +97,7 @@ export async function readCodexRepositoryContinuityV01(
     repository_root: string;
     generated_at?: string;
     browser_base_url?: string;
+    include_resume_request_binding?: boolean;
   },
   dependencies: CodexRepositoryContinuityDependenciesV01 = {},
 ): Promise<CodexRepositoryContinuityV01> {
@@ -117,6 +118,7 @@ export async function readCodexRepositoryContinuityV01(
     generated_at: generatedAt,
   }, dependencies);
   const service = getLiveNativeHostRunServiceV01();
+  let resumeRequestBinding: string | undefined;
   const resumeEligibility = await (
     dependencies.read_resume_eligibility ?? readRepositoryRunResumeEligibilityV01
   )(db, {
@@ -133,8 +135,16 @@ export async function readCodexRepositoryContinuityV01(
     read_controller: (config, runId) =>
       service.readRepositoryControllerObservationV01(config, runId),
     read_capability: () => service.readCapabilityContractV01(),
+    on_ready_binding: input.include_resume_request_binding
+      ? (binding) => { resumeRequestBinding = binding; }
+      : undefined,
   });
-  const resumeRelevant = resumeEligibility.status !== "unavailable";
+  // A terminal attachment may belong to an older packet. Current continuity
+  // verifies the result binding and any outstanding review for this packet.
+  const resumeRelevant = resumeEligibility.status !== "unavailable" &&
+    resumeEligibility.status !== "terminal" &&
+    !(resumeEligibility.status === "active_owned" &&
+      continuity.next_action.kind === "review_host_approval");
   return {
     projection_version: CODEX_REPOSITORY_CONTINUITY_VERSION_V01,
     generated_at: generatedAt,
@@ -146,6 +156,9 @@ export async function readCodexRepositoryContinuityV01(
     },
     continuity,
     resume_eligibility: resumeEligibility,
+    ...(resumeEligibility.status === "resume_ready" && resumeRequestBinding
+      ? { resume_request_binding: resumeRequestBinding }
+      : {}),
     current_situation: resumeRelevant
       ? resumeEligibility.summary
       : currentSituationV01(continuity),

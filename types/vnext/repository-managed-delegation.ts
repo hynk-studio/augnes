@@ -61,13 +61,14 @@ export interface RepositoryManagedDelegationExpectedStateV01 {
 
 export interface RepositoryManagedDelegationPreparationV01 {
   preparation_version: "repository_managed_delegation_preparation.v0.1";
-  status: "decision_required" | "blocked";
+  status: "decision_required" | "granted" | "blocked";
+  next_action: "confirm_in_browser" | "start_repository_managed_delegation" | null;
   ordinary_text: string;
   project: { project_id: string; display_name: string | null } | null;
   attachment_id: string | null;
   execution_envelope: RepositoryExecutionEnvelopeV01 | null;
   decision_request: RepositoryExecutionDecisionRequestProjectionV01 | null;
-  authority: RepositoryManagedDelegationAuthorityV01;
+  authority: RepositoryManagedDelegationAuthorityV01 & { decision_request_created: boolean };
 }
 
 export interface RepositoryManagedDelegationAuthorityV01 {

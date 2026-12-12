@@ -24,6 +24,10 @@ import {
   updateAutonomyRunLedgerFields,
 } from "../lib/autonomy/runner-ledger";
 import {
+  readCodexRepositoryContinuityV01,
+  resolveCodexRepositoryProjectV01,
+} from "../lib/vnext/codex-repository-continuity/codex-repository-continuity";
+import {
   confirmLocalProjectOnboardingV01,
   pickAndInspectLocalProjectV01,
 } from "../lib/vnext/onboarding/local-project-onboarding";
@@ -68,6 +72,7 @@ import { createCanonicalRepositoryDelegationTestAdapterV01 } from "../lib/vnext/
 import {
   admitRepositoryRunResumeCheckpointV01,
   readRepositoryRunResumeEligibilityV01,
+  repositoryResumeRequestBindingV01,
   RepositoryRunResumeErrorV01,
 } from "../lib/vnext/repository-execution/repository-run-resume";
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
@@ -182,23 +187,28 @@ async function main(): Promise<void> {
     selectProjectV01(db, projectA.workspace_id, projectB.project_id);
     writeFileSync(path.join(projectB.root, "browser-b-only.txt"), "B changed only\n", "utf8");
 
-    const request = await prepareRepositoryManagedDelegationV01(db, {
+    const requestStart = (now: string) => prepareRepositoryManagedDelegationV01(db, {
       workspace_id: projectA.workspace_id,
       project_id: projectA.project_id,
       attachment_id: projectA.attachment_id,
-    }, service, {
-      now: () => "2026-08-04T01:00:10.000Z",
-      platform: "darwin",
-    });
-    assert.equal(request.status, "decision_required");
+    }, service, { now: () => now, platform: "darwin" });
+    const request = await requestStart("2026-08-04T01:00:10.000Z");
+    await assertDecisionPreparationV01(request, "created");
     assert.equal(request.authority.managed_run_created, false);
     assert(request.decision_request);
     assert(request.execution_envelope);
-    const granted = grantDecisionV01(
-      db,
-      request.decision_request,
-      "2026-08-04T01:00:11.000Z",
-    );
+    const changes = () => db.prepare("SELECT total_changes()").pluck().get();
+    const changesAfterRequest = changes();
+    const pending = await requestStart("2026-08-04T01:00:10.500Z");
+    await assertDecisionPreparationV01(pending, "pending");
+    assert.deepEqual(pending.decision_request, request.decision_request);
+    assert.equal(changes(), changesAfterRequest);
+    const granted = grantFromBrowserConnectionV01(db, request.decision_request, "2026-08-04T01:00:11.000Z");
+    const confirmed = await requestStart("2026-08-04T01:00:11.500Z");
+    await assertDecisionPreparationV01(confirmed, "granted");
+    assert.deepEqual(confirmed.decision_request, granted);
+    assert.equal(changes(), changesAfterRequest);
+    assert.equal(invocationCount, 0);
     let startAt = "2026-08-04T01:00:12.000Z";
     const result = await startRepositoryManagedDelegationV01(db, {
       config: operatorConfig(projectA.workspace_id, projectA.project_id),
@@ -263,6 +273,7 @@ async function main(): Promise<void> {
         error.code === "repository_delegation_replay_conflict",
     );
 
+    await assertReplacementDecisionClockV01(db, service);
     await assertAtomicRollbackBoundariesV01(db, service, projectA.workspace_id);
     await assertPreTransactionPacketRaceV01(db, service, projectA.workspace_id);
     await assertPreTransactionBaselineRaceV01(db, service, projectA.workspace_id);
@@ -284,12 +295,12 @@ async function main(): Promise<void> {
     assertExecutionEnvelopeAuthorityV01();
     await assertPlatformAndNonGitRefusalV01(db, service, projectA.workspace_id);
     await assertWindowsManagedDelegationV01(db);
-    await assertRepositoryResumeCheckpointEligibilityV01(
+    const otherResumeBinding = await assertRepositoryResumeCheckpointEligibilityV01(
       db,
       projectA.workspace_id,
       projectB.project_id,
     );
-    await assertRepositoryManagedResumeV01(db, projectA.workspace_id);
+    await assertRepositoryManagedResumeV01(db, projectA.workspace_id, projectB.project_id, otherResumeBinding);
     await assertRepositoryManagedResumeCrashBoundariesV01(
       db,
       projectA.workspace_id,
@@ -362,6 +373,8 @@ async function main(): Promise<void> {
       resume_eligibility_state_matrix: true,
       resume_eligibility_browser_selection_independent: true,
       resume_eligibility_zero_effect_read: true,
+      folder_only_resume_request_and_browser_confirmation: true,
+      managed_decision_browser_readback_and_replacement_clocks: true,
       repository_attachment_resume_still_refused: true,
       explicit_same_run_resume: true,
       resume_attempt_crash_boundary: true,
@@ -388,11 +401,121 @@ async function main(): Promise<void> {
   }
 }
 
+function grantFromBrowserConnectionV01(
+  db: Database.Database,
+  request: RepositoryExecutionDecisionRequestProjectionV01,
+  now: string,
+) {
+  const browser = new Database(db.name, { fileMustExist: true });
+  try {
+    browser.pragma("foreign_keys = ON");
+    return grantDecisionV01(browser, request, now);
+  } finally {
+    browser.close();
+  }
+}
+
+async function assertDecisionPreparationV01(
+  value: Awaited<ReturnType<typeof prepareRepositoryManagedDelegationV01 | typeof prepareRepositoryManagedResumeV01>>,
+  phase: "created" | "pending" | "granted" | "blocked",
+) {
+  const { parseRepositoryExecutionResponseV01 } = await import("../plugins/augnes-operator/mcp/companion-proxy.mjs");
+  const { RepositoryExecutionResultSchema } = await import("../apps/augnes_apps/src/lib/state-runtime-types");
+  const start = value.preparation_version === "repository_managed_delegation_preparation.v0.1";
+  const action = start ? "request_start" : "request_resume";
+  assert.equal(value.authority.decision_request_created, phase === "created");
+  assert.equal(value.authority.worker_started, false);
+  if (phase === "blocked") {
+    assert.equal(value.decision_request, null);
+    assert.equal(value.next_action, null);
+  } else if (phase === "granted") {
+    assert.equal(value.status, "granted");
+    assert.equal(value.decision_request?.status, "granted");
+    assert.equal(value.next_action, start ? "start_repository_managed_delegation" : "resume_repository_managed_delegation");
+    assert.match(value.ordinary_text, /confirmed.+separately/u);
+  } else {
+    assert.equal(value.status, "decision_required");
+    assert.equal(value.decision_request?.status, "pending");
+    assert.equal(value.next_action, "confirm_in_browser");
+    assert.equal(value.decision_request?.grant_fingerprint, null);
+  }
+  const wire = JSON.parse(JSON.stringify(value));
+  assert.deepEqual(parseRepositoryExecutionResponseV01(wire, action), value);
+  assert.deepEqual(RepositoryExecutionResultSchema.parse(wire), value);
+  if (phase === "granted") {
+    for (const bad of [
+      { ...wire, status: "decision_required" },
+      { ...wire, next_action: "confirm_in_browser" },
+      { ...wire, authority: { ...wire.authority, decision_request_created: true } },
+      { ...wire, authority: { ...wire.authority, worker_started: true } },
+      { ...wire, decision_request: { ...wire.decision_request, grant_fingerprint: null } },
+    ]) {
+      assert.throws(() => parseRepositoryExecutionResponseV01(bad, action));
+      assert.equal(RepositoryExecutionResultSchema.safeParse(bad).success, false);
+    }
+  }
+}
+
+async function assertReplacementDecisionClockV01(db: Database.Database, service: LiveNativeHostRunServiceV01) {
+  const fixture = await createPreparedFixtureV01(db, "replace-request", "Replace request", "2026-08-04T01:01:00.000Z");
+  const scope = { workspace_id: fixture.workspace_id, project_id: fixture.project_id };
+  const request = (attachment_id: string, now: string) =>
+    prepareRepositoryManagedDelegationV01(db, { ...scope, attachment_id }, service, { now: () => now, platform: "darwin" });
+  let prior = await request(fixture.attachment_id, "2026-08-04T01:01:10.000Z");
+  for (const [index, now] of ["2026-08-04T01:01:20.000Z", "2026-08-04T01:01:30.000Z"].entries()) {
+    assert(prior.decision_request);
+    if (index === 1) grantFromBrowserConnectionV01(db, prior.decision_request, "2026-08-04T01:01:25.000Z");
+    writeFileSync(path.join(fixture.root, "README.md"), `Changed worktree ${index}\n`, "utf8");
+    const prepared = await prepareRepositoryExecutionV01(db, scope, {
+      now: () => new Date(Date.parse(now) - 1000).toISOString(), platform: "darwin",
+    });
+    assert(prepared.attachment);
+    assert.notEqual(prepared.attachment.attachment_id, prior.attachment_id);
+    const replaced = await request(prepared.attachment.attachment_id, now);
+    await assertDecisionPreparationV01(replaced, "created");
+    assert.equal(replaced.decision_request?.requested_at, now);
+    assert.equal(replaced.decision_request?.expires_at, new Date(Date.parse(now) + 900_000).toISOString());
+    assert.notEqual(replaced.decision_request?.request_fingerprint, prior.decision_request.request_fingerprint);
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, prior.decision_request.request_fingerprint)?.status, "superseded");
+    prior = replaced;
+  }
+  assert(prior.decision_request && prior.attachment_id);
+  const renewed = await request(prior.attachment_id, prior.decision_request.expires_at);
+  await assertDecisionPreparationV01(renewed, "created");
+  assert.equal(renewed.decision_request?.requested_at, prior.decision_request.expires_at);
+  assert.equal(readRepositoryExecutionDecisionRequestV01(db, prior.decision_request.request_fingerprint)?.status, "expired");
+}
+
+async function readFolderResumeV01(
+  db: Database.Database,
+  repositoryRoot: string,
+  service: LiveNativeHostRunServiceV01,
+) {
+  const { parseRepositoryContinuityResponseV01 } = await import("../plugins/augnes-operator/mcp/companion-proxy.mjs");
+  const projection = await readCodexRepositoryContinuityV01(db, {
+    repository_root: repositoryRoot,
+    include_resume_request_binding: true,
+  }, {
+    read_operator_config: () => null,
+    read_resume_eligibility: (database, input, dependencies) =>
+      readRepositoryRunResumeEligibilityV01(database, input, {
+        ...dependencies,
+        platform: "darwin",
+        read_controller: (config, runId) => service.readRepositoryControllerObservationV01(config, runId),
+        read_capability: () => service.readCapabilityContractV01(),
+      }),
+  });
+  const wire = JSON.parse(JSON.stringify(projection));
+  assert.deepEqual(parseRepositoryContinuityResponseV01(wire), projection);
+  assert.throws(() => parseRepositoryContinuityResponseV01({ ...wire, resume_request_binding: "invalid" }));
+  return projection;
+}
+
 async function assertRepositoryResumeCheckpointEligibilityV01(
   db: Database.Database,
   workspaceId: string,
   browserProjectId: string,
-): Promise<void> {
+): Promise<string> {
   const fixture = await createPreparedFixtureV01(
     db,
     "resume-checkpoint-repository",
@@ -819,6 +942,13 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
 
     selectProjectV01(db, workspaceId, browserProjectId);
     assert.deepEqual(await readRestarted(), ready);
+    const folder = await readFolderResumeV01(db, fixture.root, restarted);
+    assert.equal(folder.resume_eligibility?.status, "resume_ready");
+    assert(folder.resume_request_binding);
+    for (const privateValue of [workspaceId, fixture.project_id, started.run_id, fixture.attachment_id,
+      admittedCheckpoints.at(-1)!.checkpoint_fingerprint, fixture.root]) {
+      assert.equal(JSON.stringify(folder).includes(privateValue), false);
+    }
     assert.deepEqual({
       runs: count(db, "autonomy_runs"),
       attachments: count(db, "vnext_repository_execution_attachments"),
@@ -830,16 +960,46 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
     const driftPath = path.join(fixture.root, "after-safe-checkpoint.txt");
     writeFileSync(driftPath, "drift\n", "utf8");
     assert.equal((await readRestarted()).status, "stale");
+    assert.equal((await readFolderResumeV01(db, fixture.root, restarted)).resume_request_binding, undefined);
     rmSync(driftPath);
     assert.equal((await readRestarted()).status, "resume_ready");
+    const changes = () => db.prepare("SELECT total_changes()").pluck().get();
+    const changesBeforeMismatch = changes();
+    const prior = await prepareRepositoryManagedResumeV01(
+      db,
+      { config, expected_resume_request_binding: repositoryResumeRequestBindingV01(admittedCheckpoints[0]!) },
+      restarted,
+      { now: () => "2026-08-04T02:00:21.800Z", platform: "darwin" },
+    );
+    assert.equal(prior.status, "stale");
+    await assertDecisionPreparationV01(prior, "blocked");
+    assert.equal(changes(), changesBeforeMismatch);
     const resumePreparation = await prepareRepositoryManagedResumeV01(
       db,
-      { config },
+      { config, expected_resume_request_binding: folder.resume_request_binding },
       restarted,
       { now: () => "2026-08-04T02:00:21.900Z", platform: "darwin" },
     );
     assert.equal(resumePreparation.status, "decision_required");
     assert.equal(resumePreparation.authority.worker_started, false);
+    assert(resumePreparation.decision_request);
+    const replacementRuntime = new LiveNativeHostRunServiceV01({
+      open_database: () => openDatabaseV01(),
+      adapter_factory: () => createCanonicalRepositoryDelegationTestAdapterV01(process.env),
+      runtime_instance_fingerprint: `sha256:${"f".repeat(64)}`,
+      runtime_generation_fingerprint: `sha256:${"e".repeat(64)}`,
+      repository_execution_dependencies: { platform: "darwin" },
+    });
+    try {
+      const changed = await prepareRepositoryManagedResumeV01(db, { config }, replacementRuntime,
+        { now: () => "2026-08-04T02:00:21.925Z", platform: "darwin" });
+      await assertDecisionPreparationV01(changed, "created");
+      assert.equal(changed.decision_request?.requested_at, "2026-08-04T02:00:21.925Z");
+      assert.equal(changed.decision_request?.expires_at, "2026-08-04T02:15:21.925Z");
+      assert.equal(readRepositoryExecutionDecisionRequestV01(db, resumePreparation.decision_request.request_fingerprint)?.status, "superseded");
+    } finally {
+      await replacementRuntime.shutdown();
+    }
     assert.equal((await prepareRepositoryManagedResumeV01(
       db,
       { config },
@@ -1472,6 +1632,26 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
       },
     }, { db });
     assert.equal((await readRestarted()).status, "approval_pending");
+    const readOwnedApproval = (generation: number) =>
+      readRepositoryRunResumeEligibilityV01(db, {
+        config, generated_at: "2026-08-04T02:00:22.700Z",
+      }, {
+        read_controller: () => ({
+          owned: true,
+          controller_generation: generation,
+          runtime_instance_fingerprint: runtimeInstance,
+          runtime_generation_fingerprint: runtimeGeneration,
+        }),
+      });
+    const ownerGeneration = Number(run.metadata.controller_generation);
+    const ownedApproval = await readOwnedApproval(ownerGeneration);
+    assert.equal(ownedApproval.status, "approval_pending");
+    assert.equal(ownedApproval.run_state, "active");
+    assert.deepEqual(ownedApproval.pending_approval, (await readRestarted()).pending_approval);
+    assert.ok(ownedApproval.pending_approval);
+    assert.equal(ownedApproval.next_action.kind, "review_approval");
+    assert.equal(ownedApproval.next_action.executes, false);
+    assert.equal((await readOwnedApproval(ownerGeneration + 1)).status, "reconciliation_required");
     assert.equal((await prepareRepositoryManagedResumeV01(
       db,
       { config },
@@ -1570,6 +1750,7 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
         error instanceof Error &&
         error.message === "live_host_repository_resume_not_supported",
     );
+    return folder.resume_request_binding;
   } finally {
     delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
     await service.shutdown();
@@ -1579,6 +1760,8 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
 async function assertRepositoryManagedResumeV01(
   db: Database.Database,
   workspaceId: string,
+  browserProjectId: string,
+  otherResumeBinding: string,
 ): Promise<void> {
   const fixture = await createPreparedFixtureV01(
     db,
@@ -1616,7 +1799,6 @@ async function assertRepositoryManagedResumeV01(
     runtime_generation_fingerprint: `sha256:${"f".repeat(64)}`,
     repository_execution_dependencies: { platform: "darwin" },
   });
-  const config = operatorConfig(workspaceId, fixture.project_id);
   try {
     const startRequest = await requestAndGrantV01(
       db,
@@ -1633,24 +1815,35 @@ async function assertRepositoryManagedResumeV01(
     await waitForCheckpointCountV01(db, started.run_id, 4);
     const before = readAutonomyRunLedgerRecord(started.run_id, { db })!;
     const beforeGeneration = Number(before.metadata.controller_generation);
-    const preparation = await prepareRepositoryManagedResumeV01(
-      db,
-      { config },
-      resumedService,
-      { now: () => "2026-08-04T04:00:20.000Z", platform: "darwin" },
-    );
+    selectProjectV01(db, workspaceId, browserProjectId);
+    const selection = readActiveProjectSelectionV01(db, workspaceId);
+    const changesBeforeRead = db.prepare("SELECT total_changes()").pluck().get();
+    const folder = await readFolderResumeV01(db, fixture.root, resumedService);
+    assert(folder.resume_request_binding);
+    const requestResume = async (repositoryRoot: string, binding: string, now: string) => {
+      const resolved = await resolveCodexRepositoryProjectV01(db, { repository_root: repositoryRoot });
+      assert(resolved.workspace_id && resolved.project_id);
+      return prepareRepositoryManagedResumeV01(db, {
+        config: operatorConfig(resolved.workspace_id, resolved.project_id),
+        expected_resume_request_binding: binding,
+      }, resumedService, { now: () => now, platform: "darwin" });
+    };
+    const mismatch = await requestResume(fixture.root, otherResumeBinding, "2026-08-04T04:00:19.000Z");
+    assert.equal(mismatch.status, "stale");
+    assert.equal(mismatch.run_id, null);
+    assert.equal(mismatch.decision_request, null);
+    assert.equal(db.prepare("SELECT total_changes()").pluck().get(), changesBeforeRead);
+    const preparation = await requestResume(fixture.root, folder.resume_request_binding, "2026-08-04T04:00:20.000Z");
     assert.equal(preparation.status, "decision_required", JSON.stringify(preparation));
     assert(preparation.decision_request);
+    await assertDecisionPreparationV01(preparation, "created");
+    const changesAfterRequest = db.prepare("SELECT total_changes()").pluck().get();
     assert(preparation.expected_state_fingerprint);
     assert.equal(preparation.expected_controller_generation, beforeGeneration + 1);
     assert.equal(preparation.authority.worker_started, false);
-    const preparationReplay = await prepareRepositoryManagedResumeV01(
-      db,
-      { config },
-      resumedService,
-      { now: () => "2026-08-04T04:00:20.500Z", platform: "darwin" },
-    );
-    assert.equal(preparationReplay.status, "decision_required");
+    const preparationReplay = await requestResume(fixture.root, folder.resume_request_binding, "2026-08-04T04:00:20.500Z");
+    await assertDecisionPreparationV01(preparationReplay, "pending");
+    assert.equal(db.prepare("SELECT total_changes()").pluck().get(), changesAfterRequest);
     assert.equal(
       preparationReplay.decision_request?.request_fingerprint,
       preparation.decision_request.request_fingerprint,
@@ -1667,22 +1860,31 @@ async function assertRepositoryManagedResumeV01(
       ),
       0,
     );
-    const granted = grantDecisionV01(
+    const granted = grantFromBrowserConnectionV01(
       db,
       preparation.decision_request,
       "2026-08-04T04:00:21.000Z",
     );
+    const confirmed = await requestResume(fixture.root, folder.resume_request_binding, "2026-08-04T04:00:21.100Z");
+    assert(confirmed.decision_request);
+    assert.deepEqual(confirmed.decision_request, granted);
+    await assertDecisionPreparationV01(confirmed, "granted");
+    assert.equal(db.prepare("SELECT total_changes()").pluck().get(), changesAfterRequest);
+    assert.equal(confirmed.decision_request.request_fingerprint, preparation.decision_request.request_fingerprint);
+    assert.deepEqual(readActiveProjectSelectionV01(db, workspaceId), selection);
+    assert.equal(resumeInvocations, 0);
+    assert.equal(startInvocations, 0);
     delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
     const resumeInput = {
-      config,
-      run_id: started.run_id,
-      attachment_id: fixture.attachment_id,
-      expected_attachment_binding_fingerprint: fixture.binding_fingerprint,
-      expected_state_fingerprint: preparation.expected_state_fingerprint,
-      expected_controller_generation: preparation.expected_controller_generation!,
-      expected_run_control_revision: preparation.expected_run_control_revision!,
-      decision_request_fingerprint: granted.request_fingerprint,
-      decision_grant_fingerprint: granted.grant_fingerprint!,
+      config: operatorConfig(confirmed.decision_request.workspace_id, confirmed.decision_request.project_id),
+      run_id: confirmed.run_id!,
+      attachment_id: confirmed.attachment_id!,
+      expected_attachment_binding_fingerprint: confirmed.attachment_binding_fingerprint!,
+      expected_state_fingerprint: confirmed.expected_state_fingerprint!,
+      expected_controller_generation: confirmed.expected_controller_generation!,
+      expected_run_control_revision: confirmed.expected_run_control_revision!,
+      decision_request_fingerprint: confirmed.decision_request.request_fingerprint,
+      decision_grant_fingerprint: confirmed.decision_request.grant_fingerprint!,
     };
     for (const platform of ["win32", "linux"] as const) {
       const unsupportedResume = await resumeRepositoryManagedDelegationV01(
@@ -3936,7 +4138,7 @@ async function assertPlatformAndNonGitRefusalV01(
       ...platformDependencies,
     });
     assert.equal(result.status, "blocked");
-    assert.equal(result.decision_request, null);
+    await assertDecisionPreparationV01(result, "blocked");
     if (platform === "win32") {
       assert.equal(
         result.ordinary_text,

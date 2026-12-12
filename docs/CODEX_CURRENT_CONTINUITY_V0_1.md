@@ -687,6 +687,16 @@ the database or repository. It never
 uses mock, fixture, seed, docs, GuideBrief, legacy Work Brief, repository-source
 reconstruction, or a second database as fallback.
 
+For clients sending `x-augnes-resume-request-binding: v0.1`, a resolved
+`resume_ready` read adds an opaque `resume_request_binding` for that checkpoint.
+The proxy passes it as `expectedResumeRequestBinding` with the same
+`repositoryRoot` to `augnes_request_repository_resume`. The execution route
+resolves the physical root again in the configured workspace and the resume
+owner compares the binding against the currently eligible checkpoint before
+creating or replaying a decision. This check works independently of Browser
+selection and the current-work snapshot. The binding authorizes no execution.
+Browser confirmation and exact grant consumption remain separate actions.
+
 This support is for local Codex and a local checkout only. Remote Codex,
 ChatGPT/mobile filesystem attachment, and actual attachment-backed resume are
 not claimed.

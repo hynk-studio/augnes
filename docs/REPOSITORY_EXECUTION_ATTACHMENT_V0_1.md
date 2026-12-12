@@ -278,7 +278,20 @@ the existing Browser project card using the separate HttpOnly decision session
 and rotating request-bound nonce. The MCP proxy exposes no session, bootstrap,
 challenge, nonce, cookie, or confirmation operation. Normal attachment
 preparation needs no decision; only Start and the pre-existing identity/revoke
-exceptions require Browser confirmation.
+exceptions require Browser confirmation in this Start flow.
+
+Start and Resume preparation compare the full expected state under the same
+database lock that selects or creates a request. Only an identical, unexpired
+request keeps its timestamps and any grant. A replacement starts a new
+confirmation window at the time of the new request.
+
+While a request is pending, the preparation reports `decision_required` and
+`next_action=confirm_in_browser`. Once confirmed, both the preparation and
+its `decision_request` report `granted`. The next action names the separate
+Start or Resume operation. Only an insertion sets
+`authority.decision_request_created`. Reading back either state launches no
+worker and consumes no grant. Blocked preparations have no next execution
+action or decision request.
 
 Start first observes the physical root and bounded Git worktree and compiles
 the adapter capability and envelope. Inside one immediate transaction it

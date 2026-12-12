@@ -504,16 +504,30 @@ function managedRunStateFingerprintV01(
   );
 }
 
+type DecisionScopeV01 = Pick<RepositoryExecutionDecisionRequestV01, "action" | "workspace_id" | "project_id">;
+type DecisionClockV01 = { now?: () => string; max_age_ms?: number };
+
 export function createRepositoryExecutionDecisionRequestV01(
   db: Database.Database,
-  input: {
-    action: RepositoryExecutionDecisionActionV01;
-    workspace_id: string;
-    project_id: string;
-    expected_state: Record<string, unknown>;
-  },
-  options: { now?: () => string; max_age_ms?: number } = {},
+  input: DecisionScopeV01 & { expected_state: Record<string, unknown> },
+  options: DecisionClockV01 = {},
 ): RepositoryExecutionDecisionRequestProjectionV01 {
+  return selectOrCreateRepositoryDecisionV01(db, {
+    ...input,
+    expected_state_at: () => input.expected_state,
+  }, options).decision_request;
+}
+
+export function selectOrCreateRepositoryDecisionV01(
+  db: Database.Database,
+  input: DecisionScopeV01 & {
+    expected_state_at: (requestedAt: string, expiresAt: string) => Record<string, unknown>;
+  },
+  options: DecisionClockV01 = {},
+): {
+  decision_request: RepositoryExecutionDecisionRequestProjectionV01;
+  decision_request_created: boolean;
+} {
   const now = (options.now ?? (() => new Date().toISOString()))();
   const nowMs = Date.parse(now);
   const maxAgeMs = options.max_age_ms ?? DEFAULT_DECISION_MAX_AGE_MS;
@@ -521,27 +535,27 @@ export function createRepositoryExecutionDecisionRequestV01(
     throw new RepositoryExecutionErrorV01("repository_execution_decision_clock_invalid", 500);
   }
   const expiresAt = new Date(nowMs + maxAgeMs).toISOString();
-  const expectedStateJson = canonicalizeProtocolValueV01(input.expected_state);
-  const expectedStateFingerprint = createProtocolSha256V01(expectedStateJson);
-  let selected!: RepositoryExecutionDecisionRequestV01;
-  db.transaction(() => {
+  return db.transaction(() => {
     const open = readOpenRepositoryExecutionDecisionV01(db, input);
-    if (open && Date.parse(open.expires_at) <= nowMs) {
+    if (open) {
+      // Only the identical target can replay its original clock and grant.
+      // Compare and select under the same lock that creates a replacement.
+      const expired = !(Date.parse(open.expires_at) > nowMs);
+      if (!expired) {
+        const expected = canonicalizeProtocolValueV01(input.expected_state_at(open.requested_at, open.expires_at));
+        if (open.expected_state_json === expected &&
+            open.expected_state_fingerprint === createProtocolSha256V01(expected)) {
+          return { decision_request: repositoryExecutionDecisionProjectionV01(open), decision_request_created: false };
+        }
+      }
       updateRepositoryExecutionDecisionInsideTransactionV01(db, {
         request_fingerprint: open.request_fingerprint,
         from: ["pending", "granted"],
-        to: "expired",
-      });
-    } else if (open?.expected_state_fingerprint === expectedStateFingerprint) {
-      selected = open;
-      return;
-    } else if (open) {
-      updateRepositoryExecutionDecisionInsideTransactionV01(db, {
-        request_fingerprint: open.request_fingerprint,
-        from: ["pending", "granted"],
-        to: "superseded",
+        to: expired ? "expired" : "superseded",
       });
     }
+    const expectedStateJson = canonicalizeProtocolValueV01(input.expected_state_at(now, expiresAt));
+    const expectedStateFingerprint = createProtocolSha256V01(expectedStateJson);
     const requestMaterial = {
       decision_request_version: REPOSITORY_EXECUTION_DECISION_REQUEST_VERSION_V01,
       action: input.action,
@@ -571,9 +585,8 @@ export function createRepositoryExecutionDecisionRequestV01(
       retain: DECISION_HISTORY_RETAIN,
       now: new Date(nowMs).toISOString(),
     });
-    selected = request;
+    return { decision_request: repositoryExecutionDecisionProjectionV01(request), decision_request_created: true };
   }).immediate();
-  return repositoryExecutionDecisionProjectionV01(selected);
 }
 
 export function grantRepositoryExecutionDecisionFromBrowserSessionV01(
@@ -780,11 +793,11 @@ function repositoryExecutionDecisionProjectionV01(
     expires_at: request.expires_at,
     status: request.status,
     grant_fingerprint: request.grant_fingerprint,
-    ordinary_text: decisionOrdinaryTextV01(request.action),
+    ordinary_text: decisionOrdinaryTextV01(request),
   };
 }
 
-function decisionOrdinaryTextV01(action: RepositoryExecutionDecisionActionV01): string {
+function decisionOrdinaryTextV01({ action, status }: RepositoryExecutionDecisionRequestV01): string {
   if (action === "adopt_legacy_baseline") {
     return "Use this folder as this project's trusted execution root?";
   }
@@ -795,9 +808,13 @@ function decisionOrdinaryTextV01(action: RepositoryExecutionDecisionActionV01): 
     return "Revoke this prepared repository attachment?";
   }
   if (action === "start_repository_managed_delegation") {
-    return "Start one managed Codex run for this exact repository work?";
+    return status === "granted"
+      ? "Browser confirmed this request. Start the exact managed run separately with the returned grant."
+      : "Confirm Start for this exact repository work in Browser.";
   }
-  return "Resume this exact managed run from its last confirmed operation?";
+  return status === "granted"
+    ? "Browser confirmed this request. Resume the same managed run separately with the returned grant."
+    : "Confirm Resume for this exact managed run in Browser.";
 }
 
 function adoptionDecisionExpectedStateV01(input: {

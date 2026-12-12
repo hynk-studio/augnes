@@ -946,7 +946,7 @@ async function testRepositoryResumeEligibilityRestart() {
         "utf8",
       );
 
-      const requested = await callExecution(
+      const requestStart = () => callExecution(
         "augnes_request_repository_delegation",
         {
           workspaceId: registeredA.workspace.workspace_id,
@@ -954,7 +954,10 @@ async function testRepositoryResumeEligibilityRestart() {
           attachmentId: attachment.attachment_id,
         },
       );
+      const requested = await requestStart();
       assert.equal(requested.structuredContent.status, "decision_required");
+      assert.equal(requested.structuredContent.next_action, "confirm_in_browser");
+      assert.equal(requested.structuredContent.authority.decision_request_created, true);
       const granted = await confirmRepositoryDecisionThroughBrowserV01({
         effectiveUrl: ready.effective_url,
         workspaceId: registeredA.workspace.workspace_id,
@@ -962,6 +965,14 @@ async function testRepositoryResumeEligibilityRestart() {
         requestFingerprint:
           requested.structuredContent.decision_request.request_fingerprint,
       });
+      const confirmed = (await requestStart()).structuredContent;
+      assert.equal(confirmed.status, "granted");
+      assert.equal(confirmed.next_action, "start_repository_managed_delegation");
+      assert.equal(confirmed.authority.decision_request_created, false);
+      assert.equal(confirmed.authority.worker_started, false);
+      assert.equal(confirmed.decision_request.status, "granted");
+      assert.equal(confirmed.decision_request.request_fingerprint, granted.request_fingerprint);
+      assert.equal(confirmed.decision_request.grant_fingerprint, granted.grant_fingerprint);
       const started = await callExecution(
         "augnes_start_repository_delegation",
         {
@@ -970,9 +981,9 @@ async function testRepositoryResumeEligibilityRestart() {
           attachmentId: attachment.attachment_id,
           expectedAttachmentBindingFingerprint: attachment.binding_fingerprint,
           expectedExecutionEnvelopeFingerprint:
-            requested.structuredContent.execution_envelope.envelope_fingerprint,
-          decisionRequestFingerprint: granted.request_fingerprint,
-          decisionGrantFingerprint: granted.grant_fingerprint,
+            confirmed.execution_envelope.envelope_fingerprint,
+          decisionRequestFingerprint: confirmed.decision_request.request_fingerprint,
+          decisionGrantFingerprint: confirmed.decision_request.grant_fingerprint,
         },
       );
       assert.equal(started.structuredContent.status, "accepted");
@@ -1108,44 +1119,50 @@ async function testRepositoryResumeEligibilityRestart() {
         afterBEligibility.last_confirmed_operation,
         eligibility.last_confirmed_operation,
       );
-      const requestedResume = await callExecution(
-        "augnes_request_repository_resume",
-        {
-          workspaceId: registeredRuntimeWorkspaceId,
-          projectId: registeredRuntimeResumeProjectAId,
-        },
-      );
+      // This client retained only the physical directory across restart.
+      const requestArgs = {
+        repositoryRoot: repositories.repositoryA,
+        expectedResumeRequestBinding: afterBChange.structuredContent.resume_request_binding,
+      };
+      assert.match(requestArgs.expectedResumeRequestBinding, /^sha256:[a-f0-9]{64}$/u);
+      assert.equal(staleRead.structuredContent.resume_request_binding, undefined);
+      const requestResume = () => callExecution("augnes_request_repository_resume", requestArgs);
+      const requestedResume = await requestResume();
       assert.equal(requestedResume.structuredContent.status, "decision_required");
+      assert.equal(requestedResume.structuredContent.next_action, "confirm_in_browser");
+      assert.equal(requestedResume.structuredContent.authority.decision_request_created, true);
       assert.equal(requestedResume.structuredContent.authority.worker_started, false);
-      assert.equal(
-        JSON.stringify(requestedResume).includes("challenge_fingerprint"),
-        false,
-      );
+      assert.equal(JSON.stringify(requestedResume).includes("challenge_fingerprint"), false);
+      const pending = requestedResume.structuredContent.decision_request;
+      assert.equal(pending.status, "pending");
+      assert.equal(pending.grant_fingerprint, null);
       const resumeGrant = await confirmRepositoryDecisionThroughBrowserV01({
         effectiveUrl: restartedReady.effective_url,
-        workspaceId: registeredRuntimeWorkspaceId,
-        projectId: registeredRuntimeResumeProjectAId,
-        requestFingerprint:
-          requestedResume.structuredContent.decision_request.request_fingerprint,
+        workspaceId: pending.workspace_id,
+        projectId: pending.project_id,
+        requestFingerprint: pending.request_fingerprint,
       });
-      const resumed = await callExecution(
-        "augnes_resume_repository_delegation",
-        {
-          workspaceId: registeredRuntimeWorkspaceId,
-          projectId: registeredRuntimeResumeProjectAId,
-          runId: beforeRestart.runId,
-          attachmentId: beforeRestart.attachmentId,
-          expectedAttachmentBindingFingerprint: beforeRestart.attachmentBinding,
-          expectedStateFingerprint:
-            requestedResume.structuredContent.expected_state_fingerprint,
-          expectedControllerGeneration:
-            requestedResume.structuredContent.expected_controller_generation,
-          expectedRunControlRevision:
-            requestedResume.structuredContent.expected_run_control_revision,
-          decisionRequestFingerprint: resumeGrant.request_fingerprint,
-          decisionGrantFingerprint: resumeGrant.grant_fingerprint,
-        },
-      );
+      const confirmed = (await requestResume()).structuredContent;
+      assert.equal(confirmed.status, "granted");
+      assert.equal(confirmed.next_action, "resume_repository_managed_delegation");
+      assert.equal(confirmed.authority.decision_request_created, false);
+      assert.equal(confirmed.authority.worker_started, false);
+      assert.equal(confirmed.decision_request.status, "granted");
+      assert.equal(confirmed.decision_request.request_fingerprint, pending.request_fingerprint);
+      assert.equal(confirmed.decision_request.grant_fingerprint, resumeGrant.grant_fingerprint);
+      const resumeInput = {
+        workspaceId: confirmed.decision_request.workspace_id,
+        projectId: confirmed.decision_request.project_id,
+        runId: confirmed.run_id,
+        attachmentId: confirmed.attachment_id,
+        expectedAttachmentBindingFingerprint: confirmed.attachment_binding_fingerprint,
+        expectedStateFingerprint: confirmed.expected_state_fingerprint,
+        expectedControllerGeneration: confirmed.expected_controller_generation,
+        expectedRunControlRevision: confirmed.expected_run_control_revision,
+        decisionRequestFingerprint: confirmed.decision_request.request_fingerprint,
+        decisionGrantFingerprint: confirmed.decision_request.grant_fingerprint,
+      };
+      const resumed = await callExecution("augnes_resume_repository_delegation", resumeInput);
       assert.equal(resumed.structuredContent.status, "blocked");
       assert.equal(resumed.structuredContent.run_id, beforeRestart.runId);
       assert.equal(resumed.structuredContent.attachment_id, beforeRestart.attachmentId);
@@ -1169,21 +1186,7 @@ async function testRepositoryResumeEligibilityRestart() {
           staleRead,
           resumed,
           attempt: attempts[0],
-          resumeInput: {
-            workspaceId: registeredRuntimeWorkspaceId,
-            projectId: registeredRuntimeResumeProjectAId,
-            runId: beforeRestart.runId,
-            attachmentId: beforeRestart.attachmentId,
-            expectedAttachmentBindingFingerprint: beforeRestart.attachmentBinding,
-            expectedStateFingerprint:
-              requestedResume.structuredContent.expected_state_fingerprint,
-            expectedControllerGeneration:
-              requestedResume.structuredContent.expected_controller_generation,
-            expectedRunControlRevision:
-              requestedResume.structuredContent.expected_run_control_revision,
-            decisionRequestFingerprint: resumeGrant.request_fingerprint,
-            decisionGrantFingerprint: resumeGrant.grant_fingerprint,
-          },
+          resumeInput,
         };
       } finally {
         verificationDb.close();

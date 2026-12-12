@@ -56,6 +56,9 @@ export async function POST(request: Request) {
     const projection = await loadCodexRepositoryContinuityV01({
       repository_root: (body as { repository_root: string }).repository_root,
       browser_base_url: new URL(request.url).origin,
+      // Older proxies require the original closed response shape.
+      include_resume_request_binding:
+        request.headers.get("x-augnes-resume-request-binding") === "v0.1",
     });
     return NextResponse.json(projection, {
       status: 200,

@@ -12,7 +12,6 @@ import {
   insertRepositoryManagedResumeAttemptInsideTransactionV01,
   insertRepositoryManagedResumeRuntimeClaimInsideTransactionV01,
   listRepositoryRunResumeCheckpointsV01,
-  readOpenRepositoryExecutionDecisionV01,
   readPhysicalRootBaselineV01,
   readRepositoryExecutionDecisionRequestV01,
   readRepositoryManagedResumeAttemptForCheckpointV01,
@@ -33,7 +32,7 @@ import {
   assertRepositoryExecutionDecisionUnexpiredV01,
   baselineMatchesObservation,
   consumeRepositoryExecutionDecisionInsideTransactionV01,
-  createRepositoryExecutionDecisionRequestV01,
+  selectOrCreateRepositoryDecisionV01,
   fingerprintProjectRootBindingV01,
   inspectPhysicalRootForExecutionV01,
   readExpectedDatabaseAdmissionStateV01,
@@ -42,6 +41,7 @@ import {
 } from "@/lib/vnext/repository-execution/repository-execution";
 import {
   readRepositoryRunResumeEligibilityV01,
+  repositoryResumeRequestBindingV01,
   requireConsumedRepositoryRunAttachmentV01,
   selectCanonicalRepositoryAttachmentRunV01,
 } from "@/lib/vnext/repository-execution/repository-run-resume";
@@ -129,7 +129,10 @@ const READ_AUTHORITY = Object.freeze({
 
 export async function prepareRepositoryManagedResumeV01(
   db: Database.Database,
-  input: { config: VNextLocalOperatorPilotConfigV01 },
+  input: {
+    config: VNextLocalOperatorPilotConfigV01;
+    expected_resume_request_binding?: string;
+  },
   service: LiveNativeHostRunServiceV01,
   dependencies: RepositoryManagedResumeDependenciesV01 = {},
 ): Promise<RepositoryManagedResumePreparationV01> {
@@ -142,6 +145,15 @@ export async function prepareRepositoryManagedResumeV01(
     now,
   );
   if ("preparation" in observed) return observed.preparation;
+  if (
+    input.expected_resume_request_binding !== undefined &&
+    input.expected_resume_request_binding !== repositoryResumeRequestBindingV01(observed.checkpoint)
+  ) {
+    return blockedPreparationV01(
+      "stale",
+      "The resume target changed. Read repository continuity again.",
+    );
+  }
   const existingAttempt = readRepositoryManagedResumeAttemptForCheckpointV01(
     db,
     {
@@ -156,57 +168,20 @@ export async function prepareRepositoryManagedResumeV01(
       observed,
     );
   }
-  const existingDecision = readOpenRepositoryExecutionDecisionV01(db, {
-    workspace_id: input.config.workspace_id,
-    project_id: input.config.project_id,
-    action: "resume_repository_managed_delegation",
-  });
-  let requestedAt = now;
-  let expiresAt = new Date(
-    Date.parse(requestedAt) + RESUME_DECISION_MAX_AGE_MS,
-  ).toISOString();
-  if (
-    existingDecision &&
-    Date.parse(existingDecision.expires_at) > Date.parse(now)
-  ) {
-    try {
-      const expected = parseExpectedStateV01(existingDecision.expected_state_json);
-      const {
-        requested_at: existingRequestedAt,
-        expires_at: existingExpiresAt,
-        ...existingBase
-      } = expected;
-      if (
-        canonicalizeProtocolValueV01(existingBase) ===
-        canonicalizeProtocolValueV01(observed.expected_state_base)
-      ) {
-        requestedAt = existingRequestedAt;
-        expiresAt = existingExpiresAt;
-      }
-    } catch {
-      // A malformed request is never replayed. The decision owner supersedes
-      // it when the exact expected-state fingerprint differs.
-    }
-  }
-  const expectedState: RepositoryManagedResumeExpectedStateV01 = {
-    ...observed.expected_state_base,
-    requested_at: requestedAt,
-    expires_at: expiresAt,
-  };
-  const decision = createRepositoryExecutionDecisionRequestV01(db, {
+  const { decision_request: decision, decision_request_created } = selectOrCreateRepositoryDecisionV01(db, {
     action: "resume_repository_managed_delegation",
     workspace_id: input.config.workspace_id,
     project_id: input.config.project_id,
-    expected_state: { ...expectedState },
-  }, {
-    now: () => requestedAt,
-    max_age_ms: RESUME_DECISION_MAX_AGE_MS,
-  });
+    expected_state_at: (requested_at, expires_at) => ({
+      ...observed.expected_state_base, requested_at, expires_at,
+    }),
+  }, { now: () => now, max_age_ms: RESUME_DECISION_MAX_AGE_MS });
+  const granted = decision.status === "granted";
   return {
     preparation_version: REPOSITORY_MANAGED_RESUME_PREPARATION_VERSION_V01,
-    status: "decision_required",
-    ordinary_text:
-      "Resume this exact managed run from its last confirmed operation? Confirm once in Browser before continuing.",
+    status: granted ? "granted" : "decision_required",
+    next_action: granted ? "resume_repository_managed_delegation" : "confirm_in_browser",
+    ordinary_text: decision.ordinary_text,
     project: {
       project_id: observed.run.scope,
       display_name: observed.registration.project.display_name,
@@ -221,7 +196,7 @@ export async function prepareRepositoryManagedResumeV01(
     expected_state_fingerprint: decision.expected_state_fingerprint,
     decision_request: decision,
     expires_at: decision.expires_at,
-    authority: { ...READ_AUTHORITY, decision_request_created: true },
+    authority: { ...READ_AUTHORITY, decision_request_created },
   };
 }
 
@@ -1800,13 +1775,14 @@ export function validateRepositoryManagedResumeAttemptRelationsV01(
 }
 
 function blockedPreparationV01(
-  status: Exclude<RepositoryManagedResumePreparationV01["status"], "decision_required">,
+  status: Exclude<RepositoryManagedResumePreparationV01["status"], "decision_required" | "granted">,
   text: string,
   source?: ResumeSourceV01,
 ): RepositoryManagedResumePreparationV01 {
   return {
     preparation_version: REPOSITORY_MANAGED_RESUME_PREPARATION_VERSION_V01,
     status,
+    next_action: null,
     ordinary_text: text,
     project: source
       ? {

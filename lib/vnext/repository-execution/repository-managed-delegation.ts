@@ -18,7 +18,7 @@ import {
   assertRepositoryExecutionDecisionUnexpiredV01,
   baselineMatchesObservation,
   consumeRepositoryExecutionDecisionInsideTransactionV01,
-  createRepositoryExecutionDecisionRequestV01,
+  selectOrCreateRepositoryDecisionV01,
   fingerprintProjectRootBindingV01,
   inspectPhysicalRootForExecutionV01,
   readRepositoryManagedPlatformCapabilityV01,
@@ -106,36 +106,17 @@ export async function prepareRepositoryManagedDelegationV01(
   const material = await observeStartMaterialV01(db, input, service, dependencies, now);
   if (material.status === "blocked") return material.preparation;
 
-  const existing = readOpenRepositoryExecutionDecisionV01(db, {
-    workspace_id: input.workspace_id,
-    project_id: input.project_id,
-    action: "start_repository_managed_delegation",
-  });
-  let requestedAt = now;
-  let expiresAt = new Date(Date.parse(now) + START_DECISION_MAX_AGE_MS).toISOString();
-  if (existing && Date.parse(existing.expires_at) > Date.parse(now)) {
-    try {
-      const expected = JSON.parse(existing.expected_state_json) as Partial<RepositoryManagedDelegationExpectedStateV01>;
-      requestedAt = typeof expected.requested_at === "string" ? expected.requested_at : requestedAt;
-      expiresAt = typeof expected.expires_at === "string" ? expected.expires_at : expiresAt;
-    } catch {
-      // A malformed canonical request cannot be replayed. The decision owner
-      // will supersede it through the exact expected-state comparison below.
-    }
-  }
-  const expectedState = buildExpectedStateV01(material, requestedAt, expiresAt);
-  const decision = createRepositoryExecutionDecisionRequestV01(db, {
+  const { decision_request: decision, decision_request_created } = selectOrCreateRepositoryDecisionV01(db, {
     action: "start_repository_managed_delegation",
     workspace_id: input.workspace_id,
     project_id: input.project_id,
-    expected_state: { ...expectedState },
-  }, {
-    now: () => requestedAt,
-    max_age_ms: Math.max(1, Date.parse(expiresAt) - Date.parse(requestedAt)),
-  });
+    expected_state_at: (requestedAt, expiresAt) => ({ ...buildExpectedStateV01(material, requestedAt, expiresAt) }),
+  }, { now: () => now, max_age_ms: START_DECISION_MAX_AGE_MS });
+  const granted = decision.status === "granted";
   return {
     preparation_version: "repository_managed_delegation_preparation.v0.1",
-    status: "decision_required",
+    status: granted ? "granted" : "decision_required",
+    next_action: granted ? "start_repository_managed_delegation" : "confirm_in_browser",
     ordinary_text: decision.ordinary_text,
     project: {
       project_id: material.attachment.project_id,
@@ -144,7 +125,7 @@ export async function prepareRepositoryManagedDelegationV01(
     attachment_id: material.attachment.attachment_id,
     execution_envelope: material.envelope,
     decision_request: decision,
-    authority: PREPARATION_AUTHORITY,
+    authority: { ...PREPARATION_AUTHORITY, decision_request_created },
   };
 }
 
@@ -431,12 +412,13 @@ async function observeStartMaterialV01(
     preparation: {
       preparation_version: "repository_managed_delegation_preparation.v0.1" as const,
       status: "blocked" as const,
+      next_action: null,
       ordinary_text: ordinaryBlockedTextV01(reason),
       project: null,
       attachment_id: null,
       execution_envelope: null,
       decision_request: null,
-      authority: PREPARATION_AUTHORITY,
+      authority: { ...PREPARATION_AUTHORITY, decision_request_created: false },
     },
   });
   const platformCapability = readRepositoryManagedPlatformCapabilityV01(
