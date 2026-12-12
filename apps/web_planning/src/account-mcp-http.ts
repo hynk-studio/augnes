@@ -1,3 +1,5 @@
+import { boundedDatabase } from './store';
+import { checkConnection } from './mcp-connections';
 import { createMcpHandler, INVALID_PARAMS, ProtocolError, Server, type Tool } from '@modelcontextprotocol/server';
 import { assistantMcpVersion } from '../../../lib/assistant-connections.mjs';
 import { accountMcpPath, accountMcpPolicy, accountMetadataPath, accountScope, type AccountEnvironment } from './account-mcp-policy';
@@ -31,7 +33,8 @@ export async function accountMcpResponse(request: Request, env: AccountEnvironme
     const policy = accountMcpPolicy(env);
     const early = mcpResourceResponse(request, policy, metadata);
     if (early) return early;
-    const identity = await verifyMcpUserToken(request, policy);
+    env = {...env, DB: boundedDatabase(env.DB)};
+    const identity = await verifyMcpUserToken(request, env, policy);
     let readRefusal: Refusal | undefined;
     const handler = createMcpHandler(() => {
       const server = new Server({name: 'augnes-account-overview', version: '0.1.0'}, {
@@ -56,6 +59,7 @@ export async function accountMcpResponse(request: Request, env: AccountEnvironme
     }, {legacy: 'reject', maxRequestBodySize: 16_384, maxSubscriptions: 0});
     try {
       const response = await handler.fetch(request);
+      await checkConnection(env, identity.connection);
       if (Date.now() >= identity.expiresAt) fail('participant_token_invalid', 401);
       if (readRefusal) throw readRefusal;
       const headers = new Headers(response.headers);

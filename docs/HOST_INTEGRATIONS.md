@@ -56,6 +56,9 @@ node --import tsx scripts/assistant-hosts/account.mjs hermes "$HERMES" "$PYTHON"
 node --import tsx scripts/assistant-hosts/handoff.mjs openclaw "$OPENCLAW" "$HERMES" "$PYTHON"
 node --import tsx scripts/assistant-hosts/handoff.mjs hermes "$OPENCLAW" "$HERMES" "$PYTHON"
 node --import tsx scripts/assistant-hosts/profiles.mjs
+node --import tsx scripts/assistant-hosts/connection-controls.mjs
+node --import tsx scripts/assistant-hosts/connection-controls.mjs openclaw "$OPENCLAW"
+node --import tsx scripts/assistant-hosts/connection-controls.mjs hermes "$HERMES" "$PYTHON"
 ```
 
 | Check | Evidence required |
@@ -64,6 +67,8 @@ node --import tsx scripts/assistant-hosts/profiles.mjs
 | Account | A fresh host process follows the actual cursor to collect all 21 shared grants, alongside the owned project and invitation. Each call must reach the Worker once and preserve its response in the host's tool output. OpenClaw uses a supplied test bearer. Hermes obtains a code with PKCE and simulated consent, refreshes after expiry and clears its local credentials. |
 | Handoff | The named host submits. The other host looks up the original key. The OpenClaw submission receives a simulated 503 after storage. Both directions check scoped tools, a UTF-8 byte offset across processes, one stored return, matching owner download, no adoption and 403 after grant revocation. |
 | Profiles | Simulate a plugin connecting before tool discovery and a signed-in Web client reopening the original invitation across a return. This exercises candidate interfaces for Dots and Muse. |
+| [Connection controls](../apps/web_planning/README.md#manage-assistant-connections) | Use signed-in forms to pause, resume and disconnect one consent. Reject stale, foreign and bearer changes. A renewed token stays blocked. Other clients, the invitation and committed results remain available to authorized users. A pause and resume during a write must leave no revision or file. |
+| Controls with a host | Once the Worker handles the host's `tools/list`, disconnect the consent before forwarding that list. The host must attempt one account call, receive HTTP 403 with `connection_blocked` and report failure. The issuer and signed-in browser session are synthetic. This exercises a different control from invitation withdrawal or provider revocation. |
 
 Keep evidence for model-driven tool choice, live user consent, provider revocation and each vendor UI separate. The profiles check cannot qualify Dots or Muse. OpenClaw's bearer run leaves its OAuth setup open. The Inspector's cold-key test retains its separate delay.
 

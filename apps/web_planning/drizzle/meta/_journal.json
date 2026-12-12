@@ -141,6 +141,13 @@
       "when": 1796800035031,
       "tag": "0019_beta_second_project",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797036646499,
+      "tag": "0020_mcp_connection",
+      "breakpoints": true
     }
   ]
 }

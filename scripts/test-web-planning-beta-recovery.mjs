@@ -37,7 +37,7 @@ const applicationModes = {PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_REQUES
 // D1 enforces foreign keys during import. Load saved revisions before file
 // bodies as the file-quota trigger also consults the revision format.
 const dataGroups = [
-  ['workspace'],
+  ['workspace','mcp_connection'],
   ['revision','erased','participation','continuation','public_request','beta_author','project_listing'],
   ['file','intake_event','request_application','return_publication','beta_second_project'],
   ['file_part'],
@@ -157,6 +157,10 @@ try {
   server = await startLocal({root:sourceRuntime,...flags});
   const upgraded = await snapshot(server.db);
   for (const [table,digest] of Object.entries(before)) assert.equal(upgraded[table],digest,table+' changed during migration');
+  assert.equal(upgraded.web_planning_mcp_connection,hash(canonical([])));
+  await server.db.prepare(`INSERT INTO web_planning_mcp_connection
+    (workspace_id,user_hash,connection_id,client_hash,first_seen,state,version) VALUES (?,?,?,?,?,'disconnected',2)`)
+    .bind(fixtureScope.workspace_id,hash('user'),hash('revoked consent'),hash('app'),Date.now()).run();
   assert.equal(upgraded.web_planning_beta_author,hash(canonical([])));
   assert.equal(upgraded.web_planning_beta_second_project,hash(canonical([])));
   assert.equal(upgraded.web_planning_project_listing,hash(canonical([])));

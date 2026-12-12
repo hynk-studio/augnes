@@ -241,3 +241,19 @@ export const returnPublication=sqliteTable('web_planning_return_publication',{
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
   check('web_planning_publication_result',sql`(${t.released_revision} IS NULL) = (${t.released_fingerprint} IS NULL)`),
 ]);
+
+// Authentication state is independent of project membership and retained work.
+// Identifiers are fingerprints. A disconnected consent must never be recreated.
+export const mcpConnection = sqliteTable('web_planning_mcp_connection', {
+  workspace_id: text('workspace_id').notNull(),
+  user_hash: text('user_hash').notNull(),
+  connection_id: text('connection_id').notNull(),
+  client_hash: text('client_hash').notNull(),
+  first_seen: integer('first_seen').notNull(),
+  state: text('state').notNull(),
+  version: integer('version').notNull(),
+}, t => [
+  primaryKey({columns: [t.workspace_id, t.user_hash, t.connection_id]}),
+  check('web_planning_mcp_state', sql`${t.state} IN ('active','paused','disconnected')`),
+  check('web_planning_mcp_version', sql`${t.version} BETWEEN 1 AND 9007199254740991`),
+]);

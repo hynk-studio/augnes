@@ -1,3 +1,5 @@
+import { boundedDatabase } from './store';
+import { checkConnection } from './mcp-connections';
 import { createMcpHandler, INVALID_PARAMS, ProtocolError, Server } from '@modelcontextprotocol/server';
 import { assistantMcpVersion } from '../../../lib/assistant-connections.mjs';
 import { authorize, type Environment } from './access';
@@ -29,7 +31,8 @@ export async function participantMcpResponse(request: Request, env: Environment 
     requiredScope = policy.scopes[0];
     const preflight = mcpResourceResponse(request, policy, metadata);
     if (preflight) return preflight;
-    const identity = await verifyMcpUserToken(request, policy);
+    env = {...env, DB: boundedDatabase(env.DB)};
+    const identity = await verifyMcpUserToken(request, env, policy);
     let refusal: Refusal | undefined;
     const handler = createMcpHandler(() => {
       const server = new Server({ name: 'augnes-participant-return', version: '0.1.0' }, {
@@ -61,6 +64,7 @@ export async function participantMcpResponse(request: Request, env: Environment 
     }, { legacy: 'reject', maxRequestBodySize: identity.scopes.includes(submitReviewScope) ? 65_536 : 16_384, maxSubscriptions: 0 });
     try {
       const response = await handler.fetch(request);
+      await checkConnection(env, identity.connection);
       if (Date.now() >= identity.expiresAt) throw new Refusal('participant_token_invalid', 401);
       if (refusal) throw refusal;
       const responseHeaders = new Headers(response.headers);

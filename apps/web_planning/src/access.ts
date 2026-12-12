@@ -15,6 +15,8 @@ export interface Environment extends AgenticInferenceEnvironment {
   PUBLIC_BETA_MODE?: string; BETA_ENROLLMENT?: string; BETA_AUTHOR_LIMIT?: string;
   PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string;
+  ACCOUNT_MCP_MODE?: string; WORKOS_ACCOUNT_MCP_ISSUER?: string; WORKOS_ACCOUNT_MCP_CLIENT_ID?: string;
+  WORKOS_ACCOUNT_MCP_CLIENTS?: string; WORKOS_PARTICIPANT_MCP_CLIENTS?: string;
   PARTICIPANT_MCP_MODE?: string; WORKOS_PARTICIPANT_MCP_ISSUER?: string; WORKOS_PARTICIPANT_MCP_CLIENT_ID?: string;
   AGENTIC_REVIEW_PEER_URL?: string;
   MODEL_CONNECTION_ORIGINS?: string;
@@ -42,6 +44,11 @@ export function sitesPrincipal(request: Request, env: Environment): Principal {
   return {login:login(request.headers.get("oai-authenticated-user-email")),ingress:"sites"};
 }
 export function projectEntryEnabled(env:Environment) { return env.PROJECT_ENTRY_MODE==='admitted-private-v1'; }
+export const mcpConnectionsPath = '/account/connections';
+export function mcpConnectionsEnabled(env:Environment) {
+  return env.ACCOUNT_MCP_MODE==='workos-overview-read-v1' ||
+    env.PARTICIPANT_MCP_MODE==='workos-request-review-v1' || env.PARTICIPANT_MCP_MODE==='workos-return-read-v1';
+}
 export function sharedHomeEnabled(env:Environment) {
   return projectEntryEnabled(env) && env.PUBLIC_SUCCESSION_MODE==='verified-email-home-v1';
 }
@@ -151,7 +158,9 @@ export function authorizeSharedHome(request:Request,env:Environment,principal:Pr
   const url=new URL(request.url);
   const fileRequests=principal.ingress==='public-recipient' && betaEnabled(env) && url.pathname==='/file-requests'
     && (!url.search || url.searchParams.size===1 && UUID.test(url.searchParams.get('cursor')??''));
-  const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests || isAccountOverviewEntry(url.pathname+url.search));
+  const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests ||
+    (principal.ingress==='public-recipient' && !url.search && url.pathname===mcpConnectionsPath && mcpConnectionsEnabled(env)) ||
+    isAccountOverviewEntry(url.pathname+url.search));
   const refuse=authenticateRequest(request,env,principal,entry);
   const email=login(principal.login);
   if(!email || email.length>254 || (!principal.localFixture&&!principal.ingress) || request.headers.has('x-web-planning-project'))fail('access_denied',403);
@@ -297,9 +306,10 @@ type EnrollmentForm = { operation:'enroll'; env:Environment; principalHash:strin
 export function enrollmentForm(home:SharedHomeAccess):EnrollmentForm {
   return {operation:'enroll',env:home.env,principalHash:home.principalHash,local:false};
 }
-type CsrfContext = Access | ApplicantAccess | EnrollmentForm;
+type ConnectionForm = { operation:'mcp-connections'; env:Environment; principalHash:string; local:false };
+type CsrfContext = Access | ApplicantAccess | EnrollmentForm | ConnectionForm;
 function csrfCookieName(access:CsrfContext):string {
-  if('operation' in access)return COOKIE+'_beta_enroll';
+  if('operation' in access)return COOKIE+(access.operation==='enroll'?'_beta_enroll':'_mcp_connections');
   if('publicationId' in access)return COOKIE+'_apply_'+access.publicationId;
   if(!projectEntryEnabled(access.env))return COOKIE;
   if(access.projectEntry)return COOKIE+'_account_'+access.principalHash.slice(7);
@@ -311,7 +321,7 @@ function cookie(access:CsrfContext,request:Request):string|null {
   return values.length===1? values[0].slice(name.length+1):null;
 }
 function csrfBinding(access:CsrfContext):Record<string,string> {
-  if('operation' in access)return {workspace_id:access.env.WORKSPACE_ID,account:access.principalHash,operation:'enroll'};
+  if('operation' in access)return {workspace_id:access.env.WORKSPACE_ID,account:access.principalHash,operation:access.operation};
   if('publicationId' in access) return {workspace_id:access.env.WORKSPACE_ID,publication_id:access.publicationId,
     applicant:access.principalHash,operation:'apply',...(emailApplicantMode(access.env)?{origin:access.env.APP_ORIGIN}:{})};
   return {...identity(access),...(access.recipientHash?{recipient:access.recipientHash}:{}),

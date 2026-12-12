@@ -47,7 +47,7 @@ function overviewItem(item: AccountOverviewItem): string {
     <dt>Available actions</dt><dd>${actions.join(' · ')}</dd></dl></li>`;
 }
 
-export function accountOverviewPage(view: AccountOverview, signout: string, entry: WorkspaceEntry, params: URLSearchParams): string {
+export function accountOverviewPage(view: AccountOverview, signout: string, entry: WorkspaceEntry, params: URLSearchParams, connections = false): string {
   const current = new URLSearchParams();
   for (const key of ['section', 'cursor']) {
     const value = params.get(key);
@@ -68,6 +68,7 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
     <title>Account overview · Augnes</title><link rel="stylesheet" href="/style.css"><link rel="alternate" type="application/json" href="${alternate}"></head>
     <body><a class="skip" href="#project-entry">Skip to account overview</a>${workspaceHeader(signout, entry, false, 'account-overview')}
     <main id="project-entry" class="explore-catalog" tabindex="-1"><h1>Account overview</h1>
+    ${connections ? '<p><a href="/account/connections">Manage assistant connections</a></p>' : ''}
     ${current.has('section') ? '<p><a href="/account/overview">View all sections</a></p>' : ''}${content}
     <p><a href="${alternate}" type="application/json">Read this overview as JSON</a></p></main></body></html>`;
 }
