@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { canonical, headBinding, reference } from '../apps/web_planning/src/contract.ts';
+import { canonical, headBinding, makeRevision, reference } from '../apps/web_planning/src/contract.ts';
+import { SCENE_FILE, emptyNotebook, notebookFrom, validateSceneHistory } from '../apps/web_planning/src/scene-contract.ts';
+import { append } from '../apps/web_planning/src/store.ts';
 import { validateFileExport } from '../apps/web_planning/src/files.ts';
 import { selectWebExport } from '../lib/vnext/web-export-admission.ts';
 import { planningDraft, prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
@@ -19,13 +21,13 @@ export async function checkCrossProjectContributions({start,root,passed}){
   const ca=await ok(await session(s,'A'),'/api/projects',projectInput('A'));
   const cb=await ok(await session(s,'B'),'/api/projects',projectInput('B'));
   const a=ca.project,b=cb.project,owner=await session(s,'A',a),own=await session(s,'B',b);
-  const request=async(name)=>{
+  const request=async(name,files=[file('notice.md','\ufeffArrival 18:30.\r\nUse the east ramp.\r\n'),file('private.txt','A_PRIVATE_FILE')],indices=[0])=>{
     const draft=await ok(owner,'/api/drafts',{}),base=(await ok(owner,route({work_id:draft.work_id},'save'),{
       ticket:draft.ticket,definition:{goal:name,success_criteria:['Check the notice'],non_goals:[]},notes:[]})).saved;
     const event=await ok(owner,route(base,'exchanges/save'),{request_key:randomUUID(),expected:headBinding(base),kind:'request',basis:null,
-      message:'A_PRIVATE_BRIEF',next_action:'A_PRIVATE_NEXT',files:[file('notice.md','\ufeffArrival 18:30.\r\nUse the east ramp.\r\n'),file('private.txt','A_PRIVATE_FILE')]});
+      message:'A_PRIVATE_BRIEF',next_action:'A_PRIVATE_NEXT',files});
     const grant=await ok(owner,route(base,'participation/create'),{grant_id:randomUUID(),request:event.item.ref,expected:event.head,recipient:s.env.LOCAL_PARTICIPANT_LOGIN,
-      indices:[0],brief:'Confirm the arrival time and suggest an accessible entrance.',next_action:'Keep venue uncertainty. Return a correction or useful question.',expires:Date.now()+3600000});
+      indices,brief:'Confirm the arrival time and suggest an accessible entrance.',next_action:'Keep venue uncertainty. Return a correction or useful question.',expires:Date.now()+3600000});
     return {base,event,grant};
   };
   async function participant(g){return session(s,'B',a,'/participate/'+g.id);}
@@ -163,4 +165,57 @@ export async function checkCrossProjectContributions({start,root,passed}){
   assert.equal((await ok(owner,route(returningRace.base,'history'))).revisions.length,2);
   assert.equal((await ok(rp,rr+'/project-return-resolve',raceSend)).retry_allowed,false);
   passed('atomic cross-project gates: revoke after authorized read prevents retention; B head change after file read prevents return, with no partial files or duplicate effects');
+
+  // Same bytes and disclosure, different names. A reserved selection must
+  // never leave behind a committed work that its owner cannot open.
+  const sourceText=JSON.stringify({format:'augnes_scene_notebook.v1',work_id:randomUUID(),scenes:[]});
+  const shared=await request('Review a shared notebook',[file('notes.json',sourceText),file(SCENE_FILE,sourceText)],[0,1]);
+  const recipient=await participant(shared.grant),url='/api/participation/'+shared.grant.id;
+  const input={...retain,request:shared.event.item.ref,request_key:randomUUID(),indices:[1]};
+  const normal=(await ok(recipient,url+'/retain',{...input,indices:[0],request_key:randomUUID()})).saved;
+  for(const suffix of ['/retain','/retain-resolve']){
+    const refusal=await recipient.request(url+suffix,input);
+    assert.equal(refusal.status,422);assert.equal(refusal.data.error,'reserved_scene_filename');
+  }
+  assert.equal((await own.request(route({work_id:input.request_key}))).status,404);
+  const list=async()=>(await ok(recipient,url+'/project-works',{destination_project_id:b.project_id,cursor:''})).works.map(w=>w.ref.work_id);
+  assert.deepEqual(await list(),[normal.work_id]);
+
+  // Recreate the original v0.11 writer's exact envelope in disposable D1.
+  const {ownAccess,context}=await accesses(shared.grant);
+  const disclosed=context.d.files.find(f=>f.index===1);
+  const legacy=makeRevision(b,input.request_key,headBinding(),input.request_key,{
+    definition:normal.definition,sources:normal.sources,files:[disclosed.original.file],
+    contribution_request:{...normal.contribution_request,files:[disclosed]},
+  },normal.recorded_at);
+  const {digest,bytes}=legacy.files[0],data=Buffer.from(sourceText).toString('base64');
+  await append(ownAccess,[],legacy,undefined,[{digest,bytes,data}]);
+  for(const suffix of ['/retain-resolve','/retain'])assert.deepEqual((await ok(recipient,url+suffix,input)).saved,legacy);
+  assert.equal((await recipient.request(url+'/retain',{...input,title:'Changed'})).status,409);
+  assert.deepEqual((await list()).sort(),[normal.work_id,legacy.work_id].sort());
+  assert.deepEqual((await ok(own,route(legacy))).saved,legacy);
+  assert.deepEqual((await ok(own,route(normal))).saved,normal);
+  assert.equal(await ok(own,route(legacy,'files/1/'+legacy.fingerprint.slice(7)+'/0')),sourceText);
+  assert((await ok(own,route(legacy,'reading-export'))).includes(sourceText.replaceAll('"','&quot;')));
+  const full=await ok(own,route(legacy,'export'));
+  assert.deepEqual(full.files,[{digest,bytes,data}]);
+  assert.deepEqual(notebookFrom(legacy,full.files),emptyNotebook(legacy));
+  const noDisclosure={...legacy,contribution_request:undefined};
+  assert.throws(()=>validateSceneHistory([noDisclosure],full.files),e=>e.code==='invalid_scene_notebook');
+  const replaced={...noDisclosure,files:[{...legacy.files[0],digest:file('new.json','new').digest}]};
+  assert.throws(()=>validateSceneHistory([legacy,replaced],full.files),e=>e.code==='invalid_scene_notebook');
+  assert.throws(()=>validateSceneHistory([legacy,{...legacy,files:[]},noDisclosure],full.files),e=>e.code==='invalid_scene_notebook');
+  const restoredSource=await start('legacy-retained-scene',{bindings:{WORKSPACE_ID:b.workspace_id,PROJECT_ID:b.project_id,
+    AUTHOR_REF:b.author_ref,OWNER_EMAIL:s.env.LOCAL_PARTICIPANT_LOGIN,LOCAL_LOGIN:s.env.LOCAL_PARTICIPANT_LOGIN}});
+  const reader=await session(restoredSource,'A',b);
+  await ok(reader,'/api/reconstruct-exchange',{export:full,confirm:'reconstruct-empty-store'});
+  assert.deepEqual(await ok(reader,route(legacy,'export')),full);
+  const edit=planningDraft(legacy);
+  const replacement={name:SCENE_FILE,role:'other',data};
+  assert.equal((await reader.request(route(legacy,'ticket'),{...edit,files:[replacement],expected:headBinding(legacy)})).data.error,'scene_notebook_owned');
+  edit.files=[];
+  const clear=await ok(reader,route(legacy,'ticket'),{...edit,expected:headBinding(legacy)});
+  const cleared=(await ok(reader,route(legacy,'save'),{...edit,ticket:clear.ticket})).saved;
+  assert.deepEqual(cleared.files,[]);assert.deepEqual((await ok(reader,route(legacy,'export'))).files,full.files);
+  passed('reserved notebook: refuse before retention, recover prior attachments as exact sources, preserve list, replay, restore and explicit removal');
 }

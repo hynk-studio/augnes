@@ -98,8 +98,9 @@ export function sourceFiles(r:Revision,names:string[]):FileEntry[] {
   });
 }
 export function emptyNotebook(r:Revision):SceneNotebook {return {format:SCENE_FORMAT,work_id:r.work_id,scenes:[]};}
+export const isSceneNotebook=(file:FileEntry)=>file.name===SCENE_FILE&&file.role==="other";
 export function notebookFrom(r:Revision,bodies:FileBody[]):SceneNotebook {
-  const file=r.files?.find(f=>f.name===SCENE_FILE);if(!file)return emptyNotebook(r);
+  const file=r.files?.find(isSceneNotebook);if(!file)return emptyNotebook(r);
   const body=bodies.find(b=>b.digest===file.digest);if(!body)fail("scene_source_unavailable",409);
   try{return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(decodeFile(body.data)));}
   catch{fail("scene_notebook_unavailable",409);}
@@ -108,10 +109,22 @@ export function notebookFrom(r:Revision,bodies:FileBody[]):SceneNotebook {
 // Imported author attribution is an attestation, never independent verification.
 export function validateSceneHistory(chain:Revision[],bodies:FileBody[]):void {
   let previous:SceneNotebook|undefined,previousFile:FileEntry|undefined;
+  // Legacy retention copied a disclosed source under the notebook name. Only
+  // that exact original, carried continuously from revision one, is inert.
+  // Once deselected, normal notebook ownership and history rules apply.
+  let retained=chain[0]?.contribution_request?.files.find(f=>f.original.file.name===SCENE_FILE)?.original.file;
   for(let i=0;i<chain.length;i++){
     const r=chain[i],file=r.files?.find(f=>f.name===SCENE_FILE);
-    if(!file){if(previousFile)fail("scene_notebook_removal_refused",409);continue;}
-    if(file.role!=="other")fail("invalid_scene_notebook",409);
+    if(!file){
+      if(previousFile)fail("scene_notebook_removal_refused",409);
+      retained=undefined;
+      continue;
+    }
+    if(retained){
+      if(retained.role!=="source"||canonical(file)!==canonical(retained))fail("invalid_scene_notebook",409);
+      continue;
+    }
+    if(!isSceneNotebook(file))fail("invalid_scene_notebook",409);
     if(previousFile?.digest===file.digest)continue;
     const book=notebookFrom(r,bodies),direction=book.format===DIRECTION_FORMAT;
     if(book.format!==SCENE_FORMAT&&!direction)fail("scene_notebook_incompatible",409);
