@@ -1,9 +1,13 @@
+import { buildSemanticReviewLoopRunReceiptFixture, buildSemanticReviewLoopProposalFixture } from "../fixtures/vnext/protocol/semantic-review-loop-v0-1";
+import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
+import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
 import { checkpointProcessReplacement } from "./test-stateless-observation-checkpoint";
 import { durableWorkContract } from "./test-durable-work-resumption";
 import { OPENAI_PLANNER_SOL_LOW, OPENAI_PLANNER_SOL_LOW_REF } from "../lib/vnext/model-gateway/planner-execution-configuration";
 import { STATELESS_LIMITS, STATELESS_SOL_LOW_LIMITS } from "../lib/vnext/stateless-work";
 import { statelessTerminalEntries, statelessMandatoryEntries } from "../lib/vnext/stateless-work";
-import { inspectStatelessTerminalSuccessor, readTerminalAuthorshipPreparation, readTerminalAttemptHistory, assertTerminalHistoryActive, previewTerminalAuthorship, type TerminalPreparationResult } from "../lib/vnext/runtime/stateless-terminal-authorship";
+import { authorTerminalWork, terminalAuthorshipKey, inspectStatelessTerminalSuccessor, readTerminalAuthorshipPreparation, readTerminalAttemptHistory, assertTerminalHistoryActive, previewTerminalAuthorship, type TerminalPreparationResult } from "../lib/vnext/runtime/stateless-terminal-authorship";
 import { StatelessTerminalAuthorship, StatelessTerminalPreparation } from "../components/blank-state/stateless-terminal-authorship";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 import { pathToFileURL } from "node:url";
@@ -42,12 +46,12 @@ import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrap
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { mutateProjectControlV01, readProjectAutomationControlV01 } from "../lib/vnext/persistence/project-control-store";
 import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/route";
-import { StatelessSourceReviewHost, authorizeStatelessReview } from "../lib/vnext/runtime/stateless-source-review";
+import { StatelessSourceReviewHost, authorizeStatelessReview, prepareStatelessReview, previewStatelessReview } from "../lib/vnext/runtime/stateless-source-review";
 import { createOpenAIResponsesAdapterV01 } from "../lib/vnext/model-gateway/openai/responses-adapter";
 import { preparePlannerModelGatewayRouteV01 } from "../lib/vnext/model-gateway/model-gateway";
 import { projectModelTransportFailureObservationV01, normalizeModelTransportFailureObservationV01 } from "../lib/vnext/model-gateway/transport-failure-observation";
 import { validateModelInvocationReceiptV02 } from "../lib/vnext/model-gateway/model-invocation-receipt";
-import { listVNextCoreRecordsV01 } from "../lib/vnext/persistence/durable-semantic-store";
+import { insertVNextCoreRecordV01, listVNextCoreRecordsV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import { readProjectRunResultSourceBindingV01 } from "../lib/vnext/runtime/project-run-result-read-model";
 import { createRecoveryBackup, RECOVERY_DATABASE_PAYLOAD } from "./recovery-backup.mjs";
 import { inspectRecoveryDatabaseFile } from "./runtime-database-bootstrap.mjs";
@@ -139,9 +143,10 @@ function scripted(firstChoice = "read_selected_sources", secondChoice = "use_obs
   } });
   return { adapter, inputs, serializedRequests, controls, responseControls, environment, get calls() { return calls; } };
 }
-async function fixture(name: string, firstChoice = "read_selected_sources", secondChoice = "use_observation", auditSources = false, model = "gpt-4.1-mini", restored?: {
+async function fixture(setup: string | { name: string; prepare: false }, firstChoice = "read_selected_sources", secondChoice = "use_observation", auditSources = false, model = "gpt-4.1-mini", restored?: {
   config: { workspace_id: string; project_id: string; operator_id: string; database_path: string }; projectRoot: string; at: string;
 }, sharedDatabasePath?: string) {
+  const name = typeof setup === "string" ? setup : setup.name;
   const dir = restored ? path.dirname(restored.config.database_path) : path.join(root, name);
   const projectRoot = restored?.projectRoot ?? path.join(dir, "project");
   if (!restored) { mkdirSync(dir); mkdirSync(projectRoot); writeFileSync(path.join(projectRoot, "entry.ts"), sourceText); }
@@ -198,8 +203,9 @@ async function fixture(name: string, firstChoice = "read_selected_sources", seco
     if (response.headers.get("set-cookie")) cookie = response.headers.get("set-cookie")!.split(";")[0]!;
     return value;
   }
-  const prepared = restored ? null : await call({ action: "prepare", material: { question: "What connection does this exact entrypoint establish, and what remains unestablished?", files: selected } });
-  const preview = restored ? null : (await call({ action: "preview", pricing: { input_nano_usd_per_byte: 1000, output_nano_usd_per_token: 1000, maximum_total_nano_usd: 100_000_000, source_version: "scripted-test-price-not-live-authority" } })).authorization;
+  const skipPreparation = !!restored || (typeof setup !== "string" && !setup.prepare);
+  const prepared = skipPreparation ? null : await call({ action: "prepare", material: { question: "What connection does this exact entrypoint establish, and what remains unestablished?", files: selected } });
+  const preview = skipPreparation ? null : (await call({ action: "preview", pricing: { input_nano_usd_per_byte: 1000, output_nano_usd_per_token: 1000, maximum_total_nano_usd: 100_000_000, source_version: "scripted-test-price-not-live-authority" } })).authorization;
   assert.equal(script.calls, 0);
   if (!restored) assert.equal(listVNextCoreRecordsV01(db, { ...scope, record_kinds: ["capability_grant"], limit: 128 }).length, 0);
   const direction = async (request: unknown) => {
@@ -215,7 +221,7 @@ async function fixture(name: string, firstChoice = "read_selected_sources", seco
     if (response.headers.get("set-cookie")) cookie = response.headers.get("set-cookie")!.split(";")[0]!;
     return value;
   };
-  return { db, scope, config, projectRoot, now, tick, adapter, inputs, serializedRequests: script.serializedRequests, call, preview, credential, direction, continuity, get cookie() { return cookie; }, preparationBytes: prepared?.result.preparation_bytes ?? 0, controls: script.controls, responseControls: script.responseControls, modelEnvironment: script.environment,
+  return { db, scope, config, environment, projectRoot, now, tick, adapter, inputs, serializedRequests: script.serializedRequests, call, preview, credential, direction, continuity, get cookie() { return cookie; }, preparationBytes: prepared?.result.preparation_bytes ?? 0, controls: script.controls, responseControls: script.responseControls, modelEnvironment: script.environment,
     host: (id: string, customAdapter = adapter) => new StatelessSourceReviewHost({ config, now, adapter: customAdapter }, id),
     get calls() { return script.calls; }, loseDispatch(error?: unknown) { script.controls.lose = true; if (error !== undefined) script.controls.transportError = error; },
     refreshSession() { const b = issueVNextLocalOperatorBootstrapV01(db, { config, clock: { now } }); const s = consumeVNextLocalOperatorBootstrapV01(db, { config, clock: { now }, bootstrap_token: b.bootstrap_token }); cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${s.cookie_value}`; },
@@ -1514,6 +1520,115 @@ async function terminalRouteAuthorshipContract({ model = "gpt-6.1-sol", persiste
   console.log(JSON.stringify({ returned_terminal_authorship: "choose_and_conclude", model, persistence_failure: persistence, historical_grant_validated_after_expiry: true, successor_grant: null,
     original_records_unchanged: true, exact_replay: true, fresh_process_readback: true, provider_egress: requests }));
 }
+
+async function mixedTerminalLineageContract() {
+  // Exercise the production writers with the scripted transport, independently
+  // of the macOS-only stateless ingress. Proposal detail still uses its HTTP handler.
+  const histories = [];
+  for (const [name, writer] of [
+    ["current", { StatelessSourceReviewHost, authorizeStatelessReview, previewStatelessReview }],
+    ["legacy", await historicalResponseHost()],
+    ["legacy-grant", await historicalResponseHost("d6101051213965a45798c7738852d8af3eddc966")],
+  ] as const) {
+    const f = await fixture({ name: `mixed-terminal-${name}`, prepare: false });
+    const { db, config, now, adapter } = f;
+    f.tick();
+    prepareStatelessReview(db, { config, now, credential: f.credential(), request: replacementMaterial });
+    f.refreshSession();
+    const grant = await writer.previewStatelessReview(db, { config, now, adapter }, pricing);
+    const auth = f.authorizeOnly(grant, writer.authorizeStatelessReview);
+    f.controls.transform = output => { output.recommendations[0].rationale = "x".repeat(1201); };
+    const host = new writer.StatelessSourceReviewHost({ config, now, adapter }, auth.run_id);
+    await assert.rejects(() => host.run());
+    const preparation = availablePreparation(readTerminalAuthorshipPreparation(db, config, auth.run_id, now()));
+    assert.equal(preparation.evidence.layer, name === "current" ? "host_validation" : "unavailable");
+    f.tick();
+    const request = { predecessor: preparation.binding,
+      definition: { goal: "Check the remaining connection", success_criteria: ["Attribute direct calls to source"], non_goals: ["No semantic acceptance"] },
+      material: { ...replacementMaterial, question: "Which direct calls does this source show?" }, notes: [], omitted_sources: [] as { source_binding: string; reason: string }[] };
+    const comparison = previewTerminalAuthorship(db, config, request, now(), true).comparison;
+    request.omitted_sources = comparison.unselected_previous.map(e => ({ source_binding: e.source_ref!, reason: "Retain the previous question in history." }));
+    const preview = previewTerminalAuthorship(db, config, request, now());
+    const { packet } = authorTerminalWork(db, { config, credential: f.credential(), request, expected_preview: preview.preview_binding, now });
+    f.refreshSession();
+    histories.push({ name, f, packet, predecessor: readTerminalAttemptHistory(db, config, auth.run_id) });
+  }
+  for (const { name, f, packet, predecessor } of histories) {
+    const foreign = histories.find(h => h.packet.project_id !== packet.project_id)!.packet;
+    const { read, lineage } = await mixedTerminalLineage(f, packet, predecessor, foreign);
+    // The terminal suite already backs up each writer. Exercise the full
+    // mixed-history backup path once with the oldest grant format.
+    if (name !== "legacy-grant") continue;
+    const backup = await recoveryBackup(f, "terminal-mixed");
+    const copy = new Database(path.join(backup.backupPath, RECOVERY_DATABASE_PAYLOAD), { readonly: true });
+    try {
+      assert.equal(validateRecoveryCanonicalDatabaseV01(copy).status, "valid");
+      assert.deepEqual(read(copy), lineage);
+      assert.throws(() => assertTerminalHistoryActive(copy, f.scope, packet), /suspended_or_changed/);
+    } finally { copy.close(); }
+  }
+}
+
+async function mixedTerminalLineage(
+  f: Awaited<ReturnType<typeof fixture>>,
+  packet: TaskContextPacketV01,
+  predecessor: ReturnType<typeof readTerminalAttemptHistory>,
+  foreign: TaskContextPacketV01,
+) {
+  const { db, config, now } = f;
+  assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+  const context = { ...f.scope, fixture_id: f.scope.project_id, run_id: "run:ordinary" };
+  const timeline_anchor_at = now();
+  const receipt = buildSemanticReviewLoopRunReceiptFixture(context, predecessor.packet, { timeline_anchor_at });
+  const proposal = buildSemanticReviewLoopProposalFixture(context, predecessor.packet, receipt, { timeline_anchor_at, primary_delta_type: "agent_plan_delta" });
+  admitStructuredRunReceiptV01(db, receipt);
+  insertVNextCoreRecordV01(db, { ...f.scope, record_kind: "episode_delta_proposal", record_id: proposal.proposal_id, fingerprint: proposal.integrity.fingerprint,
+    payload: proposal, created_at: proposal.created_at, idempotency_key: null });
+  f.tick(1000);
+  const read = (source = db) => readVNextOperatorPilotProposalDurableLineageV01(source, {
+    config: { ...config, database_path: source.name }, proposal, clock: { now },
+  });
+  const route = createVNextOperatorSemanticReviewHandlersV01({ environment: f.environment, clock: { now } });
+  const detail = await route.GET(new Request(`http://127.0.0.1/api/vnext/operator/semantic-review?proposal_id=${encodeURIComponent(proposal.proposal_id)}`, {
+    headers: { host: "127.0.0.1", cookie: f.cookie },
+  }));
+  const result = await detail.json();
+  const validation = validateRecoveryCanonicalDatabaseV01(db);
+  assert.equal(detail.status, 200, JSON.stringify({ code: result.error_code, validation }));
+  assert.equal(validation.status, "valid", validation.code);
+  const lineage = read();
+  assert.deepEqual(result.proposal.durable_lineage, lineage);
+  assert.equal(lineage.overall_status, "not_applied");
+  assert.equal(lineage.semantic_authority_granted, false);
+  assert.deepEqual(lineage.chains, []);
+  assert.equal(lineage.read_only, true);
+  // Test corruption only inside rolled-back transactions. Restore the exact
+  // immutable trigger before either reader runs, including the valid control.
+  const trigger = db.prepare("SELECT sql FROM sqlite_schema WHERE name='trg_vnext_core_records_immutable_update'").get() as { sql: string };
+  const exactKey = terminalAuthorshipKey(packet);
+  const foreignKey = terminalAuthorshipKey(foreign);
+  assert.notEqual(foreign.project_id, packet.project_id);
+  assert.notEqual(foreignKey, exactKey);
+  for (const key of [exactKey, null, hash("altered-key"), foreignKey]) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec("DROP TRIGGER trg_vnext_core_records_immutable_update");
+      assert.equal(db.prepare("UPDATE vnext_core_records SET idempotency_key=? WHERE record_kind='task_context_packet' AND record_id=?").run(key, packet.packet_id).changes, 1);
+      db.exec(trigger.sql);
+      if (key === exactKey) {
+        // With a valid envelope, only changing the failed step must still block both readers.
+        assert.deepEqual(read(), lineage);
+        assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+        updateAutonomyRunStepLedgerFields(predecessor.binding.step_id, { error_message: "changed predecessor" }, { db });
+      }
+      assert.throws(() => read(), /operator_pilot_workbench_lineage_packet_invalid/);
+      assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "invalid");
+    } finally { db.exec("ROLLBACK"); }
+  }
+  assert.deepEqual(read(), lineage);
+  return { read, lineage };
+}
+
 async function persistenceAuthorshipContract() {
   for (const model of ["gpt-4.1-mini", "gpt-6.1-sol"]) await terminalRouteAuthorshipContract({ model, persistence: true });
   const f = await fixture("persistence-outstanding-publication"), auth = f.authorizeOnly();
@@ -1810,10 +1925,15 @@ async function main() {
     if (["--persistence-authorship", "--persistence-browser"].includes(process.argv[2]!)) {
       await persistenceAuthorshipContract(); return;
     }
+    if (process.argv[2] === "--mixed-terminal-lineage") {
+      await mixedTerminalLineageContract(); assert.equal(requests, 0); assert.equal(zeroNetwork.attempts.length, 0);
+      console.log(JSON.stringify({ status: "passed", mixed_terminal_lineage: ["current", "legacy", "legacy-grant"], external_requests: requests })); return;
+    }
     if (process.argv[2] === "--terminal-preparation") { await terminalPreparationResultContract(); return; }
     if (process.argv[2] === "--terminal-projection") { await terminalProjectionReadContract(); assert.equal(requests,0); return; }
     if (["--terminal-authorship", "--terminal-browser"].includes(process.argv[2]!)) {
       fixturePreparationContract();
+      await mixedTerminalLineageContract();
       await terminalPreparationResultContract(); await terminalAuthorshipContract(); await persistenceAuthorshipContract(); assert.equal(requests, 0); assert.equal(zeroNetwork.attempts.length, 0);
       assert.equal(fixturePreparations, 1, "All fresh histories retain separate state without repeating pristine preparation");
       console.log(JSON.stringify({ status: "passed", terminal_authorship: "ordinary_preview_new_packet_fresh_grant", legacy_writer: "65f6efc92d969c47e86152efa9388aba4c169c63", legacy_grant_writer: "d6101051213965a45798c7738852d8af3eddc966", candidate_writes: 0, external_requests: requests })); return;
