@@ -18,7 +18,7 @@ import {
   startCompanionService,
 } from "./companion-service-core.mjs";
 
-const LEGACY_MCP_PROTOCOL_VERSION = "2025-06-18";
+export const LEGACY_MCP_PROTOCOL_VERSION = "2025-06-18";
 const TOOL_NAME = "augnes_resume_repository";
 const SOURCES_TOOL_NAME = "augnes_read_repository_work_sources";
 const OUTLOOK_TOOL_NAME = "augnes_read_repository_method_outlook";

@@ -29,11 +29,12 @@ const REUSE_BRIEF_MARKERS = [
 ];
 
 const EXPLICIT_REUSE_INTENT_PATTERNS = [
-  /^(?:please\s+)?(?:use|load|read|enable)\s+augnes\s+(?:memory|memories|context|reuse)\b/i,
-  /^(?:please\s+)?start(?:\s+this\s+task)?\s+(?:with|from)\s+augnes\s+(?:memory|memories|context)\b/i,
-  /^(?:please\s+)?work\s+with\s+augnes\s+(?:memory|context|reuse)\b/i,
-  /^(?:please\s+)?review\b.{0,120}\bwith\s+augnes\s+context\b/i,
-  /^(?:codex(?:야)?[,\s]*)?(?:augnes|아그네스)\s*(?:memory|memories|context|reuse|기억|메모리|컨텍스트)(?=$|[\s\p{P}]).{0,80}(?:use|load|read|start|보고|사용|써|붙여)/iu,
+  /^(?:please\s+)?(?:use|load|read|enable)\s+augnes\s+(?:memory|memories|context|reuse)(?:\s+for (?:this|the) (?:task|review|pr))?[.!]?$/iu,
+  /^(?:please\s+)?start(?:\s+this\s+task)?\s+(?:with|from)\s+augnes\s+(?:memory|memories|context)[.!]?$/iu,
+  /^(?:please\s+)?work\s+with\s+augnes\s+(?:memory|context|reuse)[.!]?$/iu,
+  /^(?:please\s+)?review (?:this|the)(?: (?:pr|pull request|code|change|diff))? with augnes context[.!]?$/iu,
+  // Match a complete command. "사용" alone is also a prefix of refusals.
+  /^(?:codex(?:야)?[,\s]*)?(?:augnes|아그네스)\s*(?:memory|memories|context|reuse|기억|메모리|컨텍스트)(?:을|를)?\s*(?:use|load|read|start|(?:사용해|써|붙여|보고\s*시작해)(?:\s*(?:줘|주세요)|요)?)[.!。！]?$/iu,
 ];
 
 main();

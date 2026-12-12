@@ -82,17 +82,22 @@ MCP and Browser permissions are separate; neither a tool annotation nor an
 Augnes preview grants host access. Preserve a refusal and its layer instead of
 retrying through a shell wrapper or another tool.
 
-- **First work:** require an already registered, selected local project whose
-  Resume reports `no_current_work` and whose initialization is `not_defined`.
+- **First work:** use the intended task folder as `repositoryRoot`. Require
+  a fresh Resume that resolves this registered root to one exact project
+  (`resolved_exact`) with `no_current_work`, initialization `not_defined`
+  and an exact snapshot binding. The project can be inactive in Browser.
+  Keep the current Browser selection and the separate service checkout intact.
   Call `augnes_preview_repository_initial_work` with `repositoryRoot`, the
   exact `continuity.snapshot.binding` as `expectedSnapshotBinding`, and complete
   `changes` containing `goal`, `success_criteria` and `non_goals`. Inspect the
   normalized definition, then call `augnes_define_repository_initial_work`
   with the same changes/binding and returned `preview_binding` as
   `previewBinding`. No sources are accepted at this step. Resume again, then
-  add attributed notes through same-task revision. Missing registration or
-  selection uses normal project onboarding; never reset prior work to create
-  an empty state.
+  add attributed notes through same-task revision. On a changed binding,
+  refresh the read and preview for that same folder. Stop on ambiguity.
+  Use normal onboarding for an unregistered folder. Legacy calls without
+  a project binding still require their active selection checks. Never
+  reset prior work to create an empty state.
 - **Same task:** Resume, explicitly read relevant selected sources, preview
   `changes` with `augnes_preview_repository_work_revision`, then save the same
   request and returned `previewBinding` with

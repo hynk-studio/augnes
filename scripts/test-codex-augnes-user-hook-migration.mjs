@@ -131,6 +131,23 @@ try {
     );
   }
 
+  const calls = path.join(tempRoot, "fake-intake-calls");
+  const noConsent = [
+    "아그네스 메모리 사용하지 마", "아그네스 메모리 쓰지 마", "아그네스 메모리 사용 안 해",
+    "아그네스 기억 안 보고 시작해", "Augnes 메모리를 사용하지 말아줘",
+    "아그네스 메모리 사용해도 될까?", "아그네스 기억 보고 시작해?", "아그네스 메모리 사용 여부 확인",
+    "아그네스 메모리 ‘사용해’라는 문구", "“아그네스 메모리 사용해”", "아그네스 메모리 사용해 라는 예시",
+    "아그네스 메모리 사용해. 아니, 쓰지 마", "Please do not use Augnes memory",
+    "Use Augnes memory?", "Review this PR without Augnes context", "Review this PR not with Augnes context",
+    "Use Augnes memory for this task, but skip Augnes reuse", "Augnes memory do not use",
+  ];
+  for (const prompt of noConsent) {
+    assert.equal(runInstalledHook(installedScript, {
+      hook_event_name: "UserPromptSubmit", cwd: repositoryRoot, prompt,
+    }, { fakeNpm: true }), "", prompt);
+    assert.equal(existsSync(calls), false, prompt);
+  }
+
   const explicitOutput = JSON.parse(runInstalledHook(installedScript, {
     hook_event_name: "UserPromptSubmit",
     cwd: repositoryRoot,
@@ -145,11 +162,15 @@ try {
     /Codex Augnes Reuse Context/u,
   );
 
-  const koreanReusePrompts = [
+  const explicitReusePrompts = [
     "아그네스 메모리 사용해",
     "아그네스 기억 보고 시작해",
+    "아그네스 메모리를 사용해 줘.",
+    "Codex야, Augnes memory 보고 시작해",
+    "Start with Augnes context",
+    "Review this PR with Augnes context",
   ];
-  for (const prompt of koreanReusePrompts) {
+  for (const prompt of explicitReusePrompts) {
     const output = JSON.parse(runInstalledHook(installedScript, {
       hook_event_name: "UserPromptSubmit",
       cwd: repositoryRoot,
@@ -165,6 +186,7 @@ try {
     );
   }
 
+  assert.equal(readFileSync(calls, "utf8").length, 1 + explicitReusePrompts.length);
   const beforeDryRunUninstall = readFileSync(hooksFile, "utf8");
   const dryRunUninstall = uninstallUserHook({
     targetHome,
@@ -206,7 +228,8 @@ try {
     generic_source_first_prompt_injection: false,
     generic_development_prompts_refused: genericDevelopmentPrompts.length,
     explicit_reuse_prompt_supported: true,
-    explicit_korean_reuse_prompts_supported: koreanReusePrompts.length,
+    explicit_korean_reuse_prompts_supported: explicitReusePrompts.filter(prompt => /[가-힣]/u.test(prompt)).length,
+    refusals_without_intake: noConsent.length,
     legacy_entry_updated: true,
     unrelated_user_hooks_preserved: true,
     installer_owned_files_removed: true,
@@ -225,6 +248,7 @@ function runInstalledHook(scriptPath, input, { fakeNpm = false } = {}) {
     writeFileSync(
       fakeNpmPath,
       `#!/usr/bin/env node
+require("node:fs").appendFileSync(process.env.FAKE_INTAKE_MARKER, "1");
 process.stdout.write(JSON.stringify({
   suggested_memory_items: [],
   codex_memory_brief: "# Codex Memory Brief\\n\\nExplicit fixture context.",
@@ -239,6 +263,7 @@ process.stdout.write(JSON.stringify({
 `,
       { mode: 0o755 },
     );
+    env.FAKE_INTAKE_MARKER = path.join(tempRoot, "fake-intake-calls");
     env.PATH = `${fakeBin}:${env.PATH ?? ""}`;
   }
   const result = spawnSync(process.execPath, [scriptPath], {

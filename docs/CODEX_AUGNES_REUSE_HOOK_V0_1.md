@@ -8,14 +8,17 @@ prompts therefore receive no hidden Perspective-memory context from
 `.codex/hooks.json`.
 
 The retained hook source exists only for the explicitly installed user-level
-reuse option and its migration path. It activates only when the prompt begins
-with explicit memory/reuse intent such as:
+reuse option and its migration path. Use a complete, affirmative command to request
+reuse. Supported examples include the following forms.
 
 - `Use Augnes memory for this task`
 - `Start with Augnes context`
 - `Review this PR with Augnes context`
 - `Augnes memory 보고 시작해`
+- `아그네스 메모리 사용해`
 
+A refusal, a question, quoted instructions or a compound prompt does not
+trigger intake. For a task description, use the explicit command below.
 Generic development words such as `fix`, `review`, `script`, `codex`,
 `audit`, or `docs` do not activate it.
 
