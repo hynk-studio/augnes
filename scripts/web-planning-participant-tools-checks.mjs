@@ -100,6 +100,7 @@ export async function checkNativeParticipantTools({bFresh,b,c,server,link,browse
   await enable(b);
   await b.send('Network.deleteCookies',{name:'__Host-augnes-recipient',url:origin+'/'});
   assert.deepEqual(await invoke(b,'feedback'),{status:'access_unavailable'});
+  assert(await b.eval("accessLost&&!state&&!$('brief').textContent&&$('fields').disabled&&$('retain-fields').disabled"));
 
   const controlled=await browser.signIn(contributor,link);
   await enable(controlled);

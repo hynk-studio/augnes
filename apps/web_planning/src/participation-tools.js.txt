@@ -1,12 +1,12 @@
 // The participant opts in for this document. Tool handlers only call existing
 // authenticated readers; UI refresh, local journals and write helpers stay separate.
-function attachParticipantReadTools(getView) {
+function attachParticipantReadTools(getView,loseAccess) {
   const panel = document.getElementById('participant-tools');
   const host = document.modelContext;
   if (!panel || !host || typeof host.registerTool !== 'function') return { disable() {} };
   const toggle = panel.querySelector('input'), notice = panel.querySelector('[role=status]');
   const grant = document.querySelector('meta[name=participation]').content;
-  const csrf = document.querySelector('meta[name=csrf-token]').content;
+  const csrf = document.querySelector('meta[name=csrf-token]');
   const route = '/participate/' + grant, api = '/api/participation/' + grant;
   let registration = null, expiryTimer;
   function disable(message = '') {
@@ -59,10 +59,13 @@ function attachParticipantReadTools(getView) {
       && Date.now()<initial.expires && sameRef(getView()?.items[0]?.ref,requestRef);
     async function read(path, body, signal, method=body?'POST':'GET') {
       const headers = {'Accept':'application/json','X-Augnes-Participant-Session':session};
-      if (body) Object.assign(headers,{'Content-Type':'application/json','X-CSRF-Token':csrf});
+      if (body) Object.assign(headers,{'Content-Type':'application/json','X-CSRF-Token':csrf.content});
       const response = await fetch(api+path,{method,headers,credentials:'same-origin',redirect:'error',cache:'no-store',signal,
         ...(body?{body:JSON.stringify({...body,workspace_id:initial.workspace_id,project_id:initial.project_id})}:{})});
-      if (response.status===401 || response.status===403 || response.status===410 || response.headers.get('x-web-planning-response')!=='1') throw Error('access_unavailable');
+      const marked = response.headers.get('x-web-planning-response')==='1';
+      if (marked && body && response.status===403 && (await response.json().catch(()=>null))?.error==='csrf_required')
+        throw Error('read_refused');
+      if (response.status===401 || response.status===403 || response.status===410 || !marked) throw Error('access_unavailable');
       if (!response.ok) throw Error('read_refused');
       if (method==='HEAD') {
         if (response.status!==204) throw Error('read_refused');
@@ -95,7 +98,7 @@ function attachParticipantReadTools(getView) {
             if (!current()) return {status:'refresh_required'};
             if (signal?.aborted) return {status:'cancelled'};
             const reason = reasons.includes(error.message)?error.message:'read_refused';
-            if (reason==='access_unavailable') disable('Session or request access has ended.');
+            if (reason==='access_unavailable') loseAccess();
             return {status:reason};
           }
         }});

@@ -21,6 +21,39 @@ export async function browserParticipationRecovery({owner,participant,local,root
   async function drafts(c){return c.eval(`(async()=>{const db=await new Promise((ok,no)=>{const q=indexedDB.open('augnes-participant-drafts',1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});try{return await new Promise((ok,no)=>{const rows=[],q=db.transaction('drafts').objectStore('drafts').openCursor();q.onsuccess=()=>{const c=q.result;if(!c)return ok(rows);if(c.key===grant||Array.isArray(c.key)&&c.key[0]===grant)rows.push(c.value);c.continue();};q.onerror=()=>no(q.error);});}finally{db.close();}})()`);}
   const a=await participant(),b=await participant(a);assert(a.browserContextId&&a.browserContextId===b.browserContextId);assert.notEqual(a.targetId,b.targetId);
   await a.send('Network.setCookie',{name:'web_planning_local',value:local.env.LOCAL_PARTICIPANT_SESSION,url:local.origin,httpOnly:true,sameSite:'Strict'});
+  // Older pages journaled blank actions before the Worker rejected the input.
+  const invalid=await seed();await enter(a,invalid.link);
+  await set(a,'message','Review of the room.');await set(a,'review','Room D.');await set(a,'next','   ');
+  await click(a,'send');await settled(a);
+  assert.equal(await a.eval("!$('return').checkValidity()&&!$('fields').disabled&&$('review').value==='Room D.'"),true);
+  assert.deepEqual(await drafts(a),[]);
+  const rejected=await a.eval("(async()=>{const data=new TextEncoder().encode($('review').value);return {expected:state.head,request_key:crypto.randomUUID(),kind:'return',basis:state.items[0].ref,message:$('message').value,next_action:$('next').value,files:[{name:'review.md',bytes:data.length,digest:await digest(data),media_type:'text/markdown',data:btoa($('review').value)}]};})()");
+  await a.eval('journal("put",'+JSON.stringify(rejected)+')');await enter(a,invalid.link);
+  assert.equal(await a.eval("!$('correct').hidden&&$('retry').hidden&&$('release').hidden"),true);
+  await a.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:folder});
+  await click(a,'correct');await settled(a);assert.deepEqual(await drafts(a),[]);
+  await wait(async()=>{try{return JSON.parse(await readFile(path.join(folder,'augnes-pending-return.json'),'utf8')).body.request_key===rejected.request_key;}catch{return false;}},'rejected input recovery copy');
+  assert.equal(await a.eval("!$('fields').disabled&&$('message').value==='Review of the room.'&&$('next').value==='   '"),true);
+  assert.equal(await a.eval("$('upload').files[0].text()"),'Room D.');
+  await set(a,'next','Confirm room D.');
+  // The token alone changed. Reauthorize without replaying the failed POST.
+  await a.eval("document.querySelector('meta[name=csrf-token]').content='obsolete'");
+  await click(a,'send');await settled(a);
+  const corrected=await a.eval('pending');assert(corrected);assert.notEqual(corrected.request_key,rejected.request_key);
+  assert.equal(await a.eval("!accessLost&&!!state&&$('recovery').checkVisibility()"),true);
+  assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(invalid.work_id).first()).n,2);
+  const api='/api/participation/'+invalid.id;
+  a.beforeRequest={method:'POST',path:api+'/resolve',response:{status:422,error:'invalid_relation_text'}};
+  await click(a,'check');await settled(a);
+  assert.equal(await a.eval("$('correct').hidden&&$('fields').disabled"),true,'a 422 on a valid return is inconclusive');
+  a.beforeRequest={method:'GET',path:api,response:{status:401,error:'access_denied'}};
+  await click(a,'refresh');await settled(a);
+  assert.equal(await a.eval("accessLost&&!state&&!$('brief').textContent&&!$('pending-summary').textContent&&$('fields').disabled&&$('retain-fields').disabled&&$('recovery').hidden"),true);
+  assert.deepEqual(await drafts(a),[corrected]);
+  await enter(a,invalid.link);assert.deepEqual(await a.eval('pending'),corrected);
+  await click(a,'retry');await settled(a);assert.deepEqual(await drafts(a),[]);
+  assert.equal(await a.eval('state.items[1].request_key'),corrected.request_key);
+  checks.push('Invalid input stays editable, old rejected copy can be corrected, token change does not replay, and session loss locks the view while preserving the exact pending key');
   for(const releaseFirst of [false,true]){
     const downloadFolder=path.join(folder,String(releaseFirst));await mkdir(downloadFolder);
     await b.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:downloadFolder});
