@@ -1,5 +1,6 @@
 import { readProjectWorkPacketHistoryV01 } from "./project-work-packet-history";
 import { inspectVNextOperatorPilotPacketLineagesV01 } from "./operator-pilot-project-continuity";
+import { isStatelessTerminalSuccessor } from "./stateless-terminal-authorship";
 import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "./stateless-review-disposition";
 import { authoredSuccessorPacketIdempotencyKeyV01, isStandaloneAuthoredSuccessorV01 } from "./authored-successor-task";
 import type Database from "better-sqlite3";
@@ -268,13 +269,18 @@ function loadValidatedCompiledPackets(
 ): ValidatedCompiledPacketV01[] {
   const compiled: ValidatedCompiledPacketV01[] = [];
   const records = readProjectWorkPacketHistoryV01(db, config);
-  const authored = records.filter(r => isStandaloneAuthoredSuccessorV01(r.packet));
+  const authored = records.filter(r =>
+    isStandaloneAuthoredSuccessorV01(r.packet) || isStatelessTerminalSuccessor(r.packet),
+  );
   const lineages = inspectVNextOperatorPilotPacketLineagesV01(db, { config,
     packets: authored.map(r => ({ packet_id: r.record_id, packet_fingerprint: r.fingerprint })),
   });
   if (lineages.some(r => r === null)) throw lineageError("operator_pilot_workbench_lineage_packet_invalid");
   for (const record of records) {
     const packet = record.payload as TaskContextPacketV01;
+    // The batch inspector checks the terminal authorship key and reconstructs
+    // its predecessor. This packet cannot represent a semantic transition.
+    if (isStatelessTerminalSuccessor(packet)) continue;
     if (
       validateTaskContextPacketV01(packet, {
         evaluated_at:
