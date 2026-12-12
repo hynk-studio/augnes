@@ -2,7 +2,7 @@ import { inspectInitialProjectWorkDefinitionV01 } from "../../../lib/intake/work
 import { buildSelectedWorkSourceEntry, inspectSelectedWorkSources, SELECTED_WORK_SOURCE_LIMITS } from "../../../lib/intake/selected-work-source-comparison";
 import { INITIAL_PROJECT_WORK_LIMITS_V01 } from "../../../types/vnext/project-work-initialization";
 import { canonical, exact, headBinding, HISTORY_READ_BYTES, HISTORY_READ_ROWS, RELATION_BYTES, REQUEST_BYTES, validateRetainedIncorporations, type Payload, type Revision, type Scope } from "./contract";
-import { historyFileUsage, HISTORY_FILES } from "./files";
+import { historyFileUsage, HISTORY_FILES, type FileInventory } from "./files";
 import { inspectEditedPayload } from "./relations";
 
 export const CAPACITY_FORMAT = "web_planning_capacity.v0.2";
@@ -15,7 +15,7 @@ const code = (error: unknown) => {
 const quantity = (used: number | null, limit: number) => ({used,limit,remaining:used===null?null:limit-used});
 
 /** Read-only accounting. The admission owners still enforce every save limit. */
-export function inspectDraftCapacity(scope: Scope, input: {definition: unknown; notes: unknown; material_edits?: unknown}, chain: Revision[] = [], histories?:Map<string,Revision[]>) {
+export function inspectDraftCapacity(scope: Scope & FileInventory, input: {definition: unknown; notes: unknown; material_edits?: unknown}, chain: Revision[] = [], histories?:Map<string,Revision[]>) {
   const previous=chain.at(-1);
   const issues: {code: string; note: number | null}[] = [];
   const issue = (code: string, note: number | null = null) => { issues.push({code,note}); };
@@ -64,7 +64,8 @@ export function inspectDraftCapacity(scope: Scope, input: {definition: unknown; 
   }
   // Draft fit describes planning material, not a reservation for history or
   // file storage. Admission checks the complete proposed history on Save.
-  const retained=historyFileUsage(chain);
+  const limit=scope.fileHistoryLimit??HISTORY_FILES;
+  const retained=historyFileUsage(chain,limit);
   const noop=!!(payload && previous?.relations && canonical(payload)===canonical({definition:previous.definition,sources:previous.sources,relations:previous.relations}));
   return {
     format:CAPACITY_FORMAT, expected:headBinding(previous), fits:issues.length===0 && !!payload, issues,
@@ -75,6 +76,6 @@ export function inspectDraftCapacity(scope: Scope, input: {definition: unknown; 
     definition:quantity(definitionBytes,INITIAL_PROJECT_WORK_LIMITS_V01.definition_bytes),
     relations:quantity(relationBytes,RELATION_BYTES),
     history:{revisions:previous?.revision??0,read_row_limit:HISTORY_READ_ROWS,read_byte_limit:HISTORY_READ_BYTES,
-      file_contents:quantity(retained.contents.size,HISTORY_FILES),file_bytes:quantity(retained.bytes,retained.byteLimit)}, noop, request_byte_limit:REQUEST_BYTES,
+      file_contents:quantity(retained.contents.size,limit),file_bytes:quantity(retained.bytes,retained.byteLimit)}, noop, request_byte_limit:REQUEST_BYTES,
   };
 }

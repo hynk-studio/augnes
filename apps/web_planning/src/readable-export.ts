@@ -7,15 +7,27 @@ import { escape, fileRelationsView } from "./page";
 // uses the fingerprinted work export or the bounded two-direction closure.
 export function readableExport(chain: Revision[], bodies: unknown): string {
   const files = verifiedBodies(chain, bodies);
+  // Preserve name order and scene attribution without rescanning the entire
+  // revision chain for each distinct historical body.
+  const namesByDigest = new Map<string,Set<string>>();
+  const notebooks = new Set<string>();
+  for (const revision of chain) {
+    for (const file of revisionFiles(revision)) {
+      const names = namesByDigest.get(file.digest) ?? new Set<string>();
+      names.add(file.name);
+      namesByDigest.set(file.digest, names);
+    }
+    for (const file of revision.files ?? []) if (file.name === SCENE_FILE) notebooks.add(file.digest);
+  }
   const list = (values: string[]) => `<ul>${values.map(v => `<li>${escape(v)}</li>`).join("")}</ul>`;
   const contents = files.map(file => {
-    const names = [...new Set(chain.flatMap(r => revisionFiles(r).filter(f => f.digest === file.digest).map(f => f.name)))];
+    const names = [...namesByDigest.get(file.digest)!];
     let text: string;
     if(file.bytes>262144)text="<p>Large original: use the exact version in File requests and returns for bounded text reading or a complete download. Complete bytes are included in the recovery file.</p>";
     else try {
       text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(decodeFile(file.data));
       if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text)) throw new Error("binary");
-      if(chain.some(r=>r.files?.some(f=>f.name===SCENE_FILE && f.digest===file.digest))){
+      if(notebooks.has(file.digest)){
         const book=JSON.parse(text) as SceneNotebook;
         const scenes=[...(book.inheritance?.scenes??[]),...book.scenes].map(s=>`<article><h3>${escape(s.title)}</h3>${book.inheritance?.scenes.includes(s)?`<p>Inherited from ${escape(book.inheritance.source.work_id)} at revision ${book.inheritance.source.revision}; original review attribution, not a new branch adoption.</p>`:""}<p>Viewpoint: ${escape(s.viewpoint)} · fictional event ${s.event_time} · reveal ${s.reveal_order}. Original source basis: revision ${s.basis.revision}, <code>${s.basis.fingerprint}</code>.</p><h4>Exact scene draft — prose, not adoption</h4><pre>${escape(s.draft)}</pre><h4>Consequential proposals and dispositions</h4><ul>${s.proposals.map((p,i)=>`<li><strong>${s.review?.dispositions[i]??"undecided"}</strong> · ${p.kind} · ${escape(p.subject)} · fictional event ${p.event_time} / reveal ${p.reveal_order}<pre>${escape(p.text)}</pre>${p.revises?.length?`<p>Explicit retroactive reinterpretation at the same fictional positions:</p><pre>${escape(JSON.stringify(p.revises))}</pre>`:""}${p.requires?.length?`<p>Required context:</p><pre>${escape(JSON.stringify(p.requires))}</pre>`:""}</li>`).join("")}</ul>${s.review?`<p>Review reason: ${escape(s.review.reason)}<br>Author attribution: ${s.review.author_ref}<br>Reviewed revision ${s.review.basis.revision}: <code>${s.review.basis.fingerprint}</code></p>`:"<p>Unreviewed draft. No proposals adopted.</p>"}</article>`).join("");
         text=scenes+(book.adoptions??[]).map(a=>`<article><h3>Explicit selection into this scope</h3><p>${escape(a.reason)} · author ${escape(a.author_ref)} · target basis ${a.target.revision}; source ${escape(a.source.work_id)} revision ${a.source.revision}</p>${a.units.map((u,i)=>`<p>${a.dispositions[i]} here · ${u.disposition} in source · ${escape(u.proposal.kind)}</p><pre>${escape(u.proposal.text)}</pre>`).join("")}<p>Source prose was not adopted.</p></article>`).join("")+`<details><summary>Exact scene notebook bytes as text</summary><pre>${escape(text)}</pre></details>`;

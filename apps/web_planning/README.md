@@ -2179,7 +2179,7 @@ the messages, basis and next action. Older readers refuse the v0.5 exchange
 revision/export. Existing works without exchanges retain their original formats.
 
 An exchange accepts 1–8 distinct filenames, up to **6 MiB per file and 7 MiB
-together**. Empty files are allowed. A work with exchanges retains **16 unique
+together**. Empty files are allowed. With migration 0021, a work with exchanges retains **1,024 unique
 digests / 8 MiB** across all its ordinary and exchanged files; identical bytes
 are counted once. Ordinary file selections retain their 256 KiB per file and
 512 KiB selection budgets, and an ordinary-only work retains its 1 MiB history
@@ -2328,9 +2328,9 @@ is an ordinary `source` file, not accepted Core state. Detachment retains all
 originals in earlier revisions. Older Web readers can download/recover these
 unchanged v0.3 files but do not supply this authoring presentation.
 
-All existing bounds remain: 262,144 bytes/file, 8 selected files/524,288 bytes,
-16 distinct historical bodies/1,048,576 bytes, and the complete-history operation
-budgets below. The marker uses one selected slot and one historical body. Each
+A manuscript uses the ordinary budgets of 262,144 bytes per file and 8 selected
+files totaling up to 524,288 bytes. Migration 0021 allows up to 1,024 distinct
+historical bodies within 1,048,576 bytes and the complete-history budgets below. The marker uses one selected slot and one historical body. Each
 changed manuscript body uses another history slot; ordinary definition/context
 edits that keep the same bytes do not. Capacity exhaustion retains the draft and
 refuses the whole save; removing a current file does not free historical bodies.
@@ -2417,11 +2417,11 @@ reason. The containing revision supplies actual save time and immutable lineage.
 Generic file uploads, replacement or removal cannot manufacture adoption or erase
 this history. Presentation detach/reattach retains the notebook and originals.
 
-All A storage limits remain unchanged. The notebook uses one selected slot and
+The notebook uses one selected slot and
 one distinct historical body per changed draft/review, rather than one note/file
 per fact. It additionally admits at most 32 scenes and 16 consequential proposals
 per scene (4,000 UTF-8 bytes per proposal); its whole file still must fit 262,144
-bytes and the shared 16-body/1,048,576-byte history. In practice that history budget
+bytes and the shared history of up to 1,024 bodies and 1,048,576 bytes after 0021. In practice that history budget
 can be reached well before 32 scenes. Removing a current selection frees no history.
 Preparation admits at most **16,384 UTF-8 bytes** of complete generated context;
 oversize refuses explicitly, never clips. Select fewer complete sources or a
@@ -2537,7 +2537,8 @@ All existing byte, history, query and request limits remain. A notebook admits a
 most 32 local scenes plus selection records, with at most 16 consequential units
 per comparison. The entire two-work recovery request must fit the existing
 3,000,000-byte route and combined 1,024-row / 1,400,000-byte history envelope budget.
-Each work retains the same 8 selected files, 16 historical bodies and byte bounds.
+Each work admits up to 8 selected files and, after 0021, up to 1,024 retained
+contents within its own byte budget.
 A normal draft/review creates one compact notebook version; capacity can be reached
 well before the scene-count bound. Refusal preserves saved state and the current
 draft, never clips history or raises limits. This supports the measured small
@@ -2572,7 +2573,7 @@ SQL append still owns both target/source head and erased-ID admission.
 | One authenticated request | 40 D1 statements, including authentication and each transactional batch statement |
 | History validation across one request | 10,240 rows and 14,000,000 envelope bytes, permitting a ten-item page of maximum histories |
 | Reconstruction chunk | At most 128 revisions or 200,000 canonical bytes; a single valid envelope fits below this byte bound |
-| Reconstruction transaction | At most 16 revision chunks, one empty-store assertion and one optional body insert |
+| Reconstruction transaction | At most 16 revision chunks, an empty-store assertion, grant invalidation where applicable, one header insert per work and bounded multipart inserts |
 
 These are finite operation budgets, not unlimited-history claims. A new revision
 must keep the complete history within the read budget. Exhaustion reports
@@ -2582,15 +2583,15 @@ and discloses complete-history budgets, rather than promising 32 storage slots
 or reserving space. Actual history/file admission remains on Save. The existing
 note, definition, relation, file, ten-item list and ingress limits are unchanged.
 
-The byte budget preserves the former maximum envelope, leaves room for the
-existing 1,500,000-byte reconstruction request, and together with at most
-1,398,144 base64 body bytes and bounded packaging stays below the separate
-3,000,000-byte file reconstruction request. Each revision chunk is one bound
+The 1,400,000-byte envelope budget leaves room in a 1,500,000-byte planning
+request. For one ordinary work, 1 MiB of file data encoded separately across
+up to 1,024 bodies uses at most 1,400,832 base64 bytes including padding.
+The envelopes, data, digest descriptors and wrapper fit the 3,000,000-byte
+file route. A pair must also fit its combined request limit. Each revision chunk is one bound
 JSON array consumed with `json_each`, avoiding per-revision queries or a growing
 SQL-parameter list. All chunks, the empty-store assertion (including erased
 IDs) and bodies share one D1 transaction. No partial reconstruction is committed;
-readback still validates the entire result. At most 22 statements are needed for
-a maximal file reconstruction including authorization and readback.
+readback still validates the entire result. Authorization, atomic insertion and readback share the 40-statement budget.
 
 These choices use the current primary [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)
 (50 queries on Free, 100 parameters, 2 MB string/row, 100 KB SQL, 30-second query
@@ -2754,18 +2755,30 @@ usefulness evidence.
 | --- | --- |
 | File body | 262,144 actual bytes; zero bytes allowed; exact SHA-256 |
 | Current selection | 8 unique names; sum of selected sizes ≤ 524,288 bytes, including duplicate-content selections |
-| Work history | 16 distinct content digests; sum of their sizes ≤ 1,048,576 bytes, shared only within this work |
+| Work history | 1,024 distinct contents after 0021 (16 before it), totaling up to 1,048,576 bytes within this work |
 | Name / role | 160 UTF-8 name bytes; Unicode preserved, no path separators, controls, bidi overrides or malformed Unicode; report/source/results/other |
 | Ordinary JSON request | Existing 1,500,000-byte streaming cap, including base64 uploads; old routes are not enlarged |
 | File-export reconstruction | Only `POST /api/reconstruct-files`: 3,000,000-byte streaming cap for v0.3/v0.4 work exports or the bounded C pair |
 | Planning material | Existing note, definition, relation and list-page limits remain; complete-history operation budgets are specified above |
 
-The 69,216-byte representative bundle motivates small bounded outputs: the
-per-file ceiling exceeds its largest 39,801-byte result by over six times, while
-history can keep 16 distinct versions/bodies. Four wholly replaced four-file
-bundles reach the count limit even before the byte limit; additional planning
-revisions do not promise additional complete file replacements. Reused bytes are charged once in
-history, never globally shared across works. **Draft capacity** shows how many
+### Repeated edits and recovery
+
+Migration `0021_retained_file_inventory.sql` adds a covering index and replaces
+the quota trigger without rewriting the saved work or its files. Apply it
+through the existing migration owner with writers paused and a verified backup.
+The worker reads the installed trigger when establishing access. Before migration
+the 16-content limit still applies. Once a work passes 16 contents, use this
+worker or a compatible successor for reads, writes and restoration. Older
+readers reject that history. Keep its complete export and roll forward.
+
+For example, editing the same small report 17 times can now keep all 17
+versions on the same work. Reusing a digest costs no additional history
+bytes. A full replacement of a four-file, 69,216-byte bundle still adds
+69,216 bytes if every body is new. The earliest applicable limit governs
+the next save. The 1,024-content budget allows one new body per revision
+through the row window, provided the byte budgets also fit.
+
+**Draft capacity** shows how many
 distinct file contents and bytes are already saved, with the remaining budget for
 each. The API reports these totals in `history.file_contents` and `history.file_bytes`.
 Exchange history uses the applicable exchange byte budget. The planning fit
@@ -2788,7 +2801,11 @@ no-store, nosniff, attachment/octet-stream with safe UTF-8 names.
 [Current D1 limits](https://developers.cloudflare.com/d1/platform/limits/) allow
 2,000,000 bytes per row/value and 100 bound parameters per statement.
 Ordinary BLOBs remain unchanged. Each large body slice is at most 262,144
-base64 characters; batched inserts bind at most 59 parameters per statement.
+base64 characters. Batches use at most 59 parameters per statement. To restore
+more than 16 bodies, one header statement binds a JSON index of lengths and
+offsets plus packs of whole inline files up to 1 MiB each. SQLite extracts each
+BLOB before insertion. Empty bodies retain zero bytes and multipart data stays
+in its separate table. No packed representation persists.
 Legacy file reconstruction retains its 3,000,000-byte route. Complete extended
 work exports use `web_planning_export.v0.6` / `web-planning/6` when an
 exchange exceeds the old per-selection limits or the work exceeds the old byte
@@ -3177,7 +3194,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0017. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0021. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -3189,6 +3206,8 @@ from those retained records; do not create resources or repeat initial setup.
    Migration 0016 permits a publication with no prior recipient grant, preserving
    existing publication IDs, intake history and application decisions. Migration
    0017 adds the owner-interest flag to offers. Existing rows default to zero.
+   Migrations 0018–0020 add return publication, the second beta project and
+   MCP connection state. Migration 0021 updates the file inventory and quota.
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
