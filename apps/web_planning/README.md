@@ -1414,10 +1414,13 @@ A consumer judgment neither changes other consumers nor publishes new feedback.
 **Preview current decision** is read-only. **Save current decision** appends one
 consumer revision and any new bytes atomically. Normal entry, **Saved context**
 and the task client's `list` show the latest judgment with `selected`, `ended`
-or `no_longer_selected` output status. An ordinary later edit that removes or
-replaces that output cannot leave it labelled current. Historical outputs remain
-explicitly historical. Continue from the chosen saved result using ordinary work
-editing; no successor or extra handoff record is required.
+or `no_longer_selected` output status. Removing or replacing an output ends
+that selection. Uploading the same bytes again or adopting another return under
+the same name does not reactivate the earlier use. Ending the earlier use keeps
+the later selection and its attribution. To select a new output for the earlier
+use, update it explicitly under an available name. Historical downloads keep
+their original bytes. Continue from the chosen saved result using ordinary work
+editing. No successor or extra handoff record is required.
 
 An untouched reconsideration panel is temporarily read-only while an ordinary
 work change replaces the editor. If that save is unknown, use **Check save outcome** to
@@ -1478,6 +1481,12 @@ No table, index, migration, grant, authentication adapter or Core record is adde
 Existing bounded history, selected-file quotas, CAS, transactions and reconstruction
 remain authoritative. Restore retains independent destination readability and
 revokes retained operational grants; it never renews source access.
+
+The current reader also accepts v0.9 histories where an older writer removed
+a later identical selection. Recovery preserves the recorded state and earlier
+downloads without silently reselecting a file. Once a reassessment preserves a
+later identical selection, use a reader that understands selection lineage for
+recovery. Older readers that check only the file manifest can reject that history.
 
 Before v0.9 records exist, the earlier binary can still read existing data.
 Afterwards keep a v0.9-compatible reader/writer for rollback or recover a complete

@@ -27,6 +27,29 @@ test('an administrative save preserves the decision basis and both distinct file
   assert.equal(view.permission.can_record_owner_decision,true);
 });
 
+test('ordinary re-selection and same-byte source changes cannot reactivate an earlier adoption',async()=>{
+  const saved=rows[3];
+  const material={file:adopted,kind:'incorporated',from:reference(rows[2])};
+  const adoption={...saved,relations:{file_materials:[material]}};
+  const chain=[...rows.slice(0,-1),adoption];
+  const unlinked=row(5,{files:[]});
+  const uploaded=row(6,{files:[adopted],relations:{file_materials:[{file:adopted,kind:'authored',from:null}]}});
+  const separate=row(5,{files:[adopted],relations:{file_materials:[{...material,from:reference(rows[1])}]}});
+  const replaced=row(5,{files:[adopted],relations:{file_materials:[material],review:{target:reference(adoption),
+    source:material.from,file_selection:{target:[],source:[adopted]}}}});
+  const later=row(7,{files:[adopted],relations:uploaded.relations,return_use:{...adoption.return_use,decision:'declined',output:null}});
+  for(const suffix of [[unlinked,uploaded],[separate],[replaced]]){
+    const view=await readWorkResume({},[...chain,...suffix]);
+    assert.deepEqual(view.adoption,{status:'no_longer_selected',file:null});
+  }
+  const newer=await readWorkResume({},[...chain,unlinked,uploaded,later]);
+  assert.deepEqual(newer.other_adoptions,[]);
+  const reauthored=row(6,{...uploaded,return_reassessment:{use:reference(adoption),decision:'updated',output:adopted,next_action:'Verify.'}});
+  const shared=await readWorkResume({},[...chain,unlinked,reauthored,later],{role:'read-work-v1',grant_id:id,remaining_updates:0});
+  assert.deepEqual(shared.other_adoptions.map(v=>v.decision.basis),[reference(reauthored)]);
+  assert.match(shared.other_adoptions[0].adoption.file.download,/^\/api\/continuation\//);
+});
+
 test('a reassessment, a later proposal and current selection have separate meanings',async()=>{
   const reassessed=row(5,{files:[adopted],return_reassessment:{use:reference(rows[3]),output:adopted,decision:'retained',next_action:'Check the replacement table.'}});
   const update=row(6,{files:[adopted],continuation:{next_action:'Publish immediately.'}});

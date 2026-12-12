@@ -280,6 +280,17 @@ export async function checkContinuationClient(){
       assert(brief.some(e=>e.href==='/api/continuation/work-or-grant/files/1/'+source.fingerprint.slice(7)+'/0'));
       const others=c.element('work-context').children.find(e=>e.tag==='details' && e.id!=='saved-history');
       assert(others.children.some(e=>e.textContent==='budget.txt · unchanged'));
+      // The first return and a later adoption have identical manifests.
+      // The shared brief must follow the owner of the current selection.
+      const choice=revision(4,{files:[note],return_use:other.return_use});
+      const current={head:ref(choice),decision:{basis:ref(choice),outcome:'unchanged'},adoption:{status:'selected',file:{...note,ref:ref(choice)}},
+        originals:{files:[],status:'unavailable'},next_steps:[],permission:{role:'read-work-v1'},other_adoptions:[]};
+      c.read({saved:choice,history:[source,{...first,files:[note]},revision(3,{files:[]}),choice],resume:current});
+      await c.element('refresh').onclick();
+      const rendered=c.element('work-context').children;
+      const missing='This use has no output selected in the current work.';
+      assert(!rendered.some(e=>e.textContent===missing));
+      assert(rendered.find(e=>e.tag==='details'&&e.id!=='saved-history').children.some(e=>e.textContent===missing));
       // Same filename, manifest and revision number in a different work are not
       // the cited occurrence. The local decision record stays available.
       review.return_reassessment.evidence.ref={...ref(source),work_id:'other-work'};

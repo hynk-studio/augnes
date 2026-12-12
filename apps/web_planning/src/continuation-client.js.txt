@@ -175,7 +175,7 @@ function insertReviewCitation(){
   report.value=draft;
   feedback.textContent='Citation inserted into the report.';
 }
-function showFileDecision(parent,revision,useRecord,history,head){
+function showFileDecision(parent,revision,useRecord,history,head,selected){
   const use=useRecord.return_use;
   const review=revision.return_reassessment;
   const decision=review??use;
@@ -184,7 +184,8 @@ function showFileDecision(parent,revision,useRecord,history,head){
   paragraph(parent,'Reason: '+decision.rationale);
   if(decision.limits)paragraph(parent,'Limits: '+decision.limits);
   if(decision.reported_check)paragraph(parent,'Reported check: '+decision.reported_check);
-  if(use.output && decision.decision!=='ended' && !head.files?.some(file=>sameFile(file,decision.output)))
+  const active=selected ? selected.has(revision.fingerprint) : head.files?.some(file=>sameFile(file,decision.output));
+  if(use.output && decision.decision!=='ended' && !active)
     paragraph(parent,'This use has no output selected in the current work.');
   paragraph(parent,'Recorded next step: '+decision.next_action);
 
@@ -328,13 +329,19 @@ function showRecipientBrief(box,value,history){
   }
   const ordered=[...decisions.values()].sort((a,b)=>b.latest.revision-a.latest.revision);
   if(ordered.length){
+    // The resume projection resolves uninterrupted selection for each use.
+    // An identical file in the head may belong to a later decision.
+    const selected=value.resume?.head && value.resume.head.fingerprint===head.fingerprint
+      ? new Set([value.resume,...value.resume.other_adoptions]
+        .filter(r=>r.adoption.status==='selected').map(r=>r.decision.basis.fingerprint))
+      : null;
     addText(box,'h2','Owner decisions on returned files');
     const [first,...others]=ordered;
-    showFileDecision(box,first.latest,first.use,history,head);
+    showFileDecision(box,first.latest,first.use,history,head,selected);
     if(others.length){
       const more=document.createElement('details');
       addText(more,'summary','Other file decisions ('+others.length+')');
-      for(const {latest,use} of others)showFileDecision(more,latest,use,history,head);
+      for(const {latest,use} of others)showFileDecision(more,latest,use,history,head,selected);
       box.append(more);
     }
   }else{

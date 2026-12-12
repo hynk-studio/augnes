@@ -109,27 +109,26 @@ export async function readWorkResume(access:Access, chain:Revision[], shared?:Sh
     else if (row.return_reassessment) latest.set(row.return_reassessment.use.fingerprint,row);
   }
   const decisions = [...latest.values()].sort((a,b) => b.revision-a.revision);
-  const selected = new Set<string>();
-  async function decisionFiles(last?:Revision) {
+  function selection(last?:Revision) {
     const useRow = last?.return_reassessment ? chain[last.return_reassessment.use.revision-1] : last;
     const use = useRow?.return_use;
     const current = useRow && use?.output ? currentUse(chain,useRow) : null;
+    return {last,useRow,use,current};
+  }
+  async function decisionFiles({last,useRow,use,current}:ReturnType<typeof selection>) {
     const index = current?.output ? head.files!.findIndex(f => equal(f,current.output)) : -1;
     const file = index >= 0 ? attachment(head,'files',index,shared) : null;
-    if (file) selected.add(file.name);
     return {
       decision:last ? {basis:reference(last), outcome:(last.return_reassessment ?? use)!.decision} : null,
       originals:await requestFiles(useRow),
       adoption:{status:current?.status ?? use?.decision ?? 'none',file}
     };
   }
-  const primary = await decisionFiles(decisions[0]);
+  const primary = await decisionFiles(selection(decisions[0]));
   const other_adoptions = [];
   for (const row of decisions.slice(1)) {
-    const useRow = row.return_reassessment ? chain[row.return_reassessment.use.revision-1] : row;
-    const chosen = row.return_reassessment ? row.return_reassessment.output : useRow.return_use?.output;
-    if (chosen && !selected.has(chosen.name) && head.files?.some(f => equal(f,chosen)))
-      other_adoptions.push(await decisionFiles(row));
+    const chosen = selection(row);
+    if (chosen.current?.output) other_adoptions.push(await decisionFiles(chosen));
   }
   const role = shared?.role ?? 'owner';
   return {
