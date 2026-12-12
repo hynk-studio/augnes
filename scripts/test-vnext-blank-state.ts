@@ -599,6 +599,17 @@ async function main() {
   assert.equal(temporal.current.label, "Test Project");
   assert.equal(temporal.projection_only, true);
 
+  const tiedActivity = temporalSource.projection!.recent_activity;
+  tiedActivity.items.push({ ...tiedActivity.items[0]! });
+  tiedActivity.comparison = {
+    scope: `sha256:${"a".repeat(64)}`,
+    entry_keys: ["b", "c"].map(c => `sha256:${c.repeat(64)}`),
+    has_older: false,
+  };
+  const tied = buildContinuitiesTemporalContextV01({ source: temporalSource, view: temporalView });
+  assert.equal(tied.recent_items.length, 2);
+  assert.notEqual(tied.recent_items[0]!.item_id, tied.recent_items[1]!.item_id);
+
   const delegatedWaiting = view(
     source(projection(), {
       delegated_work: delegatedWork("waiting_for_approval"),

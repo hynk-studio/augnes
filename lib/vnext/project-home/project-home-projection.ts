@@ -347,8 +347,12 @@ function readProjectHomeDatabaseCoreV01(
     () => readPendingAttention(db, input, evaluation),
     attentionError,
   );
+  const operator = dependencies.operator_config?.workspace_id === input.workspace_id &&
+    dependencies.operator_config.project_id === input.project_id
+      ? dependencies.operator_config
+      : null;
   const recentActivity = readSection(
-    () => readRecentActivity(db, input),
+    () => readRecentActivity(db, input, operator?.operator_id ?? null),
     activityError,
   );
   const runResults = readSection(
@@ -359,11 +363,9 @@ function readProjectHomeDatabaseCoreV01(
     db,
     input,
   );
-  const automationCycle =
-    dependencies.operator_config?.workspace_id === input.workspace_id &&
-    dependencies.operator_config.project_id === input.project_id
+  const automationCycle = operator
       ? readBoundedAutomationCycleProjectionV01(db, {
-          config: dependencies.operator_config,
+          config: operator,
           observed_at: evaluation.timestamp,
           host: dependencies.automation_host_contract ?? {
             adapter_version: CODEX_APP_SERVER_ADAPTER_VERSION_V01,
@@ -1844,6 +1846,7 @@ function projectCoordinationStateV01(input: {
 function readRecentActivity(
   db: Database.Database,
   input: { workspace_id: string; project_id: string },
+  operatorId: string | null,
 ): ProjectHomeRecentActivityV01 {
   const records = listVNextCoreRecordsV01(db, {
     ...input,
@@ -1931,6 +1934,16 @@ function readRecentActivity(
       ],
     };
   });
+  // Use immutable record identities. Event times can tie or arrive out of order.
+  const scope = createProtocolSha256V01(canonicalizeProtocolValueV01([
+    "recent-activity.v1", input.workspace_id, input.project_id, operatorId,
+  ]));
+  const keys = new Map(items.map((item, index) => {
+    const record = records[index]!;
+    return [item, createProtocolSha256V01(canonicalizeProtocolValueV01([
+      scope, record.record_kind, record.record_id, record.fingerprint,
+    ]))] as const;
+  }));
   items.sort((left, right) =>
     requireStrictTimestamp(
       right.occurred_at,
@@ -1955,6 +1968,11 @@ function readRecentActivity(
         : "No meaningful project activity has been recorded yet.",
     ),
     items: bounded,
+    comparison: {
+      scope,
+      entry_keys: bounded.map((item) => keys.get(item)!),
+      has_older: items.length > bounded.length,
+    },
   };
 }
 

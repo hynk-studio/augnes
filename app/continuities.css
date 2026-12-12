@@ -3141,3 +3141,27 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Keep a long comparison reachable below the desktop timeline. */
+.product-shell[data-primary-product-zone="blank-state"]
+  .continuities-supporting-rail:has([data-activity-comparison])
+  .continuities-temporal-context {
+  position: static;
+}
+
+.product-shell[data-primary-product-zone="blank-state"] [data-activity-comparison] {
+  margin-top: 16px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.product-shell[data-primary-product-zone="blank-state"] [data-activity-comparison] ol {
+  padding-inline-start: 1.25rem;
+}
+
+.product-shell[data-primary-product-zone="blank-state"] .activity-comparison-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

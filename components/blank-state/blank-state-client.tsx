@@ -2,6 +2,7 @@
 
 import { useProjectClientHref } from "@/components/workbench/semantic-review/project-client-scope";
 
+import { useActivityCheckpoint } from "./activity-checkpoint";
 import { RegisteredProjects } from "./registered-projects";
 import { ProjectDirection } from "./project-direction";
 
@@ -788,6 +789,9 @@ export function BlankStateClient({
   const projection = source.projection;
   const presentationMode = blankStatePresentationModeV01(view);
   const activeContinuities = presentationMode === "active_continuities";
+  const activity = useActivityCheckpoint(
+    activeContinuities && view.focus !== "first_work_not_defined" ? projection : null,
+  );
   const projectSelection =
     presentationMode === "local_project_onboarding" ||
     presentationMode === "project_choice";
@@ -1309,6 +1313,7 @@ export function BlankStateClient({
               aria-label="Project temporal context"
             >
               <ContinuitiesTemporalContext view={temporalContext} />
+              {activity.control}
             </aside>
           ) : null}
         </div>
@@ -1358,6 +1363,7 @@ export function BlankStateClient({
             guide={guide}
             surface="blank_state"
             interaction={blankInteraction}
+            activity_comparison={activity.comparison}
             presentation="embedded"
           />
         </dialog>

@@ -1,4 +1,10 @@
 import assert from "node:assert/strict";
+import {
+  activityCheckpoint,
+  compareActivity,
+  readActivityCheckpoint,
+  type ActivityView,
+} from "../lib/vnext/project-home/activity-checkpoint";
 import { buildSelectedWorkGuideBriefCapabilitySetV01 } from "../lib/vnext/guide-brief/guide-brief-pc5-capabilities";
 import { buildBrowserActionCapabilitySnapshotV01 } from "../lib/vnext/guide-brief/guide-brief-interaction-plan";
 import { projectClientHref, projectClientTargetQuery } from "../lib/vnext/project-client-href";
@@ -986,6 +992,85 @@ for (const question of [
     assert.deepEqual(interval.internal_source_refs, []);
     assert.equal(interval.answer_anchor, null);
   }
+}
+
+// The displayed snapshot, not a maximum event time, defines the comparison.
+{
+  const first = "2026-12-12T10:00:00.000Z";
+  const second = "2026-12-12T11:00:00.000Z";
+  function activityView(keys: string[], viewAt: string, older = false): ActivityView {
+    return {
+      workspace_id: WORKSPACE_A, project_id: PROJECT_A, generated_at: viewAt,
+      limits: { accepted_state_items: 5, attention_items: 5, recent_activity_items: 5, next_moves: 3 },
+      recent_activity: {
+        state: { section_state_version: "project_home_section_state.v0.1",
+          status: keys.length ? "available" : "empty", message: "" },
+        comparison: { scope: FP_C, entry_keys: keys, has_older: older },
+        items: keys.map(key => ({
+          activity_kind: "run_receipt", occurred_at: first,
+          summary: key === FP_A ? "Already checked" : "French review saved",
+          outcome: "Saved", workbench_entry: null,
+          lineage: [{ record_id: key === FP_A ? "older" : "newer",
+            record_kind: "run_receipt", role: "run_result", occurred_at: first }],
+        })),
+      },
+    };
+  }
+  const prior = activityView([FP_A], first);
+  const current = activityView([FP_B, FP_A], second);
+  const raw = JSON.stringify(activityCheckpoint(prior));
+  assert(!raw.includes("Already checked") && !raw.includes(PROJECT_A));
+  const point = readActivityCheckpoint(raw, FP_C, 5);
+  assert(point);
+  assert.equal(readActivityCheckpoint(raw, FP_A, 5), null);
+  for (const invalid of ["", "{", "null", "[1]", raw.replace(first, "yesterday"),
+    JSON.stringify({ ...point, entry_keys: [FP_A, FP_A] }),
+    JSON.stringify({ ...point, entry_keys: ["not a digest"] })]) {
+    assert.equal(readActivityCheckpoint(invalid, FP_C, 5), null);
+  }
+  const diff = compareActivity(current, point);
+  assert(diff);
+  const since = "What changed since I last looked?";
+  const ask = (question: string, view = diff, overrides: Partial<GuideBriefConversationPlanInputV01> = {}) =>
+    buildGuideBriefConversationPlanV01({
+      ...planInput({ guide: changeGuide, timeline: null, question, ...overrides }),
+      activity_comparison: view,
+    });
+  const one = ask(since);
+  assert.match(one.direct_answer, /1 new entry.*French review saved/u);
+  assert(!one.direct_answer.includes("Already checked"));
+  assert.equal(one.source_completeness.status, "complete");
+  assert.deepEqual(one.internal_source_refs.map(ref => ref.record_id), ["newer"]);
+  assert(one.sections.observed_or_exact_basis?.includes(first));
+  assert(one.sections.observed_or_exact_basis?.includes(second));
+  assert.equal(ask("What changed?").direct_answer, newChange);
+  assert.equal(ask(guideBriefConversationCanonicalQuestionV01("meaningful_change", since)).direct_answer,
+    one.direct_answer);
+  for (const question of ["What changed since yesterday?", "What changed since we last looked?",
+    "What changed since I last checked the report?", "What changed since my last visit?"]) {
+    assert.equal(ask(question).availability, "unavailable");
+  }
+  assert.equal(ask(since, diff, { timeline: timeline() }).availability, "unavailable");
+  assert.equal(ask(since, { ...diff, project_id: PROJECT_B }).availability, "unavailable");
+  assert.equal(ask(since, { ...diff, workspace_id: WORKSPACE_B }).availability, "unavailable");
+  const after = activityCheckpoint(current);
+  assert(after);
+  const unchanged = compareActivity(current, after);
+  assert(unchanged);
+  assert.match(ask(since, unchanged).direct_answer, /No new entries/u);
+  assert.deepEqual(ask(since, unchanged).internal_source_refs, []);
+  assert.equal(compareActivity(prior, after), null);
+  assert.equal(compareActivity(activityView([FP_B], second), point), null);
+  assert.equal(compareActivity(current, { ...point, scope: FP_A }), null);
+  const empty = activityCheckpoint(activityView([], first));
+  assert.equal(compareActivity(current, empty)?.added.length, 2);
+  const window = activityView(["a", "b", "c", "d", "e"].map(c => `sha256:${c.repeat(64)}`), second, true);
+  const partial = compareActivity(window, activityCheckpoint(window));
+  assert(partial);
+  assert.equal(ask(since, partial).source_completeness.status, "partial");
+  assert.match(ask(since, partial).sections.uncertainty_conflict_or_limitation!, /outside/u);
+  current.recent_activity.state.status = "error";
+  assert.equal(compareActivity(current, point), null);
 }
 
 const needsMe = buildGuideBriefConversationPlanV01(planInput({

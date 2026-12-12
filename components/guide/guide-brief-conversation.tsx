@@ -69,6 +69,7 @@ export interface GuideBriefInteractionHostV01 {
 export interface GuideBriefConversationPropsV01
   extends Pick<
     GuideBriefConversationPlanInputV01,
+    | "activity_comparison"
     | "guide_source_fingerprint"
     | "selected_work_scope"
     | "timeline"
@@ -85,6 +86,7 @@ export interface GuideBriefConversationPropsV01
 export function GuideBriefConversation({
   guide,
   surface,
+  activity_comparison = null,
   guide_source_fingerprint = null,
   selected_work_scope = null,
   timeline = null,
@@ -97,6 +99,7 @@ export function GuideBriefConversation({
   const sourceInput = useMemo(
     () => ({
       guide,
+      activity_comparison,
       guide_source_fingerprint,
       selected_work_scope,
       timeline,
@@ -105,6 +108,7 @@ export function GuideBriefConversation({
     }),
     [
       guide,
+      activity_comparison,
       guide_source_fingerprint,
       relationships,
       selected_relationship_question_key,
@@ -252,10 +256,19 @@ export function GuideBriefConversation({
     setActionProposalWasModelAssisted(false);
   }, [interactionIdentity]);
 
-  const visibleAnswer = selectVisibleGuideBriefConversationAnswerV01(
+  const scopedAnswer = selectVisibleGuideBriefConversationAnswerV01(
     answer,
     scopeKey,
   );
+  // A second tab may set or clear the comparison point while this answer is open.
+  const visibleAnswer = scopedAnswer?.routing.intent === "meaningful_change" &&
+      /\bsince\b/u.test(scopedAnswer.routing.normalized_question)
+    ? buildGuideBriefConversationPlanV01({
+        ...sourceInput,
+        question: scopedAnswer.routing.normalized_question,
+        conversation_context: null,
+      })
+    : scopedAnswer;
   const visibleInteractionPlan =
     interactionPlan?.scope_key === scopeKey &&
       interactionPlan.capability_snapshot_fingerprint ===

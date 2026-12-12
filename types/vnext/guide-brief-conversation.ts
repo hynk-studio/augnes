@@ -1,3 +1,4 @@
+import type { ActivityComparison } from "./project-home";
 import type { ProjectGuideBriefV02 } from "./guide-brief";
 import type {
   SelectedWorkRelationshipQuestionKeyV01,
@@ -123,6 +124,7 @@ export interface GuideBriefConversationContextV01 {
 }
 
 export interface GuideBriefConversationPlanInputV01 {
+  activity_comparison?: ActivityComparison | null;
   guide: ProjectGuideBriefV02;
   question: string;
   guide_source_fingerprint?: string | null;
@@ -141,7 +143,7 @@ export interface GuideBriefConversationPlanInputV01 {
 }
 
 export interface GuideBriefConversationInternalSourceRefV01 {
-  owner: "guide_brief" | "pc1_attention" | "pc2_timeline" | "pc3_relationship";
+  owner: "guide_brief" | "project_activity" | "pc1_attention" | "pc2_timeline" | "pc3_relationship";
   source_kind: string;
   record_id: string;
   record_fingerprint: string | null;

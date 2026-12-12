@@ -1681,6 +1681,19 @@ async function main() {
     assert.equal(emptyHome.working_projection.state.status, "empty");
     assert.equal(emptyHome.attention.state.status, "empty");
     assert.equal(emptyHome.recent_activity.state.status, "empty");
+    const operatorDb = db;
+    const operatorWindow = async (operator_id: string) => {
+      const scope = { workspace_id: workspace.workspace_id, project_id: emptyHome.project_id };
+      const home = await readProjectHomeProjectionV01(operatorDb, scope, {
+        now: () => fixedGeneratedAt,
+        operator_config: { ...scope, enabled: true, operator_id, database_path: dbPath },
+      });
+      return home.recent_activity.comparison!;
+    };
+    const firstOperator = await operatorWindow("operator:one");
+    assert.deepEqual(firstOperator, await operatorWindow("operator:one"));
+    assert.notEqual(firstOperator.scope, (await operatorWindow("operator:two")).scope);
+    assert.notEqual(firstOperator.scope, emptyHome.recent_activity.comparison!.scope);
     assert.equal(emptyHome.automation.status, "not_configured");
     assert.equal(emptyHome.automation.admission_status, "not_configured");
     assert.equal(emptyHome.personal_perspective.status, "not_configured");
@@ -2503,11 +2516,15 @@ async function main() {
     assert(afterAccepted.recent_activity.items.some((item) => item.activity_kind === "accepted_transition"));
     assert(afterAccepted.recent_activity.items.some((item) => item.activity_kind === "review_decision"));
     assert(afterAccepted.recent_activity.items.length <= 5);
+    const window = afterAccepted.recent_activity.comparison!;
+    assert.equal(new Set(window.entry_keys).size, afterAccepted.recent_activity.items.length);
+    assert.equal(window.has_older, true);
 
     const projectBHome = await readProjectHomeProjectionV01(db, {
       workspace_id: workspace.workspace_id,
       project_id: confirmedB.project.project_id,
     }, { now: () => fixedGeneratedAt });
+    assert.notEqual(projectBHome.recent_activity.comparison?.scope, window.scope);
     assert.equal(projectBHome.accepted_state.state.status, "empty");
     assert.equal(projectBHome.working_projection.state.status, "available");
     assert.equal(projectBHome.working_projection.summary, noExpiryPerspectiveMarker);
