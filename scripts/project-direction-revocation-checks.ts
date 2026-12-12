@@ -187,10 +187,54 @@ async function restore(f: Fixture, saved: Awaited<ReturnType<typeof backup>>, ro
   } finally { restored.close(); }
 }
 
+async function checkRenewalTiming(root: string) {
+  const f = await fixture(root, 1, 1);
+  const { db, grants, clock, agentCall } = f;
+  const { issued, child } = grants[0]!;
+  const renewal = { action: "renew_agent", grant_ref: issued.record.ref,
+    projects: [{ project_id: child.project_id, expected_ref: child.record.ref }], expires_in_minutes: 60, max_mutations: 8 };
+  try {
+    async function refuseAt(at: string) {
+      const before = snapshot(db);
+      const handler = createProjectDirectionHandler({ environment: f.environment, clock: { now: () => at } });
+      for (const request of [renewal, revoke(issued.record.ref)]) {
+        const response = await handler(new Request(f.humanUrl, { method: "POST",
+          headers: { ...headers, cookie: f.cookie() }, body: JSON.stringify(request) }));
+        assert.equal(response.status, 409, request.action);
+        assert.equal((await response.json()).error, "project_direction_revocation_time_conflict");
+        assert.deepEqual(snapshot(db), before, "No new grant, withdrawal, credential or session rotation");
+      }
+      authenticateDirectionAgent(db, issued.credential, clock.now());
+      assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    }
+    // The first use belongs to a different project from the issuing grant.
+    const childAt = clock.now();
+    await refuseAt(childAt);
+    await agentCall(issued.credential, { project_id: child.project_id, sequence: 1, operation: {
+      action: "propose", expected_ref: child.record.ref, content, reason: "Later use in the child" } });
+    await refuseAt(clock.now());
+    f.tick(); // Leave a distinct timestamp between the proposal and return.
+    await agentCall(issued.credential, { project_id: child.project_id, sequence: 2, operation: {
+      action: "return_proposal", expected_ref: child.record.ref, receipt_id: null, receipt_fingerprint: null, summary: "Later return" } });
+    await refuseAt(clock.now());
+    await refuseAt(new Date(Date.parse(clock.now()) - 1).toISOString());
+    const prior = rows(db);
+    const renewed = await f.humanCall(renewal); // One millisecond after the last committed use.
+    assert.deepEqual(rows(db).slice(0, prior.length), prior);
+    assert.equal(rows(db).length, prior.length + 2);
+    assert.throws(() => authenticateDirectionAgent(db, issued.credential, clock.now()), /grant_unavailable/);
+    assert.equal(authenticateDirectionAgent(db, renewed.credential, clock.now()).grant.ref, renewed.record.ref);
+    validateProjectDirectionHistory(db);
+    assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+  } finally { db.close(); }
+}
+
 export async function testDirectionRevocation() {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-revocation-")));
   let f: Awaited<ReturnType<typeof fixture>> | undefined;
   try {
+    const renewalRoot = path.join(root, "renewal"); mkdirSync(renewalRoot);
+    await checkRenewalTiming(renewalRoot);
     f = await fixture(root);
     const { db, scope, clock, humanCall, agentCall, grants } = f;
     const { issued, child } = grants[0]!;
