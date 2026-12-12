@@ -14,6 +14,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import Database from "better-sqlite3";
+import { genericCliBuilderInputFixture } from "@/fixtures/vnext/protocol/task-context-packet-v0-1";
+import { genericCliDirectObservationInputFixture } from "@/fixtures/vnext/protocol/run-receipt-v0-1";
+import { buildRunReceiptV01 } from "@/lib/vnext/run-receipt";
 
 import { readAutonomyRunLedgerRecord } from "@/lib/autonomy/runner-ledger";
 import { buildOperationalFrictionDisposableReviewFixtureFromSourceChainV01 } from "@/fixtures/vnext/research/operational-friction-proposal-v0-1";
@@ -410,6 +413,67 @@ export function cleanupReusableOperationalContinuationFixtureV01(
   rmSync(ROOT, { recursive: true, force: true });
 }
 
+function assertPagedReceiptHistoryV01(fixture: FixtureV01) {
+  const db = cloneDatabaseV01(fixture.db, "paged-receipts");
+  try {
+    const { config } = fixture;
+    const read = () => projectVNextOperatorPilotContinuityV01(db, {
+      config, clock: fixedClockV01("2026-07-19T15:00:00.000Z"),
+    });
+    const baseline = read();
+    // The fixture contains several reviewed runs for the same later packet.
+    const expected = db.prepare(`
+      SELECT r.record_id AS receipt_id, v.record_id AS review_id
+      FROM vnext_core_records r JOIN vnext_core_records v
+        ON v.workspace_id=r.workspace_id AND v.project_id=r.project_id
+        AND json_extract(v.payload_json,'$.later_task_run_receipt.receipt_id')=r.record_id
+        AND json_extract(v.payload_json,'$.later_task_run_receipt.receipt_fingerprint')=r.fingerprint
+      WHERE r.workspace_id=? AND r.project_id=? AND r.record_kind='run_receipt'
+        AND v.record_kind='context_use_review'
+        AND json_extract(r.payload_json,'$.task_context_packet_ref.external_id')=?
+      ORDER BY r.created_at DESC, r.record_id DESC, v.created_at DESC, v.record_id DESC LIMIT 1
+    `).get(config.workspace_id, config.project_id, fixture.packet_a.packet_id) as {receipt_id: string; review_id: string};
+    assert(expected);
+    assert.equal(baseline.latest_context_use_receipt?.receipt_id, expected.receipt_id);
+    assert.equal(baseline.latest_context_use_review_status?.review_id, expected.review_id);
+    const count = () => (db.prepare(
+      "SELECT COUNT(*) AS n FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='run_receipt'",
+    ).get(config.workspace_id, config.project_id) as { n: number }).n;
+    // Equal timestamps exercise the ID tie-break across keyset pages. The
+    // reviewed receipt must remain discoverable behind unrelated newer runs.
+    for (const limit of [128, 129, 193]) {
+      for (let i = count(); i < limit; i++) {
+        const receipt = buildRunReceiptV01({
+          ...structuredClone(genericCliDirectObservationInputFixture),
+          workspace_id: config.workspace_id,
+          project_id: config.project_id,
+          run_id: `independent-run-${i}`,
+          task_context_packet_ref: null,
+          recorded_at: "2026-07-19T14:00:00.000Z",
+        });
+        persistCoreV01(db, "run_receipt", receipt);
+      }
+      assert.equal(count(), limit);
+      const before = db.serialize();
+      assert.deepEqual(read(), baseline);
+      assert.deepEqual(db.serialize(), before);
+    }
+    // A malformed unrelated row on a later page still invalidates the read.
+    const last = db.prepare(
+      "SELECT record_id FROM vnext_core_records WHERE record_kind='run_receipt' ORDER BY created_at DESC, record_id DESC LIMIT 1",
+    ).get() as { record_id: string };
+    const trigger = db.prepare(
+      "SELECT sql FROM sqlite_schema WHERE name='trg_vnext_core_records_immutable_update'",
+    ).get() as { sql: string };
+    db.exec("DROP TRIGGER trg_vnext_core_records_immutable_update");
+    db.prepare("UPDATE vnext_core_records SET payload_json='{}' WHERE record_kind='run_receipt' AND record_id=?").run(last.record_id);
+    db.exec(trigger.sql);
+    assert.throws(read, /operator_pilot_run_receipt_invalid/);
+  } finally {
+    db.close();
+  }
+}
+
 async function main(): Promise<void> {
   process.env.AUGNES_CANONICAL_TEST_MODE = "1";
   process.env.AUGNES_VNEXT_REPOSITORY_DELEGATION_TEST_ADAPTER = "1";
@@ -422,7 +486,8 @@ async function main(): Promise<void> {
   initializeRepositoryV01();
   const db = openDatabaseV01();
   try {
-    const fixture = await createFixtureV01(db);
+    const fixture = await createFixtureV01(db, { exercisePacketHistory: true });
+    assertPagedReceiptHistoryV01(fixture);
     await assertAdmissionAndFreshStartV01(fixture);
     assert.equal(fetchCalls, 0);
     assert.equal(gitStatusV01(), "");
@@ -464,7 +529,7 @@ async function main(): Promise<void> {
 
 async function createFixtureV01(
   db: Database.Database,
-  options: ReusableOperationalContinuationFixtureOptionsV01 = {},
+  options: ReusableOperationalContinuationFixtureOptionsV01 & { exercisePacketHistory?: boolean } = {},
 ): Promise<FixtureV01> {
   process.env.AUGNES_TEST_FOLDER_PICKER_PATH = PROJECT_ROOT;
   const picked = await pickAndInspectLocalProjectV01({
@@ -603,7 +668,7 @@ async function createFixtureV01(
     clock: fixedClockV01("2026-07-18T10:23:00.000Z"),
     secret_source: secrets,
   });
-  const applied = applyVNextOperatorPilotReviewedSemanticTransitionV01(db, {
+  const apply = (target: Database.Database) => applyVNextOperatorPilotReviewedSemanticTransitionV01(target, {
     config,
     credential: credentialFromCookieV01(
       authorization.session_admission.cookie_value,
@@ -624,6 +689,30 @@ async function createFixtureV01(
     ),
     secret_source: secrets,
   });
+  if (options.exercisePacketHistory) {
+    const copy = cloneDatabaseV01(db, "paged-packets");
+    try {
+      for (let i = 0; i < 129; i++) {
+        const input = structuredClone(genericCliBuilderInputFixture);
+        const packet = buildTaskContextPacketV01({
+          ...input, workspace_id: workspaceId, project_id: projectId,
+          task: { ...input.task, goal: `Independent earlier task ${i}` },
+        });
+        insertVNextCoreRecordV01(copy, {
+          record_kind: "task_context_packet", record_id: packet.packet_id, workspace_id: workspaceId,
+          project_id: projectId, fingerprint: packet.integrity.fingerprint, idempotency_key: null,
+          payload: packet, created_at: packet.generated_at,
+        });
+      }
+      const extended = apply(copy);
+      assert.equal(extended.status, "applied");
+      assert.equal(extended.packet_compiled, true);
+      assert.equal(readProjectWorkInitializationV01(copy, config).current_packet?.packet_id, extended.later_packet.packet_id);
+    } finally {
+      copy.close();
+    }
+  }
+  const applied = apply(db);
   assert.equal(applied.status, "applied");
   assert.equal(
     inspectVNextOperatorPilotPacketLineageV01(db, {

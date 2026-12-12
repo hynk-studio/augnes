@@ -106,7 +106,6 @@ import { STRATEGIC_ADVANTAGE_TRANSFER_PROFILE_VERSION_V01 } from "@/types/vnext/
 export const VNEXT_OPERATOR_PILOT_CONTINUITY_VERSION_V01 =
   "vnext_operator_pilot_project_continuity.v0.1" as const;
 
-const MAX_HISTORY = 128;
 const MAX_STATE_TARGETS = 512;
 
 export class VNextOperatorPilotContinuityErrorV01 extends Error {
@@ -366,34 +365,27 @@ function projectContinuitySnapshotV01(
   validateTargetHeads(targetHeads, readTransition);
   const latestPacketBinding = readCurrentProjectWorkPacketLineageV01(db, input.config);
   const latestPacket = latestPacketBinding?.packet ?? null;
-  const contextUseReceipts = loadContextUseReceipts(db, input.config);
-  const latestContextUse = latestPacket
-    ? contextUseReceipts
-        .filter(
-          (receipt) =>
-            receipt.task_context_packet_ref?.external_id ===
-              latestPacket.packet_id &&
-            receipt.task_context_packet_ref.source_ref ===
-              latestPacket.integrity.fingerprint,
-        )
-        .at(-1) ?? null
-    : null;
-  const contextUseReviews = loadContextUseReviews(
-    db,
-    input.config,
-    contextUseReceipts,
-  );
-  const latestContextUseReview = latestContextUse
-    ? contextUseReviews
-        .filter(
-          (review) =>
-            review.later_task_run_receipt.receipt_id ===
-              latestContextUse.receipt_id &&
-            review.later_task_run_receipt.receipt_fingerprint ===
-              latestContextUse.integrity.fingerprint,
-        )
-        .at(-1) ?? null
-    : null;
+  // Validate every page, including older records unrelated to the current task.
+  // Keep only the last match in the existing (created_at, record_id) order.
+  let latestContextUse: RunReceiptV01 | null = null;
+  for (const record of iterateVNextCoreRecordsV01(db, {
+    ...input.config, record_kind: "run_receipt", order: "oldest_first",
+  })) {
+    const receipt = validatedContextUseReceiptV01(record);
+    if (
+      latestPacket && receipt &&
+      receipt.task_context_packet_ref?.external_id === latestPacket.packet_id &&
+      receipt.task_context_packet_ref.source_ref === latestPacket.integrity.fingerprint
+    ) latestContextUse = receipt;
+  }
+  let latestContextUseReview: ContextUseReviewV01 | null = null;
+  for (const review of loadContextUseReviews(db, input.config)) {
+    if (
+      latestContextUse &&
+      review.later_task_run_receipt.receipt_id === latestContextUse.receipt_id &&
+      review.later_task_run_receipt.receipt_fingerprint === latestContextUse.integrity.fingerprint
+    ) latestContextUseReview = review;
+  }
   const latestHead = targetHeads[0] ?? null;
   return {
     continuity_version: VNEXT_OPERATOR_PILOT_CONTINUITY_VERSION_V01,
@@ -765,33 +757,6 @@ export function resolveVNextOperatorPilotPendingContextUseReviewV01(
     proposal_id: transition.proposal.proposal_id,
     proposal_fingerprint: transition.proposal.integrity.fingerprint,
   };
-}
-
-function loadRecords(
-  db: Database.Database,
-  config: VNextLocalOperatorPilotConfigV01,
-  kind: string,
-): VNextCoreRecordEnvelopeV01[] {
-  const rows = db.prepare(
-    `SELECT record_id FROM vnext_core_records
-     WHERE workspace_id = ? AND project_id = ? AND record_kind = ?
-     ORDER BY created_at, record_id LIMIT ?`,
-  ).all(config.workspace_id, config.project_id, kind, MAX_HISTORY + 1) as Array<{
-    record_id: string;
-  }>;
-  if (rows.length > MAX_HISTORY) {
-    throw continuityError(`operator_pilot_${kind}_history_bound_exceeded`, 422);
-  }
-  return rows.map((row) => {
-    const record = readVNextCoreRecordV01(db, {
-      record_kind: kind as VNextCoreRecordEnvelopeV01["record_kind"],
-      record_id: row.record_id,
-      workspace_id: config.workspace_id,
-      project_id: config.project_id,
-    });
-    if (!record) throw continuityError("operator_pilot_record_missing", 422);
-    return record;
-  });
 }
 
 function* loadProposals(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
@@ -1320,33 +1285,28 @@ function loadPacket(
   return packet;
 }
 
-function loadContextUseReceipts(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
-  return loadRecords(db, config, "run_receipt")
-    .map((record) => {
-      if (validateRunReceiptV01(record.payload).status !== "valid") {
-        throw continuityError("operator_pilot_run_receipt_invalid", 422);
-      }
-      const receipt = record.payload as RunReceiptV01;
-      assertEnvelope(record, receipt.workspace_id, receipt.project_id, receipt.integrity.fingerprint, receipt.receipt_id, receipt.recorded_at, receipt.idempotency_key);
-      return receipt;
-    })
-    .filter(
-      (receipt) =>
-        (receipt.compatibility.source_contracts.includes(VNEXT_LOCAL_CONTEXT_USE_PROBE_VERSION_V01) ||
-          receipt.compatibility.source_contracts.includes(
-            VNEXT_OPERATOR_PILOT_LATER_RESULT_INTAKE_CONTRACT_V01,
-          )) &&
-        receipt.task_context_packet_ref?.ref_type === "task_context_packet" &&
-        /^sha256:[a-f0-9]{64}$/.test(receipt.task_context_packet_ref.source_ref!),
-    );
+function validatedContextUseReceiptV01(record: VNextCoreRecordEnvelopeV01): RunReceiptV01 | null {
+  if (validateRunReceiptV01(record.payload).status !== "valid") {
+    throw continuityError("operator_pilot_run_receipt_invalid", 422);
+  }
+  const receipt = record.payload as RunReceiptV01;
+  assertEnvelope(record, receipt.workspace_id, receipt.project_id, receipt.integrity.fingerprint,
+    receipt.receipt_id, receipt.recorded_at, receipt.idempotency_key);
+  const contracts = receipt.compatibility.source_contracts;
+  return (contracts.includes(VNEXT_LOCAL_CONTEXT_USE_PROBE_VERSION_V01) ||
+      contracts.includes(VNEXT_OPERATOR_PILOT_LATER_RESULT_INTAKE_CONTRACT_V01)) &&
+    receipt.task_context_packet_ref?.ref_type === "task_context_packet" &&
+    /^sha256:[a-f0-9]{64}$/.test(receipt.task_context_packet_ref.source_ref!)
+    ? receipt : null;
 }
 
-function loadContextUseReviews(
+function* loadContextUseReviews(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
-  contextUseReceipts: RunReceiptV01[],
-): ContextUseReviewV01[] {
-  return loadRecords(db, config, "context_use_review").map((record) => {
+): Generator<ContextUseReviewV01> {
+  for (const record of iterateVNextCoreRecordsV01(db, {
+    ...config, record_kind: "context_use_review", order: "oldest_first",
+  })) {
     if (validateContextUseReviewV01(record.payload).status !== "valid") {
       throw continuityError("operator_pilot_context_use_review_invalid", 422);
     }
@@ -1535,23 +1495,22 @@ function loadContextUseReviews(
         422,
       );
     }
-    const matchingReceipts = contextUseReceipts.filter(
-      (receipt) =>
-        receipt.receipt_id === review.later_task_run_receipt.receipt_id &&
-        receipt.integrity.fingerprint ===
-          review.later_task_run_receipt.receipt_fingerprint &&
-        receipt.compatibility.source_contracts.includes(
-          VNEXT_OPERATOR_PILOT_LATER_RESULT_INTAKE_CONTRACT_V01,
-        ),
-    );
+    // The Core key (kind, id) is unique. Re-read the scoped relation in
+    // this snapshot rather than retaining and searching every past receipt.
+    const related = readVNextCoreRecordV01(db, {
+      ...config, record_kind: "run_receipt", record_id: review.later_task_run_receipt.receipt_id,
+    });
+    const matchingReceipt = related && validatedContextUseReceiptV01(related);
     if (
-      matchingReceipts.length !== 1 ||
+      !matchingReceipt ||
+      matchingReceipt.integrity.fingerprint !== review.later_task_run_receipt.receipt_fingerprint ||
+      !matchingReceipt.compatibility.source_contracts.includes(VNEXT_OPERATOR_PILOT_LATER_RESULT_INTAKE_CONTRACT_V01) ||
       validateContextUseReviewRelationsV01(
         review,
         priorPacket,
         laterPacket,
         lineageSource,
-        matchingReceipts[0],
+        matchingReceipt,
       ).status !== "valid"
     ) {
       throw continuityError(
@@ -1561,7 +1520,7 @@ function loadContextUseReviews(
     }
     if (review.usage_provenance) {
       const presentation = deriveContextUseReviewPresentationProvenanceV01(
-        matchingReceipts[0]!,
+        matchingReceipt,
       );
       const expectedUsageProvenance = {
         provenance_version: CONTEXT_USE_REVIEW_USAGE_PROVENANCE_VERSION_V01,
@@ -1588,8 +1547,8 @@ function loadContextUseReviews(
         );
       }
     }
-    return review;
-  });
+    yield review;
+  }
 }
 
 function assertEnvelope(

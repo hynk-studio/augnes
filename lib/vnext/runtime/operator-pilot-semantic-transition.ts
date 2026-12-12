@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import type Database from "better-sqlite3";
+import { ProjectWorkPacketHistoryReadErrorV01, readProjectWorkPacketHistoryV01 } from "./project-work-packet-history";
 
 import {
   assertVNextCoreRecordMatchesProtocolPayloadBindingV01,
@@ -1421,20 +1422,19 @@ function findExistingCompiledPacket(
   transition: ReturnType<typeof loadValidatedVNextSemanticTransitionRelationV01>,
   priorPacket: TaskContextPacketV01,
 ): TaskContextPacketV01 | null {
-  const rows = db.prepare(
-    `SELECT record_id FROM vnext_core_records
-     WHERE record_kind = 'task_context_packet'
-       AND workspace_id = ? AND project_id = ?
-       AND record_id <> ?
-     ORDER BY created_at, record_id
-     LIMIT 130`,
-  ).all(
-    transition.receipt.workspace_id,
-    transition.receipt.project_id,
-    priorPacket.packet_id,
-  ) as Array<{ record_id: string }>;
-  if (rows.length > 128) {
-    throw transitionError("operator_pilot_packet_history_bound_exceeded", 422);
+  // The caller owns the apply transaction. Use the same complete, bounded
+  // packet history as the project resume path, including for exact replay.
+  let history: ReturnType<typeof readProjectWorkPacketHistoryV01>;
+  try {
+    history = readProjectWorkPacketHistoryV01(db, transition.receipt);
+  } catch (error) {
+    if (!(error instanceof ProjectWorkPacketHistoryReadErrorV01)) throw error;
+    if (error.reason === "read_budget_exceeded") {
+      throw transitionError("operator_pilot_packet_history_bound_exceeded", 422);
+    }
+    throw transitionError(error.reason === "packet_invalid"
+      ? "operator_pilot_compiled_packet_invalid"
+      : "operator_pilot_compiled_packet_envelope_mismatch", 422);
   }
   const matches: TaskContextPacketV01[] = [];
   const expectedPriorRef = {
@@ -1450,22 +1450,8 @@ function findExistingCompiledPacket(
   const expectedReceiptRef = createStateTransitionReceiptLineageRefV01(
     transition.receipt,
   );
-  for (const row of rows) {
-    const record = readVNextCoreRecordV01(db, {
-      record_kind: "task_context_packet",
-      record_id: row.record_id,
-      workspace_id: transition.receipt.workspace_id,
-      project_id: transition.receipt.project_id,
-    });
-    if (!record) continue;
-    const packet = record.payload as TaskContextPacketV01;
-    if (
-      validateTaskContextPacketV01(packet, {
-        evaluated_at: packet?.generated_at ?? "",
-      }).status !== "valid"
-    ) {
-      throw transitionError("operator_pilot_compiled_packet_invalid", 422);
-    }
+  for (const { packet } of history) {
+    if (packet.packet_id === priorPacket.packet_id) continue;
     const hasPrior = packet.compatibility.source_refs.some(
       (ref) =>
         canonicalizeProtocolValueV01(ref) ===
@@ -1485,14 +1471,6 @@ function findExistingCompiledPacket(
     });
     if (relation.status !== "valid") {
       throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
-    }
-    assertVNextCoreRecordMatchesProtocolPayloadBindingV01(record, {
-      workspace_id: packet.workspace_id,
-      project_id: packet.project_id,
-      fingerprint: packet.integrity.fingerprint,
-    });
-    if (record.record_id !== packet.packet_id || record.created_at !== packet.generated_at) {
-      throw transitionError("operator_pilot_compiled_packet_envelope_mismatch", 422);
     }
     matches.push(packet);
   }
