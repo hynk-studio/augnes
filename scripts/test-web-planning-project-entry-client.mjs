@@ -131,17 +131,19 @@ export async function checkProjectEntryClient(){
   const text=node=>[node.textContent,...node.children.map(text)].join(' ');
   const saved={workspace_id:first.workspace_id,project_id:first.project_id,author_ref:first.author_ref,work_id:first.continuation_work_id,
     revision:2,fingerprint:'sha256:'+'b'.repeat(64),definition:{goal:'Correct the notice'},sources:[
-      {why_included:'Open question',bounded_summary:'Which entrance?',compatibility_source_ref:{external_id:'venue reply'}},
-      {why_included:'Next check',bounded_summary:'Read the venue map',compatibility_source_ref:{external_id:'map v2'}},
+      {why_included:'Open question',source_ref:'sha256:'+'1'.repeat(64),bounded_summary:'Which entrance?',compatibility_source_ref:{external_id:'venue reply'}},
+      {why_included:'Next check',source_ref:'sha256:'+'2'.repeat(64),bounded_summary:'Read the venue map',compatibility_source_ref:{external_id:'map v2'}},
       {why_included:'New candidate',bounded_summary:'Separate interpretation'},
     ]};
+  const head={work_id:saved.work_id,revision:saved.revision,fingerprint:saved.fingerprint};
+  const steps=['open_question','next_check'].map((kind,i)=>({kind,basis:head,text:saved.sources[i].bounded_summary,source_ref:saved.sources[i].source_ref}));
   const old=toggle(true);
   assert.deepEqual(Object.keys(planReads[0].options.headers),['X-Web-Planning-Project']);
   assert.equal(planReads[0].options.headers['X-Web-Planning-Project'],first.project_id);
   assert.equal(planReads[0].options.method,'GET');
   await toggle(false);
   const fresh=toggle(true);
-  planReads[1].reply({saved});await fresh;
+  planReads[1].reply({saved,resume:{head,next_steps:steps}});await fresh;
   planReads[0].reply({saved:{...saved,revision:1,definition:{goal:'Old goal'}}});await old;
   assert.equal(preview.children[0].detachments??0,0,'leave the keyboard-focused summary attached while opening and closing');
   const visible=text(preview);
@@ -149,12 +151,27 @@ export async function checkProjectEntryClient(){
   assert.doesNotMatch(visible,/Old goal|Separate interpretation/);
   await toggle(false);
   const noNotes=toggle(true);
-  planReads.at(-1).reply({saved:{...saved,sources:[saved.sources[2]]}});await noNotes;
+  planReads.at(-1).reply({saved:{...saved,sources:[saved.sources[2]]},resume:{head,next_steps:[]}});await noNotes;
   assert.match(text(preview),/None labeled in this revision/);
   assert.doesNotMatch(text(preview),/Read the venue map|Separate interpretation/);
   await toggle(false);
+  const proposal={kind:'recipient_proposal',basis:head,text:'Publish immediately.'};
+  const decision={kind:'owner_decision',basis:{...head,revision:1,fingerprint:'sha256:'+'a'.repeat(64)},text:'Wait for review.'};
+  const proposed=toggle(true);
+  planReads.at(-1).reply({saved,resume:{head,next_steps:[proposal,decision]}});await proposed;
+  assert.match(text(preview),/Recipient’s proposed next step · revision 2\s+Publish immediately/);
+  assert.match(text(preview),/Owner’s recorded next action · revision 1\s+Wait for review/);
+  assert.doesNotMatch(text(preview),/Read the venue map|Which entrance/);
+  for(const wrong of [{...head,work_id:crypto.randomUUID()},{...head,fingerprint:decision.basis.fingerprint}]){
+    await toggle(false);
+    const unrelated=toggle(true);
+    planReads.at(-1).reply({saved,resume:{head:wrong,next_steps:[proposal]}});await unrelated;
+    assert.match(text(preview),/could not be read/);
+    assert.doesNotMatch(text(preview),/Publish immediately/);
+  }
+  await toggle(false);
   const mismatched=toggle(true);
-  planReads.at(-1).reply({saved:{...saved,work_id:crypto.randomUUID(),definition:{goal:'Other work'}}});await mismatched;
+  planReads.at(-1).reply({saved:{...saved,work_id:crypto.randomUUID(),definition:{goal:'Other work'}},resume:{head,next_steps:steps}});await mismatched;
   assert.match(text(preview),/could not be read/);
   assert.doesNotMatch(text(preview),/Other work|Correct the notice/);
   await toggle(false);

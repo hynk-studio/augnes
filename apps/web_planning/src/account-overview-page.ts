@@ -19,6 +19,11 @@ const statuses: Record<AccountOverviewItem['status'], string> = {
   accepting_return: 'Accepting a return', return_recorded: 'Return recorded', return_closed: 'Returns closed',
 };
 
+const stepLabels: Record<NonNullable<AccountOverviewItem['plan_step']>['kind'], string> = {
+  owner_decision: 'Owner’s recorded next action', recipient_proposal: 'Recipient’s proposed next step',
+  request: 'Next action in the request', return: 'Next action proposed in the return', next_check: 'Continuing plan next step',
+};
+
 function projectActivity(item: AccountOverviewItem): string {
   if (item.role !== 'owner') return '';
   if (item.activity_status === 'scan_limit') {
@@ -35,12 +40,13 @@ function projectActivity(item: AccountOverviewItem): string {
 
 function overviewItem(item: AccountOverviewItem): string {
   const actions = item.actions.map(action => escape(action.charAt(0).toUpperCase() + action.slice(1).replaceAll('_', ' ')));
-  const nextLabel = item.role === 'owner' ? 'Continuing plan next step' : 'Requested next step';
+  const step = item.role === 'owner' ? item.plan_step : undefined;
   return `<li class="context-note"><h3><a href="${escape(item.url)}">${escape(item.title)}</a></h3>
     <p class="record-context">${roles[item.role]} · ${statuses[item.status]}${item.ref ? ` · Revision ${escape(item.ref.revision)}` : ''}</p>
     <dl>${item.role === 'owner' && item.goal ? `<dt>Continuing plan goal</dt><dd>${escape(item.goal)}</dd>` : ''}
     ${item.obligation ? `<dt>Requested work</dt><dd>${escape(item.obligation)}</dd>` : ''}
-    ${item.next_action ? `<dt>${nextLabel}</dt><dd>${escape(item.next_action)}</dd>` : ''}
+    ${step ? `<dt>${stepLabels[step.kind]}</dt><dd>${escape(step.text)}</dd>` : ''}
+    ${item.role === 'participant' && item.next_action ? `<dt>Requested next step</dt><dd>${escape(item.next_action)}</dd>` : ''}
     ${projectActivity(item)}
     ${item.remaining_updates !== undefined ? `<dt>Updates left</dt><dd>${escape(item.remaining_updates)}</dd>` : ''}
     ${item.expires !== undefined ? `<dt>Access expires</dt><dd>${escape(new Date(item.expires).toUTCString())}</dd>` : ''}

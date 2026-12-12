@@ -2,6 +2,7 @@ import type { Access } from './access';
 import { betaEnrollment, betaProjectBindings, currentBetaPrimary, type BetaBindings } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, makeRevision, normalizePayload, workRef, UUID } from './contract';
 import { readWork } from './store';
+import { planStep, type PlanStepFields } from './work-resume';
 
 type ProjectRow={singleton:number;workspace_id:string;project_id:string;author_ref:string;owner_login_hash:string;
   name:string|null;continuation_work_id:string|null;creation_key:string|null;creation_fingerprint:string|null};
@@ -46,19 +47,17 @@ const latestProjectActivity = `(WITH RECURSIVE ids(n,id) AS (
 
 // Plain saves can retain an old instruction after someone recorded a new
 // decision. Show a single selected Next check only when this head introduced it.
-const planNextStep = `COALESCE(NULLIF(r.envelope ->> '$.return_reassessment.next_action',''),
-  NULLIF(r.envelope ->> '$.return_use.next_action',''),NULLIF(r.envelope ->> '$.continuation.next_action',''),
-  NULLIF(r.envelope ->> '$.exchange.next_action',''),(SELECT CASE WHEN COUNT(*)=1 THEN MAX(
+const newNextCheck = `(SELECT CASE WHEN COUNT(*)=1 THEN MAX(
     CASE WHEN r.revision=1 OR NOT EXISTS (
       SELECT 1 FROM web_planning_revision prior,json_each(prior.envelope,'$.sources') previous
       WHERE prior.workspace_id=r.workspace_id AND prior.project_id=r.project_id AND prior.work_id=r.work_id
         AND prior.revision=r.revision-1 AND previous.value ->> '$.source_ref'=source.value ->> '$.source_ref')
     THEN source.value ->> '$.bounded_summary' END) END FROM json_each(r.envelope,'$.sources') source
-    WHERE source.value ->> '$.why_included'='Next check'))`;
+    WHERE source.value ->> '$.why_included'='Next check')`;
 
-type ProjectSummary = ProjectRow & {
+type ProjectSummary = ProjectRow & PlanStepFields & {
   continuation_available:number; revision?:number|null; fingerprint?:string|null; goal?:string|null;
-  next_action?:string|null; activity?:string|null;
+  activity?:string|null;
 };
 
 function activitySummary(serialized:string|null|undefined) {
@@ -81,7 +80,10 @@ async function projectRows(s:Access,cursor:string,withSummary:boolean){
   // continuing plan and the newest visible work head in that same owner scope.
   const columns = withSummary
     ? `r.revision IS NOT NULL AS continuation_available,r.revision,r.fingerprint,r.envelope ->> '$.definition.goal' AS goal,
-       ${planNextStep} AS next_action, ${latestProjectActivity} AS activity`
+       COALESCE(r.envelope ->> '$.return_reassessment.next_action',r.envelope ->> '$.return_use.next_action') AS owner_action,
+       r.envelope ->> '$.continuation.next_action' AS recipient_action, r.envelope ->> '$.exchange.kind' AS exchange_kind,
+       r.envelope ->> '$.exchange.next_action' AS exchange_action, ${newNextCheck} AS next_check,
+       ${latestProjectActivity} AS activity`
     : `(EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=w.workspace_id
         AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id) AND ${unErased}) AS continuation_available`;
   const latest = withSummary ? `LEFT JOIN web_planning_revision r ON r.workspace_id=w.workspace_id
@@ -104,9 +106,13 @@ export async function listProjects(s:Access,cursor=''){
 
 export async function projectSummaries(s:Access,cursor:string) {
   const {rows,next}=await projectRows(s,cursor,true);
-  return {items:rows.map(row=>({...view(s,row),revision:row.revision,fingerprint:row.fingerprint,goal:row.goal,
-    next_action:row.next_action && [...row.next_action].length<=500 ? row.next_action : undefined,
-    ...activitySummary(row.activity)})),next};
+  return {items:rows.map(row=>{
+    const ref=row.continuation_work_id && row.revision && row.fingerprint
+      ? workRef({work_id:row.continuation_work_id,revision:row.revision,fingerprint:row.fingerprint}) : undefined;
+    const step=ref && planStep(row,ref);
+    return {...view(s,row),ref,goal:row.goal,plan_step:step && [...step.text].length<=500 ? step : undefined,
+      ...activitySummary(row.activity)};
+  }),next};
 }
 export async function createProject(s:Access,input:Record<string,unknown>){
   if(!s.projectEntry)fail('scope_denied',403);

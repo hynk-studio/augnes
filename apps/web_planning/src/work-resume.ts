@@ -17,20 +17,42 @@ function attachment(row:Revision, kind:FileKind, index:number, shared?:SharedAcc
     download:prefix + '/' + kind + '/' + row.revision + '/' + row.fingerprint.slice(7) + '/' + index };
 }
 
+// The account view reads only the designated head. Keep the attribution of
+// that one revision identical to the steps recovered from a full history.
+export type PlanStep = {
+  kind:'owner_decision'|'recipient_proposal'|'request'|'return'|'next_check';
+  text:string;
+  basis:WorkRef;
+};
+export type PlanStepFields = {
+  owner_action?:string|null; recipient_action?:string|null;
+  exchange_kind?:string|null; exchange_action?:string|null; next_check?:string|null;
+};
+export function planStep(row:PlanStepFields, basis:WorkRef):PlanStep|undefined {
+  if (row.owner_action) return {kind:'owner_decision', text:row.owner_action, basis};
+  if (row.recipient_action) return {kind:'recipient_proposal', text:row.recipient_action, basis};
+  if (row.exchange_action && (row.exchange_kind==='request' || row.exchange_kind==='return'))
+    return {kind:row.exchange_kind, text:row.exchange_action, basis};
+  if (row.next_check) return {kind:'next_check', text:row.next_check, basis};
+}
+
 function nextSteps(chain:Revision[]) {
   const head = chain.at(-1)!;
   const questions = followUpView(chain).follow_up_questions ?? [];
   type Question = (typeof questions)[number];
-  const steps:{kind:string; text:string; basis:WorkRef; follow_up?:Question}[] = [];
-  const record = (row:Revision, kind:string, text:string) => steps.push({kind, text, basis:reference(row)});
+  const steps:{kind:PlanStep['kind']|'open_question'|'comparison_question'|'follow_up'; text:string; basis:WorkRef; follow_up?:Question; source_ref?:string}[] = [];
   const owner = chain.findLast(r => r.return_use || r.return_reassessment);
-  if (owner) record(owner, 'owner_decision', (owner.return_reassessment ?? owner.return_use)!.next_action);
   const exchange = chain.findLast(r => r.exchange);
-  if (exchange?.exchange?.next_action && exchange.revision > (owner?.revision ?? 0))
-    record(exchange, exchange.exchange.kind, exchange.exchange.next_action);
   const report = chain.findLast(r => r.continuation);
-  if (report?.continuation && report.revision > (owner?.revision ?? 0))
-    record(report, 'recipient_proposal', report.continuation.next_action);
+  for (const row of [owner, exchange, report]) {
+    if (!row || row.revision < (owner?.revision ?? 0)) continue;
+    const step = planStep({
+      owner_action:(row.return_reassessment ?? row.return_use)?.next_action,
+      recipient_action:row.continuation?.next_action,
+      exchange_kind:row.exchange?.kind, exchange_action:row.exchange?.next_action,
+    },reference(row));
+    if (step) steps.push(step);
+  }
   // An ordinary save can carry an old note verbatim. Use its last selection
   // boundary so a copied waiting instruction cannot overtake a later decision.
   const lastDecision = Math.max(0, ...steps.map(s => s.basis.revision));
@@ -40,13 +62,14 @@ function nextSteps(chain:Revision[]) {
     const question = questions.find(q => q.ref.source_ref === note.source_ref);
     if (question) steps.push({kind:'follow_up',text:question.question,basis:reference(chain[index]),follow_up:question});
     else if (chain[index].revision > lastDecision || !lastDecision)
-      record(chain[index], note.why_included === 'Next check' ? 'next_check' : 'open_question', note.bounded_summary ?? '');
+      steps.push({kind:note.why_included === 'Next check' ? 'next_check' : 'open_question',
+        text:note.bounded_summary ?? '', basis:reference(chain[index]), source_ref:note.source_ref ?? undefined});
   }
   if (head.relations?.review?.next_question) {
     let index = chain.length - 1;
     while (index > 0 && equal(chain[index-1].relations?.review ?? null, head.relations.review)) index--;
     if (chain[index].revision > lastDecision || !lastDecision)
-      record(chain[index], 'comparison_question', head.relations.review.next_question);
+      steps.push({kind:'comparison_question',text:head.relations.review.next_question,basis:reference(chain[index])});
   }
   return steps.sort((a,b) => b.basis.revision-a.basis.revision);
 }

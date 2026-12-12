@@ -118,6 +118,8 @@ Open **Account overview** in the signed-in workspace, or read `GET /api/account/
 | `shared` | Reopen shared work and its stated obligation. A contributor can add an update while the grant has an allowance left. |
 | `requests` | Read the disclosed brief, see whether it still accepts a return, or reopen the participant's own saved return. |
 
+For an owned project, `plan_step` identifies the step recorded on the current revision by `kind`, `text` and its exact work reference in `basis`. Only an `owner_decision` or a newly selected `next_check` also appears in `next_action`. A `recipient_proposal`, `request` or `return` retains its own meaning even when the reader owns the project. To see earlier steps still relevant to the plan, open the saved plan preview or resume the work. Both use `resume.next_steps` and show each step’s originating revision.
+
 Each section returns `available`, `items` and its own `next` cursor. A fresh assistant can follow `?section=shared&cursor=…` or the CLI equivalent `overview shared CURSOR` to continue that section. A section marked unavailable cannot establish that the account has zero work. The overview reports the account's actions in the ordinary workspace. The overview reader itself has read access. Private and public recipient ingress retain their respective project-access rules.
 
 An owner can see the latest saved work across up to 16 visible works in each project. Above that bound the overview returns `activity_status: "scan_limit"` and the project link. The designated plan remains available according to its own reference. Shared readers and invitees see only the work or request shared with them.

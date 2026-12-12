@@ -15,13 +15,14 @@ const api = '/api/account/overview';
 const page = '/account/overview';
 const workPath = saved => '/api/work/' + saved.work_id;
 
-async function overviewCli(server, ...args) {
+const overviewCli = (server, ...args) => overviewFor(server, server.env.LOCAL_PARTICIPANT_SESSION, ...args);
+async function overviewFor(server, session, ...args) {
   let output = '', errors = '';
   const result = await runCanonicalChild({
     suite: 'web-planning', label: 'account overview', command: process.execPath,
     args: ['apps/augnes_apps/scripts/file-exchange.mjs', 'overview', ...args],
     env: { PATH: process.env.PATH, AUGNES_WEB_ORIGIN: server.origin,
-      AUGNES_WEB_FIXTURE_COOKIE: 'web_planning_local=' + server.env.LOCAL_PARTICIPANT_SESSION },
+      AUGNES_WEB_FIXTURE_COOKIE: 'web_planning_local=' + session },
     timeoutMs: 15000, stdout: { write: chunk => { output += chunk; } }, stderr: { write: chunk => { errors += chunk; } },
   });
   assert.equal(canonicalChildAcceptanceFailure(result, { requireNaturalExit: true }), null, errors);
@@ -102,6 +103,7 @@ test('the signed-in overview and a fresh CLI show the same account roles, curren
     assert.equal(project.status, 'saved');
     assert.equal(project.goal, current.definition.goal);
     assert.equal(project.next_action, nextCheck);
+    assert.deepEqual(project.plan_step, {kind:'next_check', text:nextCheck, basis:reference(current)});
     assert.deepEqual(project.ref, reference(current));
     assert.deepEqual(project.actions, ['open_project', 'resume_work']);
     assert.equal(project.url, '/?project=' + self.project.project_id + '#work=' + current.work_id);
@@ -158,8 +160,24 @@ test('the signed-in overview and a fresh CLI show the same account roles, curren
 
     // Use the offered links and the actual grant holders' ordinary write paths.
     const contributor = await projectSession(server, 'B', issued.project, writing.url);
+    const proposed = 'Publish <immediately> & notify.';
     const update = (await ok(contributor, '/api/continuation/' + writer.id + '/save', { request_key: randomUUID(),
-      expected: headBinding(issued.saved), report: 'Counted the seats.', next_action: 'Check the access ramp.' })).saved;
+      expected: headBinding(issued.saved), report: 'Counted the seats.', next_action: proposed })).saved;
+    const ownerView = await ok(issuerAccount, api + '?section=owned');
+    assert.deepEqual(await overviewFor(server, server.env.LOCAL_SESSION, 'owned'), ownerView);
+    const [plan] = ownerView.sections.owned.items;
+    assert.equal(plan.role, 'owner');
+    assert.equal(plan.next_action, undefined);
+    assert.deepEqual(plan.plan_step, {kind:'recipient_proposal', text:proposed, basis:reference(update)});
+    assert.deepEqual(plan.actions, ['open_project', 'resume_work']);
+    for (const url of ['/api/project/continuation', workPath(update)]) {
+      const {resume} = await ok(issuer, url);
+      assert.deepEqual(resume.head, plan.ref);
+      assert.deepEqual(resume.next_steps, [plan.plan_step]);
+    }
+    const ownerPage = await ok(issuerAccount, page + '?section=owned');
+    assert(ownerPage.includes('Recipient’s proposed next step</dt><dd>Publish &lt;immediately&gt; &amp; notify.'));
+    assert(!ownerPage.includes('Continuing plan next step'));
     const participant = await participantClient(server, invitation.id);
     const committed = await ok(participant, '/save', { project_id: issued.project.project_id, request_key: randomUUID(), expected: event.head,
       kind: 'return', basis: event.item.ref, message: 'Returned the notice.', next_action: 'Check the wording.', files: [textFile('notice.txt', 'REVIEW_BYTES')] });
@@ -177,11 +195,25 @@ test('the signed-in overview and a fresh CLI show the same account roles, curren
     assert.equal(responses.get(sibling.id).status, 'return_closed');
     assert.deepEqual(responses.get(sibling.id).actions, ['read_request']);
     assert(!JSON.stringify(reread).includes('REVIEW_BYTES'));
+    assert(!JSON.stringify(reread).includes(proposed));
+
+    // Editing another field retains the proposal at its own revision in the
+    // complete view. The head-only overview must not resurrect an old check.
+    const edit = planningDraft(update);
+    edit.definition.goal = 'Review the seating report.';
+    const editTicket = await ok(issuer, workPath(update) + '/ticket', {...edit, expected:headBinding(update)});
+    const edited = (await ok(issuer, workPath(update) + '/save', {...edit, ticket:editTicket.ticket})).saved;
+    const [changed] = (await ok(issuerAccount, api + '?section=owned')).sections.owned.items;
+    assert.deepEqual(changed.ref, reference(edited));
+    assert.equal(changed.next_action, undefined);
+    assert.equal(changed.plan_step, undefined);
+    assert.deepEqual((await ok(issuer, '/api/project/continuation')).resume.next_steps, [plan.plan_step]);
+    const beforeRestriction = await ok(reviewerAccount, api);
 
     await server.setOptions({ bindings: { ...server.env, PROJECT_ADMITTED_EMAILS: '[]' } });
     const restricted = await overviewCli(server);
     assert.deepEqual(restricted.sections.owned, { available: false, items: [], next: null });
-    assert.deepEqual(restricted.sections.shared, reread.sections.shared);
+    assert.deepEqual(restricted.sections.shared, beforeRestriction.sections.shared);
     assert.deepEqual(restricted.sections.requests, reread.sections.requests);
     const ordinary = await participantClient(server, invitation.id);
     assert.equal((await ok(ordinary, '')).items[0].message, request.title);
