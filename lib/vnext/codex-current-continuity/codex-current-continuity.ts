@@ -162,6 +162,50 @@ export async function readCodexCurrentContinuitySnapshotV01(
 ): Promise<CodexCurrentContinuitySnapshotReadV01> {
   const generatedAt = input.generated_at ?? (dependencies.now ?? (() => new Date().toISOString()))();
   requireTimestampV01(generatedAt);
+  const viewedProjectId = input.viewed_project_id ?? null;
+  const locate = () => readContinuityTargetV01(db, viewedProjectId, generatedAt);
+  const inspected = db.transaction(locate)();
+  if ("projection" in inspected) return inspected;
+
+  // Do not hold a new SQLite transaction over asynchronous filesystem work.
+  let rootAvailability: ProjectRootAvailabilityV01;
+  try {
+    rootAvailability = await (dependencies.read_root_availability ?? readRootAvailabilityV01)(
+      inspected.registration.root_binding.local_root.normalized_path,
+    );
+  } catch {
+    rootAvailability = "inspection_error";
+  }
+
+  // Revalidate the target and read every owner in one synchronous snapshot.
+  // Inside a caller's transaction these are savepoints. The caller may have
+  // changed its own selection while the filesystem inspection was pending.
+  return db.transaction(() => {
+    const current = locate();
+    if (
+      "projection" in current ||
+      current.scope.workspace_id !== inspected.scope.workspace_id ||
+      current.scope.project_id !== inspected.scope.project_id ||
+      (viewedProjectId === null && current.active?.selection_revision !== inspected.active?.selection_revision) ||
+      canonicalizeProtocolValueV01(current.registration.root_binding) !== canonicalizeProtocolValueV01(inspected.registration.root_binding)
+    ) {
+      return finalizeV01(unavailableProjectV01(generatedAt, "Project selection or registration changed. Read continuity again."), null);
+    }
+    return projectContinuitySnapshotV01(db, current, viewedProjectId, generatedAt, rootAvailability, dependencies);
+  })();
+}
+
+interface ContinuityTargetV01 {
+  scope: ContinuityProjectScopeV01;
+  active: ReturnType<typeof readActiveProjectSelectionV01>;
+  registration: NonNullable<ReturnType<typeof readCanonicalProjectWithRootV01>>;
+}
+
+function readContinuityTargetV01(
+  db: Database.Database,
+  viewedProjectId: string | null,
+  generatedAt: string,
+): ContinuityTargetV01 | CodexCurrentContinuitySnapshotReadV01 {
   let workspace: ReturnType<typeof readDefaultWorkspaceIdentityV01>;
   try {
     workspace = readDefaultWorkspaceIdentityV01(db);
@@ -179,7 +223,7 @@ export async function readCodexCurrentContinuitySnapshotV01(
   } catch {
     return finalizeV01(unavailableProjectV01(generatedAt, "Active project selection could not be read."), null);
   }
-  const targetProjectId = input.viewed_project_id ?? active?.project_id ?? null;
+  const targetProjectId = viewedProjectId ?? active?.project_id ?? null;
   if (!targetProjectId) {
     const projection = emptyProjectionV01(generatedAt, "no_active_project");
     return finalizeV01(projection, {
@@ -201,17 +245,18 @@ export async function readCodexCurrentContinuitySnapshotV01(
   if (!registration) {
     return finalizeV01(unavailableProjectV01(generatedAt, "The selected project identity or root binding is unavailable."), null);
   }
+  return { scope: { workspace_id: workspace.workspace_id, project_id: targetProjectId }, active, registration };
+}
 
-  const scope = { workspace_id: workspace.workspace_id, project_id: targetProjectId };
-  let rootAvailability: ProjectRootAvailabilityV01;
-  try {
-    rootAvailability = await (dependencies.read_root_availability ?? readRootAvailabilityV01)(
-      registration.root_binding.local_root.normalized_path,
-    );
-  } catch {
-    rootAvailability = "inspection_error";
-  }
-  const isActive = active?.project_id === targetProjectId;
+function projectContinuitySnapshotV01(
+  db: Database.Database,
+  { scope, active, registration }: ContinuityTargetV01,
+  viewedProjectId: string | null,
+  generatedAt: string,
+  rootAvailability: ProjectRootAvailabilityV01,
+  dependencies: Partial<Omit<CodexCurrentContinuityDependenciesV01, "open_database">>,
+): CodexCurrentContinuitySnapshotReadV01 {
+  const isActive = active?.project_id === scope.project_id;
   const projectStatus = !isActive
     ? "inactive_project" as const
     : rootAvailability === "available"
@@ -219,8 +264,8 @@ export async function readCodexCurrentContinuitySnapshotV01(
       : "active_project_root_unavailable" as const;
   const projectKey = createProtocolSha256V01(canonicalizeProtocolValueV01({
     purpose: "codex-current-continuity-public-project-key.v0.1",
-    workspace_id: workspace.workspace_id,
-    project_id: targetProjectId,
+    workspace_id: scope.workspace_id,
+    project_id: scope.project_id,
   }));
 
   const { projection: workInitialization, packet: validatedPacket, task_origin_fingerprint: taskOriginFingerprint } = readProjectWorkInitializationSnapshotV01(db, scope, {
@@ -232,7 +277,7 @@ export async function readCodexCurrentContinuitySnapshotV01(
   );
   const lineageConfig = configuredOperator ?? syntheticReadConfigV01(scope);
   const work = readCurrentWorkV01(db, workInitialization, lineageConfig, generatedAt, {
-    is_active: isActive || input.viewed_project_id != null,
+    is_active: isActive || viewedProjectId !== null,
     root_available: rootAvailability === "available",
     operator_config_available: configuredOperator !== null,
   });
@@ -331,7 +376,7 @@ export async function readCodexCurrentContinuitySnapshotV01(
     result.public.currentness === "unavailable_or_ambiguous" ||
     review.public.state === "review_source_unavailable_or_inconsistent";
   const nextAction = chooseCodexCurrentContinuityNextActionV01({
-    project_status: input.viewed_project_id != null ? (rootAvailability === "available" ? "active_project" : "active_project_root_unavailable") : projectStatus,
+    project_status: viewedProjectId !== null ? (rootAvailability === "available" ? "active_project" : "active_project_root_unavailable") : projectStatus,
     work: work.public,
     execution: execution.public,
     result: result.public,
@@ -365,12 +410,12 @@ export async function readCodexCurrentContinuitySnapshotV01(
   const bindingMaterial = sourceUnavailable
     ? null
     : {
-        workspace_id: workspace.workspace_id,
-        ...(input.viewed_project_id != null
+        workspace_id: scope.workspace_id,
+        ...(viewedProjectId !== null
           ? { project_work_binding: workInitialization.project_work_binding ?? null }
           : { active_project_id: active?.project_id ?? null, selection_revision: active?.selection_revision ?? null }),
-        viewed_project_id: input.viewed_project_id ?? null,
-        project_id: targetProjectId,
+        viewed_project_id: viewedProjectId,
+        project_id: scope.project_id,
         project_fingerprint: createProtocolSha256V01(canonicalizeProtocolValueV01(registration.project)),
         root_binding_fingerprint: createProtocolSha256V01(canonicalizeProtocolValueV01(registration.root_binding)),
         root_availability: rootAvailability,

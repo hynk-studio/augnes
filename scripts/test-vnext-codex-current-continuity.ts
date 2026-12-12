@@ -58,6 +58,7 @@ import {
   createCodexCurrentContinuitySnapshotBindingV01,
   loadCodexCurrentContinuityV01,
   readCodexCurrentContinuityV01,
+  readCodexCurrentContinuitySnapshotV01,
 } from "../lib/vnext/codex-current-continuity/codex-current-continuity";
 import {
   CODEX_CURRENT_CONTINUITY_ACCESS_POLICY_V01,
@@ -67,6 +68,7 @@ import {
   getOrCreateCanonicalProjectForLocalRootV01,
   getOrCreateDefaultWorkspaceIdentityV01,
   normalizeLocalProjectRootRefV01,
+  rebindCanonicalProjectLocalRootV01,
 } from "../lib/vnext/persistence/project-identity-registry";
 import {
   readActiveProjectSelectionV01,
@@ -144,6 +146,7 @@ void main().catch((error) => {
 
 async function main(): Promise<void> {
   try {
+    await assertSelectionReadCoherenceV01();
     await assertExactOwnerStatesV01();
     await assertManagedRunPacketBindingsV01();
     await assertManagedLiveSourceCoherenceV01();
@@ -160,6 +163,7 @@ async function main(): Promise<void> {
       route_and_cli_thin_adapters: true,
       runtime_fallback: false,
       snapshot_binding_deterministic: true,
+      concurrent_selection_and_work_coherent: true,
       result_packet_binding_exact: true,
       review_relations_exact: true,
       zero_database_writes: true,
@@ -1423,6 +1427,134 @@ function credentialFromCookieV01(
       },
     }),
   );
+}
+
+async function assertSelectionReadCoherenceV01(): Promise<void> {
+  const a = createFixtureV01("selection-read", "30000000-0000-4000-8000-000000000081");
+  const reader = new Database(a.db.name, { readonly: true, fileMustExist: true });
+  try {
+    reader.pragma("query_only = ON");
+    const b = registerProjectV01(a.db, a.workspace_id, path.join(ROOT, "selection-other"),
+      "Other selection", "30000000-0000-4000-8000-000000000082").project.project_id;
+    const selection = () => readActiveProjectSelectionV01(a.db, a.workspace_id)!;
+    const select = (project_id: string) => {
+      const old = selection();
+      selectActiveProjectV01(a.db, {
+        workspace_id: a.workspace_id, project_id, expected_project_id: old.project_id,
+        expected_revision: old.selection_revision, now: "2026-08-03T00:00:02.000Z",
+      });
+    };
+    const initial = defineInitialProjectWorkV01(a.db, {
+      config: a.config, credential: authenticatedSessionV01(a, "selection-read"), clock: fixedClockV01(LATER),
+      request: {
+        action: "define_initial_project_work", workspace_id: a.workspace_id, project_id: a.project_id,
+        expected_active_project_id: a.project_id, expected_active_selection_revision: selection().selection_revision,
+        expected_initialization_state: "not_defined", goal: "Before selection change",
+        success_criteria: ["Keep selection and work together"], non_goals: [],
+      },
+    });
+    const deps = dependenciesV01(a.config);
+    const input = { generated_at: "2026-08-03T00:00:04.000Z" };
+    const before = await readCodexCurrentContinuitySnapshotV01(reader, input, deps);
+    assert.equal(before.projection.current_work.goal, initial.packet.task.goal);
+    const request = {
+      ...revisionRequestV01(a, initial.packet),
+      expected_project_work_binding: before.work_initialization!.project_work_binding!,
+    };
+    // Hold only the physical inspection. A second connection must be able to
+    // commit while the read is waiting, including with SQLite's rollback journal.
+    const duringInspection = async (write: () => void, viewed_project_id?: string) => {
+      const gate = Promise.withResolvers<"available">();
+      let inspections = 0;
+      const pending = readCodexCurrentContinuitySnapshotV01(reader, { ...input, viewed_project_id }, {
+        ...deps, read_root_availability: () => { inspections++; return gate.promise; },
+      });
+      try {
+        assert.equal(inspections, 1);
+        assert.equal(reader.inTransaction, false);
+        write();
+      } finally {
+        gate.resolve("available");
+      }
+      const result = await pending;
+      assert.equal(inspections, 1);
+      assert.equal(reader.inTransaction, false);
+      return result;
+    };
+    const interrupted = await duringInspection(() => {
+      select(b);
+      revisePreExecutionProjectWorkV01(a.db, {
+        config: a.config, credential: credentialFromCookieV01(initial.session_admission.cookie_value),
+        request, clock: fixedClockV01("2026-08-03T00:00:03.000Z"),
+      });
+    });
+    const current = await readCodexCurrentContinuityV01(reader, input, deps);
+    const explicit = await readCodexCurrentContinuityV01(reader, { ...input, viewed_project_id: a.project_id }, deps);
+    assert.equal(current.snapshot.status, "exact");
+    assert.equal(current.project.display_name, "Other selection");
+    assert.equal(current.current_work.goal, null);
+    assert.equal(explicit.project.active, false);
+    assert.equal(explicit.current_work.goal, request.goal);
+    assert.equal(explicit.snapshot.status, "exact");
+    assert.equal(interrupted.projection.source_status, "unavailable",
+      "The revised goal has never existed under the original active selection");
+    assert.equal(interrupted.projection.snapshot.binding, null);
+    assert.equal(interrupted.projection.current_work.goal, null);
+    assert.equal(interrupted.projection.current_work.start_eligible, false);
+    assert.equal(interrupted.projection.next_action.kind, "unavailable");
+    assert.equal(interrupted.binding_material, null);
+    assert.equal(interrupted.work_initialization, null);
+    assert.equal(interrupted.validated_packet, null);
+    assert.equal(interrupted.task_origin_fingerprint, null);
+
+    // Explicit access still follows A and reports selection metadata from the
+    // same snapshot. An unrelated selection change cannot invalidate its seal.
+    const scoped = await duringInspection(() => select(a.project_id), a.project_id);
+    assert.equal(scoped.projection.snapshot.binding, explicit.snapshot.binding);
+    assert.equal(scoped.projection.project.active, true);
+    assert.equal(scoped.projection.project.selection_revision, selection().selection_revision);
+    const aba = await duringInspection(() => { select(b); select(a.project_id); });
+    assert.equal(aba.projection.snapshot.status, "unavailable");
+    assert.equal(aba.projection.current_work.start_eligible, false);
+    const refreshed = await readCodexCurrentContinuityV01(reader, input, deps);
+    assert.equal(refreshed.snapshot.status, "exact");
+    assert.equal(refreshed.project.selection_revision, selection().selection_revision);
+    assert.equal(refreshed.current_work.goal, request.goal);
+
+    // A caller-owned transaction can see its own intervening changes. The
+    // reader must revalidate those too, without committing or rolling them back.
+    const held = selection();
+    a.db.exec("BEGIN");
+    try {
+      const changed = await readCodexCurrentContinuitySnapshotV01(a.db, input, {
+        ...deps, read_root_availability: async () => { select(b); return "available"; },
+      });
+      assert.equal(a.db.inTransaction, true);
+      assert.equal(selection().project_id, b);
+      assert.equal(changed.projection.snapshot.status, "unavailable");
+      assert.equal(changed.projection.current_work.goal, null);
+      assert.equal(changed.binding_material, null);
+    } finally {
+      if (a.db.inTransaction) a.db.exec("ROLLBACK");
+    }
+    assert.deepEqual(selection(), held);
+
+    // Even an explicit read cannot reuse a probe for a different root binding.
+    const replacement = path.join(ROOT, "replacement-root");
+    mkdirSync(replacement);
+    const rebound = await duringInspection(() => {
+      rebindCanonicalProjectLocalRootV01(a.db, {
+        workspace_id: a.workspace_id, project_id: a.project_id,
+        local_root: normalizeLocalProjectRootRefV01(replacement, { base_path: ROOT }),
+      }, { now: () => input.generated_at });
+    }, a.project_id);
+    assert.equal(rebound.projection.snapshot.status, "unavailable");
+    assert.equal(rebound.projection.project.root_availability, "not_available");
+    assert.equal(rebound.validated_packet, null);
+  } finally {
+    reader.close();
+    a.db.close();
+  }
 }
 
 async function assertExactOwnerStatesV01(): Promise<void> {
