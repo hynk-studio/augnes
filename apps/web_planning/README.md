@@ -2765,9 +2765,12 @@ per-file ceiling exceeds its largest 39,801-byte result by over six times, while
 history can keep 16 distinct versions/bodies. Four wholly replaced four-file
 bundles reach the count limit even before the byte limit; additional planning
 revisions do not promise additional complete file replacements. Reused bytes are charged once in
-history, never globally shared across works. Planning Draft capacity retains its
-original meaning; file selection counts/sizes are separate and retained-history
-admission is checked on Save. Refusals preserve edits and identify the limiting
+history, never globally shared across works. **Draft capacity** shows how many
+distinct file contents and bytes are already saved, with the remaining budget for
+each. The API reports these totals in `history.file_contents` and `history.file_bytes`.
+Exchange history uses the applicable exchange byte budget. The planning fit
+still covers notes and work definition separately. Save checks the proposed file
+selection against retained history. Refusals preserve edits and identify the limiting
 quantity. The UI does not claim that a planning fit reserves file storage.
 
 `files.ts` owns closed file descriptors and strict base64 decoding. v0.3 adds an

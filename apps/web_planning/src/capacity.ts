@@ -2,6 +2,7 @@ import { inspectInitialProjectWorkDefinitionV01 } from "../../../lib/intake/work
 import { buildSelectedWorkSourceEntry, inspectSelectedWorkSources, SELECTED_WORK_SOURCE_LIMITS } from "../../../lib/intake/selected-work-source-comparison";
 import { INITIAL_PROJECT_WORK_LIMITS_V01 } from "../../../types/vnext/project-work-initialization";
 import { canonical, exact, headBinding, HISTORY_READ_BYTES, HISTORY_READ_ROWS, RELATION_BYTES, REQUEST_BYTES, validateRetainedIncorporations, type Payload, type Revision, type Scope } from "./contract";
+import { historyFileUsage, HISTORY_FILES } from "./files";
 import { inspectEditedPayload } from "./relations";
 
 export const CAPACITY_FORMAT = "web_planning_capacity.v0.2";
@@ -63,6 +64,7 @@ export function inspectDraftCapacity(scope: Scope, input: {definition: unknown; 
   }
   // Draft fit describes planning material, not a reservation for history or
   // file storage. Admission checks the complete proposed history on Save.
+  const retained=historyFileUsage(chain);
   const noop=!!(payload && previous?.relations && canonical(payload)===canonical({definition:previous.definition,sources:previous.sources,relations:previous.relations}));
   return {
     format:CAPACITY_FORMAT, expected:headBinding(previous), fits:issues.length===0 && !!payload, issues,
@@ -72,6 +74,7 @@ export function inspectDraftCapacity(scope: Scope, input: {definition: unknown; 
       text_bytes:selectedTextBytes,metadata_bytes:selectionBytes===null?null:selectionBytes-selectedTextBytes!},
     definition:quantity(definitionBytes,INITIAL_PROJECT_WORK_LIMITS_V01.definition_bytes),
     relations:quantity(relationBytes,RELATION_BYTES),
-    history:{revisions:previous?.revision??0,read_row_limit:HISTORY_READ_ROWS,read_byte_limit:HISTORY_READ_BYTES}, noop, request_byte_limit:REQUEST_BYTES,
+    history:{revisions:previous?.revision??0,read_row_limit:HISTORY_READ_ROWS,read_byte_limit:HISTORY_READ_BYTES,
+      file_contents:quantity(retained.contents.size,HISTORY_FILES),file_bytes:quantity(retained.bytes,retained.byteLimit)}, noop, request_byte_limit:REQUEST_BYTES,
   };
 }
