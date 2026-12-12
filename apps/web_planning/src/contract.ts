@@ -20,7 +20,7 @@ export const RELATION_EXPORT_FORMAT = "web_planning_export.v0.2";
 export const RELATION_COMPATIBILITY = "web-planning/2";
 // Operation budgets, not a persisted revision-number/lifetime constraint. Keep
 // a complete envelope array portable through the existing 1.5 MB JSON route
-// (and, with at most 1,398,144 base64 body bytes, the 3 MB file route).
+// (and, with base64, per-body padding and 1,024 descriptors, the 3 MB file route).
 export const HISTORY_READ_ROWS = 1_024;
 export const HISTORY_READ_BYTES = 1_400_000;
 export const canonicalBytes = (value: unknown) => new TextEncoder().encode(canonical(value)).byteLength;

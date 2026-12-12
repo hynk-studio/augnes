@@ -74,8 +74,15 @@ export async function checkLargeExchanges({start,client,newWork,save,passed}){
   const later=(await accepted(c.request(path+'/exchanges/save',{...fresh,files:[upload('inspection.log',broken)]}))).item;
   await refused(page(c,later.files[0],0),'unsupported_text_encoding');
   assert.equal((await accepted(page(c,original,match.start))).text,match.text);
+  // Exercise multiple inline BLOB packs together with the existing multipart bodies.
+  let head=later.ref;
+  for(let n=0;n<2;n++){
+    const additions=Array.from({length:7},(_,i)=>upload('record-'+i+'.txt',Buffer.alloc(90_000,40+n*7+i)));
+    const response=await accepted(c.request(path+'/exchanges/save',{...fresh,expected:{revision:head.revision,fingerprint:head.fingerprint},request_key:randomUUID(),files:additions}));
+    head=response.item.ref;
+  }
   const backup=await accepted(c.request(path+'/export'));assert.equal(backup.format,'web_planning_export.v0.6');
-  assert.equal(backup.revisions[1].format,'web_planning_revision.v0.6');assert.equal(backup.files.length,5);
+  assert.equal(backup.revisions[1].format,'web_planning_revision.v0.6');assert.equal(backup.files.length,19);
   const dest=await start('complete-originals-restored'),dc=await client(dest),restore=value=>dc.request('/api/reconstruct-exchange',{confirm:'reconstruct-empty-store',export:value});
   await refused(restore({...backup,fingerprint:'sha256:'+'0'.repeat(64)}),'export_integrity');
   await accepted(restore(backup));assert.deepEqual(await accepted(dc.request(path+'/export')),backup);
@@ -83,7 +90,7 @@ export async function checkLargeExchanges({start,client,newWork,save,passed}){
   const separate=await make(dc,'Unrelated inventory'),other='/api/work/'+separate.work_id;
   const changed=await dest.db.prepare('DELETE FROM web_planning_file_part WHERE work_id=? AND digest=? AND ordinal=1').bind(initial.work_id,original.digest).run();assert.equal(changed.meta.changes,1);
   await refused(page(dc,original,0),'file_content_integrity');await refused(dc.request(path+'/export'),'file_content_integrity');
-  await accepted(dc.request(path+'/erase',{expected:{revision:later.ref.revision,fingerprint:later.ref.fingerprint},confirm:'erase-whole-work'}));
+  await accepted(dc.request(path+'/erase',{expected:{revision:head.revision,fingerprint:head.fingerprint},confirm:'erase-whole-work'}));
   for(const t of ['file','file_part','revision'])assert.equal((await dest.db.prepare('SELECT count(*) n FROM web_planning_'+t+' WHERE work_id=?').bind(initial.work_id).first()).n,0);
   assert.equal((await accepted(dc.request(other))).saved.fingerprint,separate.fingerprint);
   await refused(dc.request(path),'work_erased');

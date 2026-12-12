@@ -3,7 +3,7 @@ import { publicationWriteBindings, publicationWriteGate, recordPublication, type
 import { projectWorkListItem, listEnvelope } from "./work-list";
 import { SCENE_FILE, validateSceneHistory } from "./scene-contract";
 import { Buffer } from "node:buffer";
-import { FILE_LIMIT, decodeFile, digestBytes, exportFiles, historyFiles, verifiedBodies, type FileBody, type FileEntry } from "./files";
+import { FILE_LIMIT, HISTORY_FILES, type FileInventory, decodeFile, digestBytes, exportFiles, historyFiles, verifiedBodies, type FileBody, type FileEntry } from "./files";
 import { assertHistoryBudget, canonical, canonicalBytes, fail, headBinding, HISTORY_READ_BYTES, HISTORY_READ_ROWS, type Binding, type Revision, type Scope, type WorkRef, UUID, validateChain, validateRetainedContext, validateRetainedIncorporations } from "./contract";
 // The subset of the D1 binding used here. No SQLite adapter or in-memory fallback.
 export interface Statement {
@@ -13,7 +13,7 @@ export interface Statement {
   run(): Promise<{ meta: { changes: number } }>;
 }
 export interface Database { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown[]> }
-export type Store = Scope & { DB: Database; mcpConnection?: Connection; contributionSource?: Scope & WorkRef;
+export type Store = Scope & FileInventory & { DB: Database; mcpConnection?: Connection; contributionSource?: Scope & WorkRef;
   disclosureGrant?: {workspace_id:string;project_id:string;work_id:string;id:string;recipient_hash:string;disclosure_fingerprint:string;request:WorkRef}; historyRead?: { rows:number; bytes:number }; continuationGrant?: { id:string; recipient_hash:string; issuer_hash:string }; participantGrant?: { id:string; recipient_hash:string; disclosure_fingerprint:string; credentialExpiry:number } };
 // Includes authentication and batch statements; leave ten queries below D1's
 // Free invocation ceiling. No retry or replica/session substitution is used.
@@ -42,7 +42,7 @@ async function observeWork(s: Store, id: string, forList = false) {
     SELECT envelope,revision,fingerprint,request_key,request_fingerprint FROM web_planning_revision
     WHERE ${where} ORDER BY revision LIMIT ${HISTORY_READ_ROWS+1}
   ), summary AS (SELECT COUNT(*) AS n, COALESCE(SUM(length(CAST(envelope AS BLOB))),0)+MAX(COUNT(*),1)+1 AS bytes FROM bounded),
-  files AS MATERIALIZED (SELECT digest,bytes FROM web_planning_file WHERE ${where} ORDER BY digest LIMIT 17)
+  files AS MATERIALIZED (SELECT digest,bytes FROM web_planning_file WHERE ${where} ORDER BY digest LIMIT ${HISTORY_FILES+1})
   SELECT 0 AS kind,NULL AS envelope,NULL AS envelope_bytes,NULL AS revision,NULL AS fingerprint,NULL AS request_key,NULL AS request_fingerprint,
     n,bytes,EXISTS(SELECT 1 FROM web_planning_erased WHERE ${where}) AS erased,
     (SELECT COUNT(*) FROM files) AS file_count,NULL AS digest,NULL AS file_bytes FROM summary
@@ -59,6 +59,7 @@ async function observeWork(s: Store, id: string, forList = false) {
     !Number.isSafeInteger(summary.bytes) || summary.bytes<1 || ![0,1].includes(summary.erased) ||
     !Number.isSafeInteger(summary.file_count) || summary.file_count<0)fail("history_observation_incomplete",503);
   if(summary.erased)fail("work_erased",410);
+  if(summary.file_count>(s.fileHistoryLimit??HISTORY_FILES))fail("file_content_unavailable",503);
   if(summary.n>HISTORY_READ_ROWS || summary.bytes>HISTORY_READ_BYTES)fail("history_read_budget_exceeded",422);
   const rows=results.filter(r=>r.kind===1),files=results.filter(r=>r.kind===2);
   if(rows.length!==summary.n || files.length!==summary.file_count ||
@@ -120,6 +121,7 @@ export async function append(s: Store, chain: Revision[], r: Revision, source?: 
   validateRetainedContext(chain,r.work_id,r,s);
   validateRetainedIncorporations(chain.at(-1),r);
   assertHistoryBudget([...chain,r]);
+  if (bodies.length) historyFiles([...chain,r],s.fileHistoryLimit);
   // The predecessor test is inside the INSERT. A JS read is never the concurrency gate.
   const statement=s.DB.prepare(`INSERT INTO web_planning_revision
     (workspace_id,project_id,work_id,revision,fingerprint,request_key,request_fingerprint,envelope)
@@ -182,7 +184,7 @@ export async function reconstruct(s: Store, chain: Revision[], bodies:FileBody[]
 export async function reconstructWorks(s:Store,works:{chain:Revision[];bodies:FileBody[]}[]):Promise<void>{
   if(works.length<1||works.length>2)fail("reconstruction_budget_exceeded");
   const chain=works.flatMap(w=>w.chain);assertHistoryBudget(chain);
-  for(const w of works){validateChain(s,w.chain[0]?.work_id,w.chain);validateSceneHistory(w.chain,w.bodies);}
+  for(const w of works){validateChain(s,w.chain[0]?.work_id,w.chain);historyFiles(w.chain,s.fileHistoryLimit);validateSceneHistory(w.chain,w.bodies);}
   // json_each avoids eight parameters and one query per revision. Chunk by
   // actual canonical bytes and rows, keeping every bound string below D1's
   // 2 MB limit. All chunks still commit or roll back in one D1 transaction.
@@ -263,15 +265,51 @@ export { headBinding };
 // 192 KiB raw per slice: aligned on base64 quanta; no single D1 value or
 // result row approaches 2 MB. No staged objects survive an interrupted write.
 const PART_CHARS=262_144;
+// Normal appends bind up to 16 bodies directly. A restore can have many
+// more. Bind one small JSON index plus whole-file BLOB packs in the same
+// statement, keeping the D1 parameter, value and query budgets independent
+// of the number of historical versions. Only the binding is packed. Stored
+// files retain their original individual bytes, identity and quota checks.
+function fileHeaders(bodies:FileBody[]) {
+  if(bodies.length<=16) return {
+    sql:`VALUES ${bodies.map(()=>"(?,?,?)").join(",")}`,
+    bindings:bodies.flatMap(f=>[f.digest,f.bytes,f.bytes>FILE_LIMIT?null:Uint8Array.from(decodeFile(f.data)).buffer]),
+  };
+  const packs:Uint8Array[][]=[];
+  let offset=0;
+  const index=bodies.map(f=>{
+    if(f.bytes>FILE_LIMIT)return [f.digest,f.bytes,null,null];
+    const bytes=decodeFile(f.data);
+    if(bytes.length!==f.bytes)fail("file_content_integrity",409);
+    if(!bytes.length)return [f.digest,0,null,null];
+    if(!packs.length || offset+bytes.length>1_048_576){packs.push([]);offset=0;}
+    packs.at(-1)!.push(bytes);
+    const start=offset+1; // SQLite BLOB substr is one-based.
+    offset+=bytes.length;
+    return [f.digest,f.bytes,packs.length-1,start];
+  });
+  // A zero-byte file is an empty BLOB. Only multipart files have null bodies.
+  const blob=packs.length
+    ? `CASE json_extract(value,'$[2]') ${packs.map((_,i)=>`WHEN ${i} THEN ?`).join(" ")} END`
+    : "NULL";
+  return {
+    sql:`SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),
+      CASE WHEN json_extract(value,'$[1]')=0 THEN zeroblob(0)
+           ELSE substr(${blob},json_extract(value,'$[3]'),json_extract(value,'$[1]')) END
+      FROM json_each(?)`,
+    bindings:[...packs.map(pack=>Uint8Array.from(Buffer.concat(pack)).buffer),JSON.stringify(index)],
+  };
+}
 function fileInsert(s:Store,r:Revision,bodies:FileBody[]):Statement[] {
   if(!bodies.length)return [];
   const gate=`EXISTS (SELECT 1 FROM web_planning_revision WHERE ${where} AND revision=? AND fingerprint=?)
     AND NOT EXISTS (SELECT 1 FROM web_planning_erased WHERE ${where})`;
   const scope=args(s,r.work_id),bound=[...scope,...scope,r.revision,r.fingerprint,...scope];
-  const headers=s.DB.prepare(`WITH incoming(digest,bytes,body) AS (VALUES ${bodies.map(()=>"(?,?,?)").join(",")})
+  const incoming=fileHeaders(bodies);
+  const headers=s.DB.prepare(`WITH incoming(digest,bytes,body) AS (${incoming.sql})
     INSERT INTO web_planning_file(workspace_id,project_id,work_id,digest,bytes,body)
     SELECT ?,?,?,digest,bytes,body FROM incoming WHERE ${gate} ON CONFLICT DO NOTHING`)
-    .bind(...bodies.flatMap(f=>[f.digest,f.bytes,f.bytes>FILE_LIMIT?null:Uint8Array.from(decodeFile(f.data)).buffer]),...bound);
+    .bind(...incoming.bindings,...bound);
   const parts:(string|number)[][]=[];
   for(const f of bodies)if(f.bytes>FILE_LIMIT){
     for(let offset=0;offset<f.data.length;offset+=PART_CHARS)parts.push([f.digest,offset/PART_CHARS,f.data.slice(offset,offset+PART_CHARS)]);

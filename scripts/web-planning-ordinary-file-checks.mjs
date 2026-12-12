@@ -142,9 +142,15 @@ export async function checkOrdinaryFiles({start,client,newWork,save,passed,open}
    if(mode==='history-bytes')for(let i=2;i<=4;i++)t=await write(t,[upload('a',Buffer.alloc(262144,i))]);
    b=await write(b,[upload('new','new')]);const prior=await rows();
    const response=await preview(t,b,intent(t,b,t.files,b.files));
-   assert.equal(response.data.error,{'entries':'file_count_exceeded','selected-bytes':'file_selection_bytes_exceeded','history-count':'file_history_count_exceeded','history-bytes':'file_history_bytes_exceeded'}[mode]);assert.deepEqual(await rows(),prior);
+   if(mode==='history-count'){
+     assert.equal(response.status,200);assert.deepEqual(await rows(),prior);
+     const next=(await ok(commit(response.data))).saved,backup=await exportOf(next);
+     assert.equal(backup.files.length,17);assert.equal(backup.revisions.at(-1).fingerprint,next.fingerprint);
+     continue;
+   }
+   assert.equal(response.data.error,{'entries':'file_count_exceeded','selected-bytes':'file_selection_bytes_exceeded','history-bytes':'file_history_bytes_exceeded'}[mode]);assert.deepEqual(await rows(),prior);
  }
- passed('ordinary files: 8-entry, 524288-selected-byte, 16-history-digest and 1048576-history-byte bounds refuse without compaction or partial effects');
+ passed('ordinary files: 17th body preserved at incorporation, selection and byte limits still refuse atomically');
  // Fresh process and old-reader rollback: legacy bytes are unchanged; v4 refuses.
  const exportBefore=await exportOf(target),alternateExport=await exportOf(alternate);
  const oldReader=await start('ordinary-old-reader',{code:oldCode,migrationsFolder:oldFolder}),oc=await client(oldReader);

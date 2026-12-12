@@ -91,13 +91,16 @@ export async function checkSceneContinuity({start,client,newWork,save,passed}){
  const raced=await Promise.all(race.map(p=>c.request(route('scene-review-save'),{ticket:p.data.ticket,intent:p.data.intent})));
  assert.deepEqual(raced.map(v=>v.status).sort(),[200,409]);r=raced.find(v=>v.status===200).data.saved;
  const currentDraft={...secondScene,id:randomUUID(),draft:'다음의 미채택 초안'};r=await ordinary(r,{scene:currentDraft});
- let refused=false;
- for(let n=0;n<16;n++){const changed={...currentDraft,draft:'보존된 초안 '+n};const d={definition:r.definition,notes:[],files:r.files,scene:changed};const t=await c.request(route('ticket'),{expected:headBinding(r),...d});if(t.status!==200){assert.equal(t.data.error,'file_history_count_exceeded');refused=true;break;}r=(await c.request(route('save'),{ticket:t.data.ticket,...d})).data.saved;}
- assert(refused);assert.equal((await c.request(route('export'))).data.files.length,16);
+ const priorContents=(await c.request(route('export'))).data.files;
+ for(let n=0;n<17;n++) r=await ordinary(r,{scene:{...currentDraft,draft:'보존된 초안 '+n}});
+ const revised=(await c.request(route('export'))).data;
+ assert.equal(revised.files.length,priorContents.length+17);
+ assert.equal(revised.revisions.at(-1).fingerprint,r.fingerprint);
+ for(const body of priorContents)assert(revised.files.some(f=>canonical(f)===canonical(body)));
  const large=await newWork(c,r.definition,[]);large.input.files=[storyUpload('큰 원문\n'.repeat(2000))];const largeSaved=(await save(c,large)).data.saved;
  assert.equal((await c.request(`/api/work/${large.id}/scene-context`,{expected:headBinding(largeSaved),intent:params})).data.error,'scene_context_capacity');
  assert.equal((await c.request(`/api/work/${large.id}/files/1/${largeSaved.fingerprint.slice(7)}/0`)).data,'큰 원문\n'.repeat(2000));
  const malformed={...currentDraft,draft:'malformed \ud800'};
  assert.equal((await c.request(route('ticket'),{expected:headBinding(r),definition:r.definition,notes:[],files:r.files,scene:malformed})).data.error,'invalid_scene_text');
- passed('scene: changed-source review refusal, real concurrent adoption has one winner, truthful missing sources, unchanged history/context capacities without clipping, exact large original still accessible and malformed Unicode draft refusal');
+ passed('scene: changed-source review refusal, real concurrent adoption has one winner, truthful missing sources, earlier scene bodies retained past 16 edits and bounded context without clipping, exact large original still accessible and malformed Unicode draft refusal');
 }

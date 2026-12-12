@@ -95,9 +95,9 @@ export async function checkDirections({start,client,newWork,save,passed}){
  alternate=await ordinary(alternate,{scene:dependent});alternate=await review(alternate,dependent,['adopted'],'명시된 전제와 함께 채택');
  const selection={dispositions:['undecided','undecided','undecided','adopted'],reason:'전제 없는 선택은 거절되어야 한다.'};
  assert.equal((await c.request(route(primary,'incorporation-preview'),{expected:headBinding(primary),intent:{source:reference(alternate),selection}})).data.error,'scene_prerequisite_missing');
- const growing={id:randomUUID(),...parameters,draft:'容量のある範囲の下書き',proposals:[]};let capacity=false;
- for(let i=0;i<16;i++){const draft={definition:alternate.definition,notes:[],files:alternate.files,scene:{...growing,draft:growing.draft+i}},ticket=await c.request(route(alternate,'ticket'),{expected:headBinding(alternate),...draft});if(ticket.status!==200){assert.equal(ticket.data.error,'file_history_count_exceeded');capacity=true;break;}alternate=(await ok(c.request(route(alternate,'save'),{ticket:ticket.data.ticket,...draft}))).saved;}
- assert(capacity);assert.equal((await ok(c.request(`/api/work/${alternate.work_id}`))).saved.fingerprint,alternate.fingerprint);
+ const growing={id:randomUUID(),...parameters,draft:'容量のある範囲の下書き',proposals:[]};
+ for(let i=0;i<17;i++)alternate=await ordinary(alternate,{scene:{...growing,draft:growing.draft+i}});
+ assert.equal((await ok(c.request(`/api/work/${alternate.work_id}`))).saved.fingerprint,alternate.fingerprint);
  await ok(c.request(route(alternate,'erase'),{expected:headBinding(alternate),confirm:'erase-whole-work'}));assert.notEqual((await c.request(route(primary,'scene-context'),{expected:headBinding(primary),intent:parameters})).status,200);
  passed('directions: missing explicitly linked prerequisite refuses, and missing external source cannot masquerade as complete context');
  // An ordinary file comparison can precede the existing creative workflow.

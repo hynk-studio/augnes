@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { binding, canonical, exact, fail, FINGERPRINT, hash, UUID, type Binding, type Scope } from "./contract";
 import { boundedDatabase, type Database, type Store } from "./store";
+import { HISTORY_FILES, LEGACY_HISTORY_FILES } from "./files";
 import { betaEnabled, betaEnrollment, betaProjectBindings } from "./beta-enrollment";
 import type { AgenticInferenceEnvironment } from "./agentic-review-inference";
 import { httpsOrigin } from './recipient-origins';
@@ -205,9 +206,22 @@ export async function authorize(request: Request, env: Environment, principal: P
       await requireSharedHomeSchema(env.DB);
     }
   } else if (login(principal.login)!==login(env.OWNER_EMAIL)) refuse('owner_mismatch','access_denied',403);
-  const schema=await env.DB.prepare("SELECT version,(SELECT sql FROM sqlite_master WHERE name='web_planning_revision' AND type='table') AS revision_sql,EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_file_part' AND instr(sql,'web_planning_part_ordinal')>0) AS parts FROM web_planning_schema").all<{version:number;revision_sql:string;parts:number}>();
-  if (schema.results.length!==1 || ![4,5,6].includes(schema.results[0].version) || multi&&![5,6].includes(schema.results[0].version) || schema.results[0].parts!==1 || !schema.results[0].revision_sql?.includes('web_planning_revision_positive')) refuse('schema','incompatible_schema',503);
-  const common={DB:env.DB,historyRead:{rows:0,bytes:0},env,local:principal.localFixture===true,principalHash:hash(login(principal.login)!),
+  // The file migration is additive at schema 6. Observe the actual quota
+  // owner with the existing schema read, including during a staged upgrade.
+  const schema=await env.DB.prepare(`SELECT version,
+    (SELECT sql FROM sqlite_master WHERE name='web_planning_revision' AND type='table') AS revision_sql,
+    EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_file_part'
+      AND instr(sql,'web_planning_part_ordinal')>0) AS parts,
+    (SELECT CASE WHEN count(*)=1 THEN max(name) END FROM sqlite_master
+      WHERE type='trigger' AND tbl_name='web_planning_file'
+        AND name IN ('web_planning_file_quota','web_planning_file_inventory_quota')) AS quota
+    FROM web_planning_schema`).all<{version:number;revision_sql:string;parts:number;quota:string|null}>();
+  if (schema.results.length!==1 || !schema.results[0].quota || ![4,5,6].includes(schema.results[0].version) ||
+      multi&&![5,6].includes(schema.results[0].version) || schema.results[0].parts!==1 ||
+      !schema.results[0].revision_sql?.includes('web_planning_revision_positive')) refuse('schema','incompatible_schema',503);
+  const fileHistoryLimit: typeof HISTORY_FILES | typeof LEGACY_HISTORY_FILES =
+    schema.results[0].quota==="web_planning_file_inventory_quota" ? HISTORY_FILES : LEGACY_HISTORY_FILES;
+  const common={DB:env.DB,fileHistoryLimit,historyRead:{rows:0,bytes:0},env,local:principal.localFixture===true,principalHash:hash(login(principal.login)!),
     signout:signoutPath(principal),...(publicAuthor?{betaAuthor:true as const}:{})};
   if(projectEntry){
     if(!multi)refuse('entry_disabled','access_denied',403);

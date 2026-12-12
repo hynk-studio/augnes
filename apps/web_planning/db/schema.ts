@@ -205,6 +205,7 @@ export const file=sqliteTable('web_planning_file',{
   bytes:integer('bytes').notNull(),body:blob('body',{mode:'buffer'}),
 },t=>[
   primaryKey({columns:[t.workspace_id,t.project_id,t.work_id,t.digest]}),
+  index('web_planning_file_inventory').on(t.workspace_id,t.project_id,t.work_id,t.digest,t.bytes),
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
   check('web_planning_file_size',sql`${t.bytes} BETWEEN 0 AND 6291456`),
   check('web_planning_file_body',sql`(${t.bytes} <= 262144 AND typeof(${t.body}) = 'blob' AND length(${t.body}) = ${t.bytes}) OR (${t.bytes} > 262144 AND ${t.body} IS NULL)`),

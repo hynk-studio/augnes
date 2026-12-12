@@ -698,7 +698,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const prepared=bound?await applyReturn(access,id,chain,await prepareSceneDraft(access,chain,selectedFiles(editedPayload(access,normalizePayload(access,input.definition,input.notes),input.notes,input.material_edits,chain,histories),input.files,head),input.scene),input.return_choice):undefined;
         if(prepared){
           validateRetainedIncorporations(head,prepared.payload);
-          historyFiles([...chain,{files:prepared.payload.files} as typeof head]);
+          historyFiles([...chain,{files:prepared.payload.files} as typeof head],access.fileHistoryLimit);
         }
         return json({ticket:ticket(access,id,expected,prepared?hash(canonical(prepared.payload)):undefined,histories.size||input.return_choice?draftFingerprint(input):undefined)});
       }
@@ -758,7 +758,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     if(!previousRequest) {
       if(!sameBinding(headBinding(previous.at(-1)),t.expected))fail("conflict",409);
-      historyFiles([...previous,{files:payload.files} as NonNullable<typeof base>]);
+      historyFiles([...previous,{files:payload.files} as NonNullable<typeof base>],access.fileHistoryLimit);
       const next=makeRevision(access,id,t.expected,t.request_key,payload,new Date().toISOString());
       await append(access,previous,next,payload.return_use?.source_head,bodies,snapshots);
     }

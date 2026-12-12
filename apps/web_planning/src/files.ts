@@ -26,7 +26,12 @@ export const EXCHANGE_HISTORY_BYTES = 8 * 1024 * 1024;
 export const EXCHANGE_REQUEST_BYTES = 10_000_000;
 export const LARGE_EXPORT_REQUEST_BYTES = 13_000_000;
 export const LARGE_PAIR_REQUEST_BYTES = 25_000_000;
-export const HISTORY_FILES = 16;
+// One new body per revision can span the complete 1,024-row window. Bound
+// descriptor overhead separately so a full single-work export still fits
+// its reconstruction route. Only the installed trigger grants this capacity.
+export const HISTORY_FILES = 1_024;
+export const LEGACY_HISTORY_FILES = 16;
+export type FileInventory = { fileHistoryLimit?: typeof HISTORY_FILES | typeof LEGACY_HISTORY_FILES };
 // Only the versioned reconstruction route uses this bound; ordinary requests stay unchanged.
 export const FILE_EXPORT_REQUEST_BYTES = 3_000_000;
 export interface FileEntry { name:string; role:"report"|"source"|"results"|"other"; bytes:number; digest:string }
@@ -85,20 +90,20 @@ export function selectedFiles(payload:Payload,input:unknown,previous?:Revision,e
 export function revisionFiles(r: Revision): FileEntry[] {
   return [...(r.files ?? []), ...(r.exchange?.artifacts.map(a => a.file) ?? [])];
 }
-export function historyFileUsage(chain:Revision[]) {
+export function historyFileUsage(chain:Revision[],limit:number=HISTORY_FILES) {
   const result=new Map<string,number>();
   for(const r of chain)for(const f of revisionFiles(r)){
     if(result.has(f.digest)&&result.get(f.digest)!==f.bytes)fail("file_identity_conflict");
     result.set(f.digest,f.bytes);
   }
-  if(result.size>HISTORY_FILES)fail("file_history_count_exceeded");
+  if(result.size>limit)fail("file_history_count_exceeded");
   const bytes=[...result.values()].reduce((a,b)=>a+b,0);
   const byteLimit=chain.some(r=>r.exchange)?EXCHANGE_HISTORY_BYTES:HISTORY_BYTES;
   if(bytes>byteLimit)fail("file_history_bytes_exceeded");
   return {contents:result,bytes,byteLimit};
 }
-export function historyFiles(chain:Revision[]):Map<string,number> {
-  return historyFileUsage(chain).contents;
+export function historyFiles(chain:Revision[],limit?:number):Map<string,number> {
+  return historyFileUsage(chain,limit).contents;
 }
 export function verifiedBodies(chain:Revision[],value:unknown):FileBody[] {
   const expected=historyFiles(chain);
