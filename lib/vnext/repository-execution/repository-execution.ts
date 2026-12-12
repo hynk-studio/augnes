@@ -863,6 +863,15 @@ function revocationDecisionExpectedStateV01(input: {
   };
 }
 
+export function assertRepositoryExecutionDecisionUnexpiredV01(
+  request: RepositoryExecutionDecisionRequestV01,
+  now: string,
+): void {
+  if (request.status !== "consumed" && !(Date.parse(now) < Date.parse(request.expires_at))) {
+    throw new RepositoryExecutionErrorV01("repository_execution_decision_expired", 409);
+  }
+}
+
 export function assertGrantedRepositoryExecutionDecisionInsideTransactionV01(
   db: Database.Database,
   input: {
@@ -890,12 +899,7 @@ export function assertGrantedRepositoryExecutionDecisionInsideTransactionV01(
   ) {
     throw new RepositoryExecutionErrorV01("repository_execution_decision_mismatch", 409);
   }
-  if (
-    request.status !== "consumed" &&
-    Date.parse(input.now) >= Date.parse(request.expires_at)
-  ) {
-    throw new RepositoryExecutionErrorV01("repository_execution_decision_expired", 409);
-  }
+  assertRepositoryExecutionDecisionUnexpiredV01(request, input.now);
   if (request.status !== "granted" && request.status !== "consumed") {
     throw new RepositoryExecutionErrorV01("repository_execution_decision_not_granted", 409);
   }

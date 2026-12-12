@@ -101,6 +101,18 @@ const DATABASE_PATH = path.join(ROOT, "augnes.db");
 const originalEnvironment = { ...process.env };
 let invocationCount = 0;
 
+// The preflight always sees a valid grant. Move the clock on lock acquisition
+// or after staged writes without relying on the speed of the host.
+function expiryClock(db: Database.Database, expires: number, point: "equal" | "past" | "staged") {
+  const before = new Date(expires - 1).toISOString();
+  const expired = new Date(expires + (point === "past" ? 1 : 0)).toISOString();
+  let staged = false;
+  return {
+    now: () => (staged || (db.inTransaction && point !== "staged")) ? expired : before,
+    afterWrite: () => { staged = true; },
+  };
+}
+
 void main().finally(() => {
   process.env = originalEnvironment;
   rmSync(ROOT, { recursive: true, force: true });
@@ -187,6 +199,7 @@ async function main(): Promise<void> {
       request.decision_request,
       "2026-08-04T01:00:11.000Z",
     );
+    let startAt = "2026-08-04T01:00:12.000Z";
     const result = await startRepositoryManagedDelegationV01(db, {
       config: operatorConfig(projectA.workspace_id, projectA.project_id),
       workspace_id: projectA.workspace_id,
@@ -198,7 +211,8 @@ async function main(): Promise<void> {
       decision_request_fingerprint: granted.request_fingerprint,
       decision_grant_fingerprint: granted.grant_fingerprint!,
     }, service, {
-      now: () => "2026-08-04T01:00:12.000Z",
+      now: () => startAt,
+      before_start_transaction: () => { startAt = "2026-08-04T01:00:12.001Z"; },
       platform: "darwin",
     });
     assert.equal(result.status, "accepted", JSON.stringify(result));
@@ -209,6 +223,8 @@ async function main(): Promise<void> {
     const consumed = readRepositoryExecutionAttachmentV01(db, projectA.attachment_id);
     assert.equal(consumed?.lifecycle, "consumed");
     assert.equal(consumed?.consumed_run_id, result.run_id);
+    assert.equal(consumed?.lifecycle_updated_at, startAt);
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint)?.consumed_at, startAt);
     assert.equal(countWhere(db, "autonomy_runs", `run_id = '${result.run_id}'`), 1);
     assert.equal(invocationCount, 1);
 
@@ -223,7 +239,7 @@ async function main(): Promise<void> {
       decision_request_fingerprint: granted.request_fingerprint,
       decision_grant_fingerprint: granted.grant_fingerprint!,
     }, service, {
-      now: () => "2026-08-04T01:00:13.000Z",
+      now: () => granted.expires_at,
       platform: "darwin",
     });
     assert.equal(replay.status, "exact_replay");
@@ -1724,6 +1740,24 @@ async function assertRepositoryManagedResumeV01(
         1,
       );
     }
+    const expires = Date.parse(granted.expires_at);
+    const beforeExpiry = new Date(expires - 1).toISOString();
+    for (const boundary of ["equal", "past", "staged"] as const) {
+      const clock = expiryClock(db, expires, boundary);
+      await assert.rejects(
+        resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+          platform: "darwin",
+          now: clock.now,
+          after_event_append_inside_transaction: clock.afterWrite,
+        }),
+        { code: "repository_execution_decision_expired" },
+      );
+      assert.equal(readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint)?.status, "granted");
+      assert.equal(countWhere(db, "vnext_repository_managed_resume_attempts", `run_id = '${started.run_id}'`), 0);
+      assert.deepEqual(readAutonomyRunLedgerRecord(started.run_id, { db }), before);
+      assert.equal(resumeInvocations, 0);
+      assert.equal(startInvocations, 0);
+    }
     const rollbackHooks = [
       { after_attempt_insert_inside_transaction: () => { throw new Error("resume_rollback_attempt"); } },
       { after_run_update_inside_transaction: () => { throw new Error("resume_rollback_run"); } },
@@ -1758,18 +1792,24 @@ async function assertRepositoryManagedResumeV01(
       );
     }
     delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
+    let resumeAt = "2026-08-04T04:00:22.000Z";
+    const resumeClock = {
+      now: () => resumeAt,
+      before_admission_transaction: () => { resumeAt = beforeExpiry; },
+      platform: "darwin" as const,
+    };
     const concurrentResults = await Promise.all([
       resumeRepositoryManagedDelegationV01(
         db,
         resumeInput,
         resumedService,
-        { now: () => "2026-08-04T04:00:22.000Z", platform: "darwin" },
+        resumeClock,
       ),
       resumeRepositoryManagedDelegationV01(
         db,
         resumeInput,
         resumedService,
-        { now: () => "2026-08-04T04:00:22.000Z", platform: "darwin" },
+        resumeClock,
       ),
     ]);
     const resumed = concurrentResults.find((candidate) => candidate.status === "accepted");
@@ -1797,6 +1837,8 @@ async function assertRepositoryManagedResumeV01(
     assert.equal(attempts.length, 1);
     assert.equal(attempts[0]?.resumed_controller_generation, beforeGeneration + 1);
     assert.equal(attempts[0]?.attempt_state, "settled");
+    assert.equal(attempts[0]?.admitted_at, beforeExpiry);
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint)?.consumed_at, beforeExpiry);
     const checkpoints = listRepositoryRunResumeCheckpointsV01(db, {
       workspace_id: workspaceId,
       project_id: fixture.project_id,
@@ -1811,7 +1853,7 @@ async function assertRepositoryManagedResumeV01(
       db,
       resumeInput,
       resumedService,
-      { now: () => "2026-08-04T04:00:23.000Z", platform: "darwin" },
+      { now: () => granted.expires_at, platform: "darwin" },
     );
     assert.equal(replay.status, "exact_replay");
     assert.equal(replay.authority.worker_started, false);
@@ -3798,6 +3840,21 @@ async function assertStartDecisionMismatchAndExpiryV01(
       error instanceof RepositoryManagedDelegationErrorV01 &&
       error.code === "repository_execution_decision_expired",
   );
+  const expires = Date.parse(request.granted.expires_at);
+  const invocations = invocationCount;
+  for (const boundary of ["equal", "past", "staged"] as const) {
+    const clock = expiryClock(db, expires, boundary);
+    await assert.rejects(
+      startRepositoryManagedDelegationV01(db, startInputV01(fixture, request), service, {
+        platform: "darwin",
+        now: clock.now,
+        after_attachment_consumed_inside_transaction: clock.afterWrite,
+      }),
+      { code: "repository_execution_decision_expired" },
+    );
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, request.granted.request_fingerprint)?.status, "granted");
+    assert.equal(invocationCount, invocations);
+  }
   assert.equal(readRepositoryExecutionAttachmentV01(db, fixture.attachment_id)?.lifecycle, "prepared");
   assert.equal(countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`), 0);
 }

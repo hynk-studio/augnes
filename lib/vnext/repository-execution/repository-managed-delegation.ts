@@ -15,6 +15,7 @@ import {
 } from "@/lib/vnext/persistence/repository-execution-store";
 import {
   assertGrantedRepositoryExecutionDecisionInsideTransactionV01,
+  assertRepositoryExecutionDecisionUnexpiredV01,
   baselineMatchesObservation,
   consumeRepositoryExecutionDecisionInsideTransactionV01,
   createRepositoryExecutionDecisionRequestV01,
@@ -173,8 +174,8 @@ export async function startRepositoryManagedDelegationV01(
     return readConsumedRepositoryManagedDelegationV01(db, input, replayAttachment, service);
   }
 
-  const now = strictNowV01(dependencies.now);
-  const material = await observeStartMaterialV01(db, input, service, dependencies, now);
+  const observedAt = strictNowV01(dependencies.now);
+  const material = await observeStartMaterialV01(db, input, service, dependencies, observedAt);
   if (material.status === "blocked") {
     throw new RepositoryManagedDelegationErrorV01(material.reason, material.status_code);
   }
@@ -217,6 +218,8 @@ export async function startRepositoryManagedDelegationV01(
   >;
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Bind the claim and both consumptions to the same post-lock instant.
+    const now = strictNowV01(dependencies.now);
     const decision = assertGrantedRepositoryExecutionDecisionInsideTransactionV01(db, {
       action: "start_repository_managed_delegation",
       workspace_id: input.workspace_id,
@@ -279,6 +282,8 @@ export async function startRepositoryManagedDelegationV01(
       result_fingerprint: resultFingerprint,
     });
     dependencies.after_decision_consumed_inside_transaction?.();
+    // Claim preparation can yield even while we hold the write lock.
+    assertRepositoryExecutionDecisionUnexpiredV01(decision, strictNowV01(dependencies.now));
     db.exec("COMMIT");
   } catch (error) {
     if (db.inTransaction) db.exec("ROLLBACK");
