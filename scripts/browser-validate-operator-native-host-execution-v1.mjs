@@ -2432,6 +2432,18 @@ await runOperatorExecutionBrowserChildV1({
         fixture.manifest.automation_project_id,
       );
       assert(boundedPacket);
+      // The compiled cycle and the packet that was queued share a semantic
+      // transition. Only the cycle is current after the exact work claim.
+      const boundedDb = new Database(fixture.writable_database_path, { readonly: true, fileMustExist: true });
+      try {
+        const scope = { workspace_id: fixture.manifest.workspace_id, project_id: fixture.manifest.automation_project_id };
+        const config = { ...scope, enabled: true, operator_id: fixture.manifest.operator_id, database_path: fixture.writable_database_path };
+        const continuity = projectVNextOperatorPilotContinuityV01(boundedDb, { config });
+        const initialization = readProjectWorkInitializationV01(boundedDb, scope);
+        assert.notEqual(boundedPacket.packet_id, fixture.manifest.automation_packet_id);
+        assert.equal(continuity.latest_compiled_packet?.packet_fingerprint, boundedPacket.integrity.fingerprint);
+        assert.equal(initialization.current_packet?.packet_fingerprint, boundedPacket.integrity.fingerprint);
+      } finally { boundedDb.close(); }
       assert.equal(
         boundedPacket.compatibility.source_contracts.includes(
           "vnext_bounded_automation_context_compiler.v0.1",

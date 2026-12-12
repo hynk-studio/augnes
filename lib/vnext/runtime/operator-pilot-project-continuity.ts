@@ -8,7 +8,6 @@ import type Database from "better-sqlite3";
 import { PROSPECTIVE_PREPARATION_PACKET, SELECTED_SOURCE_INSPECTION } from "../prospective-agenda";
 import { readProspectiveAuthorization, prospectiveAuthorizationSummary } from "../persistence/prospective-authorization";
 import { readCurrentVNextAutomationWorkSnapshotV01, readBoundedAutomationCapabilityGrantV01, createAutomationWorkRefV01, createBoundedAutomationGrantRefV01 } from "../persistence/bounded-automation-authority";
-import { buildBoundedAutomationTaskContextPacketV01 } from "./persisted-semantic-context-compiler";
 
 import { VNEXT_LOCAL_CONTEXT_USE_PROBE_VERSION_V01 } from "@/lib/vnext/adapters/local-context-use-probe";
 import {
@@ -57,6 +56,8 @@ import {
 } from "@/lib/vnext/runtime/durable-semantic-transition";
 import {
   VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
+  VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01,
+  buildBoundedAutomationTaskContextPacketV01,
   resolveImmediatePersistedSemanticPriorPacketV01,
 } from "@/lib/vnext/runtime/persisted-semantic-context-compiler";
 import {
@@ -196,6 +197,8 @@ export interface VNextOperatorPilotProjectContinuityV01 {
 export interface VNextOperatorPilotTransitionPacketLineageInspectionV01 {
   lineage_kind: "semantic_transition";
   packet: TaskContextPacketV01;
+  /** Exact queued work source, distinct from the transition's semantic prior. */
+  automation_source_packet?: { packet_id: string; packet_fingerprint: string };
   prior_packet: {
     packet_id: string;
     packet_fingerprint: string;
@@ -1011,27 +1014,37 @@ function validateTargetHeads(
   }
 }
 
+/** Only a validated immediate edge supersedes a packet. A sparse predecessor
+ * can still match the current projection, and independent tips cannot be
+ * ordered by timestamp, packet ID or lineage kind. */
+export function resolveCurrentProjectWorkLineageV01(
+  lineages: readonly VNextOperatorPilotPacketLineageInspectionV01[],
+) {
+  const superseded = new Set<string>();
+  for (const lineage of lineages) {
+    const prior = lineage.prior_packet;
+    if (prior) superseded.add(`${prior.packet_id}|${prior.packet_fingerprint}`);
+    if (lineage.lineage_kind === "semantic_transition" && lineage.automation_source_packet) {
+      const source = lineage.automation_source_packet;
+      superseded.add(`${source.packet_id}|${source.packet_fingerprint}`);
+    }
+  }
+  let current: VNextOperatorPilotPacketLineageInspectionV01 | null = null;
+  for (const lineage of lineages) {
+    const { packet } = lineage;
+    if (!lineage.projection_current || superseded.has(`${packet.packet_id}|${packet.integrity.fingerprint}`)) continue;
+    if (current) return { current: null, ambiguous: true };
+    current = lineage;
+  }
+  return { current, ambiguous: false };
+}
+
 /** Packet currentness is shared by preparation readers. It validates packet and
  * semantic lineage, not the separate operator-specific review projection. */
 export function readCurrentProjectWorkPacketLineageV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
-  const packets = loadCurrentWorkPackets(db, config);
-  const latestSemanticPacket =
-    packets
-      .filter(
-        (entry) =>
-          entry.lineage_kind === "semantic_transition" &&
-          entry.projection_current,
-      )
-      .at(-1) ?? null;
-  const currentNonSemanticPackets = packets.filter(
-    (entry) =>
-      entry.lineage_kind !== "semantic_transition" &&
-      entry.projection_current,
-  );
-  if (!latestSemanticPacket && currentNonSemanticPackets.length > 1) {
-    throw continuityError("operator_pilot_current_packet_ambiguous", 409);
-  }
-  return latestSemanticPacket ?? currentNonSemanticPackets[0] ?? null;
+  const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(loadCurrentWorkPackets(db, config));
+  if (ambiguous) throw continuityError("operator_pilot_current_packet_ambiguous", 409);
+  return current;
 }
 
 function loadCurrentWorkPackets(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
@@ -1047,7 +1060,7 @@ function loadCurrentWorkPackets(db: Database.Database, config: VNextLocalOperato
         semanticStateValidated = true;
       }
     };
-    const lineages = readProjectWorkPacketHistoryV01(db, config)
+    return readProjectWorkPacketHistoryV01(db, config)
       .map((record) => loadPacket(db, config, record.record_id, record.fingerprint))
       .filter(
         (packet) =>
@@ -1066,14 +1079,6 @@ function loadCurrentWorkPackets(db: Database.Database, config: VNextLocalOperato
       .map((packet) => inspectPacketLineageInsideReadV01(db, {
         config, packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint,
       }, readRevision, validateSemanticState));
-    // Sparse semantic predecessors may still match accepted state. Their exact
-    // successor edges nevertheless make them historical work, just as in the
-    // normal project-work reader; they must not hide a later authored tip.
-    const superseded = new Set(lineages.flatMap(lineage =>
-      (lineage.lineage_kind === "stateless_review_terminal_successor" || lineage.lineage_kind === "stateless_review_replacement" || lineage.lineage_kind === "authored_successor_task" || lineage.lineage_kind === "semantic_transition" || lineage.lineage_kind === "bounded_preparation")
-        ? [`${lineage.prior_packet.packet_id}|${lineage.prior_packet.packet_fingerprint}`] : []));
-    return lineages.map(lineage => superseded.has(`${lineage.packet.packet_id}|${lineage.packet.integrity.fingerprint}`)
-      ? { ...lineage, projection_current: false } : lineage);
   })();
 }
 
@@ -1233,9 +1238,28 @@ function validateCompiledPacketLineage(
             canonicalizeProtocolValueV01(projection.state_ref),
       ),
     );
+  // A bounded cycle preserves the original transition and its semantic prior.
+  // Only the exact work + grant compilation can also supersede its queued source.
+  // A later semantic reselection inherits the same work and uses its own prior.
+  let automationSource: VNextOperatorPilotTransitionPacketLineageInspectionV01["automation_source_packet"];
+  if (packet.compatibility.source_contracts.includes(VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01) &&
+      canonicalizeProtocolValueV01(packet.work_ref) !== canonicalizeProtocolValueV01(priorPacket.work_ref)) {
+    const ref = packet.capability_grant?.grant_external_ref;
+    if (!ref?.source_ref) throw continuityError("operator_pilot_automation_grant_missing", 409);
+    const grant = readBoundedAutomationCapabilityGrantV01(db, { ...config, grant_id: ref.external_id, grant_fingerprint: ref.source_ref });
+    const work = readCurrentVNextAutomationWorkSnapshotV01(db, { ...config, work_id: grant.work_source_ref.external_id })?.source;
+    if (!work || work.operation_profile === SELECTED_SOURCE_INSPECTION) throw continuityError("operator_pilot_automation_work_invalid", 409);
+    const source = loadPacket(db, config, work.source_packet.packet_id, work.source_packet.packet_fingerprint);
+    const expected = buildBoundedAutomationTaskContextPacketV01({ ...config, source_packet: source, work, grant,
+      work_ref: createAutomationWorkRefV01(work), grant_ref: createBoundedAutomationGrantRefV01(grant), generated_at: packet.generated_at });
+    if (canonicalizeProtocolValueV01(expected) !== canonicalizeProtocolValueV01(packet))
+      throw continuityError("operator_pilot_automation_packet_conflict", 409);
+    automationSource = work.source_packet;
+  }
   return {
     lineage_kind: "semantic_transition",
     packet,
+    ...(automationSource ? { automation_source_packet: automationSource } : {}),
     prior_packet: {
       packet_id: priorPacket.packet_id,
       packet_fingerprint: priorPacket.integrity.fingerprint,
