@@ -150,6 +150,7 @@ export async function checkSentenceReview({page, secondSession, browser, root}) 
   const savedIds = await secondSession.eval('Array.from(document.querySelectorAll("#news-sentence-history [data-claim-id]"), row => row.dataset.claimId)');
   assert.deepEqual(savedIds.sort(), [...chosen].sort(), 'the receipt records exactly the selected judgments');
   const recorded = await readText(secondSession, '#news-sentence-history');
+  assert.match(recorded, /Reviewed from saved revision 1\. The article in saved revision 2 matches the staged text\./);
   for (const passage of [change, revisedChange, direction, level]) assert(recorded.includes(passage), passage);
   for (const [id,label] of [['change','Revise'], ['direction','Keep'], ['level','Hold']]) {
     assert((await readText(secondSession, '#news-sentence-history [data-claim-id="' + id + '"] h4')).startsWith(label));
@@ -157,7 +158,7 @@ export async function checkSentenceReview({page, secondSession, browser, root}) 
   await inspectEvidence(secondSession, '#news-sentence-history [data-claim-id="change"]');
   await click(secondSession, '#news-sentence-history details > summary', 'Article version used for this review');
   const savedBasis = await readText(secondSession, '#news-sentence-history');
-  assert.match(savedBasis, /Reviewed from saved revision 1 · sha256:[a-f0-9]{64}/);
+  assert.match(savedBasis, /Source revision fingerprint · sha256:[a-f0-9]{64}/);
   for (const text of [firstEdition,secondEdition]) assert(savedBasis.includes('sha256:' + createHash('sha256').update(text).digest('hex')));
 
   await click(secondSession, '#history-tools > summary');
@@ -176,6 +177,15 @@ export async function checkSentenceReview({page, secondSession, browser, root}) 
   })`);
   assert.deepEqual(articles, [firstEdition,secondEdition], 'both exact editions remain independently readable');
   await checkStagedReviewRecovery(secondSession);
-  return {saved_revisions: [1,2], selected_claims: chosen, unselected_claim: 'threshold', readable_editions: articles.length,
+
+  const thirdEdition = secondEdition + '\n\nThe editor added this paragraph after the review.';
+  await fill(page, {'#authored-text': thirdEdition});
+  await click(page, '#news-watch-context button', 'Save article');
+  await ready(page, 'document.querySelector("#saved-label").textContent.startsWith("Saved revision 3 ") && !busy', 'article changed without a new review');
+  await click(page, '#news-sentence-open', 'Review statistical sentences');
+  await click(page, '#news-sentence-history button');
+  await ready(page, 'document.querySelector(\'#news-sentence-history [data-claim-id="level"]\')?.checkVisibility()', 'earlier review reopened');
+  assert.match(await readText(page, '#news-sentence-history'), /Reviewed from saved revision 1\. The article in saved revision 3 differs from the staged text\./);
+  return {saved_revisions: [1,2,3], selected_claims: chosen, unselected_claim: 'threshold', readable_editions: articles.length,
     custom_missing_cell: 'hold', unassessed_sentences: 2, stale_report_recovery: true};
 }

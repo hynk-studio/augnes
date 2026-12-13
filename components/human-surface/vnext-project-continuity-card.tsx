@@ -109,8 +109,18 @@ export function VNextProjectContinuityCard({ projectId }: { projectId: string | 
     );
   }
 
-  const { project, continuity } = read.value;
+  return <ProjectContinuityReadout projectId={projectId} continuity={read.value.continuity} />;
+}
+
+export function ProjectContinuityReadout({
+  projectId,
+  continuity,
+}: {
+  projectId: string | null;
+  continuity: VNextOperatorPilotProjectContinuityV01;
+}) {
   const packet = continuity.latest_compiled_packet;
+  const highest = continuity.latest_target_head_revision;
 
   return (
     <section
@@ -122,8 +132,8 @@ export function VNextProjectContinuityCard({ projectId }: { projectId: string | 
     >
       <ContinuityHeading />
       <div className="vnext-project-continuity-scope">
-        <span>{project.workspace_id}</span>
-        <strong>{project.project_id}</strong>
+        <span>{continuity.workspace_id}</span>
+        <strong>{continuity.project_id}</strong>
       </div>
 
       <div
@@ -143,17 +153,17 @@ export function VNextProjectContinuityCard({ projectId }: { projectId: string | 
           value={continuity.current_accepted_state_count}
         />
         <ContinuityMetric
-          label="Latest target revision"
-          value={continuity.latest_target_head_revision?.revision ?? "none"}
+          label="Highest target revision"
+          value={highest?.revision ?? "none"}
         />
       </div>
 
       <dl className="vnext-project-continuity-details">
         <ContinuityDetail
-          label="Latest target head"
+          label="Target at highest revision"
           value={
-            continuity.latest_target_head_revision
-              ? `${continuity.latest_target_head_revision.presence} / ${continuity.latest_target_head_revision.target_key} / ${continuity.latest_target_head_revision.updated_at}`
+            highest
+              ? `${highest.presence} / ${highest.target_key} / updated ${highest.updated_at}`
               : "none"
           }
         />

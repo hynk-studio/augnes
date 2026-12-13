@@ -12,9 +12,12 @@ import {
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import Database from "better-sqlite3";
 
+import { ProjectContinuityReadout } from "../components/human-surface/vnext-project-continuity-card";
 import { genericCliDirectObservationInputFixture } from "../fixtures/vnext/protocol/run-receipt-v0-1";
 import {
   DURABLE_LOCAL_LOOP_APPLIED_AT,
@@ -1022,6 +1025,25 @@ async function historyGrowthRegression() {
           await normalWriterLargerHistoryRegression(database, project, singleProposal, latestWritten!);
         }
         if (kind === "transition") await invalidTransitionHistoryRegression(database, project);
+      }
+      if (kind === "transition") {
+        // Transition 129 revised the first target. Create a different target one second later.
+        persistHistoryOperatorTransition(database, project, transitionProposal, 1, 130);
+        const continuity = projectVNextOperatorPilotContinuityV01(database, {
+          config: historyConfig(project), clock: fixedClock(fixedGeneratedAt),
+        });
+        const highest = continuity.latest_target_head_revision;
+        const latest = continuity.latest_applied_transition;
+        assert(highest && latest);
+        assert.equal(highest.revision, 2);
+        assert.equal(highest.updated_at, historyWrittenAt(129));
+        assert.equal(latest.applied_at, historyWrittenAt(130));
+        const card = renderToStaticMarkup(createElement(ProjectContinuityReadout, {
+          projectId: project.project_id, continuity,
+        }));
+        assert(card.includes("<strong>2</strong><span>Highest target revision</span>"));
+        assert(card.includes(`<dt>Target at highest revision</dt><dd>${highest.presence} / ${highest.target_key} / updated ${highest.updated_at}</dd>`));
+        assert(card.includes(`<dt>Latest applied transition</dt><dd>${latest.transition_receipt_id} / ${latest.transition_receipt_fingerprint} / ${latest.applied_at}</dd>`));
       }
     } finally {
       database.close();
