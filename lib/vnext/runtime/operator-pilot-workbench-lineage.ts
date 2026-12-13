@@ -1,3 +1,4 @@
+import { transitionPacketOutputs, type TransitionPacketEdge } from "./transition-packet-succession";
 import { inspectVNextOperatorPilotPacketLineagesV01 } from "./operator-pilot-project-continuity";
 import { isStatelessTerminalSuccessor } from "./stateless-terminal-authorship";
 import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "./stateless-review-disposition";
@@ -111,10 +112,6 @@ export interface VNextOperatorPilotProposalDurableLineageChainV01 {
   >;
 }
 
-interface ValidatedCompiledPacketV01 {
-  inspection: VNextOperatorPilotTransitionPacketLineageInspectionV01;
-}
-
 export function readVNextOperatorPilotProposalDurableLineageV01(
   db: Database.Database,
   input: {
@@ -165,12 +162,13 @@ function readProposalDurableLineage(
     input.config,
     input.proposal,
   );
-  const compiledPackets = loadValidatedCompiledPackets(db, input.config);
+  const edges = loadValidatedPacketEdges(db, input.config);
   const chains: VNextOperatorPilotProposalDurableLineageChainV01[] = [];
   for (const transition of transitions) {
     chains.push(buildLineageChain({
       transition,
-      compiled_packets: compiledPackets,
+      compiled: transitionPacketOutputs(db, edges, transition.receipt,
+        () => lineageError("operator_pilot_workbench_lineage_packet_relation_ambiguous", 409))?.latest,
       observed_at: observedAt,
     }));
   }
@@ -263,11 +261,11 @@ function* loadValidatedTransitions(
   }
 }
 
-function loadValidatedCompiledPackets(
+function loadValidatedPacketEdges(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
-): ValidatedCompiledPacketV01[] {
-  const compiled: ValidatedCompiledPacketV01[] = [];
+): TransitionPacketEdge[] {
+  const edges: TransitionPacketEdge[] = [];
   const { records, transition } = readOperatorPacketProjectionV01(db, config);
   const authored = records.filter(r =>
     isStandaloneAuthoredSuccessorV01(r.packet) || isStatelessTerminalSuccessor(r.packet),
@@ -275,7 +273,10 @@ function loadValidatedCompiledPackets(
   const lineages = inspectVNextOperatorPilotPacketLineagesV01(db, { config,
     packets: authored.map(r => ({ packet_id: r.record_id, packet_fingerprint: r.fingerprint })),
   });
-  if (lineages.some(r => r === null)) throw lineageError("operator_pilot_workbench_lineage_packet_invalid");
+  for (const lineage of lineages) {
+    if (!lineage) throw lineageError("operator_pilot_workbench_lineage_packet_invalid");
+    if (lineage.lineage_kind === "authored_successor_task") edges.push(lineage);
+  }
   for (const record of records) {
     const packet = record.payload as TaskContextPacketV01;
     // The batch inspector checks the terminal authorship key and reconstructs
@@ -347,21 +348,21 @@ function loadValidatedCompiledPackets(
         "operator_pilot_workbench_lineage_packet_kind_invalid",
       );
     }
-    compiled.push({ inspection });
+    edges.push(inspection);
   }
-  if (transition) compiled.push({ inspection: transition });
-  return compiled;
+  if (transition) edges.push(transition);
+  return edges;
 }
 
 function buildLineageChain(input: {
   transition: ValidatedVNextSemanticTransitionRelationV01;
-  compiled_packets: ValidatedCompiledPacketV01[];
+  compiled: VNextOperatorPilotTransitionPacketLineageInspectionV01 | undefined;
   observed_at: string;
 }): VNextOperatorPilotProposalDurableLineageChainV01 {
   const receipt = input.transition.receipt;
-  const compiled = resolveCompiledPacketSuccessorV01(input.compiled_packets, receipt);
+  const compiled = input.compiled;
   const packetSummary = compiled
-    ? summarizePacket(compiled.inspection, input.observed_at)
+    ? summarizePacket(compiled, input.observed_at)
     : null;
   const gate = input.transition.gate_record;
   return {
@@ -386,49 +387,6 @@ function buildLineageChain(input: {
     compiled_packet: packetSummary,
     stage_status: compiled ? "packet_compiled" : "applied_awaiting_packet",
   };
-}
-
-function resolveCompiledPacketSuccessorV01(
-  packets: ValidatedCompiledPacketV01[],
-  receipt: ValidatedVNextSemanticTransitionRelationV01["receipt"],
-): ValidatedCompiledPacketV01 | null {
-  // A receipt can be reselected after a different receipt. Trace the exact
-  // edges before choosing its last result; timestamps and IDs are not order.
-  const matches = ({ inspection }: ValidatedCompiledPacketV01) =>
-    inspection.source_transition_receipt.transition_receipt_id === receipt.transition_receipt_id &&
-    inspection.source_transition_receipt.transition_receipt_fingerprint === receipt.integrity.fingerprint;
-  const first = packets.find(matches);
-  if (!first) return null;
-  const key = (id: string, fingerprint: string) => JSON.stringify([id, fingerprint]);
-  const identity = ({ inspection: { packet } }: ValidatedCompiledPacketV01) =>
-    key(packet.packet_id, packet.integrity.fingerprint);
-  const parent = ({ inspection: { prior_packet } }: ValidatedCompiledPacketV01) =>
-    key(prior_packet.packet_id, prior_packet.packet_fingerprint);
-  const ambiguous = () => lineageError(
-    "operator_pilot_workbench_lineage_packet_relation_ambiguous", 409,
-  );
-  const byIdentity = new Map(packets.map(entry => [identity(entry), entry]));
-  const successors = new Map<string, ValidatedCompiledPacketV01>();
-  for (const entry of packets) {
-    if (successors.has(parent(entry))) throw ambiguous();
-    successors.set(parent(entry), entry);
-  }
-  if (byIdentity.size !== packets.length) throw ambiguous();
-  let root = first;
-  for (let steps = 0; byIdentity.has(parent(root)); steps++) {
-    if (steps >= packets.length) throw ambiguous();
-    root = byIdentity.get(parent(root))!;
-  }
-  let latest = first;
-  let remaining = packets.filter(matches).length;
-  for (let node: ValidatedCompiledPacketV01 | undefined = root; node; node = successors.get(identity(node))) {
-    if (matches(node)) {
-      latest = node;
-      remaining--;
-    }
-  }
-  if (remaining) throw ambiguous();
-  return latest;
 }
 
 function summarizePacket(

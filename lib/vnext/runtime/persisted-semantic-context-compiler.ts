@@ -1,3 +1,4 @@
+import { authoredPacketFollows, replacesAuthoredSelection } from "./transition-packet-succession";
 import { SELECTED_SOURCE_INSPECTION, PROSPECTIVE_PREPARATION_PACKET } from "../prospective-agenda";
 import type Database from "better-sqlite3";
 import { assertProjectWorkPacketAppendFitsV01 } from "./project-work-packet-history";
@@ -503,10 +504,10 @@ function compileTaskContextPacketInternalV01(
   // Exact replays add no row. A new semantic output must never create
   // another immediate successor, including for a different receipt.
   assertProjectWorkPacketAppendFitsV01(db, laterPacket, (existing) => {
-    if (
-      existing.compatibility.source_contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01) &&
-      resolveImmediatePersistedSemanticPriorPacketV01({ packet: existing, prior_packets: [prior] }).status === "resolved"
-    ) throw new Error("prior_task_context_packet_already_advanced");
+    const competing = existing.compatibility.source_contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01)
+      ? resolveImmediatePersistedSemanticPriorPacketV01({ packet: existing, prior_packets: [prior] }).status === "resolved"
+      : authoredPacketFollows(existing, prior) && !replacesAuthoredSelection(existing, transition.receipt);
+    if (competing) throw new Error("prior_task_context_packet_already_advanced");
   });
   const write = insertVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",

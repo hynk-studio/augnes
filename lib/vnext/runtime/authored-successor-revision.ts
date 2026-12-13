@@ -17,7 +17,7 @@ import { AUTHORED_SUCCESSOR_CONTEXT_V01, AUTHORED_SUCCESSOR_TASK_V01, DURABLE_AU
 import { AUTHORED_SUCCESSOR_REVISION_V01, type RevisePreExecutionProjectWorkRequestV01 } from "@/types/vnext/project-work-revision";
 import type { ExternalRefV01 } from "@/types/vnext/external-ref";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
-import { readAuthoredSuccessorPredecessorIdsV01, inspectAuthoredSuccessorPacketV01, readOrdinarySuccessorRootBindingV01, type AuthoredSuccessorPacketLineageV01 } from "./authored-successor-task";
+import { readAuthoredSuccessorPredecessorIdsV01, inspectAuthoredSuccessorPacketV01, isStandaloneAuthoredSuccessorV01, readOrdinarySuccessorRootBindingV01, type AuthoredSuccessorPacketLineageV01 } from "./authored-successor-task";
 import { normalizeInitialProjectWorkDefinitionV01, workDefinitionNonGoalGaps } from "./initial-project-work-context";
 import { readVNextLocalOperatorSessionHistoryV01, type VNextLocalOperatorPilotConfigV01 } from "./local-operator-session";
 import { readCurrentProjectWorkPacketLineageV01 } from "./operator-pilot-project-continuity";
@@ -42,7 +42,10 @@ interface Material {
 const MATERIAL = `${AUTHORED_SUCCESSOR_REVISION_V01}:source`;
 const configFor = (db: Database.Database, scope: Scope): VNextLocalOperatorPilotConfigV01 =>
   ({ ...scope, enabled: true, database_path: db.name, operator_id: "lineage-reader" });
-export const isOrdinarySuccessorRevisionV01 = (p: TaskContextPacketV01) => p.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_REVISION_V01);
+// A later semantic selection inherits these contracts but has its own
+// compiler, predecessor and envelope. Only the authored revision is keyed.
+export const isOrdinarySuccessorRevisionV01 = (p: TaskContextPacketV01) =>
+  isStandaloneAuthoredSuccessorV01(p) && p.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_REVISION_V01);
 
 export function ordinarySuccessorRevisionMaterialV01(packet: TaskContextPacketV01): Material {
   const entries = packet.selected_context.filter(e => e.entry_id === MATERIAL);
