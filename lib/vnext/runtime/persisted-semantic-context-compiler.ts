@@ -1,4 +1,4 @@
-import { authoredPacketFollows, replacesAuthoredSelection } from "./transition-packet-succession";
+import { authoredPacketFollows, authoredPriorRef, replacesAuthoredSelection } from "./transition-packet-succession";
 import { SELECTED_SOURCE_INSPECTION, PROSPECTIVE_PREPARATION_PACKET } from "../prospective-agenda";
 import type Database from "better-sqlite3";
 import { assertProjectWorkPacketAppendFitsV01 } from "./project-work-packet-history";
@@ -503,12 +503,20 @@ function compileTaskContextPacketInternalV01(
   ) throw new Error("prior_task_context_packet_binding_mismatch");
   // Exact replays add no row. A new semantic output must never create
   // another immediate successor, including for a different receipt.
+  const receiptRef = canonicalizeProtocolValueV01(createStateTransitionReceiptLineageRefV01(transition.receipt));
+  const selections = new Set<string>();
   assertProjectWorkPacketAppendFitsV01(db, laterPacket, (existing) => {
-    const competing = existing.compatibility.source_contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01)
+    const contracts = existing.compatibility.source_contracts;
+    const compiled = contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01);
+    const competing = compiled
       ? resolveImmediatePersistedSemanticPriorPacketV01({ packet: existing, prior_packets: [prior] }).status === "resolved"
       : authoredPacketFollows(existing, prior) && !replacesAuthoredSelection(existing, transition.receipt);
     if (competing) throw new Error("prior_task_context_packet_already_advanced");
+    if (compiled && !contracts.includes(VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01) &&
+        existing.compatibility.source_refs.some(ref => ref.ref_type === "state_transition_receipt" &&
+          canonicalizeProtocolValueV01(ref) === receiptRef)) selections.add(existing.packet_id);
   });
+  assertReselectionExtendsHistory(db, prior, transition, selections);
   const write = insertVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",
     record_id: laterPacket.packet_id,
@@ -539,6 +547,53 @@ function compileTaskContextPacketInternalV01(
     current_state_entries: currentStateEntries,
     personal_perspective_selection: personalPerspectiveSelection,
   };
+}
+
+// A correction can retire an authored path whose last packet has no child.
+// Selecting the same receipt there would create a second, disconnected tip.
+// Follow real parents even across edits that replace cumulative source refs.
+function assertReselectionExtendsHistory(
+  db: Database.Database, prior: TaskContextPacketV01, transition: ValidatedVNextSemanticTransitionRelationV01,
+  candidates: Set<string>,
+) {
+  if (!candidates.size) return;
+  const packetRecord = (record_id: string) => readVNextCoreRecordV01(db, {
+    workspace_id: prior.workspace_id, project_id: prior.project_id, record_kind: "task_context_packet", record_id,
+  });
+  const read = (ref: ExternalRefV01) => {
+    const record = packetRecord(ref.external_id);
+    if (!record || record.fingerprint !== ref.source_ref || record.created_at !== ref.observed_at)
+      throw new Error("prior_task_context_packet_binding_mismatch");
+    return record.payload as TaskContextPacketV01;
+  };
+  const parent = (packet: TaskContextPacketV01) => {
+    if (!packet.compatibility.source_contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01)) {
+      const ref = authoredPriorRef(packet);
+      return ref && read(ref);
+    }
+    const result = resolveImmediatePersistedSemanticPriorPacketV01({
+      packet, prior_packets: persistedSemanticPriorPacketRefsV01(packet).map(read),
+    });
+    if (result.status !== "resolved") throw new Error("prior_task_context_packet_binding_mismatch");
+    return result.prior_packet;
+  };
+  const visited = new Set<string>();
+  for (let cursor: TaskContextPacketV01 | null = prior; cursor; cursor = parent(cursor)) {
+    if (visited.has(cursor.packet_id)) throw new Error("prior_task_context_packet_binding_mismatch");
+    visited.add(cursor.packet_id);
+    candidates.delete(cursor.packet_id);
+    if (!candidates.size) return;
+  }
+  // A carried receipt alone does not identify the author of another edge.
+  for (const id of candidates) {
+    const record = packetRecord(id);
+    if (!record) throw new Error("prior_task_context_packet_missing");
+    const packet = record.payload as TaskContextPacketV01;
+    const from = parent(packet);
+    if (!from || validateSemanticTransitionFullChainV01({
+      ...transition.eligibility_input, receipt: transition.receipt, prior_packet: from, later_packet: packet,
+    }).status === "valid") throw new Error("prior_task_context_packet_already_advanced");
+  }
 }
 
 function validatePriorPacket(

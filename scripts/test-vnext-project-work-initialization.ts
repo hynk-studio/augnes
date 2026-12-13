@@ -2635,15 +2635,30 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
           expiry_policy: { mode: "reuse_prior" },
         });
         assert.equal(historical.status, "inserted");
-        const driftApplied = applyVNextOperatorPilotReviewedSemanticTransitionV01(fixture.db, { config: fixture.config, credential,
-          request: { ...driftBinding, gate_record_id: driftGate.gate_record.gate_record_id, gate_record_fingerprint: driftGate.gate_record.integrity.fingerprint,
-            prior_packet_id: prepared.admission.packet.packet_id, prior_packet_fingerprint: prepared.admission.packet.integrity.fingerprint } });
+        const driftRequest = { ...driftBinding, gate_record_id: driftGate.gate_record.gate_record_id,
+          gate_record_fingerprint: driftGate.gate_record.integrity.fingerprint,
+          prior_packet_id: prepared.admission.packet.packet_id, prior_packet_fingerprint: prepared.admission.packet.integrity.fingerprint };
+        const driftApplied = applyVNextOperatorPilotReviewedSemanticTransitionV01(fixture.db, { config: fixture.config, credential, request: driftRequest });
         credential = credentialFromCookieV01(driftApplied.session_admission.cookie_value);
         assert.equal(driftApplied.status, "applied");
         const staleSecond = inspectVNextOperatorPilotPacketLineageV01(fixture.db, secondBinding);
         assert(staleSecond.lineage_kind === "authored_successor_task");
         assert.equal(staleSecond.inherited_context_current, false);
         assert.equal(staleSecond.projection_current, false);
+        const corrected = fixture.db.serialize();
+        assert.throws(() => compileTaskContextPacketFromPersistedSemanticStateV01(fixture.db, {
+          workspace_id: fixture.workspace_id, project_id: fixture.project_id, prior_packet: historical.later_packet,
+          transition_receipt_id: driftApplied.transition_receipt.transition_receipt_id,
+          transition_receipt_fingerprint: driftApplied.transition_receipt.integrity.fingerprint,
+          expiry_policy: { mode: "reuse_prior" },
+        }), /prior_task_context_packet_already_advanced/);
+        assert(fixture.db.serialize().equals(corrected));
+        const replayed = applyVNextOperatorPilotReviewedSemanticTransitionV01(fixture.db, { config: fixture.config, credential, request: driftRequest });
+        assert.equal(replayed.status, "exact_replay");
+        assert.deepEqual(replayed.later_packet, driftApplied.later_packet);
+        assert.deepEqual(readVNextOperatorPilotProposalDurableLineageV01(fixture.db, {
+          config: fixture.config, proposal: driftRevision.proposal,
+        }).chains.map(item => item.compiled_packet?.packet_id), [driftApplied.later_packet.packet_id]);
         assert.deepEqual(readVNextOperatorPilotProposalDurableLineageV01(fixture.db, {
           config: fixture.config, proposal: revised.proposal,
         }).chains.map(item => item.compiled_packet?.packet_id), [historical.later_packet.packet_id]);

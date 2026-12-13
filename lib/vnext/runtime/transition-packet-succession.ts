@@ -13,9 +13,9 @@ export type TransitionPacketEdge = Compiled | AuthoredSuccessorPacketLineageV01;
 // Authorship carries earlier source refs. Only its own request material points
 // to the immediate predecessor. This lookup is for refusing a competing append,
 // never for accepting authorship without the normal lineage inspector.
-export function authoredPacketFollows(packet: TaskContextPacketV01, prior: TaskContextPacketV01) {
+export function authoredPriorRef(packet: TaskContextPacketV01) {
   const contracts = packet.compatibility.source_contracts;
-  if (!contracts.includes(AUTHORED_SUCCESSOR_TASK_V01)) return false;
+  if (!contracts.includes(AUTHORED_SUCCESSOR_TASK_V01)) return null;
   const owner = contracts.includes(AUTHORED_SUCCESSOR_REVISION_V01)
     ? AUTHORED_SUCCESSOR_REVISION_V01 : AUTHORED_SUCCESSOR_TASK_V01;
   const material = packet.selected_context.filter(entry => entry.entry_id === `${owner}:source`);
@@ -24,7 +24,12 @@ export function authoredPacketFollows(packet: TaskContextPacketV01, prior: TaskC
       ref.compatibility_namespace !== owner || !ref.source_ref) {
     throw new Error("authored_successor_prior_invalid");
   }
-  if (ref.external_id !== prior.packet_id) return false;
+  return ref;
+}
+
+export function authoredPacketFollows(packet: TaskContextPacketV01, prior: TaskContextPacketV01) {
+  const ref = authoredPriorRef(packet);
+  if (ref?.external_id !== prior.packet_id) return false;
   if (ref.source_ref !== prior.integrity.fingerprint || ref.observed_at !== prior.generated_at)
     throw new Error("authored_successor_prior_invalid");
   return true;
