@@ -206,7 +206,10 @@ import {
   readVNextOperatorStrategicAdvantageTransferV01,
   selectUniqueStrategicBaseV01,
 } from "../lib/vnext/runtime/operator-pilot-strategic-advantage-transfer";
-import { compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
+import {
+  compileTaskContextPacketFromPersistedSemanticStateV01,
+  VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
+} from "../lib/vnext/runtime/persisted-semantic-context-compiler";
 import type { EpisodeDeltaProposalV01 } from "../types/vnext/episode-delta-proposal";
 import type { ContextUseReviewV01 } from "../types/vnext/context-use-review";
 import type { ReviewDecisionV01 } from "../types/vnext/review-decision";
@@ -11158,12 +11161,30 @@ function createFakeLiveCodexHarnessV01(input: {
   };
 }
 
+// These fixture variants must be successors of the supplied packet. Keep its
+// cumulative ancestry and add the immediate edge validated by continuity.
+function liveSuccessorCompatibilityV01(source: TaskContextPacketV01): TaskContextPacketV01["compatibility"] {
+  return {
+    ...source.compatibility,
+    source_refs: [...source.compatibility.source_refs, {
+      ref_version: "external_ref.v0.1",
+      ref_type: "task_context_packet",
+      external_id: source.packet_id,
+      trust_class: "derived_interpretation",
+      observed_at: source.generated_at,
+      source_ref: source.integrity.fingerprint,
+      compatibility_namespace: VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
+    }],
+  };
+}
+
 function installPublicSafeLivePacketV01(
   config: VNextLocalOperatorPilotConfigV01,
   source: TaskContextPacketV01,
 ): TaskContextPacketV01 {
   const packet = rebuildPacketForLineageTest(source, {
     generated_at: addIsoMillisecondsV01(source.generated_at, 1_000),
+    compatibility: liveSuccessorCompatibilityV01(source),
     constraints: {
       ...source.constraints,
       data_classification: "public_safe",
@@ -11208,6 +11229,7 @@ function installPolicySafeLivePacketV01(
   })();
   const packet = rebuildPacketForLineageTest(source, {
     generated_at: addIsoMillisecondsV01(source.generated_at, 2_000),
+    compatibility: liveSuccessorCompatibilityV01(source),
     constraints: {
       ...source.constraints,
       data_classification: "public_safe",
@@ -12443,6 +12465,7 @@ async function assertDirectHostPrestartRefusalsOnClonesV01(input: {
   environment: NodeJS.ProcessEnv;
   config: VNextLocalOperatorPilotConfigV01;
   packet: TaskContextPacketV01;
+  transition_receipt: StateTransitionReceiptV01;
 }): Promise<void> {
   await expectDirectHostPrestartRefusalV01({
     label: "missing-packet",
@@ -12508,6 +12531,27 @@ async function assertDirectHostPrestartRefusalsOnClonesV01(input: {
     expected_code: /packet_invalid/,
   });
   await expectDirectHostPrestartRefusalV01({
+    label: "disconnected-sibling-packets",
+    environment: input.environment,
+    packet: input.packet,
+    selection: {
+      packet_id: input.packet.packet_id,
+      packet_fingerprint: input.packet.integrity.fingerprint,
+    },
+    setup(db) {
+      // A later timestamp alone does not establish a successor edge.
+      const sibling = rebuildPacketForLineageTest(input.packet, {
+        generated_at: addIsoMillisecondsV01(input.packet.generated_at, 31_000),
+        expires_at: addIsoMillisecondsV01(
+          input.packet.generated_at,
+          24 * 60 * 60 * 1000 + 31_000,
+        ),
+      });
+      insertPacketRecord(db, sibling);
+    },
+    expected_code: /^operator_pilot_current_packet_ambiguous$/,
+  });
+  await expectDirectHostPrestartRefusalV01({
     label: "superseded-packet",
     environment: input.environment,
     packet: input.packet,
@@ -12516,16 +12560,19 @@ async function assertDirectHostPrestartRefusalsOnClonesV01(input: {
       packet_fingerprint: input.packet.integrity.fingerprint,
     },
     setup(db) {
-      const superseding = rebuildPacketForLineageTest(input.packet, {
-        generated_at: addIsoMillisecondsV01(input.packet.generated_at, 31_000),
-        expires_at: addIsoMillisecondsV01(
-          input.packet.generated_at,
-          24 * 60 * 60 * 1000 + 31_000,
-        ),
+      const successor = compileTaskContextPacketFromPersistedSemanticStateV01(db, {
+        workspace_id: input.config.workspace_id,
+        project_id: input.config.project_id,
+        prior_packet: input.packet,
+        transition_receipt_id: input.transition_receipt.transition_receipt_id,
+        transition_receipt_fingerprint: input.transition_receipt.integrity.fingerprint,
+        expiry_policy: { mode: "reuse_prior" },
+        clock: { now: () => addIsoMillisecondsV01(input.packet.generated_at, 29_000) },
       });
-      insertPacketRecord(db, superseding);
+      assert.equal(successor.status, "inserted");
+      assert.equal(successor.full_chain_relation.status, "valid");
     },
-    expected_code: /packet_superseded/,
+    expected_code: /^direct_host_packet_superseded$/,
   });
   await expectDirectHostPrestartRefusalV01({
     label: "cross-project-packet",
