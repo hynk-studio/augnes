@@ -238,6 +238,22 @@ async function main(): Promise<void> {
     assert.equal(exactReplay.attachment?.attachment_id, preparedA.attachment.attachment_id);
     assert.equal(count(db, "vnext_repository_execution_attachments"), 1);
 
+    const originalWorktree = preparedA.admission?.worktree_observation;
+    assert.equal(originalWorktree?.status, "exact");
+    assert.ok(originalWorktree.branch_name);
+    fixtureGitV01(rootA, "tag", originalWorktree.branch_name);
+    const taggedReplay = await prepareRepositoryExecutionV01(db, {
+      workspace_id: workspaceId,
+      project_id: projectA.project_id,
+    }, { now: () => "2026-08-04T00:00:04.500Z" });
+    assert.equal(taggedReplay.status, "prepared");
+    assert.deepEqual(taggedReplay.attachment, preparedA.attachment);
+    assert.equal(
+      taggedReplay.admission?.worktree_observation?.observation_fingerprint,
+      originalWorktree.observation_fingerprint,
+    );
+    fixtureGitV01(rootA, "tag", "--delete", originalWorktree.branch_name);
+
     selectProjectV01(db, workspaceId, projectB.project_id);
     const selectedBAdmission = await readProjectExecutionAdmissionV01(db, {
       workspace_id: workspaceId,
@@ -1265,6 +1281,7 @@ async function main(): Promise<void> {
       non_git_execution_admission: "non_git_execution_unsupported",
       same_path_replacement_blocked: true,
       exact_preparation_idempotent: true,
+      same_name_tag_preserves_attachment_and_worktree_fingerprint: true,
       explicit_revocation_idempotent: true,
       browser_decision_grant_independent_of_mcp_literal: true,
       forged_browser_headers_without_session_refused: true,
@@ -1713,15 +1730,38 @@ function selectProjectV01(db: Database.Database, workspaceId: string, projectId:
 async function assertGitHeadObservationsV01(): Promise<void> {
   const root = createRepository("head-observation");
   const unborn = path.join(ROOT, "initial-observation");
-  execFileSync("git", ["init", "--quiet", unborn]);
+  fixtureGitV01(ROOT, "init", "--quiet", "--initial-branch=refs/heads/release", unborn);
   const initial = await inspectRepositoryWorktreeV01(unborn);
   assert.equal(initial.status, "exact");
   assert.equal(initial.head_state, "unborn");
   assert.equal(initial.head_commit, null);
+  assert.equal(initial.branch_name, "refs/heads/release");
+  fixtureGitV01(root, "branch", "-m", "release");
+  fixtureGitV01(root, "config", "core.warnAmbiguousRefs", "true");
   const attached = await inspectRepositoryWorktreeV01(root);
   assert.equal(attached.status, "exact");
   assert.equal(attached.head_state, "branch");
-  assert.ok(attached.branch_name);
+  assert.equal(attached.branch_name, "release");
+  for (const tag of ["unrelated", "release"]) {
+    fixtureGitV01(root, "tag", tag);
+    const tagged = await inspectRepositoryWorktreeV01(root);
+    assert.equal(tagged.status, "exact", tag);
+    assert.equal(tagged.branch_name, attached.branch_name);
+    assert.equal(tagged.observation_fingerprint, attached.observation_fingerprint);
+  }
+  const observeWithRef = (ref: string) =>
+    inspectRepositoryWorktreeV01(root, {
+      process: {
+        async run(cwd, args) {
+          return args[0] === "symbolic-ref" ? ref + "\n" : fixtureGitV01(cwd, ...args);
+        },
+      },
+    });
+  for (const ref of ["release", "refs/tags/release", "refs/heads/", "refs/heads/other", "refs/heads/release "]) {
+    const inconsistent = await observeWithRef(ref);
+    assert.equal(inconsistent.status, "unavailable", ref);
+    assert.equal(inconsistent.reason, "git_head_observation_inconsistent");
+  }
   const failProbe = (directory: string, probe: string, code: string | number) =>
     inspectRepositoryWorktreeV01(directory, {
       process: {
@@ -1729,7 +1769,7 @@ async function assertGitHeadObservationsV01(): Promise<void> {
           if ((probe === "head" && args.includes("--verify")) || args[0] === probe) {
             throw Object.assign(new Error("injected probe failure"), { code });
           }
-          return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: "pipe" });
+          return fixtureGitV01(cwd, ...args);
         },
       },
     });
@@ -1741,13 +1781,18 @@ async function assertGitHeadObservationsV01(): Promise<void> {
     }
   }
   assert.equal((await failProbe(unborn, "head", "ETIMEDOUT")).status, "unavailable");
-  execFileSync("git", ["-C", root, "checkout", "--quiet", "--detach"]);
+  fixtureGitV01(root, "checkout", "--quiet", "--detach");
   const detached = await inspectRepositoryWorktreeV01(root);
   assert.equal(detached.status, "exact");
   assert.equal(detached.head_state, "detached");
   assert.equal(detached.head_commit, attached.head_commit);
   assert.equal(detached.branch_name, null);
   assert.equal((await failProbe(root, "symbolic-ref", "ETIMEDOUT")).status, "unavailable");
+  assert.equal((await observeWithRef("refs/tags/release")).status, "unavailable");
+}
+
+function fixtureGitV01(root: string, ...args: string[]): string {
+  return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: "pipe", timeout: 5_000 });
 }
 
 function createRepository(name: string): string {
