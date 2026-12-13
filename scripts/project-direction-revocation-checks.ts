@@ -9,7 +9,11 @@ import { createProjectDirectionHandler } from "../app/api/vnext/operator/project
 import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/route";
 import { getOrCreateDefaultWorkspaceIdentityV01, getOrCreateCanonicalProjectForLocalRootV01, normalizeLocalProjectRootRefV01 } from "../lib/vnext/persistence/project-identity-registry";
 import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01, type VNextLocalOperatorPilotConfigV01 } from "../lib/vnext/runtime/local-operator-session";
-import { appendDirectionRecord, readDirectionRecords, readProjectDirection, grantAvailable, revokeDirectionGrant, validateProjectDirectionHistory } from "../lib/vnext/persistence/project-direction-store";
+import { appendDirectionRecord, packetDirectionBinding, readDirectionRecords, readProjectDirection, grantAvailable, revokeDirectionGrant, validateProjectDirectionHistory } from "../lib/vnext/persistence/project-direction-store";
+import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
+import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
+import { directionSource } from "../lib/vnext/project-direction-source";
+import { insertVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import { authenticateDirectionAgent, mutateAgentDirection, mutateHumanDirection } from "../lib/vnext/runtime/project-direction";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../lib/vnext/protocol-primitives";
 import { createRecoveryBackup } from "./recovery-backup.mjs";
@@ -232,6 +236,62 @@ async function checkDecisionTiming(root: string, continuation: boolean) {
   } finally { db.close(); }
 }
 
+async function checkBindingTiming(root: string, variant: "legacy" | "selected" | "unbound") {
+  const input = genericCliBuilderInputFixture;
+  const instant = Date.parse(input.generated_at);
+  const f = await fixture(root, 0, 1, instant - 50);
+  const { db, scope, last } = f;
+  try {
+    const packet = buildTaskContextPacketV01({ ...input, ...scope, selected_context: variant === "selected"
+      ? [...input.selected_context, directionSource(last)] : input.selected_context });
+    db.transaction(() => {
+      insertVNextCoreRecordV01(db, { ...scope, record_kind: "task_context_packet", record_id: packet.packet_id,
+        fingerprint: packet.integrity.fingerprint, idempotency_key: null, payload: packet, created_at: packet.generated_at });
+      // The earlier writer bound the effective decision without a selected source or basis field.
+      if (variant === "legacy") appendDirectionRecord(db, { ...scope, version: last.value.version, kind: "binding",
+        at: packet.generated_at, packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint, direction_ref: last.ref });
+    })();
+    const link = packetDirectionBinding(db, packet);
+    assert.equal(link?.value.direction_ref, variant === "unbound" ? undefined : last.ref);
+    assert.equal(link?.value.basis, variant === "selected" ? "selected_direction" : undefined);
+    validateProjectDirectionHistory(db);
+    assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    if (variant === "legacy") {
+      // A conflict already written by an earlier release must still block recovery.
+      const conflicted = new Database(db.serialize());
+      try {
+        conflicted.transaction(() => appendDirectionRecord(conflicted, { ...last.value,
+          previous: last.ref, revision: 2, at: packet.generated_at }))();
+        assert.throws(() => validateProjectDirectionHistory(conflicted), /binding_history_invalid/);
+        assert.equal(validateRecoveryCanonicalDatabaseV01(conflicted).status, "invalid");
+      } finally { conflicted.close(); }
+    }
+    const before = snapshot(db), prior = rows(db);
+    for (const delta of variant === "legacy" ? [-1, 0, 1] : [0]) {
+      const at = new Date(instant + delta).toISOString();
+      const handler = createProjectDirectionHandler({ environment: f.environment, clock: { now: () => at } });
+      const response = await handler(new Request(f.humanUrl, { method: "POST",
+        headers: { ...headers, cookie: f.cookie() }, body: JSON.stringify(decide(last.ref)) }));
+      if (variant === "legacy" && delta <= 0) {
+        assert.equal(response.status, 409);
+        assert.equal((await response.json()).error, "project_direction_decision_time_conflict");
+        assert.equal(response.headers.has("set-cookie"), false);
+        assert.deepEqual(snapshot(db), before, "Refusal preserves the session, packet and complete history");
+      } else {
+        assert.equal(response.status, 200);
+        const saved = (await response.json()).record;
+        assert.equal(saved.value.previous, last.ref);
+        assert.deepEqual(rows(db).slice(0, prior.length), prior);
+        assert.equal(readProjectDirection(db, scope, packet.generated_at).effective?.ref, variant === "legacy" ? last.ref : saved.ref);
+        assert.equal(readProjectDirection(db, scope, at).effective?.ref, saved.ref);
+      }
+      assert.deepEqual(packetDirectionBinding(db, packet), link);
+      validateProjectDirectionHistory(db);
+      assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    }
+  } finally { db.close(); }
+}
+
 async function checkRenewalTiming(root: string) {
   const f = await fixture(root, 1, 1);
   const { db, grants, clock, agentCall } = f;
@@ -278,6 +338,9 @@ export async function testDirectionRevocation() {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-revocation-")));
   let f: Awaited<ReturnType<typeof fixture>> | undefined;
   try {
+    for (const variant of ["legacy", "selected", "unbound"] as const) {
+      await checkBindingTiming(mkdtempSync(path.join(root, variant + "-")), variant);
+    }
     const renewalRoot = path.join(root, "renewal"); mkdirSync(renewalRoot);
     await checkRenewalTiming(renewalRoot);
     for (const continuation of [false, true]) {

@@ -1,6 +1,8 @@
 # Recovery design for historical project direction conflicts
 
-This proposal covers stores written before [#1900](https://github.com/hynk-studio/augnes/pull/1900).
+This proposal covers parent conflicts and forks from before
+[#1900](https://github.com/hynk-studio/augnes/pull/1900), as well as conflicts
+introduced by later decisions against earlier task bindings.
 The [database lifecycle](DATABASE_ACCESS_LIFECYCLE.md) and the existing
 [direction validator](../lib/vnext/persistence/project-direction-store.ts)
 remain authoritative. This document introduces no runtime exception, new
@@ -14,12 +16,13 @@ only establishes that the selected checkpoint can be reopened. An operator
 still needs to decide what should govern future work and how to handle all
 later changes. An unresolved history can remain on hold indefinitely.
 
-Two conditions require different evidence.
+Three conditions require different evidence.
 
 | Condition | What to show | What stays unresolved |
 | --- | --- | --- |
 | A child references one parent decision but the inclusive historical cutoff now selects a different one | Child ref, original parent ref, applicable grant and slot, conflicting parent ref, both timestamps and insertion positions | Whether to keep the earlier basis for future work or propose a new direction after reviewing affected children |
 | Two decisions in one project name the same predecessor and revision | Both immutable refs and their dependencies, including later grants, returns, bindings and resulting work | Which intent, if any, the owner wishes to carry forward |
+| A task binding without a `basis` field names a decision that is no longer effective at the packet generation time | Binding ref, packet ID and fingerprint, generation time, original and conflicting decision refs, timestamps and insertion positions in the same project and workspace | Which work relied on the earlier direction and whether future work needs reconsideration |
 
 Neither timestamp nor insertion order determines the owner's choice. A
 later decision cannot repair an already invalid historical prefix. Do not
@@ -28,7 +31,7 @@ or transplant a withdrawal into a different history.
 
 ## What the synthetic cases establish
 
-The cases use the earlier writer at `ec1c79fa` and the reader at `583f3d20`.
+The parent and fork cases use the writer at `ec1c79fa` and the reader at `583f3d20`.
 Ordinals below are illustrative positions in individual fixtures. A recovery
 decision must use the exact scoped content references.
 
@@ -44,6 +47,15 @@ checkpoint twice left both old direction credentials suspended with their
 token hashes cleared. Neither restored image contained the later withdrawal.
 [Renewal](../lib/vnext/runtime/project-direction.ts) issues a fresh grant.
 A suspended credential cannot stand in for the missing withdrawal history.
+
+A separate case uses a first decision and task written at `1a07e145`.
+After migration, the two direction records and the task packet still match
+their original fingerprints. At `ebc3478e`, a new decision dated 1 ms before
+or exactly at the binding time displaced the original decision at the
+inclusive cutoff. The resulting history failed validation, startup and
+manual backup. A decision 1 ms later preserved that history. The write
+guard now rejects both conflicting times. Existing conflicts still require
+review. Never add a `basis` field to reinterpret an earlier binding.
 
 ## Proposed read-only assessment
 
@@ -64,6 +76,10 @@ A suspended credential cannot stand in for the missing withdrawal history.
    A diagnostic may enumerate other findings, but must retain each failure.
 4. For every child, compare its named parent, the parent visible when the
    child was appended, and the inclusive cutoff over the final store.
+   For a binding without `basis`, verify the packet identity, fingerprint
+   and generation time, then compare its named decision to the effective
+   decision at that time in the complete scoped history. For a binding with
+   `basis: "selected_direction"`, verify the packet's selected source instead.
    Identify forks by workspace, project, predecessor and revision. Follow
    grants, creation slots, continuations, principals, uses, proposals,
    returns, revocations, task bindings and referenced packets in both
@@ -108,6 +124,9 @@ every branch independently. A fresh decision cannot recreate lost history.
 - Reproduce the four rows of cases above. Distinguish a true fork from a
   parent cutoff conflict and from the +1 ms control. Report the unrelated
   withdrawal even if whole-history validation stops at an earlier error.
+- Reproduce the earlier task binding across migration. Identify the
+  conflicting cutoff at −1 ms and 0 ms. Confirm the +1 ms history remains
+  valid, and distinguish explicit selection and packets without a binding.
 - Include multiple projects and workspaces, a concurrent change, tampered
   content, missing dependencies, a divergent or absent backup, continuation
   prefix damage, a saturated store and an outstanding withdrawal. Each

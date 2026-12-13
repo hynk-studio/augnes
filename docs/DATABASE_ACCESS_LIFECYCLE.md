@@ -186,8 +186,12 @@ At zero available records, the owner can read the saved project and withdraw
 outstanding grants. New grants and renewals use the ordinary budget.
 
 Every new direction decision must name the latest committed decision, even
-after a clock rollback. Its time must be strictly later than that decision
-and every child decision that references it. A stale reference returns
+after a clock rollback. Its time must be strictly later than that decision,
+every child decision that references it and every earlier task binding that
+references it without an explicit `basis`. Those bindings depend on which
+direction was effective at the packet generation time. A binding with
+`basis: "selected_direction"` preserves the packet's explicit choice and
+adds no such time restriction. A stale reference returns
 `project_direction_stale_revision`. A conflicting time returns
 `project_direction_decision_time_conflict`. Both refusals preserve the session
 nonce, agent sequence and historical references. Refresh the direction and
@@ -260,7 +264,7 @@ usable credential secrets under the existing suspension contract. An earlier
 checkpoint cannot contain a later withdrawal; restoring it still suspends the old
 bearer. Unresolved reconciliation and unknown external effects remain unresolved.
 
-For historical parent conflicts and duplicate revisions, see the
-[project direction recovery design](PROJECT_DIRECTION_RECOVERY_DESIGN.md).
+For historical parent conflicts, duplicate revisions and earlier task
+binding conflicts, see the [project direction recovery design](PROJECT_DIRECTION_RECOVERY_DESIGN.md).
 The proposal keeps conflicting records and subsequent withdrawals available
 for separate review. It does not change the supported restore procedure.

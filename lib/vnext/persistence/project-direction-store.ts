@@ -225,10 +225,16 @@ export function effectiveDirection(db: Database.Database, scope: DirectionScope,
 export function directionPredecessorForWrite(db: Database.Database, scope: DirectionScope, expected: string | null, at: string) {
   directionCheck(db.inTransaction, "transaction_required");
   directionTime(at);
-  const previous = effectiveFromRecords(readCompleteDirectionHistory(db, scope).records);
+  const { records } = readCompleteDirectionHistory(db, scope);
+  const previous = effectiveFromRecords(records);
   directionCheck((previous?.ref ?? null) === expected, "stale_revision");
   if (previous) {
     directionCheck(previous.value.at < at, "decision_time_conflict");
+    // A legacy binding resolves the effective direction at the packet's
+    // inclusive cutoff. Explicit selections retain their own source instead.
+    const bindingConflict = records.some(({ value }) => value.kind === "binding" && value.basis === undefined &&
+      value.direction_ref === previous.ref && value.at >= at);
+    directionCheck(!bindingConflict, "decision_time_conflict");
     // Historical lookup is inclusive. Replacing the parent at a child's
     // decision time would change which parent that child saw.
     const conflict = db.prepare(`SELECT 1 FROM vnext_project_direction_records
