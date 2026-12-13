@@ -68,7 +68,11 @@ import {
 import { inspectRepositoryWorktreeV01 } from "../lib/vnext/repository-execution/worktree-observation";
 import { classifyRepositoryEnvelopeCommandV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
 import { createDeterministicCodexAdapterV01 } from "../lib/vnext/native-host/deterministic-codex-adapter";
-import { createCanonicalRepositoryDelegationTestAdapterV01 } from "../lib/vnext/native-host/canonical-repository-delegation-test-adapter";
+import {
+  CANONICAL_REPOSITORY_DELEGATION_TEST_FILE_V01,
+  CANONICAL_REPOSITORY_RESUME_TEST_FILE_V01,
+  createCanonicalRepositoryDelegationTestAdapterV01,
+} from "../lib/vnext/native-host/canonical-repository-delegation-test-adapter";
 import {
   admitRepositoryRunResumeCheckpointV01,
   MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01,
@@ -304,10 +308,13 @@ async function main(): Promise<void> {
       projectA.workspace_id,
       projectB.project_id,
     );
-    await assertRepositoryManagedResumeV01(db, projectA.workspace_id, projectB.project_id, otherResumeBinding);
+    const completed = await assertRepositoryManagedResumeV01(
+      db, projectA.workspace_id, projectB.project_id, otherResumeBinding,
+    );
     await assertRepositoryManagedResumeCrashBoundariesV01(
       db,
       projectA.workspace_id,
+      completed,
     );
 
     await waitForTerminalV01(db, result.run_id);
@@ -382,6 +389,7 @@ async function main(): Promise<void> {
       managed_decision_browser_readback_and_replacement_clocks: true,
       repository_attachment_resume_still_refused: true,
       explicit_same_run_resume: true,
+      resume_decisions_retained_across_replacements: true,
       resume_attempt_crash_boundary: true,
       resumed_cancellation_boundaries: true,
       resumed_cancellation_exact_controller_binding: true,
@@ -1819,12 +1827,47 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
   }
 }
 
+function replaceDecisionsV01(
+  db: Database.Database,
+  scope: { workspace_id: string; project_id: string },
+  at: (offset: number) => string,
+) {
+  const history = db.prepare(
+    `SELECT request_fingerprint, status FROM vnext_repository_execution_decision_requests
+      WHERE workspace_id = ? AND project_id = ? AND action = 'revoke_attachment'
+      ORDER BY requested_at`,
+  );
+  const requests: string[] = [];
+  for (let i = 0; i <= 64; i++) {
+    const request = createRepositoryExecutionDecisionRequestV01(db, {
+      workspace_id: scope.workspace_id, project_id: scope.project_id,
+      action: "revoke_attachment", expected_state: { fixture_decision_index: i },
+    }, { now: () => at(i) });
+    requests.push(request.request_fingerprint);
+    if (i === 16 || i === 17 || i === 18 || i === 64) {
+      const granted = grantFromBrowserConnectionV01(db, request, at(i));
+      assert.equal(granted.status, "granted");
+      // The newest 16 superseded decisions and this grant must all fit.
+      assert.deepEqual(history.all(scope.workspace_id, scope.project_id), requests.slice(-17).map(
+        (request_fingerprint) => ({
+          request_fingerprint,
+          status: request_fingerprint === granted.request_fingerprint ? "granted" : "superseded",
+        }),
+      ));
+    }
+  }
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+  return requests.at(-1)!;
+}
+
+type CompletedResumeV01 = { fixture: PreparedFixtureV01; runId: string; nextRunTimeMs: number };
+
 async function assertRepositoryManagedResumeV01(
   db: Database.Database,
   workspaceId: string,
   browserProjectId: string,
   otherResumeBinding: string,
-): Promise<void> {
+): Promise<CompletedResumeV01> {
   const fixture = await createPreparedFixtureV01(
     db,
     "explicit-resume-repository",
@@ -2146,6 +2189,44 @@ async function assertRepositoryManagedResumeV01(
       ),
       1,
     );
+    // Adapter lifecycle events use wall time. Keep the next claim after the recorded terminal run.
+    const terminal = readAutonomyRunLedgerRecord(started.run_id, { db });
+    assert(terminal && terminal.status === "completed");
+    const baseMs = Math.max(Date.parse(terminal.updated_at), Date.parse(granted.expires_at));
+    const at = (offset: number) => new Date(baseMs + offset).toISOString();
+    const priorStart = startInputV01(fixture, startRequest);
+    assertExactReplayProjectionV01(await startRepositoryManagedDelegationV01(
+      db, priorStart, resumedService, { now: () => at(0), platform: "darwin" },
+    ), "completed");
+    const control = { workspace_id: workspaceId, project_id: browserProjectId };
+    replaceDecisionsV01(db, control, at);
+    const controlHistory = () => db.prepare(
+      `SELECT * FROM vnext_repository_execution_decision_requests
+        WHERE workspace_id = ? AND project_id = ? ORDER BY request_fingerprint`,
+    ).all(workspaceId, browserProjectId);
+    const otherProject = controlHistory();
+    const consumed = readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint);
+    const latest = replaceDecisionsV01(db, fixture, at);
+    assert.deepEqual(controlHistory(), otherProject);
+    const reopened = openDatabaseV01();
+    try {
+      assert.deepEqual(reopened.pragma("foreign_key_check"), []);
+      assert.deepEqual(listRepositoryManagedResumeAttemptsV01(reopened, {
+        workspace_id: workspaceId, project_id: fixture.project_id, run_id: started.run_id,
+      }), attempts);
+      assert.deepEqual(readRepositoryExecutionDecisionRequestV01(reopened, granted.request_fingerprint), consumed);
+      assert.equal(readRepositoryExecutionDecisionRequestV01(reopened, latest)?.status, "granted");
+      assert.equal(readRepositoryExecutionDecisionRequestV01(reopened, priorStart.decision_request_fingerprint), null);
+      const clock = { now: () => at(200), platform: "darwin" as const };
+      await assert.rejects(startRepositoryManagedDelegationV01(reopened, priorStart, resumedService, clock),
+        { code: "repository_delegation_replay_conflict" });
+      assert.deepEqual(await resumeRepositoryManagedDelegationV01(reopened, resumeInput, resumedService, clock), replay);
+    } finally {
+      reopened.close();
+    }
+    assert.equal(resumeInvocations, 1);
+    assert.equal(startInvocations, 0);
+    return { fixture, runId: started.run_id, nextRunTimeMs: baseMs + 1_000 };
   } finally {
     delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
     await resumedService.shutdown();
@@ -2153,9 +2234,25 @@ async function assertRepositoryManagedResumeV01(
   }
 }
 
+async function prepareNextRunV01(db: Database.Database, previous: PreparedFixtureV01, now: string) {
+  // Keep the previous proof files under new names. The adapter creates each target exclusively.
+  for (const name of [CANONICAL_REPOSITORY_DELEGATION_TEST_FILE_V01, CANONICAL_REPOSITORY_RESUME_TEST_FILE_V01]) {
+    renameSync(path.join(previous.root, name), path.join(previous.root, `first-${name}`));
+  }
+  const { workspace_id, project_id } = previous;
+  const prepared = await prepareRepositoryExecutionV01(db, { workspace_id, project_id }, {
+    now: () => now, platform: "darwin",
+  });
+  assert(prepared.attachment);
+  const { attachment_id, binding_fingerprint } = prepared.attachment;
+  assert.notEqual(attachment_id, previous.attachment_id);
+  return { ...previous, attachment_id, binding_fingerprint };
+}
+
 async function assertRepositoryManagedResumeCrashBoundariesV01(
   db: Database.Database,
   workspaceId: string,
+  completed: CompletedResumeV01,
 ): Promise<void> {
   for (const scenario of [
     "before_marker",
@@ -2164,19 +2261,16 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
     "cancel_during_execution",
   ] as const) {
     const baseMs = scenario === "before_marker"
-      ? Date.parse("2026-08-04T05:00:00.000Z")
+      ? completed.nextRunTimeMs
       : scenario === "after_marker"
         ? Date.parse("2026-08-04T06:00:00.000Z")
         : scenario === "cancel_before_marker"
           ? Date.parse("2026-08-04T07:00:00.000Z")
           : Date.parse("2026-08-04T08:00:00.000Z");
     const at = (offset: number) => new Date(baseMs + offset).toISOString();
-    const fixture = await createPreparedFixtureV01(
-      db,
-      `resume-crash-${scenario}`,
-      `Resume Crash ${scenario}`,
-      at(0),
-    );
+    const fixture = scenario === "before_marker"
+      ? await prepareNextRunV01(db, completed.fixture, at(0))
+      : await createPreparedFixtureV01(db, `resume-crash-${scenario}`, `Resume Crash ${scenario}`, at(0));
     process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD = "1";
     const originalService = new LiveNativeHostRunServiceV01({
       open_database: () => openDatabaseV01(),
@@ -2227,6 +2321,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         originalService,
         { now: () => at(12_000), platform: "darwin" },
       );
+      assert.equal(started.status, "accepted", started.ordinary_text);
       await waitForCheckpointCountV01(db, started.run_id, 4);
       const preparation = await prepareRepositoryManagedResumeV01(
         db,
@@ -2283,6 +2378,14 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
           attempt.attempt_fingerprint,
         );
         assert.equal(admittedClaim?.claim_revision, 1);
+        replaceDecisionsV01(db, fixture, (i) => at(22_001 + i));
+        const references = db.prepare(
+          `SELECT DISTINCT attempt.run_id FROM vnext_repository_managed_resume_attempts AS attempt
+             JOIN vnext_repository_execution_decision_requests AS decision
+               ON decision.request_fingerprint = attempt.decision_request_fingerprint
+            WHERE attempt.workspace_id = ? AND attempt.project_id = ? AND decision.status = 'consumed'`,
+        ).pluck().all(workspaceId, fixture.project_id);
+        assert.deepEqual(new Set(references), new Set([completed.runId, started.run_id]));
         await resumedService.shutdown();
         const replacement = (instance: string, generation: string) =>
           new LiveNativeHostRunServiceV01({
@@ -2500,6 +2603,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         assert.equal(uncertain.status, "reconciliation_required");
         assert.equal(uncertain.authority.worker_started, false);
         assert.equal(resumeCalls, 0);
+        replaceDecisionsV01(db, fixture, (i) => at(22_001 + i));
         await resumedService.shutdown();
         const replacementService = new LiveNativeHostRunServiceV01({
           open_database: () => openDatabaseV01(),
@@ -2617,6 +2721,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         assert.equal(resumed.status, "accepted");
         assert.equal(resumeCalls, 1);
         await waitForCheckpointCountV01(db, started.run_id, 8);
+        replaceDecisionsV01(db, fixture, (i) => at(22_001 + i));
         const running = readAutonomyRunLedgerRecord(started.run_id, { db });
         assert(running);
         const observer = new LiveNativeHostRunServiceV01({
