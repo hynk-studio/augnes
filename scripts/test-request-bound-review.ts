@@ -800,21 +800,32 @@ export async function testRequestBoundReview() {
         const br2 = await request("B2 valid", b), readA = await read(ar.request_ref), readB = await read(br2.request_ref, b);
         assert.equal((await reply(readB, b)).status, "saved");
         assert.equal((await reply(readA)).status, "saved");
+        // Hold three distinct requests at the three protocol boundaries.
+        // One real revision then invalidates the same observed material for each.
         const preRead = await request("race before read");
+        const preReply = await request("race after read"), readOld = await read(preReply.request_ref);
+        const preUse = await request("race after reply"), useRead = await read(preUse.request_ref);
+        assert.equal(new Set([preRead.request_ref, preReply.request_ref, preUse.request_ref]).size, 3);
+        assert.equal(typeof preRead.material_ref, "string");
+        assert.equal(preRead.material_ref, preReply.material_ref);
+        assert.equal(preRead.material_ref, preUse.material_ref);
+        assert.equal(readOld.status, "available");
+        assert.equal(useRead.status, "available");
+        assert.equal((await reply(useRead)).status, "saved");
+        const prepared = await op({ action: "prepare_use", connection_ref: a.id, request_ref: preUse.request_ref, choice: "reject", reasoning: "Synthetic reviewer has not established a reason to change." });
+        const packetCount = () => (db.prepare("SELECT count(*) n FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='task_context_packet'")
+            .get(pa.scope.workspace_id, pa.scope.project_id) as { n: number }).n;
+        const priorCount = packetCount();
         await writeWork(pa.root, { goal: "A2: revised material" });
+        assert.equal(packetCount(), priorCount + 1);
+        assert.notEqual((await op({ action: "inspect", connection_ref: a.id })).material_ref, preRead.material_ref);
         const staleRequest = await raw({ action: "request", connection_ref: a.id, expected_material_ref: preRead.material_ref, question: "Review the previous revision" });
         assert.equal(staleRequest.status, 409);
         assert.equal(staleRequest.value.reason, "review_material_changed");
         assert.equal(db.prepare("SELECT 1 FROM vnext_review_requests WHERE project_id=? AND question=?")
             .get(pa.scope.project_id, "Review the previous revision"), undefined);
         assert.equal((await read(preRead.request_ref)).status, "changed");
-        const preReply = await request("race after read"), readOld = await read(preReply.request_ref);
-        await writeWork(pa.root, { goal: "A3: revised again" });
         assert.equal((await reply(readOld)).reason, "review_material_changed");
-        const preUse = await request("race after reply"), useRead = await read(preUse.request_ref);
-        assert.equal((await reply(useRead)).status, "saved");
-        const prepared = await op({ action: "prepare_use", connection_ref: a.id, request_ref: preUse.request_ref, choice: "reject", reasoning: "Synthetic reviewer has not established a reason to change." });
-        await writeWork(pa.root, { goal: "A4: changed before use" });
         assert((await rpc(prepared.revision_tool, prepared.revision_arguments)).result.isError);
         assert.equal((await raw({ action: "prepare_use", connection_ref: a.id, request_ref: preUse.request_ref, choice: "retain", reasoning: "stale" })).value.reason, "review_material_changed");
         assert.equal((await op({ action: "readback", connection_ref: a.id, request_ref: preUse.request_ref })).currentness, "historical");
@@ -867,6 +878,7 @@ export async function testRequestBoundReview() {
         const stored = db.prepare("SELECT callback_envelope FROM vnext_review_subscriptions").all();
         assert(!JSON.stringify(stored).includes(delivery.url));
         assert(!JSON.stringify(stored).includes(signingSecret));
+        phase("scoped_discovery_and_authority");
         // Exercise the supported backup/restore/startup owners with real requests,
         // rather than manufacturing an adapter-state database fixture.
         await event("events/subscribe", subscribe);
@@ -876,7 +888,6 @@ export async function testRequestBoundReview() {
             socketError: (code: string | null) => { socketError = code; }, oversizedResponse: (value: boolean) => { oversizedResponse = value; } });
         phase("callback_enrollment");
         const beforeRestore = db.prepare("SELECT request_ref,response_ref FROM vnext_review_requests ORDER BY request_ref").all();
-        phase("scoped_discovery_and_authority");
         db.close();
         const lifecycle = { databasePath: dbPath, backupDirectory: path.join(root, "backups"), repositoryRoot: process.cwd(), instanceId: instance, repositoryFingerprint: repository, databaseOverrideActive: true };
         const backup = await createRecoveryBackup({ databasePath: dbPath, backupDirectory: lifecycle.backupDirectory, applicationScopeFingerprint: repository,

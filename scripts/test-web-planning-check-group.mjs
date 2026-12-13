@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
+import { runFoundationLanes, runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
 
 export async function checkWebPlanningGroupLifecycle() {
   const segments = ['foundation', 'returns', 'recovery'];
@@ -70,7 +70,23 @@ export async function checkWebPlanningGroupLifecycle() {
   await assert.rejects(invoke(async () => assert.fail('must not start the next group')),
     /previous_group_not_settled/);
 
-  return { passed: true, controls: 9, complete_segment_selection: true, async_cleanup: true, original_failure_preserved: true,
+  const lanes = [];
+  const finish = async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    lanes.push('cleaned');
+  };
+  await assert.rejects(runFoundationLanes(
+    () => { throw assertionFailure; }, finish,
+  ), error => error === assertionFailure);
+  assert.deepEqual(lanes, ['cleaned']);
+  await assert.rejects(runFoundationLanes(
+    async () => { await finish(); throw firstCleanupFailure; },
+    async () => { throw secondCleanupFailure; },
+  ), error => error instanceof AggregateError &&
+    error.errors.length === 2 && error.errors[0] === firstCleanupFailure && error.errors[1] === secondCleanupFailure);
+  assert.deepEqual(lanes, ['cleaned', 'cleaned']);
+
+  return { passed: true, controls: 11, independent_lanes_settled: true, complete_segment_selection: true, async_cleanup: true, original_failure_preserved: true,
     all_closes_attempted: true, unsettled_group_refused: true };
 }
 

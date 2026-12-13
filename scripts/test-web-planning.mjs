@@ -47,7 +47,7 @@ import { checkSitesArtifact, exerciseSitesBootstrap } from './web-planning-sites
 import { checkCapacity } from './web-planning-capacity-checks.mjs';
 import { checkBranching } from './web-planning-branch-checks.mjs';
 import { checkCloudflarePlanning } from './web-planning-cloudflare-checks.mjs';
-import { runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
+import { runFoundationLanes, runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
 import { checkWebPlanningGroupLifecycle } from './test-web-planning-check-group.mjs';
 const selectedSegments=selectWebPlanningD1Segments(process.argv.slice(2));
 const root=process.env.AUGNES_CANONICAL_TEMP_ROOT;if(!root)throw new Error('owned_test_root_required');
@@ -230,17 +230,26 @@ try {
  await checkCapacity({c,scope:fixtureScope,passed});
  await checkRetainedNotes({c,passed});
  });
- // Preserve order and the shared root: branching prepares the historical
- // migration files consumed by files. No tail owner needs another's live Worker.
- await group('cross-work-notes',()=>checkCrossWorkNotes({start,client,passed}));
- await group('note-source',()=>checkNoteSource({start,root,passed}));
- await group('search',()=>checkWorkSearch({start,client,newWork,save,root,passed}));
- // Directory discovery owns its fixture and can share the work-search segment.
- await group('public-project-directory',()=>checkProjectDirectory({root,passed}));
- await group('incoming-occurrences',()=>checkIncomingOccurrences({start,client,passed}));
- await group('historical-incorporation',()=>checkHistoricalIncorporation({start,client,passed,root,open}));
- await group('branching',()=>checkBranching({start,client,newWork,save,edit,passed,open}));
- await group('files',()=>checkFiles({start,client,newWork,save,passed,root,open}));
+ // Finish core before overlapping the independent directory fixture with
+ // the ordered shared-root checks. Keep per-group counter deltas disjoint.
+ let directoryChecks=0;
+ await runFoundationLanes(
+  () => runWebPlanningCheckGroup({
+   name:'public-project-directory',open:[],checks:()=>directoryChecks,
+   run:()=>checkProjectDirectory({root,passed(name){directoryChecks++;console.log('web-planning: '+name);}}),
+  }),
+  async()=>{
+   // Branching prepares the historical migration files consumed by files.
+   await group('cross-work-notes',()=>checkCrossWorkNotes({start,client,passed}));
+   await group('note-source',()=>checkNoteSource({start,root,passed}));
+   await group('search',()=>checkWorkSearch({start,client,newWork,save,root,passed}));
+   await group('incoming-occurrences',()=>checkIncomingOccurrences({start,client,passed}));
+   await group('historical-incorporation',()=>checkHistoricalIncorporation({start,client,passed,root,open}));
+   await group('branching',()=>checkBranching({start,client,newWork,save,edit,passed,open}));
+   await group('files',()=>checkFiles({start,client,newWork,save,passed,root,open}));
+  },
+ );
+ checks+=directoryChecks;
  });
  await segment('returns',async()=>{
  await group('file-exchanges',()=>checkFileExchanges({start,client,newWork,save,root,passed}));
