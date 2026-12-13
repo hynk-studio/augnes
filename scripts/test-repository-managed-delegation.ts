@@ -210,8 +210,20 @@ async function main(): Promise<void> {
     await assertDecisionPreparationV01(pending, "pending");
     assert.deepEqual(pending.decision_request, request.decision_request);
     assert.equal(changes(), changesAfterRequest);
-    const granted = grantFromBrowserConnectionV01(db, request.decision_request, "2026-08-04T01:00:11.000Z");
-    const confirmed = await requestStart("2026-08-04T01:00:11.500Z");
+    // A concurrent confirmation of the same target is the current answer.
+    let granted!: RepositoryExecutionDecisionRequestProjectionV01;
+    const confirmed = await prepareRepositoryManagedDelegationV01(db, {
+      workspace_id: projectA.workspace_id,
+      project_id: projectA.project_id,
+      attachment_id: projectA.attachment_id,
+    }, service, {
+      platform: "darwin", now: () => "2026-08-04T01:00:11.500Z",
+      inspect_worktree: async (...args) => {
+        const worktree = await inspectRepositoryWorktreeV01(...args);
+        granted = grantFromBrowserConnectionV01(db, request.decision_request!, "2026-08-04T01:00:11.000Z");
+        return worktree;
+      },
+    });
     await assertDecisionPreparationV01(confirmed, "granted");
     assert.deepEqual(confirmed.decision_request, granted);
     assert.equal(changes(), changesAfterRequest);
@@ -387,6 +399,7 @@ async function main(): Promise<void> {
       resume_eligibility_zero_effect_read: true,
       folder_only_resume_request_and_browser_confirmation: true,
       managed_decision_browser_readback_and_replacement_clocks: true,
+      delayed_start_and_resume_preserve_latest_approval: true,
       repository_attachment_resume_still_refused: true,
       explicit_same_run_resume: true,
       resume_decisions_retained_across_replacements: true,
@@ -429,8 +442,12 @@ function grantFromBrowserConnectionV01(
   }
 }
 
+type DecisionPreparationV01 = Awaited<ReturnType<
+  typeof prepareRepositoryManagedDelegationV01 | typeof prepareRepositoryManagedResumeV01
+>>;
+
 async function assertDecisionPreparationV01(
-  value: Awaited<ReturnType<typeof prepareRepositoryManagedDelegationV01 | typeof prepareRepositoryManagedResumeV01>>,
+  value: DecisionPreparationV01,
   phase: "created" | "pending" | "granted" | "blocked",
 ) {
   const { parseRepositoryExecutionResponseV01 } = await import("../plugins/augnes-operator/mcp/companion-proxy.mjs");
@@ -470,6 +487,43 @@ async function assertDecisionPreparationV01(
   }
 }
 
+async function assertDelayedPreparationV01(
+  db: Database.Database,
+  delayed: (inspect: typeof inspectRepositoryWorktreeV01) => Promise<DecisionPreparationV01>,
+  replace: (writer: Database.Database) => Promise<DecisionPreparationV01>,
+  grantedAt: string,
+) {
+  const writer = new Database(db.name, { fileMustExist: true });
+  try {
+    writer.pragma("foreign_keys = ON");
+    const changes = () => db.prepare("SELECT total_changes()").pluck().get();
+    const before = changes();
+    const invocations = invocationCount;
+    let grant!: RepositoryExecutionDecisionRequestProjectionV01;
+    let approved!: ReturnType<typeof readRepositoryExecutionDecisionRequestV01>;
+    const late = await delayed(async (...args) => {
+      const worktree = await inspectRepositoryWorktreeV01(...args);
+      assert.equal(worktree.status, "exact");
+      assert.equal(db.inTransaction, false);
+      const replacement = await replace(writer);
+      await assertDecisionPreparationV01(replacement, "created");
+      assert(replacement.decision_request);
+      grant = grantDecisionV01(writer, replacement.decision_request, grantedAt);
+      approved = readRepositoryExecutionDecisionRequestV01(writer, grant.request_fingerprint);
+      return worktree;
+    });
+    assert(approved && approved.status === "granted");
+    assert.deepEqual(readRepositoryExecutionDecisionRequestV01(db, grant.request_fingerprint), approved);
+    assert.equal(changes(), before);
+    assert.equal(invocationCount, invocations);
+    assert.equal(late.status, grant.action === "start_repository_managed_delegation" ? "blocked" : "stale");
+    await assertDecisionPreparationV01(late, "blocked");
+    return grant;
+  } finally {
+    writer.close();
+  }
+}
+
 async function assertReplacementDecisionClockV01(db: Database.Database, service: LiveNativeHostRunServiceV01) {
   const fixture = await createPreparedFixtureV01(db, "replace-request", "Replace request", "2026-08-04T01:01:00.000Z");
   const scope = { workspace_id: fixture.workspace_id, project_id: fixture.project_id };
@@ -494,10 +548,54 @@ async function assertReplacementDecisionClockV01(db: Database.Database, service:
     prior = replaced;
   }
   assert(prior.decision_request && prior.attachment_id);
-  const renewed = await request(prior.attachment_id, prior.decision_request.expires_at);
+  const previousId = prior.attachment_id;
+  let currentId!: string;
+  const grant = await assertDelayedPreparationV01(db, (inspect_worktree) =>
+    prepareRepositoryManagedDelegationV01(db, { ...scope, attachment_id: previousId }, service, {
+      now: () => db.inTransaction ? "2026-08-04T01:01:45.000Z" : "2026-08-04T01:01:40.000Z",
+      platform: "darwin", inspect_worktree,
+    }), async (writer) => {
+      writeFileSync(path.join(fixture.root, "README.md"), "Replacement while Start waits\n");
+      const prepared = await prepareRepositoryExecutionV01(writer, scope, {
+        now: () => "2026-08-04T01:01:41.000Z", platform: "darwin",
+      });
+      assert(prepared.attachment);
+      currentId = prepared.attachment.attachment_id;
+      assert.notEqual(currentId, previousId);
+      return prepareRepositoryManagedDelegationV01(writer, { ...scope, attachment_id: currentId }, service, {
+        now: () => "2026-08-04T01:01:42.000Z", platform: "darwin",
+      });
+    }, "2026-08-04T01:01:43.000Z");
+  assert.equal(readRepositoryExecutionAttachmentV01(db, previousId)?.lifecycle, "superseded");
+  assert.equal(readRepositoryExecutionDecisionRequestV01(db, prior.decision_request.request_fingerprint)?.status, "superseded");
+  const current = readRepositoryExecutionAttachmentV01(db, currentId);
+  assert(current && current.lifecycle === "prepared");
+  const prepare = (now: () => string) => prepareRepositoryManagedDelegationV01(
+    db, { ...scope, attachment_id: currentId }, service, { now, platform: "darwin" },
+  );
+  await assertPreparationExpiryV01(db, grant, prepare, "equal");
+  const expires = Date.parse(current.freshness_policy.expires_at);
+  const stale = await prepare(expiryClock(db, expires, "past").now);
+  await assertDecisionPreparationV01(stale, "blocked");
+  assert.equal(countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`), 0);
+}
+
+async function assertPreparationExpiryV01(
+  db: Database.Database,
+  grant: RepositoryExecutionDecisionRequestProjectionV01,
+  prepare: (now: () => string) => Promise<DecisionPreparationV01>,
+  point: "equal" | "past",
+) {
+  const expiry = Date.parse(grant.expires_at);
+  const confirmed = await prepare(() => new Date(expiry - 1).toISOString());
+  await assertDecisionPreparationV01(confirmed, "granted");
+  assert.deepEqual(confirmed.decision_request, grant);
+  const renewed = await prepare(expiryClock(db, expiry, point).now);
   await assertDecisionPreparationV01(renewed, "created");
-  assert.equal(renewed.decision_request?.requested_at, prior.decision_request.expires_at);
-  assert.equal(readRepositoryExecutionDecisionRequestV01(db, prior.decision_request.request_fingerprint)?.status, "expired");
+  const at = expiry + (point === "past" ? 1 : 0);
+  assert.equal(renewed.decision_request?.requested_at, new Date(at).toISOString());
+  assert.equal(renewed.decision_request?.expires_at, new Date(at + 900_000).toISOString());
+  assert.equal(readRepositoryExecutionDecisionRequestV01(db, grant.request_fingerprint)?.status, "expired");
 }
 
 async function readFolderResumeV01(
@@ -716,7 +814,18 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
         controllers: Map<string, { report_event(event: NativeHostLifecycleEventV01): Promise<void> }>;
       }
     ).controllers.values()][0]!;
-    await controller.report_event(replayEvent);
+    // A new checkpoint can arrive during Git inspection, even without a folder binding.
+    const delayedCheckpoint = await prepareRepositoryManagedResumeV01(db, { config }, restarted, {
+      platform: "darwin",
+      now: () => "2026-08-04T02:00:21.400Z",
+      inspect_worktree: async (...args) => {
+        const worktree = await inspectRepositoryWorktreeV01(...args);
+        await controller.report_event(replayEvent);
+        return worktree;
+      },
+    });
+    assert.equal(delayedCheckpoint.status, "stale");
+    await assertDecisionPreparationV01(delayedCheckpoint, "blocked");
     const lifecycleRowsAfterFirstAdmission = countWhere(
       db,
       "autonomy_run_events",
@@ -1061,12 +1170,36 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
       repository_execution_dependencies: { platform: "darwin" },
     });
     try {
-      const changed = await prepareRepositoryManagedResumeV01(db, { config }, replacementRuntime,
-        { now: () => "2026-08-04T02:00:21.925Z", platform: "darwin" });
-      await assertDecisionPreparationV01(changed, "created");
-      assert.equal(changed.decision_request?.requested_at, "2026-08-04T02:00:21.925Z");
-      assert.equal(changed.decision_request?.expires_at, "2026-08-04T02:15:21.925Z");
+      // The request itself can also acquire a grant while a different runtime waits.
+      const pending = resumePreparation.decision_request;
+      const delayedRuntime = await prepareRepositoryManagedResumeV01(db, { config }, replacementRuntime, {
+        now: () => "2026-08-04T02:00:21.909Z", platform: "darwin",
+        inspect_worktree: async (...args) => {
+          const worktree = await inspectRepositoryWorktreeV01(...args);
+          grantFromBrowserConnectionV01(db, pending, "2026-08-04T02:00:21.905Z");
+          return worktree;
+        },
+      });
+      await assertDecisionPreparationV01(delayedRuntime, "blocked");
+      assert.equal(readRepositoryExecutionDecisionRequestV01(db, pending.request_fingerprint)?.status, "granted");
+      // The same checkpoint can acquire a new grant bound to another runtime.
+      const grant = await assertDelayedPreparationV01(db, (inspect_worktree) =>
+        prepareRepositoryManagedResumeV01(db, { config }, restarted, {
+          now: () => db.inTransaction ? "2026-08-04T02:00:21.950Z" : "2026-08-04T02:00:21.910Z",
+          platform: "darwin", inspect_worktree,
+        }), (writer) => prepareRepositoryManagedResumeV01(writer, { config }, replacementRuntime, {
+          now: () => "2026-08-04T02:00:21.925Z", platform: "darwin",
+        }), "2026-08-04T02:00:21.940Z");
+      assert.equal(grant.requested_at, "2026-08-04T02:00:21.925Z");
+      assert.equal(grant.expires_at, "2026-08-04T02:15:21.925Z");
       assert.equal(readRepositoryExecutionDecisionRequestV01(db, resumePreparation.decision_request.request_fingerprint)?.status, "superseded");
+      const backdated = await prepareRepositoryManagedResumeV01(db, { config }, restarted, {
+        now: () => "2026-08-04T02:00:21.935Z", platform: "darwin",
+      });
+      await assertDecisionPreparationV01(backdated, "blocked");
+      await assertPreparationExpiryV01(db, grant, (now) =>
+        prepareRepositoryManagedResumeV01(db, { config }, replacementRuntime, { now, platform: "darwin" }), "past");
+      assert.equal(countWhere(db, "vnext_repository_managed_resume_attempts", `run_id = '${started.run_id}'`), 0);
     } finally {
       await replacementRuntime.shutdown();
     }
@@ -1185,15 +1318,18 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
         canonicalizeProtocolValueV01(multipleMaterial),
       ),
     };
-    db.exec("BEGIN IMMEDIATE");
-    assert.equal(
-      insertRepositoryRunResumeCheckpointInsideTransactionV01(
-        db,
-        multipleCheckpoint,
-      ),
-      "inserted",
-    );
-    db.exec("COMMIT");
+    const ambiguous = await prepareRepositoryManagedResumeV01(db, { config }, restarted, {
+      now: () => "2026-08-04T02:16:00.000Z", platform: "darwin",
+      inspect_worktree: async (...args) => {
+        const worktree = await inspectRepositoryWorktreeV01(...args);
+        db.transaction(() => {
+          assert.equal(insertRepositoryRunResumeCheckpointInsideTransactionV01(db, multipleCheckpoint), "inserted");
+        }).immediate();
+        return worktree;
+      },
+    });
+    assert.equal(ambiguous.status, "stale");
+    await assertDecisionPreparationV01(ambiguous, "blocked");
     assert.equal((await readRestarted()).status, "reconciliation_required");
     db.prepare(
       "DELETE FROM vnext_repository_run_resume_checkpoints WHERE checkpoint_fingerprint = ?",
@@ -1361,7 +1497,18 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
       }, admissionDependencies),
     );
 
-    const noPostState = appendTerminalLifecycle("missing-post-state", "completed");
+    // A later effect can invalidate the observed boundary before its checkpoint exists.
+    let noPostState!: ReturnType<typeof appendTerminalLifecycle>;
+    const staleBoundary = await prepareRepositoryManagedResumeV01(db, { config }, restarted, {
+      now: () => "2026-08-04T02:16:00.000Z", platform: "darwin",
+      inspect_worktree: async (...args) => {
+        const worktree = await inspectRepositoryWorktreeV01(...args);
+        noPostState = appendTerminalLifecycle("missing-post-state", "completed");
+        return worktree;
+      },
+    });
+    assert.equal(staleBoundary.status, "stale");
+    await assertDecisionPreparationV01(staleBoundary, "blocked");
     await assert.rejects(
       admitRepositoryRunResumeCheckpointV01(db, noPostState.admission, {
         ...admissionDependencies,

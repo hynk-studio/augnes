@@ -385,6 +385,37 @@ export function repositoryResumeRequestBindingV01(
   }));
 }
 
+// The store orders by effect and event positions. The fingerprint only breaks
+// sorting ties and cannot choose between two claims to the same boundary.
+export function uniqueLatestResumeCheckpointV01(
+  checkpoints: readonly RepositoryRunResumeCheckpointV01[],
+): RepositoryRunResumeCheckpointV01 | undefined {
+  const latest = checkpoints.at(-1);
+  const prior = checkpoints.at(-2);
+  if (
+    latest && prior &&
+    prior.effect_ledger_high_water_mark === latest.effect_ledger_high_water_mark &&
+    prior.event_high_water_mark === latest.event_high_water_mark
+  ) return undefined;
+  return latest;
+}
+
+// A new event invalidates the inspected boundary even while its own checkpoint
+// is still being prepared. Check the ledger under the decision or admission lock.
+export function isRepositoryResumeBoundaryCurrentV01(
+  db: Database.Database,
+  config: VNextLocalOperatorPilotConfigV01,
+  run: AutonomyRunRecord,
+  checkpoint: RepositoryRunResumeCheckpointV01,
+): boolean {
+  return !isTerminalRunnerStatus(run.status) &&
+    isPausedOrDisconnectedV01(run) &&
+    run.metadata.reconciliation_required !== true &&
+    countConflictingManagedRunsV01(db, run.run_id, config) === 0 &&
+    db.prepare("SELECT max(rowid) FROM autonomy_run_events WHERE run_id = ?")
+      .pluck().get(run.run_id) === checkpoint.event_high_water_mark;
+}
+
 export async function readRepositoryRunResumeEligibilityV01(
   db: Database.Database,
   input: { config: VNextLocalOperatorPilotConfigV01; generated_at?: string },
@@ -498,17 +529,8 @@ export async function readRepositoryRunResumeEligibilityV01(
         gap: "safe_checkpoint_missing",
       });
     }
-    const latest = checkpoints.at(-1)!;
-    const equallyCurrent = checkpoints.filter(
-      (candidate) =>
-        candidate.effect_ledger_high_water_mark ===
-          latest.effect_ledger_high_water_mark &&
-        candidate.event_high_water_mark === latest.event_high_water_mark,
-    );
-    if (
-      equallyCurrent.length !== 1 ||
-      !validCheckpointMaterialV01(latest)
-    ) {
+    const latest = uniqueLatestResumeCheckpointV01(checkpoints);
+    if (!latest || !validCheckpointMaterialV01(latest)) {
       return projectionV01(generatedAt, "reconciliation_required", {
         summary: "Multiple or malformed current checkpoint candidates exist.",
         gap: "checkpoint_candidate_ambiguous",

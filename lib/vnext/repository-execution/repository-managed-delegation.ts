@@ -103,15 +103,35 @@ export async function prepareRepositoryManagedDelegationV01(
   dependencies: RepositoryManagedDelegationDependenciesV01 = {},
 ): Promise<RepositoryManagedDelegationPreparationV01> {
   const now = strictNowV01(dependencies.now);
-  const material = await observeStartMaterialV01(db, input, service, dependencies, now);
-  if (material.status === "blocked") return material.preparation;
-
-  const { decision_request: decision, decision_request_created } = selectOrCreateRepositoryDecisionV01(db, {
+  const scope = {
     action: "start_repository_managed_delegation",
     workspace_id: input.workspace_id,
     project_id: input.project_id,
-    expected_state_at: (requestedAt, expiresAt) => ({ ...buildExpectedStateV01(material, requestedAt, expiresAt) }),
-  }, { now: () => now, max_age_ms: START_DECISION_MAX_AGE_MS });
+  } as const;
+  const observedOpen = readOpenRepositoryExecutionDecisionV01(db, scope);
+  const material = await observeStartMaterialV01(db, input, service, dependencies, now);
+  if (material.status === "blocked") return material.preparation;
+
+  let selection;
+  try {
+    selection = selectOrCreateRepositoryDecisionV01(db, {
+      ...scope,
+      observation: {
+        open: observedOpen,
+        assert_current_target: (at) => requireExactStartSourceV01(db, material, at),
+      },
+      expected_state_at: (requestedAt, expiresAt) => ({ ...buildExpectedStateV01(material, requestedAt, expiresAt) }),
+    }, { now: () => strictNowV01(dependencies.now), max_age_ms: START_DECISION_MAX_AGE_MS });
+  } catch (error) {
+    if (
+      (error instanceof RepositoryManagedDelegationErrorV01 && error.status === 409) ||
+      (error instanceof RepositoryExecutionErrorV01 && error.code === "repository_execution_decision_stale")
+    ) {
+      return blocked(error.code).preparation;
+    }
+    throw error;
+  }
+  const { decision_request: decision, decision_request_created } = selection;
   const granted = decision.status === "granted";
   return {
     preparation_version: "repository_managed_delegation_preparation.v0.1",
@@ -213,29 +233,7 @@ export async function startRepositoryManagedDelegationV01(
       decision_grant_fingerprint: input.decision_grant_fingerprint,
       now,
     });
-    const exactAttachment = readRepositoryExecutionAttachmentV01(db, input.attachment_id);
-    if (
-      !exactAttachment ||
-      exactAttachment.lifecycle !== "prepared" ||
-      exactAttachment.consumed_run_id !== null ||
-      canonicalizeProtocolValueV01(exactAttachment) !==
-        canonicalizeProtocolValueV01(material.attachment)
-    ) {
-      throw new RepositoryManagedDelegationErrorV01("repository_delegation_attachment_stale");
-    }
-    assertStartAttachmentUnexpiredV01(exactAttachment, now);
-    const exactDatabase = readExpectedDatabaseAdmissionStateV01(db, {
-      workspace_id: input.workspace_id,
-      project_id: input.project_id,
-      node_scope_fingerprint: exactAttachment.node_scope_fingerprint,
-    });
-    if (
-      exactDatabase.expected_database_state_fingerprint !==
-        material.database_state.expected_database_state_fingerprint ||
-      exactDatabase.managed_run_conflict
-    ) {
-      throw new RepositoryManagedDelegationErrorV01("repository_delegation_database_state_changed");
-    }
+    const exactAttachment = requireExactStartSourceV01(db, material, now);
     prepared = await service.prepareRepositoryDelegationRunClaimInsideTransactionV01(db, {
       config: input.config,
       repository_delegation_context: context,
@@ -399,19 +397,35 @@ type ExactStartMaterialV01 = {
   envelope: RepositoryExecutionEnvelopeV01;
 };
 
-async function observeStartMaterialV01(
+function requireExactStartSourceV01(
   db: Database.Database,
-  input: { workspace_id: string; project_id: string; attachment_id: string },
-  service: LiveNativeHostRunServiceV01,
-  dependencies: RepositoryManagedDelegationDependenciesV01,
+  material: ExactStartMaterialV01,
   now: string,
-): Promise<ExactStartMaterialV01 | {
-  status: "blocked";
-  reason: string;
-  status_code: number;
-  preparation: RepositoryManagedDelegationPreparationV01;
-}> {
-  const blocked = (reason: string, statusCode = 409) => ({
+): RepositoryExecutionAttachmentV01 {
+  const attachment = readRepositoryExecutionAttachmentV01(db, material.attachment.attachment_id);
+  if (
+    !attachment ||
+    attachment.lifecycle !== "prepared" ||
+    attachment.consumed_run_id !== null ||
+    canonicalizeProtocolValueV01(attachment) !== canonicalizeProtocolValueV01(material.attachment)
+  ) {
+    throw new RepositoryManagedDelegationErrorV01("repository_delegation_attachment_stale");
+  }
+  assertStartAttachmentUnexpiredV01(attachment, now);
+  const state = readExpectedDatabaseAdmissionStateV01(db, attachment);
+  if (
+    state.expected_database_state_fingerprint !== material.database_state.expected_database_state_fingerprint ||
+    state.root_binding_fingerprint !== attachment.root_binding_fingerprint ||
+    state.physical_root_baseline_fingerprint !== attachment.physical_root_baseline_fingerprint ||
+    state.managed_run_conflict
+  ) {
+    throw new RepositoryManagedDelegationErrorV01("repository_delegation_database_state_changed");
+  }
+  return attachment;
+}
+
+function blocked(reason: string, statusCode = 409) {
+  return {
     status: "blocked" as const,
     reason,
     status_code: statusCode,
@@ -426,7 +440,21 @@ async function observeStartMaterialV01(
       decision_request: null,
       authority: { ...PREPARATION_AUTHORITY, decision_request_created: false },
     },
-  });
+  };
+}
+
+async function observeStartMaterialV01(
+  db: Database.Database,
+  input: { workspace_id: string; project_id: string; attachment_id: string },
+  service: LiveNativeHostRunServiceV01,
+  dependencies: RepositoryManagedDelegationDependenciesV01,
+  now: string,
+): Promise<ExactStartMaterialV01 | {
+  status: "blocked";
+  reason: string;
+  status_code: number;
+  preparation: RepositoryManagedDelegationPreparationV01;
+}> {
   const platformCapability = readRepositoryManagedPlatformCapabilityV01(
     dependencies,
   );
