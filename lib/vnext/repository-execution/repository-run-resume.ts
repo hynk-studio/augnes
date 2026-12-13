@@ -33,6 +33,7 @@ import {
 } from "@/lib/vnext/repository-execution/repository-execution-envelope";
 import { inspectRepositoryWorktreeV01 } from "@/lib/vnext/repository-execution/worktree-observation";
 import type { VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
+import type { LiveNativeHostRunServiceV01 } from "@/lib/vnext/runtime/live-native-host-run-service";
 import type { AutonomyRunRecord } from "@/types/autonomy-runner-execution";
 import type { ExternalRefV01 } from "@/types/vnext/external-ref";
 import type { RepositoryExecutionAttachmentV01 } from "@/types/vnext/repository-execution";
@@ -67,6 +68,7 @@ export interface RepositoryRunResumeDependenciesV01
     runId: string,
   ) => RepositoryRunControllerObservationV01;
   read_capability?: () => RepositoryRunResumeCapabilityV01;
+  supports_repository_worker?: (platform: NodeJS.Platform, architecture?: NodeJS.Architecture) => boolean;
   on_ready_binding?: (binding: string) => void;
   before_checkpoint_transaction?: () => void;
   before_checkpoint_insert?: () => void;
@@ -416,6 +418,16 @@ export function isRepositoryResumeBoundaryCurrentV01(
       .pluck().get(run.run_id) === checkpoint.event_high_water_mark;
 }
 
+/** The folder, Browser and admission readers must observe the same configured worker. */
+export function repositoryResumeObserversV01(service: LiveNativeHostRunServiceV01) {
+  return {
+    read_controller: (config, runId) => service.readRepositoryControllerObservationV01(config, runId),
+    read_capability: () => service.readCapabilityContractV01(),
+    supports_repository_worker: (platform, architecture) =>
+      service.supportsRepositoryWorkerV01(platform, architecture),
+  } satisfies RepositoryRunResumeDependenciesV01;
+}
+
 export async function readRepositoryRunResumeEligibilityV01(
   db: Database.Database,
   input: { config: VNextLocalOperatorPilotConfigV01; generated_at?: string },
@@ -431,18 +443,22 @@ export async function readRepositoryRunResumeEligibilityV01(
         gap: "attachment_backed_run_unavailable",
       });
     }
-    const conflictingRun = countConflictingManagedRunsV01(
+    const otherActiveRuns = countConflictingManagedRunsV01(
       db,
       run.run_id,
       input.config,
     );
-    if (conflictingRun > 0) {
+    // A terminal attachment is history. One live successor owns its own
+    // progress, while two nonterminal owners still require reconciliation.
+    const terminal = isTerminalRunnerStatus(run.status);
+    const activeRuns = otherActiveRuns + (terminal ? 0 : 1);
+    if (activeRuns > 1) {
       return projectionV01(generatedAt, "stale", {
         summary: "Another managed run conflicts with this checkpoint.",
         gap: "conflicting_managed_run",
       });
     }
-    if (isTerminalRunnerStatus(run.status)) {
+    if (terminal) {
       return projectionV01(generatedAt, "terminal", {
         summary: "This run is terminal; resume is not applicable.",
       });
@@ -671,6 +687,17 @@ export async function readRepositoryRunResumeEligibilityV01(
         gap: "provider_resume_binding_drift",
       });
     }
+    // A different adapter can record a checkpoint on a source-only platform.
+    // Report a missing worker before suggesting that restoring state could help.
+    const workerSupported = () => dependencies.supports_repository_worker?.(
+      platformCapability.platform, dependencies.architecture,
+    ) === true;
+    const unsupportedWorker = () => projectionV01(generatedAt, "unsupported", {
+      summary: "A checkpoint is recorded. The configured worker cannot resume this run on this platform.",
+      gap: "repository_resume_worker_unsupported",
+      checkpoint: latest,
+    });
+    if (!workerSupported()) return unsupportedWorker();
     if (
       capability.adapter_version !== latest.adapter_version ||
       capability.capability_version !== latest.capability_version ||
@@ -769,6 +796,8 @@ export async function readRepositoryRunResumeEligibilityV01(
         gap: "checkpoint_worktree_drift",
       });
     }
+    // Worktree and physical identity reads can yield before we publish a binding.
+    if (!workerSupported()) return unsupportedWorker();
     dependencies.on_ready_binding?.(repositoryResumeRequestBindingV01(latest));
     return projectionV01(generatedAt, "resume_ready", {
       summary:
@@ -828,7 +857,7 @@ function projectionV01(
     resume_ready: ["request_explicit_resume", "Resume managed run", "An exact Browser-confirmed same-run resume may now be requested."],
     reconciliation_required: ["review_uncertain_operation", "Review uncertain operation", "Reconcile the exact operation boundary before any future resume."],
     stale: ["restore_checkpoint_state", "Restore checkpoint state", "Restore exact checkpoint bindings before considering resume."],
-    unsupported: ["restore_resume_support", "Restore resume support", "A compatible exact provider resume binding is required."],
+    unsupported: ["restore_resume_support", "Restore resume support", input.summary],
     unavailable: ["restore_continuity", "Restore continuity", "Canonical source state must be available and consistent."],
   } as const;
   const [kind, label, reason] = next[status];

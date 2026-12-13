@@ -44,6 +44,7 @@ import {
 import {
   isRepositoryResumeBoundaryCurrentV01,
   readRepositoryRunResumeEligibilityV01,
+  repositoryResumeObserversV01,
   RepositoryRunResumeErrorV01,
   repositoryResumeRequestBindingV01,
   requireConsumedRepositoryRunAttachmentV01,
@@ -182,13 +183,22 @@ export async function prepareRepositoryManagedResumeV01(
       ...scope,
       observation: {
         open: observedOpen,
-        assert_current_target: () => requireExactDatabaseSourceV01(db, input.config, observed, service),
+        assert_current_target: () => {
+          if (!service.supportsRepositoryWorkerV01(observed.expected_state_base.platform, dependencies.architecture)) {
+            refuse("repository_managed_delegation_platform_unsupported", 422);
+          }
+          return requireExactDatabaseSourceV01(db, input.config, observed, service);
+        },
       },
       expected_state_at: (requested_at, expires_at) => ({
         ...observed.expected_state_base, requested_at, expires_at,
       }),
     }, { now: () => strictNowV01(dependencies.now), max_age_ms: RESUME_DECISION_MAX_AGE_MS });
   } catch (error) {
+    if (error instanceof RepositoryManagedResumeErrorV01 &&
+        error.code === "repository_managed_delegation_platform_unsupported") {
+      return blockedPreparationV01("unsupported", "A compatible managed repository worker is unavailable on this platform.");
+    }
     if (
       (error instanceof RepositoryManagedResumeErrorV01 && error.status === 409) ||
       (error instanceof RepositoryRunResumeErrorV01 && error.status === 409) ||
@@ -890,6 +900,7 @@ async function transferRuntimeClaimV01(
       currentAttempt.provider_invocation_started_at != null || !run ||
       !attachment || !checkpoint || !step || !registration || !baseline ||
       !databaseState || !thread || !turn || run.status !== "starting" ||
+      !service.supportsRepositoryWorkerV01(expected.platform, dependencies.architecture) ||
       controller.owned || run.metadata.pending_approval != null ||
       readRepositoryManagedResumeCancellationV01(db, attempt.attempt_fingerprint) != null ||
       selected?.run_id !== run.run_id ||
@@ -991,9 +1002,7 @@ async function observeResumeReadySourceV01(
     generated_at: now,
   }, {
     ...dependencies,
-    read_controller: (candidateConfig, runId) =>
-      service.readRepositoryControllerObservationV01(candidateConfig, runId),
-    read_capability: () => service.readCapabilityContractV01(),
+    ...repositoryResumeObserversV01(service),
     on_ready_binding: (binding) => { readyBinding = binding; },
   });
   if (eligibility.status !== "resume_ready") {
@@ -1003,12 +1012,6 @@ async function observeResumeReadySourceV01(
     return { preparation: blockedPreparationV01(
       status,
       eligibility.summary,
-    ) };
-  }
-  if (!service.supportsRepositoryWorkerV01(platformCapability.platform, dependencies.architecture)) {
-    return { preparation: blockedPreparationV01(
-      "unsupported",
-      "A compatible managed repository worker is unavailable on this platform.",
     ) };
   }
   const run = selectCanonicalRepositoryAttachmentRunV01(db, config);
@@ -1311,6 +1314,7 @@ async function requireAdmittedAttemptSourceV01(
     createProtocolSha256V01(canonicalizeProtocolValueV01(turn)) !==
       expected.provider_turn_binding_fingerprint ||
     expected.platform !== platformCapability.platform ||
+    !service.supportsRepositoryWorkerV01(platformCapability.platform, dependencies.architecture) ||
     physical.status !== "exact" ||
     physical.platform !== platformCapability.platform ||
     !baselineMatchesObservation(baseline, physical) ||
@@ -1473,6 +1477,7 @@ async function assertImmediateInvocationGateAndMarkV01(
       createProtocolSha256V01(canonicalizeProtocolValueV01(turn)) !==
         expected.provider_turn_binding_fingerprint ||
       expected.platform !== platformCapability.platform ||
+      !service.supportsRepositoryWorkerV01(platformCapability.platform, dependencies.architecture) ||
       !controllerExactlyOwnsAttemptV01(controller, attempt, runtimeClaim) ||
       physical.status !== "exact" ||
       physical.platform !== platformCapability.platform ||
