@@ -98,6 +98,10 @@ import {
 } from "@/lib/vnext/runtime/operator-pilot-semantic-transition";
 import { readProjectWorkInitializationV01 } from "@/lib/vnext/runtime/project-work-initialization";
 import {
+  PROJECT_WORK_HISTORY_READ_BUDGET_V01,
+  readProjectWorkPacketHistoryV01,
+} from "@/lib/vnext/runtime/project-work-packet-history";
+import {
   inspectSourceLinkedOperationalContinuationLineageV01,
   readOperationalContinuationLineageStateV01,
 } from "@/lib/vnext/runtime/source-linked-operational-continuation-lineage";
@@ -474,6 +478,66 @@ function assertPagedReceiptHistoryV01(fixture: FixtureV01) {
   }
 }
 
+// Run the full-size byte boundary separately from the timed Start journey.
+function assertContinuationPacketBudgetV01(fixture: FixtureV01) {
+  const { config, admission_request: request } = fixture;
+  const packet = rebuildOperationalContinuationFromDurableSourcesV01(fixture.db, {
+    workspace_id: config.workspace_id, project_id: config.project_id,
+    operator_id: config.operator_id, ...request.source_request,
+  }).candidate_task_context_packet_b;
+  const size = (value: TaskContextPacketV01) => Buffer.byteLength(JSON.stringify(value));
+  const filler = (index: number, padding = 0) => buildTaskContextPacketV01({
+    ...genericCliBuilderInputFixture,
+    workspace_id: config.workspace_id, project_id: config.project_id,
+    task: { ...genericCliBuilderInputFixture.task,
+      goal: `Capacity ${index} ${"가".repeat(Math.floor(padding / 3))}${"x".repeat(padding % 3)}.` },
+  });
+  for (const over of [1, 0]) {
+    const db = cloneDatabaseV01(fixture.db, `admission-budget-${over}`);
+    try {
+      const read = () => db.transaction(() => readProjectWorkPacketHistoryV01(db, config))();
+      const target = PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes - size(packet) + over;
+      const existing = read();
+      let bytes = existing.reduce((sum, r) => sum + size(r.packet), 0);
+      db.transaction(() => {
+        for (let i = existing.length; i < 177; ++i) {
+          const p = filler(i, Math.floor((target - bytes) / (177 - i)) - size(filler(i)));
+          insertVNextCoreRecordV01(db, {
+            record_kind: "task_context_packet", record_id: p.packet_id,
+            workspace_id: config.workspace_id, project_id: config.project_id,
+            fingerprint: p.integrity.fingerprint, idempotency_key: null,
+            payload: p, created_at: p.generated_at,
+          });
+          bytes += size(p);
+        }
+      }).immediate();
+      assert.equal(bytes, target);
+      const admit = (credential: VNextLocalOperatorSessionCredentialV01) =>
+        admitSourceLinkedOperationalContinuationV01(db, {
+          config, credential, request, clock: fixedClockV01("2026-07-18T15:01:00.000Z"), secret_source: secrets,
+        });
+      if (over) {
+        const before = db.serialize();
+        assert.throws(() => admit(fixture.admission_credential), {
+          code: "operational_continuation_packet_history_bound_exceeded", status: 409,
+        });
+        assert(before.equals(db.serialize()), "Refusal preserves the exact packet, admission and session histories");
+      } else {
+        const saved = admit(fixture.admission_credential);
+        assert.equal(saved.status, "inserted");
+        assert.deepEqual(saved.packet_b, packet);
+        const before = db.serialize();
+        const replay = admit(credentialFromCookieV01(saved.session_admission.cookie_value));
+        assert.equal(replay.status, "exact_replay");
+        assert.deepEqual(replay.admission, saved.admission);
+        assert(before.equals(db.serialize()));
+      }
+      assert.equal(read().length, over ? 177 : 178);
+      assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    } finally { db.close(); }
+  }
+}
+
 async function main(): Promise<void> {
   process.env.AUGNES_CANONICAL_TEST_MODE = "1";
   process.env.AUGNES_VNEXT_REPOSITORY_DELEGATION_TEST_ADAPTER = "1";
@@ -486,6 +550,12 @@ async function main(): Promise<void> {
   initializeRepositoryV01();
   const db = openDatabaseV01();
   try {
+    if (process.argv.includes("--packet-budget-only")) {
+      assertContinuationPacketBudgetV01(await createFixtureV01(db));
+      assert.equal(fetchCalls, 0);
+      console.log("Operational continuation packet budget passed: exact fit, replay and atomic one-byte refusal.");
+      return;
+    }
     const fixture = await createFixtureV01(db, { exercisePacketHistory: true });
     assertPagedReceiptHistoryV01(fixture);
     await assertAdmissionAndFreshStartV01(fixture);
