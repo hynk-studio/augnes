@@ -175,12 +175,34 @@ function assertCurrentWorkReadV01(): void {
 
     // Count actual executed reads, not prepared statements or inferred exports.
     const prepare = db.prepare.bind(db);
-    let evidenceReads = 0, chainLoads = 0;
+    let evidenceReads = 0, chainLoads = 0, admissionReads = 0, schemaReads = 0;
+    let alterPointLookup = false;
     db.prepare = ((sql: string) => {
       const statement = prepare(sql);
       if (/SELECT \* FROM vnext_core_records/u.test(sql)) {
         const get = statement.get.bind(statement);
-        statement.get = ((...args: unknown[]) => { if (args[0] === "evidence_record") evidenceReads++; return get(...args); }) as typeof statement.get;
+        statement.get = ((...args: unknown[]) => {
+          if (args[0] === "evidence_record") evidenceReads++;
+          const row = get(...args);
+          // Simulate a different payload at the scoped lookup while retaining
+          // the exact history ID, fingerprint and envelope in both readers.
+          if (alterPointLookup && args[0] === "task_context_packet" && args[1] === packet.packet_id) {
+            const stored = row as { payload_json: string };
+            const payload = JSON.parse(stored.payload_json);
+            payload.task.goal = "changed after history validation";
+            return { ...stored, payload_json: JSON.stringify(payload) };
+          }
+          return row;
+        }) as typeof statement.get;
+        const all = statement.all.bind(statement);
+        statement.all = ((...args: unknown[]) => {
+          if (args.includes("operational_continuation_admission")) admissionReads++;
+          return all(...args);
+        }) as typeof statement.all;
+      }
+      if (sql.includes("SELECT sql FROM sqlite_master") && sql.includes("'vnext_core_records'")) {
+        const get = statement.get.bind(statement);
+        statement.get = ((...args: unknown[]) => { schemaReads++; return get(...args); }) as typeof statement.get;
       }
       // Each chain reconstruction executes one historical-cutoff traversal.
       // Packet reads now use the shared parameterized keyset iterator: one
@@ -195,11 +217,24 @@ function assertCurrentWorkReadV01(): void {
       assert.deepEqual(readProjectWorkInitializationV01(db, scope), expected);
       assert.equal(chainLoads, 2, "eligibility and the private packet batch each reconstruct once");
       assert.equal(evidenceReads, evidence.length * 3, "canonical Evidence once per chain plus current eligibility");
-      chainLoads = 0; evidenceReads = 0;
+      assert.equal(admissionReads, 2, "eligibility and batch each check operational continuation once");
+      alterPointLookup = true;
+      assert.throws(() => strict(), /operator_pilot_packet_invalid/u);
+      assert.deepEqual(batch(), [...standalone.slice(0, -1), null], "only the mismatched candidate is unavailable");
+      alterPointLookup = false;
+      admissionReads = 0; schemaReads = 0;
+      assert.deepEqual(batch(), standalone);
+      assert.equal(admissionReads, 1);
+      assert(schemaReads > 0);
+      const batchSchemaReads = schemaReads;
+      chainLoads = 0; evidenceReads = 0; admissionReads = 0; schemaReads = 0;
       assert.deepEqual(strict(), standalone.at(-1));
+      assert.equal(admissionReads, 1, "strict history checks continuation once across all packets");
+      assert.equal(schemaReads, batchSchemaReads, "batch adds no per-packet schema checks to strict history");
       assert.equal(chainLoads, 1, "strict continuity reconstructs the whole chain once, not per packet");
       assert.equal(evidenceReads, evidence.length, "strict continuity still validates every canonical Evidence record");
       assert.deepEqual(strict(), standalone.at(-1));
+      assert.equal(admissionReads, 2, "a new read cannot reuse an earlier absence");
       assert.equal(chainLoads, 2, "an actual second read must be observed as a second reconstruction");
       assert.equal(evidenceReads, evidence.length * 2, "the next read must revalidate Evidence instead of reusing authority");
     }
@@ -216,6 +251,28 @@ function assertCurrentWorkReadV01(): void {
       assert.deepEqual(batch(copy), standalone, "same identities in another database require their own read");
       assert.deepEqual(strict(copy), standalone.at(-1));
       const trigger = copy.prepare("SELECT sql FROM sqlite_master WHERE name = 'trg_vnext_core_records_immutable_update'").get() as { sql: string };
+      // Mutate the disposable copy between reads in the same outer transaction.
+      copy.exec("BEGIN");
+      assert.deepEqual(batch(copy), standalone);
+      insertVNextCoreRecordV01(copy, {
+        ...scope, record_kind: "operational_continuation_admission", record_id: "admission:malformed",
+        fingerprint: "sha256:" + "0".repeat(64), idempotency_key: null, payload: {}, created_at: NOW,
+      });
+      assert.deepEqual(batch(copy), identities.map(() => null), "invalid admission cannot look absent");
+      assert.throws(() => strict(copy), /operational_continuation_admission_invalid/u);
+      copy.exec("ROLLBACK");
+      assert.deepEqual(strict(copy), standalone.at(-1));
+
+      copy.exec("BEGIN");
+      copy.exec("DROP TRIGGER trg_vnext_core_records_immutable_update");
+      assert.deepEqual(batch(copy), identities.map(() => null), "each batch rechecks the schema");
+      copy.prepare("UPDATE vnext_core_records SET idempotency_key = NULL WHERE record_id = ?").run(packet.packet_id);
+      copy.exec(trigger.sql);
+      assert.throws(() => strict(copy), /operator_pilot_record_envelope_mismatch/u,
+        "a validated history payload still requires its exact idempotency key");
+      copy.exec("ROLLBACK");
+      assert.deepEqual(strict(copy), standalone.at(-1));
+
       copy.exec("BEGIN");
       copy.exec("DROP TRIGGER trg_vnext_core_records_immutable_update");
       copy.prepare("UPDATE vnext_core_records SET payload_json = '{}' WHERE record_id = ?").run(evidence[0]!.evidence_id);
