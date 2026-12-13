@@ -10,7 +10,7 @@ import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 import { buildWorkExpectationRecord, expectationRef } from "../lib/vnext/work-expectation";
 import { RETRY_INSPECTION_INPUT_V01, RETRY_INSPECTION_OUTLOOK_V01, RETRY_INSPECTION_OUTLOOK_V02, buildRetryInspectionOutlookV01, buildRetryInspectionOutlookV02, readRetryInspectionOutlookV01, retryInspectionGuidanceV01, type RetryInspectionInputV01 } from "../lib/vnext/retry-inspection-outlook";
 import { ORDINARY_SUCCESSOR_EXPECTATION_CHRONOLOGY, type WorkExpectation, type WorkExpectationAttempt } from "../types/vnext/work-expectation";
-import { createWorkExpectationHandler } from "../app/api/vnext/operator/work-expectations/route";
+import { createWorkExpectationHandler } from "../app/api/vnext/operator/work-expectations/handlers";
 import { assertWebMcpCurrentWork } from "./test-webmcp-current-work";
 import { recordWorkExpectationMaterial, readWorkExpectationPreparation } from "../lib/vnext/runtime/work-expectation";
 import { bindWorkExpectationToAttempt, insertWorkExpectationRecord, readWorkExpectationRecords, readWorkExpectationComparison } from "../lib/vnext/persistence/work-expectation-store";
@@ -3095,9 +3095,9 @@ function assertLocalReviewAccessIssuanceV01(): void {
 }
 
 async function assertCompanionFirstWorkAccessV01(): Promise<void> {
-  const { createVNextLocalOperatorSessionHandlersV01 } = await import("../app/api/vnext/operator/session/route");
+  const { createVNextLocalOperatorSessionHandlersV01 } = await import("../app/api/vnext/operator/session/handlers");
   const { createVNextOperatorProjectContinuityHandlerV01, createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
-  const { createVNextOperatorSemanticReviewHandlersV01 } = await import("../app/api/vnext/operator/semantic-review/route");
+  const { createVNextOperatorSemanticReviewHandlersV01 } = await import("../app/api/vnext/operator/semantic-review/handlers");
   const fixture = createFixtureV01("companion-first-work", false, true);
   const environment: NodeJS.ProcessEnv = {
     NODE_ENV: "test",

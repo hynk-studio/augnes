@@ -23,10 +23,10 @@ import { applyCanonicalDatabaseMigrations } from "./canonical-database-migration
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 import { registerOwnedChild, terminateOwnedProcessTree, trackServerConnections, closeTrackedServer } from "./test-harness-process-lifecycle.mjs";
 import { createVNextOperatorContextUseReviewHandlerV01, createVNextOperatorProjectContinuityHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
-import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
-import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/route";
-import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/route";
+import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
+import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
+import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/handlers";
 import { createVNextOperatorHostRoundTripReadHandlerV01 } from "../app/api/vnext/operator/host-round-trip/route";
 import { GET as guideRoute } from "../app/api/augnes/read/guide-brief/route";
 import { POST as projectRoute } from "../app/api/vnext/projects/route";

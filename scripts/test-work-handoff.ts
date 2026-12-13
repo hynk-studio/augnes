@@ -12,7 +12,7 @@ import { getOrCreateDefaultWorkspaceIdentityV01, getOrCreateCanonicalProjectForL
 import { selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01, revokeVNextLocalOperatorSessionByCredentialV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01 } from "../lib/vnext/runtime/local-operator-session";
 import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
-import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/route";
+import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/handlers";
 import { createWorkHandoffHandler } from "../app/api/vnext/operator/work-handoff/route";
 import { createOpenAIResponsesAdapterV01 } from "../lib/vnext/model-gateway/openai/responses-adapter";
 import { readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";

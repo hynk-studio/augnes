@@ -19,10 +19,10 @@ import { isDeepStrictEqual } from "node:util";
 
 import Database from "better-sqlite3";
 
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
 import { createCanonicalTestStrategicCostBudgetV01 } from "../lib/vnext/model-gateway/canonical-test-strategic-transport";
-import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/route";
-import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
+import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/handlers";
+import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
 import { createDeterministicCodexAdapterV01 } from "../lib/vnext/native-host/deterministic-codex-adapter";
 import {
   buildSemanticReviewLoopTaskContextPacketFixture,

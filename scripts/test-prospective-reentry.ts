@@ -13,7 +13,7 @@ import { inspectVNextOperatorPilotPacketLineageV01 } from "../lib/vnext/runtime/
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
 import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/route";
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
 import { readProspectiveAuthorization, type ProspectiveAuthorizationRequest, type ProspectiveAuthorization } from "../lib/vnext/persistence/prospective-authorization";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
 import { bindGuideBriefCodexProjectionToPacketV02, buildTaskStartGuideBriefCodexProjectionV02 } from "../lib/vnext/guide-brief/project-guide-brief";

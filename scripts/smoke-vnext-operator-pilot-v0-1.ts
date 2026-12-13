@@ -37,9 +37,9 @@ import {
   createVNextOperatorContextUseReviewHandlerV01,
   createVNextOperatorProjectContinuityHandlerV01,
 } from "../app/api/vnext/operator/project-continuity/route";
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
-import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/route";
-import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
+import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/handlers";
+import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
 import {
   buildSemanticReviewLoopTaskContextPacketFixture,
   buildSemanticReviewLoopProposalFixture,

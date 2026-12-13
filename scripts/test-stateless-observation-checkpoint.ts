@@ -6,8 +6,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, appendFileS
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/route";
-import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
+import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/handlers";
+import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
 import { issueVNextLocalOperatorBootstrapV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01, type VNextLocalOperatorPilotConfigV01 } from "../lib/vnext/runtime/local-operator-session";
 import { createOpenAIResponsesAdapterV01 } from "../lib/vnext/model-gateway/openai/responses-adapter";
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";

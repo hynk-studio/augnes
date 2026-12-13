@@ -1,7 +1,7 @@
 import { buildSemanticReviewLoopRunReceiptFixture, buildSemanticReviewLoopProposalFixture } from "../fixtures/vnext/protocol/semantic-review-loop-v0-1";
 import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
 import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
 import { checkpointProcessReplacement } from "./test-stateless-observation-checkpoint";
 import { durableWorkContract } from "./test-durable-work-resumption";
 import { OPENAI_PLANNER_SOL_LOW, OPENAI_PLANNER_SOL_LOW_REF } from "../lib/vnext/model-gateway/planner-execution-configuration";
@@ -32,7 +32,7 @@ import { inspectCurrentOrdinarySuccessorRevisionChainV01, ordinarySuccessorRevis
 import { readSourceReview, readStatelessSelectedNotes, validateStatelessGrant, statelessGrantKey } from "../lib/vnext/stateless-work";
 import { fingerprintNativeHostPhysicalRootIdentityV01 } from "../lib/vnext/native-host/project-root-identity";
 import { previewActivePortableProjectV01 } from "../lib/vnext/portability/portable-project";
-import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/route";
+import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
 import { packetDirectionBinding, readPacketDirectionInterpretation } from "../lib/vnext/persistence/project-direction-store";
 import type { ModelAdapterV01 } from "../lib/vnext/model-gateway/contracts";
 import { channel } from "node:diagnostics_channel";
@@ -45,7 +45,7 @@ import { readActiveProjectSelectionV01, selectActiveProjectV01 } from "../lib/vn
 import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01, revokeVNextLocalOperatorSessionByCredentialV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01 } from "../lib/vnext/runtime/local-operator-session";
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { mutateProjectControlV01, readProjectAutomationControlV01 } from "../lib/vnext/persistence/project-control-store";
-import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/route";
+import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/handlers";
 import { StatelessSourceReviewHost, authorizeStatelessReview, prepareStatelessReview, previewStatelessReview } from "../lib/vnext/runtime/stateless-source-review";
 import { createOpenAIResponsesAdapterV01 } from "../lib/vnext/model-gateway/openai/responses-adapter";
 import { preparePlannerModelGatewayRouteV01 } from "../lib/vnext/model-gateway/model-gateway";

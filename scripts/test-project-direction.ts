@@ -15,7 +15,7 @@ import { readActiveProjectSelectionV01, selectActiveProjectV01, readProjectOrgan
 import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01 } from "../lib/vnext/runtime/local-operator-session";
 import { defineInitialProjectWorkV01, readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
-import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/route";
+import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
 import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
 import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/route";
 import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/route";

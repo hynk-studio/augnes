@@ -10,9 +10,9 @@ import { getOrCreateDefaultWorkspaceIdentityV01, getOrCreateCanonicalProjectForL
 import { selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import { issueVNextLocalOperatorBootstrapV01, projectScopedOperatorCookieNameV01 } from "../lib/vnext/runtime/local-operator-session";
 import { VNEXT_OPERATOR_PILOT_PREVIEW_COOKIE_V01 as LEGACY } from "../lib/vnext/runtime/operator-pilot-semantic-transition";
-import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
-import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/route";
+import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
+import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/handlers";
 import { seedProjectTransition } from "./project-transition-fixture";
 
 class CookieJar {
