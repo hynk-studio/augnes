@@ -584,12 +584,14 @@ authority.
 
 This is local Codex against a local checkout. Remote Codex, ChatGPT/mobile
 filesystem access, current-session continuous control, remote nodes, and
-broader cross-platform package support remain later work. CDX2B2B managed
-delegation and CDX2B4B Resume also run through the verified Windows 11 x64
-source-runtime lane added by CDX2B3B. The existing Apps MCP, Operator,
-Companion, strict route, attachment, envelope, run, checkpoint, provider,
-cancellation, and result owners are unchanged. Windows 10 and packaged Windows
-Start/Resume remain unavailable, and Resume is never automatic.
+broader cross-platform package support remain later work. The pinned managed
+worker supports Start and explicit Resume on macOS arm64. The verified
+Windows 11 x64 source runtime supports registration and attachment on local
+fixed NTFS. Windows Start and Resume tests use an injected worker. A recorded
+checkpoint can still be reviewed when the configured worker is unsupported.
+In that case no Resume decision is requested, no grant is consumed and no
+worker is invoked. Windows 10 and packaged Windows Start and Resume remain
+unavailable. Resume is never automatic.
 
 ## Verification
 

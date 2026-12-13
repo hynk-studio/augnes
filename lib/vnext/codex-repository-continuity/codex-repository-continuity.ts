@@ -11,6 +11,7 @@ import {
 import { inspectNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
 import {
   readRepositoryRunResumeEligibilityV01,
+  repositoryResumeObserversV01,
   REPOSITORY_RESUME_HISTORY_LIMIT_GAP_V01,
 } from "@/lib/vnext/repository-execution/repository-run-resume";
 import { getLiveNativeHostRunServiceV01 } from "@/lib/vnext/runtime/live-native-host-run-service";
@@ -163,9 +164,7 @@ export async function readCodexRepositoryContinuityV01(
     generated_at: generatedAt,
   }, {
     now: dependencies.now,
-    read_controller: (config, runId) =>
-      service.readRepositoryControllerObservationV01(config, runId),
-    read_capability: () => service.readCapabilityContractV01(),
+    ...repositoryResumeObserversV01(service),
     on_ready_binding: input.include_resume_request_binding
       ? (binding) => { resumeRequestBinding = binding; }
       : undefined,

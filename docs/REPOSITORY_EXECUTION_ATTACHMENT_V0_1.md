@@ -388,8 +388,10 @@ resume-ready from another node's checkpoint.
 Selection checks up to 4,096 repository-attachment runs in a single local
 snapshot. It checks the project and consumed attachment of every candidate,
 including older terminal runs. A unique nonterminal run takes precedence over
-newer terminal history. With only terminal runs, the newest is available for
-review. Multiple nonterminal runs, inconsistent bindings or an incomplete
+newer terminal history. With only terminal attachment runs, the newest is
+available for review. A single live interactive successor keeps its own
+progress or approval guidance alongside that history.
+Multiple nonterminal runs, inconsistent bindings or an incomplete
 scan prevent resume. If the history limit is reached with more rows remaining,
 preserve the full local database and request a complete history review.
 Deleting records or importing a portable copy cannot establish resume eligibility.
@@ -412,6 +414,9 @@ remain canonical. Apps MCP and the Operator can request the decision and later
 submit the exact grant, but cannot issue or confirm it or access Browser
 decision-session material. Approval-pending, active, terminal, ambiguous,
 stale, unsupported, and blocked states create no Resume grant or attempt.
+The folder and Browser check the configured worker against the current
+platform and architecture before offering Resume. An unsupported worker
+leaves checkpoint history visible without a request binding or new decision.
 
 The private additive `repository_managed_resume_attempt.v0.1` history is needed
 to represent repeated lifetime resumes and the provider invocation crash
@@ -425,6 +430,8 @@ reconstructs authority from Browser selection.
 
 The post-commit gate rechecks physical root, bounded worktree,
 adapter/capability, exact controller absence, then canonical database state.
+Recovery of an admitted attempt rechecks worker support before transferring
+its runtime claim and again before marking the start of provider invocation.
 The attempt records `provider_resume_invocation_started` before the adapter
 call. Exact replay before that marker may launch the same attempt once. Once
 the marker exists, loss of the controller/result is reconciliation-required

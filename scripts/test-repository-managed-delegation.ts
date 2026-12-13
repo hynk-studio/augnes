@@ -28,6 +28,13 @@ import {
   resolveCodexRepositoryProjectV01,
 } from "../lib/vnext/codex-repository-continuity/codex-repository-continuity";
 import {
+  compareResultWorkSourcesV01,
+  defineAuthoredSuccessorTaskV01,
+  previewResultWorkV01,
+  readResultWorkPreparationV01,
+} from "../lib/vnext/runtime/authored-successor-task";
+import { CodexRepositoryContinuityResultSchema } from "../apps/augnes_apps/src/lib/state-runtime-types";
+import {
   confirmLocalProjectOnboardingV01,
   pickAndInspectLocalProjectV01,
 } from "../lib/vnext/onboarding/local-project-onboarding";
@@ -77,6 +84,7 @@ import {
   admitRepositoryRunResumeCheckpointV01,
   MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01,
   readRepositoryRunResumeEligibilityV01,
+  repositoryResumeObserversV01,
   repositoryResumeRequestBindingV01,
   RepositoryRunResumeErrorV01,
   selectCanonicalRepositoryAttachmentRunV01,
@@ -356,6 +364,7 @@ async function main(): Promise<void> {
       service,
     );
     assertExactReplayProjectionV01(completedReplay, "completed");
+    await assertInteractiveSuccessorGuidanceV01(db, projectA, terminal.metadata.run_receipt_id as string);
     await assertManagedTasks(db);
 
     console.log(JSON.stringify({
@@ -598,12 +607,79 @@ async function assertPreparationExpiryV01(
   assert.equal(readRepositoryExecutionDecisionRequestV01(db, grant.request_fingerprint)?.status, "expired");
 }
 
+async function assertInteractiveSuccessorGuidanceV01(
+  db: Database.Database,
+  fixture: PreparedFixtureV01,
+  receipt_id: string,
+) {
+  const config = operatorConfig(fixture.workspace_id, fixture.project_id);
+  const clock = { now: () => "2026-08-04T01:00:30.000Z" };
+  const credential = operatorCredentialV01(db, config, clock.now());
+  const { binding } = readResultWorkPreparationV01(db, { config, receipt_id, clock });
+  const comparison = compareResultWorkSourcesV01(db, { config, binding, clock, notes: [{
+    source: "Review plan", text: "Check the previous result.", observed_at: null,
+    provenance: "user_declaration", label: "Open question",
+  }] });
+  const { request } = previewResultWorkV01(db, {
+    config, session_id: credential.session_id, binding, clock,
+    definition: { goal: "Follow-up review", success_criteria: ["Compare the previous result"], non_goals: [] },
+    selected_sources: { selected_source_context: comparison.entries,
+      expected_source_comparison: comparison.fingerprint, omitted_sources: [] },
+  });
+  const successor = await defineAuthoredSuccessorTaskV01(db, { config, credential, request, clock });
+  assert.notEqual(successor.packet.packet_id, binding.expected_current_packet_id);
+  const now = () => "2026-08-04T01:00:40.000Z";
+  const counters = { invocations: 0, cancellation_signals: 0 };
+  let release: (() => void) | undefined;
+  const service = createCancellableRepositoryServiceV01(now, counters, finish => { release = finish; });
+  const check = async (stage: string) => {
+    const folder = await readCodexRepositoryContinuityV01(db, {
+      repository_root: fixture.root, include_resume_request_binding: true,
+    }, {
+      now, read_operator_config: () => config,
+      read_live_projection: (c, durable) => ({ workspace_id: c.workspace_id, project_id: c.project_id,
+        projection: service.readProjectionOnlyV01(c, durable) }),
+    });
+    assert.equal(folder.continuity?.current_work.goal, "Follow-up review");
+    assert.equal(folder.continuity.managed_execution.stage, stage);
+    const action = folder.continuity.next_action;
+    if (stage === "preparing") assert.equal(action.kind, "view_progress");
+    assert.deepEqual(folder.next_meaningful_action, { label: action.label, reason: action.reason, executes: false });
+    assert.equal(folder.resume_eligibility?.status, "terminal");
+    assert.equal(folder.resume_request_binding, undefined);
+    await assertFolderReadersV01(folder);
+  };
+  try {
+    await check("no_run");
+    const started = await service.start({
+      config, mode: "interactive", operator_mutation: { credential: operatorCredentialV01(db, config, now()), clock: { now } },
+    });
+    assert.equal(started.status, "accepted");
+    assert(release);
+    await check("preparing");
+    release();
+    await waitForTerminalV01(db, started.projection.run_ref!);
+    await check("terminal_result_ready");
+    assert.equal(counters.invocations, 1);
+  } finally {
+    release?.();
+    await service.shutdown();
+  }
+}
+
+async function assertFolderReadersV01(projection: Awaited<ReturnType<typeof readCodexRepositoryContinuityV01>>) {
+  const { parseRepositoryContinuityResponseV01 } = await import("../plugins/augnes-operator/mcp/companion-proxy.mjs");
+  const wire = JSON.parse(JSON.stringify(projection));
+  assert.deepEqual(parseRepositoryContinuityResponseV01(wire), projection);
+  assert.deepEqual(CodexRepositoryContinuityResultSchema.parse(wire), projection);
+  assert.throws(() => parseRepositoryContinuityResponseV01({ ...wire, resume_request_binding: "invalid" }));
+}
+
 async function readFolderResumeV01(
   db: Database.Database,
   repositoryRoot: string,
   service: LiveNativeHostRunServiceV01,
 ) {
-  const { parseRepositoryContinuityResponseV01 } = await import("../plugins/augnes-operator/mcp/companion-proxy.mjs");
   const projection = await readCodexRepositoryContinuityV01(db, {
     repository_root: repositoryRoot,
     include_resume_request_binding: true,
@@ -613,13 +689,10 @@ async function readFolderResumeV01(
       readRepositoryRunResumeEligibilityV01(database, input, {
         ...dependencies,
         platform: "darwin",
-        read_controller: (config, runId) => service.readRepositoryControllerObservationV01(config, runId),
-        read_capability: () => service.readCapabilityContractV01(),
+        ...repositoryResumeObserversV01(service),
       }),
   });
-  const wire = JSON.parse(JSON.stringify(projection));
-  assert.deepEqual(parseRepositoryContinuityResponseV01(wire), projection);
-  assert.throws(() => parseRepositoryContinuityResponseV01({ ...wire, resume_request_binding: "invalid" }));
+  await assertFolderReadersV01(projection);
   return projection;
 }
 
@@ -768,9 +841,7 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
       config,
       generated_at: "2026-08-04T02:00:21.000Z",
     }, {
-      read_controller: (exactConfig, runId) =>
-        restarted.readRepositoryControllerObservationV01(exactConfig, runId),
-      read_capability: () => restarted.readCapabilityContractV01(),
+      ...repositoryResumeObserversV01(restarted),
       platform: "darwin",
     });
     let ready = await readRestarted();
@@ -988,6 +1059,7 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
       db,
       { config, generated_at: "2026-08-04T02:10:01.000Z" },
       {
+        ...repositoryResumeObserversV01(restarted),
         read_controller: (_exactConfig, runId) => {
           selectedControllerRunIds.push(runId);
           return runId === started.run_id
@@ -1007,7 +1079,6 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
                 runtime_generation_fingerprint: null,
               };
         },
-        read_capability: () => restarted.readCapabilityContractV01(),
         platform: "darwin",
       },
     );
@@ -1017,6 +1088,7 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
       db,
       { config, generated_at: "2026-08-04T02:10:02.000Z" },
       {
+        ...repositoryResumeObserversV01(restarted),
         read_controller: (_exactConfig, runId) => ({
           owned: runId === newerTerminal.run_id,
           controller_generation: runId === newerTerminal.run_id ? 1 : null,
@@ -1025,7 +1097,6 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
           runtime_generation_fingerprint:
             runId === newerTerminal.run_id ? runtimeGeneration : null,
         }),
-        read_capability: () => restarted.readCapabilityContractV01(),
         platform: "darwin",
       },
     );
@@ -1271,7 +1342,9 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
         invocation_origin: "interactive",
       },
     }, [], [], { db });
-    assert.equal((await readRestarted()).status, "stale");
+    const conflict = await readRestarted();
+    assert.equal(conflict.status, "stale");
+    assert.deepEqual(conflict.gaps, ["conflicting_managed_run"]);
     db.prepare("DELETE FROM autonomy_runs WHERE run_id = ?").run(conflictRunId);
     assert.equal((await readRestarted()).status, "resume_ready");
 
@@ -2032,6 +2105,7 @@ async function assertRepositoryManagedResumeV01(
   });
   let resumeInvocations = 0;
   let startInvocations = 0;
+  let workerAvailable = true;
   const resumedService = new LiveNativeHostRunServiceV01({
     open_database: () => openDatabaseV01(),
     adapter_factory: () => {
@@ -2040,6 +2114,7 @@ async function assertRepositoryManagedResumeV01(
       );
       return {
         ...adapter,
+        supports_repository_worker: () => workerAvailable,
         invoke(request, control) {
           if (control.resume_binding) resumeInvocations += 1;
           else startInvocations += 1;
@@ -2084,6 +2159,19 @@ async function assertRepositoryManagedResumeV01(
     assert.equal(mismatch.status, "stale");
     assert.equal(mismatch.run_id, null);
     assert.equal(mismatch.decision_request, null);
+    workerAvailable = false;
+    const offline = await readFolderResumeV01(db, fixture.root, resumedService);
+    assert.equal(offline.resume_eligibility?.status, "unsupported");
+    assert.deepEqual(offline.resume_eligibility.gaps, ["repository_resume_worker_unsupported"]);
+    assert.deepEqual(offline.resume_eligibility.last_confirmed_operation, folder.resume_eligibility?.last_confirmed_operation);
+    assert.equal(offline.resume_request_binding, undefined);
+    assert.equal(offline.next_meaningful_action.label, offline.resume_eligibility.next_action.label);
+    const unavailable = await requestResume(fixture.root, folder.resume_request_binding, "2026-08-04T04:00:19.500Z");
+    assert.equal(unavailable.status, "unsupported");
+    assert.equal(unavailable.decision_request, null);
+    assert.equal(unavailable.authority.decision_request_created, false);
+    assert.equal(startInvocations + resumeInvocations, 0);
+    workerAvailable = true;
     assert.equal(db.prepare("SELECT total_changes()").pluck().get(), changesBeforeRead);
     const preparation = await requestResume(fixture.root, folder.resume_request_binding, "2026-08-04T04:00:20.000Z");
     assert.equal(preparation.status, "decision_required", JSON.stringify(preparation));
@@ -2403,6 +2491,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
 ): Promise<void> {
   for (const scenario of [
     "before_marker",
+    "worker_lost_before_marker",
     "after_marker",
     "cancel_before_marker",
     "cancel_during_execution",
@@ -2429,6 +2518,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
     });
     let resumeCalls = 0;
     let resumeCancellationSignals = 0;
+    let workerAvailable = true;
     const resumedService = new LiveNativeHostRunServiceV01({
       open_database: () => openDatabaseV01(),
       adapter_factory: () => {
@@ -2437,6 +2527,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         );
         return {
           ...adapter,
+          supports_repository_worker: () => workerAvailable,
           invoke(request, control) {
             if (control.resume_binding) resumeCalls += 1;
             if (control.resume_binding) {
@@ -2490,7 +2581,29 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         decision_request_fingerprint: grant.request_fingerprint,
         decision_grant_fingerprint: grant.grant_fingerprint!,
       };
-      if (scenario === "before_marker") {
+      if (scenario === "worker_lost_before_marker") {
+        delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
+        const lostWorker = await resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+          now: () => at(22_000), platform: "darwin",
+          before_invocation_marker: () => { workerAvailable = false; },
+        });
+        // The controller already reached the launch gate. Preserve its failure
+        // for reconciliation without ever crossing the invocation boundary.
+        assert.equal(workerAvailable, false);
+        assert.equal(lostWorker.status, "reconciliation_required");
+        assert.equal(lostWorker.authority.worker_started, false);
+        assert.equal(lostWorker.authority.provider_resume_may_occur, false);
+        const attempt = listRepositoryManagedResumeAttemptsV01(db, {
+          workspace_id: workspaceId, project_id: fixture.project_id, run_id: started.run_id,
+        })[0]!;
+        assert.equal(attempt.provider_invocation_started_at, null);
+        workerAvailable = true;
+        const replay = await resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+          now: () => at(23_000), platform: "darwin",
+        });
+        assert.equal(replay.status, "reconciliation_required");
+        assert.equal(resumeCalls, 0);
+      } else if (scenario === "before_marker") {
         delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
         const blocked = await resumeRepositoryManagedDelegationV01(
             db,
@@ -2525,6 +2638,16 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
           attempt.attempt_fingerprint,
         );
         assert.equal(admittedClaim?.claim_revision, 1);
+        // An admitted attempt can remain uninvoked without a controller.
+        workerAvailable = false;
+        const lostWorker = await resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+          now: () => at(22_001), platform: "darwin",
+        });
+        assert.equal(lostWorker.status, "blocked");
+        assert.equal(lostWorker.authority.worker_started, false);
+        assert.equal(resumeCalls, 0);
+        assert.deepEqual(readRepositoryManagedResumeRuntimeClaimV01(db, attempt.attempt_fingerprint), admittedClaim);
+        workerAvailable = true;
         replaceDecisionsV01(db, fixture, (i) => at(22_001 + i));
         const references = db.prepare(
           `SELECT DISTINCT attempt.run_id FROM vnext_repository_managed_resume_attempts AS attempt
@@ -2541,6 +2664,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
               const adapter = createCanonicalRepositoryDelegationTestAdapterV01(process.env);
               return {
                 ...adapter,
+                supports_repository_worker: () => workerAvailable,
                 invoke(request, control) {
                   if (control.resume_binding) resumeCalls += 1;
                   return adapter.invoke(request, control);
@@ -2570,6 +2694,15 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
           `sha256:${"b".repeat(64)}`,
           `sha256:${"c".repeat(64)}`,
         );
+        workerAvailable = false;
+        const beforeTransfer = db.prepare("SELECT total_changes()").pluck().get();
+        assertAttemptBoundFailure(await resumeRepositoryManagedDelegationV01(db, resumeInput, probe, {
+          now: () => at(22_090), platform: "darwin",
+        }), "blocked");
+        assert.equal(db.prepare("SELECT total_changes()").pluck().get(), beforeTransfer);
+        assert.deepEqual(readRepositoryManagedResumeRuntimeClaimV01(db, attempt.attempt_fingerprint), admittedClaim);
+        assert.equal(resumeCalls, 0);
+        workerAvailable = true;
         const driftPath = path.join(fixture.root, "resume-transfer-drift.txt");
         writeFileSync(driftPath, "post-checkpoint drift\n", "utf8");
         assertAttemptBoundFailure(
@@ -4719,17 +4852,13 @@ async function assertWindowsManagedDelegationV01(
       dependencies: Parameters<
         typeof readRepositoryRunResumeEligibilityV01
       >[2],
+      service = resumedService,
     ) => readRepositoryRunResumeEligibilityV01(db, {
       config,
       generated_at: "2026-08-04T09:00:19.000Z",
     }, {
       ...dependencies,
-      read_controller: (exactConfig, runId) =>
-        resumedService.readRepositoryControllerObservationV01(
-          exactConfig,
-          runId,
-        ),
-      read_capability: () => resumedService.readCapabilityContractV01(),
+      ...repositoryResumeObserversV01(service),
     });
     const sourceReady = await readWindowsEligibilityV01(sourceDependencies);
     assert.equal(sourceReady.status, "resume_ready", JSON.stringify(sourceReady));
@@ -4868,11 +4997,17 @@ async function assertWindowsManagedDelegationV01(
     }, beforeUnsupportedReads);
 
     const beforePrepare = db.prepare("SELECT total_changes()").pluck().get();
+    const pinned = await readWindowsEligibilityV01(sourceDependencies, defaultService);
+    assert.equal(pinned.status, "unsupported");
+    assert.deepEqual(pinned.gaps, ["repository_resume_worker_unsupported"]);
     const wrongWorker = await prepareRepositoryManagedResumeV01(db, { config }, defaultService, {
       ...sourceDependencies, now: () => "2026-08-04T09:00:20.000Z",
     });
     assert.equal(wrongWorker.decision_request, null);
     workerAvailable = false;
+    const unsupportedRead = await readWindowsEligibilityV01(sourceDependencies);
+    assert.equal(unsupportedRead.status, "unsupported");
+    assert.equal(unsupportedRead.next_action.kind, "restore_resume_support");
     const unavailable = await prepareRepositoryManagedResumeV01(db, { config }, resumedService, {
       ...sourceDependencies, now: () => "2026-08-04T09:00:20.000Z",
     });

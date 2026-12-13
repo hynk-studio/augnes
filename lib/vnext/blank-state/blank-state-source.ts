@@ -24,7 +24,10 @@ import {
 import { DEFAULT_LIVE_TIMEOUT_MS } from "@/lib/vnext/runtime/live-native-host-run-service";
 import { getLiveNativeHostRunServiceV01 } from "@/lib/vnext/runtime/live-native-host-run-service";
 import { readDelegatedWorkProjectionV01 } from "@/lib/vnext/delegated-work/delegated-work-source";
-import { readRepositoryRunResumeEligibilityV01 } from "@/lib/vnext/repository-execution/repository-run-resume";
+import {
+  readRepositoryRunResumeEligibilityV01,
+  repositoryResumeObserversV01,
+} from "@/lib/vnext/repository-execution/repository-run-resume";
 import { readVNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
 import { VNextOperatorPilotContinuityErrorV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import { readProjectWorkInitializationV01 } from "@/lib/vnext/runtime/project-work-initialization";
@@ -131,11 +134,7 @@ export async function readBlankStateSourceV01(
       liveRun?.mode === "repository_attachment"
       ? await readRepositoryRunResumeEligibilityV01(db, {
           config: operatorConfig,
-        }, {
-          read_controller: (config, runId) =>
-            liveService.readRepositoryControllerObservationV01(config, runId),
-          read_capability: () => liveService.readCapabilityContractV01(),
-        })
+        }, repositoryResumeObserversV01(liveService))
       : null;
   const delegatedWork =
     projection && operatorConfig && liveRun
