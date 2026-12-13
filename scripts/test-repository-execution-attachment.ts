@@ -52,6 +52,7 @@ import {
 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import {
   adoptLegacyPhysicalRootBaselineV01,
+  authorizeRepositoryExecutionDecisionFromBrowserSessionInsideTransactionV01,
   buildPhysicalRootBaselineV01,
   grantRepositoryExecutionDecisionFromBrowserSessionV01,
   inspectPhysicalRootForExecutionV01,
@@ -1162,12 +1163,7 @@ async function main(): Promise<void> {
     }, { now: () => "2026-08-04T00:00:17.600Z" });
     assert.equal(rebindPreview.status, "ready");
     assert.equal(rebindPreview.authority.execution_authority_granted, false);
-    const rebindGrant = grantDecisionV01(
-      db,
-      rebindPreview.decision_request!,
-      "2026-08-04T00:00:17.650Z",
-    );
-    const rebindInput = {
+    const pendingRebind = {
       workspace_id: workspaceId,
       project_id: rebindProject.project_id,
       new_local_root: normalizeLocalProjectRootRefV01(movedRoot, { base_path: ROOT }),
@@ -1175,6 +1171,44 @@ async function main(): Promise<void> {
       expected_old_baseline_fingerprint: rebindPreview.expected_old_baseline_fingerprint!,
       expected_new_observation_fingerprint: rebindPreview.expected_new_observation_fingerprint!,
       decision_request_fingerprint: rebindPreview.decision_request!.request_fingerprint,
+    };
+    const decision = rebindPreview.decision_request!;
+    const { credential } = browserDecisionSessionV01(db, decision.project_id, decision.requested_at).repository_decision_session;
+    const challenge = issueVNextRepositoryDecisionChallengeV01(db, {
+      ...decision, credential, clock: { now: () => decision.requested_at },
+    });
+    const beforeConfirmation = () => ({
+      root: readCanonicalProjectWithRootV01(db, pendingRebind)?.root_binding,
+      baseline: db.prepare("SELECT * FROM vnext_physical_root_baselines WHERE project_id = ?").all(rebindProject.project_id),
+      request: db.prepare("SELECT * FROM vnext_repository_execution_decision_requests WHERE request_fingerprint = ?").get(decision.request_fingerprint),
+      receipts: db.prepare("SELECT * FROM vnext_repository_root_rebind_receipts WHERE project_id = ?").all(rebindProject.project_id),
+    });
+    const pending = beforeConfirmation();
+    const grantTime = "2026-08-04T00:00:17.650Z";
+    for (const [grantAt, consumeAt, code] of [
+      ["2026-08-04T00:00:17.599Z", grantTime, "repository_execution_decision_stale"],
+      [grantTime, "2026-08-04T00:00:17.649Z", "repository_execution_decision_stale"],
+      [grantTime, decision.expires_at, "repository_execution_decision_expired"],
+    ] as const) {
+      let granted = false;
+      await assert.rejects(rebindRepositoryExecutionRootV01(db, pendingRebind, {
+        now: () => !db.inTransaction ? decision.requested_at : granted ? consumeAt : grantAt,
+        authorize_decision_inside_transaction: ({ now }) => {
+          assert(db.inTransaction);
+          assert.equal(now, grantAt);
+          const { decision: grant } = authorizeRepositoryExecutionDecisionFromBrowserSessionInsideTransactionV01(db, {
+            ...decision, credential, challenge_fingerprint: challenge.challenge_fingerprint,
+          }, { now: () => now });
+          granted = true;
+          return { grant_fingerprint: grant.grant_fingerprint! };
+        },
+      }), { code });
+      assert.equal(granted, grantAt === grantTime);
+      assert.deepEqual(beforeConfirmation(), pending);
+    }
+    const rebindGrant = grantDecisionV01(db, decision, grantTime);
+    const rebindInput = {
+      ...pendingRebind,
       decision_grant_fingerprint: rebindGrant.grant_fingerprint!,
     };
     await assert.rejects(rebindRepositoryExecutionRootV01(db, {

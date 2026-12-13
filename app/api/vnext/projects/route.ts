@@ -467,6 +467,7 @@ export async function POST(request: Request) {
                   challenge_fingerprint: challengeFingerprint,
                   credential,
                 },
+                { now: () => decision.now },
               );
             sessionHolder.current = authorized.session_admission;
             if (!authorized.decision.grant_fingerprint) {

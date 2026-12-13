@@ -113,7 +113,7 @@ export interface RepositoryExecutionDependenciesV01 {
   after_rebind_inside_transaction?: (result: {
     root_binding: ProjectLocalRootBindingV01;
     baseline: PhysicalRootBaselineV01;
-  }) => void;
+  }, recordedAt: string) => void;
   authorize_decision_inside_transaction?: (input: {
     action: RepositoryExecutionDecisionActionV01;
     workspace_id: string;
@@ -764,6 +764,9 @@ function grantRepositoryExecutionDecisionInsideTransactionV01(
     });
     return { request: { ...request, status: "expired" }, expired: true };
   }
+  if (request.action === "rebind_root" && !(nowMs >= Date.parse(request.requested_at))) {
+    throw new RepositoryExecutionErrorV01("repository_execution_decision_stale");
+  }
   const grantFingerprint = repositoryBrowserDecisionGrantFingerprintV01(
     request.request_fingerprint,
     request.action === "start_repository_managed_delegation" ? input.confirming_operator_id : undefined,
@@ -913,6 +916,7 @@ export function assertRepositoryExecutionDecisionUnexpiredV01(
   }
   if (request.status === "granted" && (
     !request.granted_at ||
+    (request.action === "rebind_root" && !(Date.parse(request.granted_at) >= Date.parse(request.requested_at))) ||
     !(at >= Date.parse(request.requested_at) && at >= Date.parse(request.granted_at))
   )) {
     throw new RepositoryExecutionErrorV01("repository_execution_decision_stale", 409);
@@ -1655,7 +1659,7 @@ export async function rebindRepositoryExecutionRootV01(
         }
       : {}),
   }));
-  const now = (dependencies.now ?? (() => new Date().toISOString()))();
+  const clock = dependencies.now ?? (() => new Date().toISOString());
   const expectedStateFingerprint = createProtocolSha256V01(
     canonicalizeProtocolValueV01(rebindDecisionExpectedStateV01(input)),
   );
@@ -1669,7 +1673,7 @@ export async function rebindRepositoryExecutionRootV01(
         project_id: input.project_id,
         request_fingerprint: input.decision_request_fingerprint,
         expected_state_fingerprint: expectedStateFingerprint,
-        now,
+        now: clock(),
       }).grant_fingerprint ?? input.decision_grant_fingerprint;
     if (!authorizedGrant) {
       throw new RepositoryExecutionErrorV01(
@@ -1677,6 +1681,9 @@ export async function rebindRepositoryExecutionRootV01(
         409,
       );
     }
+    // The browser may have just granted this request under the write lock.
+    // Observe consumption after that grant, including any regression or expiry.
+    const now = clock();
     const decision = assertGrantedRepositoryExecutionDecisionInsideTransactionV01(db, {
       action: "rebind_root",
       workspace_id: input.workspace_id,
@@ -1772,7 +1779,7 @@ export async function rebindRepositoryExecutionRootV01(
       result_fingerprint: baseline.baseline_fingerprint,
     });
     result = { root_binding: rootBinding, baseline };
-    dependencies.after_rebind_inside_transaction?.(result);
+    dependencies.after_rebind_inside_transaction?.(result, now);
   }).immediate();
   return { status: resultStatus, ...result, authority: REPOSITORY_EXECUTION_AUTHORITY_BOUNDARY_V01 };
 }
