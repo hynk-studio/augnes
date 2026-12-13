@@ -221,6 +221,25 @@ export function revokeDirectionGrant(db: Database.Database, value: DirectionRevo
 export function effectiveDirection(db: Database.Database, scope: DirectionScope, at: string): DirectionEntry<DirectionDecision> | null {
   return effectiveFromRecords(readDirectionRecords(db, scope, at));
 }
+/** A clock rollback must never hide the committed tail from a writer. */
+export function directionPredecessorForWrite(db: Database.Database, scope: DirectionScope, expected: string | null, at: string) {
+  directionCheck(db.inTransaction, "transaction_required");
+  directionTime(at);
+  const previous = effectiveFromRecords(readCompleteDirectionHistory(db, scope).records);
+  directionCheck((previous?.ref ?? null) === expected, "stale_revision");
+  if (previous) {
+    directionCheck(previous.value.at < at, "decision_time_conflict");
+    // Historical lookup is inclusive. Replacing the parent at a child's
+    // decision time would change which parent that child saw.
+    const conflict = db.prepare(`SELECT 1 FROM vnext_project_direction_records
+      WHERE workspace_id=? AND kind='decision' AND recorded_at>=?
+        AND json_extract(body_json,'$.parent.project_id')=?
+        AND json_extract(body_json,'$.parent.direction_ref')=? LIMIT 1`)
+      .get(scope.workspace_id, at, scope.project_id, previous.ref);
+    directionCheck(!conflict, "decision_time_conflict");
+  }
+  return previous;
+}
 function effectiveFromRecords(records: DirectionEntry[]): DirectionEntry<DirectionDecision> | null {
   const history = records.filter((r): r is DirectionEntry<DirectionDecision> => r.value.kind === "decision");
   let prior: DirectionEntry<DirectionDecision> | null = null;

@@ -4,7 +4,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { canonicalizeProtocolValueV01 as canonical, createProtocolSha256V01 as hash } from "../protocol-primitives";
 import { DIRECTION_VERSION, parseDirectionContent, directionObject, directionRef, directionText, directionInteger, directionArray, type DirectionCreation, type DirectionDecision, type DirectionEntry, type DirectionGrant, type DirectionPrincipal, type DirectionParent } from "../project-direction";
-import { appendDirectionRecord, appendOwnerContinuationDecision, revokeDirectionGrant, directionCheck as check, directionCurrent, effectiveDirection, findDirectionGrant, grantAvailable, readDirectionRecord, readProjectDirection, ProjectDirectionError, type DirectionScope } from "../persistence/project-direction-store";
+import { appendDirectionRecord, appendOwnerContinuationDecision, revokeDirectionGrant, directionCheck as check, directionCurrent, directionPredecessorForWrite, effectiveDirection, findDirectionGrant, grantAvailable, readDirectionRecord, readProjectDirection, ProjectDirectionError, type DirectionScope } from "../persistence/project-direction-store";
 import { getOrCreateCanonicalProjectForLocalRootV01, normalizeLocalProjectRootRefV01, readCanonicalProjectIdentityV01 } from "../persistence/project-identity-registry";
 import { readVNextCoreRecordV01 } from "../persistence/durable-semantic-store";
 import { admitVNextLocalOperatorMutationInsideTransactionV01, type VNextLocalOperatorPilotConfigV01, type VNextLocalOperatorSessionCredentialV01 } from "./local-operator-session";
@@ -47,9 +47,7 @@ export type DirectionAgentAccess = { grant: DirectionEntry<DirectionGrant>; sequ
 function base(scope: DirectionScope, at: string) { return { version: DIRECTION_VERSION as typeof DIRECTION_VERSION, workspace_id: scope.workspace_id, project_id: scope.project_id, at }; }
 function saveDecision(db: Database.Database, scope: DirectionScope, request: DecideRequest, actor: DirectionPrincipal,
   at: string, authority: DirectionEntry<DirectionGrant> | null, parent: DirectionParent | null = null, creation: DirectionCreation | null = null) {
-  const previous = effectiveDirection(db, scope, at);
-  check(previous?.ref === request.expected_ref || !previous && request.expected_ref === null, "stale_revision");
-  check(!previous || previous.value.at < at, "decision_time_conflict");
+  const previous = directionPredecessorForWrite(db, scope, request.expected_ref, at);
   const principal = previous?.value.principal ?? actor;
   check(canonical(principal) === canonical(actor), "decision_principal_required", 403);
   if (authority) {
