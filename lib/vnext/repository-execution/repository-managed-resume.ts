@@ -85,6 +85,13 @@ export class RepositoryManagedResumeErrorV01 extends Error {
   }
 }
 
+// Only the admission owner can attest that this request's writes rolled back.
+export class RepositoryManagedResumeExpiryV01 extends RepositoryManagedResumeErrorV01 {
+  constructor() {
+    super("repository_execution_decision_expired", 409);
+  }
+}
+
 export interface RepositoryManagedResumeDependenciesV01
   extends RepositoryExecutionDependenciesV01 {
   platform?: NodeJS.Platform;
@@ -495,7 +502,15 @@ export async function resumeRepositoryManagedDelegationV01(
     assertRepositoryExecutionDecisionUnexpiredV01(granted, strictNowV01(dependencies.now));
     db.exec("COMMIT");
   } catch (error) {
-    if (db.inTransaction) db.exec("ROLLBACK");
+    if (db.inTransaction) {
+      db.exec("ROLLBACK");
+      if (
+        error instanceof RepositoryExecutionErrorV01 &&
+        error.code === "repository_execution_decision_expired" && error.status === 409
+      ) {
+        throw new RepositoryManagedResumeExpiryV01();
+      }
+    }
     throw normalizeErrorV01(error);
   }
   try {

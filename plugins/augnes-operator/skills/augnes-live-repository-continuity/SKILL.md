@@ -243,12 +243,17 @@ learning or an advantage over a capable source-linked adaptive memo.
    Git remote, simulated `win32`, or raw volume/file identifiers. Windows
    source-runtime attachment readiness requires Windows 10 Pro 22H2 build
    19045 or newer or Windows 11 build 22000 or newer on x64 local fixed NTFS.
-   Exact proof exists for Windows 10 Pro 22H2 build 19045.6456 at checkpoint
-   `374a582b766a10616667633eb911d3df2d49b85e` and Windows 11 Home 25H2 build
-   26200.8875 at pre-integration checkpoint
-   `567c9bbbad5d35e6803ad740adfac1b881983912`. A later integrated head is not
-   Windows 10 exact-head verified without a fresh run there; packaged Windows
-   remains unsupported and must remain truthfully distinguished.
+   These checks cover registration and attachment only. The current pinned
+   worker supports managed Start and explicit same-run Resume only on macOS
+   arm64. Windows 11 x64 needs a compatible reviewed worker and verification
+   on the target host before either operation can be offered. If the worker
+   is unavailable, preserve the unsupported result and skip approval requests.
+   Historical attachment tests covered Windows 10 Pro 22H2 build 19045.6456
+   at checkpoint `374a582b766a10616667633eb911d3df2d49b85e` and Windows 11
+   Home 25H2 build 26200.8875 at pre-integration checkpoint
+   `567c9bbbad5d35e6803ad740adfac1b881983912`. Windows 10 needs fresh
+   attachment verification for later revisions. Packaged Windows remains
+   unsupported.
 11. To start managed repository work, call
    `augnes_request_repository_delegation` for the exact prepared attachment.
    For `decision_required`, ask the user to confirm the displayed start card
@@ -284,6 +289,10 @@ learning or an advantage over a capable source-linked adaptive memo.
     request, infer, or reproduce Browser decision-session, cookie, challenge,
     or nonce material. Exact replay must preserve the same run and report
     `worker_started=false`.
+    For `outcome_unknown`, read the same folder with `augnes_resume_repository`
+    and match the original request, attachment and run if known. Stop for
+    review if they cannot be matched. Never retry, request another grant or
+    start a new run while the outcome is uncertain.
     Use `augnes_cancel_repository_delegation` only with the exact attachment,
     run, binding, and control revision. Cancellation is risk-reducing and needs
     no second Browser decision. It remains available when current packet, work,
@@ -364,10 +373,11 @@ login and grants no execution, semantic acceptance or new-task authority.
 Continuity is read-only. CDX2B2A tools write only node-local baseline,
 attachment, rebind-receipt, and lifecycle metadata. A Browser-confirmed CDX2B2B
 Start may consume one attachment, create one run, and permit bounded reversible
-local work only inside the exact verified macOS Git root or the verified
-Windows 11 x64 source-runtime Git root on local fixed NTFS. Windows 10 and
-packaged Windows remain unavailable. Explicit Resume must bind the same run,
-attachment, thread, checkpoint, and next controller generation; never offer
+local work only inside the exact verified Git root. The current worker can
+Start and Resume only on macOS arm64. Windows 11 x64 source-runtime attachment
+on local fixed NTFS does not establish worker support. Windows 10 and packaged
+Windows cannot Start or Resume. Explicit Resume must bind the same run,
+attachment, thread, checkpoint, and next controller generation. Never offer
 automatic Resume or a second run. Start never grants arbitrary
 network commands, downloads, push/GitHub, injected Browser/Companion/provider/
 database/runtime/OS credentials, outside-root secret material, external publication,

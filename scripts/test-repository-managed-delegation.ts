@@ -71,6 +71,8 @@ import { invokeManagedDelegationTaskV01, ManagedDelegationTaskErrorV01,
 } from "../lib/vnext/repository-execution/managed-delegation-task";
 import {
   prepareRepositoryManagedResumeV01,
+  RepositoryManagedResumeErrorV01,
+  RepositoryManagedResumeExpiryV01,
   resumeRepositoryManagedDelegationV01,
 } from "../lib/vnext/repository-execution/repository-managed-resume";
 import { inspectRepositoryWorktreeV01 } from "../lib/vnext/repository-execution/worktree-observation";
@@ -2293,8 +2295,11 @@ async function assertRepositoryManagedResumeV01(
           now: clock.now,
           after_event_append_inside_transaction: clock.afterWrite,
         }),
-        { code: "repository_execution_decision_expired" },
+        (error: unknown) => error instanceof RepositoryManagedResumeExpiryV01 &&
+          error.code === "repository_execution_decision_expired" && error.status === 409,
+        `Resume expiry at ${boundary}`,
       );
+      assert.equal(db.inTransaction, false);
       assert.equal(readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint)?.status, "granted");
       assert.equal(countWhere(db, "vnext_repository_managed_resume_attempts", `run_id = '${started.run_id}'`), 0);
       assert.deepEqual(readAutonomyRunLedgerRecord(started.run_id, { db }), before);
@@ -2614,11 +2619,14 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
               now: () => at(22_000),
               platform: "darwin",
               after_admission_commit: () => {
-                throw new Error("simulated_crash_before_invocation_marker");
+                // Even this same reason after commit must preserve the admitted attempt.
+                throw new RepositoryManagedResumeErrorV01("repository_execution_decision_expired");
               },
             },
           );
         assert.equal(blocked.status, "blocked");
+        assert.equal(blocked.authority.resume_attempt_created, true);
+        assert.equal(blocked.authority.decision_grant_consumed, true);
         assert.equal(blocked.authority.worker_started, false);
         assert.equal(resumeCalls, 0);
         assert.equal(

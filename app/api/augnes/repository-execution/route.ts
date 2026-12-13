@@ -31,6 +31,7 @@ import {
 import {
   prepareRepositoryManagedResumeV01,
   RepositoryManagedResumeErrorV01,
+  RepositoryManagedResumeExpiryV01,
   resumeRepositoryManagedDelegationV01,
 } from "@/lib/vnext/repository-execution/repository-managed-resume";
 import {
@@ -145,15 +146,17 @@ export function repositoryExecutionTypedRefusalResponseV01(
   requestText?: string,
 ): Response | null {
   if (!liveCompanionIdentityV01()) return null;
-  if (error instanceof RepositoryManagedStartExpiryV01) {
-    if (
-      action !== "start" || !requestText || error.status !== 409 ||
-      (error.code !== "repository_execution_decision_expired" && error.code !== "repository_delegation_attachment_expired")
-    ) return null;
+  if (error instanceof RepositoryManagedStartExpiryV01 || error instanceof RepositoryManagedResumeExpiryV01) {
+    if (!requestText || error.status !== 409) return null;
+    const startExpiry = action === "start" && error instanceof RepositoryManagedStartExpiryV01 &&
+      (error.code === "repository_execution_decision_expired" || error.code === "repository_delegation_attachment_expired");
+    const resumeExpiry = action === "resume_run" && error instanceof RepositoryManagedResumeExpiryV01 &&
+      error.code === "repository_execution_decision_expired";
+    if (!startExpiry && !resumeExpiry) return null;
     // Bind the expiry reason to the exact POST without returning the grant.
     const response = routeError(error.code, error.status, { runtime_identity: true });
     response.headers.set(
-      "x-augnes-start-request-binding",
+      startExpiry ? "x-augnes-start-request-binding" : "x-augnes-resume-run-request-binding",
       createHash("sha256").update(error.code).update("\n").update(requestText).digest("hex"),
     );
     return response;

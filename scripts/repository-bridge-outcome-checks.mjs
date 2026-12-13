@@ -1,5 +1,6 @@
 // Exercise the real Apps MCP server and Companion handler without starting a worker or opening a port.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { handleMessageV01 } from "../plugins/augnes-operator/mcp/companion-proxy
 import { REPOSITORY_RUN_RESUME_ELIGIBILITY_AUTHORITY_V01 } from "../types/vnext/repository-run-resume.ts";
 import { POST as execute, repositoryExecutionTypedRefusalResponseV01 } from "../app/api/augnes/repository-execution/route.ts";
 import { RepositoryManagedDelegationErrorV01, RepositoryManagedStartExpiryV01 } from "../lib/vnext/repository-execution/repository-managed-delegation.ts";
+import { RepositoryManagedResumeErrorV01, RepositoryManagedResumeExpiryV01 } from "../lib/vnext/repository-execution/repository-managed-resume.ts";
 
 const requireApp = createRequire(new URL("../apps/augnes_apps/package.json", import.meta.url));
 const { Client } = requireApp("@modelcontextprotocol/sdk/client/index.js");
@@ -208,24 +210,39 @@ export async function assertRepositoryBridgeOutcomes(root, repositoryRoot, adapt
           new RepositoryManagedDelegationErrorV01("repository_managed_delegation_platform_unsupported", 422));
         const approvalExpired = "repository_execution_decision_expired";
         const attachmentExpired = "repository_delegation_attachment_expired";
-        const expiryRefusal = async (request, code = approvalExpired) => repositoryExecutionTypedRefusalResponseV01(
-          "start", new RepositoryManagedStartExpiryV01(code), await request.text(),
-        );
         if (action === "start") {
           reply = platformRefusal;
           assert.equal((await invoke()).structuredContent.reason, "repository_managed_delegation_platform_unsupported");
-          for (const code of [approvalExpired, attachmentExpired]) {
+        }
+        const resume = action === "resume_run";
+        const expiryError = (code = approvalExpired) =>
+          resume ? new RepositoryManagedResumeExpiryV01() : new RepositoryManagedStartExpiryV01(code);
+        const expiryHeader = resume ? "x-augnes-resume-run-request-binding" : "x-augnes-start-request-binding";
+        const otherHeader = resume ? "x-augnes-start-request-binding" : "x-augnes-resume-run-request-binding";
+        const expiryRefusal = async (request, code = approvalExpired) => repositoryExecutionTypedRefusalResponseV01(
+          action, expiryError(code), await request.text(),
+        );
+        if (action !== "cancel_run") {
+          for (const code of resume ? [approvalExpired] : [approvalExpired, attachmentExpired]) {
             // A generic conflict with the same code cannot attest to a rollback.
+            const conflict = resume ? new RepositoryManagedResumeErrorV01(code) : new RepositoryManagedDelegationErrorV01(code);
             assert.equal(repositoryExecutionTypedRefusalResponseV01(
-              "start", new RepositoryManagedDelegationErrorV01(code), JSON.stringify(args),
+              action, conflict, JSON.stringify(args),
             ), null);
-            const expiry = new RepositoryManagedStartExpiryV01(code);
-            assert.equal(repositoryExecutionTypedRefusalResponseV01("resume_run", expiry, JSON.stringify(args)), null);
-            assert.equal(repositoryExecutionTypedRefusalResponseV01("start", expiry), null);
-            reply = request => expiryRefusal(request, code);
+            const expiry = expiryError(code);
+            assert.equal(repositoryExecutionTypedRefusalResponseV01(resume ? "start" : "resume_run", expiry, JSON.stringify(args)), null);
+            assert.equal(repositoryExecutionTypedRefusalResponseV01(action, expiry), null);
+            reply = async request => {
+              const text = await request.text();
+              const response = repositoryExecutionTypedRefusalResponseV01(action, expiry, text);
+              assert.equal(response.headers.get(expiryHeader), createHash("sha256").update(code + "\n" + text).digest("hex"));
+              assert.equal(response.headers.has(otherHeader), false);
+              return response;
+            };
             const result = await invoke();
             assert.equal(result.structuredContent.status, "blocked");
             assert.equal(result.structuredContent.refusal_version, "repository_execution_proxy_refusal.v0.1");
+            assert.equal(result.structuredContent.action, action);
             assert.equal(result.structuredContent.reason, code);
             assert.equal(result.structuredContent.companion.status, "live");
             assert.ok(Object.values(result.structuredContent.authority).every(value => value === false));
@@ -235,24 +252,48 @@ export async function assertRepositoryBridgeOutcomes(root, repositoryRoot, adapt
         for (reply of [
           // The simulated server can have admitted the request before the response is lost.
           () => { throw new Error("synthetic transport detail"); },
-          ...(action !== "start" ? [expiryRefusal] : [
+          // Neither another action's proof nor a partial or contradictory proof is enough.
+          ...(action === "start" ? [] : [async request => repositoryExecutionTypedRefusalResponseV01(
+            "start", new RepositoryManagedStartExpiryV01(approvalExpired), await request.text(),
+          )]),
+          ...(resume ? [] : [async request => repositoryExecutionTypedRefusalResponseV01(
+            "resume_run", new RepositoryManagedResumeExpiryV01(), await request.text(),
+          )]),
+          ...(resume ? [async request => {
+            // Even a matching digest cannot make an attachment expiry a Resume refusal.
+            const response = repositoryExecutionTypedRefusalResponseV01(
+              "start", new RepositoryManagedStartExpiryV01(attachmentExpired), await request.text(),
+            );
+            response.headers.set(expiryHeader, response.headers.get(otherHeader));
+            response.headers.delete(otherHeader);
+            return response;
+          }] : []),
+          ...(action === "cancel_run" ? [] : [
             async request => {
               const response = await expiryRefusal(request);
-              response.headers.delete("x-augnes-start-request-binding");
+              response.headers.delete(expiryHeader);
               return response;
             },
             async request => {
-              const response = await expiryRefusal(request, attachmentExpired);
+              const response = await expiryRefusal(request);
+              response.headers.set(otherHeader, response.headers.get(expiryHeader));
+              return response;
+            },
+            async request => {
+              const response = await expiryRefusal(request, resume ? approvalExpired : attachmentExpired);
               response.headers.set("x-augnes-runtime-generation", "foreign");
               return response;
             },
             async request => repositoryExecutionTypedRefusalResponseV01(
-              "start", new RepositoryManagedStartExpiryV01(attachmentExpired),
+              action, expiryError(resume ? approvalExpired : attachmentExpired),
               (await request.text()).replace(args.decisionRequestFingerprint, fingerprint("a")),
+            ),
+            async request => repositoryExecutionTypedRefusalResponseV01(
+              action, expiryError(), (await request.text()).replace(args.attachmentId, fingerprint("a")),
             ),
             ...[
               body => { body.error.code = attachmentExpired; },
-              body => { body.error.code = "repository_delegation_workspace_scope_mismatch"; },
+              body => { body.error.code = resume ? "repository_managed_resume_workspace_scope_mismatch" : "repository_delegation_workspace_scope_mismatch"; },
               body => { body.error.status = 422; },
               body => { body.authority.managed_run_created = true; },
             ].map(corrupt => async request => {
