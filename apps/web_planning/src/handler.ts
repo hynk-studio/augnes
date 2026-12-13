@@ -358,7 +358,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
           }else fail('scope_denied',403);
         }else if(request.method==='POST' && ['/save','/resolve'].includes(suffix)){
           requireCsrf(access,request);const input=await body(request,EXCHANGE_REQUEST_BYTES);requireScope(access,input);
-          result=json(await participantWrite(access,c,input,suffix==='/resolve'));
+          const resolve=suffix==='/resolve' && (request.headers.get('x-web-planning-return-recovery')==='1'?'check_capacity':true);
+          result=json(await participantWrite(access,c,input,resolve));
         }else fail('scope_denied',403);
       }
       await activeGrant(access,id); // Readback/authorization loss never becomes an empty result.

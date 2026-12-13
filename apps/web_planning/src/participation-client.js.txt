@@ -54,10 +54,15 @@ async function renewToken(){
     doc.getElementById('participant-tools')?.dataset.session!==$('participant-tools')?.dataset.session)return false;
   csrf.content=token;return true;
 }
+function requestBody(body,scope){
+  return JSON.stringify({...body,workspace_id:scope.workspace_id,project_id:scope.project_id});
+}
 async function request(path,body){
   if(accessLost)throw Error('participant_login_required');
   const response=await fetch(root+path,{method:body===undefined?'GET':'POST',redirect:'manual',cache:'no-store',credentials:'same-origin',
-    headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf.content},...(body===undefined?{}:{body:JSON.stringify({...body,workspace_id:state.workspace_id,project_id:state.project_id})})});
+    headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf.content,
+      ...(path==='/resolve'?{'X-Web-Planning-Return-Recovery':'1'}:{})},
+    ...(body===undefined?{}:{body:requestBody(body,state)})});
   if(response.headers.get('x-web-planning-response')!=='1'||response.status===401||response.status===410){
     loseAccess();throw Error('participant_login_required');
   }
@@ -183,6 +188,12 @@ function rejectedInput(e,body){
   if(e.message==='invalid_relation_text')return !validText(body.title??body.message)||!validText(body.next_action);
   return !body.operation&&fileIssue(body.files)===e.message;
 }
+async function capacityRefusal(result,target,input){
+  return result.outcome==='rejected'&&result.reason==='file_history_bytes_exceeded'&&result.retry_allowed===false&&
+    target.can_submit===true&&exchangeScopeMatches(result,target,input)&&sameExchangeRef(result.head,input.expected)&&
+    sameExchangeRef(target.head,input.expected)&&sameExchangeRef(target.items[0].ref,input.basis)&&
+    result.body_digest===await digest(new TextEncoder().encode(requestBody(input,target)));
+}
 function matchesReceipt(result,target,input,operation){
   if(operation==='retain'){
     const saved=result.saved,source=saved?.contribution_request;
@@ -229,14 +240,19 @@ async function send(resolve, retry=false){
   const {operation,...input}=body;
   const route=operation==='retain'?(resolve?'/retain-resolve':'/retain'):operation==='project-return'?(resolve?'/project-return-resolve':'/project-return'):(resolve?'/resolve':'/save');
   const target = { ...state, grant_id:grant };
-  let result;
+  let result,checking=resolve||retry;
   $('retry').hidden=$('release').hidden=$('correct').hidden=true;
   try{
     if (retry && !operation) {
       result = await json('/resolve', input);
-      if (exchangeRetryAllowed(result, target, input) === true) result = await json('/save', input);
+      if (exchangeRetryAllowed(result, target, input) === true) {
+        checking=false;
+        result=await json('/save',input);
+      }
     } else result = await json(route,input);
   }catch(e){
+    // A save error is only a hint. Reconcile this exact journal entry without replaying it.
+    if(!operation&&!checking&&e.http===422&&e.message==='file_history_bytes_exceeded')return send(true);
     if(!rejectedInput(e,body))throw e;
     $('correct').hidden=false;
     return status('This draft was rejected before saving. Download a copy and correct the input.');
@@ -244,6 +260,10 @@ async function send(resolve, retry=false){
   if(result.outcome==='saved'){
     if(!matchesReceipt(result,target,input,operation))throw Error('original_receipt_mismatch');
     await finishSaved(body);
+  }else if(!operation&&checking&&await capacityRefusal(result,target,input)){
+    if(accessLost||pending!==body)return;
+    $('correct').hidden=false;
+    status('These files would exceed the total file size limit for this work. Download and edit the draft to send smaller files.');
   }else{
     const allowed = operation ? result.retry_allowed : exchangeRetryAllowed(result, target, input);
     if (allowed == null) { status('The original return is unconfirmed. Keep its recovery copy and check again.'); return; }
@@ -273,6 +293,11 @@ $('recover').onclick=()=>{if(pending)recoveryCopy();};
 $('correct').onclick=()=>run(async()=>{
   const body=pending;
   if(!body||$('correct').hidden)return;
+  // Another tab may have committed since the last check.
+  if(!body.operation){
+    await send(true);
+    if(pending!==body||$('correct').hidden)return;
+  }
   // Preserve the exact older browser copy, including any generated review or edited file.
   const transfer=new DataTransfer();
   for(const f of body.files??[]){

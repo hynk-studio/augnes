@@ -5,7 +5,7 @@ import { binding, boundedText, canonical, exact, fail, hash, headBinding, refere
 import { login, type Access } from './access';
 import { betaEnabled, betaProjectBindings, betaSchemaReady } from './beta-enrollment';
 import { exchangeView, fileReturnStatus, type ExchangeFile } from './exchange';
-import { writeExchange } from './exchange-write';
+import { writeExchange, type ExchangeResolution } from './exchange-write';
 import { downloadFile, headsCurrent, readEnvelopes, readWork } from './store';
 import { exactReturn, returnUse } from './return-use';
 import type { Contributor } from './participation-contract';
@@ -178,7 +178,7 @@ export function participantFile(c:ParticipantContext,revision:number,fingerprint
   if(!r||r.fingerprint!==fingerprint||!(r===c.r&&c.d.files.some(f=>f.index===index) || r===c.answer))fail('scope_denied',403);
   return r;
 }
-export async function participantWrite(s:Access,c:ParticipantContext,input:Record<string,unknown>,resolve:boolean,project?:ContributionSource,credentialExpiry=c.g.expires) {
+export async function participantWrite(s:Access,c:ParticipantContext,input:Record<string,unknown>,resolve:ExchangeResolution,project?:ContributionSource,credentialExpiry=c.g.expires) {
   if(input.kind!=='return'||canonical(input.basis)!==canonical(c.d.request)||canonical(input.expected)!==canonical(c.d.expected))fail('scope_denied',403);
   const attribution:Contributor={...(project?{project}:{}),grant_id:c.g.grant_id,principal_ref:c.g.recipient_hash,authentication:s.local?'local_fixture_email':'verified_ingress_email'};
   s.participantGrant={id:c.g.grant_id,recipient_hash:c.g.recipient_hash,disclosure_fingerprint:c.g.disclosure_fingerprint,
@@ -186,12 +186,17 @@ export async function participantWrite(s:Access,c:ParticipantContext,input:Recor
   let result=await writeExchange(s,c.g.work_id,input,resolve,attribution);
   const refreshed=await participantContext(s,c.g.grant_id);
   // The original writer may have completed between the lookup and the grant recheck.
-  if(result.outcome==='unknown' && refreshed.answer?.request_key===input.request_key)
+  if(result.outcome!=='saved' && refreshed.answer?.request_key===input.request_key)
     result=await writeExchange(s,c.g.work_id,input,true,attribution);
-  return {outcome:result.outcome,head:c.d.expected,receipt_scope:result.receipt_scope,
-    ...(result.replay_protection?{replay_protection:result.replay_protection}:{}),
-    retry_allowed:result.retry_allowed===true && refreshed.canSubmit,
-    ...(result.outcome==='saved'&&refreshed.answer?{item:participantItem(s,refreshed,refreshed.answer)}:{})};
+  const receipt={head:c.d.expected,receipt_scope:result.receipt_scope};
+  if(result.outcome==='saved')
+    return {...receipt,outcome:result.outcome,retry_allowed:false,
+      ...(refreshed.answer?{item:participantItem(s,refreshed,refreshed.answer)}:{})};
+  if(result.outcome==='rejected' && refreshed.canSubmit)
+    return {...receipt,outcome:result.outcome,reason:result.reason,
+      retry_allowed:false,body_digest:hash(JSON.stringify(input))};
+  return {...receipt,outcome:'unknown' as const,replay_protection:result.replay_protection,
+    retry_allowed:result.retry_allowed && refreshed.canSubmit};
 }
 export async function participantFeedbackView(s:Access,c:ParticipantContext,cursor:string|null) {
   if(!c.answer)return {feedback:[],next:null};
