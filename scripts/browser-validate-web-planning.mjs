@@ -98,9 +98,19 @@ async function page(debug,origin,isolated=false){
  if(c.direct)await c.send('Security.setIgnoreCertificateErrors',{ignore:true}); // Owned loopback workerd certificate only; external traffic is refused below.
  await c.send('Network.enable');await c.send('Runtime.enable');await c.send('Page.enable');
  c.handlers.push(m=>{if(m.method==='Runtime.exceptionThrown')exceptions++;
+   // Capture the top document at request time, including same-document
+   // navigations. Replace this snapshot instead of modifying past requests.
+   if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId){
+     const f=m.params.frame;
+     c.mainDocument={frame_id:f.id,loader_id:f.loaderId,url:f.url+(f.urlFragment??'')};
+   }
+   if(m.method==='Page.navigatedWithinDocument'&&c.mainDocument?.frame_id===m.params.frameId)
+     c.mainDocument={...c.mainDocument,url:m.params.url};
+   if(m.method==='Page.frameDetached'&&c.mainDocument?.frame_id===m.params.frameId)c.mainDocument=null;
    if(m.method==='Network.requestWillBeSent'){const u=m.params.request.url;if(u.startsWith('http')&&!u.startsWith(origin+'/'))external++;if(u.endsWith('/save'))saveRequests++;
      if(u.startsWith(origin+'/api/')){const request={path:new URL(u).pathname+new URL(u).search,method:m.params.request.method,body:m.params.request.postData};
-       requestSources.set(request,{target_id:c.targetId,request_id:m.params.requestId,document_url:m.params.documentURL,initiator:m.params.initiator});requests.push(request);}}
+       requestSources.set(request,{target_id:c.targetId,request_id:m.params.requestId,document_url:m.params.documentURL,
+         frame_id:m.params.frameId,loader_id:m.params.loaderId,document:c.mainDocument,initiator:m.params.initiator});requests.push(request);}}
    if(m.method==='Network.responseReceived'&&m.params.response.url.startsWith(origin+'/api/'))responses.push({path:new URL(m.params.response.url).pathname,status:m.params.response.status});
    if(m.method==='Network.loadingFailed'&&!expectedFailures.delete(m.params.requestId))unexpectedFailures++;});
  await c.send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
@@ -150,8 +160,8 @@ async function intercept(c,p,origin){
      assert.equal(p.responseStatusCode,200,'the save/resolve response must really succeed');
      c.acknowledgedReply={path:new URL(u).pathname,status:p.responseStatusCode};
      c.listFailure=c.failListAfterReply;c.failListAfterReply=null;
-     // The acknowledged write/read finishes before the next request loses access.
-     if(c.listFailure==='denied')await c.send('Network.clearBrowserCookies');
+     // Restoring the acknowledged work can read its details before listing.
+     // Arm the failure here and apply it only to the list request below.
      return c.send('Fetch.continueRequest',{requestId:p.requestId});
    }
    lostResponse=true;expectedFailures.add(p.networkId);
@@ -165,6 +175,9 @@ async function intercept(c,p,origin){
    if(failure==='http')return c.send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:503,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Cache-Control',value:'no-store'}],body:Buffer.from('{"error":"storage_unavailable"}').toString('base64')});
    if(failure==='transport'){expectedFailures.add(p.networkId);return c.send('Fetch.failRequest',{requestId:p.requestId,errorReason:'ConnectionClosed'});}
    assert.equal(failure,'denied'); // Let the real local ingress reject the missing cookie.
+   await c.send('Network.clearBrowserCookies');
+   return c.send('Fetch.continueRequest',{requestId:p.requestId,headers:Object.entries(p.request.headers)
+     .filter(([name])=>name.toLowerCase()!=='cookie').map(([name,value])=>({name,value}))});
  }
  if(u.startsWith(origin+'/'))return c.send('Fetch.continueRequest',{requestId:p.requestId});
  external++;return c.send('Fetch.failRequest',{requestId:p.requestId,errorReason:'BlockedByClient'});
@@ -192,7 +205,11 @@ async function readWindow(){
  const background=[];
  for(const c of clients){
    const state=await c.eval("typeof scope==='undefined'||accessLost||!$('editor')||$('editor').hidden?null:({document_url:location.href,client_url:location.origin+'/client.js',capacity:{path:saved?'/api/work/'+work+'/capacity':'/api/capacity',body:{...scope,...draft(false),...(saved?{expected:binding(saved)}:{})}}})");
-   if(state)background.push({target_id:c.targetId,...state});
+   if(state){
+     const {frameTree:{frame}}=await c.send('Page.getFrameTree');
+     assert.equal(frame.url+(frame.urlFragment??''),state.document_url,'stable top document');
+     background.push({target_id:c.targetId,frame_id:frame.id,loader_id:frame.loaderId,...state});
+   }
  }
  const start=requests.length;
  return {start,assert(expected,allowFocusReads=false){

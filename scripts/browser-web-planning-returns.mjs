@@ -113,9 +113,21 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await click(c,'return-commit');await settled(c);
   assert.equal(await c.eval("$('return-recovery').checkVisibility() && !sessionStorage.getItem(returnKey(work)).includes('Keep aisle C clear at')"),true);
   const onDialog=m=>{if(m.method==='Page.javascriptDialogOpening')c.send('Page.handleJavaScriptDialog',{accept:true}).catch(()=>{});};c.handlers.push(onDialog);
-  try{await c.send('Page.reload');await wait(()=>c.eval("typeof work!=='undefined'&&work===null&&!!document.querySelector('#work-list button')"),'reloaded private entry');}
+  const priorDocument=(await c.send('Page.getFrameTree')).frameTree.frame;
+  assert.equal(await c.eval('location.hash'),'#work='+before.work);
+  try{
+    await c.send('Page.reload');
+    await wait(async()=>{
+      const {frameTree:{frame}}=await c.send('Page.getFrameTree');
+      return frame.id===priorDocument.id&&frame.loaderId&&frame.loaderId!==priorDocument.loaderId&&
+        await c.eval("document.readyState==='complete'&&typeof work!=='undefined'&&!busy&&!!document.querySelector('#work-list button')");
+    },'reloaded private entry');
+  }
   finally{c.handlers.splice(c.handlers.indexOf(onDialog),1);}
-  await byTitle(c,goal);await click(c,'return-resolve');await settled(c);assert.equal(await c.eval("$('return-retry').checkVisibility()&&!$('return-abandon').checkVisibility()"),true);
+  // The work link now restores the exact saved edition without a second click.
+  assert.deepEqual(await c.eval("({work,goal:saved?.definition.goal,base:binding(saved),recovery:$('return-recovery').checkVisibility()})"),
+    {work:before.work,goal,base:before.base,recovery:true});
+  await click(c,'return-resolve');await settled(c);assert.equal(await c.eval("$('return-retry').checkVisibility()&&!$('return-abandon').checkVisibility()"),true);
   const lost=await barrier(c,'/api/work/'+before.work+'/save');await click(c,'return-retry');await lost.wait();await lost.release('disconnect');await settled(c);
   assert.equal(await c.eval("$('return-recovery').checkVisibility()"),true);assert.equal(await c.eval('saved.fingerprint'),before.base.fingerprint);
   const refresh=await barrier(c,'/api/work/'+before.work);await click(c,'return-resolve');await refresh.wait();
