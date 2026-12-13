@@ -12,6 +12,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { createAugnesCoreAdapter } from "./adapters/index.js";
+import { MockAugnesCoreAdapter } from "./adapters/mock-core.js";
 import { RepositoryExecutionNotSentError, StateRuntimeHttpAdapter } from "./adapters/state-runtime-http.js";
 import { config, type AugnesAppToolSurface } from "./lib/config.js";
 import { withPresentation } from "./lib/profile.js";
@@ -1270,6 +1271,18 @@ function restoreFalseBoundaryFields(
   return restored;
 }
 
+// The repository read schema requires literal false at these authority paths.
+// Keep provider and session keys blocked everywhere else.
+function restoreRepositoryReadAuthority(
+  target: { authority: unknown } | null,
+  source: { authority: unknown } | null,
+  fields: readonly string[] = ["changes_operator_session", "calls_provider"],
+) {
+  if (target && source) {
+    target.authority = restoreFalseBoundaryFields(target.authority, source.authority, fields);
+  }
+}
+
 function restoreGuideBriefAuthorityBoundary(
   sanitizedAuthorityBoundary: unknown,
   guideBrief: GuideBriefResult
@@ -2110,6 +2123,13 @@ export function createMcpAppServer(
             },
             ...result,
           });
+          restoreRepositoryReadAuthority(structuredContent, result);
+          restoreRepositoryReadAuthority(structuredContent.continuity, result.continuity);
+          restoreRepositoryReadAuthority(
+            structuredContent.resume_eligibility,
+            result.resume_eligibility,
+            ["calls_provider_or_thread_resume"],
+          );
           return {
             structuredContent,
             content: narrative(`${result.current_situation} Next: ${result.next_meaningful_action.label}.`),
@@ -2450,14 +2470,18 @@ export function createMcpAppServer(
       async ({ query, scope, timeRange }) => {
         try {
           const results = await adapter.search(query, scope as SearchScope[] | undefined, timeRange);
-          const structuredContent = sanitizePayload({ profile: config.appProfile, results });
+          const isMock = adapter instanceof MockAugnesCoreAdapter;
+          const structuredContent = sanitizePayload({
+            profile: config.appProfile,
+            ...(isMock ? { mode: "mock" } : {}),
+            results,
+          });
+          const summary = results.length
+            ? `Found ${results.length} result(s) for "${query}" in ${scope?.length ? asSummaryList(scope) : "all scopes"}.`
+            : `No results found for "${query}".`;
           return {
             structuredContent,
-            content: narrative(
-              results.length
-                ? `Found ${results.length} result(s) for "${query}" in ${scope?.length ? asSummaryList(scope) : "all scopes"}.`
-                : `No results found for "${query}".`
-            ),
+            content: narrative(isMock ? `Sample data only. ${summary}` : summary),
             _meta: sanitizePayload({ profile: config.appProfile }),
           };
         } catch (error) {

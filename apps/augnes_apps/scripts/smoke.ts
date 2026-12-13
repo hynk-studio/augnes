@@ -90,15 +90,18 @@ function spawnToolProfileSnapshot(env: Record<string, string | undefined>) {
           augnes_get_work_brief: { workId: 'AG-001' },
         };
         const profiles = {};
+        let search;
         for (const name of PUBLIC_TOOL_NAMES) {
           const result = await server._registeredTools[name].handler(args[name]);
+          if (name === 'search') search = result;
           profiles[name] = {
             structuredProfile: result.structuredContent?.profile,
             metaProfile: result._meta?.profile,
           };
         }
+        const scopedMiss = await server._registeredTools.search.handler({ query: 'auth', scope: ['repo'] });
         server.close();
-        console.log(JSON.stringify({ widgetUri: WIDGET_URI, profiles, toolNames: Object.keys(server._registeredTools) }));
+        console.log(JSON.stringify({ widgetUri: WIDGET_URI, profiles, toolNames: Object.keys(server._registeredTools), search, scopedMiss }));
       `,
     ],
     {
@@ -686,6 +689,11 @@ async function main() {
   const publicToolProfiles = spawnToolProfileSnapshot({});
   assert.equal(publicToolProfiles.status, 0, `public tool profile snapshot should run: ${publicToolProfiles.stderr}`);
   const publicSnapshot = JSON.parse(publicToolProfiles.stdout);
+  assert.equal(publicSnapshot.search.structuredContent.mode, "mock");
+  assert.match(publicSnapshot.search.content[0].text, /sample/i);
+  assert.equal(publicSnapshot.scopedMiss.structuredContent.mode, "mock");
+  assert.deepEqual(publicSnapshot.scopedMiss.structuredContent.results, []);
+  assert.match(publicSnapshot.scopedMiss.content[0].text, /sample.*no results/i);
   assert.equal(publicSnapshot.widgetUri, WIDGET_URI, "child snapshot should use the versioned widget URI");
   assert.deepEqual(publicSnapshot.toolNames, intendedPublicToolNames, "default tool snapshot should expose only the original public tools");
   for (const toolName of intendedPublicToolNames) {
@@ -1281,7 +1289,11 @@ async function main() {
 
   const adapter = new MockAugnesCoreAdapter();
   const results = await adapter.search("auth");
-  assert.ok(results.length > 0, "mock search should return results");
+  assert.deepEqual(results.map(result => result.id), ["casefile-auth-1"]);
+  assert.deepEqual(await adapter.search("missing-example"), []);
+  assert.deepEqual(await adapter.search("   "), []);
+  assert.deepEqual(await adapter.search("auth", ["repo"]), []);
+  assert.deepEqual((await adapter.search("HEALTHCHECK", ["repo"])).map(result => result.id), ["repo-node-healthcheck"]);
   assert.ok(await adapter.fetch(results[0].id), "mock fetch should return a document");
   assert.ok((await adapter.openCasefile("auth")).id, "mock casefile should return data");
   assert.ok((await adapter.getWorkingView()).summary, "mock working view should return data");
