@@ -28,6 +28,7 @@ import {
   enforceCodexManagedRuntimeRetentionForTestV01,
   ensurePinnedCodexManagedRuntimeForTestV01,
   ensurePinnedCodexManagedRuntimeV01,
+  probeCodexCliVersionV01,
   recordCodexManagedRuntimeLastKnownGoodV01,
   selectCodexManagedRuntimeForTestV01,
   stageCodexManagedRuntimeForTestV01,
@@ -59,6 +60,7 @@ async function main(): Promise<void> {
   await testDirectNativeRegistryAuthority();
   await testPublishedSealContract();
   await testExactStagingAndSafety();
+  await testVersionProbeOutcomes();
   await testLocalArchiveCannotBypassReviewedIdentity();
   await testSelectionPoliciesAndLanes();
   await testConcurrencyAndRecovery();
@@ -74,6 +76,7 @@ async function main(): Promise<void> {
     incomplete_final_seal_accepted: false,
     ambiguous_retention_residue_preserved_fail_closed: true,
     exact_fixture_staging: "passed",
+    version_probe_diagnostics: "passed",
     archive_safety: "passed",
     pinned_exact: "passed",
     latest_qualified_numeric: "passed",
@@ -561,6 +564,64 @@ async function testExactStagingAndSafety(): Promise<void> {
     "codex_managed_runtime_native_identity_mismatch",
   );
   assert.deepEqual(readdirSync(path.join(beforePublishRoot, "staging")), []);
+}
+
+async function testVersionProbeOutcomes(): Promise<void> {
+  const fixture = fixtureArtifact("0.153.4", 904);
+  const registry = registryWith([fixture.artifact]);
+  const success = { status: 0, signal: null, stdout: "codex-cli 0.153.4\n", stderr: "private diagnostic" };
+  const timeout = Object.assign(new Error("private failure"), { code: "ETIMEDOUT" });
+  const probe = (run: Parameters<typeof probeCodexCliVersionV01>[1]) => ({
+    ...dependencies(registry),
+    read_cli_version: () => probeCodexCliVersionV01({ NODE_ENV: "test" }, run),
+  });
+  const root = rootFor("probe-normal");
+  const selected = await ensurePinnedCodexManagedRuntimeForTestV01({
+    root, dependencies: probe(() => success), download_reviewed_archive: async () => fixture.archive,
+  });
+  const before = snapshotTree(root);
+
+  for (const [name, run, code] of [
+    // A delayed child can print the expected version and still exit zero after timeout.
+    ["timeout", () => ({ ...success, error: timeout }), "codex_managed_runtime_version_probe_timeout"],
+    ["timeout-signal", () => ({ ...success, error: timeout, status: null, signal: "SIGTERM" as const }), "codex_managed_runtime_version_probe_timeout"],
+    ["error", () => ({ ...success, error: new Error("private failure") }), "codex_managed_runtime_version_probe_failed"],
+    ["exit", () => ({ ...success, status: 2 }), "codex_managed_runtime_version_probe_failed"],
+    ["signal", () => ({ ...success, status: null, signal: "SIGTERM" as const }), "codex_managed_runtime_version_probe_failed"],
+    ["throw", () => { throw new Error("private failure"); }, "codex_managed_runtime_version_probe_failed"],
+    ["malformed", () => ({ ...success, stdout: "private output" }), "codex_managed_runtime_version_probe_invalid_output"],
+    ["different", () => ({ ...success, stdout: "codex-cli 0.153.3\n" }), "codex_managed_runtime_native_identity_mismatch"],
+  ] as const) {
+    const injected = probe(run);
+    const fresh = rootFor(`probe-${name}`);
+    await assert.rejects(() => ensurePinnedCodexManagedRuntimeForTestV01({
+      root: fresh, dependencies: injected, download_reviewed_archive: async () => fixture.archive,
+    }), (error: unknown) => {
+      assert.ok(error instanceof CodexManagedRuntimeStoreErrorV01);
+      assert.equal(error.code, code);
+      assert.equal(error.message, code);
+      assert.equal(error.cause, undefined);
+      assert.doesNotMatch(JSON.stringify(error), /private/u);
+      return true;
+    });
+    assert.equal(existsSync(codexManagedRuntimeArtifactDirectoryForTestV01(fresh, fixture.artifact)), false);
+    await expectCode(() => ensurePinnedCodexManagedRuntimeForTestV01({
+      root, dependencies: injected,
+      download_reviewed_archive: async () => assert.fail("A failed probe must not trigger a download"),
+    }), code);
+    for (const mode of ["pinned_exact", "latest_qualified"] as const) {
+      expectSyncCode(() => selectCodexManagedRuntimeForTestV01({
+        root, mode, lane: "ordinary_chatgpt_auth", dependencies: injected,
+      }), code);
+    }
+    expectSyncCode(() => assertCodexManagedRuntimeSelectionUnchangedForTestV01(selected, {
+      root, dependencies: injected,
+    }), code);
+  }
+  assert.deepEqual(snapshotTree(root), before);
+  assertCodexManagedRuntimeSelectionUnchangedForTestV01(selected, { root, dependencies: probe(() => success) });
+  assert.equal(countOwnedStagingRoots(), 0);
+  assert.equal(countOwnedLockRoots(), 0);
 }
 
 async function testSelectionPoliciesAndLanes(): Promise<void> {

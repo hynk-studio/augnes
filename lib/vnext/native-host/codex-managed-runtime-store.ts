@@ -1,4 +1,8 @@
-import { spawnSync } from "node:child_process";
+import {
+  spawnSync,
+  type SpawnSyncOptionsWithStringEncoding,
+  type SpawnSyncReturns,
+} from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -139,6 +143,19 @@ export class CodexManagedRuntimeStoreErrorV01 extends Error {
   constructor(readonly code: string) {
     super(code);
     this.name = "CodexManagedRuntimeStoreErrorV01";
+  }
+}
+
+// Preserve only the bounded probe diagnostic through store and launch revalidation.
+export class CodexManagedRuntimeVersionErrorV01 extends CodexManagedRuntimeStoreErrorV01 {
+  constructor(
+    code:
+      | "codex_managed_runtime_version_probe_timeout"
+      | "codex_managed_runtime_version_probe_failed"
+      | "codex_managed_runtime_version_probe_invalid_output"
+      | "codex_managed_runtime_native_identity_mismatch",
+  ) {
+    super(code);
   }
 }
 
@@ -521,7 +538,8 @@ export function assertCodexManagedRuntimeSelectionUnchangedForTestV01(
       current.store_manifest_fingerprint !== selection.store_manifest_fingerprint ||
       canonicalizeProtocolValueV01(current.qualified_runtime_selection) !== canonicalizeProtocolValueV01(selection.qualified_runtime_selection)
     ) throw new Error();
-  } catch {
+  } catch (error) {
+    if (error instanceof CodexManagedRuntimeVersionErrorV01) throw error;
     throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_identity_changed");
   }
 }
@@ -556,7 +574,8 @@ export function assertCodexManagedRuntimeSelectionUnchangedV01(
     ) {
       throw new Error();
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof CodexManagedRuntimeVersionErrorV01) throw error;
     throw new CodexManagedRuntimeStoreErrorV01(
       "codex_managed_runtime_identity_changed",
     );
@@ -811,7 +830,7 @@ function selectFromStoreV01(input: {
     ? [input.pinned_entry_id ?? input.registry.production_selection.entry_id]
     : newestEligibleEntryIdsV01(input);
   const valid: CodexManagedRuntimeSelectionV01[] = [];
-  let sawCorrupt = false;
+  let validationFailure: CodexManagedRuntimeStoreErrorV01 | undefined;
   let eligibleCount = 0;
   for (const entryId of candidateIds) {
     let registrySelection: CodexQualifiedRuntimeSelectionV01;
@@ -837,9 +856,11 @@ function selectFromStoreV01(input: {
     try {
       valid.push(validateStoredArtifactV01(input.root, registrySelection, input.dependencies, input.scoped_code_mode));
     } catch (error) {
-      if (error instanceof CodexManagedRuntimeStoreErrorV01) {
-        if (error.code === "codex_managed_runtime_corrupt") sawCorrupt = true;
-        if (input.mode === "latest_qualified") continue;
+      if (input.mode === "latest_qualified" && error instanceof CodexManagedRuntimeStoreErrorV01) {
+        // Keep looking for a valid entry, but never report a failed probe as absence.
+        if (error instanceof CodexManagedRuntimeVersionErrorV01 || error.code === "codex_managed_runtime_corrupt")
+          validationFailure ??= error;
+        continue;
       }
       throw error;
     }
@@ -862,9 +883,7 @@ function selectFromStoreV01(input: {
       "codex_managed_runtime_no_qualified_runtime",
     );
   }
-  throw new CodexManagedRuntimeStoreErrorV01(
-    sawCorrupt ? "codex_managed_runtime_corrupt" : "codex_managed_runtime_absent",
-  );
+  throw validationFailure ?? new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_absent");
 }
 
 function newestEligibleEntryIdsV01(input: {
@@ -958,9 +977,10 @@ function validateStoredArtifactV01(
       manifest.native_relative_path !== STORE_NATIVE_RELATIVE_PATH_V01 ||
       manifest.native_size_bytes !== nativeStat.size ||
       sha256FileV01(nativeExecutable) !== selection.artifact.native_executable_sha256 ||
-      !dependencies.inspect_native(nativeExecutable, selection.artifact) ||
-      dependencies.read_cli_version(nativeExecutable) !== selection.artifact.version
+      !dependencies.inspect_native(nativeExecutable, selection.artifact)
     ) throw new Error();
+    if (dependencies.read_cli_version(nativeExecutable) !== selection.artifact.version)
+      throw new CodexManagedRuntimeVersionErrorV01("codex_managed_runtime_native_identity_mismatch");
     if (scopedCodeMode) assertStoredCodeModeHostV01(directory, selection.artifact, 0o555);
     return Object.freeze({
       policy_version: CODEX_MANAGED_RUNTIME_SELECTION_POLICY_VERSION_V01,
@@ -972,7 +992,8 @@ function validateStoredArtifactV01(
       ...(scopedCodeMode ? { scoped_code_mode: Object.freeze({ canonical_helper_executable: path.join(directory, CODEX_SCOPED_CODE_MODE_HOST_V01.relative_path),
         profile_fingerprint: CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01, helper_sha256: CODEX_SCOPED_CODE_MODE_HOST_V01.executable_sha256 }) } : {}),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof CodexManagedRuntimeVersionErrorV01) throw error;
     throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_corrupt");
   }
 }
@@ -1318,25 +1339,49 @@ function readCliVersionV01(
   nativeExecutable: string,
   environment: NodeJS.ProcessEnv,
 ): string {
-  const result = spawnSync(nativeExecutable, ["--version"], {
-    encoding: "utf8",
-    timeout: 5_000,
-    maxBuffer: 4_096,
-    shell: false,
-    windowsHide: true,
-    env: {
-      NODE_ENV: environment.NODE_ENV ?? "production",
-      PATH: environment.PATH,
-      LANG: environment.LANG,
-      LC_ALL: environment.LC_ALL,
-      LC_CTYPE: environment.LC_CTYPE,
-      NO_COLOR: "1",
-    },
-  });
-  const match = !result.error && !result.signal && result.status === 0
+  return probeCodexCliVersionV01(environment, (options) =>
+    spawnSync(nativeExecutable, ["--version"], options),
+  );
+}
+
+type VersionProbeResultV01 = Pick<SpawnSyncReturns<string>, "error" | "signal" | "status" | "stdout">;
+
+export function probeCodexCliVersionV01(
+  environment: NodeJS.ProcessEnv,
+  run: (options: SpawnSyncOptionsWithStringEncoding) => VersionProbeResultV01,
+): string {
+  let result: VersionProbeResultV01;
+  try {
+    result = run({
+      encoding: "utf8",
+      timeout: 5_000,
+      maxBuffer: 4_096,
+      shell: false,
+      windowsHide: true,
+      env: {
+        NODE_ENV: environment.NODE_ENV ?? "production",
+        PATH: environment.PATH,
+        LANG: environment.LANG,
+        LC_ALL: environment.LC_ALL,
+        LC_CTYPE: environment.LC_CTYPE,
+        NO_COLOR: "1",
+      },
+    });
+    // A child can exit zero after the timeout signal, even with valid stdout.
+    if (result.error) throw result.error;
+  } catch (error) {
+    throw new CodexManagedRuntimeVersionErrorV01(
+      (error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
+        ? "codex_managed_runtime_version_probe_timeout"
+        : "codex_managed_runtime_version_probe_failed",
+    );
+  }
+  if (result.signal || result.status !== 0)
+    throw new CodexManagedRuntimeVersionErrorV01("codex_managed_runtime_version_probe_failed");
+  const match = typeof result.stdout === "string"
     ? result.stdout.match(/^codex-cli ([0-9]+\.[0-9]+\.[0-9]+)\s*$/u)
     : null;
-  if (!match) throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_native_identity_mismatch");
+  if (!match) throw new CodexManagedRuntimeVersionErrorV01("codex_managed_runtime_version_probe_invalid_output");
   return match[1]!;
 }
 
