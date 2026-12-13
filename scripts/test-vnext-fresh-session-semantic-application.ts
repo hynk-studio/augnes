@@ -28,6 +28,7 @@ import {
   getOrCreateCanonicalProjectForLocalRootV01,
   normalizeLocalProjectRootRefV01,
 } from "../lib/vnext/persistence/project-identity-registry";
+import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import { createEpisodeDeltaCandidateFingerprintV01 } from "../lib/vnext/review-decision";
 import {
@@ -74,8 +75,8 @@ const guard = installZeroNetworkGuard({ allowLoopback: false });
 const cases: string[] = [];
 let sequence = 0;
 
-function fixture(run: (f: ReturnType<typeof prepareFixture>) => void) {
-  const f = prepareFixture();
+function fixture(run: (f: ReturnType<typeof prepareFixture>) => void, source: "generic" | "initial" = "generic") {
+  const f = prepareFixture(source);
   try {
     run(f);
   } finally {
@@ -96,7 +97,7 @@ function closeFixture(f: Fixture) {
   }
 }
 
-function prepareFixture() {
+function prepareFixture(source: "generic" | "initial" = "generic") {
   const folder = path.join(root, String(++sequence));
   mkdirSync(folder);
   const material = path.join(folder, "material");
@@ -104,7 +105,7 @@ function prepareFixture() {
   const db = new Database(path.join(folder, "fixture.db"));
   db.pragma("foreign_keys = ON");
   db.exec(readFileSync("lib/db/schema.sql", "utf8"));
-  let time = "2026-07-11T09:00:00.000Z";
+  let time = source === "initial" ? "2026-07-09T23:59:50.000Z" : "2026-07-11T09:00:00.000Z";
   const clock = { now: () => time };
   const set = (value: string) => {
     time = value;
@@ -123,7 +124,7 @@ function prepareFixture() {
     },
     { now: clock.now },
   ).project;
-  selectActiveProjectV01(db, {
+  const selection = selectActiveProjectV01(db, {
     workspace_id: workspace.workspace_id,
     project_id: project.project_id,
     now: time,
@@ -145,28 +146,6 @@ function prepareFixture() {
     project_id: config.project_id,
     run_id: "run:synthetic-source",
   };
-  const packet = buildSemanticReviewLoopTaskContextPacketFixture(context, {
-    data_classification: "public_safe",
-  });
-  const receipt = buildSemanticReviewLoopRunReceiptFixture(context, packet);
-  const proposal = buildSemanticReviewLoopProposalFixture(
-    context,
-    packet,
-    receipt,
-    { primary_delta_type: "agent_plan_delta" },
-  );
-  putPacket(db, packet);
-  admitStructuredRunReceiptV01(db, receipt);
-  insertVNextCoreRecordV01(db, {
-    record_kind: "episode_delta_proposal",
-    record_id: proposal.proposal_id,
-    workspace_id: config.workspace_id,
-    project_id: config.project_id,
-    fingerprint: proposal.integrity.fingerprint,
-    payload: proposal,
-    created_at: proposal.created_at,
-    idempotency_key: null,
-  });
   const sessions: string[] = [];
   const exchangeSession = () => {
     const issued = issueVNextLocalOperatorBootstrapV01(db, { config, clock });
@@ -179,6 +158,48 @@ function prepareFixture() {
     return exchanged;
   };
   const session = () => exchangeSession().credential;
+  let packet: TaskContextPacketV01;
+  if (source === "initial") {
+    // Exercise the real genesis chain checked by backup and restore. Its
+    // definition must precede the synthetic July 10 receipt and filler rows.
+    applyCanonicalDatabaseMigrations(db);
+    packet = defineInitialProjectWorkV01(db, {
+      config, credential: session(), clock,
+      request: {
+        action: "define_initial_project_work",
+        workspace_id: config.workspace_id,
+        project_id: config.project_id,
+        expected_active_project_id: config.project_id,
+        expected_active_selection_revision: selection.selection_revision,
+        expected_initialization_state: "not_defined",
+        goal: "Recover the saved result",
+        success_criteria: ["Preserve every source record"],
+        non_goals: [],
+      },
+    }).packet;
+    set("2026-07-11T09:00:00.000Z");
+  } else {
+    packet = buildSemanticReviewLoopTaskContextPacketFixture(context, { data_classification: "public_safe" });
+    putPacket(db, packet);
+  }
+  const receipt = buildSemanticReviewLoopRunReceiptFixture(context, packet);
+  const proposal = buildSemanticReviewLoopProposalFixture(
+    context,
+    packet,
+    receipt,
+    { primary_delta_type: "agent_plan_delta" },
+  );
+  admitStructuredRunReceiptV01(db, receipt);
+  insertVNextCoreRecordV01(db, {
+    record_kind: "episode_delta_proposal",
+    record_id: proposal.proposal_id,
+    workspace_id: config.workspace_id,
+    project_id: config.project_id,
+    fingerprint: proposal.integrity.fingerprint,
+    payload: proposal,
+    created_at: proposal.created_at,
+    idempotency_key: null,
+  });
   const fromCookie = (value: string) =>
     readVNextLocalOperatorCredentialFromRequestV01(
       new Request("http://localhost:3000/api/vnext/operator/semantic-review", {
@@ -468,7 +489,6 @@ function checkDirectPacketReplay(f: Fixture) {
 }
 
 function checkSemanticPacketHistory(f: Fixture) {
-  applyCanonicalDatabaseMigrations(f.db);
   const { gate_record: gate, session_admission } = confirm(f, f.a, f.preview(f.a));
   const credential = session_admission.credential;
   // Ordinary generic packets have no semantic ancestry. Vary the UTF-8 size
@@ -572,7 +592,7 @@ function checkSemanticPacketHistory(f: Fixture) {
           // A second spill cannot be mistaken for a unique semantic output.
           putPacket(legacy, filler(178, outputBytes));
           assert.throws(display, denied);
-          cases.push("legacy_semantic_output_recovery_preserves_strict_execution_and_write_budgets");
+          cases.push("legacy_semantic_output_recovery_with_genesis_preserves_strict_execution_and_write_budgets");
         } finally { legacy.close(); }
       } else {
         const before = db.serialize();
@@ -690,7 +710,7 @@ async function checkReviewSnapshot(f: Fixture, detail: boolean) {
 
 function checkSessionCases() {
   fixture(checkDirectPacketReplay);
-  fixture(checkSemanticPacketHistory);
+  fixture(checkSemanticPacketHistory, "initial");
   fixture((f) => {
     const original = structuredClone(f.decision);
     assert.equal(f.preview(f.a).preview_is_write, false);

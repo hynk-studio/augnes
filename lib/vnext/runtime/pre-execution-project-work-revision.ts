@@ -20,7 +20,8 @@ import {
   inspectInitialProjectWorkPacketLineageV01,
   normalizeInitialProjectWorkDefinitionV01,
 } from "@/lib/vnext/runtime/initial-project-work-context";
-import { readVNextLocalOperatorSessionHistoryV01 } from "@/lib/vnext/runtime/local-operator-session";
+import { readOperatorPacketProjectionV01 } from "./operator-pilot-project-continuity";
+import { readVNextLocalOperatorSessionHistoryV01, type VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
 import { isNonBlockingPreExecutionRecordV01 } from "./pre-execution-project-work-history";
 import { inspectProjectManagedRunHistoryV01 } from "@/lib/vnext/runtime/project-managed-run-history";
 import { VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01 } from "@/lib/vnext/runtime/persisted-semantic-context-compiler";
@@ -471,22 +472,37 @@ export function inspectPreExecutionProjectWorkRevisionLineagesV01(
   db: Database.Database,
   input: { workspace_id: string; project_id: string },
 ): PreExecutionProjectWorkRevisionLineageV01[] {
+  return db.transaction(() => revisionLineages(inspectRevisionChainInsideReadV01(db, input)))();
+}
+
+/** Only display and recovery inspect a historical family this way. Prove the
+ * entire semantic result in this snapshot before separating it from the
+ * original inputs. It cannot be a genesis or a standalone revision. */
+export function inspectHistoricalProjectWorkRevisionLineagesV01(
+  db: Database.Database,
+  config: VNextLocalOperatorPilotConfigV01,
+): PreExecutionProjectWorkRevisionLineageV01[] {
   return db.transaction(() => {
-    const { chain, revisions } = inspectRevisionChainInsideReadV01(db, input);
-    return revisions.map((revision) => ({
-      ...revision,
-      projection_current: chain.projection_current &&
-        revision.packet.packet_id === chain.tip_packet.packet_id &&
-        revision.packet.integrity.fingerprint === chain.tip_packet.integrity.fingerprint,
-    }));
+    const projection = readOperatorPacketProjectionV01(db, config);
+    return revisionLineages(inspectRevisionChainInsideReadV01(db, config, projection));
   })();
+}
+
+function revisionLineages({ chain, revisions }: ReturnType<typeof inspectRevisionChainInsideReadV01>) {
+  return revisions.map((revision) => ({
+    ...revision,
+    projection_current: chain.projection_current &&
+      revision.packet.packet_id === chain.tip_packet.packet_id &&
+      revision.packet.integrity.fingerprint === chain.tip_packet.integrity.fingerprint,
+  }));
 }
 
 function inspectRevisionChainInsideReadV01(
   db: Database.Database,
   input: { workspace_id: string; project_id: string },
+  projection?: ReturnType<typeof readOperatorPacketProjectionV01>,
 ): { chain: PreExecutionProjectWorkChainInspectionV01; revisions: PreExecutionProjectWorkRevisionLineageV01[] } {
-  const records = loadPacketRecords(db, input);
+  const records = projection?.records ?? loadPacketRecords(db, input);
   const initialRecords = records.filter(
     (record) =>
       hasContract(record.packet, INITIAL_PROJECT_WORK_CONTEXT_COMPILER_VERSION_V01) &&
@@ -557,7 +573,7 @@ function inspectRevisionChainInsideReadV01(
     refuse("work_revision_chain_incomplete", 409);
   }
   validatePreExecutionHistoryAtEachRevisionV01(db, input, genesis, ordered);
-  const semanticSuccessor = records.some((record) =>
+  const semanticSuccessor = Boolean(projection?.transition) || records.some((record) =>
     !hasContract(record.packet, PROSPECTIVE_PREPARATION_PACKET) &&
     hasContract(
       record.packet,

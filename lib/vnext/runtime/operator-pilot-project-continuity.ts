@@ -70,6 +70,7 @@ import {
   inspectInitialProjectWorkPacketLineageV01,
 } from "@/lib/vnext/runtime/initial-project-work-context";
 import {
+  inspectHistoricalProjectWorkRevisionLineagesV01,
   inspectPreExecutionProjectWorkRevisionLineagesV01,
   PreExecutionProjectWorkRevisionErrorV01,
   preExecutionProjectWorkRevisionIdempotencyKeyV01,
@@ -331,7 +332,7 @@ function projectContinuitySnapshotV01(
     proposalCache.set(id, proposal);
     return proposal;
   };
-  const readers = packetLineageReadersInsideReadV01(db, input.config);
+  const readers = packetLineageReadersInsideReadV01(db, input.config, mode);
   const { readTransition } = readers;
   const receiptDecisionKeys = new Set<string>();
   let latestReceipt: StateTransitionReceiptV01 | null = null;
@@ -535,7 +536,7 @@ export function inspectVNextOperatorPilotPacketLineagesV01(
 /** Private to a synchronous transaction owned by either of its two callers. Nothing
  * escapes that invocation or survives a write; strict and nullable callers keep
  * their own failure handling. Packet-specific checks still run for every entry. */
-function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
+function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01, mode: "strict" | "display") {
   let revisions: { value: Map<string, ReturnType<typeof inspectPreExecutionProjectWorkRevisionLineagesV01>[number]> } | { error: unknown } | undefined;
   const ordinary = new Map<string, AuthoredSuccessorPacketLineageV01>();
   let ordinaryFailure: { error: unknown } | undefined;
@@ -551,7 +552,12 @@ function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNext
       return found;
     }
     if (!revisions) {
-      try { revisions = { value: new Map(inspectPreExecutionProjectWorkRevisionLineagesV01(db, config).map(r => [r.packet.packet_id, r])) }; }
+      try {
+        const inspect = mode === "display"
+          ? inspectHistoricalProjectWorkRevisionLineagesV01
+          : inspectPreExecutionProjectWorkRevisionLineagesV01;
+        revisions = { value: new Map(inspect(db, config).map(r => [r.packet.packet_id, r])) };
+      }
       catch (error) { revisions = { error }; }
     }
     if ("error" in revisions) throw revisions.error;
@@ -572,7 +578,7 @@ function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNext
 /** One synchronous snapshot per public read. Reuse successful state and
  * immutable receipt checks across history, target heads and packets. Never
  * carry a reader or a result into another request or database. */
-function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
+function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01, mode: "strict" | "display" = "strict") {
   let transitionSession: VNextSemanticTransitionRelationReadSessionV01 | undefined;
   const readTransition: VNextSemanticTransitionRelationReadSessionV01 = (source) => {
     transitionSession ??= createValidatedVNextSemanticTransitionRelationReadSessionV01(db, config);
@@ -596,7 +602,7 @@ function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextL
       });
     },
     readTransition,
-    ...revisionLineageReaderInsideReadV01(db, config),
+    ...revisionLineageReaderInsideReadV01(db, config, mode),
     validateSemanticState: () => entries ??= validateCurrentSemanticState(db, config, readTransition),
   };
 }
