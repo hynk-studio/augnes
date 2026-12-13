@@ -84,8 +84,10 @@ export async function checkWorkExpectationDraftRecovery(tab: { eval(expression: 
     await until(`expectationFixture.pendingReads.length===1`);
     await click('[data-expectation-action="refresh"]');
     await until(`!!expectationFixture.finishRefresh`);
-    assert.equal(await evaluate(`expectationFixture.pendingReads[0].signal.aborted`), true);
-    await evaluate(`expectationFixture.pendingReads.shift().resolve()`);
+    await evaluate(`expectationFixture.oldRead=expectationFixture.pendingReads.shift(); expectationFixture.oldRead.resolve()`);
+    assert.equal(await evaluate(`!!expectationFixture.oldRead.signal?.aborted`), false, "Superseding a read must not abort its transport");
+    assert.equal(await evaluate(`!!document.querySelector('[data-expectation-action="review"]')`), false);
+    assert.equal(await evaluate(`document.querySelector('[data-expectation-action="save"]').disabled`), true);
     await evaluate(`expectationFixture.finishRefresh()`);
     await until(`expectationFixture.pendingReads.length===1`);
     assert.equal(await evaluate(`!!document.querySelector('[data-expectation-action="review"]')`), false);

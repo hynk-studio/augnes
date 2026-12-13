@@ -34,7 +34,7 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
   const [reason, setReason] = useWorkDraftState(draft, "expectationReason", "");
   const [conditions, setConditions] = useWorkDraftState(draft, "expectationConditions", "");
   const [refreshVersion, setRefreshVersion] = useState<number | null>(0);
-  const activeRead = useRef<AbortController | null>(null);
+  const activeRead = useRef<symbol | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const saving = useRef(false);
@@ -50,10 +50,12 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
   useEffect(() => {
     if (!opened || refreshVersion === null) return;
     setMaterial(null);
-    const controller = new AbortController();
-    activeRead.current = controller;
-    void fetch(ROUTE, { cache: "no-store", credentials: "same-origin", signal: controller.signal }).then(async response => {
-      if (controller.signal.aborted) return;
+    // Superseded GETs may finish, but only the current read can affect the
+    // draft, even when refresh happens during body parsing or authentication.
+    const read = Symbol();
+    activeRead.current = read;
+    void fetch(ROUTE, { cache: "no-store", credentials: "same-origin" }).then(async response => {
+      if (activeRead.current !== read) return;
       if (response.status === 401 || response.status === 403) {
         setReviewRequired(true);
         setMessage("Your expectation draft is retained. Authenticate the original project and operator before recording.");
@@ -61,7 +63,7 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
         return;
       }
       const body = await response.json();
-      if (controller.signal.aborted) return;
+      if (activeRead.current !== read) return;
       if (!response.ok || body.eligibility.current_packet_id !== initialization.current_packet?.packet_id ||
         body.eligibility.current_packet_fingerprint !== initialization.current_packet?.packet_fingerprint ||
         body.eligibility.project_work_binding !== initialization.project_work_binding) {
@@ -70,10 +72,9 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
         return;
       }
       setMaterial(body);
-    }).catch(() => { if (!controller.signal.aborted) setMessage("Expectation material could not be loaded."); });
+    }).catch(() => { if (activeRead.current === read) setMessage("Expectation material could not be loaded."); });
     return () => {
-      controller.abort();
-      if (activeRead.current === controller) activeRead.current = null;
+      if (activeRead.current === read) activeRead.current = null;
     };
   }, [opened, initialization.current_packet?.packet_id, initialization.current_packet?.packet_fingerprint, initialization.project_work_binding, refreshVersion, fetch]);
   const latest = material?.history.at(-1);
@@ -98,7 +99,7 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
       <button type="button" disabled={busy} data-expectation-action="refresh" onClick={async () => {
         // Invalidate the open-panel request before yielding to the parent.
         // A parent render during refresh must not start a competing read.
-        activeRead.current?.abort();
+        activeRead.current = null;
         setBusy(true); setMaterial(null); setRefreshVersion(null);
         try {
           await onRefreshCurrentWork?.();
