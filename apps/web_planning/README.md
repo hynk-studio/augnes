@@ -2394,6 +2394,10 @@ producer/recovery consumer paths with owned disposable resources.
 The first-party v1 presentation is an ordinary file named
 `augnes-story-worldbuilding.v1.json`, role `other`, with exact UTF-8 contents
 `{"format":"augnes_story_worldbuilding.v1","primary_file":"manuscript.txt"}`.
+The name and role together identify the presentation. A file with the same
+name and a different role stays an ordinary attachment, even with identical
+bytes. Choosing Story reports the name conflict and keeps that selection.
+Returning to ordinary mode removes only the presentation marker.
 Its byte-validated reader recognizes only this version. Unknown or malformed
 presentation material is unavailable, never silently upgraded. `manuscript.txt`
 is an ordinary `source` file, not accepted Core state. Detachment retains all

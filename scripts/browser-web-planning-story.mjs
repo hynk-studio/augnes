@@ -2,7 +2,7 @@ import { downloadBrowserFiles } from './web-planning-cdp.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { storyOriginal, storyRevised } from './story-worldbuilding-fixture.mjs';
+import { storyMarker, storyOriginal, storyRevised } from './story-worldbuilding-fixture.mjs';
 import { digestBytes } from '../apps/web_planning/src/files.ts';
 import { escape } from '../apps/web_planning/src/page.ts';
 
@@ -61,7 +61,35 @@ export async function browserStoryJourney({a,debug,origin,page,click,set,settled
  await set(reopened,'authored-text','\ufeff한글 e\u0301\n\n고친 원문\n');await click(reopened,'save');await saved(reopened,3);await settled(reopened);
  await click(reopened,'new-story');await settled(reopened);await set(reopened,'goal','Missing original is unavailable');await reopened.eval("[...$('file-selection').querySelectorAll('button')].find(b=>b.textContent==='Remove manuscript.txt from next revision').click()");await click(reopened,'save');await saved(reopened,1);await settled(reopened);
  assert.equal(await reopened.eval("$('authored-text').disabled"),true);assert.match(await reopened.eval("$('authored-state').textContent"),/missing/);assert.equal(await reopened.eval('saved.files.length'),1);
- await click(reopened,'new-work');await set(reopened,'goal','Unsupported presentation remains unavailable');await set(reopened,'criteria','Do not silently reinterpret');const futurePath=path.join(downloads,'augnes-story-worldbuilding.v1.json');await writeFile(futurePath,JSON.stringify({format:'augnes_story_worldbuilding.v99',primary_file:'manuscript.txt'}));await pick(futurePath);await click(reopened,'save');await saved(reopened,1);await settled(reopened);
+ const futurePath=path.join(downloads,storyMarker.name);
+ const chooseMode=async mode=>{
+   await set(reopened,'presentation',mode);
+   await reopened.eval("$('presentation').dispatchEvent(new Event('change',{bubbles:true}))");
+   await settled(reopened);
+ };
+ for(const bytes of [Buffer.from(storyMarker.data,'base64'),Buffer.from('An ordinary source, not JSON.\r\n')]){
+   await click(reopened,'new-work');await set(reopened,'goal','Read the supplied example');await set(reopened,'criteria','Keep the source');
+   await writeFile(futurePath,bytes);await pick(futurePath);
+   await set(reopened,'file-role-0','source');
+   await reopened.eval("$('file-role-0').dispatchEvent(new Event('change',{bubbles:true}))");
+   await click(reopened,'save');await saved(reopened,1);await settled(reopened);
+   const original=await reopened.eval('saved.files');
+   assert.equal(original.length,1);assert.equal(original[0].role,'source');assert.equal(original[0].digest,digestBytes(bytes));
+   assert.equal(await reopened.eval("$('presentation').value"),'ordinary');
+   assert.doesNotMatch(await reopened.eval("$('authored-state').textContent"),/unavailable/);
+   await chooseMode('story');
+   assert.match(await reopened.eval("$('status').textContent"),/already uses.*augnes-story-worldbuilding\.v1\.json/);
+   assert.equal(await reopened.eval("$('presentation').value"),'ordinary');
+   assert.deepEqual(await reopened.eval('selectedFiles'),original);
+   await chooseMode('ordinary');
+   assert.deepEqual(await reopened.eval('selectedFiles'),original);
+   await set(reopened,'goal','Updated goal only');await click(reopened,'save');await saved(reopened,2);await settled(reopened);
+   assert.equal(await reopened.eval('saved.definition.goal'),'Updated goal only');
+   assert.deepEqual(await reopened.eval('saved.files'),original);
+   assert.equal(await reopened.eval("$('presentation').value"),'ordinary');
+ }
+ checks.push('Story name shared with a source: v1 bytes and unrelated bytes keep their role and digest through a refused switch, ordinary mode and a goal-only revision');
+ await click(reopened,'new-work');await set(reopened,'goal','Unsupported presentation remains unavailable');await set(reopened,'criteria','Do not silently reinterpret');await writeFile(futurePath,JSON.stringify({format:'augnes_story_worldbuilding.v99',primary_file:'manuscript.txt'}));await pick(futurePath);await click(reopened,'save');await saved(reopened,1);await settled(reopened);
  assert.equal(await reopened.eval("$('authored-text').disabled"),true);assert.match(await reopened.eval("$('authored-state').textContent"),/unsupported/);await click(reopened,'save');await settled(reopened);assert.equal(await reopened.eval('saved.revision'),1);
  checks.push('story reader: BOM/combining Unicode and unchanged CRLF bytes survive metadata edits; CRLF and explicit file role survive text revision; malformed Unicode draft is retained without saving; missing primary and unknown presentation stay unavailable');
 }
