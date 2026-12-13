@@ -120,89 +120,83 @@ export function createVNextOperatorSemanticReviewHandlersV01(
           read_cost_budget:
             options.strategic_dependencies?.read_cost_budget,
         });
-      const projectVerifyReconciliation =
-        readProjectVerifyReconciliationV01(db, {
-          workspace_id: config.workspace_id,
-          project_id: config.project_id,
+      const project = {
+        workspace_id: config.workspace_id,
+        project_id: config.project_id,
+      };
+      const reviewInput = {
+        config,
+        authenticated_session_id: authentication.session.session_id,
+        model_capability: modelCapability,
+        strategic_cost_availability: strategicCostAvailability,
+      };
+      // Nested projection readers use savepoints. Keep one SQLite snapshot
+      // across them, after capability and budget lookups and before encoding.
+      const readSnapshot = db.transaction((reader: Database.Database) => {
+        const reconciliation = readProjectVerifyReconciliationV01(reader, {
+          ...project,
           observed_at: projectionObservedAt,
         });
-      if (proposalId) {
-        const proposal = readVNextOperatorPilotSemanticReviewV01(db, {
-          config,
-          proposal_id: proposalId,
-          authenticated_session_id: authentication.session.session_id,
-          model_capability: modelCapability,
-          strategic_cost_availability: strategicCostAvailability,
-        });
-        return jsonResponse({
-          ok: true,
-          route_version: ROUTE_VERSION,
-          workbench_composition_version: WORKBENCH_COMPOSITION_VERSION,
-          status: "proposal_detail",
-          project: {
-            workspace_id: config.workspace_id,
-            project_id: config.project_id,
-          },
-          proposal: {
-            ...proposal,
-            projection_observed_at: projectionObservedAt,
-            durable_lineage:
-              readVNextOperatorPilotProposalDurableLineageV01(db, {
+        if (proposalId) {
+          const proposal = readVNextOperatorPilotSemanticReviewV01(reader, {
+            ...reviewInput,
+            proposal_id: proposalId,
+          });
+          return {
+            status: "proposal_detail",
+            proposal: {
+              ...proposal,
+              projection_observed_at: projectionObservedAt,
+              durable_lineage:
+                readVNextOperatorPilotProposalDurableLineageV01(reader, {
+                  config,
+                  proposal: proposal.proposal,
+                  clock: options.clock,
+                }),
+              project_continuity: projectVNextOperatorPilotContinuityV01(reader, {
                 config,
-                proposal: proposal.proposal,
                 clock: options.clock,
               }),
-            project_continuity: projectVNextOperatorPilotContinuityV01(db, {
-              config,
-              clock: options.clock,
+              project_verify_reconciliation: reconciliation,
+              project_verify_lineage: readProjectVerifyLineageV01(reader, {
+                ...project,
+                observed_at: projectionObservedAt,
+                lookup: {
+                  lookup_kind: "proposal",
+                  proposal_id: proposal.proposal.proposal_id,
+                  expected_fingerprint: proposal.proposal.integrity.fingerprint,
+                },
+              }),
+            },
+            inspector_href: createSharedInspectorHrefV01({
+              target_kind: "episode_delta_proposal",
+              record_id: proposal.proposal.proposal_id,
+              expected_fingerprint: proposal.proposal.integrity.fingerprint,
             }),
-            project_verify_reconciliation: projectVerifyReconciliation,
-            project_verify_lineage: readProjectVerifyLineageV01(db, {
-              workspace_id: config.workspace_id,
-              project_id: config.project_id,
-              observed_at: projectionObservedAt,
-              lookup: {
-                lookup_kind: "proposal",
-                proposal_id: proposal.proposal.proposal_id,
-                expected_fingerprint:
-                  proposal.proposal.integrity.fingerprint,
-              },
-            }),
-          },
-          inspector_href: createSharedInspectorHrefV01({
-            target_kind: "episode_delta_proposal",
-            record_id: proposal.proposal.proposal_id,
-            expected_fingerprint: proposal.proposal.integrity.fingerprint,
+          };
+        }
+        return {
+          status: "proposal_list",
+          proposals: listVNextOperatorPilotSemanticReviewsV01(reader, reviewInput),
+          project_verify_reconciliation: reconciliation,
+          project_continuity: projectVNextOperatorPilotContinuityV01(reader, {
+            config,
+            clock: options.clock,
           }),
-          authentication_boundary:
-            "local_secret_possession_only_not_external_identity",
-          semantic_authority_granted: false,
-        });
-      }
+          work_initialization: readProjectWorkForReviewV01(
+            reader, config, projectionObservedAt,
+          ),
+          inspector_href: createSharedInspectorHrefV01({
+            target_kind: "project_coordination",
+          }),
+        };
+      });
       return jsonResponse({
         ok: true,
         route_version: ROUTE_VERSION,
         workbench_composition_version: WORKBENCH_COMPOSITION_VERSION,
-        status: "proposal_list",
-        project: {
-          workspace_id: config.workspace_id,
-          project_id: config.project_id,
-        },
-        proposals: listVNextOperatorPilotSemanticReviewsV01(db, {
-          config,
-          authenticated_session_id: authentication.session.session_id,
-          model_capability: modelCapability,
-          strategic_cost_availability: strategicCostAvailability,
-        }),
-        project_verify_reconciliation: projectVerifyReconciliation,
-        project_continuity: projectVNextOperatorPilotContinuityV01(db, {
-          config,
-          clock: options.clock,
-        }),
-        work_initialization: readProjectWorkForReviewV01(db, config, projectionObservedAt),
-        inspector_href: createSharedInspectorHrefV01({
-          target_kind: "project_coordination",
-        }),
+        project,
+        ...readSnapshot(db),
         authentication_boundary:
           "local_secret_possession_only_not_external_identity",
         semantic_authority_granted: false,

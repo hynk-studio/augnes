@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
 import {
   buildSemanticReviewLoopTaskContextPacketFixture,
   buildSemanticReviewLoopRunReceiptFixture,
@@ -31,6 +32,7 @@ import { selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecyc
 import { createEpisodeDeltaCandidateFingerprintV01 } from "../lib/vnext/review-decision";
 import {
   readVNextLocalOperatorPilotConfigV01,
+  openVNextLocalOperatorDatabaseV01,
   issueVNextLocalOperatorBootstrapV01,
   consumeVNextLocalOperatorBootstrapV01,
   readVNextLocalOperatorCredentialFromRequestV01,
@@ -77,16 +79,20 @@ function fixture(run: (f: ReturnType<typeof prepareFixture>) => void) {
   try {
     run(f);
   } finally {
-    try {
-      for (const session_id of f.sessions)
-        revokeVNextLocalOperatorSessionByIdV01(f.db, {
-          config: f.config,
-          session_id,
-          clock: f.clock,
-        });
-    } finally {
-      f.db.close();
-    }
+    closeFixture(f);
+  }
+}
+
+function closeFixture(f: Fixture) {
+  try {
+    for (const session_id of f.sessions)
+      revokeVNextLocalOperatorSessionByIdV01(f.db, {
+        config: f.config,
+        session_id,
+        clock: f.clock,
+      });
+  } finally {
+    f.db.close();
   }
 }
 
@@ -124,14 +130,15 @@ function prepareFixture() {
     expected_project_id: null,
     expected_revision: null,
   });
-  const config = readVNextLocalOperatorPilotConfigV01({
+  const environment: NodeJS.ProcessEnv = {
     NODE_ENV: "test",
     AUGNES_DB_PATH: path.join(folder, "fixture.db"),
     AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
     AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: workspace.workspace_id,
     AUGNES_VNEXT_OPERATOR_PROJECT_ID: project.project_id,
     AUGNES_VNEXT_OPERATOR_ID: "operator:fresh-action-fixture",
-  });
+  };
+  const config = readVNextLocalOperatorPilotConfigV01(environment);
   const context = {
     fixture_id: "fresh-action",
     workspace_id: config.workspace_id,
@@ -161,7 +168,7 @@ function prepareFixture() {
     idempotency_key: null,
   });
   const sessions: string[] = [];
-  const session = () => {
+  const exchangeSession = () => {
     const issued = issueVNextLocalOperatorBootstrapV01(db, { config, clock });
     const exchanged = consumeVNextLocalOperatorBootstrapV01(db, {
       config,
@@ -169,8 +176,9 @@ function prepareFixture() {
       bootstrap_token: issued.bootstrap_token,
     });
     sessions.push(exchanged.session.session_id);
-    return exchanged.credential;
+    return exchanged;
   };
+  const session = () => exchangeSession().credential;
   const fromCookie = (value: string) =>
     readVNextLocalOperatorCredentialFromRequestV01(
       new Request("http://localhost:3000/api/vnext/operator/semantic-review", {
@@ -247,6 +255,8 @@ function prepareFixture() {
     clock,
     set,
     sessions,
+    environment,
+    exchangeSession,
     session,
     a,
     decision,
@@ -557,7 +567,102 @@ function checkSemanticPacketHistory(f: Fixture) {
   cases.push("semantic_packet_history_exact_fit_replay_and_atomic_overflow_refusal");
 }
 
-try {
+async function checkReviewSnapshot(f: Fixture, detail: boolean) {
+  assert.equal(f.db.pragma("journal_mode = WAL", { simple: true }), "wal");
+  const writer = fresh(f);
+  const preview = f.preview(writer);
+  f.set("2026-07-11T09:03:00.000Z");
+  const confirmed = confirm(f, writer, preview);
+  f.set("2026-07-11T09:04:00.000Z");
+  const viewer = f.exchangeSession();
+  const query = detail ? "?" + new URLSearchParams({ proposal_id: f.proposal.proposal_id }) : "";
+  const request = () => new Request("http://127.0.0.1/api/vnext/operator/semantic-review" + query, {
+    headers: { host: "127.0.0.1", cookie: `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${viewer.cookie_value}` },
+  });
+  let reader: Database.Database;
+  let commit: (() => void) | undefined;
+  const { GET } = createVNextOperatorSemanticReviewHandlersV01({
+    environment: f.environment,
+    open_database(config) {
+      reader = openVNextLocalOperatorDatabaseV01(config);
+      reader.pragma("query_only = ON");
+      return reader;
+    },
+    strategic_dependencies: {
+      read_model_capability() {
+        assert.equal(reader.inTransaction, false);
+        return { status: "unavailable", summary: "Synthetic fixture", verification: "trusted_local_status" };
+      },
+      read_cost_budget() {
+        assert.equal(reader.inTransaction, false);
+        return null;
+      },
+    },
+    clock: {
+      now() {
+        // The lineage (detail) or continuity (list) reader samples its clock
+        // after the proposal read. Commit through a separate live connection.
+        if (reader?.open && reader.inTransaction && commit) {
+          const run = commit;
+          commit = undefined;
+          run();
+        }
+        return f.clock.now();
+      },
+    },
+  });
+  const read = async () => {
+    const response = await GET(request());
+    const body = await response.json();
+    assert.equal(response.status, 200, body.error_code);
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.equal(body.semantic_authority_granted, false);
+    assert.equal(body.status, detail ? "proposal_detail" : "proposal_list");
+    assert.equal(reader.open, false);
+    return body;
+  };
+  const before = await read();
+  assert.equal(f.count("state_transition_receipt"), 0);
+  let receiptId = "";
+  let packetId = "";
+  commit = () => {
+    const result = apply(f, confirmed.session_admission.credential, confirmed.gate_record);
+    assert.equal(result.status, "applied");
+    receiptId = result.transition_receipt.transition_receipt_id;
+    packetId = result.later_packet.packet_id;
+  };
+  const during = await read();
+  assert.equal(f.count("state_transition_receipt"), 1);
+  const after = await read();
+  for (const body of [before, after]) {
+    const applied = body === after;
+    const proposal = detail ? body.proposal : body.proposals[0];
+    const continuity = (detail ? proposal : body).project_continuity;
+    const summary = proposal.decision_application_summary;
+    assert.equal(proposal.proposal_id, f.proposal.proposal_id);
+    assert.equal(proposal.transition_status, applied ? "applied" : "not_applied");
+    assert.equal(summary.status, applied ? "project_updated" : "ready_to_complete");
+    assert.equal(summary.effective_decision.decision_id, f.decision.decision_id);
+    assert.equal(summary.effective_decision.matching_transition_receipt_id, applied ? receiptId : null);
+    assert.equal(continuity.pending_accepted_decision_count, applied ? 0 : 1);
+    assert.equal(continuity.latest_applied_transition?.transition_receipt_id ?? null, applied ? receiptId : null);
+    if (detail) {
+      assert.equal(proposal.durable_lineage.overall_status, applied ? "packet_compiled" : "not_applied");
+      assert.equal(proposal.durable_lineage.chains[0]?.transition.receipt_id ?? null, applied ? receiptId : null);
+      assert.equal(proposal.transition_receipts.length, applied ? 1 : 0);
+      if (applied) assert.equal(proposal.transition_receipts[0].transition_receipt_id, receiptId);
+    } else {
+      assert.equal(body.work_initialization.current_packet?.packet_id ?? null, applied ? packetId : null);
+    }
+  }
+  assert.deepEqual(during, before, "the in-flight GET must retain its entire pre-commit snapshot");
+  f.revoke(viewer.credential);
+  assert.equal((await GET(request())).status, 401);
+  assert.equal(validateRecoveryCanonicalDatabaseV01(f.db).status, "valid");
+  cases.push(detail ? "semantic_review_detail_wal_snapshot" : "semantic_review_list_wal_snapshot");
+}
+
+function checkSessionCases() {
   fixture(checkDirectPacketReplay);
   fixture(checkSemanticPacketHistory);
   fixture((f) => {
@@ -992,17 +1097,31 @@ try {
     );
     assert.equal(f.count("review_decision"), 1);
   });
-} finally {
-  assert.equal(guard.attempts.length, 0);
-  guard.restore();
-  rmSync(root, { recursive: true, force: true });
-  assert.equal(existsSync(root), false);
 }
-console.log(
-  JSON.stringify({
+
+async function main() {
+  try {
+    for (const detail of [false, true]) {
+      const f = prepareFixture();
+      try { await checkReviewSnapshot(f, detail); }
+      finally { closeFixture(f); }
+    }
+    checkSessionCases();
+  } finally {
+    guard.restore();
+    rmSync(root, { recursive: true, force: true });
+    assert.equal(existsSync(root), false);
+    assert.equal(guard.attempts.length, 0);
+  }
+  console.log(JSON.stringify({
     status: "passed",
     cases,
     owned_resources_removed: true,
     provider_calls: 0,
-  }),
-);
+  }));
+}
+
+void main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
