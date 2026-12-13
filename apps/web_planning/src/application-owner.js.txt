@@ -1,12 +1,39 @@
 // Private fields live only in this authenticated document. The publication
 // client clears them on pagehide or denial. Storage holds only the locator.
 const applicationDrafts = new Map();
+const approvalOwner = document.querySelector('meta[name="editor-identity"]')?.content;
+
+function closeApprovalCheck() {
+  $('approval-check')?.remove();
+  $('publication-view').hidden = false;
+}
+
+async function decisionDigest(input) {
+  const bytes = new TextEncoder().encode(JSON.stringify(input));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// Renew through the same authenticated entry, without navigating or inserting
+// its HTML. The comparison value is never sent as a credential.
+async function recheckOwner() {
+  const response = await privateResponse('/publications/' + scope.project_id + '/' + work);
+  if (response.status >= 500) throw Error('Could not check access.');
+  if (!response.ok) accessEnded();
+  const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+  const read = name => page.querySelector('meta[name="' + name + '"]')?.content;
+  const token = read('csrf-token');
+  if (lost || !token || !approvalOwner || read('editor-identity') !== approvalOwner ||
+      read('workspace') !== scope.workspace_id || read('project') !== scope.project_id ||
+      read('publication-work') !== work || read('applications-enabled') !== 'true') accessEnded();
+  document.querySelector('meta[name="csrf-token"]').content = token;
+}
 
 function manageApplications(row, publication) {
   const base = root + '/' + publication.id + '/applications';
   const locator = 'augnes-owner-application:' + scope.workspace_id + ':' + scope.project_id + ':' + publication.id + ':';
   const draftKey = application => JSON.stringify([locator, publication.work_id, publication.request.fingerprint,
-    publication.expected.fingerprint, application.id, application.applicant]);
+    publication.expected.fingerprint, application.id, application.applicant, application.created_at, application.expires, application.offer]);
   const panel = document.createElement('section');
   panel.className = 'note-text';
   panel.setAttribute('aria-label', 'Participation applications for ' + publication.summary.title);
@@ -49,10 +76,29 @@ function manageApplications(row, publication) {
     retryAllowed.delete(application.id);
     sessionStorage.removeItem(locator + application.id);
   }
+  async function verifyOriginal(application, pending) {
+    const draft = applicationDrafts.get(draftKey(application));
+    const digest = draft && await decisionDigest(draft.input);
+    let stored;
+    try { stored = retained(application.id); } catch { /* A malformed locator cannot authorize recovery. */ }
+    if (lost || !draft || draft.operation_id !== pending.operation_id || stored?.operation_id !== pending.operation_id ||
+        digest !== draft.digest || digest !== pending.digest || digest !== stored.digest) {
+      deny();
+      throw Error('Could not verify the original approval. Private drafts were cleared.');
+    }
+  }
   async function load(cursor = '', retry) {
     listing = await api(base + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
     pageCursor = cursor;
-    if (retry) retryAllowed.set(retry.id, retry.operation_id);
+    if (retry) {
+      const { application, pending } = retry;
+      const fresh = listing.applications.find(item => item.id === application.id);
+      if (retry.rechecked) await verifyOriginal(application, pending);
+      // A live pending row binds the publication to this work's unchanged
+      // revision and source. A different decision may have won since resolve.
+      if (fresh && draftKey(fresh) === draftKey(application) && fresh.status === 'pending' && !fresh.decision_operation_id)
+        retryAllowed.set(application.id, pending.operation_id);
+    }
     render();
   }
   async function showCommitted(cursor, confirmation) {
@@ -83,24 +129,54 @@ function manageApplications(row, publication) {
     }
     await showCommitted('', operation.enabled ? 'Application review is enabled.' : 'Applications are closed. Existing recipient grants keep their own terms.');
   }
-  async function resolve(application, pending) {
+  async function recheck(application, pending) {
+    panel.replaceChildren();
+    $('publication-view').hidden = true;
+    const notice = document.createElement('section');
+    notice.id = 'approval-check';
+    notice.setAttribute('role', 'status');
+    document.body.append(notice);
+    async function check() {
+      notice.textContent = 'Checking access and the earlier decision…';
+      try {
+        await recheckOwner();
+        await verifyOriginal(application, pending);
+        await resolve(application, pending, true);
+        closeApprovalCheck();
+      } catch (error) {
+        if (lost) throw error;
+        if (error.httpStatus >= 400 && error.httpStatus < 500) accessEnded();
+        notice.textContent = 'Could not verify this approval. Keep this page open and check again.';
+        button(notice, 'Check earlier decision', 'check-decision', check);
+      }
+    }
+    await check();
+  }
+  async function resolve(application, pending, rechecked = false) {
     retryAllowed.delete(application.id);
-    const result = await api(base + '/resolve', { application_id: application.id, operation_id: pending.operation_id });
+    let result;
+    try {
+      const approval = applicationDrafts.get(draftKey(application))?.operation_id === pending.operation_id;
+      result = await api(base + '/resolve', { application_id: application.id, operation_id: pending.operation_id }, approval);
+    } catch (error) {
+      if (error.recheckApproval && !rechecked) return recheck(application, pending);
+      throw error;
+    }
     if (result.outcome === 'decided' && result.application?.id === application.id &&
         result.application.decision_operation_id === pending.operation_id) {
+      if (rechecked) await verifyOriginal(application, pending);
       forgetDecision(application);
       await showCommitted(pageCursor, 'The earlier decision was saved. Current grant availability is checked separately.');
     } else if (result.outcome === 'unknown') {
-      await load(pageCursor, { id: application.id, operation_id: pending.operation_id });
-      status(retained(application.id) ? 'That decision was not visible at this check. Review the application before retrying the same decision.'
-        : 'The earlier decision is now visible.');
+      await load(pageCursor, { application, pending, rechecked });
+      if (!retained(application.id)) status('The earlier decision is now visible.');
+      else if (retryAllowed.has(application.id)) status('No decision was visible. Review the application before retrying the same decision.');
+      else status('This application is no longer available for that retry.');
     } else throw Error('Could not verify the earlier decision. Check again.');
   }
   async function decide(application, input, pending, files) {
     const key = application.id;
-    const bytes = new TextEncoder().encode(JSON.stringify(input));
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    const digest = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+    const digest = await decisionDigest(input);
     if (lost) return;
     const stored = retained(key);
     if (stored?.operation_id !== pending?.operation_id || (pending && (retryAllowed.get(key) !== pending.operation_id ||
@@ -114,8 +190,9 @@ function manageApplications(row, publication) {
       applicationDrafts.set(draftKey(application), { input, ...operation, selection });
     }
     try {
-      await api(base + '/decide', { application_id: key, operation_id: operation.operation_id, ...input });
+      await api(base + '/decide', { application_id: key, operation_id: operation.operation_id, ...input }, input.decision === 'approve');
     } catch (error) {
+      if (error.recheckApproval) return recheck(application, operation);
       // A rejected retry cannot prove that the original request never committed.
       if (!pending && [400, 404, 409, 422].includes(error.httpStatus)) {
         sessionStorage.removeItem(locator + key);
@@ -170,7 +247,13 @@ function manageApplications(row, publication) {
       forgetDecision(application);
       pending = null;
     }
-    if (application.status !== 'pending') applicationDrafts.delete(key);
+    if (application.status !== 'pending') {
+      applicationDrafts.delete(key);
+      if (pending && application.decision_operation_id) {
+        paragraph(section, 'A different decision was saved. This one cannot be retried.');
+        return;
+      }
+    }
     const draft = applicationDrafts.get(key);
     const original = pending && draft?.operation_id === pending.operation_id && draft.digest === pending.digest;
     if (pending) {

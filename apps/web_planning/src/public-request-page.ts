@@ -1,4 +1,4 @@
-import { applicationMode, directoryEnabled, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
+import { applicationMode, directoryEnabled, editorIdentity, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import type { PublicRequestView } from './public-requests';
 import { escape } from './page';
 import { publicHeader } from './public-research';
@@ -67,6 +67,7 @@ export function publicationPage(s:Access,csrf:string,workId:string):string {
   const canPublish=s.env.PARTICIPATION_MODE==='verified-recipient-v1' && (!s.betaAuthor || requestOrigin(s.env)!==null);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" content="${escape(csrf)}"><meta name="workspace" content="${s.workspace_id}"><meta name="project" content="${s.project_id}">
+  <meta name="editor-identity" content="${editorIdentity(s)}">
   <meta name="publication-work" content="${workId}"><title>Publish a selected request · Augnes</title><link rel="stylesheet" href="/style.css"><script src="/publications.js" defer></script>
   <meta name="public-response-enabled" content="${canPublish?'true':'false'}">
   <meta name="applications-enabled" content="${applicationMode(s.env)?'true':'false'}">
