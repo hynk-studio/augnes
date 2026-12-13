@@ -161,6 +161,14 @@ remaining records after reserving all outstanding withdrawals. For example,
 At zero available records, the owner can read the saved project and withdraw
 outstanding grants. New grants and renewals use the ordinary budget.
 
+Every new direction decision must name the latest committed decision, even
+after a clock rollback. Its time must be strictly later than that decision
+and every child decision that references it. A stale reference returns
+`project_direction_stale_revision`. A conflicting time returns
+`project_direction_decision_time_conflict`. Both refusals preserve the session
+nonce, agent sequence and historical references. Refresh the direction and
+retry once the clock has advanced past the recorded times.
+
 Use **Revoke role access** and **Refresh direction** to inspect the saved issuer,
 time and reason. Current bearer mutation admission samples trusted time and
 rechecks the grant inside its immediate transaction, after any request-body or

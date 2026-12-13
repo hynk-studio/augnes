@@ -187,6 +187,51 @@ async function restore(f: Fixture, saved: Awaited<ReturnType<typeof backup>>, ro
   } finally { restored.close(); }
 }
 
+async function checkDecisionTiming(root: string, continuation: boolean) {
+  const f = await fixture(root, 2, continuation ? 510 : 1);
+  const { db, grants, scope, last } = f;
+  const request = { ...decide(last.ref), action: continuation ? "continue_decision" : "decide" };
+  try {
+    const first = grants[0]!, second = grants[1]!;
+    const childDecision = (grant: typeof first, sequence: number) => ({
+      project_id: grant.child.project_id, sequence, operation: decide(grant.child.record.ref) });
+    const between = f.tick();
+    await f.agentCall(first.issued.credential, childDecision(first, 1));
+    const latestUse = f.clock.now();
+    const before = snapshot(db);
+    // The other child still points to the same parent. Its earlier use alone
+    // would allow both writes. Check the latest use across all child decisions.
+    for (const at of [between, latestUse]) {
+      const handler = createProjectDirectionHandler({ environment: f.environment, clock: { now: () => at } });
+      const response = await handler(new Request(f.humanUrl, { method: "POST",
+        headers: { ...headers, cookie: f.cookie() }, body: JSON.stringify(request) }));
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).error, "project_direction_decision_time_conflict");
+      assert.deepEqual(snapshot(db), before, "Refusal preserves the session, grants and full history");
+    }
+    const agent = createAgentProjectDirectionHandler({ environment: f.environment, clock: { now: () => between } });
+    const stale = await agent(new Request(agentUrl, { method: "POST",
+      headers: { ...headers, authorization: `Bearer ${first.issued.credential}` }, body: JSON.stringify(childDecision(first, 2)) }));
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).error, "project_direction_stale_revision");
+    assert.deepEqual(snapshot(db), before, "A clock rollback cannot create a second revision or use an agent sequence");
+    assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    // A sibling's decision at the same instant is independent.
+    const sibling = await f.agent(new Request(agentUrl, { method: "POST",
+      headers: { ...headers, authorization: `Bearer ${second.issued.credential}` }, body: JSON.stringify(childDecision(second, 1)) }));
+    assert.equal(sibling.status, 200);
+    const prior = rows(db);
+    const saved = await f.humanCall(request);
+    assert.equal(Date.parse(saved.record.value.at) - Date.parse(latestUse), 1);
+    assert.equal(saved.record.value.previous, last.ref);
+    assert.deepEqual(rows(db).slice(0, prior.length), prior);
+    assert.equal(readProjectDirection(db, scope, latestUse).effective?.ref, last.ref);
+    assert.equal(readProjectDirection(db, scope, f.clock.now()).effective?.ref, saved.record.ref);
+    validateProjectDirectionHistory(db);
+    assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+  } finally { db.close(); }
+}
+
 async function checkRenewalTiming(root: string) {
   const f = await fixture(root, 1, 1);
   const { db, grants, clock, agentCall } = f;
@@ -235,6 +280,10 @@ export async function testDirectionRevocation() {
   try {
     const renewalRoot = path.join(root, "renewal"); mkdirSync(renewalRoot);
     await checkRenewalTiming(renewalRoot);
+    for (const continuation of [false, true]) {
+      const dir = path.join(root, continuation ? "continuation" : "ordinary"); mkdirSync(dir);
+      await checkDecisionTiming(dir, continuation);
+    }
     f = await fixture(root);
     const { db, scope, clock, humanCall, agentCall, grants } = f;
     const { issued, child } = grants[0]!;
