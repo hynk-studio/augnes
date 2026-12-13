@@ -228,10 +228,15 @@ After a refused write, use the ordinary current-work and complete-history reader
 to establish what is still available. A current projection, history read, export
 and recovery checkpoint are distinct results. Do not treat a failed read as empty
 history, or an export from before refusal as proof of current recoverability.
-The [portable owner](../lib/vnext/portability/portable-project.ts) has separate
-4,096-record and 16 MiB **package** limits: native packet history can remain
-readable while its larger portable package is refused. Projects with direction
-state explicitly refuse portable export with
+The [portable owner](../lib/vnext/portability/portable-project.ts) limits each
+**package** to 4,096 records, 64 distinct operator sessions and 16 MiB. Native
+history can remain readable when export is refused. Preview and export check
+the sessions required by each choice. If only the Personal Perspective option
+exceeds the limit, the default package remains available. If the default also
+exceeds it, both operations refuse with
+`portable_project_session_limit_exceeded_use_recovery_backup`.
+Any saved project direction, including records dated after the local clock,
+blocks preview and export even with a previously reviewed fingerprint. Both return
 `portable_project_direction_not_supported_use_recovery_backup`.
 
 Use the existing **Backups and recovery** workflow to create and explicitly verify

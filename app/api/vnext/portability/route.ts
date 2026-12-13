@@ -254,8 +254,9 @@ function portableErrorResponseV01(
   const portable = error instanceof PortableProjectErrorV01
     ? error
     : new PortableProjectErrorV01("portable_project_operation_failed", 500);
-  const nextSafeAction =
-    portable.status === 409
+  const nextSafeAction = portable.code.endsWith("_use_recovery_backup")
+    ? "use_recovery_backup"
+    : portable.status === 409
       ? "review_project_identity_or_personal_perspective_scope"
       : "choose_a_current_compatible_local_package";
   if (operation !== null && error instanceof PortableProjectErrorV01) {

@@ -101,6 +101,10 @@ export function readDirectionRecords(db: Database.Database, scope: DirectionScop
   directionTime(at);
   return readCompleteDirectionHistory(db, scope).records.filter(entry => entry.value.at <= at);
 }
+// A transfer must account for all saved records, even after a clock rollback.
+export function hasProjectDirectionHistory(db: Database.Database, scope: DirectionScope): boolean {
+  return hasStore(db) && readCompleteDirectionHistory(db, scope).records.length > 0;
+}
 function readCompleteDirectionHistory(db: Database.Database, scope: DirectionScope) {
   const observed = db.prepare(`WITH direction_history AS MATERIALIZED (
     SELECT * FROM vnext_project_direction_records WHERE workspace_id=? AND project_id=?
