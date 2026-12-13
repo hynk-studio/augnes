@@ -771,10 +771,14 @@ export function pruneRepositoryExecutionDecisionsInsideTransactionV01(
   return db.prepare(
     `DELETE FROM vnext_repository_execution_decision_requests
       WHERE request_fingerprint IN (
-        SELECT request_fingerprint FROM vnext_repository_execution_decision_requests
+        SELECT request_fingerprint FROM vnext_repository_execution_decision_requests AS decision
          WHERE workspace_id = ? AND project_id = ?
            AND status NOT IN ('pending', 'granted')
            AND NOT (action = 'start_repository_managed_delegation' AND status = 'consumed' AND expires_at > ?)
+           AND NOT EXISTS (
+             SELECT 1 FROM vnext_repository_managed_resume_attempts AS attempt
+              WHERE attempt.decision_request_fingerprint = decision.request_fingerprint
+           )
          ORDER BY requested_at DESC, request_fingerprint DESC
          LIMIT -1 OFFSET ?
       )`,

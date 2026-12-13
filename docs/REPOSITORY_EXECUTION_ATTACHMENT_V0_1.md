@@ -317,6 +317,20 @@ timed-out states. `worker_started` means that this specific Start request newly
 started the worker; it is false for exact replay even when the bound run still
 has an owned worker.
 
+When inserting a new request, Augnes protects pending and granted decisions,
+consumed Start decisions before their request expiry, and every decision
+referenced by a retained Resume attempt, even after settlement. Among the
+other closed decisions in that workspace and project, it keeps the 16 newest
+by request time.
+
+At or after the Start decision's expiry, a later insertion can prune that
+decision. Native Start can still replay the exact run while the matching
+decision, consumed attachment, and run remain available. Once the decision
+is pruned, replay against that consumed attachment returns
+`repository_delegation_replay_conflict` without launching a worker. Keeping a
+decision never extends the managed task's access window, which ends at the
+earlier of the Start decision and attachment expiries.
+
 The envelope pre-authorizes bounded repository reads, in-root file creation and
 edits, tracked-file deletion, local tests/typechecks/linters/formatters/builds,
 Git inspection, and bounded local branch/commit work. It refuses arbitrary
