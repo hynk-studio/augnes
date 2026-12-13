@@ -7,7 +7,7 @@ import {
 import {
   appendWorkEventWithReceipt,
   WorkEventConflictError,
-  normalizeScope,
+  normalizeWorkEventScope,
   normalizeWorkId,
   WorkNotFoundError,
   WORK_ACTORS,
@@ -29,7 +29,11 @@ export async function POST(
 
   try {
     const body = await readJsonBody(request);
-    const scope = normalizeScope(readOptionalString(body, "scope"));
+    const queryScopes = new URL(request.url).searchParams.getAll("scope");
+    const scope = normalizeWorkEventScope(body.scope === undefined ? queryScopes[0] : body.scope);
+    if (queryScopes.some((value) => value.trim() !== scope)) {
+      throw new Error("Work event scopes must match.");
+    }
     const summary = requireString(body, "summary");
     const actor = optionalEnum(body, "actor", WORK_ACTORS, "codex");
     const eventType = optionalEnum(

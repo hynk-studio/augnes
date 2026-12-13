@@ -55,6 +55,10 @@ CODEX_RESULT_KIND=implementation \
 npm run codex:record-completion-proof
 ```
 
+The helper uses `CODEX_SCOPE` when set, then `AUGNES_SCOPE` if set, and
+defaults to `project:augnes` when both are absent. A blank value in the
+selected variable stops the command before preflight or either write.
+
 The helper preflights the work item, then writes through
 `/api/actions/record-proof` and `/api/work/{work_id}/events`. It does not use
 the legacy state-marker writer, create or bind a host session, create a

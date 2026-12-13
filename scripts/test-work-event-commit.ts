@@ -9,12 +9,14 @@ import { withOwnedDatabaseAsync } from "../lib/db/connection-ownership.mjs";
 import { appendWorkEvent, listWorkEvents } from "../lib/work";
 import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
 
-const scope = "project:work-commit";
+const scope = "project:augnes";
 const workId = "WORK-1";
 const input = { scope, summary: "Verified output", related_state_keys: ["state:a"] };
 
-async function post(body: Record<string, unknown>) {
-  const request = new Request(`http://localhost/api/work/${workId}/events`, {
+async function post(body: Record<string, unknown>, ...queryScopes: string[]) {
+  const url = new URL(`http://localhost/api/work/${workId}/events`);
+  for (const value of queryScopes) url.searchParams.append("scope", value);
+  const request = new Request(url, {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -121,6 +123,44 @@ async function verifyCommit(db: Database.Database) {
   assert.equal(confirmed.body.coordination_status, "recorded");
   assert.deepEqual(confirmed.body.event, uncertain.body.event);
   assert.deepEqual(counts(), { work: 4, trace: 4 });
+
+  const note = { summary: "Scoped note", idempotency_key: "scoped-key" };
+  const omitted = await post(note);
+  assert.equal(omitted.status, 201);
+  assert.equal(omitted.body.event.scope, scope);
+  const padded = await post({ ...note, scope: ` ${other.scope} ` });
+  assert.equal(padded.status, 201);
+  assert.equal(padded.body.event.scope, other.scope);
+  assert.notEqual(padded.body.event.id, omitted.body.event.id);
+  assert.deepEqual(counts(), { work: 6, trace: 6 });
+
+  const fresh = { summary: "Must not write" };
+  const timestamps = () => db.prepare("SELECT scope, updated_at FROM work_items ORDER BY scope").all();
+  const before = timestamps();
+  for (const blank of ["", "   ", "\t\n", "\u3000"]) {
+    assert.equal((await post({ ...fresh, scope: blank })).status, 400);
+    assert.equal((await post(fresh, blank)).status, 400);
+    assert.equal((await post({ ...note, scope: blank }, scope)).status, 400);
+    assert.equal((await post({ ...note, scope }, blank)).status, 400);
+    assert.throws(() => appendWorkEvent({ ...fresh, work_id: workId, scope: blank }), /scope/i);
+  }
+  assert.equal((await post({ ...fresh, scope: null })).status, 400);
+  assert.equal((await post({ ...fresh, scope }, other.scope)).status, 400);
+  assert.equal((await post(fresh, scope, other.scope)).status, 400);
+
+  assert.deepEqual(appendWorkEvent({ ...note, work_id: workId }), omitted.body.event);
+  assert.deepEqual(appendWorkEvent({ ...note, work_id: workId, scope: ` ${other.scope} ` }), padded.body.event);
+  for (const replay of [
+    await post(note, ` ${other.scope} `),
+    await post({ ...note, scope: other.scope }, ` ${other.scope} `),
+  ]) {
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.scope, other.scope);
+    assert.deepEqual(replay.body.event, padded.body.event);
+  }
+
+  assert.deepEqual(timestamps(), before);
+  assert.deepEqual(counts(), { work: 6, trace: 6 });
 }
 
 export async function testWorkEventCommit() {
@@ -130,7 +170,7 @@ export async function testWorkEventCommit() {
     const databasePath = path.join(root, "fixture.db");
     process.env.AUGNES_DB_PATH = databasePath;
     await withOwnedDatabaseAsync(new Database(databasePath), verifyCommit);
-    console.log("work-event commit, trace recovery, keyed replay and rollback passed");
+    console.log("work-event scope isolation, commit, trace recovery, keyed replay and rollback passed");
   } finally {
     if (previous === undefined) delete process.env.AUGNES_DB_PATH;
     else process.env.AUGNES_DB_PATH = previous;

@@ -59,6 +59,12 @@ Expected:
 
 ## Local Work Event Smoke
 
+Use the same scope as the selected work item. The event endpoint accepts
+`scope` in the JSON body or query. All supplied values must be nonblank
+strings and match after trimming. An invalid scope returns HTTP 400. The
+local bridge also rejects blank scopes before sending a request. Both paths
+default to `project:augnes` only when the scope is omitted.
+
 Record a local API event before the ChatGPT Developer Mode run:
 
 ```bash

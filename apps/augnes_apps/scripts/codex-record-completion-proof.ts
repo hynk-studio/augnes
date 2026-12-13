@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   StateRuntimeActionResultKindSchema,
   StateRuntimeActionResultStatusSchema,
+  WorkScopeSchema,
   type StateRuntimeActionResultKind,
   type StateRuntimeActionResultStatus,
 } from "../src/lib/state-runtime-types.js";
@@ -147,11 +148,17 @@ function resolveEventType(
   return "note";
 }
 
+export function resolveCompletionProofScope(env: NodeJS.ProcessEnv): string {
+  const scope = WorkScopeSchema.safeParse(env.CODEX_SCOPE ?? env.AUGNES_SCOPE ?? DEFAULT_SCOPE);
+  if (!scope.success) throw new Error("The selected CODEX_SCOPE or AUGNES_SCOPE must not be blank.");
+  return scope.data;
+}
+
 function resolveCompletionProofConfig(): CompletionProofConfig {
   const apiBaseUrl = trimTrailingSlash(
     readDefaultedEnv(["AUGNES_API_BASE_URL"], DEFAULT_API_BASE_URL),
   );
-  const scope = readDefaultedEnv(["CODEX_SCOPE", "AUGNES_SCOPE"], DEFAULT_SCOPE);
+  const scope = resolveCompletionProofScope(process.env);
   const workId = normalizeWorkId(readRequiredEnv("CODEX_WORK_ID"));
   const resultSummary = readRequiredEnv("CODEX_RESULT_SUMMARY");
   const filesChanged = parseStringListEnv("CODEX_FILES_CHANGED", []);

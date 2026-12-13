@@ -622,7 +622,8 @@ export const PlanResultSchema = z
 
 export const ActionRecordResultSchema = z.record(z.unknown());
 
-export const WorkReadScopeSchema = z.string().trim().min(1);
+export const WorkScopeSchema = z.string().trim().min(1);
+export const WorkReadScopeSchema = WorkScopeSchema;
 export const WorkReadIdSchema = z.string().trim().min(1).toUpperCase();
 
 export const WorkItemSchema = z

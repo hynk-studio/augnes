@@ -32,6 +32,7 @@ import {
   VerificationEvidenceRecordsToolInputSchema,
   WorkReadIdSchema,
   WorkReadScopeSchema,
+  WorkScopeSchema,
   matchesWorkBrief,
   matchesWorkList,
   type AutonomyContractPreviewResult,
@@ -3380,7 +3381,7 @@ export function createMcpAppServer(
         title: "Record Augnes work event",
         description: "Record a human-readable event on an existing work trace anchor without committing state deltas.",
         inputSchema: {
-          scope: z.string().min(1).optional(),
+          scope: WorkScopeSchema.optional(),
           workId: z.string().min(1),
           actor: z.enum(["user", "chatgpt", "codex", "augnes_runtime"]).optional(),
           eventType: z.enum(["note", "implementation", "verification", "review", "handoff", "blocked", "decision"]).optional(),
