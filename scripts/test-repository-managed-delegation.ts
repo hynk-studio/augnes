@@ -295,6 +295,7 @@ async function main(): Promise<void> {
     await assertCancellationWithoutControllerV01(db, projectA.workspace_id);
     await assertAdapterLaunchFailureV01(db, projectA.workspace_id);
     await assertStartDecisionMismatchAndExpiryV01(db, service, projectA.workspace_id);
+    await assertStartExpiryBoundariesV01(db);
     assertExecutionEnvelopeAuthorityV01();
     await assertPlatformAndNonGitRefusalV01(db, service, projectA.workspace_id);
     await assertWindowsManagedDelegationV01(db);
@@ -366,6 +367,7 @@ async function main(): Promise<void> {
       cancellation_missing_controller_truthful: true,
       adapter_launch_failure_preserves_consumption: true,
       start_decision_mismatch_and_expiry_refused: true,
+      start_attachment_and_grant_expiry_boundaries: true,
       execution_envelope_authority_classification: true,
       cdx2b2a_schema_migration_preserved_and_upgraded: true,
       resume_checkpoint_exact_replay_and_monotonicity: true,
@@ -4102,23 +4104,87 @@ async function assertStartDecisionMismatchAndExpiryV01(
       error instanceof RepositoryManagedDelegationErrorV01 &&
       error.code === "repository_execution_decision_expired",
   );
-  const expires = Date.parse(request.granted.expires_at);
-  const invocations = invocationCount;
-  for (const boundary of ["equal", "past", "staged"] as const) {
-    const clock = expiryClock(db, expires, boundary);
-    await assert.rejects(
-      startRepositoryManagedDelegationV01(db, startInputV01(fixture, request), service, {
-        platform: "darwin",
-        now: clock.now,
-        after_attachment_consumed_inside_transaction: clock.afterWrite,
-      }),
-      { code: "repository_execution_decision_expired" },
-    );
-    assert.equal(readRepositoryExecutionDecisionRequestV01(db, request.granted.request_fingerprint)?.status, "granted");
-    assert.equal(invocationCount, invocations);
-  }
   assert.equal(readRepositoryExecutionAttachmentV01(db, fixture.attachment_id)?.lifecycle, "prepared");
   assert.equal(countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`), 0);
+}
+
+async function assertStartExpiryBoundariesV01(db: Database.Database): Promise<void> {
+  // Vary only the request time so the real attachment and grant retain their exact bindings.
+  for (const [first, skewMs] of [["grant", -298_000], ["both", 0], ["attachment", 298_000]] as const) {
+    const fixture = await createPreparedFixtureV01(
+      db, `start-expiry-${first}`, `Start expiry ${first}`, "2026-08-04T01:07:00.000Z",
+    );
+    const attachment = readRepositoryExecutionAttachmentV01(db, fixture.attachment_id);
+    assert(attachment);
+    const attachmentExpiry = Date.parse(attachment.freshness_policy.expires_at);
+    const grantExpiry = attachmentExpiry + skewMs;
+    const requestedAt = new Date(grantExpiry - 15 * 60_000).toISOString();
+    const expires = Math.min(attachmentExpiry, grantExpiry);
+    const expectedCode = first === "attachment"
+      ? "repository_delegation_attachment_expired"
+      : "repository_execution_decision_expired";
+    const before = new Date(expires - 1).toISOString();
+    const counters = { invocations: 0, cancellation_signals: 0 };
+    const service = createCancellableRepositoryServiceV01(() => before, counters, finish => finish());
+    try {
+      const request = await requestAndGrantV01(db, service, fixture, requestedAt);
+      const input = startInputV01(fixture, request);
+      const grant = readRepositoryExecutionDecisionRequestV01(db, input.decision_request_fingerprint);
+      assert(grant);
+      assert.equal(Date.parse(grant.expires_at), grantExpiry);
+      const runCount = () => countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`);
+      for (const boundary of ["equal", "past", "staged"] as const) {
+        const clock = expiryClock(db, expires, boundary);
+        let staged = false;
+        let transactionReads = 0;
+        await assert.rejects(
+          startRepositoryManagedDelegationV01(db, input, service, {
+            platform: "darwin",
+            now: () => {
+              if (db.inTransaction) transactionReads += 1;
+              return clock.now();
+            },
+            after_decision_consumed_inside_transaction: () => {
+              staged = true;
+              clock.afterWrite();
+            },
+          }),
+          { code: expectedCode },
+          `${first} expiry at ${boundary}`,
+        );
+        assert.equal(staged, boundary === "staged");
+        assert.equal(transactionReads, staged ? 2 : 1);
+        assert.deepEqual(readRepositoryExecutionAttachmentV01(db, fixture.attachment_id), attachment);
+        assert.deepEqual(readRepositoryExecutionDecisionRequestV01(db, grant.request_fingerprint), grant);
+        assert.equal(runCount(), 0);
+        assert.equal(counters.invocations, 0);
+      }
+      const started = await startRepositoryManagedDelegationV01(db, input, service, {
+        platform: "darwin", now: () => before,
+      });
+      assert.equal(started.status, "accepted");
+      await waitForTerminalV01(db, started.run_id);
+      assert.equal(counters.invocations, 1);
+      const reopened = new Database(db.name, { readonly: true });
+      try {
+        assert.equal(readRepositoryExecutionAttachmentV01(reopened, fixture.attachment_id)?.consumed_run_id, started.run_id);
+        assert.equal(readRepositoryExecutionDecisionRequestV01(reopened, grant.request_fingerprint)?.consumed_at, before);
+        const afterBoth = new Date(Math.max(attachmentExpiry, grantExpiry) + 1).toISOString();
+        const replay = await startRepositoryManagedDelegationV01(reopened, input, service, {
+          platform: "darwin", now: () => afterBoth,
+        });
+        assert.equal(replay.status, "exact_replay");
+        assert.equal(replay.run_id, started.run_id);
+        assert.equal(replay.authority.worker_started, false);
+        assert.equal(runCount(), 1);
+        assert.equal(counters.invocations, 1);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      await service.shutdown();
+    }
+  }
 }
 
 function assertExecutionEnvelopeAuthorityV01(): void {
