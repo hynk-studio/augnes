@@ -150,6 +150,7 @@ export const SemanticTransitionActions = forwardRef<
   const [gateReviewed, setGateReviewed] = useState(false);
   const [busyStep, setBusyStep] = useState<TransitionStepV01 | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const priorAdvanced = errorCode === "operator_pilot_prior_packet_already_advanced";
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const requestInFlight = useRef(false);
   const previewButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -433,6 +434,7 @@ export const SemanticTransitionActions = forwardRef<
       !selectedDecision ||
       !confirmationResponse ||
       !priorPacket ||
+      priorAdvanced ||
       !gateReviewed ||
       requestInFlight.current ||
       !tryBeginOperatorMutation()
@@ -547,7 +549,7 @@ export const SemanticTransitionActions = forwardRef<
     | "confirmation_review"
     | "application"
     | "unavailable" =
-    !selectedDecision || receipt || allBusy
+    !selectedDecision || receipt || allBusy || priorAdvanced
       ? "unavailable"
       : !preview
         ? "preview"
@@ -695,9 +697,12 @@ export const SemanticTransitionActions = forwardRef<
 
       {errorCode ? (
         <p className={styles.error} role="alert" data-vnext-transition-error={errorCode}>
-          {errorCode === "operator_pilot_prior_packet_already_advanced"
-            ? "The project has moved on. Your review is saved, but this change was not applied. Reopen the current work and review a new proposal based on it."
-            : errorCode}
+          {priorAdvanced ? (
+            <>
+              Your review is saved. This change could not be applied because the project has moved on.{" "}
+              <a href={scopedHref("/")}>Open the current work</a> and review a new proposal based on it.
+            </>
+          ) : errorCode}
         </p>
       ) : null}
       {statusMessage ? <p className={styles.success} role="status">{statusMessage}</p> : null}
@@ -817,7 +822,7 @@ export const SemanticTransitionActions = forwardRef<
             data-vnext-transition-action="apply"
             data-ai-workplane-primary-action="apply-to-project"
             data-augnes-primary-action="apply-to-project"
-            disabled={!gateReviewed || !priorPacket || allBusy}
+            disabled={!gateReviewed || !priorPacket || allBusy || priorAdvanced}
             onClick={() => void applyTransitionAndCompile()}
           >
             {busyStep === "apply" ? "Applying…" : "Apply to project"}

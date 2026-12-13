@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import type Database from "better-sqlite3";
 import {
+  VNextOperatorPilotContinuityErrorV01,
   inspectVNextOperatorPilotPacketLineagesV01,
   readCurrentProjectWorkPacketLineageV01,
 } from "./operator-pilot-project-continuity";
@@ -541,6 +542,10 @@ export function applyVNextOperatorPilotReviewedSemanticTransitionV01(
     };
   } catch (error) {
     if (db.inTransaction) db.exec("ROLLBACK");
+    if (error instanceof VNextOperatorPilotContinuityErrorV01 &&
+        error.code === "operator_pilot_current_packet_ambiguous") {
+      throw transitionError("operator_pilot_prior_packet_already_advanced", 409);
+    }
     if (!(error instanceof ProjectWorkPacketHistoryReadErrorV01)) throw error;
     if (error.reason === "read_budget_exceeded") {
       throw transitionError("operator_pilot_packet_history_bound_exceeded", 422);

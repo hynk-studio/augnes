@@ -134,6 +134,25 @@ reconstructs the resulting history before commit. A refused next revision leaves
 the preceding packets and auxiliary records intact. This does not establish that
 every packet-producing operation has identical admission behavior.
 
+### Applying reviewed changes to a project
+
+An acceptance refers to the packet used to prepare its proposal. Apply
+checks the stored predecessor and the resulting current packet in its write
+transaction. If another candidate already advanced that packet, the action
+returns a conflict. The earlier result and both reviews remain available.
+Open the current work and review a new proposal for the remaining change.
+No decision or authorization carries over automatically.
+
+A retry of a completed action returns its original direct result when its
+effect remains current. Review can show a newer packet for the same receipt
+after later selections. Both readers trace the exact predecessor on each
+step, even when other receipts occur between two selections.
+
+For a historical fork, keep the complete original and the last verified
+backup separate. Compare both branches and subsequent approvals and
+withdrawals in isolation before choosing a recovery point. Neither branch
+order nor the newest timestamp establishes which decision to retain.
+
 ### Reading a previously committed semantic result
 
 An older compiler could commit one semantic output after reading a valid
