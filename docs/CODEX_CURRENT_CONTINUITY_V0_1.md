@@ -484,13 +484,18 @@ After save, Resume and read the outlook again before choosing the next action.
 
 ### Explicit preview and save of prepared work
 
-For an already registered and selected local project with `no_current_work` and
-validated `not_defined` initialization, use
+When Resume resolves the registered local folder to one exact project with
+`no_current_work` and validated `not_defined` initialization, use
 `augnes_preview_repository_initial_work` then
 `augnes_define_repository_initial_work`. Both take `repositoryRoot`, a fresh
 Resume `expectedSnapshotBinding`, and complete `changes` (`goal`,
 `success_criteria`, `non_goals`); save also takes the returned `previewBinding`.
 The existing private preparation route uses the distinct `intent: "initial_work"`.
+The project can be inactive in Browser. This repository-bound operation leaves
+the active selection unchanged. Legacy requests without a project binding
+still require the matching active project and selection revision.
+If the folder or its registration changes during Resume, read the intended
+folder again and obtain a fresh binding before previewing.
 No selected-source input is accepted here. After creation, explicitly Resume
 and use ordinary note revision to add attributed context or external reports.
 

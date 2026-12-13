@@ -608,6 +608,10 @@ try {
     assert.equal(byName.get("augnes_preview_repository_initial_work")?.annotations?.readOnlyHint, true);
     assert.equal(byName.get("augnes_define_repository_initial_work")?.annotations?.readOnlyHint, false);
     assert.equal(byName.get("augnes_define_repository_initial_work")?.annotations?.idempotentHint, false);
+    for (const name of ["augnes_preview_repository_initial_work", "augnes_define_repository_initial_work"]) {
+      assert.match(byName.get(name).description, /inactive in Browser/u);
+      assert.match(byName.get(name).description, /expectedSnapshotBinding/u);
+    }
     assert.deepEqual(byName.get("augnes_define_repository_initial_work")?.inputSchema.properties.changes.required, ["goal", "success_criteria", "non_goals"]);
     assert.equal(Object.hasOwn(byName.get("augnes_define_repository_initial_work").inputSchema.properties.changes.properties, "sources"), false);
     assert.equal(byName.get("augnes_preview_repository_new_work")?.annotations?.readOnlyHint, true);

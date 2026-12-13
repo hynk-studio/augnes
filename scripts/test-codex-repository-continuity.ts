@@ -10,7 +10,7 @@ import { readProjectWorkRevisionEligibilityV01 } from "../lib/vnext/runtime/proj
 import { spawnSync } from "node:child_process";
 import { admitPersistedHostTaskContextPacketV01 } from "../lib/vnext/runtime/direct-native-host-round-trip";
 import { previewNewProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
@@ -20,7 +20,8 @@ import Database from "better-sqlite3";
 import { NextRequest } from "next/server";
 
 import { chooseCodexCurrentContinuityNextActionV01, readCodexCurrentContinuitySnapshotV01, readCodexProjectContinuityV01 } from "../lib/vnext/codex-current-continuity/codex-current-continuity";
-import { reviseCodexRepositoryWorkV01 } from "../lib/vnext/codex-repository-continuity/codex-repository-work-revision";
+import { initializeCodexRepositoryWorkV01, reviseCodexRepositoryWorkV01 } from "../lib/vnext/codex-repository-continuity/codex-repository-work-revision";
+import { readRepositoryRunResumeEligibilityV01 } from "../lib/vnext/repository-execution/repository-run-resume";
 import { buildPreExecutionProjectWorkRevisionPacketV01, inspectPreExecutionProjectWorkRevisionChainV01 } from "../lib/vnext/runtime/pre-execution-project-work-revision";
 import { inspectNativeHostPhysicalRootIdentityV01 } from "../lib/vnext/native-host/project-root-identity";
 import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
@@ -45,6 +46,7 @@ import {
   getOrCreateCanonicalProjectForLocalRootV01,
   getOrCreateDefaultWorkspaceIdentityV01,
   normalizeLocalProjectRootRefV01,
+  rebindCanonicalProjectLocalRootV01,
 } from "../lib/vnext/persistence/project-identity-registry";
 import {
   readActiveProjectSelectionV01,
@@ -103,6 +105,7 @@ async function main(): Promise<void> {
     }
     return;
   }
+  await assertRepositoryRebindingV01();
   await assertNewWorkPreparationV01();
   await assertCurrentSourcesRevisionDepthV01();
   await assertRepositoryResolutionMatrixV01();
@@ -1330,6 +1333,85 @@ async function assertLiveRouteAndBridgeIdentityV01(): Promise<void> {
     globalThis.fetch = originalFetch;
     process.env = originalEnvironment;
   }
+}
+
+async function assertRepositoryRebindingV01(): Promise<void> {
+  const db = databaseV01("rebind");
+  db.pragma("journal_mode = WAL");
+  const reader = new Database(db.name, { readonly: true });
+  try {
+    const { workspace_id } = workspaceV01(db);
+    const a = projectRootV01("focus"), b = projectRootV01("inactive"), moved = projectRootV01("moved");
+    const active = registerV01(db, workspace_id, a, "A", "11000000-0000-4000-8000-000000000001").project;
+    const inactive = registerV01(db, workspace_id, b, "B", "11000000-0000-4000-8000-000000000002").project;
+    selectV01(db, workspace_id, active.project_id, null, null);
+    const focus = readActiveProjectSelectionV01(db, workspace_id)!;
+    let tick = 1;
+    const clock = { now: () => new Date(Date.parse(NOW) + tick++ * 1000).toISOString() };
+    const dependencies = { ...clock, managed_start_available: () => false, read_operator_config: () => null };
+    const read = (repository_root: string, extra: Parameters<typeof readCodexRepositoryContinuityV01>[2] = {}) =>
+      readCodexRepositoryContinuityV01(reader, { repository_root, include_resume_request_binding: true }, { ...dependencies, ...extra });
+    const rebind = (project_id: string, root: string) => rebindCanonicalProjectLocalRootV01(db, {
+      workspace_id, project_id, local_root: normalizeLocalProjectRootRefV01(root, { base_path: ROOT }),
+    }, clock);
+    const unavailable = (result: Awaited<ReturnType<typeof read>>) => {
+      assert.equal(result.repository_resolution.status, "root_unavailable");
+      assert.equal(result.continuity, null);
+      assert.equal(result.resume_eligibility, null);
+      assert.equal(result.resume_request_binding, undefined);
+      assert.equal(result.browser_deep_link, null);
+    };
+    const channel = { key: "disposable-rebinding", instance_id: "instance", generation_id: "generation", repository_fingerprint: "d".repeat(64) };
+    const first = (repository_root: string, expected_snapshot_binding: string, goal: string) => ({
+      intent: "initial_work", action: "preview", repository_root, expected_snapshot_binding,
+      changes: { goal, success_criteria: ["Read back"], non_goals: [] },
+    });
+    const write = (input: unknown) => initializeCodexRepositoryWorkV01(db, input, channel, dependencies);
+    const save = (input: ReturnType<typeof first>, preview_binding: string) => write({ ...input, action: "save", preview_binding });
+    const createA = first(a, (await read(a)).continuity!.snapshot.binding!, "Keep A");
+    await save(createA, (await write(createA)).preview_binding!);
+    const workA = readProjectWorkInitializationV01(reader, active).current_work;
+    const old = first(b, (await read(b)).continuity!.snapshot.binding!, "First B");
+    const preview = await write(old);
+    let inspections = 0;
+    unavailable(await read(b, { inspect_physical_root: async root => {
+      const identity = await inspectNativeHostPhysicalRootIdentityV01(root);
+      if (root === b && ++inspections === 2) rebind(inactive.project_id, moved);
+      return identity;
+    } }));
+    assert.equal((await read(b)).repository_resolution.status, "project_not_registered");
+    const fresh = first(moved, (await read(moved)).continuity!.snapshot.binding!, "First B");
+    assert.notEqual(old.expected_snapshot_binding, fresh.expected_snapshot_binding);
+    await assert.rejects(save(old, preview.preview_binding!), /repository_unresolved/);
+    await assert.rejects(write({ ...fresh, repository_root: b }), /repository_unresolved/);
+    await assert.rejects(write({ ...old, repository_root: moved }), /refresh_required/);
+    const config = { enabled: true as const, workspace_id, project_id: inactive.project_id, operator_id: "operator:B", database_path: db.name };
+    const credential = consumeVNextLocalOperatorBootstrapV01(db, { config, clock,
+      bootstrap_token: issueVNextLocalOperatorBootstrapV01(db, { config, clock }).bootstrap_token }).credential;
+    assert.throws(() => defineInitialProjectWorkV01(db, { config, credential, clock, request: {
+      action: "define_initial_project_work", workspace_id, project_id: inactive.project_id,
+      expected_active_project_id: inactive.project_id, expected_active_selection_revision: focus.selection_revision,
+      expected_initialization_state: "not_defined", ...fresh.changes,
+    } }), /first_work_active_selection_conflict/);
+    assert.equal(readProjectWorkInitializationV01(reader, inactive).state, "not_defined");
+    assert.equal((await save(fresh, (await write(fresh)).preview_binding!)).status, "saved");
+    assert.equal((await read(moved)).continuity!.current_work.goal, "First B");
+    assert.deepEqual(readActiveProjectSelectionV01(reader, workspace_id), focus);
+    assert.deepEqual(readProjectWorkInitializationV01(reader, active).current_work, workA);
+
+    // A returned path can have a different registration revision or physical directory.
+    for (const change of [
+      () => { rebind(active.project_id, projectRootV01("away")); rebind(active.project_id, a); },
+      () => { renameSync(a, a + "-previous"); mkdirSync(a); },
+    ]) {
+      unavailable(await read(a, { read_resume_eligibility: async (...args) => {
+        const result = await readRepositoryRunResumeEligibilityV01(...args);
+        change();
+        return result;
+      } }));
+      assert.equal((await read(a)).continuity!.current_work.goal, "Keep A");
+    }
+  } finally { reader.close(); db.close(); }
 }
 
 async function assertRepositoryResolutionMatrixV01(): Promise<void> {
