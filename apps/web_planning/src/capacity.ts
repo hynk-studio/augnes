@@ -1,12 +1,12 @@
 import { inspectInitialProjectWorkDefinitionV01 } from "../../../lib/intake/work-definition";
 import { buildSelectedWorkSourceEntry, inspectSelectedWorkSources, SELECTED_WORK_SOURCE_LIMITS } from "../../../lib/intake/selected-work-source-comparison";
 import { INITIAL_PROJECT_WORK_LIMITS_V01 } from "../../../types/vnext/project-work-initialization";
-import { canonical, exact, headBinding, HISTORY_READ_BYTES, HISTORY_READ_ROWS, RELATION_BYTES, REQUEST_BYTES, validateRetainedIncorporations, type Payload, type Revision, type Scope } from "./contract";
+import { canonical, canonicalBytes, exact, headBinding, HISTORY_READ_BYTES, HISTORY_READ_ROWS, RELATION_BYTES, REQUEST_BYTES, validateRetainedIncorporations, type Payload, type Revision, type Scope } from "./contract";
 import { historyFileUsage, HISTORY_FILES, type FileInventory } from "./files";
 import { inspectEditedPayload } from "./relations";
 
 export const CAPACITY_FORMAT = "web_planning_capacity.v0.2";
-export const canonicalBytes = (value: unknown) => new TextEncoder().encode(canonical(value)).byteLength;
+export { canonicalBytes };
 const textBytes = (text: string) => canonicalBytes(text) - 2; // JSON string content, including escapes
 const code = (error: unknown) => {
   const value = (error as {code?: string})?.code;
@@ -15,7 +15,7 @@ const code = (error: unknown) => {
 const quantity = (used: number | null, limit: number) => ({used,limit,remaining:used===null?null:limit-used});
 
 /** Read-only accounting. The admission owners still enforce every save limit. */
-export function inspectDraftCapacity(scope: Scope & FileInventory, input: {definition: unknown; notes: unknown; material_edits?: unknown}, chain: Revision[] = [], histories?:Map<string,Revision[]>) {
+export function inspectDraftCapacity(scope: Scope & FileInventory, input: {definition: unknown; notes: unknown; material_edits?: unknown}, chain: Revision[] = [], histories?:Map<string,Revision[]>, historyBytes=canonicalBytes(chain)) {
   const previous=chain.at(-1);
   const issues: {code: string; note: number | null}[] = [];
   const issue = (code: string, note: number | null = null) => { issues.push({code,note}); };
@@ -76,6 +76,7 @@ export function inspectDraftCapacity(scope: Scope & FileInventory, input: {defin
     definition:quantity(definitionBytes,INITIAL_PROJECT_WORK_LIMITS_V01.definition_bytes),
     relations:quantity(relationBytes,RELATION_BYTES),
     history:{revisions:previous?.revision??0,read_row_limit:HISTORY_READ_ROWS,read_byte_limit:HISTORY_READ_BYTES,
+      rows:quantity(chain.length,HISTORY_READ_ROWS),envelope_bytes:quantity(historyBytes,HISTORY_READ_BYTES),
       file_contents:quantity(retained.contents.size,limit),file_bytes:quantity(retained.bytes,retained.byteLimit)}, noop, request_byte_limit:REQUEST_BYTES,
   };
 }

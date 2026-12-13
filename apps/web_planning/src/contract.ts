@@ -24,8 +24,11 @@ export const RELATION_COMPATIBILITY = "web-planning/2";
 export const HISTORY_READ_ROWS = 1_024;
 export const HISTORY_READ_BYTES = 1_400_000;
 export const canonicalBytes = (value: unknown) => new TextEncoder().encode(canonical(value)).byteLength;
-export function assertHistoryBudget(values: unknown[]): void {
-  if (values.length > HISTORY_READ_ROWS || canonicalBytes(values) > HISTORY_READ_BYTES) fail("history_read_budget_exceeded", 422);
+export function assertHistoryBudget(values: unknown[]): number {
+  if (values.length > HISTORY_READ_ROWS) fail("history_read_budget_exceeded", 422);
+  const bytes=canonicalBytes(values);
+  if (bytes > HISTORY_READ_BYTES) fail("history_read_budget_exceeded", 422);
+  return bytes;
 }
 export const RELATION_BYTES = 12_000;
 export const REQUEST_BYTES = 1_500_000;
@@ -261,8 +264,13 @@ export function headBinding(revision?: Revision): Binding {
 }
 export function sameBinding(a: Binding, b: Binding): boolean { return canonical(a) === canonical(b); }
 export function validateChain(scope: Scope, work_id: string, values: unknown[]): Revision[] {
+  return validateHistory(scope,work_id,values).chain;
+}
+// The capacity read can reuse this exact count without serializing the entire
+// history again. Keep the observation with the validated chain that produced it.
+export function validateHistory(scope: Scope, work_id: string, values: unknown[]) {
   if (!UUID.test(work_id) || !values.length) fail("invalid_history", 503);
-  assertHistoryBudget(values);
+  const bytes=assertHistoryBudget(values);
   const revisions: Revision[] = []; const keys = new Set();
   for (const value of values) {
     const contribution=(value as Revision)?.format===CONTRIBUTION_FORMAT;
@@ -312,7 +320,7 @@ export function validateChain(scope: Scope, work_id: string, values: unknown[]):
     revisions.push(rebuilt); keys.add(value.request_key);
   }
   historyFiles(revisions);
-  return revisions;
+  return {chain:revisions,bytes};
 }
 export function exportWork(revisions: Revision[]) {
   if(revisions.some(r=>r.files!==undefined))fail("file_export_required",409);

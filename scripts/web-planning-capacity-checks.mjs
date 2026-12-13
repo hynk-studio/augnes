@@ -10,6 +10,7 @@ export async function checkCapacity({c,scope,passed}){
  const initial={definition,notes,material_edits:edits};
  async function inspect(input,head){const r=await c.request(head?'/api/work/'+head.work_id+'/capacity':'/api/capacity',{check_id:randomUUID(),...input,...(head?{expected:headBinding(head)}:{})});assert.equal(r.status,200);return r.data;}
  let metric=await inspect(initial);const baseline=metric.selection;assert.equal(metric.fits,true,JSON.stringify(metric));assert.equal(metric.selection.used,11_947);assert.equal(metric.selection.remaining,53);
+ assert.equal(metric.history.rows.used,0);assert.equal(metric.history.envelope_bytes.used,canonicalBytes([]));
  const draft=await c.request('/api/drafts',initial);const id=draft.data.work_id;
  assert.equal((await c.request('/api/work/'+id)).status,404,'inspection and tickets do not persist');
  const first=(await c.request('/api/work/'+id+'/save',{...initial,ticket:draft.data.ticket})).data.saved;
@@ -25,6 +26,7 @@ export async function checkCapacity({c,scope,passed}){
  selected[index]={...selected[index],text:revisedCapacityNote(),provenance:'derived_interpretation'};
  const material_edits=first.sources.map((s,i)=>({dependencies:first.relations.materials.find(m=>m.source_ref===s.source_ref).dependencies.map(d=>first.sources.findIndex(n=>n.source_ref===d)),adapts:i===index?ref:null}));
  const revision={definition,notes:selected,material_edits};metric=await inspect(revision,first);assert.equal(metric.fits,true,JSON.stringify(metric));
+ assert.equal(metric.history.envelope_bytes.used,canonicalBytes(before.revisions));
  const ticket=await c.request('/api/work/'+id+'/ticket',{...revision,expected:headBinding(first)});
  const saved=await c.request('/api/work/'+id+'/save',{...revision,ticket:ticket.data.ticket});assert.equal(saved.status,200);const second=saved.data.saved;
  assert.equal(second.revision,2);assert.equal(canonicalBytes(second.sources),metric.selection.used);assert.equal(canonicalBytes(second.relations),metric.relations.used);
