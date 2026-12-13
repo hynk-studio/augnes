@@ -1771,6 +1771,8 @@ export function validateRecoveryCanonicalDatabaseV01(
             !validateRepositoryManagedResumeAttemptRelationsV01(db, attempt),
         )
       ) refuseV01();
+      // Attempt relations above check claim lifecycle and confirmed stops
+      // against the exact terminal run, step and event. Also reject orphans.
       const invalidRuntimeClaims = Number((db.prepare(`
         SELECT COUNT(*) AS count
           FROM vnext_repository_managed_resume_runtime_claims claim
@@ -1784,8 +1786,7 @@ export function validateRecoveryCanonicalDatabaseV01(
          WHERE attempt.attempt_fingerprint IS NULL
             OR history.attempt_fingerprint IS NULL
             OR claim.claim_revision < 1
-            OR (claim.claim_lifecycle = 'claimed'
-                AND attempt.attempt_state <> 'admitted_not_invoked')
+            OR claim.claimed_at <> history.claimed_at
       `).get() as { count: number }).count);
       const invalidCancellations = Number((db.prepare(`
         SELECT COUNT(*) AS count
@@ -1798,7 +1799,6 @@ export function validateRecoveryCanonicalDatabaseV01(
             OR cancellation.run_id <> attempt.run_id
             OR cancellation.attachment_id <> attempt.attachment_id
             OR cancellation.controller_generation <> attempt.resumed_controller_generation
-            OR cancellation.provider_stop_confirmed <> 0
             OR cancellation.resume_reacquisition_forbidden <> 1
       `).get() as { count: number }).count);
       const invalidClaimHistory = Number((db.prepare(`

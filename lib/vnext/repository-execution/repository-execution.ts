@@ -904,8 +904,18 @@ export function assertRepositoryExecutionDecisionUnexpiredV01(
   request: RepositoryExecutionDecisionRequestV01,
   now: string,
 ): void {
-  if (request.status !== "consumed" && !(Date.parse(now) < Date.parse(request.expires_at))) {
+  // Exact replay observes a prior consumption. A new one must fit the
+  // original request and grant even if the clock moved while taking the lock.
+  if (request.status === "consumed") return;
+  const at = Date.parse(now);
+  if (!(at < Date.parse(request.expires_at))) {
     throw new RepositoryExecutionErrorV01("repository_execution_decision_expired", 409);
+  }
+  if (request.status === "granted" && (
+    !request.granted_at ||
+    !(at >= Date.parse(request.requested_at) && at >= Date.parse(request.granted_at))
+  )) {
+    throw new RepositoryExecutionErrorV01("repository_execution_decision_stale", 409);
   }
 }
 
@@ -957,6 +967,7 @@ export function consumeRepositoryExecutionDecisionInsideTransactionV01(
     }
     return;
   }
+  assertRepositoryExecutionDecisionUnexpiredV01(input.request, input.consumed_at);
   if (!updateRepositoryExecutionDecisionInsideTransactionV01(db, {
     request_fingerprint: input.request.request_fingerprint,
     from: ["granted"],

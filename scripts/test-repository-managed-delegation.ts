@@ -104,6 +104,7 @@ import {
   LiveNativeHostRunServiceV01,
   repositoryEnvelopeDecisionV01,
 } from "../lib/vnext/runtime/live-native-host-run-service";
+import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
 import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
 import {
   migrateVNextRepositoryExecutionStoreV01,
@@ -334,11 +335,13 @@ async function main(): Promise<void> {
     const completed = await assertRepositoryManagedResumeV01(
       db, projectA.workspace_id, projectB.project_id, otherResumeBinding,
     );
-    await assertRepositoryManagedResumeCrashBoundariesV01(
-      db,
-      projectA.workspace_id,
-      completed,
-    );
+    // Keep recovery checks independent of unrelated drift fixtures above.
+    const recoveryDb = openTestDatabaseV01(path.join(ROOT, "resume-recovery.db"));
+    try {
+      await assertRepositoryManagedResumeCrashBoundariesV01(db, recoveryDb, completed);
+    } finally {
+      recoveryDb.close();
+    }
 
     await waitForTerminalV01(db, result.run_id);
     const terminal = readAutonomyRunLedgerRecord(result.run_id, { db });
@@ -2491,17 +2494,22 @@ async function prepareNextRunV01(db: Database.Database, previous: PreparedFixtur
 }
 
 async function assertRepositoryManagedResumeCrashBoundariesV01(
-  db: Database.Database,
-  workspaceId: string,
+  previousDb: Database.Database,
+  recoveryDb: Database.Database,
   completed: CompletedResumeV01,
 ): Promise<void> {
   for (const scenario of [
     "before_marker",
     "worker_lost_before_marker",
     "after_marker",
+    "marker_clock_back",
+    "marker_clock_forward",
+    "settlement_clock_back",
     "cancel_before_marker",
     "cancel_during_execution",
   ] as const) {
+    const db = scenario === "before_marker" ? previousDb : recoveryDb;
+    const openDatabase = () => openTestDatabaseV01(db.name);
     const baseMs = scenario === "before_marker"
       ? completed.nextRunTimeMs
       : scenario === "after_marker"
@@ -2513,9 +2521,10 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
     const fixture = scenario === "before_marker"
       ? await prepareNextRunV01(db, completed.fixture, at(0))
       : await createPreparedFixtureV01(db, `resume-crash-${scenario}`, `Resume Crash ${scenario}`, at(0));
+    const workspaceId = fixture.workspace_id;
     process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD = "1";
     const originalService = new LiveNativeHostRunServiceV01({
-      open_database: () => openDatabaseV01(),
+      open_database: openDatabase,
       adapter_factory: () =>
         createCanonicalRepositoryDelegationTestAdapterV01(process.env),
       runtime_instance_fingerprint: `sha256:${"1".repeat(64)}`,
@@ -2525,8 +2534,11 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
     let resumeCalls = 0;
     let resumeCancellationSignals = 0;
     let workerAvailable = true;
+    const markerDelta = scenario === "marker_clock_back" ? -1 : scenario === "marker_clock_forward" ? 1 : 0;
+    const interrupted = scenario === "after_marker" || scenario === "settlement_clock_back" || markerDelta !== 0;
     const resumedService = new LiveNativeHostRunServiceV01({
-      open_database: () => openDatabaseV01(),
+      ...(scenario === "settlement_clock_back" && { now: () => at(21_999) }),
+      open_database: openDatabase,
       adapter_factory: () => {
         const adapter = createCanonicalRepositoryDelegationTestAdapterV01(
           process.env,
@@ -2551,7 +2563,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
       runtime_generation_fingerprint: `sha256:${"4".repeat(64)}`,
       repository_execution_dependencies: { platform: "darwin" },
     });
-    const config = operatorConfig(workspaceId, fixture.project_id);
+    const config = { ...operatorConfig(workspaceId, fixture.project_id), database_path: db.name };
     try {
       const startRequest = await requestAndGrantV01(
         db,
@@ -2559,11 +2571,26 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         fixture,
         at(10_000),
       );
+      if (scenario === "cancel_before_marker") {
+        for (const delta of [-1_001, -1, "staged"] as const) {
+          let now = at(11_000 + (delta === "staged" ? 0 : delta));
+          await assert.rejects(startRepositoryManagedDelegationV01(
+            db, { ...startInputV01(fixture, startRequest), config }, originalService,
+            {
+              now: () => now, platform: "darwin",
+              after_decision_consumed_inside_transaction: () => { now = at(10_999); },
+            },
+          ), { code: "repository_execution_decision_stale" });
+          assert.equal(readRepositoryExecutionDecisionRequestV01(db, startRequest.granted.request_fingerprint)?.status, "granted");
+          assert.equal(readRepositoryExecutionAttachmentV01(db, fixture.attachment_id)?.lifecycle, "prepared");
+          assert.equal(countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`), 0);
+        }
+      }
       const started = await startRepositoryManagedDelegationV01(
         db,
-        startInputV01(fixture, startRequest),
+        { ...startInputV01(fixture, startRequest), config },
         originalService,
-        { now: () => at(12_000), platform: "darwin" },
+        { now: () => at(scenario === "cancel_before_marker" ? 11_000 : 12_000), platform: "darwin" },
       );
       assert.equal(started.status, "accepted", started.ordinary_text);
       await waitForCheckpointCountV01(db, started.run_id, 4);
@@ -2586,6 +2613,13 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         expected_run_control_revision: preparation.expected_run_control_revision!,
         decision_request_fingerprint: grant.request_fingerprint,
         decision_grant_fingerprint: grant.grant_fingerprint!,
+      };
+      const readAttempt = () => listRepositoryManagedResumeAttemptsV01(db, {
+        workspace_id: workspaceId, project_id: fixture.project_id, run_id: started.run_id,
+      })[0]!;
+      const assertRecovery = (expected: "valid" | "invalid" = "valid") => {
+        const result = validateRecoveryCanonicalDatabaseV01(db);
+        assert.equal(result.status, expected, scenario + ": " + result.code);
       };
       if (scenario === "worker_lost_before_marker") {
         delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
@@ -2668,7 +2702,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         await resumedService.shutdown();
         const replacement = (instance: string, generation: string) =>
           new LiveNativeHostRunServiceV01({
-            open_database: () => openDatabaseV01(),
+            open_database: openDatabase,
             adapter_factory: () => {
               const adapter = createCanonicalRepositoryDelegationTestAdapterV01(process.env);
               return {
@@ -2680,6 +2714,9 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
                 },
               };
             },
+            // The raced claim uses a synthetic instant after the previous
+            // wall-clock terminal run. Use that clock for its settlement too.
+            now: () => at(23_000),
             runtime_instance_fingerprint: instance,
             runtime_generation_fingerprint: generation,
             repository_execution_dependencies: { platform: "darwin" },
@@ -2784,7 +2821,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
           metadata: { ...admittedRun.metadata, host_turn_ref: originalTurn },
         }, { db });
         const incompatibleService = new LiveNativeHostRunServiceV01({
-          open_database: () => openDatabaseV01(),
+          open_database: openDatabase,
           adapter_factory: () => {
             const adapter = createCanonicalRepositoryDelegationTestAdapterV01(process.env);
             return { ...adapter, capability_version: "incompatible-resume-capability.v0.1" };
@@ -2875,27 +2912,44 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         await waitForTerminalV01(db, started.run_id);
         await serviceB.shutdown();
         await serviceC.shutdown();
-      } else if (scenario === "after_marker") {
+      } else if (interrupted) {
         delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
+        let now = at(22_000);
+        let marker: string | null = null;
+        let markerValid = false;
         const uncertain = await resumeRepositoryManagedDelegationV01(
             db,
             resumeInput,
             resumedService,
             {
-              now: () => at(22_000),
+              now: () => now,
               platform: "darwin",
+              before_invocation_marker: () => { now = at(22_000 + markerDelta); },
               after_invocation_marker: () => {
+                marker = readAttempt().provider_invocation_started_at;
+                markerValid = validateRecoveryCanonicalDatabaseV01(db).status === "valid";
                 throw new Error("simulated_crash_after_invocation_marker");
               },
             },
           );
         assert.equal(uncertain.status, "reconciliation_required");
         assert.equal(uncertain.authority.worker_started, false);
+        assert.equal(marker, markerDelta < 0 ? null : now);
+        assert.equal(markerValid, markerDelta >= 0);
+        const pending = readAttempt();
+        assert.equal(pending.attempt_state, "reconciliation_required");
+        assert.equal(pending.provider_invocation_started_at, marker);
+        assert(Date.parse(pending.updated_at) >= Date.parse(pending.admitted_at));
+        assert.equal(
+          readAutonomyRunLedgerRecord(started.run_id, { db })?.metadata.repository_resume_clock_regression_observed_at,
+          markerDelta < 0 || scenario === "settlement_clock_back" ? at(21_999) : undefined,
+        );
+        assertRecovery();
         assert.equal(resumeCalls, 0);
         replaceDecisionsV01(db, fixture, (i) => at(22_001 + i));
         await resumedService.shutdown();
         const replacementService = new LiveNativeHostRunServiceV01({
-          open_database: () => openDatabaseV01(),
+          open_database: openDatabase,
           adapter_factory: () => {
             const adapter = createCanonicalRepositoryDelegationTestAdapterV01(process.env);
             return {
@@ -2940,6 +2994,11 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
           attempt.attempt_fingerprint,
         );
         assert.equal(cancellationIntent?.provider_stop_confirmed, 0);
+        assertRecovery();
+        db.exec("SAVEPOINT false_stop");
+        db.prepare("UPDATE vnext_repository_managed_resume_cancellations SET provider_stop_confirmed = 1 WHERE attempt_fingerprint = ?").run(attempt.attempt_fingerprint);
+        assertRecovery("invalid");
+        db.exec("ROLLBACK TO false_stop; RELEASE false_stop");
         assert.equal(cancellationIntent?.resume_reacquisition_forbidden, 1);
         const cancellationReplay = await cancelRepositoryManagedDelegationV01(db, {
           config,
@@ -2960,12 +3019,24 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         await replacementService.shutdown();
       } else if (scenario === "cancel_before_marker") {
         delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
+        const before = readAutonomyRunLedgerRecord(started.run_id, { db });
+        for (const delta of [-1_001, -1, "staged"] as const) {
+          let now = at(21_000 + (delta === "staged" ? 0 : delta));
+          await assert.rejects(resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+            now: () => now, platform: "darwin",
+            after_decision_consume_inside_transaction: () => { now = at(20_999); },
+          }), { code: "repository_execution_decision_stale" });
+          assert.equal(readRepositoryExecutionDecisionRequestV01(db, grant.request_fingerprint)?.status, "granted");
+          assert.equal(readAttempt(), undefined);
+          assert.deepEqual(readAutonomyRunLedgerRecord(started.run_id, { db }), before);
+          assert.equal(resumeCalls, 0);
+        }
         const blocked = await resumeRepositoryManagedDelegationV01(
             db,
             resumeInput,
             resumedService,
             {
-              now: () => at(22_000),
+              now: () => at(21_000),
               platform: "darwin",
               after_admission_commit: () => {
                 throw new Error("cancel_before_invocation_marker");
@@ -2975,14 +3046,32 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         assert.equal(blocked.status, "blocked");
         const admitted = readAutonomyRunLedgerRecord(started.run_id, { db });
         assert(admitted);
-        const cancelled = await cancelRepositoryManagedDelegationV01(db, {
+        const cancel = () => cancelRepositoryManagedDelegationV01(db, {
           config,
           attachment_id: fixture.attachment_id,
           expected_attachment_binding_fingerprint: fixture.binding_fingerprint,
           run_id: started.run_id,
           control_revision: Number(admitted.metadata.control_revision),
         }, resumedService);
-        assert.equal(cancelled.status, "cancelled");
+        assert.equal((await cancel()).status, "cancelled");
+        assert.equal((await cancel()).status, "exact_replay");
+        const attempt = readAttempt();
+        assert.equal(attempt.admitted_at, at(21_000));
+        assert.equal(readRepositoryManagedResumeRuntimeClaimV01(db, attempt.attempt_fingerprint)?.claim_lifecycle, "released");
+        assertRecovery();
+        // Reproduce the earlier writer's untouched ownership row. No other
+        // claim is safe without the matching terminal evidence.
+        db.prepare("UPDATE vnext_repository_managed_resume_runtime_claims SET claim_lifecycle = 'claimed', updated_at = claimed_at WHERE attempt_fingerprint = ?").run(attempt.attempt_fingerprint);
+        assertRecovery();
+        const legacyReplay = await resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+          now: () => at(20_999), platform: "darwin",
+        });
+        assert.equal(legacyReplay.status, "exact_replay");
+        db.exec("SAVEPOINT legacy_claim");
+        db.prepare("UPDATE autonomy_runs SET stop_reason = 'native_host_cancelled' WHERE run_id = ?").run(started.run_id);
+        assertRecovery("invalid");
+        db.exec("ROLLBACK TO legacy_claim; RELEASE legacy_claim");
+        db.prepare("UPDATE vnext_repository_managed_resume_runtime_claims SET claim_lifecycle = 'released', updated_at = ? WHERE attempt_fingerprint = ?").run(attempt.settled_at, attempt.attempt_fingerprint);
         assert.equal(resumeCalls, 0);
         assert.equal(
           listRepositoryManagedResumeAttemptsV01(db, {
@@ -3005,7 +3094,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
           db,
           resumeInput,
           resumedService,
-          { now: () => at(22_000), platform: "darwin" },
+          { now: () => at(21_000), platform: "darwin" },
         );
         assert.equal(resumed.status, "accepted");
         assert.equal(resumeCalls, 1);
@@ -3014,7 +3103,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         const running = readAutonomyRunLedgerRecord(started.run_id, { db });
         assert(running);
         const observer = new LiveNativeHostRunServiceV01({
-          open_database: () => openDatabaseV01(),
+          open_database: openDatabase,
           adapter_factory: () =>
             createCanonicalRepositoryDelegationTestAdapterV01(process.env),
           runtime_instance_fingerprint: `sha256:${"d".repeat(64)}`,
@@ -3139,6 +3228,22 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         );
         assert.equal(terminalCancellation?.cancellation_signal_sent, 1);
         assert.equal(terminalCancellation?.provider_stop_confirmed, 1);
+        assertRecovery();
+        db.exec("SAVEPOINT drifted_stop");
+        db.prepare("UPDATE vnext_repository_managed_resume_cancellations SET controller_generation = controller_generation + 1 WHERE attempt_fingerprint = ?").run(attempt.attempt_fingerprint);
+        assertRecovery("invalid");
+        db.exec("ROLLBACK TO drifted_stop");
+        const terminalRun = readAutonomyRunLedgerRecord(started.run_id, { db })!;
+        updateAutonomyRunLedgerFields(started.run_id, {
+          metadata: { ...terminalRun.metadata, run_receipt_fingerprint: `sha256:${"0".repeat(64)}` },
+        }, { db });
+        assertRecovery("invalid");
+        db.exec("ROLLBACK TO drifted_stop; RELEASE drifted_stop");
+        const replay = await resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+          now: () => at(20_999), platform: "darwin",
+        });
+        assert.equal(replay.status, "reconciliation_required");
+        assert.equal(resumeCalls, 1);
         assert.equal((await cancelExact()).status, "exact_replay");
         assert.equal(resumeCancellationSignals, 1);
         await observer.shutdown();
@@ -5189,7 +5294,7 @@ async function createPreparedFixtureV01(
   const root = createRepositoryV01(name);
   process.env.AUGNES_TEST_FOLDER_PICKER_PATH = root;
   const picked = await pickAndInspectLocalProjectV01({
-    open_database: openDatabaseV01,
+    open_database: () => openTestDatabaseV01(db.name),
     now: () => now,
     repository_execution_dependencies: { platform: "darwin" },
   });
@@ -5464,7 +5569,11 @@ function initializeRepositoryAtPathV01(root: string, name: string): void {
 }
 
 function openDatabaseV01(): Database.Database {
-  const db = new Database(DATABASE_PATH);
+  return openTestDatabaseV01(DATABASE_PATH);
+}
+
+function openTestDatabaseV01(databasePath: string): Database.Database {
+  const db = new Database(databasePath);
   db.pragma("foreign_keys = ON");
   applyCanonicalDatabaseMigrations(db);
   return db;

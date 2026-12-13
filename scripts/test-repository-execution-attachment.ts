@@ -473,14 +473,19 @@ async function main(): Promise<void> {
       decision_request_fingerprint: adoptionGrant.request_fingerprint,
       decision_grant_fingerprint: adoptionGrant.grant_fingerprint!,
     }), /repository_execution_decision_mismatch/u);
-    const adoption = await adoptLegacyPhysicalRootBaselineV01(db, {
+    const adoptionInput = {
       workspace_id: workspaceId,
       project_id: legacy.project.project_id,
       expected_admission_fingerprint: legacyAdmission.admission_fingerprint,
       expected_observation_fingerprint: legacyAdmission.physical_root_observation_fingerprint,
       decision_request_fingerprint: adoptionGrant.request_fingerprint,
       decision_grant_fingerprint: adoptionGrant.grant_fingerprint!,
-    }, { now: () => "2026-08-04T00:00:15.000Z" });
+    };
+    await assert.rejects(adoptLegacyPhysicalRootBaselineV01(db, adoptionInput, {
+      now: () => new Date(Date.parse(adoptionGrant.requested_at) - 1).toISOString(),
+    }), { code: "repository_execution_decision_stale" });
+    // Use the browser confirmation's clock for the actual consumption.
+    const adoption = await adoptLegacyPhysicalRootBaselineV01(db, adoptionInput);
     assert.equal(adoption.status, "adopted");
     const adoptionProjection = projectPhysicalRootMutationResultV01(
       adoption,
@@ -1176,8 +1181,11 @@ async function main(): Promise<void> {
       ...rebindInput,
       expected_old_baseline_fingerprint: "sha256:stale-old-baseline",
     }, { now: () => "2026-08-04T00:00:17.660Z" }), /repository_execution_decision_mismatch/u);
-    const rebound = await rebindRepositoryExecutionRootV01(db, rebindInput, {
+    await assert.rejects(rebindRepositoryExecutionRootV01(db, rebindInput, {
       now: () => "2026-08-04T00:00:17.600Z",
+    }), { code: "repository_execution_decision_stale" });
+    const rebound = await rebindRepositoryExecutionRootV01(db, rebindInput, {
+      now: () => "2026-08-04T00:00:17.650Z",
     });
     assert.equal(rebound.status, "rebound");
     const rebindProjectionText = JSON.stringify(projectPhysicalRootMutationResultV01(

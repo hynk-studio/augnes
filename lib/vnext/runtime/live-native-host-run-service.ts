@@ -37,6 +37,10 @@ import {
   transitionRepositoryManagedResumeAttemptInsideTransactionV01,
   transitionRepositoryManagedResumeRuntimeClaimInsideTransactionV01,
 } from "@/lib/vnext/persistence/repository-execution-store";
+import {
+  reconcileManagedResumeInsideTransactionV01,
+  resumeClockOrderedV01,
+} from "@/lib/vnext/repository-execution/repository-managed-resume-clock";
 import { admitRepositoryRunResumeCheckpointV01 } from "@/lib/vnext/repository-execution/repository-run-resume";
 import type { RepositoryExecutionDependenciesV01 } from "@/lib/vnext/repository-execution/repository-execution";
 import {
@@ -1131,56 +1135,81 @@ export class LiveNativeHostRunServiceV01 {
               (candidate) => candidate.step_id === checkpoint.step_id,
             )
           : null;
-        if (!step || step.status !== "running") {
+        if (
+          !step || step.status !== "running" ||
+          step.output.repository_resume_attempt_fingerprint !== resumeAttempt.attempt_fingerprint ||
+          step.output.control_revision !== resumeAttempt.admitted_step_control_revision ||
+          input.control_revision !== resumeAttempt.admitted_run_control_revision ||
+          run.metadata.provider_resume_invocation_started !== false ||
+          !resumeRuntimeClaim || resumeRuntimeClaim.claim_lifecycle !== "claimed" ||
+          resumeRuntimeClaim.claim_revision !== run.metadata.repository_resume_runtime_claim_revision ||
+          resumeRuntimeClaim.runtime_instance_fingerprint !== run.metadata.runtime_instance_fingerprint ||
+          resumeRuntimeClaim.runtime_generation_fingerprint !== run.metadata.runtime_generation_fingerprint ||
+          resumeAttempt.resumed_controller_generation !== run.metadata.controller_generation ||
+          resumeAttempt.provider_invocation_started_at !== null
+        ) {
           refuseV01("live_host_repository_resume_cancel_claim_invalid", 409);
         }
         const observedAt = this.now();
-        if (!transitionRepositoryManagedResumeAttemptInsideTransactionV01(db, {
-          attempt_fingerprint: resumeAttempt.attempt_fingerprint,
-          from: ["admitted_not_invoked"],
-          to: "settled",
-          updated_at: observedAt,
-          settled_at: observedAt,
-          final_outcome: "cancelled",
-        })) {
-          refuseV01("live_host_repository_resume_cancel_claim_drift", 409);
+        if (!resumeClockOrderedV01(resumeAttempt, resumeRuntimeClaim, observedAt)) {
+          reconcileManagedResumeInsideTransactionV01(db, resumeAttempt, resumeRuntimeClaim, observedAt);
+          outcome = "reconciliation_required";
+        } else {
+          if (!transitionRepositoryManagedResumeRuntimeClaimInsideTransactionV01(db, {
+            attempt_fingerprint: resumeAttempt.attempt_fingerprint,
+            claim_revision: resumeRuntimeClaim.claim_revision,
+            runtime_instance_fingerprint: resumeRuntimeClaim.runtime_instance_fingerprint,
+            runtime_generation_fingerprint: resumeRuntimeClaim.runtime_generation_fingerprint,
+            from: "claimed",
+            to: "released",
+            updated_at: observedAt,
+          }) || !transitionRepositoryManagedResumeAttemptInsideTransactionV01(db, {
+            attempt_fingerprint: resumeAttempt.attempt_fingerprint,
+            from: ["admitted_not_invoked"],
+            to: "settled",
+            updated_at: observedAt,
+            settled_at: observedAt,
+            final_outcome: "cancelled",
+          })) {
+            refuseV01("live_host_repository_resume_cancel_claim_drift", 409);
+          }
+          updateAutonomyRunStepLedgerFields(step.step_id, {
+            status: "cancelled",
+            finished_at: observedAt,
+            updated_at: observedAt,
+            error_message: null,
+          }, { db });
+          updateAutonomyRunLedgerFields(run.run_id, {
+            status: "cancelled",
+            finished_at: observedAt,
+            updated_at: observedAt,
+            stop_reason: "cancelled_before_provider_resume",
+            metadata: {
+              ...run.metadata,
+              control_revision: input.control_revision + 1,
+              cancellation_requested: true,
+              worker_invoked: false,
+              provider_resume_invocation_started: false,
+              semantic_approval_created: false,
+            },
+          }, { db });
+          appendAutonomyRunLedgerEvent(buildAutonomyRunEventRecord({
+            run_id: run.run_id,
+            step_id: step.step_id,
+            event_type: "run_cancelled",
+            status: "cancelled",
+            message:
+              "The exact resumed run was cancelled before provider resume invocation.",
+            payload: {
+              worker_invoked: false,
+              provider_resume_invoked: false,
+              semantic_approval_created: false,
+            },
+            created_at: observedAt,
+          }), { db });
+          interrupt = activeController;
+          outcome = "cancelled";
         }
-        updateAutonomyRunStepLedgerFields(step.step_id, {
-          status: "cancelled",
-          finished_at: observedAt,
-          updated_at: observedAt,
-          error_message: null,
-        }, { db });
-        updateAutonomyRunLedgerFields(run.run_id, {
-          status: "cancelled",
-          finished_at: observedAt,
-          updated_at: observedAt,
-          stop_reason: "cancelled_before_provider_resume",
-          metadata: {
-            ...run.metadata,
-            control_revision: input.control_revision + 1,
-            cancellation_requested: true,
-            worker_invoked: false,
-            provider_resume_invocation_started: false,
-            semantic_approval_created: false,
-          },
-        }, { db });
-        appendAutonomyRunLedgerEvent(buildAutonomyRunEventRecord({
-          run_id: run.run_id,
-          step_id: step.step_id,
-          event_type: "run_cancelled",
-          status: "cancelled",
-          message:
-            "The exact resumed run was cancelled before provider resume invocation.",
-          payload: {
-            worker_invoked: false,
-            provider_resume_invoked: false,
-            semantic_approval_created: false,
-          },
-          created_at: observedAt,
-        }), { db });
-        interrupt = activeController;
-        outcome = "cancelled";
       } else if (
         resumeAttempt &&
         (run.status === "paused" ||
@@ -1212,18 +1241,18 @@ export class LiveNativeHostRunServiceV01 {
           cancellation_signal_sent: 0,
           updated_at: observedAt,
         });
+        // An outstanding cancellation must still forbid reacquisition when
+        // the local clock regresses. Keep its actual request time separately.
+        const orderedClock = resumeClockOrderedV01(resumeAttempt, resumeRuntimeClaim, observedAt);
         if (resumeAttempt.attempt_state !== "reconciliation_required") {
           transitionRepositoryManagedResumeAttemptInsideTransactionV01(db, {
             attempt_fingerprint: resumeAttempt.attempt_fingerprint,
             from: [resumeAttempt.attempt_state],
             to: "reconciliation_required",
-            updated_at: observedAt,
+            updated_at: orderedClock ? observedAt : resumeAttempt.updated_at,
           });
         }
-        const runtimeClaim = readRepositoryManagedResumeRuntimeClaimV01(
-          db,
-          resumeAttempt.attempt_fingerprint,
-        );
+        const runtimeClaim = resumeRuntimeClaim;
         if (runtimeClaim?.claim_lifecycle === "claimed") {
           transitionRepositoryManagedResumeRuntimeClaimInsideTransactionV01(db, {
             attempt_fingerprint: resumeAttempt.attempt_fingerprint,
@@ -1232,12 +1261,12 @@ export class LiveNativeHostRunServiceV01 {
             runtime_generation_fingerprint: runtimeClaim.runtime_generation_fingerprint,
             from: "claimed",
             to: "cancelled",
-            updated_at: observedAt,
+            updated_at: orderedClock ? observedAt : runtimeClaim.updated_at,
           });
         }
         updateAutonomyRunLedgerFields(run.run_id, {
           status: "paused",
-          updated_at: observedAt,
+          updated_at: orderedClock ? observedAt : run.updated_at,
           stop_reason: "cancellation_requested_provider_stop_unconfirmed",
           metadata: {
             ...run.metadata,
@@ -1466,13 +1495,14 @@ export class LiveNativeHostRunServiceV01 {
         } : input.before_adapter_invoke,
         on_adapter_invocation_started: input.pre_admitted_repository_resume_claim
           ? () => {
-              transitionResumeAttemptV01(db, {
+              const result = transitionResumeAttemptV01(db, {
                 attempt_fingerprint:
                   input.pre_admitted_repository_resume_claim!.attempt_fingerprint,
                 from: ["provider_resume_invocation_started"],
                 to: "controller_owned",
                 observed_at: this.now(),
               });
+              if (result === "clock_regressed") controller.cancel();
             }
           : undefined,
         on_invocation_admitted: ({ request, session_admission }) =>
@@ -2567,10 +2597,22 @@ function transitionResumeAttemptV01(
     observed_at: string;
     final_outcome?: RepositoryManagedResumeAttemptV01["final_outcome"];
   },
-): void {
+): "clock_regressed" | void {
   db.exec("BEGIN IMMEDIATE");
   try {
-    transitionRepositoryManagedResumeAttemptInsideTransactionV01(db, {
+    const current = readRepositoryManagedResumeAttemptV01(db, input.attempt_fingerprint);
+    if (!current || !input.from.includes(current.attempt_state)) {
+      db.exec("ROLLBACK");
+      return;
+    }
+    const runtimeClaim = readRepositoryManagedResumeRuntimeClaimV01(db, input.attempt_fingerprint);
+    const ordered = resumeClockOrderedV01(current, runtimeClaim, input.observed_at);
+    if (input.to === "reconciliation_required" || !ordered) {
+      reconcileManagedResumeInsideTransactionV01(db, current, runtimeClaim, input.observed_at);
+      db.exec("COMMIT");
+      return ordered ? undefined : "clock_regressed";
+    }
+    if (!transitionRepositoryManagedResumeAttemptInsideTransactionV01(db, {
       attempt_fingerprint: input.attempt_fingerprint,
       from: input.from,
       to: input.to,
@@ -2579,18 +2621,14 @@ function transitionResumeAttemptV01(
       ...(Object.hasOwn(input, "final_outcome")
         ? { final_outcome: input.final_outcome ?? null }
         : {}),
-    });
-    const runtimeClaim = readRepositoryManagedResumeRuntimeClaimV01(
-      db,
-      input.attempt_fingerprint,
-    );
+    })) refuseV01("live_host_repository_resume_attempt_drift", 409);
     if (
       runtimeClaim &&
-      (input.to === "settled" || input.to === "reconciliation_required") &&
+      input.to === "settled" &&
       (runtimeClaim.claim_lifecycle === "claimed" ||
         runtimeClaim.claim_lifecycle === "invocation_started")
     ) {
-      transitionRepositoryManagedResumeRuntimeClaimInsideTransactionV01(db, {
+      if (!transitionRepositoryManagedResumeRuntimeClaimInsideTransactionV01(db, {
         attempt_fingerprint: input.attempt_fingerprint,
         claim_revision: runtimeClaim.claim_revision,
         runtime_instance_fingerprint: runtimeClaim.runtime_instance_fingerprint,
@@ -2598,7 +2636,7 @@ function transitionResumeAttemptV01(
         from: runtimeClaim.claim_lifecycle,
         to: "released",
         updated_at: input.observed_at,
-      });
+      })) refuseV01("live_host_repository_resume_claim_drift", 409);
     }
     if (input.to === "settled" && input.final_outcome === "cancelled") {
       const attempt = readRepositoryManagedResumeAttemptV01(
