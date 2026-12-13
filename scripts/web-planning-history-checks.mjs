@@ -123,6 +123,52 @@ function observe(db,transform=value=>value,events=[]){
  const wrap=(s,sql)=>({bind(...v){return wrap(s.bind(...v),sql);},async all(){const value=await s.all();events.push({sql,rows:value.results.length});return transform(value,sql);},first(){events.push({sql});return s.first();},run(){events.push({sql});return s.run();}});
  return {prepare(sql){return wrap(db.prepare(sql),sql);},batch:db.batch.bind(db)};
 }
+async function savedCapacity(c,chain,proposal=planningDraft(chain.at(-1))) {
+ const head=chain.at(-1),{definition,notes,material_edits}=proposal;
+ const check=await c.request('/api/work/'+head.work_id+'/capacity',{expected:headBinding(head),check_id:randomUUID(),definition,notes,material_edits});
+ assert.equal(check.status,200);assert.equal(check.data.fits,true);
+ const size=canonicalBytes(chain),{rows,envelope_bytes}=check.data.history;
+ assert.deepEqual(rows,{used:chain.length,limit:HISTORY_READ_ROWS,remaining:HISTORY_READ_ROWS-chain.length});
+ assert.deepEqual(envelope_bytes,{used:size,limit:HISTORY_READ_BYTES,remaining:HISTORY_READ_BYTES-size});
+ return check.data.history;
+}
+
+// Build a synthetic prefix and reselect revision 1 with a real last save.
+export async function checkRowCapacity({server,client,c,passed}) {
+ const note={text:'Confirm the venue has step-free access. 🌿',source:'Venue review',label:'Next check',provenance:'user_declaration',observed_at:null};
+ const full=prefix(1,normalizePayload(fixtureScope,definition,[note])),first=full[0],id=first.work_id;
+ const base=normalizePayload(fixtureScope,definition,[]);
+ while(full.length<HISTORY_READ_ROWS-1)full.push(makeRevision(fixtureScope,id,headBinding(full.at(-1)),randomUUID(),base,first.recorded_at));
+ await seed(server.db,full);
+ const path='/api/work/'+id,prior=full.at(-1),ref=first.sources[0].source_ref;
+ const draft=selectHistoricalNote(planningDraft(prior),prior,first,ref);
+ draft.files=[{name:'venue.txt',role:'source',data:Buffer.from('Source for the pending check').toString('base64')}];
+ assert.equal((await savedCapacity(c,full,draft)).rows.remaining,1);
+ const commit=async(head,input)=>{
+   const prepared=await c.request(path+'/ticket',{expected:headBinding(head),...input});
+   assert.equal(prepared.status,200);
+   return c.request(path+'/save',{ticket:prepared.data.ticket,...input});
+ };
+ const last=await commit(prior,draft);assert.equal(last.status,200);
+ const head=last.data.saved;full.push(head);assertHistoryBudget(full);
+ assert.equal((await savedCapacity(c,full)).rows.remaining,0);
+ const before=(await c.request(path+'/export')).data;
+ assert.deepEqual(before.revisions,full);assert.equal(before.files[0].data,draft.files[0].data);
+ assert((await commit(head,planningDraft(head))).data.noop);
+ const changed=planningDraft(head);changed.definition.goal='Over row operation budget';
+ assert.equal((await commit(head,changed)).data.error,'history_read_budget_exceeded');
+ const fresh=await client(server),reopened=(await fresh.request(path)).data;
+ assert.deepEqual(reopened.saved.relations.materials[0].from,{...reference(first),source_ref:ref});
+ assert.deepEqual(reopened.resume.next_steps[0].basis,reference(head));assert.equal(reopened.resume.next_steps[0].text,note.text);
+ assert.deepEqual((await fresh.request(path+'/history')).data.revisions,full);
+ const preview=(await fresh.request(path+'/branch-preview',{expected:headBinding(head),intent:{reason:'Explore the venue access question separately'}})).data;
+ const branch=(await fresh.request('/api/work/'+preview.work_id+'/relation-save',{ticket:preview.ticket,intent:preview.intent})).data.saved;
+ assert.deepEqual(branch.relations.origin.source,reference(head));assert.deepEqual(branch.sources,head.sources);assert.deepEqual(branch.files,head.files);
+ assert.deepEqual((await fresh.request('/api/work/'+branch.work_id+'/export')).data.files,before.files);
+ assert.deepEqual((await fresh.request(path+'/export')).data,before);
+ passed('history: final slot, no-op and refused append, fresh revision-1 reference and next check, separate file branch and unchanged complete original export');
+ return full;
+}
 export async function checkCumulativeHistory({start,client,newWork,save,edit,passed,root,open}){
  const close=async s=>{await s.close();open.splice(open.indexOf(s),1);};
  const oldFolder=path.join(root,'schema-two');await mkdir(path.join(oldFolder,'meta'),{recursive:true});
@@ -254,8 +300,7 @@ export async function checkCumulativeHistory({start,client,newWork,save,edit,pas
  const budget=boundedDatabase(server.db);for(let i=0;i<40;i++)await budget.prepare('SELECT 1').first();assert.throws(()=>budget.prepare('SELECT 1').first(),e=>e.code==='operation_query_budget_exceeded');
  passed('history: 260-row canonical prefix, one atomic read, complete chunked reconstruction and later-chunk rollback; real >32 branch/incorporation, later-history source/target drift, replay and incomplete-observation refusals');
  // Exact count and byte boundaries, using canonical fixtures in disposable D1.
- const full=prefix(HISTORY_READ_ROWS);assertHistoryBudget(full);await seed(server.db,full);
- const fr=await c.request('/api/work/'+full[0].work_id);assert.equal(fr.status,200);
+ const full=await checkRowCapacity({server,client,c,passed});
  // Measure the actual list statements on a project containing a maximal history.
  // Body columns never enter a projection, and ordinary historical definitions/notes
  // do not leave SQLite. Missing observations must refuse the page in full.
@@ -290,15 +335,16 @@ export async function checkCumulativeHistory({start,client,newWork,save,edit,pas
  }
  console.log(JSON.stringify({work_list_discovery:{tasks:page.items.length,queries:discoveries.length,historical_rows_projected:projected,
    max_history_rows:HISTORY_READ_ROWS,file_body_queries:0,read_writes:0,partial_page_refused:true}}));
- const fedit=await edit(c,fr.data.saved,'Over row operation budget');assert.equal((await save(c,fedit)).data.error,'history_read_budget_exceeded');
- assert.equal((await c.request('/api/work/'+full[0].work_id+'/history')).data.revisions.length,HISTORY_READ_ROWS);
  const beyond=makeRevision(fixtureScope,full[0].work_id,headBinding(full.at(-1)),randomUUID(),normalizePayload(fixtureScope,definition,[]),'2026-09-20T00:00:00.000Z');await seed(server.db,[beyond]);
  assert.equal((await c.request('/api/work/'+full[0].work_id)).data.error,'history_read_budget_exceeded');
  assert.equal((await c.request('/api/works')).data.error,'history_read_budget_exceeded');
  const largePayload=normalizePayload(fixtureScope,definition,[{text:'x'.repeat(2000),source:'Synthetic bytes',provenance:'user_declaration',observed_at:null,label:'Open question'}]);
  const bytes=prefix(1,largePayload);while(canonicalBytes(bytes)<=HISTORY_READ_BYTES)bytes.push(makeRevision(fixtureScope,bytes[0].work_id,headBinding(bytes.at(-1)),randomUUID(),largePayload,'2026-09-20T00:00:00.000Z'));
  const over=bytes.pop();await seed(server.db,bytes);assert.equal((await c.request('/api/work/'+bytes[0].work_id)).status,200);
+ const byteCapacity=await savedCapacity(c,bytes);
+ assert(byteCapacity.rows.remaining>1 && byteCapacity.envelope_bytes.remaining<canonicalBytes(over)+1);
  assert.equal((await save(c,await edit(c,bytes.at(-1),definition.goal))).data.error,'history_read_budget_exceeded');
+ assert.deepEqual((await c.request('/api/work/'+bytes[0].work_id+'/export')).data,exportWork(bytes));
  await seed(server.db,[over]);assert.equal((await c.request('/api/work/'+over.work_id+'/export')).data.error,'history_read_budget_exceeded');
  const delayed=await edit(c,head,'Delayed save must not resurrect');
  assert.equal((await c.request('/api/work/'+id+'/erase',{expected:headBinding(head),confirm:'erase-whole-work'})).status,200);

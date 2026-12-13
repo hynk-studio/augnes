@@ -66,7 +66,7 @@ import { authorize, authorizeApplicant, authorizeSharedHome, mcpConnectionsEnabl
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { readJsonBody as body, requestText } from "./request-json";
-import { append, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, reconstruct, reconstructWorks, requestRevision } from "./store";
+import { append, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, readWorkHistory, reconstruct, reconstructWorks, requestRevision } from "./store";
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
@@ -612,11 +612,12 @@ export async function handle(request:Request,env:Environment,principal:Principal
       exact(input,"workspace_id,project_id,check_id,definition,notes,material_edits"+(capacity?",expected":""));
       if(!UUID.test(input.check_id))fail("invalid_check_id");
       const expected=capacity?binding(input.expected):headBinding();
-      const chain=capacity?await readWork(access,capacity[1]):[],head=chain.at(-1);
+      const history=capacity?await readWorkHistory(access,capacity[1]):undefined;
+      const chain=history?.chain??[],head=chain.at(-1);
       if(capacity && !head)fail("work_not_found",404);
       if(!sameBinding(headBinding(head),expected))fail("refresh_required",409);
       const {histories}=await selectionHistories(access,capacity?.[1]??"",input.material_edits);
-      const result=inspectDraftCapacity(access,{definition:input.definition,notes:input.notes,material_edits:input.material_edits},chain,histories);
+      const result=inspectDraftCapacity(access,{definition:input.definition,notes:input.notes,material_edits:input.material_edits},chain,histories,history?.bytes);
       if(head && !await headsCurrent(access,reference(head),reference(head)))fail("refresh_required",409);
       return json({...result,check_id:input.check_id});
     }

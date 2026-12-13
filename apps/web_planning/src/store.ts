@@ -4,7 +4,7 @@ import { projectWorkListItem, listEnvelope } from "./work-list";
 import { SCENE_FILE, validateSceneHistory } from "./scene-contract";
 import { Buffer } from "node:buffer";
 import { FILE_LIMIT, HISTORY_FILES, type FileInventory, decodeFile, digestBytes, exportFiles, historyFiles, verifiedBodies, type FileBody, type FileEntry } from "./files";
-import { assertHistoryBudget, canonical, canonicalBytes, fail, headBinding, HISTORY_READ_BYTES, HISTORY_READ_ROWS, type Binding, type Revision, type Scope, type WorkRef, UUID, validateChain, validateRetainedContext, validateRetainedIncorporations } from "./contract";
+import { assertHistoryBudget, canonical, canonicalBytes, fail, headBinding, HISTORY_READ_BYTES, HISTORY_READ_ROWS, type Binding, type Revision, type Scope, type WorkRef, UUID, validateChain, validateHistory, validateRetainedContext, validateRetainedIncorporations } from "./contract";
 // The subset of the D1 binding used here. No SQLite adapter or in-memory fallback.
 export interface Statement {
   bind(...values: (string | number | null | ArrayBuffer)[]): Statement;
@@ -83,12 +83,15 @@ async function observeWork(s: Store, id: string, forList = false) {
 function checkStoredFiles(expected:Map<string,number>,files:{digest:string;file_bytes:number}[]) {
   if(files.length!==expected.size || new Set(files.map(f=>f.digest)).size!==files.length || files.some(f=>expected.get(f.digest)!==f.file_bytes))fail("file_content_unavailable",503);
 }
-export async function readEnvelopes(s: Store, id: string): Promise<Revision[]> {
+async function readEnvelopeHistory(s: Store, id: string) {
   const {values,files}=await observeWork(s,id);
-  if(!values.length)return [];
-  const chain=validateChain(s,id,values);
-  checkStoredFiles(historyFiles(chain),files);
-  return chain;
+  if(!values.length)return {chain:[],bytes:canonicalBytes([])};
+  const history=validateHistory(s,id,values);
+  checkStoredFiles(historyFiles(history.chain),files);
+  return history;
+}
+export async function readEnvelopes(s: Store, id: string): Promise<Revision[]> {
+  return (await readEnvelopeHistory(s,id)).chain;
 }
 // Note inspection attests to the sealed planning selection, not file bytes or
 // the validity of a scene notebook. Full work, save and export keep those checks.
@@ -101,10 +104,13 @@ export async function readNoteHistory(s: Store, id: string) {
     ...(r.continuation?{continuation:r.continuation}:{}),
     ...(r.relations?{relations:{materials:r.relations.materials}}:{})}));
 }
-export async function readWork(s: Store, id: string): Promise<Revision[]> {
-  const chain=await readEnvelopes(s,id);
+export async function readWorkHistory(s: Store, id: string) {
+  const {chain,bytes}=await readEnvelopeHistory(s,id);
   if(chain.some(r=>r.files?.some(f=>f.name===SCENE_FILE)))validateSceneHistory(chain,await readFileBodies(s,chain));
-  return chain;
+  return {chain,bytes};
+}
+export async function readWork(s: Store, id: string): Promise<Revision[]> {
+  return (await readWorkHistory(s,id)).chain;
 }
 const sourceGate = `NOT EXISTS (SELECT 1 FROM web_planning_erased WHERE ${where})
   AND (SELECT MAX(revision) FROM web_planning_revision WHERE ${where}) = ?

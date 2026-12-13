@@ -2845,13 +2845,23 @@ bytes. A full replacement of a four-file, 69,216-byte bundle still adds
 the next save. The 1,024-content budget allows one new body per revision
 through the row window, provided the byte budgets also fit.
 
-**Draft capacity** shows how many
-distinct file contents and bytes are already saved, with the remaining budget for
-each. The API reports these totals in `history.file_contents` and `history.file_bytes`.
-Exchange history uses the applicable exchange byte budget. The planning fit
-still covers notes and work definition separately. Save checks the proposed file
-selection against retained history. Refusals preserve edits and identify the limiting
-quantity. The UI does not claim that a planning fit reserves file storage.
+**Draft capacity** shows saved usage, limits and remaining capacity. The API
+reports revision count in `history.rows` and canonical UTF-8 bytes for the entire
+revision array in `history.envelope_bytes`, including two bytes for an empty array.
+Both reuse the verified history read. Distinct file contents and bytes have their
+own totals in `history.file_contents` and `history.file_bytes`. Exchange history
+uses the applicable exchange byte budget. The planning fit covers notes, work
+definition and relationships. Save checks the proposed changes against all limits.
+
+The editor shows recovery options when there is at most one revision row left,
+when 5% or less of the revision byte budget remains, or when a file history limit
+is reached. Keep unsaved edits separately. **Download saved work** includes
+the saved revisions and retained files.
+Open the saved version in a new tab to review the latest selection without losing
+edits in this one. On an ordinary original, **Continue another direction** can
+start a separate work from that selection, subject to the usual admission checks.
+History and outstanding requests stay with the original. Linked stories require
+**Export both story directions** from the original work.
 
 `files.ts` owns closed file descriptors and strict base64 decoding. v0.3 adds an
 ordered `files` manifest to the fingerprinted Web revision/request. The body

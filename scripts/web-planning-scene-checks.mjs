@@ -102,5 +102,13 @@ export async function checkSceneContinuity({start,client,newWork,save,passed}){
  assert.equal((await c.request(`/api/work/${large.id}/files/1/${largeSaved.fingerprint.slice(7)}/0`)).data,'큰 원문\n'.repeat(2000));
  const malformed={...currentDraft,draft:'malformed \ud800'};
  assert.equal((await c.request(route('ticket'),{expected:headBinding(r),definition:r.definition,notes:[],files:r.files,scene:malformed})).data.error,'invalid_scene_text');
+ // An unchanged head cannot attest to old bytes. Check the same capacity
+ // read before and after a same-length fault in a deselected original.
+ const inspect=()=>c.request(route('capacity'),{expected:headBinding(r),check_id:randomUUID(),definition:r.definition,notes:[],material_edits:[]});
+ assert.equal((await inspect()).status,200);
+ const old=revised.revisions[0].files.find(f=>f.name==='manuscript.txt');
+ assert(!r.files.some(f=>f.digest===old.digest));
+ await server.db.prepare('UPDATE web_planning_file SET body=zeroblob(bytes) WHERE work_id=? AND digest=?').bind(r.work_id,old.digest).run();
+ assert.equal((await inspect()).data.error,'file_content_integrity');
  passed('scene: changed-source review refusal, real concurrent adoption has one winner, truthful missing sources, earlier scene bodies retained past 16 edits and bounded context without clipping, exact large original still accessible and malformed Unicode draft refusal');
 }
