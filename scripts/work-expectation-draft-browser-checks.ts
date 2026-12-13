@@ -17,6 +17,7 @@ export async function checkWorkExpectationDraftRecovery(tab: { eval(expression: 
     const work=()=>({workspace_id:'workspace:A',project_id:'project:A',project_work_binding:'root:'+s.version,active_selection_revision:null,current_packet:{packet_id:'packet:'+s.version,packet_fingerprint:'fingerprint:'+s.version},current_work:{goal:'Task '+s.version,success_criteria:[s.version===0?'Obsolete unopened requirement':s.version===1?'Inspect the exact source':'Recheck the exact source'],non_goals:[]}});
     window.fetch=async(url,init)=>{
       if(new Headers(init?.headers).get('Augnes-Project-Id')!=='project:A')throw Error('wrong_project_selector');
+      if(init?.method!=='POST'&&s.pendingReads)await new Promise(resolve=>s.pendingReads.push({resolve,signal:init.signal}));
       if(init?.method!=='POST')return Response.json({eligibility:{current_packet_id:work().current_packet.packet_id,current_packet_fingerprint:work().current_packet.packet_fingerprint,project_work_binding:work().project_work_binding},criteria:[{criterion:work().current_work.success_criteria[0],criterion_id:'criterion:A'}],history:[],authoring_available:true,capacity_available:true});
       const body=JSON.parse(init.body);
       if(body.action==='report_work_expectation_outcome'){
@@ -39,7 +40,10 @@ export async function checkWorkExpectationDraftRecovery(tab: { eval(expression: 
         let reportDraft=s.drafts.get(key);if(!reportDraft){reportDraft=new Map();s.drafts.set(key,reportDraft)};
         const comparison={comparison:'unknown',eligibility:'eligible',expectation:{project_id:'project:A',record_id:'expectation:A',criterion:'Protected result criterion',predicted_outcome:'satisfied'},actual_outcome:'unknown',basis:'operator_report',run_disposition:'completed',uncertainty:[],packet_href:'/',history:[],reports:s.reportVersion?[{record_id:'report:newer',revision:1,recorded_at:'2026-10-09',author:{operator_id:'operator:A'},outcome:'unknown',observation:'Newer recorded observation',applicability:'not_established'}]:[],report_allowed:true,outcome_source:'operator_report'};
         content=<WorkExpectationResult key={key} comparison={comparison} receiptId={s.receipt} receiptFingerprint={'fingerprint:'+s.receipt} selectionRevision={null} projectWorkBinding={'root:'+s.version} draft={reportDraft} onAccessRefused={refuse} onSaved={async()=>{s.reportReads++;if(s.reportReads===1)return false;s.reportSaves++;s.update();return true}}/>;
-      }else if(draft)content=<WorkExpectationPreparation key={workExpectationScopeKey(authority)} initialization={initialization} draft={draft} onAccessRefused={refuse} onRefreshCurrentWork={async()=>{s.update()}}/>;
+      }else if(draft)content=<WorkExpectationPreparation key={workExpectationScopeKey(authority)} initialization={initialization} draft={draft} onAccessRefused={refuse} onRefreshCurrentWork={async()=>{
+        if(s.pendingReads)await new Promise(resolve=>s.finishRefresh=resolve);
+        s.update();
+      }}/>;
       return <ProjectClientScopeProvider projectId="project:A">{content}</ProjectClientScopeProvider>;
     }createRoot(document.getElementById('root')).render(<Harness/>);
   `;
@@ -70,11 +74,25 @@ export async function checkWorkExpectationDraftRecovery(tab: { eval(expression: 
     assert.equal(await evaluate(`!!document.querySelector('[data-expectation-draft-conflict]')`), false);
     await set('#expectation-reason', 'A retained forecast reason'); await set('#expectation-conditions', 'A retained applicability condition');
     assert.equal(await evaluate(`expectationFixture.hasUnsaved()`), true, "Subsequent authored input needs departure protection");
+    await evaluate(`expectationFixture.pendingReads=[]`);
     await click('[data-expectation-action="save"]'); await until(`!!document.querySelector('[data-expectation-draft-conflict]')`);
     await assertDraft(); assert.equal(await evaluate(`document.querySelector('#expectation-criterion').value`), "Inspect the exact source");
     assert.equal(await evaluate(`document.querySelector('[data-expectation-action="save"]').disabled`), true);
     assert.equal(await evaluate(`expectationFixture.posts.length`), 1);
-    await review();
+    // Deliver a successful old read while the parent is refreshing the
+    // very same packet. Its response must never make the draft reviewable.
+    await until(`expectationFixture.pendingReads.length===1`);
+    await click('[data-expectation-action="refresh"]');
+    await until(`!!expectationFixture.finishRefresh`);
+    assert.equal(await evaluate(`expectationFixture.pendingReads[0].signal.aborted`), true);
+    await evaluate(`expectationFixture.pendingReads.shift().resolve()`);
+    await evaluate(`expectationFixture.finishRefresh()`);
+    await until(`expectationFixture.pendingReads.length===1`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-expectation-action="review"]')`), false);
+    assert.equal(await evaluate(`document.querySelector('[data-expectation-action="save"]').disabled`), true);
+    assert.equal(await evaluate(`expectationFixture.posts.length`), 1);
+    await evaluate(`expectationFixture.pendingReads.shift().resolve(); delete expectationFixture.pendingReads`);
+    await click('[data-expectation-action="review"]'); await assertDraft();
     assert.equal(await evaluate(`document.querySelector('[data-expectation-action="save"]').disabled`), true, "An obsolete criterion needs an explicit current selection");
     await evaluate(`(()=>{const e=document.querySelector('#expectation-criterion');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'Recheck the exact source');e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await click('[data-expectation-action="save"]'); await until(`!!document.querySelector('[data-expectation-locked]')`);
