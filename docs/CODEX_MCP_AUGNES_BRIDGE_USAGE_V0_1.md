@@ -514,10 +514,14 @@ every action and the fresh-process report consumer. This additive byte/effect
 owner preserves the narrower execution-choice and review contracts; it does not
 activate Events or inherit predecessor execution authority.
 
-When Resume reports no work in an already registered and selected local project,
+When Resume resolves one registered local project exactly and reports no work history,
 use `augnes_preview_repository_initial_work` with the exact snapshot binding and
 complete definition in `changes`, then `augnes_define_repository_initial_work`
 with the same normalized definition/binding and returned `previewBinding`.
+The project can be inactive in Browser. Keep the active project selected.
+Legacy calls without a project binding still check the active project and
+selection revision. If the folder or registration changes, repeat Resume and
+preview for the intended folder with its fresh binding.
 This defines the first ordinary work without Browser login. It does not register
 or select a project, acquire execution authority or mark anything complete.
 Preview writes nothing; save authenticates independently and refuses stale or

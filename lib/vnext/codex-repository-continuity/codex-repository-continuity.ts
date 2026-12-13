@@ -17,6 +17,7 @@ import { getLiveNativeHostRunServiceV01 } from "@/lib/vnext/runtime/live-native-
 import {
   listCanonicalProjectsWithRootsV01,
   normalizeLocalProjectRootRefV01,
+  readCanonicalProjectWithRootV01,
   readDefaultWorkspaceIdentityV01,
   type CanonicalProjectRegistrationV01,
 } from "@/lib/vnext/persistence/project-identity-registry";
@@ -53,6 +54,14 @@ export async function resolveCodexRepositoryProjectV01(
   input: { repository_root: string },
   dependencies: Partial<CodexRepositoryResolutionDependenciesV01> = {},
 ): Promise<CodexRepositoryProjectResolutionV01> {
+  return (await inspectRepositoryMatchV01(db, input, dependencies)).resolution;
+}
+
+async function inspectRepositoryMatchV01(
+  db: Database.Database,
+  input: { repository_root: string },
+  dependencies: Partial<CodexRepositoryResolutionDependenciesV01>,
+) {
   if (
     typeof input.repository_root !== "string" ||
     !path.isAbsolute(input.repository_root) ||
@@ -88,7 +97,27 @@ export async function resolveCodexRepositoryProjectV01(
     }
   }
   if (physicalMatches.length === 1) {
-    return resolvedV01(workspace.workspace_id, physicalMatches[0]!);
+    const registration = physicalMatches[0]!;
+    const resolution = resolvedV01(workspace.workspace_id, registration);
+    // Retain the observed identity privately. No filesystem details cross the bridge.
+    const stillCurrent = async () => {
+      const registeredRoot = registration.root_binding.local_root.normalized_path;
+      try {
+        for (const root of new Set([normalizedRoot, registeredRoot])) {
+          if (!samePhysicalIdentityV01(suppliedIdentity, await inspect(root))) return false;
+        }
+      } catch {
+        return false;
+      }
+      // Finish all asynchronous probes before checking the registration revision.
+      return db.transaction(() => {
+        if (readDefaultWorkspaceIdentityV01(db)?.workspace_id !== workspace.workspace_id) return false;
+        const latest = readCanonicalProjectWithRootV01(db, registration.project);
+        return latest !== null && canonicalizeProtocolValueV01(latest.root_binding) ===
+          canonicalizeProtocolValueV01(registration.root_binding);
+      })();
+    };
+    return { resolution, stillCurrent };
   }
   if (physicalMatches.length > 1) return unresolvedV01("project_ambiguous");
   return unresolvedV01("project_not_registered");
@@ -109,9 +138,8 @@ export async function readCodexRepositoryContinuityV01(
   if (parseStrictIsoTimestampV01(generatedAt) === null) {
     throw new Error("codex_repository_continuity_generated_at_invalid");
   }
-  const resolution = await resolveCodexRepositoryProjectV01(db, input, {
-    inspect_physical_root: dependencies.inspect_physical_root,
-  });
+  const match = await inspectRepositoryMatchV01(db, input, dependencies);
+  const { resolution } = match;
   if (resolution.status !== "resolved_exact") {
     return unavailableProjectionV01(generatedAt, resolution.status);
   }
@@ -142,6 +170,10 @@ export async function readCodexRepositoryContinuityV01(
       ? (binding) => { resumeRequestBinding = binding; }
       : undefined,
   });
+  if (!("stillCurrent" in match) || !await match.stillCurrent()) {
+    return unavailableProjectionV01(generatedAt, "root_unavailable",
+      "The repository root or its registration changed or became unavailable. Read repository continuity again.");
+  }
   // A terminal attachment may belong to an older packet. Current continuity
   // verifies the result binding and any outstanding review for this packet.
   const resumeRelevant = (resumeEligibility.status !== "unavailable" ||
@@ -213,8 +245,8 @@ function resolvedV01(
 
 function unresolvedV01(
   status: Exclude<CodexRepositoryResolutionStatusV01, "resolved_exact" | "companion_unavailable">,
-): CodexRepositoryProjectResolutionV01 {
-  return { status, workspace_id: null, project_id: null, registration: null };
+) {
+  return { resolution: { status, workspace_id: null, project_id: null, registration: null } };
 }
 
 function samePhysicalIdentityV01(
@@ -227,11 +259,12 @@ function samePhysicalIdentityV01(
 function unavailableProjectionV01(
   generatedAt: string,
   status: Exclude<CodexRepositoryResolutionStatusV01, "resolved_exact">,
+  rootMessage?: string,
 ): CodexRepositoryContinuityV01 {
   const messages: Record<typeof status, string> = {
     project_not_registered: "This physical repository is not registered as an Augnes project.",
     project_ambiguous: "More than one registered Augnes project maps to this physical repository.",
-    root_unavailable: "The supplied repository root is unavailable or is not a directory.",
+    root_unavailable: rootMessage ?? "The supplied repository root is unavailable or is not a directory.",
     repository_input_invalid: "A valid absolute local repository root is required.",
     companion_unavailable: "The live Augnes Companion is unavailable.",
   };
