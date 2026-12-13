@@ -772,6 +772,12 @@ AUGNES_CORE_MODE=mock
 This uses `MockAugnesCoreAdapter` for the nine legacy tools without a live legacy
 Core backend. The two work-read tools still require the state-runtime backend.
 
+Mock `search` labels its sample data in the response text and sets
+`structuredContent.mode` to `mock`. Try `auth` for the sample casefile,
+`boundary` for the packet or `healthcheck` for the repo entry. A query with
+no match in the requested scope returns an empty `results` array. For example,
+searching for `auth` with `scope: ["repo"]` returns no results.
+
 ### File mode
 
 File mode adds file-backed read paths for the nine legacy tools: `get_working_view`, `open_casefile`, `search`, `fetch`, `get_continuity_report`, `get_boundary_packet`, `explain_strategy`, `get_governance_audit`, and `navigate_repo`:

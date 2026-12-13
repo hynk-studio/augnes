@@ -284,6 +284,12 @@ function assertSanitizerContract() {
     repoNodeId: "repo-keep",
     nested: {
       apiKey: "remove-me",
+      rawPrompt: "remove-me",
+      authority: {
+        changes_operator_session: false,
+        calls_provider: false,
+        calls_provider_or_thread_resume: false,
+      },
       runId: "remove-me",
       threadId: "remove-me",
       workspaceId: "remove-me",
@@ -306,6 +312,7 @@ function assertSanitizerContract() {
     snapshotId: "snapshot-keep",
     repoNodeId: "repo-keep",
     nested: {
+      authority: {},
       augnesId: "augnes-keep",
     },
     items: [

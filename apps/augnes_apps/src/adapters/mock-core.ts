@@ -38,17 +38,15 @@ const docs: FetchResult[] = [
 
 export class MockAugnesCoreAdapter implements AugnesCoreAdapter {
   async search(query: string, scope?: SearchScope[]): Promise<SearchResult[]> {
-    const lower = query.toLowerCase();
-    const results = docs
+    const lower = query.trim().toLowerCase();
+    if (!lower) return [];
+
+    return docs
       .filter((doc) => {
         const scopeOk = !scope?.length || scope.some((s) => doc.metadata?.kind === s || (s === "repo" && doc.metadata?.source === "repo"));
         return scopeOk && `${doc.id} ${doc.title} ${doc.text}`.toLowerCase().includes(lower);
       })
       .map((doc) => ({ id: doc.id, title: doc.title, url: doc.url }));
-
-    return results.length
-      ? results
-      : docs.map((doc) => ({ id: doc.id, title: doc.title, url: doc.url }));
   }
 
   async fetch(id: string): Promise<FetchResult | null> {

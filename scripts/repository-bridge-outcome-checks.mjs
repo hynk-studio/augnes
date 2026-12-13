@@ -132,11 +132,27 @@ export async function assertRepositoryBridgeOutcomes(root, repositoryRoot, adapt
           const result = await call(read);
           if (kind === expected) {
             assert.equal(result.structuredContent?.resume_eligibility?.next_action?.kind, kind);
+            assert.deepEqual(result.structuredContent.authority, base.authority);
+            assert.deepEqual(result.structuredContent.continuity.authority, base.continuity.authority);
+            assert.deepEqual(result.structuredContent.resume_eligibility.authority, REPOSITORY_RUN_RESUME_ELIGIBILITY_AUTHORITY_V01);
             assert.ok(result.content[0].text.includes(label));
             if (status === "resume_ready") assert.equal(result.structuredContent.resume_request_binding, fingerprint("a"));
           }
           else assert.equal(result.isError, true, status + " must reject " + kind);
         }
+      }
+      for (const corrupt of [
+        value => { value.authority.calls_provider = true; },
+        value => { value.continuity.authority.changes_operator_session = "false"; },
+        value => { value.resume_eligibility.authority.calls_provider_or_thread_resume = { session_id: "private-session" }; },
+        value => { value.continuity.authority.raw_prompt = "private-prompt"; },
+      ]) {
+        const invalid = structuredClone(base);
+        corrupt(invalid);
+        reply = () => Response.json(invalid, { headers: routeResponse.headers });
+        const refused = await call(read);
+        assert.equal(refused.isError, true);
+        assert.doesNotMatch(JSON.stringify(refused), /private-session|private-prompt/u);
       }
       let prepared;
       reply = async request => {
