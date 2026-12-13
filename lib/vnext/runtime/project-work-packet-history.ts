@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { assertVNextCoreRecordMatchesProtocolPayloadBindingV01, iterateVNextCoreRecordsV01 } from "../persistence/durable-semantic-store";
+import { assertVNextCoreRecordMatchesProtocolPayloadBindingV01, iterateVNextCoreRecordsV01, readVNextCoreRecordV01 } from "../persistence/durable-semantic-store";
 import { validateTaskContextPacketV01 } from "../task-context-packet";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
 
@@ -14,15 +14,37 @@ export class ProjectWorkPacketHistoryReadErrorV01 extends Error {
   }
 }
 
+function createPacketBudgetCheck() {
+  let records = 0;
+  let bytes = 0;
+  return (payload: unknown) => {
+    records++;
+    bytes += Buffer.byteLength(JSON.stringify(payload));
+    if (records > PROJECT_WORK_HISTORY_READ_BUDGET_V01.records || bytes > PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes)
+      throw new ProjectWorkPacketHistoryReadErrorV01("read_budget_exceeded");
+  };
+}
+
+/** The caller owns the immediate transaction through insertion. An existing
+ * identity can only replay or conflict at the Core writer, never add a row.
+ * Stream project payloads without repeating the operator's lineage checks. */
+export function assertProjectWorkPacketAppendFitsV01(db: Database.Database, packet: TaskContextPacketV01) {
+  const scope = { workspace_id: packet.workspace_id, project_id: packet.project_id, record_kind: "task_context_packet" as const };
+  if (readVNextCoreRecordV01(db, { ...scope, record_id: packet.packet_id })) return;
+  const check = createPacketBudgetCheck();
+  check(packet);
+  for (const record of iterateVNextCoreRecordsV01(db, { ...scope, order: "oldest_first" })) {
+    check(record.payload);
+  }
+}
+
 /** Caller owns a synchronous read transaction. Reuse the Core owner's indexed
  * 64-row keyset pages; do not interpret a full first page as complete history. */
 export function readProjectWorkPacketHistoryV01(db: Database.Database, scope: { workspace_id: string; project_id: string }) {
   const records = [];
-  let bytes = 0;
+  const check = createPacketBudgetCheck();
   for (const record of iterateVNextCoreRecordsV01(db, { ...scope, record_kind: "task_context_packet", order: "oldest_first" })) {
-    bytes += Buffer.byteLength(JSON.stringify(record.payload));
-    if (records.length >= PROJECT_WORK_HISTORY_READ_BUDGET_V01.records || bytes > PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes)
-      throw new ProjectWorkPacketHistoryReadErrorV01("read_budget_exceeded");
+    check(record.payload);
     const packet = record.payload as TaskContextPacketV01;
     if (validateTaskContextPacketV01(packet, { evaluated_at: packet?.generated_at ?? "" }).status !== "valid")
       throw new ProjectWorkPacketHistoryReadErrorV01("packet_invalid");

@@ -534,7 +534,13 @@ export function applyVNextOperatorPilotReviewedSemanticTransitionV01(
     };
   } catch (error) {
     if (db.inTransaction) db.exec("ROLLBACK");
-    throw error;
+    if (!(error instanceof ProjectWorkPacketHistoryReadErrorV01)) throw error;
+    if (error.reason === "read_budget_exceeded") {
+      throw transitionError("operator_pilot_packet_history_bound_exceeded", 422);
+    }
+    throw transitionError(error.reason === "packet_invalid"
+      ? "operator_pilot_compiled_packet_invalid"
+      : "operator_pilot_compiled_packet_envelope_mismatch", 422);
   }
 }
 
@@ -1424,18 +1430,7 @@ function findExistingCompiledPacket(
 ): TaskContextPacketV01 | null {
   // The caller owns the apply transaction. Use the same complete, bounded
   // packet history as the project resume path, including for exact replay.
-  let history: ReturnType<typeof readProjectWorkPacketHistoryV01>;
-  try {
-    history = readProjectWorkPacketHistoryV01(db, transition.receipt);
-  } catch (error) {
-    if (!(error instanceof ProjectWorkPacketHistoryReadErrorV01)) throw error;
-    if (error.reason === "read_budget_exceeded") {
-      throw transitionError("operator_pilot_packet_history_bound_exceeded", 422);
-    }
-    throw transitionError(error.reason === "packet_invalid"
-      ? "operator_pilot_compiled_packet_invalid"
-      : "operator_pilot_compiled_packet_envelope_mismatch", 422);
-  }
+  const history = readProjectWorkPacketHistoryV01(db, transition.receipt);
   const matches: TaskContextPacketV01[] = [];
   const expectedPriorRef = {
     ref_version: "external_ref.v0.1" as const,

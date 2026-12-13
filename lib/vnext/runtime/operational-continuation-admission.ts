@@ -28,6 +28,10 @@ import {
 import type { VNextLocalRuntimeClockV01 } from "@/lib/vnext/runtime/local-runtime-clock";
 import { readProjectWorkInitializationV01 } from "@/lib/vnext/runtime/project-work-initialization";
 import {
+  assertProjectWorkPacketAppendFitsV01,
+  ProjectWorkPacketHistoryReadErrorV01,
+} from "@/lib/vnext/runtime/project-work-packet-history";
+import {
   SourceLinkedOperationalContinuationLineageErrorV01,
   createOperationalContinuationAdmissionV01,
   inspectSourceLinkedOperationalContinuationLineageV01,
@@ -150,6 +154,7 @@ export function admitSourceLinkedOperationalContinuationV01(
       request_fingerprint: requestFingerprint,
     });
     const packetB = exact.continuation.candidate_task_context_packet_b;
+    assertProjectWorkPacketAppendFitsV01(db, packetB);
     const packetWrite = insertVNextCoreRecordV01(db, {
       record_kind: "task_context_packet",
       record_id: packetB.packet_id,
@@ -208,6 +213,9 @@ export function admitSourceLinkedOperationalContinuationV01(
     return resultV01("inserted", admission, packetB, sessionAdmission);
   } catch (error) {
     if (db.inTransaction) db.exec("ROLLBACK");
+    if (error instanceof ProjectWorkPacketHistoryReadErrorV01 && error.reason === "read_budget_exceeded") {
+      refuse("operational_continuation_packet_history_bound_exceeded");
+    }
     if (
       error instanceof OperationalContinuationAdmissionErrorV01 ||
       error instanceof SourceLinkedOperationalContinuationLineageErrorV01 ||

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  writeFileSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ import {
 import {
   insertVNextCoreRecordV01,
   readVNextCoreRecordV01,
+  countVNextCoreRecordsV01,
   listVNextSemanticStateEntriesV01,
 } from "../lib/vnext/persistence/durable-semantic-store";
 import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
@@ -57,6 +59,12 @@ import {
 import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
 import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
 import { readVNextOperatorPilotReviewWindowConfigV01 } from "../lib/vnext/runtime/operator-pilot-review-window-config-v0-1";
+import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
+import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
+import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
+import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
+import { compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
+import { PROJECT_WORK_HISTORY_READ_BUDGET_V01 } from "../lib/vnext/runtime/project-work-packet-history";
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 
 const root = mkdtempSync(path.join(tmpdir(), "augnes-fresh-action-session-"));
@@ -140,16 +148,7 @@ function prepareFixture() {
     receipt,
     { primary_delta_type: "agent_plan_delta" },
   );
-  insertVNextCoreRecordV01(db, {
-    record_kind: "task_context_packet",
-    record_id: packet.packet_id,
-    workspace_id: config.workspace_id,
-    project_id: config.project_id,
-    fingerprint: packet.integrity.fingerprint,
-    payload: packet,
-    created_at: packet.generated_at,
-    idempotency_key: null,
-  });
+  putPacket(db, packet);
   admitStructuredRunReceiptV01(db, receipt);
   insertVNextCoreRecordV01(db, {
     record_kind: "episode_delta_proposal",
@@ -357,7 +356,124 @@ function sessionFault(
   }
 }
 
+const packetBytes = (packet: TaskContextPacketV01) => Buffer.byteLength(JSON.stringify(packet));
+
+function putPacket(db: Database.Database, packet: TaskContextPacketV01) {
+  insertVNextCoreRecordV01(db, {
+    record_kind: "task_context_packet",
+    record_id: packet.packet_id,
+    workspace_id: packet.workspace_id,
+    project_id: packet.project_id,
+    fingerprint: packet.integrity.fingerprint,
+    idempotency_key: null,
+    payload: packet,
+    created_at: packet.generated_at,
+  });
+  return packetBytes(packet);
+}
+
+function checkSemanticPacketHistory(f: Fixture) {
+  applyCanonicalDatabaseMigrations(f.db);
+  const { gate_record: gate, session_admission } = confirm(f, f.a, f.preview(f.a));
+  const credential = session_admission.credential;
+  // Ordinary generic packets have no semantic ancestry. Vary the UTF-8 size
+  // without changing the reviewed proposal, approval, or compiler inputs.
+  const filler = (n: number, bytes = 0) => buildTaskContextPacketV01({
+    ...genericCliBuilderInputFixture,
+    workspace_id: f.config.workspace_id,
+    project_id: f.config.project_id,
+    task: {
+      ...genericCliBuilderInputFixture.task,
+      goal: `Budget ${n}:${"가".repeat(Math.floor(bytes / 3))}${"x".repeat(bytes % 3)}`,
+    },
+  });
+  // Measure the actual compiler output in an isolated control. Replays
+  // across the former history boundary must keep both original identities.
+  const control = new Database(f.db.serialize());
+  let expected: ReturnType<typeof apply>;
+  try {
+    control.transaction(() => {
+      for (let n = 1; n <= 126; n++) putPacket(control, filler(n));
+    })();
+    expected = apply({ ...f, db: control }, credential, gate);
+    let current = expected.session_admission.credential;
+    for (const count of [128, 129, 130]) {
+      if (count > 128) putPacket(control, filler(count));
+      const replay = apply({ ...f, db: control }, current, gate);
+      assert.equal(countVNextCoreRecordsV01(control, { record_kind: "task_context_packet" }), count);
+      assert.equal(replay.status, "exact_replay");
+      assert.equal(replay.packet_status, "exact_replay");
+      assert.deepEqual(replay.later_packet, expected.later_packet);
+      assert.deepEqual(replay.transition_receipt, expected.transition_receipt);
+      current = replay.session_admission.credential;
+    }
+  } finally { control.close(); }
+
+  // Fill a common prefix and adjust only packet 177 by one byte.
+  const outputBytes = packetBytes(expected.later_packet);
+  const limit = PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes;
+  let occupied = packetBytes(f.packet);
+  const overhead = packetBytes(filler(176));
+  const padding = Math.floor((limit - occupied - outputBytes) / 176) - overhead;
+  f.db.transaction(() => {
+    for (let n = 1; n <= 175; n++) occupied += putPacket(f.db, filler(n, padding));
+  })();
+  for (const remaining of [outputBytes, outputBytes - 1]) {
+    const database_path = path.join(root, `packet-history-${remaining}.db`);
+    writeFileSync(database_path, f.db.serialize(), { mode: 0o600 });
+    const db = new Database(database_path, { fileMustExist: true });
+    const branch = { ...f, db, config: { ...f.config, database_path } };
+    try {
+      db.pragma("foreign_keys = ON");
+      const last = filler(176, limit - remaining - occupied - overhead);
+      assert.equal(occupied + putPacket(db, last), limit - remaining);
+      if (remaining === outputBytes) {
+        const applied = apply(branch, credential, gate);
+        assert.equal(applied.status, "applied");
+        assert.equal(applied.packet_status, "inserted");
+        assert.deepEqual(applied.later_packet, expected.later_packet);
+        assert.deepEqual(applied.transition_receipt, expected.transition_receipt);
+        const replay = apply(branch, applied.session_admission.credential, gate);
+        assert.equal(replay.status, "exact_replay");
+        assert.equal(replay.packet_status, "exact_replay");
+        assert.deepEqual(replay.later_packet, applied.later_packet);
+        assert.deepEqual(replay.transition_receipt, applied.transition_receipt);
+        const input = {
+          workspace_id: f.config.workspace_id,
+          project_id: f.config.project_id,
+          prior_packet: f.packet,
+          transition_receipt_id: applied.transition_receipt.transition_receipt_id,
+          transition_receipt_fingerprint: applied.transition_receipt.integrity.fingerprint,
+          expiry_policy: { mode: "explicit" as const, expires_at: applied.later_packet.expires_at },
+          clock: f.clock,
+        };
+        assert.equal(compileTaskContextPacketFromPersistedSemanticStateV01(db, input).status, "exact_replay");
+        const full = db.serialize();
+        assert.throws(() => compileTaskContextPacketFromPersistedSemanticStateV01(db, {
+          ...input, prior_packet: applied.later_packet,
+        }), /project_work_history_read_budget_exceeded/);
+        assert(full.equals(db.serialize()));
+      } else {
+        const before = db.serialize();
+        assert.throws(() => apply(branch, credential, gate), {
+          code: "operator_pilot_packet_history_bound_exceeded", status: 422,
+        });
+        assert(before.equals(db.serialize()), "Refusal preserves all records, heads, projections, gate and nonce");
+        authenticateVNextLocalOperatorSessionV01(db, { config: branch.config, clock: f.clock, credential });
+      }
+    } finally { db.close(); }
+    const reopened = new Database(database_path, { readonly: true, fileMustExist: true });
+    try {
+      const packets = countVNextCoreRecordsV01(reopened, { ...f.config, record_kind: "task_context_packet" });
+      assert.equal(packets, remaining === outputBytes ? 178 : 177);
+      assert.equal(validateRecoveryCanonicalDatabaseV01(reopened).status, "valid");
+    } finally { reopened.close(); }
+  }
+  cases.push("semantic_packet_history_exact_fit_replay_and_atomic_overflow_refusal");
+}
+
 try {
+  fixture(checkSemanticPacketHistory);
   fixture((f) => {
     const original = structuredClone(f.decision);
     assert.equal(f.preview(f.a).preview_is_write, false);

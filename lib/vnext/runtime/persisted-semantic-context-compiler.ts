@@ -1,5 +1,6 @@
 import { SELECTED_SOURCE_INSPECTION, PROSPECTIVE_PREPARATION_PACKET } from "../prospective-agenda";
 import type Database from "better-sqlite3";
+import { assertProjectWorkPacketAppendFitsV01 } from "./project-work-packet-history";
 
 import {
   readVNextLocalRuntimeClockNowV01,
@@ -486,6 +487,7 @@ function compileTaskContextPacketInternalV01(
       throw new Error("compiled_packet_transition_lineage_ambiguous");
     }
   }
+  assertProjectWorkPacketAppendFitsV01(db, laterPacket);
   const write = insertVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",
     record_id: laterPacket.packet_id,
