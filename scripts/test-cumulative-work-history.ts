@@ -22,7 +22,7 @@ import { recallRetainedWorkSources } from "../lib/intake/retained-work-source-re
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 import { buildTaskContextPacketV01, validateTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
 import { hasAutonomyRunAdmissionForPreparation } from "../lib/autonomy/runner-ledger";
-import { readProjectWorkPacketHistoryV01, PROJECT_WORK_HISTORY_READ_BUDGET_V01 } from "../lib/vnext/runtime/project-work-packet-history";
+import { assertProjectWorkPacketAppendFitsV01, readProjectWorkPacketHistoryV01, PROJECT_WORK_HISTORY_READ_BUDGET_V01 } from "../lib/vnext/runtime/project-work-packet-history";
 
 const core = (db: Database.Database) => db.prepare("SELECT * FROM vnext_core_records ORDER BY rowid").all() as any[];
 const authority = (db: Database.Database) => canonical(["autonomy_runs", "autonomy_run_steps", "autonomy_run_events", "vnext_project_automation_controls"]
@@ -217,12 +217,19 @@ export function cumulativeReadBudgets(h: any) {
         while ((dimension === "records" ? count + 1 : bytes + Buffer.byteLength(JSON.stringify(next))) <= PROJECT_WORK_HISTORY_READ_BUDGET_V01[dimension]) {
           const validation = validateTaskContextPacketV01(next, { evaluated_at: next.generated_at });
           assert.equal(validation.status, "valid", canonical(validation));
+          if (dimension === "records" && count + 1 === PROJECT_WORK_HISTORY_READ_BUDGET_V01.records) {
+            assertProjectWorkPacketAppendFitsV01(f.db, next);
+          }
           put(next); bytes += Buffer.byteLength(JSON.stringify(next)); next = packet(++count);
         }
       })();
       assert(count <= PROJECT_WORK_HISTORY_READ_BUDGET_V01.records && bytes <= PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes);
       assert.equal(f.db.transaction(() => readProjectWorkPacketHistoryV01(f.db, f).length)(), count);
       assert.equal(hasAuthoredSuccessorOfPacketV01(f.db, f, "fixture:no-successor"), false);
+      f.db.transaction(() => {
+        assertProjectWorkPacketAppendFitsV01(f.db, packet(count - 1)); // existing identity
+        assert.throws(() => assertProjectWorkPacketAppendFitsV01(f.db, next), /history_read_budget_exceeded/);
+      }).immediate();
       put(next);
       const before = f.db.serialize();
       assert.throws(() => hasAuthoredSuccessorOfPacketV01(f.db, f, "fixture:no-successor"), /history_read_budget_exceeded/);
