@@ -4213,10 +4213,12 @@ context refuses stale use. History is retained and recovery validates each merge
 snapshot from its retained input corpora. Removing a source requires deliberate
 new selection; withdrawal/configuration removal retains existing refusal semantics.
 
-The optional question mode remains a zero-model bounded lexical projection. It
-removes fixed English function words, matches any retained word and orders distinct
-word overlap before stable identity. It exposes query interpretation and the same
-whole-group/output bounds; literal query semantics are unchanged. Neither ranking,
+The optional `question` and `korean` modes are zero-model lexical projections.
+Both remove fixed English function words, match any retained word and order
+distinct word overlap before stable identity. Only `korean` applies NFC and
+the [bounded Hangul particle rule](../SELECTED_SOURCE_RETRIEVAL.md#korean-word-matching)
+to query and searchable text. Both expose interpreted terms and retain the same
+original groups and output bounds. Literal query semantics are unchanged. Neither ranking,
 recency nor similarity declares applicability, supersession or absence beyond the
 selection. Unresolved statements/corrections remain consumer review material.
 

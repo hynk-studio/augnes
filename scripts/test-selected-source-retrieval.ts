@@ -17,6 +17,7 @@ import { EXTERNAL_MARKER, externalToolDescription } from '../plugins/augnes-oper
 import { scopeKey, validateExternalStore } from '../lib/vnext/persistence/external-response-store.mjs';
 import { canonical, hashBytes, EXTERNAL_VERSION } from '../lib/vnext/external-response-rules.mjs';
 import { SELECTED_CORPUS_VERSION, SELECTED_RETRIEVAL_LIMITS, parseSelectedCorpus, inspectSelectedCorpus, retrieveSelectedSources } from '../lib/vnext/selected-source-retrieval.mjs';
+import { retrieveForSuccessor, retrieveCollectionForSuccessor, recheckBeforeUse } from './selected-source-use.mjs';
 
 const root = process.cwd(), start = performance.now();
 const owner = createCanonicalTestResourceRoot('ag-resource-test-', { shortSocketPaths: true });
@@ -87,6 +88,66 @@ async function refuses(action: () => Promise<any>, pattern: RegExp) {
   const before = canonical(db.prepare('SELECT * FROM vnext_external_records ORDER BY ref').all());
   await assert.rejects(action, pattern);
   assert.equal(canonical(db.prepare('SELECT * FROM vnext_external_records ORDER BY ref').all()), before);
+}
+async function checkKoreanLookup(prior: any, successor: any, other: any) {
+  const original = '결제 오류 원인\n날 API 신용카드';
+  const material = await put(prior, 'checkout.txt', original, 'selected-material.v1', 'text/plain');
+  const checkout = await publishMaterials(prior, successor, 'checkout', [material], 'Checkout', 'checkout-prior');
+  const corpus_ref = await corpus(successor, [checkout]);
+  const read = (action: string, data: object) => op(successor, action, data);
+  const particles = '결제의 오류가 발생한 원인은?';
+  const stale = await retrieveForSuccessor(read, corpus_ref, particles, 'korean');
+  assert.equal(stale.matching_groups, 1);
+  const statement = '승인을 보류했습니다.'.normalize('NFD');
+  const current = await op(prior, 'read');
+  const correction = await op(prior, 'correct', { key: 'checkout-status', target_ref: checkout.experience_ref,
+    topic: 'Status', statement, targets: [scopeKey(successor.scope)],
+    source_refs: [current.sources.find((s: any) => s.source_locator === 'note-ref:checkout').source_binding] }, current.material_basis);
+  await refuses(() => recheckBeforeUse(read, stale, particles), /selected_source_basis_changed/);
+
+  const plain = await retrieveForSuccessor(read, corpus_ref, '결제 오류 원인');
+  assert.equal(plain.query_mode, 'literal');
+  assert.equal(plain.returned_groups, 1);
+  const lookup = (query: string, query_mode = 'korean') => read('retrieve_sources', {
+    corpus_ref, expected_corpus_binding: plain.corpus_binding, query, query_mode });
+  for (const query of [particles, '결제 오류 원인'.normalize('NFD')]) {
+    assert.equal((await lookup(query, 'literal')).matching_groups, 0);
+    assert.equal((await lookup(query, 'question')).matching_groups, 0);
+    const found = await lookup(query);
+    assert.equal(found.query_mode, 'korean');
+    assert.deepEqual(found.results, plain.results);
+    assert.equal(found.scanned_utf8_bytes, plain.scanned_utf8_bytes);
+    assert.equal(found.result_utf8_bytes, plain.result_utf8_bytes);
+    assert.deepEqual(await recheckBeforeUse(read, found, query), found);
+  }
+  assert.equal((await lookup('결제 오류의 원인은?', 'question')).matching_groups, 1, 'one unchanged word still matches');
+  assert.deepEqual((await lookup(particles)).query_terms, ['결제', '오류', '발생한', '원인']);
+  assert.deepEqual((await lookup('결제가 결제를 결제는 결제와 결제에서 원인이 원인을 원인과 원인에')).query_terms, ['결제', '원인']);
+  for (const [source, query, term] of [['어린이', '어린이가', '어린이'], ['어린이가', '어린이', '어린']]) {
+    // The second group matches both forms. It must tie the first, not outrank it.
+    const groups = [source.normalize('NFD'), query, '어린이집'].map((title, i) => ({
+      experience: { ref: 'sha256:' + String(i).repeat(64), payload: { title } }, corrections: [], materials: [],
+    }));
+    const found = retrieveSelectedSources({ binding: plain.corpus_binding, groups }, query, plain.corpus_binding, 'korean');
+    assert.deepEqual(found.query_terms, [term]);
+    assert.deepEqual(found.results, groups.slice(0, 2));
+  }
+  const corrected = await lookup('승인이');
+  assert.deepEqual(corrected.results, plain.results, 'a decomposed correction alone retrieves the entire original group');
+  assert.equal(corrected.results[0].materials[0].base64, Buffer.from(original).toString('base64'));
+  assert.equal(corrected.results[0].corrections[0].ref, correction.record.ref);
+  assert.equal(corrected.results[0].corrections[0].payload.statement, statement);
+  for (const term of ['신용', '결제일', '결제은', '원인는', '날은', 'API는', '결제를를'])
+    assert.equal((await lookup(term)).matching_groups, 0, term);
+  for (const invalid of ['?!', '결제\n원인', '하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉'])
+    await refuses(() => lookup(invalid), /selected_source_query_invalid/);
+  await refuses(() => lookup('가'.repeat(81).normalize('NFD')), /external_invalid_input/);
+  await refuses(() => lookup('결제', 'unknown'), /selected_source_query_invalid/);
+  await refuses(() => op(other, 'retrieve_sources', { corpus_ref, query: particles, query_mode: 'korean',
+    expected_corpus_binding: plain.corpus_binding }), /external_access_refused/);
+  await op(prior, 'withdraw', { ref: correction.record.ref, target_key: scopeKey(successor.scope) });
+  await refuses(() => lookup(particles), /selected_source_context_unavailable/);
+  checks.push('opt-in Korean word matching, decomposed query and correction, false-match controls, exact group bytes, binding and share checks');
 }
 async function consumer(label: string, p: any, c: string, task: any) {
   const child = createCanonicalTestResourceDirectory(path.join(owner.root, label));
@@ -205,6 +266,9 @@ async function main() {
   const bounded = retrieveSelectedSources({ corpus_ref: expanded, binding: full.corpus_binding, groups: [large], scanned_utf8_bytes: 0, scanned_materials: 0 }, codingTask.query, full.corpus_binding);
   assert.equal(bounded.returned_groups, 0); assert.equal(bounded.truncated, true);
   assert.equal(bounded.omitted_matching_groups, 1, 'never split a correction/condition group');
+  const koreanBound = retrieveSelectedSources({ corpus_ref: expanded, binding: full.corpus_binding, groups: [large], scanned_utf8_bytes: 0, scanned_materials: 0 }, codingTask.query, full.corpus_binding, 'korean');
+  assert.equal(koreanBound.omitted_matching_groups, 1);
+  assert.deepEqual(koreanBound.results, []);
   const countBound = retrieveSelectedSources({ corpus_ref: expanded, binding: full.corpus_binding,
     groups: Array(5).fill(completeGroup), scanned_utf8_bytes: 0, scanned_materials: 0 }, codingTask.query, full.corpus_binding);
   assert.equal(countBound.returned_groups, 4); assert.equal(countBound.omitted_matching_groups, 1);
@@ -225,6 +289,14 @@ async function main() {
   const selectedAnswer = await op(successor, 'retrieve_sources', question);
   assert(selectedAnswer.results.some((g: any) => g.experience.ref === duration.experience_ref && g.corrections.length === 1));
   assert.equal(selectedAnswer.query_mode, 'question');
+  const ranked = await retrieveCollectionForSuccessor((action: string, data: object) => op(successor, action, data),
+    selection.collection_ref, 'supplied duration', 'korean');
+  assert.equal(ranked.query_mode, 'korean');
+  assert.equal(ranked.results[0].experience.ref, duration.experience_ref);
+  assert.equal(ranked.matching_groups, 6);
+  assert.equal(ranked.returned_groups, 4);
+  assert.equal(ranked.omitted_matching_groups, 2);
+  assert.equal(ranked.truncated, true);
 
   // Real private HTTP route contract without starting or adopting a service.
   Object.assign(process.env, { AUGNES_RUNTIME_CHILD_ROLE: 'ui', AUGNES_RUNTIME_INSTANCE_ID: 'fixture', AUGNES_RUNTIME_GENERATION_ID: 'fixture-generation',
@@ -243,6 +315,7 @@ async function main() {
   assert.deepEqual((await collectionRoute.json()).results, selectedAnswer.results);
   checks.push('private authenticated route delivers identical bytes; unauthenticated route refuses; ordinary tool exposes action');
 
+  await checkKoreanLookup(prior, successor, other);
   const searchable = ['text/markdown; charset=utf-8', 'Text/Plain;charset=UTF-8', 'TEXT/JAVASCRIPT', 'Application/JSON; profile="a;b"; Charset="UTF-8"'];
   const opaque = ['application/octet-stream', 'text/html; charset=utf-8', 'text/plain; charset=iso-8859-1', 'invalid'];
   const fixtures = [];
@@ -260,7 +333,7 @@ async function main() {
   const latin1Group = await publishMaterials(prior, successor, 'ambiguous-media', latin1Refs, 'Media types', 'media-prior');
   const mediaCorpus = await corpus(successor, [mediaGroup, latin1Group]);
   const mediaBinding = (await op(successor, 'inspect_corpus', { corpus_ref: mediaCorpus })).corpus_binding;
-  for (const query_mode of ['literal', 'question']) {
+  for (const query_mode of ['literal', 'question', 'korean']) {
     for (const f of fixtures) {
       const response = await route(true, { corpus_ref: mediaCorpus, expected_corpus_binding: mediaBinding, query: f.term, query_mode });
       assert.equal(response.status, 200);
@@ -278,7 +351,7 @@ async function main() {
   const invalidUtf8 = await publishMaterials(prior, successor, 'invalid-utf8', [invalidRef], 'Media types', 'media-prior');
   const invalidCorpus = await corpus(successor, [invalidUtf8]);
   await refuses(() => query(successor, invalidCorpus, '은하수'), /selected_source_text_invalid/);
-  checks.push('body-only MIME matches preserve bytes and metadata in both query modes; opaque or ambiguous encodings leave other sources searchable; invalid UTF-8 refuses');
+  checks.push('body-only MIME matches preserve bytes and metadata in all query modes; opaque or ambiguous encodings leave other sources searchable; invalid UTF-8 refuses');
 
   const backup = path.join(owner.root, 'backup.db'); await db.backup(backup);
   const restored = new Database(backup); validateExternalStore(restored); restored.close();
