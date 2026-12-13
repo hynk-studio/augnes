@@ -92,7 +92,7 @@ import {
 import type { VNextLocalOperatorPilotConfigV01 } from "../lib/vnext/runtime/local-operator-session";
 import { initialProjectWorkIdempotencyKeyV01 } from "../lib/vnext/runtime/initial-project-work-context";
 import {
-  inspectPreExecutionProjectWorkRevisionChainV01,
+  inspectHistoricalProjectWorkRevisionLineagesV01,
   preExecutionProjectWorkRevisionIdempotencyKeyV01,
 } from "../lib/vnext/runtime/pre-execution-project-work-revision";
 import {
@@ -1435,7 +1435,9 @@ function validateInitialProjectWorkGenesisV01(
   }
   for (const scope of scopes.values()) {
     try {
-      inspectPreExecutionProjectWorkRevisionChainV01(db, scope);
+      inspectHistoricalProjectWorkRevisionLineagesV01(db, {
+        ...scope, enabled: true, operator_id: "recovery-read", database_path: db.name,
+      });
     } catch {
       refuseV01("database_canonical_invariant_failed");
     }

@@ -398,6 +398,12 @@ async function assertCompletedCardMarkup(
   const reviewLink = 'a[data-review-result-link="true"]';
 
   const { home } = await homeWith(delegated, receipt);
+  const timestamps = home.querySelectorAll("time[datetime]");
+  assert(timestamps.length > 0, "A saved result must have an observed time");
+  for (const time of timestamps) {
+    assert.equal(time.textContent.trim(), time.getAttribute("datetime"),
+      "Server markup must preserve the recorded instant until browser hydration");
+  }
   const card = home.querySelector(completed);
   assert.equal(card?.getAttribute("data-delegated-work-summary"), "result_ready");
   const link = card?.querySelector(reviewLink);

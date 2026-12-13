@@ -32,7 +32,7 @@ import {
   VNextOperatorPilotWorkbenchLineageErrorV01,
   readVNextOperatorPilotProposalDurableLineageV01,
 } from "@/lib/vnext/runtime/operator-pilot-workbench-lineage";
-import { projectVNextOperatorPilotContinuityV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
+import { inspectOperatorContinuityForDisplayV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   VNextOperatorStrategicAdvantageTransferErrorV01,
   resolveVNextOperatorStrategicCostAvailabilityV01,
@@ -153,7 +153,7 @@ export function createVNextOperatorSemanticReviewHandlersV01(
                   proposal: proposal.proposal,
                   clock: options.clock,
                 }),
-              project_continuity: projectVNextOperatorPilotContinuityV01(reader, {
+              project_continuity: inspectOperatorContinuityForDisplayV01(reader, {
                 config,
                 clock: options.clock,
               }),
@@ -179,7 +179,7 @@ export function createVNextOperatorSemanticReviewHandlersV01(
           status: "proposal_list",
           proposals: listVNextOperatorPilotSemanticReviewsV01(reader, reviewInput),
           project_verify_reconciliation: reconciliation,
-          project_continuity: projectVNextOperatorPilotContinuityV01(reader, {
+          project_continuity: inspectOperatorContinuityForDisplayV01(reader, {
             config,
             clock: options.clock,
           }),

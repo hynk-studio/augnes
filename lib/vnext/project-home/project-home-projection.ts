@@ -62,7 +62,7 @@ import {
 import { inspectVNextOperatorPilotCandidateAdmissionWithReadSessionV01 } from "@/lib/vnext/runtime/operator-pilot-policy";
 import {
   inspectVNextOperatorPilotPacketLineageV01,
-  projectVNextOperatorPilotContinuityV01,
+  inspectOperatorContinuityForDisplayV01,
   resolveVNextOperatorPilotPendingContextUseReviewV01,
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
@@ -1547,7 +1547,7 @@ function composeProjectAttentionV01(input: {
   const pendingContextUseReview = input.operator_config
     ? resolveVNextOperatorPilotPendingContextUseReviewV01(input.db, {
         config: input.operator_config,
-        continuity: projectVNextOperatorPilotContinuityV01(input.db, {
+        continuity: inspectOperatorContinuityForDisplayV01(input.db, {
           config: input.operator_config,
           clock: { now: () => input.evaluation_timestamp },
         }),

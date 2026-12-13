@@ -63,6 +63,7 @@ import {
 } from "@/lib/vnext/automation/local-project-root-verification-profile";
 import {
   inspectVNextOperatorPilotPacketLineageV01,
+  inspectOperatorContinuityForDisplayV01,
   projectVNextOperatorPilotContinuityV01,
   resolveVNextOperatorPilotPendingContextUseReviewV01,
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
@@ -688,7 +689,7 @@ export function readBoundedAutomationCycleProjectionV01(
   input: { config: VNextLocalOperatorPilotConfigV01; observed_at: string; host: HostContractV01 },
 ): BoundedAutomationCycleProjectionV01 {
   const resolved = resolveBoundedAutomationAdmissionV01(db, input);
-  const continuity = projectVNextOperatorPilotContinuityV01(db, {
+  const continuity = inspectOperatorContinuityForDisplayV01(db, {
     config: input.config,
     clock: { now: () => input.observed_at },
   });

@@ -1,5 +1,5 @@
 import { isOrdinarySuccessorRevisionV01, inspectOrdinarySuccessorRevisionLineagesV01 } from "./authored-successor-revision";
-import { readProjectWorkPacketHistoryV01 } from "./project-work-packet-history";
+import { ProjectWorkPacketHistoryReadErrorV01, readProjectWorkPacketHistoryV01, readProjectWorkPacketProjectionInputsV01 } from "./project-work-packet-history";
 import { isStatelessTerminalSuccessor, inspectStatelessTerminalSuccessor, terminalAuthorshipKey } from "./stateless-terminal-authorship";
 import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "./stateless-review-disposition";
 import { AUTHORED_SUCCESSOR_TASK_V01 } from "@/lib/vnext/authored-successor-task";
@@ -70,6 +70,7 @@ import {
   inspectInitialProjectWorkPacketLineageV01,
 } from "@/lib/vnext/runtime/initial-project-work-context";
 import {
+  inspectHistoricalProjectWorkRevisionLineagesV01,
   inspectPreExecutionProjectWorkRevisionLineagesV01,
   PreExecutionProjectWorkRevisionErrorV01,
   preExecutionProjectWorkRevisionIdempotencyKeyV01,
@@ -289,7 +290,16 @@ export function projectVNextOperatorPilotContinuityV01(
     clock?: VNextLocalRuntimeClockV01;
   },
 ): VNextOperatorPilotProjectContinuityV01 {
-  return db.transaction(() => projectContinuitySnapshotV01(db, input))();
+  return db.transaction(() => projectContinuitySnapshotV01(db, input, "strict"))();
+}
+
+/** Display only. Queue, launch, wake, preparation and replay must still
+ * require their original complete-history read, even after recovery. */
+export function inspectOperatorContinuityForDisplayV01(
+  db: Database.Database,
+  input: { config: VNextLocalOperatorPilotConfigV01; clock?: VNextLocalRuntimeClockV01 },
+): VNextOperatorPilotProjectContinuityV01 {
+  return db.transaction(() => projectContinuitySnapshotV01(db, input, "display"))();
 }
 
 function projectContinuitySnapshotV01(
@@ -298,6 +308,7 @@ function projectContinuitySnapshotV01(
     config: VNextLocalOperatorPilotConfigV01;
     clock?: VNextLocalRuntimeClockV01;
   },
+  mode: "strict" | "display",
 ): VNextOperatorPilotProjectContinuityV01 {
   assertVNextDurableSemanticStoreSchemaV01(db);
   const now = readVNextLocalRuntimeClockNowV01(
@@ -321,7 +332,7 @@ function projectContinuitySnapshotV01(
     proposalCache.set(id, proposal);
     return proposal;
   };
-  const readers = packetLineageReadersInsideReadV01(db, input.config);
+  const readers = packetLineageReadersInsideReadV01(db, input.config, mode);
   const { readTransition } = readers;
   const receiptDecisionKeys = new Set<string>();
   let latestReceipt: StateTransitionReceiptV01 | null = null;
@@ -380,7 +391,7 @@ function projectContinuitySnapshotV01(
     throw continuityError("operator_pilot_target_head_bound_exceeded", 422);
   }
   validateTargetHeads(targetHeads, readTransition);
-  const latestPacketBinding = currentPacketInsideReadV01(db, input.config, readers);
+  const latestPacketBinding = currentPacketInsideReadV01(db, input.config, readers, mode);
   const latestPacket = latestPacketBinding?.packet ?? null;
   // Validate every page, including older records unrelated to the current task.
   // Keep only the last match in the existing (created_at, record_id) order.
@@ -525,7 +536,7 @@ export function inspectVNextOperatorPilotPacketLineagesV01(
 /** Private to a synchronous transaction owned by either of its two callers. Nothing
  * escapes that invocation or survives a write; strict and nullable callers keep
  * their own failure handling. Packet-specific checks still run for every entry. */
-function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
+function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01, mode: "strict" | "display") {
   let revisions: { value: Map<string, ReturnType<typeof inspectPreExecutionProjectWorkRevisionLineagesV01>[number]> } | { error: unknown } | undefined;
   const ordinary = new Map<string, AuthoredSuccessorPacketLineageV01>();
   let ordinaryFailure: { error: unknown } | undefined;
@@ -541,7 +552,12 @@ function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNext
       return found;
     }
     if (!revisions) {
-      try { revisions = { value: new Map(inspectPreExecutionProjectWorkRevisionLineagesV01(db, config).map(r => [r.packet.packet_id, r])) }; }
+      try {
+        const inspect = mode === "display"
+          ? inspectHistoricalProjectWorkRevisionLineagesV01
+          : inspectPreExecutionProjectWorkRevisionLineagesV01;
+        revisions = { value: new Map(inspect(db, config).map(r => [r.packet.packet_id, r])) };
+      }
       catch (error) { revisions = { error }; }
     }
     if ("error" in revisions) throw revisions.error;
@@ -562,7 +578,7 @@ function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNext
 /** One synchronous snapshot per public read. Reuse successful state and
  * immutable receipt checks across history, target heads and packets. Never
  * carry a reader or a result into another request or database. */
-function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
+function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01, mode: "strict" | "display" = "strict") {
   let transitionSession: VNextSemanticTransitionRelationReadSessionV01 | undefined;
   const readTransition: VNextSemanticTransitionRelationReadSessionV01 = (source) => {
     transitionSession ??= createValidatedVNextSemanticTransitionRelationReadSessionV01(db, config);
@@ -586,7 +602,7 @@ function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextL
       });
     },
     readTransition,
-    ...revisionLineageReaderInsideReadV01(db, config),
+    ...revisionLineageReaderInsideReadV01(db, config, mode),
     validateSemanticState: () => entries ??= validateCurrentSemanticState(db, config, readTransition),
   };
 }
@@ -1103,15 +1119,35 @@ export function readCurrentProjectWorkPacketLineageV01(db: Database.Database, co
   return db.transaction(() => currentPacketInsideReadV01(db, config, packetLineageReadersInsideReadV01(db, config)))();
 }
 
+/** Projection only. A successful historical semantic write could have used up
+ * the last bytes after reading its input. Never infer currentness from ordering:
+ * prove the scoped packet, prior, receipt and state with the normal inspector.
+ * A generic tail, a stale result or a second overflow stays unavailable. */
+export function readOperatorPacketProjectionV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01) {
+  const { records, separate } = readProjectWorkPacketProjectionInputsV01(db, config);
+  if (!separate) return { records, transition: null };
+  const inspection = inspectVNextOperatorPilotPacketLineageV01(db, {
+    config, packet_id: separate.record_id, packet_fingerprint: separate.fingerprint,
+  });
+  if (inspection.lineage_kind !== "semantic_transition" || !inspection.projection_current ||
+      inspection.packet.compatibility.source_contracts.includes(VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01) ||
+      !records.some(r => r.record_id === inspection.prior_packet.packet_id && r.fingerprint === inspection.prior_packet.packet_fingerprint)) {
+    throw new ProjectWorkPacketHistoryReadErrorV01("read_budget_exceeded");
+  }
+  return { records, transition: inspection };
+}
+
 function currentPacketInsideReadV01(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
   readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
+  mode: "strict" | "display" = "strict",
 ) {
   readers.assertSchema();
   // Preserve the scoped lookup and idempotency check even for filtered
   // history. Only the history owner supplies a validated payload here.
-  const lineages = readProjectWorkPacketHistoryV01(db, config)
+  const projection = mode === "display" ? readOperatorPacketProjectionV01(db, config) : null;
+  const lineages = (projection?.records ?? readProjectWorkPacketHistoryV01(db, config))
     .map((record) => loadPacket(db, config, record.record_id, record.fingerprint, record.packet))
     .filter(
       (packet) =>
@@ -1128,8 +1164,10 @@ function currentPacketInsideReadV01(
         ),
     )
     .map((packet) => inspectLoadedLineageV01(db, { config }, packet, readers));
+  if (projection?.transition) lineages.push(projection.transition);
   const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(lineages);
-  if (ambiguous) throw continuityError("operator_pilot_current_packet_ambiguous", 409);
+  if (ambiguous || (projection?.transition && current !== projection.transition))
+    throw continuityError("operator_pilot_current_packet_ambiguous", 409);
   return current;
 }
 
