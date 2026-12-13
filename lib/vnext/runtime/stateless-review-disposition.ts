@@ -257,7 +257,7 @@ export function prepareLinkedStatelessWork(db: Database.Database, input: { confi
     const prior = packetFrom(db, input.config, d.binding.packet_id, d.binding.packet_fingerprint);
     let binding: Pick<ReplacementMaterial, "selection_revision" | "project_work_binding">;
     if (input.expected_project_work_binding !== undefined) {
-      check(reviewSha(input.expected_project_work_binding) === readProjectWorkBindingV01(db, input.config), "replacement_project_binding_changed");
+      check(reviewSha(input.expected_project_work_binding) === readProjectWorkBindingV01(db, input.config, admission.action_observed_at), "replacement_project_binding_changed");
       binding = { project_work_binding: input.expected_project_work_binding as string };
     } else {
       const active = readActiveProjectSelectionV01(db, input.config.workspace_id);

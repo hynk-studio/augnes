@@ -310,7 +310,7 @@ function requestFrom(value: unknown): Request {
 function compileMaterial(db: Database.Database, config: Config, raw: unknown, at: string, requireOmissions: boolean) {
   const request = requestFrom(raw), h = readTerminalAttemptHistory(db, config, request.predecessor.run_id);
   check(equal(request.predecessor, h.binding) && !stateOf(h.run).recovery_suspended, "terminal_authorship_history_changed");
-  const binding = readProjectWorkBindingV01(db, config);
+  const binding = readProjectWorkBindingV01(db, config, at);
   check(binding, "terminal_authorship_project_binding_unavailable");
   const { review, observed } = prepareMaterial(db, config, request.material, at);
   const notes = request.notes.map(n => {

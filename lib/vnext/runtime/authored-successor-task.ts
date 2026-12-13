@@ -418,7 +418,7 @@ export function defineAuthoredSuccessorTaskInsideTransactionV01(db: Database.Dat
   check(root.root_fingerprint === request.expected_root_fingerprint, "root_changed");
   assertExpectedPacketDirection(db, input.config, expectedDirection, auth.action_observed_at);
   const selection = readActiveProjectSelectionV01(db, input.config.workspace_id);
-  if (request.expected_project_work_binding !== undefined) check(request.expected_project_work_binding === readProjectWorkBindingV01(db, input.config), "project_binding_changed");
+  if (request.expected_project_work_binding !== undefined) check(request.expected_project_work_binding === readProjectWorkBindingV01(db, input.config, auth.action_observed_at), "project_binding_changed");
   else check(selection?.project_id === input.config.project_id && selection.selection_revision === request.expected_active_selection_revision, "selection_changed");
   if (request.revalidation || request.selected_sources) assertRevalidatedHistoryCurrent(db, input.config, request, auth.action_observed_at);
   else {

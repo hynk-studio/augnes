@@ -82,6 +82,7 @@ export class ProjectWorkInitializationErrorV01 extends Error {
 
 export interface ProjectWorkInitializationDependenciesV01 {
   root_available?: (root: string) => boolean;
+  evaluated_at?: string;
   /** Only the authenticated work review requests historical source names and omission reasons. */
   include_result_basis?: boolean;
 }
@@ -98,7 +99,7 @@ export function readProjectWorkInitializationV01(
 }
 
 export function readProjectWorkForReviewV01(db: Database.Database, scope: { workspace_id: string; project_id: string }, at: string): ProjectWorkInitializationV01 {
-  const { projection, packet } = readProjectWorkInitializationSnapshotV01(db, scope, { include_result_basis: true });
+  const { projection, packet } = readProjectWorkInitializationSnapshotV01(db, scope, { include_result_basis: true, evaluated_at: at });
   if (!packet || !hasProspectiveInput(packet)) return projection;
   try {
     const direction = readPacketDirectionInterpretation(db, packet, at);
@@ -201,7 +202,7 @@ export function defineInitialProjectWorkInsideTransactionV01(
       input.scope.workspace_id,
     );
     if (request.expected_project_work_binding !== undefined &&
-      request.expected_project_work_binding !== readProjectWorkBindingV01(db, input.scope)) refuse("first_work_project_binding_changed", 409);
+      request.expected_project_work_binding !== readProjectWorkBindingV01(db, input.scope, sessionAdmission.action_observed_at)) refuse("first_work_project_binding_changed", 409);
     if (request.expected_project_work_binding === undefined && (
       active?.project_id !== request.expected_active_project_id ||
       active.selection_revision !== request.expected_active_selection_revision

@@ -118,7 +118,7 @@ export function readProjectWorkRevisionEligibilityStrictV01(
       reason: "project_unavailable",
     });
   }
-  const projectWorkBinding = readProjectWorkBindingV01(db, input);
+  const projectWorkBinding = readProjectWorkBindingV01(db, input, dependencies.evaluated_at);
   Object.assign(activeBinding, { project_work_binding: projectWorkBinding });
   const rootAvailable =
     dependencies.root_available ?? rootAvailableSynchronouslyV01;
@@ -329,7 +329,7 @@ export function revisePreExecutionProjectWorkInsideTransactionV01(
     input.scope.workspace_id,
   );
   if (request.expected_project_work_binding !== undefined &&
-    request.expected_project_work_binding !== readProjectWorkBindingV01(db, input.scope)) refuse("work_revision_project_binding_changed", 409);
+    request.expected_project_work_binding !== readProjectWorkBindingV01(db, input.scope, input.admission.action_observed_at)) refuse("work_revision_project_binding_changed", 409);
   if (request.expected_project_work_binding === undefined && (
     active?.project_id !== request.expected_active_project_id ||
     active.selection_revision !== request.expected_active_selection_revision
@@ -385,7 +385,7 @@ export function revisePreExecutionProjectWorkInsideTransactionV01(
   const eligibility = readProjectWorkRevisionEligibilityStrictV01(
     db,
     input.scope,
-    { root_available: rootAvailable },
+    { root_available: rootAvailable, evaluated_at: input.admission.action_observed_at },
   );
   if (!exactExpectedCurrent) {
     assertEligibleForExactSuccessorReplayV01(eligibility, chain);
@@ -466,7 +466,7 @@ export function revisePreExecutionProjectWorkInsideTransactionV01(
   const afterEligibility = readProjectWorkRevisionEligibilityStrictV01(
     db,
     input.scope,
-    { root_available: rootAvailable },
+    { root_available: rootAvailable, evaluated_at: input.admission.action_observed_at },
   );
   return resultV01(
     write.status === "inserted" ? "inserted" : "exact_replay",
