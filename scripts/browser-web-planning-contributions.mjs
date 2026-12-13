@@ -32,7 +32,8 @@ export async function browserCrossProjectContributions({owner,participant,local,
   await enter(b,link);assert(!await b.eval("document.body.innerText.includes('A_PRIVATE')"));
   await b.eval("[...document.querySelectorAll('#files button')].find(e=>e.textContent==='Read notice.md').click()");await settled(b);assert.match(await b.eval("$('files').innerText"),/north entrance/);
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',independent.project_id);
-  await set(b,'own-title','B checks the notice');await set(b,'own-next','Read the venue confirmation and correct the notice.');
+  const ownNext='Read the venue confirmation and correct the notice.';
+  await set(b,'own-title','B checks the notice');await set(b,'own-next',ownNext);
   const retaining=await barrier(b,api+'/retain');await click(b,'retain');await retaining.wait();await retaining.release('disconnect');assert.equal(await b.eval('pending.operation'),'retain');
   await enter(b,link);assert.equal(await b.eval('pending'),null);
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',independent.project_id);
@@ -42,6 +43,8 @@ export async function browserCrossProjectContributions({owner,participant,local,
 
   const writing=await participant();await login(writing,local.env.LOCAL_PARTICIPANT_SESSION);await navigate(writing,ownLink);
   await wait(()=>writing.eval(`typeof saved!=='undefined'&&saved?.work_id===${JSON.stringify(kept.ref.work_id)}&&!busy`),'B retained work');
+  assert.equal(await writing.eval("document.querySelector('#work-record .record-resume h3 + p').textContent"),ownNext);
+  assert.equal(await writing.eval("$('criteria').value"),ownNext);
   await click(writing,'saved-context');await settled(writing);assert.match(await writing.eval("$('context-view').innerText"),/Keep uncertainty about evening noise/);
   await set(writing,'authored-file','notice.md');await click(writing,'open-authored');await settled(writing);
   await set(writing,'authored-text','Arrival 18:00. Use the east ramp. Noise is not yet measured.\n');await click(writing,'save');await settled(writing);
@@ -72,6 +75,11 @@ export async function browserCrossProjectContributions({owner,participant,local,
   checks.push('Cross-project browser: ordinary B editor saves its own result, exact selected files return with B attribution; committed response loss and reload produce no duplicate answer');
 
   await click(owner,'refresh-work');await settled(owner);
+  await click(owner,'refresh-list');await settled(owner);
+  const line=await owner.eval(`[...document.querySelectorAll('#work-list .list-record p')].find(p=>p.textContent.includes(${JSON.stringify(sent.next_action)}))?.textContent`);
+  assert.match(line,/propos.*return/i);assert.doesNotMatch(line,/workspace author/i);
+  assert.equal(await owner.eval("document.querySelector('#work-record .record-resume h3 + p').textContent"),sent.next_action);
+  assert.match(await owner.eval("document.querySelector('#work-record .record-resume h3').textContent"),/propos.*return/i);
   await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Inspect return and decide').click()");await settled(owner);
   await set(owner,'return-mode','adapted');await set(owner,'return-name','private-final.md');await set(owner,'return-text','Arrival 18:00. Use the east ramp. Room B.\n');
   await set(owner,'return-reason','A_PRIVATE_REASON');await set(owner,'return-next','A_PRIVATE_NEXT');

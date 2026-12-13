@@ -625,7 +625,11 @@ A request recipient who also owns an admitted private project can choose **Work
 in your own project** on the participant page. Choose a project, select shared
 originals, and supply your own work title and next step. **Keep selected originals
 in my project** creates an ordinary work with the exact selected bytes, original
-request identity, disclosed brief/conditions and historical attribution. The
+request identity, disclosed brief/conditions and historical attribution.
+Your next step becomes a **Next check** under your authorship and the first
+success criterion. You can edit them separately. The requester's brief and
+conditions remain imported context. Earlier copies keep their saved note
+labels, and reopening never turns success criteria into next steps. The
 ordinary retained-work limits remain 8 files, 256 KiB each and 512 KiB total;
 larger originals remain readable through the existing request reader. This does
 not copy undisclosed request text, other files or either complete workspace.
@@ -1044,8 +1048,8 @@ Sites rollout is deferred; its resources and evidence are untouched.
 
 In **Your work**, each saved title opens that exact task. Its version and save
 time describe the observed work. Expand the file counts to see which requests
-are awaiting a return, which files came back, and what the workspace author
-recorded on each request or return. For example, a poetry shortlist can still
+are awaiting a return, which files came back, and which next actions were
+recorded in requests or proposed in returns. For example, a poetry shortlist can still
 await permission for one translation after another poem has been returned.
 A next action belongs to its recorded version; a returned file does not mean
 that someone approved it or that the whole task is finished.
@@ -1062,8 +1066,9 @@ return versions and returned file entries. It includes the first two unanswered
 requests and the two most recent returns with their original requests, exact
 version references, stored author references, file descriptors and recorded
 text. The full exchange reader remains available for the selected task.
-Attribution is to the saved workspace author; there is no per-person read or
-notification state.
+The author reference identifies the workspace record. A return can contain
+a participant's proposal. The overview omits contributor identities and
+per-person read or notification state.
 
 On the existing scoped index, discovery seeks up to eleven task IDs and reads
 one bounded metadata observation for each of at most ten displayed works.

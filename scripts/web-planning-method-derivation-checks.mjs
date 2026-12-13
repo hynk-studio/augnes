@@ -142,7 +142,9 @@ export async function checkSelectedMethodDerivation({start,root,passed}){
     const fewer=planningDraft(made),indices=fewer.notes.map((n,i)=>n.provenance==='imported_unverified'?-1:i).filter(i=>i>=0);
     fewer.notes=indices.map(i=>fewer.notes[i]);fewer.material_edits=indices.map(i=>fewer.material_edits[i]);
     trimmed=await saveDraft(client,made,fewer);
-    assert.equal(trimmed.sources.length,2);assert.deepEqual(await client.planning.retainedSource(),origin);
+    assert.equal(trimmed.sources.length,3);
+    assert.deepEqual(trimmed.sources.filter(s=>s.trust_class==='user_declaration'),kept.sources.filter(s=>s.trust_class==='user_declaration'));
+    assert.deepEqual(await client.planning.retainedSource(),origin);
   });
   assert.deepEqual(origin.retained.saved,reference(kept));assert.deepEqual(origin.retained.disclosure,kept.contribution_request);
   passed('method derivation: independently owned A/B; only permitted method, conditions and inherited result retained; B computes and saves its own different-consumer output and judgment through ordinary writers');

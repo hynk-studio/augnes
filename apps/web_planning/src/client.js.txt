@@ -426,12 +426,12 @@ function workListRow(item,releaseChecks){
     const section=document.createElement('div');section.className='list-record';details.append(section);
     openButton(label,section,part.ref);
     element('p',part.message,section);element('small',part.files.map(f=>f.name).join(' · '),section);
-    if(part.next_action)element('p','Next action from the workspace author ('+(part.basis?'return':'request')+' v'+part.ref.revision+'): '+part.next_action,section);
+    if(part.next_action)element('p',(part.basis?'Next action proposed in the return':'Next action in the request')+' (v'+part.ref.revision+'): '+part.next_action,section);
   }
   for(const r of info.awaiting)recording(r,'Open request · v'+r.ref.revision);
   for(const pair of info.returns){
     recording(pair.returned,'Open return · v'+pair.returned.ref.revision+' for request v'+pair.request.ref.revision);
-    if(pair.request.next_action)element('p','Workspace author’s next action on the original request (v'+pair.request.ref.revision+'): '+pair.request.next_action,details);
+    if(pair.request.next_action)element('p','Next action in the original request (v'+pair.request.ref.revision+'): '+pair.request.next_action,details);
   }
   if(info.awaiting.length<info.awaiting_count||info.returns.length<info.return_count)
     element('p','Showing the first awaiting requests and most recent returns. Open this work for every version.',details);

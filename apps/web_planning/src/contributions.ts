@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { Access } from './access';
-import { boundedText, canonical, exact, fail, headBinding, makeRevision, normalizePayload, reference, sameBinding, UUID, workRef } from './contract';
+import { boundedText, canonical, exact, fail, headBinding, makeRevision, normalizePayload, reference, requestFingerprint, sameBinding, UUID, workRef } from './contract';
 import { contributionIndices, type ContributionRequest } from './contribution-contract';
 import { fileManifest } from './files';
 import { SCENE_FILE } from './scene-contract';
@@ -23,14 +23,27 @@ export async function retainContribution(a:Access,b:Access,c:ParticipantContext,
     canonical(input.request)!==canonical(c.d.request))fail('scope_denied',403);
   const id=String(input.request_key),indices=contributionIndices(input.indices),retained=retainedRequest(a,c,indices);
   const title=boundedText(input.title,true),next=boundedText(input.next_action,true);
-  const attribution='Shared request '+c.d.request.fingerprint;
-  const payload={...normalizePayload(b,{goal:title,success_criteria:[next],non_goals:[]},[
-    {text:c.d.brief,source:attribution,provenance:'imported_unverified',observed_at:null,label:'Open question'},
-    ...(c.d.next_action?[{text:c.d.next_action,source:attribution,provenance:'imported_unverified',observed_at:null,label:'Next check'}]:[]),
-  ]),files:retained.files.map(f=>f.original.file),contribution_request:retained};
-  const revision=makeRevision(b,id,{revision:0,fingerprint:null},id,payload,new Date().toISOString());
+  const imported={provenance:'imported_unverified',observed_at:null};
+  const definition={goal:title,success_criteria:[next],non_goals:[]};
+  const payload=(notes:unknown[])=>({...normalizePayload(b,definition,notes),
+    files:retained.files.map(f=>f.original.file),contribution_request:retained});
+  const revision=makeRevision(b,id,headBinding(),id,payload([
+    {text:next,source:b.author_ref,provenance:'user_declaration',observed_at:null,label:'Next check'},
+    {...imported,text:retained.brief,source:'Shared request brief '+retained.request.fingerprint,label:'Unclassified / needs review'},
+    ...(retained.next_action?[{...imported,text:retained.next_action,source:'Shared request conditions '+retained.request.fingerprint,label:'Unclassified / needs review'}]:[]),
+  ]),new Date().toISOString());
+  function matchesReceipt(fingerprint:string){
+    if(fingerprint===revision.request_fingerprint)return true;
+    // Earlier v0.11 receipts sealed the requester's conditions as the next check.
+    // Rebuild only for exact replay, never to write or relabel an older revision.
+    const source='Shared request '+retained.request.fingerprint;
+    return fingerprint===requestFingerprint(b,id,headBinding(),id,payload([
+      {...imported,source,text:retained.brief,label:'Open question'},
+      ...(retained.next_action?[{...imported,source,text:retained.next_action,label:'Next check'}]:[]),
+    ]));
+  }
   const prior=await requestRevision(b,id);
-  if(prior&&(prior.work_id!==id||prior.request_fingerprint!==revision.request_fingerprint))fail('altered_replay',409);
+  if(prior&&(prior.work_id!==id||!matchesReceipt(prior.request_fingerprint)))fail('altered_replay',409);
   // The request can disclose a file with this name. A new private work cannot
   // install it as its own scene notebook. Still reconcile pre-fix receipts.
   if(!prior&&revision.files?.some(f=>f.name===SCENE_FILE))fail('reserved_scene_filename',422);
@@ -42,7 +55,7 @@ export async function retainContribution(a:Access,b:Access,c:ParticipantContext,
     await append(store,[],revision,undefined,bodies);
   }
   const chain=await readWork(b,id),saved=chain[0];
-  if(saved&&saved.request_fingerprint!==revision.request_fingerprint)fail('altered_replay',409);
+  if(saved&&!matchesReceipt(saved.request_fingerprint))fail('altered_replay',409);
   if(!saved&&!resolve)fail('contribution_not_saved',409);
   return {outcome:saved?'saved':'unknown',retry_allowed:!saved,saved:saved??null,current:chain.at(-1)??null};
 }
