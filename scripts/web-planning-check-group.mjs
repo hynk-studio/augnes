@@ -1,4 +1,4 @@
-// The aggregate keeps its existing order and shared on-disk fixtures. Only
+// Groups sharing on-disk fixtures run in their existing order. Only
 // runtimes owned by the completed group end here; the outer child owns the
 // overall deadline and final process-tree cleanup.
 export const WEB_PLANNING_D1_SEGMENTS = Object.freeze(['foundation', 'returns', 'recovery']);
@@ -34,4 +34,13 @@ export async function runWebPlanningCheckGroup({ name, open, run, checks, log = 
     elapsed_ms: Math.round(performance.now() - started), owned_runtimes_disposed: closing,
     owned_runtimes_remaining: open.length }));
   return result;
+}
+
+/** The directory suite owns a private temporary directory and its own Worker.
+ * Both lanes must settle before the outer owner can dispose of the root. */
+export async function runFoundationLanes(directory, shared) {
+  const results = await Promise.allSettled([directory, shared].map(run => Promise.resolve().then(run)));
+  const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+  if (failures.length === 1) throw failures[0];
+  if (failures.length) throw new AggregateError(failures, 'web_planning_foundation_failed');
 }
