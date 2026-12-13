@@ -14,8 +14,10 @@ import {
 import path from "node:path";
 
 import {
+  CodexManagedRuntimeVersionErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
   managedRootFromEnvironmentV01,
+  probeCodexCliVersionV01,
   selectCodexManagedRuntimeV01,
   type CodexManagedRuntimeSelectionV01,
 } from "@/lib/vnext/native-host/codex-managed-runtime-store";
@@ -233,7 +235,8 @@ export function assertCodexProductionRuntimeIdentityUnchangedV01(
     ) {
       throw new Error();
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof CodexManagedRuntimeVersionErrorV01) throw error;
     throw new CodexProductionRuntimeErrorV01(
       "codex_production_runtime_identity_changed",
     );
@@ -378,6 +381,9 @@ function managedProductionIdentityV01(
   const qualified = managedSelection.qualified_runtime_selection;
   const native = managedSelection.canonical_native_executable;
   const nativeIdentity = fileIdentityV01(native);
+  const cliVersion = readCodexCliVersionV01(native, environment);
+  if (cliVersion !== qualified.artifact.version)
+    throw new CodexProductionRuntimeErrorV01("codex_production_runtime_identity_mismatch");
   const identity: CodexProductionRuntimeIdentityV01 = {
     resolution_version: CODEX_PRODUCTION_RUNTIME_RESOLUTION_VERSION_V01,
     availability: "exact_selected_runtime_available",
@@ -385,7 +391,7 @@ function managedProductionIdentityV01(
     path_candidate_was_symlink: false,
     canonical_native_executable: native,
     executable_fingerprint: qualified.artifact.native_executable_sha256,
-    cli_version: readCodexCliVersionV01(native, environment),
+    cli_version: cliVersion,
     upstream_tag: qualified.artifact.release_tag,
     upstream_source_commit: qualified.artifact.tagged_source_commit,
     upstream_target_triple: qualified.artifact.upstream_target_triple,
@@ -623,33 +629,9 @@ function readCodexCliVersionV01(
   nativeExecutable: string,
   environment: NodeJS.ProcessEnv,
 ): string {
-  const result = spawnSync(nativeExecutable, ["--version"], {
-    encoding: "utf8",
-    timeout: 5_000,
-    maxBuffer: 4_096,
-    shell: false,
-    windowsHide: true,
-    env: {
-      NODE_ENV: environment.NODE_ENV ?? "production",
-      PATH: environment.PATH,
-      LANG: environment.LANG,
-      LC_ALL: environment.LC_ALL,
-      LC_CTYPE: environment.LC_CTYPE,
-      NO_COLOR: "1",
-    },
-  });
-  if (result.error || result.signal || result.status !== 0) {
-    throw new CodexProductionRuntimeErrorV01(
-      "codex_production_runtime_identity_mismatch",
-    );
-  }
-  const match = result.stdout.match(/^codex-cli ([0-9]+\.[0-9]+\.[0-9]+)\s*$/u);
-  if (!match) {
-    throw new CodexProductionRuntimeErrorV01(
-      "codex_production_runtime_identity_mismatch",
-    );
-  }
-  return match[1]!;
+  return probeCodexCliVersionV01(environment, (options) =>
+    spawnSync(nativeExecutable, ["--version"], options),
+  );
 }
 
 function isDarwinArm64NativeV01(value: string): boolean {

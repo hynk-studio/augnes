@@ -20,7 +20,10 @@ import {
   resolveCodexProductionRuntimeForTestV01,
 } from "../lib/vnext/native-host/codex-production-runtime";
 import { CodexManagedRuntimeStoreErrorV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
-import { CODEX_QUALIFIED_RUNTIME_REGISTRY_V01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
+import {
+  CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
+  selectPinnedCodexQualifiedRuntimeV01,
+} from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import {
   observeOrdinaryCodexAppServerUserAgentV01,
   projectCodexAppServerSandboxV01,
@@ -567,6 +570,8 @@ function productionManagedSelectionNeverFallsBackToPathV01(): void {
   const pathDirectory = fixtureDirectoryV01("managed-no-path-fallback-bin");
   nativeFixtureV01(path.join(pathDirectory, "codex"), "global-newer-runtime");
   const managedRoot = fixtureDirectoryV01("managed-empty-store");
+  const { artifact } = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+  const targetMatches = process.platform === artifact.platform && process.arch === artifact.architecture;
   assert.throws(
     () =>
       resolveCodexProductionRuntimeV01({
@@ -578,7 +583,7 @@ function productionManagedSelectionNeverFallsBackToPathV01(): void {
       }),
     (error: unknown) =>
       error instanceof CodexManagedRuntimeStoreErrorV01 &&
-      error.code === "codex_managed_runtime_absent",
+      error.code === (targetMatches ? "codex_managed_runtime_absent" : "codex_managed_runtime_ineligible"),
   );
 }
 
