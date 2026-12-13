@@ -6,7 +6,7 @@ import path from "node:path";
 import { handleMessageV01 } from "../plugins/augnes-operator/mcp/companion-proxy.mjs";
 import { REPOSITORY_RUN_RESUME_ELIGIBILITY_AUTHORITY_V01 } from "../types/vnext/repository-run-resume.ts";
 import { POST as execute, repositoryExecutionTypedRefusalResponseV01 } from "../app/api/augnes/repository-execution/route.ts";
-import { RepositoryManagedDelegationErrorV01 } from "../lib/vnext/repository-execution/repository-managed-delegation.ts";
+import { RepositoryManagedDelegationErrorV01, RepositoryManagedStartExpiryV01 } from "../lib/vnext/repository-execution/repository-managed-delegation.ts";
 
 const requireApp = createRequire(new URL("../apps/augnes_apps/package.json", import.meta.url));
 const { Client } = requireApp("@modelcontextprotocol/sdk/client/index.js");
@@ -206,13 +206,62 @@ export async function assertRepositoryBridgeOutcomes(root, repositoryRoot, adapt
         }
         const platformRefusal = () => repositoryExecutionTypedRefusalResponseV01("start",
           new RepositoryManagedDelegationErrorV01("repository_managed_delegation_platform_unsupported", 422));
+        const approvalExpired = "repository_execution_decision_expired";
+        const attachmentExpired = "repository_delegation_attachment_expired";
+        const expiryRefusal = async (request, code = approvalExpired) => repositoryExecutionTypedRefusalResponseV01(
+          "start", new RepositoryManagedStartExpiryV01(code), await request.text(),
+        );
         if (action === "start") {
           reply = platformRefusal;
           assert.equal((await invoke()).structuredContent.reason, "repository_managed_delegation_platform_unsupported");
+          for (const code of [approvalExpired, attachmentExpired]) {
+            // A generic conflict with the same code cannot attest to a rollback.
+            assert.equal(repositoryExecutionTypedRefusalResponseV01(
+              "start", new RepositoryManagedDelegationErrorV01(code), JSON.stringify(args),
+            ), null);
+            const expiry = new RepositoryManagedStartExpiryV01(code);
+            assert.equal(repositoryExecutionTypedRefusalResponseV01("resume_run", expiry, JSON.stringify(args)), null);
+            assert.equal(repositoryExecutionTypedRefusalResponseV01("start", expiry), null);
+            reply = request => expiryRefusal(request, code);
+            const result = await invoke();
+            assert.equal(result.structuredContent.status, "blocked");
+            assert.equal(result.structuredContent.refusal_version, "repository_execution_proxy_refusal.v0.1");
+            assert.equal(result.structuredContent.reason, code);
+            assert.equal(result.structuredContent.companion.status, "live");
+            assert.ok(Object.values(result.structuredContent.authority).every(value => value === false));
+            assert.equal(JSON.stringify(result).includes(args.decisionGrantFingerprint), false);
+          }
         }
         for (reply of [
           // The simulated server can have admitted the request before the response is lost.
           () => { throw new Error("synthetic transport detail"); },
+          ...(action !== "start" ? [expiryRefusal] : [
+            async request => {
+              const response = await expiryRefusal(request);
+              response.headers.delete("x-augnes-start-request-binding");
+              return response;
+            },
+            async request => {
+              const response = await expiryRefusal(request, attachmentExpired);
+              response.headers.set("x-augnes-runtime-generation", "foreign");
+              return response;
+            },
+            async request => repositoryExecutionTypedRefusalResponseV01(
+              "start", new RepositoryManagedStartExpiryV01(attachmentExpired),
+              (await request.text()).replace(args.decisionRequestFingerprint, fingerprint("a")),
+            ),
+            ...[
+              body => { body.error.code = attachmentExpired; },
+              body => { body.error.code = "repository_delegation_workspace_scope_mismatch"; },
+              body => { body.error.status = 422; },
+              body => { body.authority.managed_run_created = true; },
+            ].map(corrupt => async request => {
+              const response = await expiryRefusal(request);
+              const body = await response.json();
+              corrupt(body);
+              return Response.json(body, { status: body.error.status, headers: response.headers });
+            }),
+          ]),
           () => new Response("{", { headers }),
           () => Response.json({ error: "synthetic transport detail" }, { status: 503, headers }),
           () => Response.json({ status: "validated", attachment: null }, { headers }),

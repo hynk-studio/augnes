@@ -62,6 +62,14 @@ export class RepositoryManagedDelegationErrorV01 extends Error {
   }
 }
 
+// Only the preflight and a completed rollback can attest to a no-effect expiry.
+// A matching code alone says nothing about a previously admitted run.
+export class RepositoryManagedStartExpiryV01 extends RepositoryManagedDelegationErrorV01 {
+  constructor(code: "repository_execution_decision_expired" | "repository_delegation_attachment_expired") {
+    super(code, 409);
+  }
+}
+
 export interface RepositoryManagedDelegationDependenciesV01
   extends RepositoryExecutionDependenciesV01 {
   inspect_protected_untracked_paths?: typeof inspectProtectedUntrackedPathsV01;
@@ -178,6 +186,9 @@ export async function startRepositoryManagedDelegationV01(
   const observedAt = strictNowV01(dependencies.now);
   const material = await observeStartMaterialV01(db, input, service, dependencies, observedAt);
   if (material.status === "blocked") {
+    if (material.reason === "repository_delegation_attachment_expired") {
+      throw new RepositoryManagedStartExpiryV01(material.reason);
+    }
     throw new RepositoryManagedDelegationErrorV01(material.reason, material.status_code);
   }
   if (
@@ -271,7 +282,17 @@ export async function startRepositoryManagedDelegationV01(
     assertStartAttachmentUnexpiredV01(exactAttachment, commitAt);
     db.exec("COMMIT");
   } catch (error) {
-    if (db.inTransaction) db.exec("ROLLBACK");
+    if (db.inTransaction) {
+      db.exec("ROLLBACK");
+      if (
+        (error instanceof RepositoryExecutionErrorV01 &&
+          error.code === "repository_execution_decision_expired" && error.status === 409) ||
+        (error instanceof RepositoryManagedDelegationErrorV01 &&
+          error.code === "repository_delegation_attachment_expired" && error.status === 409)
+      ) {
+        throw new RepositoryManagedStartExpiryV01(error.code);
+      }
+    }
     if (error instanceof RepositoryManagedDelegationErrorV01) throw error;
     if (error instanceof RepositoryExecutionErrorV01) {
       throw new RepositoryManagedDelegationErrorV01(error.code, error.status);

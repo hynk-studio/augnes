@@ -56,6 +56,7 @@ import {
   cancelRepositoryManagedDelegationV01,
   prepareRepositoryManagedDelegationV01,
   RepositoryManagedDelegationErrorV01,
+  RepositoryManagedStartExpiryV01,
   startRepositoryManagedDelegationV01,
 } from "../lib/vnext/repository-execution/repository-managed-delegation";
 import { invokeManagedDelegationTaskV01, ManagedDelegationTaskErrorV01,
@@ -4353,11 +4354,25 @@ async function assertStartDecisionMismatchAndExpiryV01(
       },
     ),
     (error: unknown) =>
-      error instanceof RepositoryManagedDelegationErrorV01 &&
+      error instanceof RepositoryManagedStartExpiryV01 &&
       error.code === "repository_execution_decision_expired",
   );
   assert.equal(readRepositoryExecutionAttachmentV01(db, fixture.attachment_id)?.lifecycle, "prepared");
   assert.equal(countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`), 0);
+
+  // The same code after commit must preserve the admitted run and both consumptions.
+  const admitted = await startRepositoryManagedDelegationV01(db, startInputV01(fixture, request), service, {
+    now: () => "2026-08-04T01:07:12.000Z",
+    platform: "darwin",
+    after_start_transaction_commit: () => {
+      throw new RepositoryManagedDelegationErrorV01("repository_execution_decision_expired");
+    },
+  });
+  assert.equal(admitted.status, "blocked");
+  assert.equal(admitted.authority.managed_run_created, true);
+  assert.equal(admitted.authority.worker_started, false);
+  assert.equal(readRepositoryExecutionAttachmentV01(db, fixture.attachment_id)?.consumed_run_id, admitted.run_id);
+  assert.equal(readRepositoryExecutionDecisionRequestV01(db, request.granted.request_fingerprint)?.status, "consumed");
 }
 
 async function assertStartExpiryBoundariesV01(db: Database.Database): Promise<void> {
@@ -4385,6 +4400,10 @@ async function assertStartExpiryBoundariesV01(db: Database.Database): Promise<vo
       assert(grant);
       assert.equal(Date.parse(grant.expires_at), grantExpiry);
       const runCount = () => countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`);
+      await assert.rejects(startRepositoryManagedDelegationV01(db, input, service, {
+        platform: "darwin", now: () => attachment.freshness_policy.expires_at,
+      }), (error: unknown) => error instanceof RepositoryManagedStartExpiryV01 &&
+        error.code === "repository_delegation_attachment_expired");
       for (const boundary of ["equal", "past", "staged"] as const) {
         const clock = expiryClock(db, expires, boundary);
         let staged = false;
@@ -4401,7 +4420,7 @@ async function assertStartExpiryBoundariesV01(db: Database.Database): Promise<vo
               clock.afterWrite();
             },
           }),
-          { code: expectedCode },
+          (error: unknown) => error instanceof RepositoryManagedStartExpiryV01 && error.code === expectedCode,
           `${first} expiry at ${boundary}`,
         );
         assert.equal(staged, boundary === "staged");

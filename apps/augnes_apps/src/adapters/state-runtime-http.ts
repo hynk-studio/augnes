@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ZodType } from "zod";
 import {
   ActionRecordResultSchema,
@@ -126,18 +127,32 @@ const typedExecutionRefusals = {
   ]),
 };
 
-function parseExecutionRefusal(action: unknown, httpStatus: number, value: unknown): RepositoryExecutionResult {
+const startExpiryText = new Map([
+  ["repository_execution_decision_expired", "The Start approval expired. This request did not create a run."],
+  ["repository_delegation_attachment_expired", "The repository attachment expired. This request did not create a run."],
+]);
+
+function parseExecutionRefusal(
+  action: unknown, response: Response, requestText: string, value: unknown,
+): RepositoryExecutionResult {
   const parsed = RepositoryExecutionRefusalSchema.safeParse(value);
   if (isManagedExecutionAction(action) && parsed.success) {
     const { error, authority } = parsed.data;
-    const expectedStatus = typedExecutionRefusals[action].get(error.code);
-    if (error.status === httpStatus && expectedStatus === httpStatus) {
+    const expiryText = action === "start" ? startExpiryText.get(error.code) : undefined;
+    const expectedStatus = expiryText ? 409 : typedExecutionRefusals[action].get(error.code);
+    const expectedBinding = expiryText
+      ? createHash("sha256").update(error.code).update("\n").update(requestText).digest("hex")
+      : null;
+    if (
+      error.status === response.status && expectedStatus === response.status &&
+      response.headers.get("x-augnes-start-request-binding") === expectedBinding
+    ) {
       return {
         refusal_version: "repository_execution_proxy_refusal.v0.1",
         status: "blocked",
         action,
         reason: error.code,
-        ordinary_text: "Augnes refused this repository execution request before any execution effect.",
+        ordinary_text: expiryText ?? "Augnes refused this repository execution request before any execution effect.",
         authority,
       };
     }
@@ -311,8 +326,10 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
     } catch {
       throw new RepositoryExecutionNotSentError("Invalid Augnes state runtime API base URL.");
     }
+    let requestText: string;
     let response: Response;
     try {
+      requestText = JSON.stringify(input);
       response = await fetch(url, {
         method: endpointContract.repositoryExecution.method,
         cache: "no-store",
@@ -322,7 +339,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
           "x-augnes-repository-execution": REPOSITORY_EXECUTION_MARKER,
           "x-augnes-companion-proxy": this.companionProxyToken,
         },
-        body: JSON.stringify(input),
+        body: requestText,
       });
     } catch {
       throw new AugnesStateRuntimeHttpError("Live supervised Augnes Companion is unavailable.");
@@ -339,7 +356,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
       throw new AugnesStateRuntimeHttpError("Augnes repository execution runtime identity did not match the supervised Companion.");
     }
     const value = await readJson(response, "repository execution");
-    if (!response.ok) return parseExecutionRefusal(input.action, response.status, value);
+    if (!response.ok) return parseExecutionRefusal(input.action, response, requestText, value);
     const result = parseResponse(RepositoryExecutionResultSchema, value, "repository execution");
     if (managed && (
       !("run_id" in result && "projection" in result) ||
