@@ -1724,7 +1724,7 @@ async function assertMinimumDiscriminatingCheckV01(): Promise<void> {
 // Server command items through the production scoped adapter and service.
 // These are model-free substitutions, not observed native task-file reads.
 async function assertPersistedScopedContinuationV01(scenarios: readonly string[] = ["complete", "expired_review", "repeat_arm", "auth_refused", "missing_transition",
-  "expired_start", "wrong_scope", "failed_B", "wrong_context", "wrong_prior", "superseded", "request_refusal"]): Promise<void> {
+  "expired_start", "wrong_scope", "failed_B", "wrong_context", "wrong_prior", "superseded", "sibling", "request_refusal"]): Promise<void> {
   for (const scenario of scenarios) {
     const started = performance.now();
     const expiredScenario = scenario === "settled_expired" || scenario === "settled_expired_refusals";
@@ -1877,23 +1877,49 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
         assert.equal(coordinator.window.snapshot().attempts, 0);
         continue;
       }
+      // Preserve the transition and A before B is compiled. A second isolated
+      // compilation can then model historical siblings without a stale write.
+      let beforePacket: Buffer | undefined;
       const applied = coordinator.apply({ credential, request: { ...binding, gate_record_id: gate.gate_record.gate_record_id, gate_record_fingerprint: gate.gate_record.integrity.fingerprint,
-        prior_packet_id: initial.packet.packet_id, prior_packet_fingerprint: initial.packet.integrity.fingerprint }, clock: fixedClock(wall(11)) });
+        prior_packet_id: initial.packet.packet_id, prior_packet_fingerprint: initial.packet.integrity.fingerprint }, clock: fixedClock(wall(11)),
+        test_options: scenario === "sibling" ? { on_checkpoint(checkpoint) {
+          if (checkpoint === "after_receipt_insert_before_commit") beforePacket = fixture.db.serialize();
+        } } : undefined });
       credential = credentialFromCookieV01(applied.session_admission.cookie_value);
       assert.equal(applied.status, "applied");
       assert.notEqual(applied.later_packet.packet_id, initial.packet.packet_id);
       assert.deepEqual(applied.later_packet.work_ref, initial.packet.work_ref);
-      if (scenario === "superseded") {
-        // A separate normal compilation supersedes the exact later packet
-        // retained by this coordinator; an applied Decision alone cannot admit B.
-        const later = compileTaskContextPacketFromPersistedSemanticStateV01(fixture.db, {
-          workspace_id: fixture.workspace_id, project_id: fixture.project_id, prior_packet: initial.packet,
+      if (scenario === "superseded" || scenario === "sibling") {
+        const compile = (db: Database.Database, prior_packet: TaskContextPacketV01) => compileTaskContextPacketFromPersistedSemanticStateV01(db, {
+          workspace_id: fixture.workspace_id, project_id: fixture.project_id, prior_packet,
           transition_receipt_id: applied.transition_receipt.transition_receipt_id,
           transition_receipt_fingerprint: applied.transition_receipt.integrity.fingerprint,
           expiry_policy: { mode: "reuse_prior" }, clock: fixedClock(wall(13)),
         });
-        assert.notEqual(later.later_packet.packet_id, applied.later_packet.packet_id);
-        await assert.rejects(coordinator.prepareStage2({ files }), /transition_superseded/);
+        if (scenario === "superseded") {
+          const later = compile(fixture.db, applied.later_packet);
+          assert.equal(later.status, "inserted");
+          assert.notEqual(later.later_packet.packet_id, applied.later_packet.packet_id);
+          await assert.rejects(coordinator.prepareStage2({ files }), {
+            name: "PersistedCodexContinuationErrorV01", code: "codex_continuation_transition_superseded",
+          });
+        } else {
+          assert(beforePacket);
+          const branch = new Database(beforePacket);
+          try {
+            const sibling = compile(branch, initial.packet);
+            assert.equal(sibling.status, "inserted");
+            assert.notEqual(sibling.later_packet.packet_id, applied.later_packet.packet_id);
+            const record = readVNextCoreRecordV01(branch, { ...fixture, record_kind: "task_context_packet", record_id: sibling.later_packet.packet_id });
+            assert(record);
+            assert.equal(insertVNextCoreRecordV01(fixture.db, record).status, "inserted");
+          } finally { branch.close(); }
+          await assert.rejects(coordinator.prepareStage2({ files }), {
+            name: "VNextOperatorPilotContinuityErrorV01", code: "operator_pilot_current_packet_ambiguous", status: 409,
+          });
+        }
+        assert.equal(coordinator.window.snapshot().attempts, 0);
+        assert.equal(fakeLaunches, 0);
         continue;
       }
       if (scenario === "wrong_context") {
