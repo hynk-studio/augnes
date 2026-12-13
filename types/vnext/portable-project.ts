@@ -64,17 +64,20 @@ export interface PortableProjectV01 {
   };
 }
 
-export interface PortableProjectPreviewV01 {
+export type PortableProjectRecordSummaryV01 = Pick<
+  PortableProjectV01["manifest"],
+  "record_kinds" | "record_counts" | "record_count" | "source_lineage_record_count" | "warnings"
+>;
+
+export interface PortableProjectPreviewV01 extends PortableProjectRecordSummaryV01 {
   contract: "augnes.portable-project-preview.v1";
   active_project: true;
   preview_fingerprint: string;
   workspace_id: string;
   project_id: string;
   project_display_name: string | null;
-  record_kinds: string[];
-  record_counts: Record<string, number>;
-  record_count: number;
-  source_lineage_record_count: number;
+  // Top-level counts remain the default, without personal material.
+  with_personal_perspective: PortableProjectRecordSummaryV01 | null;
   personal_perspective: {
     source_scope: "not_configured" | "included" | "excluded";
     included_by_default: false;
@@ -82,7 +85,6 @@ export interface PortableProjectPreviewV01 {
     bound_record_count: number;
   };
   excluded_categories: string[];
-  warnings: string[];
   compatibility_version: 1;
   export_available: boolean;
 }
