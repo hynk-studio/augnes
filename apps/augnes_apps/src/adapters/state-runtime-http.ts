@@ -24,7 +24,7 @@ import {
   WorkBriefSchema,
   WorkEventResultSchema,
   WorkListResultSchema,
-  WorkReadScopeSchema,
+  WorkScopeSchema,
   WorkReadIdSchema,
   matchesWorkBrief,
   matchesWorkList,
@@ -192,8 +192,8 @@ function parseScope(scope: StateRuntimeScope): StateRuntimeScope {
   return parsed.data;
 }
 
-function parseWorkReadScope(scope: StateRuntimeScope): string {
-  const parsed = WorkReadScopeSchema.safeParse(scope);
+function parseWorkScope(scope: StateRuntimeScope): string {
+  const parsed = WorkScopeSchema.safeParse(scope);
   if (!parsed.success) {
     throw new AugnesStateRuntimeHttpError("Augnes work scope is required.");
   }
@@ -600,7 +600,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
   }
 
   async listWorkItems(scope: StateRuntimeScope): Promise<WorkItem[]> {
-    const normalizedScope = parseWorkReadScope(scope);
+    const normalizedScope = parseWorkScope(scope);
     const result = await this.requestJson(
       endpointContract.workItems.method,
       endpointContract.workItems.path,
@@ -623,7 +623,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
   }
 
   async getWorkBrief(scope: StateRuntimeScope, workId: string): Promise<WorkBrief> {
-    const normalizedScope = parseWorkReadScope(scope);
+    const normalizedScope = parseWorkScope(scope);
     const normalizedWorkId = WorkReadIdSchema.safeParse(workId);
     if (!normalizedWorkId.success) {
       throw new AugnesStateRuntimeHttpError("Augnes work_id is required.");
@@ -645,7 +645,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
     }
 
     const body: Record<string, unknown> = {
-      scope: parseScope(input.scope),
+      scope: parseWorkScope(input.scope),
       summary: input.summary,
     };
 

@@ -14,12 +14,86 @@ import { StateRuntimeHttpAdapter } from "../src/adapters/state-runtime-http.js";
 import { config } from "../src/lib/config.js";
 import type { WorkBrief } from "../src/lib/state-runtime-types.js";
 import { AUGNES_BRIDGE_TOOL_NAMES, AUGNES_WORK_READ_TOOL_NAMES, PUBLIC_TOOL_NAMES, createMcpAppServer } from "../src/server.js";
+import { resolveCompletionProofScope } from "./codex-record-completion-proof.js";
 import { requestHealthz } from "./health-fixture.js";
 import { assertWorkReadWidgetProjection } from "./widget-bridge-fixture.js";
 
 function structured(result: Record<string, unknown>): Record<string, unknown> {
   assert.ok(result.structuredContent && typeof result.structuredContent === "object");
   return result.structuredContent as Record<string, unknown>;
+}
+
+const rootImport = (specifier: string) => tsImport(specifier, {
+  parentURL: import.meta.url,
+  tsconfig: fileURLToPath(new URL("../../../tsconfig.json", import.meta.url)),
+});
+
+// Only the explicitly enabled local bridge may dispatch event writes.
+async function assertWorkEventScope(workId: string) {
+  const eventRoute = await rootImport("../../../app/api/work/[work_id]/events/route.ts");
+  const { openDatabase } = await rootImport("../../../lib/db.ts");
+  const originalFetch = globalThis.fetch;
+  const runtime = new StateRuntimeHttpAdapter({ apiBaseUrl: "http://127.0.0.1:1" });
+  const server = createMcpAppServer(new MockAugnesCoreAdapter(), runtime, {
+    toolSurface: "public", enableAgentBridge: true,
+  });
+  const client = new Client({ name: "work-event-scope", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const record = runtime.recordWorkEvent;
+  const args = { workId, summary: "Scoped note" };
+  const other = "project:other";
+  const name = "augnes_record_work_event";
+  const dispatched: string[] = [];
+  const sent: string[] = [];
+  const db = openDatabase();
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    db.prepare("INSERT INTO work_items (scope, work_id, title) VALUES (?, ?, 'Other')").run(other, workId);
+    const counts = () => db.prepare(`SELECT (SELECT count(*) FROM work_events) AS work,
+      (SELECT count(*) FROM coordination_events) AS trace`).get();
+    runtime.recordWorkEvent = (input) => {
+      dispatched.push(input.scope);
+      return record.call(runtime, input);
+    };
+    globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      assert.equal(request.method, "POST");
+      assert.equal(request.url, `http://127.0.0.1:1/api/work/${workId}/events`);
+      sent.push((await request.clone().json()).scope);
+      return eventRoute.POST(request, { params: Promise.resolve({ work_id: workId }) });
+    };
+
+    const before = counts();
+    assert.equal(resolveCompletionProofScope({}), "project:augnes");
+    assert.equal(resolveCompletionProofScope({ AUGNES_SCOPE: ` ${other} ` }), other);
+    assert.equal(resolveCompletionProofScope({ CODEX_SCOPE: ` ${other} `, AUGNES_SCOPE: "project:augnes" }), other);
+    for (const scope of ["   ", "", "\t\n", "\u3000"]) {
+      const result = await client.callTool({ name, arguments: { ...args, scope } });
+      assert.equal(result.isError, true);
+      await assert.rejects(record.call(runtime, { ...args, scope }), /work scope is required/);
+      assert.throws(() => resolveCompletionProofScope({ CODEX_SCOPE: scope, AUGNES_SCOPE: other }), /scope/i);
+      assert.throws(() => resolveCompletionProofScope({ AUGNES_SCOPE: scope }), /scope/i);
+    }
+    assert.deepEqual(dispatched, []);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(counts(), before);
+    for (const [input, expected] of [[args, "project:augnes"], [{ ...args, scope: ` ${other} ` }, other]] as const) {
+      const result = await client.callTool({ name, arguments: input });
+      assert.notEqual(result.isError, true);
+      const receipt = structured(result).eventResult as { event: { scope: string } };
+      assert.equal(receipt.event.scope, expected);
+    }
+    assert.deepEqual(dispatched, ["project:augnes", other]);
+    await record.call(runtime, { ...args, scope: ` ${other} ` });
+    assert.deepEqual(sent, ["project:augnes", other, other]);
+    assert.deepEqual(counts(), { work: before.work + 3, trace: before.trace + 3 });
+  } finally {
+    globalThis.fetch = originalFetch;
+    db.close();
+    await client.close();
+    await server.close();
+  }
 }
 
 // Local MCP protocol + real route/producer contracts over disposable demo data.
@@ -31,10 +105,6 @@ export async function assertWorkReadContract() {
   const previousFetch = globalThis.fetch;
   const previousProfile = config.appProfile;
   const previousCoreMode = config.coreMode;
-  const rootImport = (specifier: string) => tsImport(specifier, {
-    parentURL: import.meta.url,
-    tsconfig: fileURLToPath(new URL("../../../tsconfig.json", import.meta.url)),
-  });
   let disposition: "routes" | "unavailable" | "malformed" | "legacy-empty" = "routes";
   const requests: URL[] = [];
   let substitutedResponse: unknown;
@@ -291,7 +361,8 @@ export async function assertWorkReadContract() {
           }
         }
       }
-      console.log("Work-read contract passed: disposable demo writer/routes, MCP list/call, empty/unavailable/404, 16 profile/surface/bridge catalogs matched to /healthz, review-write refusal and widget contrasts; zero external calls.");
+      await assertWorkEventScope(selected.work_id);
+      console.log("Work contract passed: disposable demo writer/routes, MCP list/call, empty/unavailable/404, 16 profile/surface/bridge catalogs matched to /healthz, review-write refusal, widget contrasts and local event scope; zero external calls.");
     } finally {
       await client.close();
       await server.close();

@@ -182,6 +182,14 @@ export function normalizeWorkReadScope(scope: string | null) {
   return scope?.trim() ?? DEFAULT_SCOPE;
 }
 
+// Only an omitted work-event scope may select the default project.
+export function normalizeWorkEventScope(scope: unknown = DEFAULT_SCOPE) {
+  if (typeof scope !== "string") throw new Error("scope must be a string.");
+  const normalized = scope.trim();
+  if (!normalized) throw new Error("Scope must not be blank.");
+  return normalized;
+}
+
 export function listWorkItems(scope = DEFAULT_SCOPE): WorkItem[] {
   const db = openDatabase();
 
@@ -352,7 +360,7 @@ export function appendWorkEvent(input: WorkEventInput) {
 }
 
 export function appendWorkEventWithReceipt(input: WorkEventInput) {
-  const scope = normalizeScope(input.scope);
+  const scope = normalizeWorkEventScope(input.scope);
   const workId = normalizeWorkId(input.work_id);
   const key = input.idempotency_key === undefined ? randomUUID() : input.idempotency_key.trim();
   if (!key) throw new Error("idempotency_key must be non-empty.");
