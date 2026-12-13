@@ -77,7 +77,7 @@ import {
 import {
   inspectSourceLinkedOperationalContinuationLineageV01,
   operationalContinuationPacketIdempotencyKeyV01,
-  packetHasOperationalContinuationSuccessorV01,
+  isOperationalContinuationPredecessorV01,
   readOperationalContinuationLineageStateV01,
 } from "@/lib/vnext/runtime/source-linked-operational-continuation-lineage";
 import type { VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
@@ -529,7 +529,7 @@ function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNext
   let revisions: { value: Map<string, ReturnType<typeof inspectPreExecutionProjectWorkRevisionLineagesV01>[number]> } | { error: unknown } | undefined;
   const ordinary = new Map<string, AuthoredSuccessorPacketLineageV01>();
   let ordinaryFailure: { error: unknown } | undefined;
-  return (packet: TaskContextPacketV01) => {
+  const readRevision = (packet: TaskContextPacketV01) => {
     if (isOrdinarySuccessorRevisionV01(packet)) {
       if (ordinaryFailure) throw ordinaryFailure.error;
       if (!ordinary.has(packet.packet_id)) {
@@ -549,6 +549,14 @@ function revisionLineageReaderInsideReadV01(db: Database.Database, config: VNext
     if (!lineage || lineage.packet.integrity.fingerprint !== packet.integrity.fingerprint) throw new PreExecutionProjectWorkRevisionErrorV01("work_revision_packet_missing", 409);
     return lineage;
   };
+  return {
+    readRevision,
+    // The first successful chain inspection validates every stored revision
+    // packet through the same history reader. Don't start an inspection here.
+    validatedRevisionPacket(id: string) {
+      return revisions && "value" in revisions ? revisions.value.get(id)?.packet : undefined;
+    },
+  };
 }
 
 /** One synchronous snapshot per public read. Reuse successful state and
@@ -561,9 +569,24 @@ function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextL
     return transitionSession(source);
   };
   let entries: ReturnType<typeof validateCurrentSemanticState> | undefined;
+  let schemaChecked = false;
+  let continuation: ReturnType<typeof readOperationalContinuationLineageStateV01> | undefined;
   return {
+    assertSchema() {
+      if (schemaChecked) return;
+      assertVNextDurableSemanticStoreSchemaV01(db);
+      schemaChecked = true;
+    },
+    hasContinuationSuccessor(packet: TaskContextPacketV01) {
+      // Null proves absence in this snapshot. A failed read proves nothing.
+      if (continuation === undefined) continuation = readOperationalContinuationLineageStateV01(db, config);
+      return isOperationalContinuationPredecessorV01(continuation, {
+        packet_id: packet.packet_id,
+        packet_fingerprint: packet.integrity.fingerprint,
+      });
+    },
     readTransition,
-    readRevision: revisionLineageReaderInsideReadV01(db, config),
+    ...revisionLineageReaderInsideReadV01(db, config),
     validateSemanticState: () => entries ??= validateCurrentSemanticState(db, config, readTransition),
   };
 }
@@ -573,12 +596,13 @@ function inspectPacketLineageInsideReadV01(
   input: { config: VNextLocalOperatorPilotConfigV01; packet_id: string; packet_fingerprint: string },
   readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
 ): VNextOperatorPilotPacketLineageInspectionV01 {
-  assertVNextDurableSemanticStoreSchemaV01(db);
+  readers.assertSchema();
   const packet = loadPacket(
     db,
     input.config,
     input.packet_id,
     input.packet_fingerprint,
+    readers.validatedRevisionPacket(input.packet_id),
   );
   return inspectLoadedLineageV01(db, input, packet, readers);
 }
@@ -589,7 +613,7 @@ function inspectLoadedLineageV01(
   packet: TaskContextPacketV01,
   readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
 ): VNextOperatorPilotPacketLineageInspectionV01 {
-  readers.validateSemanticState();
+  const currentEntries = readers.validateSemanticState();
   const { readRevision } = readers;
   if (isStatelessTerminalSuccessor(packet)) return inspectStatelessTerminalSuccessor(db, { config: input.config, packet });
   if (isStatelessReplacement(packet)) return inspectStatelessReplacement(db, { config: input.config, packet });
@@ -685,19 +709,13 @@ function inspectLoadedLineageV01(
       execution_authority_granted: false,
     };
   }
-  const hasContinuationSuccessor =
-    packetHasOperationalContinuationSuccessorV01(db, {
-      workspace_id: input.config.workspace_id,
-      project_id: input.config.project_id,
-      packet_id: packet.packet_id,
-      packet_fingerprint: packet.integrity.fingerprint,
-    });
+  const hasContinuationSuccessor = readers.hasContinuationSuccessor(packet);
   if (
     packet.compatibility.source_contracts.includes(
       VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
     )
   ) {
-    const lineage = validateCompiledPacketLineage(db, input.config, packet, readers.readTransition);
+    const lineage = validateCompiledPacketLineage(db, input.config, packet, readers.readTransition, currentEntries);
     return hasContinuationSuccessor
       ? { ...lineage, projection_current: false }
       : lineage;
@@ -1090,11 +1108,11 @@ function currentPacketInsideReadV01(
   config: VNextLocalOperatorPilotConfigV01,
   readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
 ) {
-  assertVNextDurableSemanticStoreSchemaV01(db);
+  readers.assertSchema();
   // Preserve the scoped lookup and idempotency check even for filtered
-  // history, then pass that exact validated row to the lineage reader.
+  // history. Only the history owner supplies a validated payload here.
   const lineages = readProjectWorkPacketHistoryV01(db, config)
-    .map((record) => loadPacket(db, config, record.record_id, record.fingerprint))
+    .map((record) => loadPacket(db, config, record.record_id, record.fingerprint, record.packet))
     .filter(
       (packet) =>
         isStatelessTerminalSuccessor(packet) || isStatelessReplacement(packet) || packet.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_TASK_V01) ||
@@ -1120,6 +1138,7 @@ function validateCompiledPacketLineage(
   config: VNextLocalOperatorPilotConfigV01,
   packet: TaskContextPacketV01,
   readTransition: VNextSemanticTransitionRelationReadSessionV01,
+  currentEntries: ReturnType<typeof validateCurrentSemanticState>,
 ): VNextOperatorPilotTransitionPacketLineageInspectionV01 {
   if (
     !packet.compatibility.source_contracts.includes(
@@ -1252,10 +1271,6 @@ function validateCompiledPacketLineage(
           canonicalizeProtocolValueV01(projection.state_ref) ===
             canonicalizeProtocolValueV01(effect.after_state.state_ref);
   });
-  const currentEntries = listVNextSemanticStateEntriesV01(db, {
-    workspace_id: config.workspace_id,
-    project_id: config.project_id,
-  });
   const packetSelections = packet.selected_context.filter(
     (entry) => entry.entry_kind === "accepted_state_ref",
   );
@@ -1309,6 +1324,7 @@ function loadPacket(
   config: VNextLocalOperatorPilotConfigV01,
   packetId: string,
   packetFingerprint: string,
+  validatedHistoryPacket?: TaskContextPacketV01,
 ): TaskContextPacketV01 {
   const record = readVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",
@@ -1319,7 +1335,10 @@ function loadPacket(
   if (!record) throw continuityError("operator_pilot_packet_missing", 404);
   if (record.fingerprint !== packetFingerprint) throw continuityError("operator_pilot_packet_fingerprint_mismatch", 409);
   const packet = record.payload as TaskContextPacketV01;
-  if (validateTaskContextPacketV01(packet, { evaluated_at: packet?.generated_at ?? "" }).status !== "valid") {
+  // Both payloads are canonical JSON from the Core reader in this transaction.
+  // A matching ID and stored fingerprint alone cannot prove payload equality.
+  const samePayload = validatedHistoryPacket && JSON.stringify(packet) === JSON.stringify(validatedHistoryPacket);
+  if (!samePayload && validateTaskContextPacketV01(packet, { evaluated_at: packet?.generated_at ?? "" }).status !== "valid") {
     throw continuityError("operator_pilot_packet_invalid", 422);
   }
   assertEnvelope(

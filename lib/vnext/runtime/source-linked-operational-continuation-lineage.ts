@@ -449,7 +449,13 @@ export function packetHasOperationalContinuationSuccessorV01(
     packet_fingerprint: string;
   },
 ): boolean {
-  const state = readOperationalContinuationLineageStateV01(db, input);
+  return isOperationalContinuationPredecessorV01(readOperationalContinuationLineageStateV01(db, input), input);
+}
+
+export function isOperationalContinuationPredecessorV01(
+  state: ReturnType<typeof readOperationalContinuationLineageStateV01>,
+  input: { packet_id: string; packet_fingerprint: string },
+): boolean {
   return Boolean(
     state &&
       state.packet_a.packet_id === input.packet_id &&
