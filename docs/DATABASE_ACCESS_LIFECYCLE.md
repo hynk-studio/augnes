@@ -235,3 +235,8 @@ A fresh recovery checkpoint preserves the revocations it contains and removes
 usable credential secrets under the existing suspension contract. An earlier
 checkpoint cannot contain a later withdrawal; restoring it still suspends the old
 bearer. Unresolved reconciliation and unknown external effects remain unresolved.
+
+For historical parent conflicts and duplicate revisions, see the
+[project direction recovery design](PROJECT_DIRECTION_RECOVERY_DESIGN.md).
+The proposal keeps conflicting records and subsequent withdrawals available
+for separate review. It does not change the supported restore procedure.
