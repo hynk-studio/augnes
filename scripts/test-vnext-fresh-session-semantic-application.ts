@@ -1065,34 +1065,80 @@ function checkSessionCases() {
         "ready_to_complete",
       );
     });
+  const record = (
+    f: Fixture,
+    candidate: Fixture["candidate"],
+    decision: "accept" | "reject",
+    credential = f.session(),
+    clock = f.clock,
+  ) => recordVNextOperatorPilotReviewDecisionV01(f.db, {
+    config: f.config,
+    credential,
+    clock,
+    request: {
+      proposal_id: f.proposal.proposal_id,
+      proposal_fingerprint: f.proposal.integrity.fingerprint,
+      candidate_id: candidate.candidate_id,
+      candidate_fingerprint: createEpisodeDeltaCandidateFingerprintV01(candidate),
+      decision,
+      revisit: null,
+      rationale_summary: "Synthetic explicit review of one bounded candidate.",
+    },
+  });
+  fixture((f) => {
+    const revise = (prior: Fixture["decision"], decision: "accept" | "reject") => {
+      const at = (ms: number) => new Date(Date.parse(prior.decided_at) + ms).toISOString();
+      f.set(at(-1));
+      const credential = f.session();
+      // Preflight sees a later time. The observation under the write lock wins.
+      const clock = { now: () => f.db.inTransaction ? f.clock.now() : at(1) };
+      const submit = () => record(f, f.candidate, decision, credential, clock);
+      const changes = f.db.prepare("SELECT total_changes()").pluck();
+      const before = changes.get();
+      for (const delta of [-1, 0]) {
+        f.set(at(delta));
+        assert.throws(submit, { code: "operator_pilot_decision_time_conflict", status: 409 });
+        assert.equal(changes.get(), before, "refusal must not rotate the nonce or write any record");
+      }
+      f.set(at(1));
+      const saved = submit();
+      assert.equal(saved.status, "inserted");
+      assert.equal(saved.decision.decided_at, at(1));
+      const replay = record(f, f.candidate, decision, f.fromCookie(saved.session_cookie.value));
+      assert.equal(replay.status, "exact_replay");
+      assert.deepEqual(replay.decision, saved.decision);
+      return saved.decision;
+    };
+    const denial = revise(f.decision, "reject");
+    assertPendingAcceptances(f, 0);
+    rejected(
+      f,
+      "later_rejection_blocks_fresh_preview",
+      () => f.preview(f.session()),
+      /operator_pilot_decision_not_current/,
+    );
+    // A different candidate may be reviewed at the same instant as the rejection.
+    assert.equal(record(f, f.proposal.proposed_deltas[1]!, "accept").status, "inserted");
+    assertPendingAcceptances(f, 1);
+    revise(denial, "accept");
+    assertPendingAcceptances(f, 2);
+    assert.equal(f.count("review_decision"), 4);
+    assert.equal(f.count("state_transition_receipt"), 0);
+    cases.push("same_candidate_decision_order_conflict_retry_and_exact_replay");
+  });
   for (const withSibling of [false, true]) fixture((f) => {
     const b = fresh(f),
       preview = f.preview(b);
     f.set("2026-07-11T09:03:00.000Z");
     const confirmed = confirm(f, b, preview);
-    const record = (candidate: Fixture["candidate"], decision: "accept" | "reject") =>
-      recordVNextOperatorPilotReviewDecisionV01(f.db, {
-        config: f.config,
-        credential: f.session(),
-        clock: f.clock,
-        request: {
-          proposal_id: f.proposal.proposal_id,
-          proposal_fingerprint: f.proposal.integrity.fingerprint,
-          candidate_id: candidate.candidate_id,
-          candidate_fingerprint: createEpisodeDeltaCandidateFingerprintV01(candidate),
-          decision,
-          revisit: null,
-          rationale_summary: "Synthetic explicit review of one bounded candidate.",
-        },
-      });
     if (withSibling) {
       f.set("2026-07-11T09:03:30.000Z");
-      record(f.proposal.proposed_deltas[1]!, "accept");
+      record(f, f.proposal.proposed_deltas[1]!, "accept");
     }
     assertPendingAcceptances(f, withSibling ? 2 : 1);
     f.set("2026-07-11T09:04:00.000Z");
     // Only an explicitly authored decision supersedes the original acceptance.
-    record(f.candidate, "reject");
+    record(f, f.candidate, "reject");
     const review = f.review(null);
     assert.equal(review.decision_application_summary.status, "rejected");
     assert.equal(review.decision_history.length, withSibling ? 3 : 2);
