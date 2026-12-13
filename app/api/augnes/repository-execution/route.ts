@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 
 import { NextResponse } from "next/server";
@@ -21,6 +21,7 @@ import {
   cancelRepositoryManagedDelegationV01,
   prepareRepositoryManagedDelegationV01,
   RepositoryManagedDelegationErrorV01,
+  RepositoryManagedStartExpiryV01,
   startRepositoryManagedDelegationV01,
 } from "@/lib/vnext/repository-execution/repository-managed-delegation";
 import {
@@ -121,6 +122,7 @@ export async function POST(request: Request) {
     const typedRefusal = repositoryExecutionTypedRefusalResponseV01(
       body.action,
       error,
+      text,
     );
     if (typedRefusal) return typedRefusal;
     if (
@@ -140,8 +142,22 @@ export async function POST(request: Request) {
 export function repositoryExecutionTypedRefusalResponseV01(
   action: unknown,
   error: unknown,
+  requestText?: string,
 ): Response | null {
   if (!liveCompanionIdentityV01()) return null;
+  if (error instanceof RepositoryManagedStartExpiryV01) {
+    if (
+      action !== "start" || !requestText || error.status !== 409 ||
+      (error.code !== "repository_execution_decision_expired" && error.code !== "repository_delegation_attachment_expired")
+    ) return null;
+    // Bind the expiry reason to the exact POST without returning the grant.
+    const response = routeError(error.code, error.status, { runtime_identity: true });
+    response.headers.set(
+      "x-augnes-start-request-binding",
+      createHash("sha256").update(error.code).update("\n").update(requestText).digest("hex"),
+    );
+    return response;
+  }
   // Only stamp typed refusals that precede admission. Later conflicts can
   // follow a committed run, control revision or resume attempt.
   if (!(
