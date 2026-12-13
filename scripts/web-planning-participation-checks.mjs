@@ -186,12 +186,44 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   const raced=await Promise.all([rp.request('/save',b1),rp.request('/save',b2)]);assert.equal(raced.filter(r=>r.status===200).length,1);
   assert.equal((await req(route(race.base,'history'))).revisions.length,3);
   passed('participation: stale basis never retargets disclosure, altered originals and erased sources refuse, expiry ends reads, concurrent returns commit exactly one successor');
+  await checkParticipantCapacity({server,seed,passed});
   const disabled=await start('participant-disabled',{bindings:{LOCAL_PARTICIPANT_SESSION:randomUUID(),LOCAL_PARTICIPANT_LOGIN:participantEmail}});
   assert.equal((await disabled.mf.dispatchFetch(disabled.origin+'/participate/'+id,{headers:{cookie:'web_planning_local='+disabled.env.LOCAL_PARTICIPANT_SESSION}})).status,403);
   assert.equal((await (await client(disabled)).request(route(s.base,'participation/create'),s.input)).data.error,'participation_disabled');
   passed('participation: existing owner-only deployment is unchanged unless explicitly activated');
   await checkParticipantMcp({server,seed,req,passed});
   await checkParticipantImageMcp({server,seed,req,passed});
+}
+
+async function checkParticipantCapacity({server,seed,passed}){
+  const mib=1024*1024,original=file('large.bin',Buffer.alloc(6*mib,65));
+  const {grant,event,base}=await seed('Capacity refusal',[original]),reader=await participantClient(server,grant.id);
+  const body={kind:'return',request_key:randomUUID(),expected:event.head,basis:event.item.ref,
+    message:'A different file',next_action:'Review my update',files:[file('update.bin',Buffer.alloc(3*mib,66))]};
+  const check=input=>reader.request('/resolve',input,{'x-web-planning-return-recovery':'1'});
+  const count=async()=> (await server.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(base.work_id).first()).n;
+  const denied=await reader.request('/save',body);
+  assert.equal(denied.status,422);assert.equal(denied.data.error,'file_history_bytes_exceeded');
+  assert.equal((await reader.request('/resolve',body)).data.outcome,'unknown','unmodified clients retain the existing protocol');
+  const proof=await check(body);
+  assert.equal(proof.status,200);assert.equal(proof.data.outcome,'rejected');
+  const scope={workspace_id:server.env.WORKSPACE_ID,project_id:server.env.PROJECT_ID};
+  assert.deepEqual(proof.data,{outcome:'rejected',reason:'file_history_bytes_exceeded',retry_allowed:false,
+    receipt_scope:{...scope,work_id:base.work_id,grant_id:grant.id,request_key:body.request_key},head:event.head,
+    body_digest:'sha256:'+createHash('sha256').update(JSON.stringify({...scope,...body})).digest('hex')});
+  assert.equal((await check({...body,expected:{...event.head,revision:1}})).status,403);
+  const duplicate={...body,files:[{...original,name:'copy.bin'}]};
+  const unresolved=(await check(duplicate)).data;
+  assert.equal(unresolved.outcome,'unknown');assert.equal(unresolved.retry_allowed,true,'already stored bytes do not count twice');
+  assert.equal(await count(),2);
+  const smaller={...body,request_key:randomUUID(),files:[file('small.bin',Buffer.alloc(mib,67))]};
+  const saved=(await reader.request('/save',smaller)).data;assert.equal(saved.outcome,'saved');
+  assert.deepEqual((await check(smaller)).data,saved,'the original receipt wins after commit');
+  assert.deepEqual((await reader.request('/save',smaller)).data,saved);
+  assert.equal((await check({...body,request_key:smaller.request_key})).data.error,'altered_replay');
+  const stale=(await check(body)).data;assert.equal(stale.outcome,'unknown');assert.equal(stale.retry_allowed,false);
+  assert.equal(await count(),3);
+  passed('participant recovery binds a cumulative byte refusal to one eligible request and preserves duplicate bytes and prior receipts');
 }
 
 // The compiled production Worker gets identity only from workerd's simulated

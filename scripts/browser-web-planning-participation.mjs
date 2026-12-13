@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir,readFile,writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { runCanonicalChild,canonicalChildAcceptanceFailure } from './canonical-child-runner.mjs';
@@ -9,11 +10,11 @@ import { participantEmail } from './web-planning-participation-checks.mjs';
 // a broken one-answer/CAS contract or fail to exercise acknowledgement cleanup.
 export async function browserParticipationRecovery({owner,participant,local,root,click,set,settled,wait,navigate,barrier,checks}){
   const folder=path.join(root,'participant-race-downloads');await mkdir(folder);
-  async function seed(){return owner.eval(`(async()=>{
+  async function seed(large=false){return owner.eval(`(async()=>{
     const d=await api('/api/drafts',{}),base='/api/work/'+d.work_id;
     const saved=(await api(base+'/save',{ticket:d.ticket,definition:{goal:'Shared-tab recovery',success_criteria:['Check the room.'],non_goals:[]},notes:[],files:[]})).saved;
-    const bytes=new TextEncoder().encode('Confirm the room.');
-    const request=await api(base+'/exchanges/save',{kind:'request',basis:null,expected:binding(saved),request_key:crypto.randomUUID(),message:'Room request',next_action:'Confirm the room.',files:[{name:'room.md',bytes:bytes.length,digest:await exchangeDigest(bytes),media_type:'text/plain',data:btoa('Confirm the room.')}]});
+    const content=${large}?'A'.repeat(6*1024*1024):'Confirm the room.',bytes=new TextEncoder().encode(content);
+    const request=await api(base+'/exchanges/save',{kind:'request',basis:null,expected:binding(saved),request_key:crypto.randomUUID(),message:'Room request',next_action:'Confirm the room.',files:[{name:'room.md',bytes:bytes.length,digest:await exchangeDigest(bytes),media_type:'text/plain',data:btoa(content)}]});
     const grant=await api(base+'/participation/create',{grant_id:crypto.randomUUID(),request:request.item.ref,expected:request.head,recipient:${JSON.stringify(participantEmail)},brief:'Confirm the room.',next_action:'Return a review.',indices:[0],expires:Date.now()+86400000});
     return {...grant,work_id:d.work_id};
   })()`);}
@@ -54,6 +55,7 @@ export async function browserParticipationRecovery({owner,participant,local,root
   await click(a,'retry');await settled(a);assert.deepEqual(await drafts(a),[]);
   assert.equal(await a.eval('state.items[1].request_key'),corrected.request_key);
   checks.push('Invalid input stays editable, old rejected copy can be corrected, token change does not replay, and session loss locks the view while preserving the exact pending key');
+  await checkCapacityCorrection({a,b,local,folder,seed,enter,click,set,settled,wait,checks});
   for(const releaseFirst of [false,true]){
     const downloadFolder=path.join(folder,String(releaseFirst));await mkdir(downloadFolder);
     await b.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:downloadFolder});
@@ -118,6 +120,68 @@ export async function browserParticipationRecovery({owner,participant,local,root
   assert.match(await a.eval("$('returned').innerText"),/Legacy room confirmation/);
   assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(legacy.work_id).first()).n,3);
   checks.push('Legacy v1 body: unavailable submission, reload reconciliation, exact retry, one committed return and exact acknowledgement cleanup');
+}
+
+async function checkCapacityCorrection({a,b,local,folder,seed,enter,click,set,settled,wait,checks}){
+  const g=await seed(true),downloadFolder=path.join(folder,'capacity'),mib=1024*1024;
+  const count=async()=> (await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(g.work_id).first()).n;
+  const file=(size,value)=>a.eval(`(()=>{const transfer=new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(${size}).fill(${value})],'update.bin',{type:'application/octet-stream'}));
+    $('upload').files=transfer.files;})()`);
+  const editable="!$('correct').hidden&&$('fields').disabled&&$('retry').hidden&&$('release').hidden";
+  const retained="journal('get').then(rows=>rows.length===1&&!!pending&&JSON.stringify(rows[0])===JSON.stringify(pending))";
+  await mkdir(downloadFolder);await a.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:downloadFolder});
+  await enter(a,g.link);await set(a,'message','Review the room plan.');await set(a,'next','Check the update.');
+  await file(3*mib,66);await click(a,'send');await settled(a);
+  const original=await a.eval('pending.request_key'),bodyDigest=await a.eval('digest(new TextEncoder().encode(JSON.stringify(pending)))');
+  assert.equal(await count(),2);assert.equal(await a.eval(retained),true);
+  assert.equal(await a.eval(editable),true,'a proven capacity refusal allows explicit correction');
+  a.beforeRequest={method:'POST',path:'/api/participation/'+g.id+'/resolve',response:{status:422,error:'file_history_bytes_exceeded'}};
+  await click(a,'check');await settled(a);
+  assert.equal(await a.eval("$('correct').hidden&&$('fields').disabled"),true,'a bare 422 provides no proof');
+  // Mutate individual fields on real responses. None can authorize release or correction.
+  for(const change of ["r.receipt_scope.request_key=crypto.randomUUID()","r.head.revision++","r.body_digest='sha256:'+'0'.repeat(64)","r.outcome='unknown'"]){
+    await a.eval(`(()=>{const send=window.fetch;window.fetch=async(...args)=>{
+      const res=await send(...args);if(!String(args[0]).endsWith('/resolve'))return res;
+      window.fetch=send;const r=await res.json();${change};
+      return Response.json(r,{headers:{'x-web-planning-response':'1'}});
+    };})()`);
+    await click(a,'check');await settled(a);
+    assert.equal(await a.eval("$('correct').hidden&&$('fields').disabled&&$('release').hidden&&$('retry').hidden"),true,change);
+    assert.equal(await a.eval('pending.request_key'),original);
+  }
+  await enter(a,g.link);
+  assert.equal(await a.eval(editable),true);assert.equal(await a.eval(retained),true);
+  assert.equal(await a.eval('pending.request_key'),original);assert.equal(await count(),2);
+  await enter(b,g.link);assert.equal(await b.eval(editable),true);
+  await click(a,'correct');await settled(a);
+  const filename=path.join(downloadFolder,'augnes-pending-return.json');
+  await wait(async()=>{try{return JSON.parse(await readFile(filename,'utf8')).body.request_key===original;}catch{return false;}},'capacity recovery file');
+  const copy=JSON.parse(await readFile(filename,'utf8')),expected=Buffer.alloc(3*mib,66);
+  assert.equal(copy.format,'augnes_participant_pending.v1');assert.equal(copy.grant_id,g.id);assert.equal(copy.origin,local.origin);
+  assert.equal('sha256:'+createHash('sha256').update(JSON.stringify(copy.body)).digest('hex'),bodyDigest);
+  assert(Buffer.from(copy.body.files[0].data,'base64').equals(expected),'downloaded bytes match the refused reply');
+  assert.equal(copy.body.files[0].digest,'sha256:'+createHash('sha256').update(expected).digest('hex'));
+  assert.equal(await a.eval("$('upload').files[0].arrayBuffer().then(digest)"),copy.body.files[0].digest);
+  assert.equal(await a.eval("!pending&&!$('fields').disabled&&$('message').value==='Review the room plan.'&&$('next').value==='Check the update.'"),true);
+  assert.equal(await count(),2);
+  // Drop the actual acknowledgement after a successful save. Reload must find that receipt.
+  await a.eval(`(()=>{const send=window.fetch;window.capacityWrites=[];
+    window.fetch=async(...args)=>{const res=await send(...args);if(String(args[0]).endsWith('/save')){
+      capacityWrites.push([JSON.parse(args[1].body).request_key,res.status]);throw Error('lost response');}return res;};
+  })()`);
+  await file(mib,67);await click(a,'send');await settled(a);
+  const corrected=await a.eval('pending.request_key');assert.notEqual(corrected,original);
+  assert.deepEqual(await a.eval('capacityWrites'),[[corrected,200]]);
+  assert.equal(await a.eval(retained),true);assert.equal(await a.eval("$('correct').hidden&&$('fields').disabled"),true);
+  await click(b,'correct');await settled(b);
+  assert.equal(await b.eval("$('correct').hidden&&$('fields').disabled&&$('retry').hidden"),true,'a stale tab cannot edit after another answer');
+  assert.equal(await b.eval("journal('get').then(rows=>rows[0].request_key)"),corrected);
+  await enter(a,g.link);assert.equal(await a.eval('state.items[1].request_key'),corrected);
+  assert.equal(await a.eval('bytes(state.items[1].files[0]).then(digest)'),'sha256:'+createHash('sha256').update(Buffer.alloc(mib,67)).digest('hex'));
+  assert.equal(await a.eval("!pending&&$('fields').disabled&&$('correct').hidden"),true);
+  assert.equal(await a.eval("journal('get').then(rows=>rows.length)"),0);assert.equal(await count(),3);
+  checks.push('6 MiB original and different 3 MiB return preserve the draft across reload. Verified recovery bytes, explicit 1 MiB replacement, one new key and saved receipt after a lost response.');
 }
 
 export async function browserParticipation({owner,participant,local,root,click,set,settled,wait,navigate,barrier,checks,publication}){
