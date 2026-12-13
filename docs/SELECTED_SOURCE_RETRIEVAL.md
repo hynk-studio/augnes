@@ -112,13 +112,14 @@ and declaration fit are distinct from enforced access and live compatibility.
 | Corpus | 16 unique groups; 32 material occurrences total |
 | Corrections | Existing dependency owner: 32 per experience; inaccessible/overflow refuses |
 | Scan | 524,288 serialized UTF-8 bytes including base64 and full records; not disk I/O/tokens |
-| Query | 160 Unicode characters; 8 unique whitespace-separated literal terms; no controls |
+| Query | 160 Unicode characters before normalization, no controls and up to 8 distinct interpreted terms |
 | Output | 4 whole groups / 131,072 serialized result-array bytes; oversize groups omitted with `truncated: true` |
 | Work | Up to 16 dependency reads over the existing 2,048-record workspace ceiling, plus 32 material reads; no network or indexing |
 
-Default literal matching spans each group's title, conditions, assessment, corrections and
-textual material. Locators are not searched. Ordering is stable exact identity,
-not relevance optimization. Both query modes search UTF-8 bodies labeled
+Default literal matching requires every lowercased, whitespace-separated term
+as a substring in the group's title, conditions, assessment, corrections or
+textual material. Results are ordered by exact identity. All modes exclude
+locators and search UTF-8 bodies labeled
 `text/plain`, `text/markdown`, `text/javascript` or `application/json`.
 Media type names are case-insensitive and may include parameters such as
 `charset=UTF-8`. A malformed media type or a repeated charset leaves the
@@ -216,11 +217,37 @@ Existing copies are not recalled. New membership grants no sharing or execution.
 `query_mode: "question"` extracts Unicode letter/number words, removes a fixed
 English function-word list, matches **any** remaining term, and orders by distinct
 term overlap then exact identity. It reports the interpreted `query_terms`.
-The same 160-character/eight-term bounds apply after interpretation; empty or
+The same raw 160-character and interpreted eight-term bounds apply. Empty or
 oversized term sets refuse. There are no aliases, stemming, embeddings or inferred
 facts. Questions without shared vocabulary can miss; matches can be non-applicable.
 Whole-group, four-result and byte bounds remain in force, with explicit omissions.
 A miss is bounded, and neither ranking nor time establishes truth or supersession.
+
+### Korean word matching
+
+Pass `query_mode: "korean"` to `retrieve_sources` for a corpus or collection.
+The successor helpers also accept `"korean"` as their fourth argument. Their
+defaults remain literal for a corpus and question for a collection.
+`recheckBeforeUse` repeats the returned mode against the same binding.
+
+This mode uses the question mode's English function-word filter, any-word match
+and ranking. It applies Unicode NFC to both the query and searchable text,
+then removes at most one particle from each Hangul-only word when at least
+two syllables remain. The recognized endings are `의`, `에`, `에서` and the
+pairs `은/는`, `이/가`, `을/를`, `과/와`. Each pair requires the form that agrees
+with the presence or absence of a final consonant. Matching compares both
+the whole normalized word and its shortened form on each side, so `어린이`
+and `어린이가` match in either direction. Each distinct shortened term in
+`query_terms` scores at most once, even when both forms match. The original
+bytes, conditions and corrections remain intact.
+
+For example, `결제의 오류가 발생한 원인은?` yields `query_terms` of
+`["결제", "오류", "발생한", "원인"]`. A selected source containing `결제 오류 원인`
+matches even with canonically decomposed Hangul. Literal and question modes
+miss this particular query. Inspect the terms and source before use. A word
+like `어린이` can be shortened to `어린` even though the ending belongs to the
+word. One-syllable stems, mixed identifiers and stacked particles can miss.
+This heuristic does not analyze meaning or call a model.
 
 ### Runnable workflow evidence and decision
 
