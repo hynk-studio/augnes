@@ -371,6 +371,15 @@ backup/restore retains checkpoint history; portable project export excludes it
 as machine-local operational truth, so an imported project cannot become
 resume-ready from another node's checkpoint.
 
+Selection checks up to 4,096 repository-attachment runs in a single local
+snapshot. It checks the project and consumed attachment of every candidate,
+including older terminal runs. A unique nonterminal run takes precedence over
+newer terminal history. With only terminal runs, the newest is available for
+review. Multiple nonterminal runs, inconsistent bindings or an incomplete
+scan prevent resume. If the history limit is reached with more rows remaining,
+preserve the full local database and request a complete history review.
+Deleting records or importing a portable copy cannot establish resume eligibility.
+
 Startup reconciliation never resumes a checkpoint-backed run and does not
 append a generic uncertain-effect event over its preserved operation boundary.
 It leaves the run for the canonical eligibility read, which can still return
