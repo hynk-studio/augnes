@@ -21,7 +21,14 @@ import {
   PortableProjectErrorV01,
   previewActivePortableProjectV01,
 } from "../lib/vnext/portability/portable-project";
-import { mutateProjectControlV01 } from "../lib/vnext/persistence/project-control-store";
+import { mutateProjectControlV01, readPersonalPerspectiveEffectiveScopeV01 } from "../lib/vnext/persistence/project-control-store";
+import { createPersonalPerspectiveScopeLineageRefV01 } from "../lib/vnext/project-controls/project-controls";
+import { insertVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
+import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
+import { revokeVNextLocalOperatorSessionByIdV01 } from "../lib/vnext/runtime/local-operator-session";
+import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
+import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
+import { buildSemanticReviewLoopRunReceiptFixture } from "../fixtures/vnext/protocol/semantic-review-loop-v0-1";
 import {
   getOrCreateCanonicalProjectForLocalRootV01,
   normalizeLocalProjectRootRefV01,
@@ -656,20 +663,60 @@ try {
     }
     selectProject(second.project_id);
     setPersonal(true, null);
+    // One direct personal record also excludes its dependent receipt.
+    const scope = { workspace_id: workspaceId, project_id: second.project_id };
+    const base = { ...genericCliBuilderInputFixture, ...scope };
+    const ordinary = buildTaskContextPacketV01(base);
+    const personal = buildTaskContextPacketV01({
+      ...base,
+      selected_context: [{
+        ...base.selected_context[0]!,
+        entry_kind: "memory_ref",
+        compatibility_source_ref: createPersonalPerspectiveScopeLineageRefV01(
+          readPersonalPerspectiveEffectiveScopeV01(source, scope),
+        ),
+      }],
+    });
+    for (const packet of [ordinary, personal]) {
+      insertVNextCoreRecordV01(source, {
+        ...scope, record_kind: "task_context_packet", record_id: packet.packet_id,
+        fingerprint: packet.integrity.fingerprint, payload: packet,
+        created_at: packet.generated_at, idempotency_key: null,
+      });
+    }
+    admitStructuredRunReceiptV01(source, buildSemanticReviewLoopRunReceiptFixture({
+      ...scope, fixture_id: "portable-consent", run_id: "run:portable-consent",
+    }, personal));
     await assertStale(restoredPreview.preview_fingerprint, true);
     await assertStale(restoredPreview.preview_fingerprint, false);
     const secondPreview = await portabilityGet(localRequestV01("GET")).json() as PortableProjectPreviewV01;
     assert.equal(secondPreview.project_id, second.project_id);
-    const secondResponse = await requestExport(secondPreview.preview_fingerprint, true);
-    assert.equal(secondResponse.status, 200);
-    const secondPackage = parseAndValidatePortableProjectV01(new Uint8Array(await secondResponse.arrayBuffer()));
-    assert.equal(secondPackage.manifest.project.project_id, second.project_id);
-    assert.equal(secondPackage.personal_perspective_scope?.project_id, second.project_id);
+    assert.equal(secondPreview.personal_perspective.bound_record_count, 1);
+    for (const include of [false, true]) {
+      const response = await requestExport(secondPreview.preview_fingerprint, include);
+      assert.equal(response.status, 200);
+      const pkg = parseAndValidatePortableProjectV01(new Uint8Array(await response.arrayBuffer()));
+      assert.equal(pkg.manifest.project.project_id, second.project_id);
+      assert.equal(pkg.personal_perspective_scope?.project_id, include ? second.project_id : undefined);
+      assert.equal(pkg.manifest.personal_perspective.consented, include);
+      assert.equal(pkg.manifest.personal_perspective.excluded_record_count, include ? 0 : 2);
+      assert.equal(pkg.records.length, include ? 3 : 1);
+      assert.equal(pkg.records.some(r => r.record_id === personal.packet_id), include);
+      const summary = include ? secondPreview.with_personal_perspective : secondPreview;
+      assert(summary, "Preview must describe both permitted choices");
+      assert.equal(summary.record_count, pkg.records.length);
+      assert.equal(summary.source_lineage_record_count, pkg.manifest.source_lineage_record_count);
+      assert.deepEqual(summary.record_kinds, pkg.manifest.record_kinds);
+      assert.deepEqual(summary.record_counts, pkg.manifest.record_counts);
+      assert.deepEqual(summary.warnings, pkg.manifest.warnings);
+      assert.equal(summary.warnings.length, include ? 0 : 1);
+    }
     selectProject(fixtureManifest.project_id);
     await assertStale(restoredPreview.preview_fingerprint, true);
     const returned = previewActivePortableProjectV01(source);
     setPersonal(false, 1);
     await assertStale(returned.preview_fingerprint, true);
+    assert.equal(previewActivePortableProjectV01(source).with_personal_perspective, null);
     setPersonal(true, 2);
     await assertStale(returned.preview_fingerprint, true);
     const renewed = previewActivePortableProjectV01(source);
@@ -678,6 +725,29 @@ try {
     const renewedPackage = parseAndValidatePortableProjectV01(new Uint8Array(await renewedResponse.arrayBuffer()));
     assert.equal(renewedPackage.manifest.project.project_id, fixtureManifest.project_id);
     assert.equal(renewedPackage.personal_perspective_scope, null);
+
+    // Only public provenance changes. Neither the Core records nor selection move.
+    const session = renewedPackage.operator_provenance_sessions.find(row => row.source_revoked_at === null);
+    assert(session);
+    assert(!JSON.stringify(renewed).includes(session.session_id));
+    const revokedAt = "2026-07-21T03:15:00.000Z";
+    revokeVNextLocalOperatorSessionByIdV01(source, {
+      config: {
+        workspace_id: workspaceId, project_id: fixtureManifest.project_id,
+        enabled: true, database_path: sourceDbPath, operator_id: session.operator_id,
+      },
+      session_id: session.session_id, clock: { now: () => revokedAt },
+    });
+    await assertStale(renewed.preview_fingerprint, false);
+    await assertStale(renewed.preview_fingerprint, true);
+    const refreshed = previewActivePortableProjectV01(source);
+    const refreshedResponse = await requestExport(refreshed.preview_fingerprint, false);
+    assert.equal(refreshedResponse.status, 200);
+    const refreshedPackage = parseAndValidatePortableProjectV01(new Uint8Array(await refreshedResponse.arrayBuffer()));
+    assert.deepEqual(refreshedPackage.records, renewedPackage.records);
+    assert.notEqual(refreshedPackage.manifest.content_fingerprint, renewedPackage.manifest.content_fingerprint);
+    assert.equal(refreshedPackage.operator_provenance_sessions.find(row =>
+      row.session_id === session.session_id)?.source_revoked_at, revokedAt);
 
     const beforeClear = readProjectSelectionStateV02(source, fixtureManifest.workspace_id)!;
     removeRecentProjectV01(source, { workspace_id: fixtureManifest.workspace_id, project_id: beforeClear.project_id!,
@@ -757,6 +827,8 @@ try {
     exact_replay: true,
     export_current_display_name: true,
     export_bound_to_reviewed_project_selection_and_personal_scope: true,
+    choice_counts_and_warnings_match_dependent_records: true,
+    changed_public_session_refuses_both_old_choices: true,
     safe_display_name_filename: true,
     safe_ascii_content_disposition_fallback: true,
     unicode_content_disposition_filename: true,

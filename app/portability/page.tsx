@@ -22,10 +22,13 @@ interface ImportResultV01 {
 type PreviewStateV01 = "checking" | "available" | "unavailable";
 
 export default function PortabilityPage() {
-  const [preview, setPreview] = useState<PortableProjectPreviewV01 | null>(null);
+  const [snapshot, setSnapshot] = useState<PortableProjectPreviewV01 | null>(null);
   const [previewState, setPreviewState] =
     useState<PreviewStateV01>("checking");
   const [includePersonal, setIncludePersonal] = useState(false);
+  const preview = includePersonal && snapshot?.with_personal_perspective
+    ? { ...snapshot, ...snapshot.with_personal_perspective }
+    : snapshot;
   const [busy, setBusy] = useState<"export" | "import" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResultV01 | null>(null);
@@ -39,7 +42,7 @@ export default function PortabilityPage() {
 
   async function loadPreview(signal?: AbortSignal) {
     setIncludePersonal(false);
-    setPreview(null);
+    setSnapshot(null);
     setPreviewState("checking");
     try {
       const response = await fetch("/api/vnext/portability", {
@@ -56,11 +59,11 @@ export default function PortabilityPage() {
       ) {
         throw new Error(value.reason_code ?? "portable_project_preview_unavailable");
       }
-      setPreview(value);
+      setSnapshot(value);
       setPreviewState("available");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      setPreview(null);
+      setSnapshot(null);
       setPreviewState("unavailable");
       setNotice(
         error instanceof Error &&
@@ -263,15 +266,17 @@ export default function PortabilityPage() {
                 Export this project for another local Augnes installation.
                 Runtime state and private machine material stay local.
               </p>
-              <p className={styles.scopeSummary}>
-                {preview.record_count} verified project records are available
-                for this package.
-              </p>
-              {preview.warnings.map((warning) => (
-                <p className={styles.warning} key={warning}>
-                  {warning}
+              <div aria-live="polite" aria-atomic="true">
+                <p className={styles.scopeSummary}>
+                  This package will include {preview.record_count} project{" "}
+                  {preview.record_count === 1 ? "record" : "records"}.
                 </p>
-              ))}
+                {preview.warnings.map((warning) => (
+                  <p className={styles.warning} key={warning}>
+                    {warning}
+                  </p>
+                ))}
+              </div>
               <label className={styles.consent}>
                 <input
                   type="checkbox"
@@ -279,6 +284,7 @@ export default function PortabilityPage() {
                   checked={includePersonal}
                   disabled={
                     !preview.personal_perspective.consent_available ||
+                    !preview.with_personal_perspective ||
                     busy !== null
                   }
                   onChange={(event) => setIncludePersonal(event.target.checked)}
@@ -298,7 +304,7 @@ export default function PortabilityPage() {
                   ? "Creating package…"
                   : "Export current project"}
               </button>
-              <PackageContents preview={preview} />
+              <PackageContents preview={preview} includePersonal={includePersonal} />
             </section>
 
             <details
@@ -349,8 +355,10 @@ export default function PortabilityPage() {
 
 function PackageContents({
   preview,
+  includePersonal,
 }: {
   preview: PortableProjectPreviewV01;
+  includePersonal: boolean;
 }) {
   return (
     <details className={styles.scopeDetails}>
@@ -359,7 +367,9 @@ function PackageContents({
         Compatibility version {preview.compatibility_version} · Personal
         Perspective source scope {humanize(preview.personal_perspective.source_scope)}
         {" · "}
-        {preview.personal_perspective.bound_record_count} bound personal records
+        Personal records included{" "}
+        {includePersonal ? preview.personal_perspective.bound_record_count : 0} of{" "}
+        {preview.personal_perspective.bound_record_count}
       </p>
       <h3>Included project records</h3>
       <ul className={styles.list}>
