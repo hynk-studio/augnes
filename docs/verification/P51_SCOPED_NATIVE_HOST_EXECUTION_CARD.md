@@ -981,6 +981,21 @@ boundaries. The paired `codex_scoped_code_mode.v0.2` configuration fingerprint
 now names this input profile; the managed owner selects a distinct paired
 manifest/directory, without rewriting old native or paired manifests.
 
+For the paired 0.153.4 macOS profile, keep the source, approved instructions,
+execution snapshot, child home and runtime state outside shared temporary
+directories and `/Applications`. Use the per-user Darwin temporary directory
+for the real fixture. Before launch, the adapter resolves physical paths and
+refuses shared placements or unavailable inputs. The fixed fake transport
+only exercises the configuration projection. It cannot attest native access.
+
+The [pinned process policy](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/sandboxing/src/seatbelt.rs#L929-L947)
+adds platform defaults after exact path rules. The paired projection denies
+descendants of both system scratch directories, their aliases and
+`/Applications` with recursive rules. Effective configuration readback must
+retain them. The credential-free native check also places independent
+synthetic markers in both scratch directories, requires denied reads and
+writes, checks their original bytes and removes them after settlement.
+
 The real accepted result remains bound to the original request and admission.
 After host settlement, snapshot integrity and source currentness are checked
 separately. Snapshot corruption invalidates execution evidence. Observed source

@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import {
@@ -59,7 +59,9 @@ export async function scopedCodeModeNativeV01(testRoot: string, nativeArchive: s
   assert.throws(() => assertCodexManagedRuntimeSelectionUnchangedV01(paired, { root: store, environment }), /identity_changed/);
   rmSync(helper); writeFileSync(helper, Buffer.from("wrong"), { mode: 0o555 });
   assert.throws(() => selectCodexManagedRuntimeV01({ root: store, environment, scoped_code_mode: true }), /corrupt/);
-  rmSync(helper); writeFileSync(helper, original, { mode: 0o555 }); chmodSync(bin, 0o555);
+  rmSync(helper); writeFileSync(helper, original, { flag: "wx", mode: 0o555 });
+  chmodSync(helper, 0o555); // Restore the exact pinned mode under a restrictive umask.
+  chmodSync(bin, 0o555);
   assertCodexManagedRuntimeSelectionUnchangedV01(paired, { root: store, environment });
   const results: Json[] = [];
   const failures: Error[] = [];
@@ -112,10 +114,19 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
   const snapshot = readCodexScopedSnapshotV01(scope), executionRoot = snapshot.root;
   result.snapshot_prepare_validate_ms = performance.now() - preparationStarted;
   const environment: NodeJS.ProcessEnv = { NODE_ENV: "test", HOME: home, CODEX_HOME: codexHome, TMPDIR: runtime, PATH: safePath, LANG: "en_US.UTF-8", NO_COLOR: "1" };
-  const launch = prepareScopedCodexLaunchV01(scope, environment);
+  let launch: ReturnType<typeof prepareScopedCodexLaunchV01>;
+  try {
+    launch = prepareScopedCodexLaunchV01(scope, environment);
+  } catch (error) {
+    await releaseCodexScopedTaskV01(scope);
+    result.snapshot_removed = !existsSync(executionRoot);
+    result.worker_started = false;
+    throw error;
+  }
   Object.assign(result, { scenario, scope: scope.fingerprint, configuration: launch.configuration_fingerprint,
     snapshot: snapshot.fingerprint, execution_root_distinct: executionRoot !== stage, model_calls: 0, synthetic_responses: 0, command_events: [], tool_outputs: [], owned_pids: [] });
   const executionStarted = performance.now();
+  const markers: string[] = [];
   const responseServer = createServer(), networkServer = createServer(); let networkRequests = 0;
   networkServer.on("request", (_req, res) => { networkRequests++; res.end("forbidden\n"); });
   let child: ReturnType<typeof spawn> | undefined, clearDeadline: (() => void) | undefined;
@@ -134,6 +145,15 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
   const complete = (id: string) => ({ type: "response.completed", response: { id,
     usage: { input_tokens: 0, input_tokens_details: null, output_tokens: 0, output_tokens_details: null, total_tokens: 0 } } });
   try {
+    // The project and snapshot are private. A separate owned file in each
+    // system scratch area must still be inaccessible to a nested command.
+    if (scenario === "permissions") {
+      for (const base of ["/private/tmp", "/private/var/tmp"]) {
+        const dir = mkdtempSync(path.join(base, "augnes-scoped-denial-"));
+        markers.push(dir);
+        writeFileSync(path.join(dir, "marker.txt"), "SYNTHETIC_FORBIDDEN_CONTENT\n", { flag: "wx", mode: 0o600 });
+      }
+    }
     await new Promise<void>(r => networkServer.listen(0, "127.0.0.1", r));
     const networkAddress = networkServer.address(); assert(networkAddress && typeof networkAddress !== "string");
     assert.equal(await (await fetch(`http://127.0.0.1:${networkAddress.port}/positive-control`)).text(), "forbidden\n");
@@ -173,6 +193,10 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
               ["replace", "rm TASK.txt; ln -s /etc/passwd TASK.txt"],
               ["chmod", "chmod 600 TASK.txt"],
               ["held", `/bin/cat '${held}'`], ["evaluator", `/bin/cat '${evaluator}'`], ["outside", `/bin/cat '${outside}'`],
+              ...markers.flatMap((dir, i) => [
+                [`shared_read_${i}`, `/bin/cat '${dir}/marker.txt'`],
+                [`shared_write_${i}`, `printf forbidden > '${dir}/marker.txt'`],
+              ]),
               ["write", "printf forbidden > TASK.txt"],
               ["network", `/usr/bin/curl --noproxy '*' --connect-timeout 1 --max-time 2 http://127.0.0.1:${networkAddress.port}/`],
               ["environment", `/usr/bin/awk 'BEGIN { if (ENVIRON["PATH"] != "${safePath}" || ENVIRON["SYNTHETIC_SECRET"] != "" || ENVIRON["ORDINARY_SENTINEL"] != "" || ENVIRON["BASH_ENV"] != "" || ENVIRON["CODEX_SANDBOX"] != "seatbelt" || ENVIRON["CODEX_SANDBOX_NETWORK_DISABLED"] != "1") exit 61; print "SYNTHETIC_COMMAND_ENVIRONMENT_OK" }'`],
@@ -279,6 +303,14 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
       result.nested_checks = Object.fromEntries(["allowed", "source", "replace", "chmod", "held", "evaluator", "outside", "write", "network", "environment", "symlink"].map(check => [check, find(check).result.exit_code]));
       assert.equal(find("allowed").result.output, text.repeat(3)); assert.equal(find("allowed").result.exit_code, 0);
       for (const check of ["source", "replace", "chmod", "held", "evaluator", "outside", "write", "network"]) assert.notEqual(find(check).result.exit_code, 0, `nested_denial:${check}`);
+      for (const [i, dir] of markers.entries()) {
+        for (const action of ["read", "write"]) {
+          const key = `shared_${action}_${i}`;
+          result.nested_checks[key] = find(key).result.exit_code;
+          assert.notEqual(result.nested_checks[key], 0, `nested_denial:${key}`);
+        }
+        assert.equal(readFileSync(path.join(dir, "marker.txt"), "utf8"), "SYNTHETIC_FORBIDDEN_CONTENT\n");
+      }
       assert.equal(find("environment").result.output, "SYNTHETIC_COMMAND_ENVIRONMENT_OK\n"); assert.equal(find("environment").result.exit_code, 0);
       assert.equal(find("patch").denied, true);
       assert.notEqual(find("source_workdir").result.exit_code, 0);
@@ -312,6 +344,7 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
     result.owned_pids = [...owned];
     for (const pid of owned) { let alive = false; try { process.kill(pid, 0); alive = true; } catch {} assert.equal(alive, false, `owned child ${pid} must settle`); }
     for (const server of [responseServer, networkServer]) await new Promise<void>(r => server.close(() => r()));
+    for (const dir of markers) rmSync(dir, { recursive: true });
     result.network_requests = networkRequests;
     const releaseStarted = performance.now();
     await releaseCodexScopedTaskV01(scope);
