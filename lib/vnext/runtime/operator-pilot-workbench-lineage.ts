@@ -359,14 +359,7 @@ function buildLineageChain(input: {
   observed_at: string;
 }): VNextOperatorPilotProposalDurableLineageChainV01 {
   const receipt = input.transition.receipt;
-  const matchingPackets = input.compiled_packets.filter(
-    ({ inspection }) =>
-      inspection.source_transition_receipt.transition_receipt_id ===
-        receipt.transition_receipt_id &&
-      inspection.source_transition_receipt.transition_receipt_fingerprint ===
-        receipt.integrity.fingerprint,
-  );
-  const compiled = resolveCompiledPacketSuccessorV01(matchingPackets);
+  const compiled = resolveCompiledPacketSuccessorV01(input.compiled_packets, receipt);
   const packetSummary = compiled
     ? summarizePacket(compiled.inspection, input.observed_at)
     : null;
@@ -397,43 +390,45 @@ function buildLineageChain(input: {
 
 function resolveCompiledPacketSuccessorV01(
   packets: ValidatedCompiledPacketV01[],
+  receipt: ValidatedVNextSemanticTransitionRelationV01["receipt"],
 ): ValidatedCompiledPacketV01 | null {
-  if (packets.length <= 1) return packets[0] ?? null;
-  // Recompiling the same Transition can retain a linear history of packets.
-  // The packet reader has already validated each exact immediate predecessor;
-  // use those edges, never timestamp or identifier order, to find its tip.
-  const key = (id: string, fingerprint: string) => `${id}|${fingerprint}`;
-  const byIdentity = new Map(packets.map((entry) => [
-    key(entry.inspection.packet.packet_id, entry.inspection.packet.integrity.fingerprint),
-    entry,
-  ]));
-  const successors = new Map<string, ValidatedCompiledPacketV01>();
-  const roots: ValidatedCompiledPacketV01[] = [];
+  // A receipt can be reselected after a different receipt. Trace the exact
+  // edges before choosing its last result; timestamps and IDs are not order.
+  const matches = ({ inspection }: ValidatedCompiledPacketV01) =>
+    inspection.source_transition_receipt.transition_receipt_id === receipt.transition_receipt_id &&
+    inspection.source_transition_receipt.transition_receipt_fingerprint === receipt.integrity.fingerprint;
+  const first = packets.find(matches);
+  if (!first) return null;
+  const key = (id: string, fingerprint: string) => JSON.stringify([id, fingerprint]);
+  const identity = ({ inspection: { packet } }: ValidatedCompiledPacketV01) =>
+    key(packet.packet_id, packet.integrity.fingerprint);
+  const parent = ({ inspection: { prior_packet } }: ValidatedCompiledPacketV01) =>
+    key(prior_packet.packet_id, prior_packet.packet_fingerprint);
   const ambiguous = () => lineageError(
     "operator_pilot_workbench_lineage_packet_relation_ambiguous", 409,
   );
+  const byIdentity = new Map(packets.map(entry => [identity(entry), entry]));
+  const successors = new Map<string, ValidatedCompiledPacketV01>();
   for (const entry of packets) {
-    const prior = entry.inspection.prior_packet;
-    const priorKey = key(prior.packet_id, prior.packet_fingerprint);
-    if (!byIdentity.has(priorKey)) roots.push(entry);
-    else {
-      if (successors.has(priorKey)) throw ambiguous();
-      successors.set(priorKey, entry);
+    if (successors.has(parent(entry))) throw ambiguous();
+    successors.set(parent(entry), entry);
+  }
+  if (byIdentity.size !== packets.length) throw ambiguous();
+  let root = first;
+  for (let steps = 0; byIdentity.has(parent(root)); steps++) {
+    if (steps >= packets.length) throw ambiguous();
+    root = byIdentity.get(parent(root))!;
+  }
+  let latest = first;
+  let remaining = packets.filter(matches).length;
+  for (let node: ValidatedCompiledPacketV01 | undefined = root; node; node = successors.get(identity(node))) {
+    if (matches(node)) {
+      latest = node;
+      remaining--;
     }
   }
-  if (roots.length !== 1 || byIdentity.size !== packets.length) throw ambiguous();
-  const visited = new Set<string>();
-  let current = roots[0]!;
-  while (true) {
-    const currentKey = key(current.inspection.packet.packet_id, current.inspection.packet.integrity.fingerprint);
-    if (visited.has(currentKey)) throw ambiguous();
-    visited.add(currentKey);
-    const next = successors.get(currentKey);
-    if (!next) break;
-    current = next;
-  }
-  if (visited.size !== packets.length) throw ambiguous();
-  return current;
+  if (remaining) throw ambiguous();
+  return latest;
 }
 
 function summarizePacket(

@@ -487,7 +487,27 @@ function compileTaskContextPacketInternalV01(
       throw new Error("compiled_packet_transition_lineage_ambiguous");
     }
   }
-  assertProjectWorkPacketAppendFitsV01(db, laterPacket);
+  // The caller may hold a perfectly valid packet from a different copy of
+  // this project. Bind it to the immutable row in this write transaction.
+  const prior = input.prior_packet;
+  const stored = readVNextCoreRecordV01(db, {
+    workspace_id: input.workspace_id, project_id: input.project_id,
+    record_kind: "task_context_packet", record_id: prior.packet_id,
+  });
+  if (!stored) throw new Error("prior_task_context_packet_missing");
+  if (
+    stored.fingerprint !== prior.integrity.fingerprint ||
+    stored.created_at !== prior.generated_at ||
+    canonicalizeProtocolValueV01(stored.payload) !== canonicalizeProtocolValueV01(prior)
+  ) throw new Error("prior_task_context_packet_binding_mismatch");
+  // Exact replays add no row. A new semantic output must never create
+  // another immediate successor, including for a different receipt.
+  assertProjectWorkPacketAppendFitsV01(db, laterPacket, (existing) => {
+    if (
+      existing.compatibility.source_contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01) &&
+      resolveImmediatePersistedSemanticPriorPacketV01({ packet: existing, prior_packets: [prior] }).status === "resolved"
+    ) throw new Error("prior_task_context_packet_already_advanced");
+  });
   const write = insertVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",
     record_id: laterPacket.packet_id,

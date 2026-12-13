@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { insertLegacySemanticSiblingFixture } from "./legacy-semantic-sibling-fixture";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -291,21 +292,7 @@ async function main(): Promise<void> {
     // between disconnected tips merely by timestamp or selected-state count.
     source.exec("SAVEPOINT sparse_work_branch");
     try {
-      const priorPacket = readVNextCoreRecordV01(source, {
-        ...fixtureManifest,
-        record_kind: "task_context_packet",
-        record_id: augmentation.immediate_prior_packet_ref.packet_id,
-      })!.payload as TaskContextPacketV01;
-      const sibling = compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01(source, {
-        workspace_id: fixtureManifest.workspace_id,
-        project_id: fixtureManifest.project_id,
-        prior_packet: priorPacket,
-        transition_receipt_id: fixtureManifest.transition_receipt_id,
-        transition_receipt_fingerprint: fixtureManifest.transition_receipt_fingerprint,
-        expiry_policy: { mode: "explicit", expires_at: null },
-        clock: fixedClockV01(new Date(Date.parse(sparseSourcePacket.generated_at) + 1_000).toISOString()),
-      });
-      assert.equal(sibling.full_chain_relation.status, "valid");
+      insertLegacySemanticSiblingFixture(source, sparseSourcePacket);
       assert.equal(readProjectWorkInitializationV01(source, fixtureManifest).reason,
         "multiple_current_packet_candidates");
     } finally {

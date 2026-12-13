@@ -1,3 +1,4 @@
+import { insertLegacySemanticSiblingFixture } from "./legacy-semantic-sibling-fixture";
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -457,9 +458,12 @@ function checkDirectPacketReplay(f: Fixture) {
       assert(before.equals(db.serialize()), "A refused replay must leave the entire history and nonce intact");
     } finally { db.close(); }
   };
-  for (const parent of [f.packet, original.later_packet]) {
+  for (const [parent, child] of [[f.packet, original.later_packet], [original.later_packet, next.later_packet]] as const) {
     refused((db) => {
-      assert.equal(compile(db, parent).status, "inserted");
+      const before = db.serialize();
+      assert.throws(() => compile(db, parent), /prior_task_context_packet_already_advanced/);
+      assert(before.equals(db.serialize()));
+      insertLegacySemanticSiblingFixture(db, child);
     }, /operator_pilot_compiled_packet_replay_conflict/);
   }
   // A valid envelope with an absent intermediate packet is not a linear proof.
@@ -467,6 +471,9 @@ function checkDirectPacketReplay(f: Fixture) {
     const control = new Database(db.serialize());
     try {
       const missing = compile(control, next.later_packet);
+      const before = db.serialize();
+      assert.throws(() => compile(db, missing.later_packet), /prior_task_context_packet_missing/);
+      assert(before.equals(db.serialize()));
       putPacket(db, compile(control, missing.later_packet).later_packet);
     } finally { control.close(); }
   }, /operator_pilot_compiled_packet_relation_invalid/);

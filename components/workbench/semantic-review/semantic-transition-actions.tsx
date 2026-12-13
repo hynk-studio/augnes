@@ -695,7 +695,9 @@ export const SemanticTransitionActions = forwardRef<
 
       {errorCode ? (
         <p className={styles.error} role="alert" data-vnext-transition-error={errorCode}>
-          {errorCode}
+          {errorCode === "operator_pilot_prior_packet_already_advanced"
+            ? "The project has moved on. Your review is saved, but this change was not applied. Reopen the current work and review a new proposal based on it."
+            : errorCode}
         </p>
       ) : null}
       {statusMessage ? <p className={styles.success} role="status">{statusMessage}</p> : null}

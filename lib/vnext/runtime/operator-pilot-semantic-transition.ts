@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import type Database from "better-sqlite3";
+import {
+  inspectVNextOperatorPilotPacketLineagesV01,
+  readCurrentProjectWorkPacketLineageV01,
+} from "./operator-pilot-project-continuity";
 import { ProjectWorkPacketHistoryReadErrorV01, readProjectWorkPacketHistoryV01 } from "./project-work-packet-history";
 
 import {
@@ -1428,6 +1432,7 @@ function assertPriorPacketBindsSourceProposal(
 
 function findExistingCompiledPacket(
   db: Database.Database,
+  config: VNextLocalOperatorPilotConfigV01,
   transition: ReturnType<typeof loadValidatedVNextSemanticTransitionRelationV01>,
   priorPacket: TaskContextPacketV01,
 ): TaskContextPacketV01 | null {
@@ -1461,7 +1466,17 @@ function findExistingCompiledPacket(
         canonicalizeProtocolValueV01(ref) ===
         canonicalizeProtocolValueV01(expectedReceiptRef),
     );
-    if (!hasPrior || !hasReceipt) continue;
+    if (!hasPrior) continue;
+    if (!hasReceipt) {
+      // A different decision already advanced this proposal's packet.
+      // Leave its review intact and roll back this entire apply transaction.
+      if (resolveImmediatePersistedSemanticPriorPacketV01({
+        packet, prior_packets: [priorPacket],
+      }).status === "resolved") {
+        throw transitionError("operator_pilot_prior_packet_already_advanced", 409);
+      }
+      continue;
+    }
     // The semantic compiler stores an unkeyed envelope and unique refs.
     // Check the raw record before ancestry normalization can hide duplicates.
     const { source_contracts, source_refs } = packet.compatibility;
@@ -1480,26 +1495,41 @@ function findExistingCompiledPacket(
     }
     byDepth.set(depth, packet);
   }
+  // Cumulative receipt refs identify descendants, not the transition
+  // responsible for each edge. Inspect later edges against their own sources.
+  const later = [...byDepth].filter(([depth]) => depth > 1);
+  const inspected = later.length ? inspectVNextOperatorPilotPacketLineagesV01(db, {
+    config,
+    packets: later.map(([, packet]) => ({
+      packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint,
+    })),
+  }) : [];
+  const byStep = new Map(later.map(([depth], index) => [depth, inspected[index]]));
   let prior = priorPacket;
   for (let depth = 1; depth <= byDepth.size; depth++) {
     const packet = byDepth.get(depth);
-    if (
-      !packet ||
-      resolveImmediatePersistedSemanticPriorPacketV01({
-        packet,
-        prior_packets: [prior],
-      }).status !== "resolved"
-    ) {
+    if (!packet || resolveImmediatePersistedSemanticPriorPacketV01({
+      packet, prior_packets: [prior],
+    }).status !== "resolved") {
       throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
     }
-    const relation = validateSemanticTransitionFullChainV01({
-      ...transition.eligibility_input,
-      receipt: transition.receipt,
-      prior_packet: prior,
-      later_packet: packet,
-    });
-    if (relation.status !== "valid") {
-      throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
+    if (depth === 1) {
+      const relation = validateSemanticTransitionFullChainV01({
+        ...transition.eligibility_input,
+        receipt: transition.receipt,
+        prior_packet: prior,
+        later_packet: packet,
+      });
+      if (relation.status !== "valid") {
+        throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
+      }
+    } else {
+      const edge = byStep.get(depth);
+      if (edge?.lineage_kind !== "semantic_transition" ||
+          edge.prior_packet.packet_id !== prior.packet_id ||
+          edge.prior_packet.packet_fingerprint !== prior.integrity.fingerprint) {
+        throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
+      }
     }
     prior = packet;
   }
@@ -1524,6 +1554,7 @@ function compileLaterPacketInsideTransactionV01(
   }
   const existing = findExistingCompiledPacket(
     db,
+    input.config,
     input.transition,
     input.prior_packet,
   );
@@ -1568,7 +1599,7 @@ function compileLaterPacketInsideTransactionV01(
   const expiresAt = new Date(
     parsedGeneratedAt + VNEXT_OPERATOR_PILOT_LATER_PACKET_TTL_MS_V01,
   ).toISOString();
-  return compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01(
+  const result = compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01(
     db,
     {
       workspace_id: input.config.workspace_id,
@@ -1580,6 +1611,12 @@ function compileLaterPacketInsideTransactionV01(
       clock: { now: () => generatedAt },
     },
   );
+  const current = readCurrentProjectWorkPacketLineageV01(db, input.config);
+  if (current?.packet.packet_id !== result.later_packet.packet_id ||
+      current.packet.integrity.fingerprint !== result.later_packet.integrity.fingerprint) {
+    throw transitionError("operator_pilot_prior_packet_already_advanced", 409);
+  }
+  return result;
 }
 
 function readPersistedPriorPacket(

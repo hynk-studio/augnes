@@ -2437,6 +2437,7 @@ function runContextCompilerCoverage(
       "unresolved local accepted-state selection",
     );
 
+    persistTaskContextPacketRecordV01(lookup.database, canonicalInput.prior_packet);
     const lookupCompiled =
       compileTaskContextPacketFromPersistedSemanticStateV01(
         lookup.database,
@@ -2484,6 +2485,7 @@ function runContextCompilerCoverage(
         ],
       },
     );
+    persistTaskContextPacketRecordV01(nonLocal.database, nonLocalPrior);
     const nonLocalCompiled =
       compileTaskContextPacketFromPersistedSemanticStateV01(
         nonLocal.database,
@@ -2517,14 +2519,16 @@ function runContextCompilerCoverage(
             }
           : projectAScenarios.create;
       const seed = applyCreateScenario(opened.database, seedScenario);
+      const seededPrior = rebuildPacketV01(projectAScenarios.prefix.prior_packet, {}, {
+        max_selected_entries: projectAScenarios.prefix.prior_packet.selected_context.length + 1,
+      });
+      persistTaskContextPacketRecordV01(opened.database, seededPrior);
       const priorCompiled =
         compileTaskContextPacketFromPersistedSemanticStateV01(
           opened.database,
           compilerInput(
             seedScenario,
-            rebuildPacketV01(projectAScenarios.prefix.prior_packet, {}, {
-              max_selected_entries: projectAScenarios.prefix.prior_packet.selected_context.length + 1,
-            }),
+            seededPrior,
             seed.committed.transition_receipt,
             DURABLE_LOCAL_LOOP_LATER_PACKET_GENERATED_AT,
           ),
@@ -2829,6 +2833,7 @@ function runSparseContextCompilerCoverage(
   assert(control.current_state_entries.some((entry) => entry.state_fingerprint === omitted.source_ref));
   const before = readNamedTablesSnapshot(database, ["vnext_semantic_state_entries", "vnext_semantic_target_heads"]);
   const started = performance.now();
+  persistTaskContextPacketRecordV01(database, sparsePrior);
   const sparseCompiled = compileTaskContextPacketFromPersistedSemanticStateV01(
     database, compilerInput(lastScenario, sparsePrior, lastReceipt!, DURABLE_LOCAL_LOOP_LATER_PACKET_GENERATED_AT),
   );
@@ -2849,7 +2854,6 @@ function runSparseContextCompilerCoverage(
   assert(validateTaskContextPacketTransitionRelationV01(sparsePrior,
     appliedStates[0]!.receipt, sparseCompiled.later_packet).errors.some(
       (issue) => issue.code === "transition_receipt_not_new_packet_source"));
-  persistTaskContextPacketRecordV01(database, sparsePrior);
   packets.push(sparsePrior, sparseCompiled.later_packet);
   bytes.push(JSON.stringify(sparsePrior), JSON.stringify(sparseCompiled.later_packet));
   durableBytes.push(readPacketBytes(sparsePrior), readPacketBytes(sparseCompiled.later_packet));
@@ -3389,6 +3393,7 @@ function runLocalContextUseProbeCoverage(
       retract.database,
       projectAScenarios.create,
     );
+    persistTaskContextPacketRecordV01(retract.database, projectAScenarios.prefix.prior_packet);
     const seedPacket = compileTaskContextPacketFromPersistedSemanticStateV01(
       retract.database,
       compilerInput(

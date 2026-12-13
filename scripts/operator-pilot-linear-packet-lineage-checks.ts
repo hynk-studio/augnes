@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { insertLegacySemanticSiblingFixture } from "./legacy-semantic-sibling-fixture";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -90,19 +91,8 @@ export function assertOperatorPilotLinearPacketLineageV01(
     db.exec("SAVEPOINT disconnected_compiled_sibling");
     try {
       const sibling = compile(original);
-      // A replay of B is harmless; use a distinct timestamp to create a real
-      // second child of A through the same production compiler.
       assert.equal(sibling.status, "exact_replay");
-      const branched = db.transaction(() =>
-        compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01(db!, {
-          workspace_id: config.workspace_id, project_id: config.project_id,
-          prior_packet: original,
-          transition_receipt_id: manifest.transition_receipt_id,
-          transition_receipt_fingerprint: manifest.transition_receipt_fingerprint,
-          expiry_policy: { mode: "explicit", expires_at: null },
-          clock: { now: () => new Date(Date.parse(generatedAt) + 1_000).toISOString() },
-        }))();
-      assert.equal(branched.status, "inserted");
+      insertLegacySemanticSiblingFixture(db, second.later_packet);
       const fork = logicalDatabaseState(db);
       const unresolved = initialization();
       assert.equal(unresolved.reason, "multiple_current_packet_candidates");
