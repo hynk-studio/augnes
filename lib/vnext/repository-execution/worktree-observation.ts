@@ -18,6 +18,7 @@ const MAX_STATUS_PATHS = 4_096;
 const MAX_INDIVIDUAL_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_INSPECTED_BYTES = 32 * 1024 * 1024;
 const MAX_GIT_OUTPUT_BYTES = MAX_TOTAL_INSPECTED_BYTES + 1;
+const LOCAL_BRANCH_PREFIX = "refs/heads/";
 
 export interface WorktreeObservationProcessV01 {
   run(root: string, args: readonly string[]): Promise<string>;
@@ -47,7 +48,7 @@ const SYSTEM_GIT_PROCESS_V01: WorktreeObservationProcessV01 = {
 // diagnostic, or an empty success is not evidence for an absent Git ref.
 async function quietRefV01(probe: Promise<string>): Promise<string | null> {
   try {
-    const value = (await probe).trim();
+    const value = (await probe).replace(/\r?\n$/u, "");
     if (!value) throw new Error("empty_git_ref");
     return value;
   } catch (error) {
@@ -75,23 +76,29 @@ export async function inspectRepositoryWorktreeV01(
     const inside = (await git.run(root, ["rev-parse", "--is-inside-work-tree"])).trim();
     if (inside !== "true") return nonGit(observedAt);
 
-    const [commonDirRaw, gitDirRaw, headCommit, branchName, indexRaw, statusRaw, unstagedDiffRaw, branchStatus] =
+    const [commonDirRaw, gitDirRaw, headCommit, headRef, indexRaw, statusRaw, unstagedDiffRaw, branchStatus] =
       await Promise.all([
         git.run(root, ["rev-parse", "--git-common-dir"]),
         git.run(root, ["rev-parse", "--git-dir"]),
         quietRefV01(git.run(root, ["rev-parse", "--verify", "--quiet", "HEAD"])),
-        quietRefV01(git.run(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])),
+        quietRefV01(git.run(root, ["symbolic-ref", "--quiet", "HEAD"])),
         git.run(root, ["ls-files", "--stage", "-z"]),
         git.run(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"]),
         git.run(root, ["diff", "--binary", "--no-ext-diff", "--no-textconv", "--submodule=short", "--"]),
         git.run(root, ["status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "--untracked-files=no", "--ignore-submodules=none"]),
       ]);
 
+    // A same-name tag changes Git's --short spelling. Porcelain removes
+    // exactly one refs/heads/ prefix, even when the name starts with it.
+    const branchName = headRef?.startsWith(LOCAL_BRANCH_PREFIX)
+      ? headRef.slice(LOCAL_BRANCH_PREFIX.length)
+      : null;
     // Cross-check the independent porcelain report. Strip its headers to
     // preserve the existing content fingerprint for unchanged repositories.
     const headers = branchStatus.match(/^(?:# [^\0]*\0)+/u)?.[0] ?? "";
     const fields = headers.split("\0");
-    if ((!headCommit && !branchName) ||
+    if ((headRef !== null && !branchName) ||
+        (!headCommit && !branchName) ||
         (headCommit && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(headCommit)) ||
         !fields.includes("# branch.oid " + (headCommit ?? "(initial)")) ||
         !fields.includes("# branch.head " + (branchName ?? "(detached)"))) {
