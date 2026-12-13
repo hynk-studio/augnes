@@ -11,6 +11,23 @@ const recoveryResponseHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Runtime database and host paths can make Turbopack trace the checkout.
+  // Exclude compiled source inputs and development material from file copies.
+  // Keep runtime scripts, schemas and file-backed Codex fixtures traceable.
+  outputFileTracingExcludes: {
+    "/*": [
+      "./app/**/*.ts",
+      "./app/**/*.tsx",
+      "./components/**/*.ts",
+      "./components/**/*.tsx",
+      "./lib/**/*.ts",
+      "./types/**/*.ts",
+      "./scripts/**/*.ts",
+      "./scripts/test-*.mjs",
+      "./docs/**/*.md",
+      "./fixtures/release-*.sample.v0.1.json",
+    ],
+  },
   // Packaged runtime bytes are immutable. Next 16.4 promotes route seeds into
   // server/route-cache at runtime unless disk flushing is disabled. Keep its
   // bounded memory cache while preserving ordinary source-build behavior.
