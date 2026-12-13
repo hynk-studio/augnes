@@ -984,8 +984,10 @@ manifest/directory, without rewriting old native or paired manifests.
 For the paired 0.153.4 macOS profile, keep the source, approved instructions,
 execution snapshot, child home and runtime state outside shared temporary
 directories and `/Applications`. Use the per-user Darwin temporary directory
-for the real fixture. Before launch, the adapter resolves physical paths and
-refuses shared placements or unavailable inputs. The fixed fake transport
+for the real fixture. Before launch, the adapter resolves physical paths,
+including the default Codex home, and refuses shared placements or unavailable
+inputs. Supply a private `TMPDIR`. A `sqlite_home` override in configuration
+or effective readback refuses the paired profile. The fixed fake transport
 only exercises the configuration projection. It cannot attest native access.
 
 The [pinned process policy](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/sandboxing/src/seatbelt.rs#L929-L947)

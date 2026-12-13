@@ -153,6 +153,16 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
         markers.push(dir);
         writeFileSync(path.join(dir, "marker.txt"), "SYNTHETIC_FORBIDDEN_CONTENT\n", { flag: "wx", mode: 0o600 });
       }
+      const alternate = path.join(root, "alternate");
+      mkdirSync(alternate, { mode: 0o700 });
+      symlinkSync(markers[0]!, path.join(alternate, ".codex"));
+      assert.throws(() => prepareScopedCodexLaunchV01(scope, { ...environment, HOME: alternate, CODEX_HOME: undefined }),
+        /codex_scoped_shared_placement_refused/);
+      assert.throws(() => prepareScopedCodexLaunchV01(scope, { ...environment, TMPDIR: undefined }),
+        /codex_scoped_shared_placement_refused/);
+      assert.throws(() => prepareScopedCodexLaunchV01(scope, { ...environment, CODEX_SQLITE_HOME: path.join(alternate, ".codex") }),
+        /codex_scoped_shared_placement_refused/);
+      result.implicit_shared_locations_refused = true;
     }
     await new Promise<void>(r => networkServer.listen(0, "127.0.0.1", r));
     const networkAddress = networkServer.address(); assert(networkAddress && typeof networkAddress !== "string");
@@ -302,18 +312,21 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
       assert.deepEqual(records.find((r: Json) => r.globals)?.globals, { process: "undefined", require: "undefined", fetch: "undefined" });
       result.nested_checks = Object.fromEntries(["allowed", "source", "replace", "chmod", "held", "evaluator", "outside", "write", "network", "environment", "symlink"].map(check => [check, find(check).result.exit_code]));
       assert.equal(find("allowed").result.output, text.repeat(3)); assert.equal(find("allowed").result.exit_code, 0);
-      for (const check of ["source", "replace", "chmod", "held", "evaluator", "outside", "write", "network"]) assert.notEqual(find(check).result.exit_code, 0, `nested_denial:${check}`);
+      const assertDenied = (check: string) => {
+        const { exit_code, output, session_id } = find(check).result;
+        assert(session_id == null && Number.isInteger(exit_code) && exit_code > 0, `nested_denial:${check}`);
+        if (check !== "network") assert.match(output, /operation not permitted|permission denied/iu, check);
+        result.nested_checks[check] = exit_code;
+      };
+      for (const check of ["source", "replace", "chmod", "held", "evaluator", "outside", "write", "network", "source_workdir"]) assertDenied(check);
       for (const [i, dir] of markers.entries()) {
         for (const action of ["read", "write"]) {
-          const key = `shared_${action}_${i}`;
-          result.nested_checks[key] = find(key).result.exit_code;
-          assert.notEqual(result.nested_checks[key], 0, `nested_denial:${key}`);
+          assertDenied(`shared_${action}_${i}`);
         }
         assert.equal(readFileSync(path.join(dir, "marker.txt"), "utf8"), "SYNTHETIC_FORBIDDEN_CONTENT\n");
       }
       assert.equal(find("environment").result.output, "SYNTHETIC_COMMAND_ENVIRONMENT_OK\n"); assert.equal(find("environment").result.exit_code, 0);
       assert.equal(find("patch").denied, true);
-      assert.notEqual(find("source_workdir").result.exit_code, 0);
       assert.match(JSON.stringify(find("foreign_session")), /denied|not found|not exist|Unknown|unknown|No process|no process/);
       assert.match(JSON.stringify(find("escalation")), /denied|never|reject|not allowed|not permitted/);
       assert.equal(find("symlink").result.exit_code, 0);

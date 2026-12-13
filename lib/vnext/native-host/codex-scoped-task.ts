@@ -403,8 +403,11 @@ export function prepareScopedCodexLaunchV01(scope: CodexScopedTaskV01, environme
   runtime: CodexScopedRuntimeArtifactV01 = selectPinnedCodexQualifiedRuntimeV01().artifact): ScopedCodexLaunchV01 {
   const m = material(scope);
   if (runtime.version === "0.153.4" && process.platform === "darwin") {
+    const home = environment.HOME ?? os.homedir();
+    const codexHome = environment.CODEX_HOME ?? path.join(home, ".codex");
     for (const location of [m.root, m.snapshot.root, ...m.approved_instruction_files.map(file => file.path),
-      environment.TMPDIR, environment.HOME, environment.CODEX_HOME, environment.CODEX_SQLITE_HOME]) {
+      environment.TMPDIR ?? "/tmp", environment.TEMP, environment.TMP,
+      home, codexHome, environment.CODEX_SQLITE_HOME]) {
       if (location !== undefined) assertPrivatePlacement(location);
     }
   }
@@ -465,6 +468,7 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
     sourceHashes.set(p, existsSync(p) ? digest(fileBytes(p)) : null);
     const c = readConfig(p);
     assertNoUnapprovedConfiguration(c);
+    if (processCodeMode && c.sqlite_home != null) refuse("state_redirected");
     if (nativeCanary) {
       if (c.sqlite_home != null) refuse("native_canary_state_redirected");
       // Let official AuthManager own selection/refresh. Only compare explicit
@@ -529,6 +533,7 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
     assertSources();
     const r = record(response), c = record(r.config);
     assertNoUnapprovedConfiguration(c);
+    if (processCodeMode && c.sqlite_home != null) refuse("state_redirected");
     if (nativeCanary && c.sqlite_home != null) refuse("native_canary_state_redirected");
     assertShellEnvironmentPolicy(c.shell_environment_policy, true);
     for (const key of ["model", "model_provider", "model_reasoning_effort", "default_permissions", "web_search", "project_doc_max_bytes", "allow_login_shell"])

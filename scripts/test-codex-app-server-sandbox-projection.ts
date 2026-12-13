@@ -686,6 +686,8 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   const missingDenial = structuredClone(candidateLaunch.settings);
   delete (missingDenial.permissions as Profiles)[candidateLaunch.profile_name]!.filesystem["/private/tmp/**"];
   assert.throws(() => candidateLaunch.assert_configuration({ config: missingDenial, layers: [] }), /effective_permissions_mismatch/);
+  assert.throws(() => candidateLaunch.assert_configuration({ config: { ...candidateLaunch.settings, sqlite_home: "/private/tmp" }, layers: [] }),
+    /codex_scoped_state_redirected/);
   assert.equal((candidateLaunch.settings.features as Record<string, unknown>).context_management, false);
   assert.equal((candidateLaunch.settings.features as Record<string, unknown>).mcp_oauth_refresh_coordination, false);
   assert.deepEqual(launch.settings, candidateLaunch.settings, "the adopted pin selects the reviewed exact scoped projection");
@@ -726,6 +728,8 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   scopedShellEnvironmentV01(scope, environment, configFile);
   writeFileSync(configFile, 'developer_instructions="synthetic private text"\n');
   assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /unapproved_configuration_material/);
+  writeFileSync(configFile, 'sqlite_home="/private/tmp"\n');
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /codex_scoped_state_redirected/);
   writeFileSync(configFile, "");
   writeFileSync(path.join(codexHome, "AGENTS.md"), "Synthetic unapproved instructions.\n");
   assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /unapproved_instructions/);
