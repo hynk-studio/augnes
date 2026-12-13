@@ -1253,6 +1253,7 @@ export function BlankStateClient({
               </div>
               {highlightedVisible ? (
                 <ContinuityItem
+                  hydrated={hydrated}
                   item={view.highlighted_item}
                   highlighted
                   source={source}
@@ -1263,6 +1264,7 @@ export function BlankStateClient({
                   {visibleContinuityItems.map((item) => (
                     <li key={item.item_id}>
                       <ContinuityItem
+                        hydrated={hydrated}
                         item={item}
                         highlighted={false}
                         source={source}
@@ -1312,7 +1314,7 @@ export function BlankStateClient({
               className="continuities-supporting-rail"
               aria-label="Project temporal context"
             >
-              <ContinuitiesTemporalContext view={temporalContext} />
+              <ContinuitiesTemporalContext view={temporalContext} hydrated={hydrated} />
               {activity.control}
             </aside>
           ) : null}
@@ -1433,8 +1435,10 @@ export function BlankStateClient({
 }
 
 function ContinuitiesTemporalContext({
+  hydrated,
   view,
 }: {
+  hydrated: boolean;
   view: ContinuitiesTemporalContextV01;
 }) {
   const scopedHref = useProjectClientHref();
@@ -1524,7 +1528,7 @@ function ContinuitiesTemporalContext({
                       </strong>
                     )}
                     <time dateTime={item.occurred_at}>
-                      {formatTimestamp(item.occurred_at)}
+                      {formatTimestamp(item.occurred_at, hydrated)}
                     </time>
                   </div>
                 </li>
@@ -1542,10 +1546,12 @@ function ContinuitiesTemporalContext({
 }
 
 function ContinuityItem({
+  hydrated,
   item,
   highlighted,
   source,
 }: {
+  hydrated: boolean;
   item: BlankStateContinuityItemV01;
   highlighted: boolean;
   source: BlankStateSourceV01;
@@ -1625,7 +1631,7 @@ function ContinuityItem({
         <div className="continuities-item-entry">
           {item.last_meaningful_change ? (
             <time dateTime={item.last_meaningful_change.occurred_at}>
-              {formatTimestamp(item.last_meaningful_change.occurred_at)}
+              {formatTimestamp(item.last_meaningful_change.occurred_at, hydrated)}
             </time>
           ) : null}
           {rowAction ? (
@@ -1671,7 +1677,7 @@ function ContinuityItem({
                 <span>Meaningfully changed</span>{" "}
                 {item.last_meaningful_change.summary}{" "}
                 <time dateTime={item.last_meaningful_change.occurred_at}>
-                  {formatTimestamp(item.last_meaningful_change.occurred_at)}
+                  {formatTimestamp(item.last_meaningful_change.occurred_at, hydrated)}
                 </time>
               </p>
             ) : null}
@@ -2876,7 +2882,10 @@ function continuityToneV01(
   return "blue";
 }
 
-function formatTimestamp(value: string): string {
+function formatTimestamp(value: string, hydrated: boolean): string {
+  // Server and browser may use different time zones or locales. Keep the
+  // recorded instant on both initial renders, then use the viewer's locale.
+  if (!hydrated) return value;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
