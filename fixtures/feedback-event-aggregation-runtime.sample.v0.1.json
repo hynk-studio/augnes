@@ -12,6 +12,13 @@
     "fixtures/project-constellation-runtime-ui.sample.v0.1.json",
     "fixtures/research-candidate-review.feedback-to-rule-candidate.sample.v0.1.json"
   ],
+  "unresolved_source_fixture_refs": [
+    {
+      "ref": "fixtures/research-candidate-review.feedback-to-rule-candidate.sample.v0.1.json",
+      "reason": "The roadmap proposed this path. No matching file or confirmed successor was found in main history through 281ad2fd.",
+      "replacement": null
+    }
+  ],
   "coverage": {
     "event_kinds": [
       "pin_preview",
