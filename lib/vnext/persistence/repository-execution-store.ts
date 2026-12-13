@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 
+import type { AutonomyRunRecord } from "@/types/autonomy-runner-execution";
 import type {
   PhysicalRootBaselineV01,
   RepositoryExecutionDecisionRequestV01,
@@ -1293,6 +1294,32 @@ export function markRepositoryManagedResumeCancellationStopConfirmedInsideTransa
 
 interface AttachmentRowV01 extends Omit<RepositoryExecutionAttachmentV01, "freshness_policy"> {
   freshness_policy_json: string;
+}
+
+// Keep runs with missing or mismatched attachments visible to the validator.
+// Only the selected run needs its full step, event and delta ledgers.
+export function* iterateRepositoryRunBindingsV01(
+  db: Database.Database,
+  projectId: string,
+  limit: number,
+) {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("invalid_run_limit");
+  assertVNextRepositoryExecutionStoreSchemaV01(db);
+  type Run = Pick<AutonomyRunRecord, "run_id" | "status" | "scope">;
+  const rows = db.prepare(
+    `SELECT r.run_id, r.status, r.scope, r.metadata_json, a.*
+       FROM autonomy_runs r
+       LEFT JOIN vnext_repository_execution_attachments a ON a.consumed_run_id = r.run_id
+      WHERE r.scope = ?
+        AND json_extract(r.metadata_json, '$.invocation_origin') = 'repository_attachment'
+      ORDER BY r.updated_at DESC, r.run_id DESC LIMIT ?`,
+  ).iterate(projectId, limit) as Iterable<Run & { metadata_json: string } & AttachmentRowV01>;
+  for (const { run_id, status, scope, metadata_json, ...attachment } of rows) {
+    yield {
+      run: { run_id, status, scope, metadata: JSON.parse(metadata_json) as AutonomyRunRecord["metadata"] },
+      attachment: attachment.attachment_id == null ? null : parseAttachment(attachment),
+    };
+  }
 }
 
 export function readRepositoryExecutionAttachmentV01(

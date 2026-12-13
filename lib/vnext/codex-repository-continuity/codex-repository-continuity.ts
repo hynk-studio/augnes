@@ -9,7 +9,10 @@ import {
   type CodexCurrentContinuityDependenciesV01,
 } from "@/lib/vnext/codex-current-continuity/codex-current-continuity";
 import { inspectNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
-import { readRepositoryRunResumeEligibilityV01 } from "@/lib/vnext/repository-execution/repository-run-resume";
+import {
+  readRepositoryRunResumeEligibilityV01,
+  REPOSITORY_RESUME_HISTORY_LIMIT_GAP_V01,
+} from "@/lib/vnext/repository-execution/repository-run-resume";
 import { getLiveNativeHostRunServiceV01 } from "@/lib/vnext/runtime/live-native-host-run-service";
 import {
   listCanonicalProjectsWithRootsV01,
@@ -141,7 +144,8 @@ export async function readCodexRepositoryContinuityV01(
   });
   // A terminal attachment may belong to an older packet. Current continuity
   // verifies the result binding and any outstanding review for this packet.
-  const resumeRelevant = resumeEligibility.status !== "unavailable" &&
+  const resumeRelevant = (resumeEligibility.status !== "unavailable" ||
+    resumeEligibility.gaps.includes(REPOSITORY_RESUME_HISTORY_LIMIT_GAP_V01)) &&
     resumeEligibility.status !== "terminal" &&
     !(resumeEligibility.status === "active_owned" &&
       continuity.next_action.kind === "review_host_approval");

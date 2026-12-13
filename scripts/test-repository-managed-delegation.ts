@@ -71,9 +71,11 @@ import { createDeterministicCodexAdapterV01 } from "../lib/vnext/native-host/det
 import { createCanonicalRepositoryDelegationTestAdapterV01 } from "../lib/vnext/native-host/canonical-repository-delegation-test-adapter";
 import {
   admitRepositoryRunResumeCheckpointV01,
+  MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01,
   readRepositoryRunResumeEligibilityV01,
   repositoryResumeRequestBindingV01,
   RepositoryRunResumeErrorV01,
+  selectCanonicalRepositoryAttachmentRunV01,
 } from "../lib/vnext/repository-execution/repository-run-resume";
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
@@ -799,6 +801,62 @@ async function assertRepositoryResumeCheckpointEligibilityV01(
         },
       };
     };
+
+    // The unique live run is behind the old 64-row window. A newer terminal
+    // run must neither hide it nor truncate validation of even older history.
+    db.exec("SAVEPOINT resume_history_test");
+    try {
+      const changes = () => db.prepare("SELECT total_changes()").pluck().get();
+      const addTerminal = (index: number) => insertAttachmentRunCandidate(
+        `past-${index}`, "completed", "2026-08-04T02:09:00.000Z",
+      );
+      for (let i = 1; i < 62; i++) addTerminal(i);
+      for (const count of [63, 64, 65]) {
+        addTerminal(count - 1);
+        const before = changes();
+        assert.equal(selectCanonicalRepositoryAttachmentRunV01(db, config)?.run_id, started.run_id);
+        assert.equal((await readRestarted()).status, "resume_ready", `run count ${count}`);
+        assert.equal(changes(), before);
+        assert(db.inTransaction);
+      }
+      const rival = insertAttachmentRunCandidate("rival", "paused", "2026-08-04T02:10:00.000Z");
+      assert.deepEqual((await readRestarted()).gaps, ["repository_resume_multiple_nonterminal_candidates"]);
+      rival.remove();
+      const oldest = insertAttachmentRunCandidate("oldest", "failed", "2026-08-04T01:00:00.000Z");
+      db.prepare("UPDATE vnext_repository_execution_attachments SET consumed_run_id = ? WHERE attachment_id = ?")
+        .run("host-run:unrelated", oldest.attachment_id);
+      assert.deepEqual((await readRestarted()).gaps, ["repository_resume_checkpoint_attachment_binding_mismatch"]);
+      oldest.remove();
+      updateAutonomyRunLedgerFields(started.run_id, { status: "completed" }, { db });
+      // Of the terminal runs tied by update time, run_id DESC breaks the tie.
+      assert.equal(selectCanonicalRepositoryAttachmentRunV01(db, config)?.run_id, "host-run:resume-candidate:past-9");
+      updateAutonomyRunLedgerFields(started.run_id, { status: "running" }, { db });
+      for (let i = 65; i < MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01; i++) addTerminal(i);
+      assert.equal(selectCanonicalRepositoryAttachmentRunV01(db, config)?.run_id, started.run_id);
+      addTerminal(MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01);
+      const before = changes();
+      const limited = await readFolderResumeV01(db, fixture.root, restarted);
+      assert.equal(limited.resume_eligibility?.status, "unavailable");
+      assert.deepEqual(limited.resume_eligibility.gaps, ["repository_resume_run_candidate_bound_exceeded"]);
+      assert.equal(limited.resume_request_binding, undefined);
+      assert.equal(limited.current_situation, limited.resume_eligibility.summary);
+      assert.deepEqual(limited.next_meaningful_action, {
+        label: limited.resume_eligibility.next_action.label,
+        reason: limited.resume_eligibility.next_action.reason,
+        executes: false,
+      });
+      assert.equal(changes(), before);
+    } finally {
+      db.exec("ROLLBACK TO resume_history_test; RELEASE resume_history_test");
+    }
+    const reader = new Database(db.name, { readonly: true, fileMustExist: true });
+    try {
+      reader.pragma("query_only = ON");
+      assert.equal(selectCanonicalRepositoryAttachmentRunV01(reader, config)?.run_id, started.run_id);
+      assert.equal(reader.inTransaction, false);
+    } finally {
+      reader.close();
+    }
 
     const newerTerminal = insertAttachmentRunCandidate(
       "newer-terminal",

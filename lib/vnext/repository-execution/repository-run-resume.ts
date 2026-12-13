@@ -7,6 +7,7 @@ import { isTerminalRunnerStatus } from "@/lib/autonomy/runner-state";
 import { readCanonicalProjectWithRootV01 } from "@/lib/vnext/persistence/project-identity-registry";
 import {
   insertRepositoryRunResumeCheckpointInsideTransactionV01,
+  iterateRepositoryRunBindingsV01,
   listRepositoryRunResumeCheckpointsV01,
   readPhysicalRootBaselineV01,
   readRepositoryExecutionAttachmentV01,
@@ -34,6 +35,7 @@ import { inspectRepositoryWorktreeV01 } from "@/lib/vnext/repository-execution/w
 import type { VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
 import type { AutonomyRunRecord } from "@/types/autonomy-runner-execution";
 import type { ExternalRefV01 } from "@/types/vnext/external-ref";
+import type { RepositoryExecutionAttachmentV01 } from "@/types/vnext/repository-execution";
 import {
   NATIVE_HOST_RESUME_BINDING_VERSION_V01,
   REPOSITORY_RUN_RESUME_CHECKPOINT_VERSION_V01,
@@ -111,7 +113,8 @@ interface CheckpointEventV01 {
   runtime_generation_fingerprint: string;
 }
 
-const MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01 = 64;
+export const MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01 = 4_096;
+export const REPOSITORY_RESUME_HISTORY_LIMIT_GAP_V01 = "repository_resume_run_candidate_bound_exceeded";
 
 export class RepositoryRunResumeErrorV01 extends Error {
   constructor(readonly code: string, readonly status = 409) {
@@ -755,7 +758,9 @@ export async function readRepositoryRunResumeEligibilityV01(
       ? error.code
       : "repository_resume_eligibility_unavailable";
     return projectionV01(generatedAt, "unavailable", {
-      summary: "Resume eligibility could not be determined from exact source state.",
+      summary: code === REPOSITORY_RESUME_HISTORY_LIMIT_GAP_V01
+        ? `Resume eligibility is unknown. This project exceeds the ${MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01}-run history check. Preserve the full local database and request a history review.`
+        : "Resume eligibility could not be determined from exact source state.",
       gap: code,
     });
   }
@@ -829,7 +834,9 @@ function projectionV01(
         }
       : null,
     pending_approval: input.pending ?? null,
-    next_action: { kind, label, reason, executes: false },
+    next_action: input.gap === REPOSITORY_RESUME_HISTORY_LIMIT_GAP_V01
+      ? { kind, label: "Review run history", reason: "Keep all runs and attachments. A complete history check is required before resume.", executes: false }
+      : { kind, label, reason, executes: false },
     gaps: input.gap ? [input.gap] : [],
     authority: REPOSITORY_RUN_RESUME_ELIGIBILITY_AUTHORITY_V01,
   };
@@ -845,8 +852,16 @@ function requireRepositoryRunV01(
   runId: string,
 ): AutonomyRunRecord {
   const run = readAutonomyRunLedgerRecord(runId, { db });
+  if (!run) refuse("repository_resume_checkpoint_run_binding_mismatch");
+  requireRunScopeV01(config, run);
+  return run;
+}
+
+function requireRunScopeV01(
+  config: VNextLocalOperatorPilotConfigV01,
+  run: Pick<AutonomyRunRecord, "scope" | "metadata">,
+) {
   if (
-    !run ||
     run.scope !== config.project_id ||
     run.metadata.workspace_id !== config.workspace_id ||
     run.metadata.project_id !== config.project_id ||
@@ -855,7 +870,6 @@ function requireRepositoryRunV01(
   ) {
     refuse("repository_resume_checkpoint_run_binding_mismatch");
   }
-  return run;
 }
 
 export function requireConsumedRepositoryRunAttachmentV01(
@@ -867,8 +881,20 @@ export function requireConsumedRepositoryRunAttachmentV01(
     "repository_resume_checkpoint_attachment_missing",
   );
   const attachment = readRepositoryExecutionAttachmentV01(db, attachmentId);
+  return requireConsumedBindingV01(run, attachment, attachmentId);
+}
+
+function requireConsumedBindingV01(
+  run: Pick<AutonomyRunRecord, "run_id" | "metadata">,
+  attachment: RepositoryExecutionAttachmentV01 | null,
+  attachmentId = requiredStringV01(
+    run.metadata.repository_attachment_id,
+    "repository_resume_checkpoint_attachment_missing",
+  ),
+) {
   if (
     !attachment ||
+    attachment.attachment_id !== attachmentId ||
     attachment.workspace_id !== run.metadata.workspace_id ||
     attachment.project_id !== run.metadata.project_id ||
     attachment.lifecycle !== "consumed" ||
@@ -1256,30 +1282,33 @@ export function selectCanonicalRepositoryAttachmentRunV01(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
 ): AutonomyRunRecord | null {
-  const rows = db.prepare(
-    `SELECT run_id FROM autonomy_runs
-      WHERE scope = ?
-        AND json_extract(metadata_json, '$.invocation_origin') = 'repository_attachment'
-      ORDER BY updated_at DESC, run_id DESC LIMIT ?`,
-  ).all(
-    config.project_id,
-    MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01 + 1,
-  ) as Array<{ run_id: string }>;
-  if (rows.length > MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01) {
-    refuse("repository_resume_run_candidate_bound_exceeded");
-  }
-  const candidates = rows.map(({ run_id: runId }) => {
+  // Check every historical binding and load only the winner in the same snapshot.
+  // Admission may already hold a write transaction. Do not end or replace it.
+  const select = () => {
+    let latest: string | undefined;
+    let active: string | undefined;
+    let count = 0;
+    for (const { run, attachment } of iterateRepositoryRunBindingsV01(
+      db, config.project_id, MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01 + 1,
+    )) {
+      if (++count > MAX_REPOSITORY_ATTACHMENT_RUN_CANDIDATES_V01) {
+        refuse(REPOSITORY_RESUME_HISTORY_LIMIT_GAP_V01);
+      }
+      requireRunScopeV01(config, run);
+      requireConsumedBindingV01(run, attachment);
+      latest ??= run.run_id;
+      if (!isTerminalRunnerStatus(run.status)) {
+        if (active !== undefined) refuse("repository_resume_multiple_nonterminal_candidates");
+        active = run.run_id;
+      }
+    }
+    const runId = active ?? latest;
+    if (runId === undefined) return null;
     const run = requireRepositoryRunV01(db, config, runId);
     requireConsumedRepositoryRunAttachmentV01(db, run);
     return run;
-  });
-  const nonterminal = candidates.filter(
-    (candidate) => !isTerminalRunnerStatus(candidate.status),
-  );
-  if (nonterminal.length > 1) {
-    refuse("repository_resume_multiple_nonterminal_candidates");
-  }
-  return nonterminal[0] ?? candidates[0] ?? null;
+  };
+  return db.inTransaction ? select() : db.transaction(select).deferred();
 }
 
 function externalRefV01(
