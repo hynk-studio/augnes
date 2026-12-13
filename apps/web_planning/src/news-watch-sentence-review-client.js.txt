@@ -123,6 +123,25 @@ const newsSentenceReview = (() => {
     return details;
   }
 
+  function showReviewBasis(content, source, head) {
+    const hasDigest = value => typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value);
+    const current = head.files.find(file => file.role === 'report' && file.name === 'article.md');
+    const origin = source.base_revision === 0 ? 'Reviewed before the first article save.' :
+      Number.isSafeInteger(source.base_revision) && source.base_revision > 0 && source.work_id === head.work_id &&
+      hasDigest(source.base_fingerprint) ? 'Reviewed from saved revision '+source.base_revision+'.' :
+      'Review source revision unavailable.';
+    const comparison = hasDigest(current?.digest) && hasDigest(source.after_sha256)
+      ? 'The article in saved revision '+head.revision+(current.digest === source.after_sha256 ? ' matches' : ' differs from')+' the staged text.'
+      : 'The staged text could not be compared with saved revision '+head.revision+'.';
+    const basis = recordElement('details');
+    basis.append(recordElement('summary','Article version used for this review'));
+    if (hasDigest(source.base_fingerprint)) basis.append(recordElement('p','Source revision fingerprint · '+source.base_fingerprint));
+    for (const [stage,digest] of [['before',source.before_sha256],['after',source.after_sha256]]) {
+      basis.append(recordElement('p','Article '+stage+' staging · '+(hasDigest(digest) ? digest : 'Unavailable')));
+    }
+    content.append(recordElement('p',origin+' '+comparison),basis);
+  }
+
   function showHistory() {
     history.replaceChildren();
     const head = saved;
@@ -131,7 +150,7 @@ const newsSentenceReview = (() => {
     history.append(recordElement('h3', 'Saved sentence reviews'));
     for (const file of reports) {
       const section = recordElement('section');
-      const read = button('Read saved review · '+reportPattern.exec(file.name)[1].slice(0,8)+' · attached in revision '+head.revision, async () => {
+      const read = button('Read saved review · '+reportPattern.exec(file.name)[1].slice(0,8), async () => {
         if (!read.isConnected || saved !== head || !article()) return;
         read.disabled = true;
         try {
@@ -143,14 +162,9 @@ const newsSentenceReview = (() => {
               !Array.isArray(report.decisions) || !report.decisions.length) throw Error();
           const content = recordElement('details');
           content.open = true;
-          content.append(recordElement('summary', report.comparison.label+' · attached in revision '+head.revision),
+          content.append(recordElement('summary', report.comparison.label),
             recordElement('p',report.comparison.provenance));
-          const basis = recordElement('details');
-          basis.append(recordElement('summary','Article version used for this review'),
-            recordElement('p',report.article.base_revision === 0 ? 'Reviewed before the first article save.' : 'Reviewed from saved revision '+report.article.base_revision+' · '+report.article.base_fingerprint),
-            recordElement('p','Article before staging · '+report.article.before_sha256),
-            recordElement('p','Article after staging · '+report.article.after_sha256));
-          content.append(basis);
+          showReviewBasis(content, report.article, head);
           for (const decision of report.decisions) {
             const row = recordElement('section',null,'context-note');
             row.dataset.claimId = decision.claim_id;
