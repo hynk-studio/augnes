@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { canonical, headBinding, makeRevision, reference } from '../apps/web_planning/src/contract.ts';
+import { canonical, headBinding, makeRevision, normalizePayload, reference } from '../apps/web_planning/src/contract.ts';
 import { SCENE_FILE, emptyNotebook, notebookFrom, validateSceneHistory } from '../apps/web_planning/src/scene-contract.ts';
 import { append } from '../apps/web_planning/src/store.ts';
 import { validateFileExport } from '../apps/web_planning/src/files.ts';
@@ -41,8 +41,20 @@ export async function checkCrossProjectContributions({start,root,passed}){
   assert.equal(kept.outcome,'saved');assert.equal(kept.saved.project_id,b.project_id);assert.equal(kept.saved.author_ref,b.author_ref);
   assert.equal(kept.saved.format,'web_planning_revision.v0.11');
   assert.equal(kept.saved.contribution_request.project_id,a.project_id);
+  assert.deepEqual(kept.saved.definition.success_criteria,[retain.next_action]);
+  const resumed=await ok(own,route(kept.saved));
+  assert.deepEqual(resumed.resume.next_steps.map(step=>[step.kind,step.text,step.basis]),[['next_check',retain.next_action,reference(kept.saved)]]);
+  const plan=kept.saved.sources.find(n=>n.source_ref===resumed.resume.next_steps[0].source_ref);
+  assert.equal(plan.trust_class,'user_declaration');
+  assert.equal(plan.compatibility_source_ref.external_id,b.author_ref);
+  const disclosedTerms=kept.saved.contribution_request;
+  assert.equal(disclosedTerms.next_action,'Keep venue uncertainty. Return a correction or useful question.');
+  for(const text of [disclosedTerms.brief,disclosedTerms.next_action])
+    assert(kept.saved.sources.some(n=>n.bounded_summary===text&&n.trust_class==='imported_unverified'));
+  assert(!JSON.stringify(resumed).includes('A_PRIVATE'));
   assert.deepEqual((await ok(fresh,prefix+'/retain',retain)).saved,kept.saved);
   assert.equal((await fresh.request(prefix+'/retain',{...retain,title:'Altered'})).status,409);
+  assert.equal((await fresh.request(prefix+'/retain-resolve',{...retain,next_action:'Altered'})).status,409);
   assert.equal((await fresh.request(prefix+'/retain',{...retain,destination_project_id:a.project_id})).status,403);
   assert.equal((await fresh.request(prefix+'/retain',{...retain,indices:[1],request_key:randomUUID()})).status,403);
   assert.equal((await fresh.request(prefix+'/retain',{...retain,request:{...retain.request,work_id:randomUUID()}})).status,403);
@@ -58,6 +70,7 @@ export async function checkCrossProjectContributions({start,root,passed}){
     {name:'private-b.txt',role:'other',data:Buffer.from('B_PRIVATE_REASON').toString('base64')}];
   const ticket=await ok(own,route(kept.saved,'ticket'),{...pending,expected:headBinding(kept.saved)});
   const made=(await ok(own,route(kept.saved,'save'),{...pending,ticket:ticket.ticket})).saved;
+  assert.deepEqual((await ok(own,route(made))).resume.next_steps,resumed.resume.next_steps);
   const setup=await ok(fresh,prefix+'/setup'),setupPath=path.join(root,'contributor-setup.json');
   await writeFile(setupPath,JSON.stringify(setup));
   const send={destination_project_id:b.project_id,request_key:randomUUID(),expected:first.event.head,source:reference(made),indices:[0,1],
@@ -75,6 +88,13 @@ export async function checkCrossProjectContributions({start,root,passed}){
   });
   assert.deepEqual(returned.item.contributor.project,{project_id:b.project_id,author_ref:b.author_ref,work:reference(made),indices:[0,1]});
   assert(!JSON.stringify(returned).includes('B_PRIVATE'));
+  const response=await ok(owner,route(first.base));
+  const pair=(await ok(owner,'/api/works')).items.find(w=>w.work_id===first.base.work_id).overview.returns[0];
+  assert.equal(pair.request.next_action,'A_PRIVATE_NEXT');
+  assert.equal(pair.returned.next_action,send.next_action);
+  assert.deepEqual(response.resume.next_steps,[{kind:'return',text:send.next_action,basis:returned.item.ref}]);
+  for(const privateValue of [b.author_ref,returned.item.contributor.principal_ref,first.grant.id,retain.next_action])
+    assert(!JSON.stringify([pair,response.resume]).includes(privateValue));
   assert.equal((await ok(owner,route(first.base,'history'))).revisions.length,3);
   for(const [i,f] of returned.item.files.entries())assert.equal(await ok(fresh,f.download),Buffer.from(pending.files[i].data,'base64').toString());
   const forged={...setup,project_id:b.project_id},forgedPath=path.join(root,'edited-setup.json');await writeFile(forgedPath,JSON.stringify(forged));
@@ -184,16 +204,23 @@ export async function checkCrossProjectContributions({start,root,passed}){
   // Recreate the original v0.11 writer's exact envelope in disposable D1.
   const {ownAccess,context}=await accesses(shared.grant);
   const disclosed=context.d.files.find(f=>f.index===1);
+  const legacySource={source:'Shared request '+context.d.request.fingerprint,provenance:'imported_unverified',observed_at:null};
   const legacy=makeRevision(b,input.request_key,headBinding(),input.request_key,{
-    definition:normal.definition,sources:normal.sources,files:[disclosed.original.file],
+    ...normalizePayload(b,normal.definition,[
+      {...legacySource,text:context.d.brief,label:'Open question'},
+      {...legacySource,text:context.d.next_action,label:'Next check'},
+    ]),files:[disclosed.original.file],
     contribution_request:{...normal.contribution_request,files:[disclosed]},
   },normal.recorded_at);
   const {digest,bytes}=legacy.files[0],data=Buffer.from(sourceText).toString('base64');
   await append(ownAccess,[],legacy,undefined,[{digest,bytes,data}]);
   for(const suffix of ['/retain-resolve','/retain'])assert.deepEqual((await ok(recipient,url+suffix,input)).saved,legacy);
   assert.equal((await recipient.request(url+'/retain',{...input,title:'Changed'})).status,409);
+  assert.equal((await recipient.request(url+'/retain-resolve',{...input,next_action:'Changed'})).status,409);
   assert.deepEqual((await list()).sort(),[normal.work_id,legacy.work_id].sort());
-  assert.deepEqual((await ok(own,route(legacy))).saved,legacy);
+  const reopened=await ok(own,route(legacy));
+  assert.deepEqual(reopened.saved,legacy);
+  assert.deepEqual(reopened.resume.next_steps.filter(s=>s.kind==='next_check').map(s=>s.text),[context.d.next_action]);
   assert.deepEqual((await ok(own,route(normal))).saved,normal);
   assert.equal(await ok(own,route(legacy,'files/1/'+legacy.fingerprint.slice(7)+'/0')),sourceText);
   assert((await ok(own,route(legacy,'reading-export'))).includes(sourceText.replaceAll('"','&quot;')));
