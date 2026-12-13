@@ -34,21 +34,31 @@ function controls(){
 }
 function deny(){
   lost=true;current=null;requests=[];grants=[];dirty=false;reviewed=null;
-  if(applicationsEnabled)applicationDrafts.clear();
+  if(applicationsEnabled){applicationDrafts.clear();closeApprovalCheck();}
   for(const input of document.querySelectorAll('textarea,input')){input.value='';input.checked=false;}
   for(const id of ['source-context','grant-context','public-preview','publications'])$(id).replaceChildren();
   $('grant').replaceChildren();
   for(const button of document.querySelectorAll('button'))button.disabled=true;
   $('publication-fields').disabled=true;
 }
-async function api(path,body){
+function accessEnded(){
+  deny();throw Error('Access ended. Private sources and drafts were cleared. Sign in again to check any unconfirmed publication or application decision.');
+}
+async function privateResponse(path,body,checkApproval=false){
   if(lost)throw Error('access_denied');
   const r=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'x-web-planning-project':scope.project_id,...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':meta('csrf-token')})},
     ...(body===undefined?{}:{body:JSON.stringify({...scope,...body})})});
-  if([401,403].includes(r.status)||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1'){
-    deny();throw Error('Access ended. Private sources and drafts were cleared. Sign in again to check any unconfirmed publication or application decision.');
+  if(lost||r.status===401||r.type==='opaqueredirect'||r.headers.get('x-web-planning-response')!=='1')accessEnded();
+  if(r.status===403){
+    if(checkApproval&&(await r.json().catch(()=>null))?.error==='csrf_required'&&!lost)
+      throw Object.assign(Error('Check access before retrying.'),{recheckApproval:true});
+    accessEnded();
   }
+  return r;
+}
+async function api(path,body,checkApproval){
+  const r=await privateResponse(path,body,checkApproval);
   const value=await r.json();if(lost)throw Error('access_denied');
   if(!r.ok)throw Object.assign(Error(value.error??'storage_unavailable'),{httpStatus:r.status});return value;
 }
