@@ -223,6 +223,7 @@ export async function startRepositoryManagedDelegationV01(
     ) {
       throw new RepositoryManagedDelegationErrorV01("repository_delegation_attachment_stale");
     }
+    assertStartAttachmentUnexpiredV01(exactAttachment, now);
     const exactDatabase = readExpectedDatabaseAdmissionStateV01(db, {
       workspace_id: input.workspace_id,
       project_id: input.project_id,
@@ -267,7 +268,9 @@ export async function startRepositoryManagedDelegationV01(
     });
     dependencies.after_decision_consumed_inside_transaction?.();
     // Claim preparation can yield even while we hold the write lock.
-    assertRepositoryExecutionDecisionUnexpiredV01(decision, strictNowV01(dependencies.now));
+    const commitAt = strictNowV01(dependencies.now);
+    assertRepositoryExecutionDecisionUnexpiredV01(decision, commitAt);
+    assertStartAttachmentUnexpiredV01(exactAttachment, commitAt);
     db.exec("COMMIT");
   } catch (error) {
     if (db.inTransaction) db.exec("ROLLBACK");
@@ -833,6 +836,15 @@ function startResultFingerprintV01(input: {
     result_version: REPOSITORY_MANAGED_DELEGATION_START_VERSION_V01,
     ...input,
   }));
+}
+
+function assertStartAttachmentUnexpiredV01(
+  attachment: RepositoryExecutionAttachmentV01,
+  now: string,
+): void {
+  if (!(Date.parse(now) < Date.parse(attachment.freshness_policy.expires_at))) {
+    throw new RepositoryManagedDelegationErrorV01("repository_delegation_attachment_expired");
+  }
 }
 
 function strictNowV01(now: (() => string) | undefined): string {
