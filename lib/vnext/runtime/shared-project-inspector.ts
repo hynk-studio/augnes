@@ -42,7 +42,7 @@ import type { VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local
 import {
   VNextOperatorPilotContinuityErrorV01,
   inspectVNextOperatorPilotPacketLineageV01,
-  projectVNextOperatorPilotContinuityV01,
+  inspectOperatorContinuityForDisplayV01,
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   readVNextOperatorPilotSemanticReviewV01,
@@ -193,9 +193,9 @@ export function readSharedProjectInspectorV01(
         lookup: focus.lineage_lookup,
       })
     : null;
-  let continuity: ReturnType<typeof projectVNextOperatorPilotContinuityV01> | null;
+  let continuity: ReturnType<typeof inspectOperatorContinuityForDisplayV01> | null;
   try {
-    continuity = projectVNextOperatorPilotContinuityV01(db, {
+    continuity = inspectOperatorContinuityForDisplayV01(db, {
       config: input.config,
       clock: { now: () => input.observed_at },
     });
@@ -801,7 +801,7 @@ function buildSectionsV01(input: {
   focus: ResolvedInspectorFocusV01;
   reconciliation: ProjectVerifyReconciliationV01 | null;
   lineage: ReturnType<typeof readProjectVerifyLineageV01> | null;
-  continuity: ReturnType<typeof projectVNextOperatorPilotContinuityV01> | null;
+  continuity: ReturnType<typeof inspectOperatorContinuityForDisplayV01> | null;
   automation: ReturnType<typeof readBoundedAutomationCycleProjectionV01> | null;
   automation_work: ReturnType<typeof readCurrentVNextAutomationWorkSnapshotV01>;
   result: ReturnType<typeof readProjectRunResultDetailV01> | null;

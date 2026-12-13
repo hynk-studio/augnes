@@ -134,6 +134,30 @@ reconstructs the resulting history before commit. A refused next revision leaves
 the preceding packets and auxiliary records intact. This does not establish that
 every packet-producing operation has identical admission behavior.
 
+### Reading a previously committed semantic result
+
+An older compiler could commit one semantic output after reading a valid
+history, leaving the combined packets over the byte limit. For inspection
+and recovery, Augnes can read a complete input history within 16 MiB and
+resolve **one** additional result by identity in the same database snapshot.
+The result must itself fit a single 16 MiB read. The 4,096-record ceiling
+includes that result. No row is omitted from validation. The two reads
+together can cover more bytes than a full-history request.
+
+Only the final packet in ascending creation-time and packet-ID order can
+qualify. Ordering identifies a candidate, never its authority. The operator
+must be able to reconstruct an unkeyed, current semantic transition from its
+verified input, receipt and state. An unrelated tail, another overflow,
+ambiguous current work or unavailable required evidence still refuses.
+The home, review and inspector projections use this read-only path. A
+verified native backup retains all the original records. A successful
+restore does not make the full history smaller, enable another append,
+renew authority, or permit execution on incomplete evidence. Complete
+history, preparation, replay, automation admission and export retain their
+existing checks. Do not retry an external action to recreate the result.
+
+### Project direction history
+
 The [direction store](../lib/vnext/persistence/project-direction-store.ts)
 retains the 512-record ordinary append limit per workspace/project. Decisions,
 grants, proposals, returned proposals/results, bindings and ordinary renewal

@@ -1,4 +1,3 @@
-import { readProjectWorkPacketHistoryV01 } from "./project-work-packet-history";
 import { inspectVNextOperatorPilotPacketLineagesV01 } from "./operator-pilot-project-continuity";
 import { isStatelessTerminalSuccessor } from "./stateless-terminal-authorship";
 import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "./stateless-review-disposition";
@@ -31,6 +30,7 @@ import { preExecutionProjectWorkRevisionIdempotencyKeyV01 } from "@/lib/vnext/ru
 import { readOperationalContinuationLineageStateV01 } from "@/lib/vnext/runtime/source-linked-operational-continuation-lineage";
 import {
   inspectVNextOperatorPilotPacketLineageV01,
+  readOperatorPacketProjectionV01,
   type VNextOperatorPilotTransitionPacketLineageInspectionV01,
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
@@ -268,7 +268,7 @@ function loadValidatedCompiledPackets(
   config: VNextLocalOperatorPilotConfigV01,
 ): ValidatedCompiledPacketV01[] {
   const compiled: ValidatedCompiledPacketV01[] = [];
-  const records = readProjectWorkPacketHistoryV01(db, config);
+  const { records, transition } = readOperatorPacketProjectionV01(db, config);
   const authored = records.filter(r =>
     isStandaloneAuthoredSuccessorV01(r.packet) || isStatelessTerminalSuccessor(r.packet),
   );
@@ -349,6 +349,7 @@ function loadValidatedCompiledPackets(
     }
     compiled.push({ inspection });
   }
+  if (transition) compiled.push({ inspection: transition });
   return compiled;
 }
 

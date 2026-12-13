@@ -46,7 +46,7 @@ import {
   readVNextOperatorPilotSemanticReviewV01,
   validateVNextOperatorPilotReviewDecisionProvenanceV01,
 } from "../lib/vnext/runtime/operator-pilot-review-material";
-import { projectVNextOperatorPilotContinuityV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
+import { inspectOperatorContinuityForDisplayV01, projectVNextOperatorPilotContinuityV01, readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   prepareVNextOperatorPilotSemanticCommitPreviewV01,
   confirmVNextOperatorPilotSemanticCommitV01,
@@ -66,7 +66,7 @@ import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-c
 import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 import { compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
-import { PROJECT_WORK_HISTORY_READ_BUDGET_V01 } from "../lib/vnext/runtime/project-work-packet-history";
+import { PROJECT_WORK_HISTORY_READ_BUDGET_V01, readProjectWorkPacketHistoryV01 } from "../lib/vnext/runtime/project-work-packet-history";
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 
 const root = mkdtempSync(path.join(tmpdir(), "augnes-fresh-action-session-"));
@@ -548,6 +548,32 @@ function checkSemanticPacketHistory(f: Fixture) {
           ...input, prior_packet: applied.later_packet,
         }), /project_work_history_read_budget_exceeded/);
         assert(full.equals(db.serialize()));
+
+        // Model the old writer in a disposable image: add an earlier, valid
+        // generic input to the exact-fit fixture, leaving the real unmodified
+        // semantic output as the only packet beyond the byte limit.
+        const legacy = new Database(full);
+        try {
+          const extra = filler(177);
+          assert(extra.generated_at < applied.later_packet.generated_at && packetBytes(extra) < outputBytes);
+          putPacket(legacy, extra);
+          const saved = legacy.serialize();
+          const display = () => inspectOperatorContinuityForDisplayV01(legacy, branch);
+          const denied = /project_work_history_read_budget_exceeded/;
+          assert.throws(() => legacy.transaction(() => readProjectWorkPacketHistoryV01(legacy, branch.config))(), denied);
+          assert.throws(() => projectVNextOperatorPilotContinuityV01(legacy, branch), denied);
+          assert.throws(() => readCurrentProjectWorkPacketLineageV01(legacy, branch.config), denied);
+          assert.throws(() => compileTaskContextPacketFromPersistedSemanticStateV01(legacy, {
+            ...input, prior_packet: applied.later_packet,
+          }), denied);
+          assert.equal(display().latest_compiled_packet?.packet_id, applied.later_packet.packet_id);
+          assert.equal(validateRecoveryCanonicalDatabaseV01(legacy).status, "valid");
+          assert(saved.equals(legacy.serialize()), "Inspection must preserve every original byte");
+          // A second spill cannot be mistaken for a unique semantic output.
+          putPacket(legacy, filler(178, outputBytes));
+          assert.throws(display, denied);
+          cases.push("legacy_semantic_output_recovery_preserves_strict_execution_and_write_budgets");
+        } finally { legacy.close(); }
       } else {
         const before = db.serialize();
         assert.throws(() => apply(branch, credential, gate), {

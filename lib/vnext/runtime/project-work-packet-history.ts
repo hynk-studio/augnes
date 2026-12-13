@@ -1,5 +1,11 @@
 import type Database from "better-sqlite3";
-import { assertVNextCoreRecordMatchesProtocolPayloadBindingV01, iterateVNextCoreRecordsV01, readVNextCoreRecordV01 } from "../persistence/durable-semantic-store";
+import {
+  assertVNextCoreRecordMatchesProtocolPayloadBindingV01,
+  countVNextCoreRecordsV01,
+  iterateVNextCoreRecordsV01,
+  readVNextCoreRecordV01,
+  type VNextCoreRecordEnvelopeV01,
+} from "../persistence/durable-semantic-store";
 import { validateTaskContextPacketV01 } from "../task-context-packet";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
 
@@ -38,13 +44,40 @@ export function assertProjectWorkPacketAppendFitsV01(db: Database.Database, pack
   }
 }
 
+type PacketScope = { workspace_id: string; project_id: string };
+type PacketRecord = VNextCoreRecordEnvelopeV01 & { packet: TaskContextPacketV01 };
+
 /** Caller owns a synchronous read transaction. Reuse the Core owner's indexed
  * 64-row keyset pages; do not interpret a full first page as complete history. */
-export function readProjectWorkPacketHistoryV01(db: Database.Database, scope: { workspace_id: string; project_id: string }) {
-  const records = [];
+export function readProjectWorkPacketHistoryV01(db: Database.Database, scope: PacketScope) {
+  return readBoundedPackets(db, scope, false).records;
+}
+
+/** A lineage projection can resolve one final semantic result by identity.
+ * No full-history reader, writer or preparation call gets a partial array. */
+export function readProjectWorkPacketProjectionInputsV01(db: Database.Database, scope: PacketScope) {
+  if (!db.inTransaction) throw new Error("project_work_packet_snapshot_required");
+  return readBoundedPackets(db, scope, true);
+}
+
+function readBoundedPackets(db: Database.Database, scope: PacketScope, projection: boolean) {
+  const records: PacketRecord[] = [];
   const check = createPacketBudgetCheck();
-  for (const record of iterateVNextCoreRecordsV01(db, { ...scope, record_kind: "task_context_packet", order: "oldest_first" })) {
-    check(record.payload);
+  const source = { workspace_id: scope.workspace_id, project_id: scope.project_id, record_kind: "task_context_packet" as const };
+  let separate: { record_id: string; fingerprint: string } | null = null;
+  for (const record of iterateVNextCoreRecordsV01(db, { ...source, order: "oldest_first" })) {
+    if (separate) throw new ProjectWorkPacketHistoryReadErrorV01("read_budget_exceeded");
+    try { check(record.payload); }
+    catch (error) {
+      if (!projection || !(error instanceof ProjectWorkPacketHistoryReadErrorV01) ||
+          error.reason !== "read_budget_exceeded" || records.length >= PROJECT_WORK_HISTORY_READ_BUDGET_V01.records ||
+          !records.length || record.idempotency_key !== null) throw error;
+      // The legacy compiler could commit its output after a complete bounded
+      // input read. Preserve only the identity here. A separate point lookup
+      // must prove its full old-to-new transition before using the projection.
+      if (Buffer.byteLength(JSON.stringify(record.payload)) > PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes) throw error;
+      separate = { record_id: record.record_id, fingerprint: record.fingerprint };
+    }
     const packet = record.payload as TaskContextPacketV01;
     if (validateTaskContextPacketV01(packet, { evaluated_at: packet?.generated_at ?? "" }).status !== "valid")
       throw new ProjectWorkPacketHistoryReadErrorV01("packet_invalid");
@@ -53,7 +86,9 @@ export function readProjectWorkPacketHistoryV01(db: Database.Database, scope: { 
     });
     if (record.record_id !== packet.packet_id || record.created_at !== packet.generated_at)
       throw new ProjectWorkPacketHistoryReadErrorV01("packet_envelope_invalid");
-    records.push({ ...record, packet });
+    if (!separate) records.push({ ...record, packet });
   }
-  return records;
+  if (projection && countVNextCoreRecordsV01(db, source) !== records.length + (separate ? 1 : 0))
+    throw new ProjectWorkPacketHistoryReadErrorV01("packet_envelope_invalid");
+  return { records, separate };
 }
