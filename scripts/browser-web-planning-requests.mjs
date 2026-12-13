@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
 
+function sameDocument(tab,source) {
+ if(tab.target_id!==source.target_id||!tab.frame_id||!tab.loader_id||
+    tab.frame_id!==source.frame_id||tab.loader_id!==source.loader_id||
+    tab.frame_id!==source.document?.frame_id||tab.loader_id!==source.document.loader_id||
+    tab.document_url!==source.document.url)return false;
+ if(tab.document_url===source.document_url)return true;
+ // Network.documentURL can omit a fragment. Accept only a work link that
+ // the Page domain independently observed on this exact frame and loader.
+ const hash=new URL(tab.document_url).hash;
+ return /^#work=[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(hash)&&
+   source.document_url===tab.document_url.slice(0,-hash.length);
+}
+
 // Request-window accounting for this Browser owner only. A POST is not itself
 // a write: capacity is an advisory read, bound to a known tab's current draft.
 // Everything else must match the complete, ordered foreground request contract.
@@ -10,7 +23,7 @@ export function assertReadOnlyRequestWindow(requests,{expected,background,allowF
    assert(source?.target_id&&source.request_id,'request attribution required');
    const key=source.target_id+':'+source.request_id;
    assert(!seen.has(key),'duplicate recorded request');seen.add(key);
-   const tab=background.find(t=>t.target_id===source.target_id&&t.document_url===source.document_url);
+   const tab=background.find(t=>sameDocument(t,source));
    assert(tab,'unknown request tab or document');
    const body=request.body===undefined?undefined:JSON.parse(request.body);
    const frames=source.initiator?.type==='script'?source.initiator.stack?.callFrames??[]:[];
@@ -35,13 +48,30 @@ export function assertReadOnlyRequestWindow(requests,{expected,background,allowF
 // overlap journeys. They ensure the exception cannot hide a broken foreground.
 export function testReadOnlyRequestWindow(){
  const body={workspace_id:'workspace',project_id:'project',definition:{goal:'Constructed draft'},notes:[],material_edits:[],expected:{revision:2,fingerprint:'original'}};
- const tab={target_id:'background',document_url:'https://example.test/',client_url:'https://example.test/client.js',capacity:{path:'/api/work/known/capacity',body}};
+ const frame={frame_id:'top',loader_id:'current'};
+ const tab={...frame,target_id:'background',document_url:'https://example.test/',client_url:'https://example.test/client.js',capacity:{path:'/api/work/known/capacity',body}};
  const front={...tab,target_id:'foreground'};
- const source=(target_id,request_id)=>({target_id,request_id,document_url:tab.document_url,initiator:{type:'script',stack:{callFrames:['request','api','checkCapacity'].map(functionName=>({functionName,url:tab.client_url}))}}});
+ const source=(target_id,request_id)=>({...frame,document:{...frame,url:tab.document_url},target_id,request_id,document_url:tab.document_url,initiator:{type:'script',stack:{callFrames:['request','api','checkCapacity'].map(functionName=>({functionName,url:tab.client_url}))}}});
  const context={method:'POST',path:'/api/work/known/context',body:JSON.stringify({expected:body.expected}),source:source('foreground','context')};
  const capacity={method:'POST',path:tab.capacity.path,body:JSON.stringify({check_id:'00000000-0000-4000-8000-000000000001',...body}),source:source('background','capacity')};
  const expected=[{target_id:'foreground',method:context.method,path:context.path,body:JSON.parse(context.body)}];
  const options={expected,background:[front,tab]};
+ const linked={...front,document_url:front.document_url+'#work=00000000-0000-4000-8000-000000000001'};
+ const observed={...context.source,document:{...frame,url:linked.document_url}};
+ const checkLinked=(change,owner=linked)=>assertReadOnlyRequestWindow(
+   [{...context,source:{...observed,...change}}],{expected,background:[owner]});
+ checkLinked({});
+ checkLinked({document_url:linked.document_url});
+ const invalidFrames=[
+   {frame_id:'child'},{loader_id:'old'},{loader_id:''},{document:undefined},
+   {document:{...observed.document,loader_id:'old'}},{document:{...observed.document,frame_id:'child'}},
+   {document:{...frame,url:linked.document_url.slice(0,-1)+'2'}},
+   {document_url:front.document_url+'?other'},{document_url:front.document_url+'elsewhere'},
+   {document_url:'https://other.test/'},{document_url:linked.document_url.slice(0,-1)+'2'},
+ ];
+ for(const change of invalidFrames)assert.throws(()=>checkLinked(change),/unknown request tab or document/);
+ const other=front.document_url+'#unrelated';
+ assert.throws(()=>checkLinked({document:{...frame,url:other}},{...front,document_url:other}),/unknown request tab or document/);
  assert.deepEqual(assertReadOnlyRequestWindow([context,capacity],options),{foreground:1,capacity:1,focus:0});
  assertReadOnlyRequestWindow([context],options);
  const failures={
@@ -70,5 +100,5 @@ export function testReadOnlyRequestWindow(){
  assertReadOnlyRequestWindow([list,capacity],recovery);
  assert.throws(()=>assertReadOnlyRequestWindow([capacity],recovery),{name:'AssertionError'},'missing recovery list');
  assert.throws(()=>assertReadOnlyRequestWindow([list,{...list,source:source('foreground','second-list')},capacity],recovery),{name:'AssertionError'},'duplicate recovery list');
- console.log(JSON.stringify({request_window_contract:{constructed:true,negative_cases:Object.keys(failures).length+3}}));
+ console.log(JSON.stringify({request_window_contract:{constructed:true,negative_cases:Object.keys(failures).length+3,fragment_negatives:invalidFrames.length+1}}));
 }

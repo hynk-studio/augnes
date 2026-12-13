@@ -39,7 +39,7 @@ export function newsWatchDialog(deskPrefix: string, projectName: string) {
     <p>Check two archived U.S. Drought Monitor maps and read a draft interpretation with its source tables.</p>
     <form id="news-drought-form" method="dialog" data-route="${droughtComparisonPath}">
       <fieldset><legend>Reporting question</legend>
-        <label><input id="news-drought-question" type="checkbox" name="question" value="${droughtQuestion.id}" required>
+        <label for="news-drought-question"><input id="news-drought-question" type="checkbox" name="question" value="${droughtQuestion.id}" required>
           ${escape(droughtQuestion.label)}</label>
       </fieldset>
       <label for="news-drought-previous">Previous map date</label>
@@ -71,7 +71,7 @@ export function newsWatchDialog(deskPrefix: string, projectName: string) {
       <label for="news-watch-draft-source">First source</label><textarea rows="2" id="news-watch-draft-source" placeholder="Source, date and passage or link"></textarea>
       <label for="news-watch-draft-judgment">Current judgment (optional)</label><textarea rows="2" id="news-watch-draft-judgment" aria-describedby="news-watch-judgment-help"></textarea>
       <p class="hint" id="news-watch-judgment-help">Leave blank to keep the reporting question open.</p>
-      <label><input type="checkbox" id="news-watch-draft-quote">Quote this judgment from the original draft</label>
+      <label for="news-watch-draft-quote"><input type="checkbox" id="news-watch-draft-quote">Quote this judgment from the original draft</label>
       <label for="news-watch-draft-trigger">Next check</label><textarea rows="2" id="news-watch-draft-trigger" placeholder="What would make you revisit this article?"></textarea>
     </fieldset>
     <label for="news-watch-title">Article title</label><input id="news-watch-title" required maxlength="250" placeholder="What question will this article answer?">
