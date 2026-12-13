@@ -72,7 +72,7 @@ export function createVNextOperatorRunResultReadHandlerV01(
         workspace_id: workspace.workspace_id,
         project_id: config.project_id,
         receipt_id: receiptId,
-      });
+      }, options.clock?.now());
       return jsonV01(
         {
           ok: true,

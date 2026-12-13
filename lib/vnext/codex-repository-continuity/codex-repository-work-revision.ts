@@ -87,7 +87,7 @@ export async function reviseCodexRepositoryWorkV01(
       !["fresh", "stale"].includes(continuity.current_work.currentness) || continuity.project.root_availability !== "available") refuse("current_work_unavailable");
     const chain = inspectRevisableProjectWorkChainV01(db, scope);
     if (input.intent === "new_task" && chain.tip_lineage_kind === "authored_successor_task") refuse("work_revision_not_eligible");
-    const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, scope, { evaluated_at: dependencies.now?.() });
+    const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, scope, { evaluated_at: continuity.generated_at });
     stale = continuity.snapshot.binding !== input.expected_snapshot_binding;
     if (input.action === "preview" && stale) refuse("refresh_required");
     if (!eligibility.eligible && !(input.action === "save" && stale && eligibility.status === "revision_limit_reached")) refuse("work_revision_not_eligible");
@@ -209,7 +209,7 @@ export async function initializeCodexRepositoryWorkV01(
       viewed_project_id: scope.project_id,
     }, dependencies);
     if (continuity.snapshot.status !== "exact" || continuity.snapshot.binding !== input.expected_snapshot_binding) refuse("refresh_required");
-    const initialization = readProjectWorkInitializationV01(db, scope);
+    const initialization = readProjectWorkInitializationV01(db, scope, { evaluated_at: continuity.generated_at });
     if (continuity.project.root_availability !== "available" ||
       continuity.current_work.status !== "no_current_work" || initialization.state !== "not_defined" ||
       !initialization.mutation_eligible) refuse("first_work_state_changed");

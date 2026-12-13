@@ -103,12 +103,12 @@ export function readStatelessDisposition(db: Database.Database, scope: Scope, ru
     run.metadata.reconciliation_required === true && run.events.some(e => e.event_type === "host_event_observed" && e.step_id === binding.step_id && same(e.payload, d)), "disposition_binding_changed");
   return d;
 }
-export function readStatelessDispositionPreparation(db: Database.Database, scope: Scope, run: AutonomyRunRecord) {
+export function readStatelessDispositionPreparation(db: Database.Database, scope: Scope, run: AutonomyRunRecord, evaluatedAt?: string) {
   try {
     const disposition = readStatelessDisposition(db, scope, run);
     const active = readActiveProjectSelectionV01(db, scope.workspace_id);
     return { binding: disposition?.binding ?? historicalBinding(db, scope, run), disposition, warning: WARNING,
-      expected_project_work_binding: readProjectWorkBindingV01(db, scope),
+      expected_project_work_binding: readProjectWorkBindingV01(db, scope, evaluatedAt),
       expected_active_selection_revision: active?.project_id === scope.project_id ? active.selection_revision : null };
   } catch { return null; }
 }
@@ -189,9 +189,9 @@ const replacementKey = (m: ReplacementMaterial) => fingerprint({ profile: STATEL
 const replacementDefinition = (m: ReplacementMaterial) => ({ disposition: m.disposition, prior_packet: m.prior_packet, review: m.review });
 export const statelessReplacementIdempotencyKey = (p: TaskContextPacketV01) => isStatelessReplacement(p) ? replacementKey(replacementMaterial(p)) : null;
 /** The existing authenticated writer rechecks current source versions and lineage. */
-export function readReplacementWorkResumption(db: Database.Database, config: Config, packet: TaskContextPacketV01) {
+export function readReplacementWorkResumption(db: Database.Database, config: Config, packet: TaskContextPacketV01, evaluatedAt?: string) {
   const m = replacementMaterial(packet);
-  const binding = readProjectWorkBindingV01(db, config);
+  const binding = readProjectWorkBindingV01(db, config, evaluatedAt);
   check(binding, "replacement_project_binding_unavailable");
   return { action: "prepare_linked_work" as const, disposition: m.disposition,
     expected_project_work_binding: binding,

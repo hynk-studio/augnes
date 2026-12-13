@@ -748,11 +748,11 @@ function refuse(code: string, status = 409): never {
 }
 
 /** Authenticated read callers provide one coherent snapshot; never writes. */
-export function previewNewProjectWorkV01(db: Database.Database, scope: { workspace_id: string; project_id: string }, value: Record<string, unknown>) {
+export function previewNewProjectWorkV01(db: Database.Database, scope: { workspace_id: string; project_id: string }, value: Record<string, unknown>, evaluatedAt?: string) {
   if (!db.inTransaction) refuse("work_revision_transaction_conflict", 409);
   const { omitted_sources, action: _action, ...fields } = value;
   const chain = inspectPreExecutionProjectWorkRevisionChainV01(db, scope);
-  const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, scope);
+  const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, scope, { evaluated_at: evaluatedAt });
   assertEligibleForMutationV01(eligibility);
   if (fields.workspace_id !== scope.workspace_id || fields.project_id !== scope.project_id ||
     fields.expected_active_project_id !== scope.project_id || (fields.expected_project_work_binding !== undefined

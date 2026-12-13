@@ -130,8 +130,9 @@ export function readProjectRunResultOverviewV01(
 export function readProjectRunResultDetailV01(
   db: Database.Database,
   input: { workspace_id: string; project_id: string; receipt_id: string },
+  evaluatedAt?: string,
 ): ProjectRunResultDetailV01 {
-  return readProjectRunResultDetailWithTaskV01(db, input).detail;
+  return readProjectRunResultDetailWithTaskV01(db, input, evaluatedAt).detail;
 }
 
 // Project Home needs the task that produced this receipt. Keep the validated
@@ -139,6 +140,7 @@ export function readProjectRunResultDetailV01(
 export function readProjectRunResultDetailWithTaskV01(
   db: Database.Database,
   input: { workspace_id: string; project_id: string; receipt_id: string },
+  evaluatedAt?: string,
 ) {
   const binding = readProjectRunResultSourceBindingV01(db, input);
   const { receipt, packet, criterion_assessment: criterionAssessment } = binding;
@@ -223,7 +225,7 @@ export function readProjectRunResultDetailWithTaskV01(
         },
     expectation,
     expectation_unavailable: expectationUnavailable,
-    expectation_project_work_binding: expectation ? readProjectWorkBindingV01(db, input) : null,
+    expectation_project_work_binding: expectation ? readProjectWorkBindingV01(db, input, evaluatedAt) : null,
     expectation_active_selection_revision: expectation ? readActiveProjectSelectionV01(db, input.workspace_id)?.selection_revision ?? null : null,
     criterion_assessment: criterionAssessment,
     proposal: projectProposalReadbackV01(db, binding),

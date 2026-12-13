@@ -1,6 +1,5 @@
 import { isHistoricalProjectSelectionRevision } from "@/lib/vnext/project-selection";
 import { ProjectDirectionError } from "@/lib/vnext/persistence/project-direction-store";
-import { readProjectWorkBindingV01 } from "@/lib/vnext/runtime/project-work-binding";
 import { inspectRevisableProjectWorkChainV01 } from "@/lib/vnext/runtime/project-work-revision";
 import { NewProjectWorkPreparationErrorV01 } from "@/lib/vnext/runtime/new-project-work-preparation";
 import { AuthoredSuccessorTaskErrorV01 } from "@/lib/vnext/authored-successor-task";
@@ -98,10 +97,12 @@ export function createVNextOperatorProjectContinuityHandlerV01(
       // All consumers of this current read share one SQLite snapshot. The
       // existing owners still determine scope, selection and packet lineage.
       const { continuity, work_initialization } = db.transaction(() => {
-        authenticateVNextLocalOperatorSessionV01(db!, { config, credential, clock: options.clock });
+        const at = readVNextLocalRuntimeClockNowV01(options.clock, "project_continuity_read");
+        const clock = { now: () => at };
+        authenticateVNextLocalOperatorSessionV01(db!, { config, credential, clock });
         return {
-          continuity: projectVNextOperatorPilotContinuityV01(db!, { config, clock: options.clock }),
-          work_initialization: readProjectWorkInitializationV01(db!, config),
+          continuity: projectVNextOperatorPilotContinuityV01(db!, { config, clock }),
+          work_initialization: readProjectWorkInitializationV01(db!, config, { evaluated_at: at }),
         };
       })();
       return jsonResponse({
@@ -182,7 +183,7 @@ export function createVNextOperatorContextUseReviewHandlerV01(
         }
         const lookup = db.transaction(() => {
           authenticateVNextLocalOperatorSessionV01(db!, { config, credential, clock: options.clock });
-          const work = readProjectWorkInitializationV01(db!, config);
+          const work = readProjectWorkInitializationV01(db!, config, { evaluated_at: options.clock?.now() });
           if (expected_project_id !== work.project_id || work.current_packet?.packet_fingerprint !== expected_current_packet_fingerprint) {
             throw new VNextOperatorPilotContinuityErrorV01("review_lookup_current_work_changed", 409);
           }
@@ -206,7 +207,8 @@ export function createVNextOperatorContextUseReviewHandlerV01(
         const projection = db.transaction(() => {
           authenticateVNextLocalOperatorSessionV01(db!, { config, credential, clock: options.clock });
           const project = readCanonicalProjectIdentityV01(db!, config);
-          const initialization = readProjectWorkInitializationV01(db!, config);
+          const captured_at = readVNextLocalRuntimeClockNowV01(options.clock, "hosted_snapshot_capture");
+          const initialization = readProjectWorkInitializationV01(db!, config, { evaluated_at: captured_at });
           const active_selection = readActiveProjectSelectionV01(db!, config.workspace_id);
           if (!initialization.current_packet || !initialization.current_work) {
             throw new HostedResearchProjectionErrorV02("current_work_unavailable");
@@ -223,7 +225,7 @@ export function createVNextOperatorContextUseReviewHandlerV01(
           });
           return buildHostedResearchProjectionV02({
             project, initialization, active_selection, packet_lineage,
-            captured_at: readVNextLocalRuntimeClockNowV01(options.clock, "hosted_snapshot_capture"),
+            captured_at,
           });
         })();
         // Construct the complete file only after admission. No server-side file,
@@ -292,11 +294,11 @@ export function createVNextOperatorContextUseReviewHandlerV01(
         }
         const result = db.transaction(() => {
           if (selectionBound) {
-            const eligibility = readProjectWorkRevisionEligibilityStrictV01(db!, config);
+            const eligibility = readProjectWorkRevisionEligibilityStrictV01(db!, config, { evaluated_at: options.clock?.now() });
             const projectBound = body.expected_project_work_binding !== undefined;
             if (!eligibility.eligible || body.expected_active_project_id !== config.project_id ||
               (projectBound ? typeof body.expected_project_work_binding !== "string" ||
-                body.expected_project_work_binding !== readProjectWorkBindingV01(db!, config)
+                body.expected_project_work_binding !== eligibility.project_work_binding
                 : eligibility.active_project_id !== body.expected_active_project_id ||
                   eligibility.active_selection_revision !== body.expected_active_selection_revision)) {
               throw new ProjectWorkRevisionErrorV01("retained_source_work_selection_changed_or_unavailable", 409);
@@ -327,7 +329,7 @@ export function createVNextOperatorContextUseReviewHandlerV01(
             ok: true,
             route_version: ROUTE_VERSION,
             status: result.status,
-            work_initialization: readProjectWorkInitializationV01(db, config),
+            work_initialization: readProjectWorkInitializationV01(db, config, { evaluated_at: options.clock?.now() }),
             definition: result.definition,
             run_created: result.run_created,
             execution_started: result.execution_started,
@@ -353,7 +355,7 @@ export function createVNextOperatorContextUseReviewHandlerV01(
       if (body.action === "preview_new_project_work") {
         const preview = db.transaction(() => {
           authenticateVNextLocalOperatorSessionV01(db!, { config, credential, clock: options.clock });
-          return previewNewProjectWorkV01(db!, config, body);
+          return previewNewProjectWorkV01(db!, config, body, options.clock?.now());
         })();
         return jsonResponse({ ok: true, ...preview });
       }
@@ -370,7 +372,7 @@ export function createVNextOperatorContextUseReviewHandlerV01(
             ok: true,
             route_version: ROUTE_VERSION,
             status: result.status,
-            work_initialization: readProjectWorkInitializationV01(db, config),
+            work_initialization: readProjectWorkInitializationV01(db, config, { evaluated_at: options.clock?.now() }),
             definition: result.definition,
             run_created: result.run_created,
             execution_started: result.execution_started,

@@ -26,6 +26,8 @@ import { randomUUID } from "node:crypto";
 import { hasUnsettledAutonomyRunLedgerRecords, insertAutonomyRunLedgerRecord, updateAutonomyRunStepLedgerFields } from "../lib/autonomy/runner-ledger";
 import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
 import { readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
+import { mock } from "node:test";
+import { readProjectWorkBindingV01 } from "../lib/vnext/runtime/project-work-binding";
 import { readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { inspectPersistedHostProjectRootV01, runDirectNativeHostRoundTripV01 } from "../lib/vnext/runtime/direct-native-host-round-trip";
 import { inspectCurrentOrdinarySuccessorRevisionChainV01, ordinarySuccessorRevisionExecutionBlockedV01 } from "../lib/vnext/runtime/authored-successor-revision";
@@ -435,7 +437,7 @@ function selectOtherProject(f: Awaited<ReturnType<typeof fixture>>) {
   return () => select(f.scope.project_id);
 }
 async function directionDispositionContract() {
-  for (const mode of ["unchanged", "changed", "unselected"] as const) {
+  for (const mode of ["unchanged", "bound", "changed", "unselected"] as const) {
     const f = await fixture(`disposition-direction-${mode}`);
     let direction: any;
     const decide = (expected_ref: string | null, purpose: string) => f.direction({ action: "decide", expected_ref,
@@ -448,16 +450,32 @@ async function directionDispositionContract() {
     f.loseDispatch();
     const lost = (await f.call({ action: "authorize_and_run", authorization })).result;
     assert.equal(lost.stage, "dispatch_outcome_unknown");
-    const ended = (await f.call({ action: "end_work", binding: lost.disposition_preparation.binding })).result;
+    if (mode === "bound") mock.timers.enable({ apis: ["Date"], now: Date.parse(direction.record.value.at) - 1 });
+    let ended;
+    try {
+      ended = (await f.call({ action: "end_work", binding: lost.disposition_preparation.binding })).result;
+      const binding = ended.disposition_preparation.expected_project_work_binding;
+      assert.equal(binding, readProjectWorkBindingV01(f.db, f.scope, f.now()));
+      if (mode === "bound") assert.notEqual(binding, readProjectWorkBindingV01(f.db, f.scope));
+    } finally { if (mode === "bound") mock.timers.reset(); }
     const history = canonical(ended.run);
     if (mode === "changed") await decide(direction.record.ref, "A different direction requires explicit reconsideration");
     if (mode === "unselected") await decide(null, "This effective direction has not been selected by the historical packet");
     const records = () => canonical({ packets: listVNextCoreRecordsV01(f.db, { ...f.scope, record_kinds: ["task_context_packet"], limit: 128 }),
       directions: f.db.prepare("SELECT * FROM vnext_project_direction_records ORDER BY ref").all() });
     const before = records();
-    const linked = await f.call({ action: "prepare_linked_work", expected_active_selection_revision: readActiveProjectSelectionV01(f.db, f.scope.workspace_id)!.selection_revision, disposition: { run_id: lost.run.run_id,
-      disposition_fingerprint: ended.run.metadata.stateless_review_disposition.fingerprint }, material: replacementMaterial }, mode === "unchanged" ? 200 : 409);
-    if (mode === "unchanged") {
+    const request = { action: "prepare_linked_work", disposition: { run_id: lost.run.run_id,
+      disposition_fingerprint: ended.run.metadata.stateless_review_disposition.fingerprint }, material: replacementMaterial };
+    const bound = { expected_project_work_binding: ended.disposition_preparation.expected_project_work_binding };
+    const unchanged = mode === "unchanged" || mode === "bound";
+    if (!unchanged) {
+      const refused = await f.call({ ...request, ...bound }, 409);
+      assert.equal(refused.error, "stateless_review_replacement_project_binding_changed");
+      assert.equal(records(), before);
+    }
+    const selection = { expected_active_selection_revision: readActiveProjectSelectionV01(f.db, f.scope.workspace_id)!.selection_revision };
+    const linked = await f.call({ ...request, ...(mode === "bound" ? bound : selection) }, unchanged ? 200 : 409);
+    if (unchanged) {
       const packet = listVNextCoreRecordsV01(f.db, { ...f.scope, record_kinds: ["task_context_packet"], limit: 128 }).find(r => r.record_id === linked.result.packet_id)!.payload as any;
       assert.equal(packetDirectionBinding(f.db, packet)!.value.direction_ref, direction.record.ref);
       assert.equal(readPacketDirectionInterpretation(f.db, packet, f.now()).status, "current");
@@ -1318,7 +1336,12 @@ async function terminalAuthorshipContract() {
     }
     assert.equal(canonical(f.host(auth.run_id).read().run), snapshot); assert.equal(canonical(f.host(unknown.run.run_id).read().run), unknownSnapshot);
     await f.call({ action: "author_terminal_work", request, expected_preview: preview.preview_binding }, 409);
-    await ordinarySuccessor(f, result, f.calls);
+    // The action clock has crossed the new direction. The ambient clock can
+    // still predate even the first direction when the next task is prepared.
+    if (!legacy) mock.timers.enable({ apis: ["Date"], now: Date.parse(direction.record.value.at) - 1 });
+    try {
+      await ordinarySuccessor(f, result, f.calls);
+    } finally { if (!legacy) mock.timers.reset(); }
     const current = readProjectWorkInitializationV01(f.db, f.config).current_packet!;
     const next = listVNextCoreRecordsV01(f.db, { ...f.scope, record_kinds: ["task_context_packet"], limit: 128 }).find(r => r.record_id === current.packet_id)!.payload as any;
     assert.deepEqual(statelessMandatoryEntries(next), statelessMandatoryEntries(packet));

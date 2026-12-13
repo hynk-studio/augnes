@@ -60,8 +60,11 @@ export function readResultWorkPreparationV01(db: Database.Database, input: {
   config: VNextLocalOperatorPilotConfigV01; receipt_id: string; clock?: VNextLocalRuntimeClockV01;
 }) {
   const r = readProjectRunResultSourceBindingV01(db, { ...input.config, receipt_id: input.receipt_id });
-  const initialization = readProjectWorkInitializationV01(db, input.config);
-  const continuity = projectVNextOperatorPilotContinuityV01(db, input);
+  // The handle and its currentness describe the same observation. A later
+  // save must still re-evaluate both at its own mutation admission.
+  const at = readVNextLocalRuntimeClockNowV01(input.clock, "successor_result_preparation");
+  const initialization = readProjectWorkInitializationV01(db, input.config, { evaluated_at: at });
+  const continuity = projectVNextOperatorPilotContinuityV01(db, { config: input.config, clock: { now: () => at } });
   const roots = r.receipt.source_refs.filter(v => v.ref_type === "project_root_scope");
   check(r.packet && r.run && roots.length === 1 && roots[0]!.source_ref &&
     initialization.project_work_binding != null &&
@@ -132,16 +135,16 @@ export function previewResultWorkV01(db: Database.Database, input: {
   selected_sources: DefineAuthoredSuccessorTaskRequestV01["selected_sources"]; clock?: VNextLocalRuntimeClockV01;
   include_compiled_packet?: true;
 }) {
-  const before = readResultWorkPreparationV01(db, { ...input, receipt_id: input.binding.expected_latest_receipt_id });
+  const at = readVNextLocalRuntimeClockNowV01(input.clock, "successor_packet_preview");
+  const before = readResultWorkPreparationV01(db, { ...input, clock: { now: () => at }, receipt_id: input.binding.expected_latest_receipt_id });
   check(equal(projectBoundRequestIdentityV01(before.binding), projectBoundRequestIdentityV01(input.binding)) && input.selected_sources, "preparation_changed");
   check(input.definition && typeof input.definition === "object" && !Array.isArray(input.definition) &&
     equal(Object.keys(input.definition).sort(), ["goal", "non_goals", "success_criteria"]), "definition_fields");
   const d = normalizeInitialProjectWorkDefinitionV01(input.definition as { goal: unknown; success_criteria: unknown; non_goals: unknown });
-  const request = parseRequest({ action: ACTION, ...input.binding, expected_direction_ref: effectiveDirection(db, input.config, readVNextLocalRuntimeClockNowV01(input.clock, "successor_direction_preview"))?.ref ?? null, selected_sources: input.selected_sources,
+  const request = parseRequest({ action: ACTION, ...input.binding, expected_direction_ref: effectiveDirection(db, input.config, at)?.ref ?? null, selected_sources: input.selected_sources,
     definition: { objective: d.goal, checks: d.success_criteria.map((criterion, index) => ({ check_id: `criterion_${index + 1}`, criterion })),
       stop_conditions: d.non_goals, materials: [], approved_instruction_hashes: [] } });
   const predecessor = source(db, input.config, request, { latest: true });
-  const at = readVNextLocalRuntimeClockNowV01(input.clock, "successor_packet_preview");
   const rootRef = buildPersistedHostProjectRootScopeRefV01({ project_id: input.config.project_id,
     root_fingerprint: request.expected_root_fingerprint, evaluated_at: at });
   const physicalRootFingerprint = predecessor.run?.metadata.root_physical_identity_fingerprint;
