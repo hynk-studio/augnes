@@ -358,18 +358,103 @@ function sessionFault(
 
 const packetBytes = (packet: TaskContextPacketV01) => Buffer.byteLength(JSON.stringify(packet));
 
-function putPacket(db: Database.Database, packet: TaskContextPacketV01) {
+function putPacket(db: Database.Database, packet: TaskContextPacketV01, key: string | null = null) {
   insertVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",
     record_id: packet.packet_id,
     workspace_id: packet.workspace_id,
     project_id: packet.project_id,
     fingerprint: packet.integrity.fingerprint,
-    idempotency_key: null,
+    idempotency_key: key,
     payload: packet,
     created_at: packet.generated_at,
   });
   return packetBytes(packet);
+}
+
+function checkDirectPacketReplay(f: Fixture) {
+  applyCanonicalDatabaseMigrations(f.db);
+  const session = fresh(f);
+  const preview = f.preview(session);
+  f.set("2026-07-11T09:03:00.000Z");
+  const confirmed = confirm(f, session, preview);
+  const gate = confirmed.gate_record;
+  f.set("2026-07-11T09:04:00.000Z");
+  const original = apply(f, confirmed.session_admission.credential, gate);
+  assert.equal(original.status, "applied");
+  const receipt = original.transition_receipt;
+  const compile = (db: Database.Database, prior: TaskContextPacketV01) =>
+    compileTaskContextPacketFromPersistedSemanticStateV01(db, {
+      workspace_id: f.config.workspace_id,
+      project_id: f.config.project_id,
+      prior_packet: prior,
+      transition_receipt_id: receipt.transition_receipt_id,
+      transition_receipt_fingerprint: receipt.integrity.fingerprint,
+      expiry_policy: { mode: "explicit", expires_at: null },
+      clock: f.clock,
+    });
+  const tip = () => projectVNextOperatorPilotContinuityV01(f.db, {
+    config: f.config, clock: f.clock,
+  }).latest_compiled_packet?.packet_id;
+  f.set("2026-07-11T09:04:01.000Z");
+  const next = compile(f.db, original.later_packet);
+  assert.equal(next.status, "inserted");
+  assert.equal(tip(), next.later_packet.packet_id);
+  f.set("2026-07-11T09:04:02.000Z");
+  const replay = apply(f, original.session_admission.credential, gate);
+  assert.equal(replay.status, "exact_replay");
+  assert.equal(replay.packet_status, "exact_replay");
+  assert.deepEqual(replay.later_packet, original.later_packet);
+  assert.deepEqual(replay.transition_receipt, receipt);
+  assert.equal(tip(), next.later_packet.packet_id);
+  assert.equal(f.count("task_context_packet"), 3);
+  assert.equal(f.count("state_transition_receipt"), 1);
+  assert.equal(f.count("semantic_state"), 1);
+  assert.equal(validateRecoveryCanonicalDatabaseV01(f.db).status, "valid");
+
+  // Fork the synthetic database so every failed replay uses a fresh nonce.
+  const refused = (
+    change: (db: Database.Database) => void,
+    expected: RegExp,
+    request: Fixture = f,
+  ) => {
+    const db = new Database(f.db.serialize());
+    try {
+      change(db);
+      const before = db.serialize();
+      assert.throws(() => apply({ ...request, db }, replay.session_admission.credential, gate), expected);
+      assert(before.equals(db.serialize()), "A refused replay must leave the entire history and nonce intact");
+    } finally { db.close(); }
+  };
+  for (const parent of [f.packet, original.later_packet]) {
+    refused((db) => {
+      assert.equal(compile(db, parent).status, "inserted");
+    }, /operator_pilot_compiled_packet_replay_conflict/);
+  }
+  // A valid envelope with an absent intermediate packet is not a linear proof.
+  refused((db) => {
+    const control = new Database(db.serialize());
+    try {
+      const missing = compile(control, next.later_packet);
+      putPacket(db, compile(control, missing.later_packet).later_packet);
+    } finally { control.close(); }
+  }, /operator_pilot_compiled_packet_relation_invalid/);
+  // Even a genuine compiled payload can have a non-compiler envelope.
+  refused((db) => {
+    const control = new Database(db.serialize());
+    try {
+      const child = compile(control, next.later_packet).later_packet;
+      putPacket(db, child, child.integrity.fingerprint);
+      assert.notEqual(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    } finally { control.close(); }
+  }, /operator_pilot_compiled_packet_relation_invalid/);
+  refused(() => {}, /operator_pilot_prior_packet_proposal_binding_mismatch/, {
+    ...f, packet: next.later_packet,
+  });
+  refused((db) => {
+    assert.equal(db.prepare("UPDATE vnext_semantic_target_heads SET revision = revision + 1").run().changes, 1);
+  }, /state_replay_conflict/);
+  cases.push("same_receipt_reselection_replays_direct_child_and_preserves_unique_tip");
 }
 
 function checkSemanticPacketHistory(f: Fixture) {
@@ -473,6 +558,7 @@ function checkSemanticPacketHistory(f: Fixture) {
 }
 
 try {
+  fixture(checkDirectPacketReplay);
   fixture(checkSemanticPacketHistory);
   fixture((f) => {
     const original = structuredClone(f.decision);

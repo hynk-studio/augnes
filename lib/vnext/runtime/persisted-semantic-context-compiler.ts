@@ -121,7 +121,7 @@ export function resolveImmediatePersistedSemanticPriorPacketV01(input: {
     : { status: "ambiguous", prior_packet: null };
 }
 
-function persistedSemanticPriorPacketRefsV01(
+export function persistedSemanticPriorPacketRefsV01(
   packet: TaskContextPacketV01,
 ): ExternalRefV01[] {
   return normalizeRefs(
