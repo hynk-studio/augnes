@@ -13,6 +13,7 @@ import {
   createProtocolSha256V01,
   normalizeProtocolTextV01,
   parseStrictIsoTimestampV01,
+  uniqueProtocolValuesV01,
 } from "@/lib/vnext/protocol-primitives";
 import { validateTaskContextPacketV01 } from "@/lib/vnext/task-context-packet";
 import {
@@ -46,6 +47,8 @@ import {
 import {
   VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
   compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01,
+  persistedSemanticPriorPacketRefsV01,
+  resolveImmediatePersistedSemanticPriorPacketV01,
   type CompileTaskContextPacketFromPersistedSemanticStateResultV01,
 } from "@/lib/vnext/runtime/persisted-semantic-context-compiler";
 import {
@@ -1431,7 +1434,8 @@ function findExistingCompiledPacket(
   // The caller owns the apply transaction. Use the same complete, bounded
   // packet history as the project resume path, including for exact replay.
   const history = readProjectWorkPacketHistoryV01(db, transition.receipt);
-  const matches: TaskContextPacketV01[] = [];
+  const byDepth = new Map<number, TaskContextPacketV01>();
+  const priorDepth = persistedSemanticPriorPacketRefsV01(priorPacket).length;
   const expectedPriorRef = {
     ref_version: "external_ref.v0.1" as const,
     ref_type: "task_context_packet",
@@ -1445,7 +1449,7 @@ function findExistingCompiledPacket(
   const expectedReceiptRef = createStateTransitionReceiptLineageRefV01(
     transition.receipt,
   );
-  for (const { packet } of history) {
+  for (const { packet, idempotency_key } of history) {
     if (packet.packet_id === priorPacket.packet_id) continue;
     const hasPrior = packet.compatibility.source_refs.some(
       (ref) =>
@@ -1458,21 +1462,48 @@ function findExistingCompiledPacket(
         canonicalizeProtocolValueV01(expectedReceiptRef),
     );
     if (!hasPrior || !hasReceipt) continue;
+    // The semantic compiler stores an unkeyed envelope and unique refs.
+    // Check the raw record before ancestry normalization can hide duplicates.
+    const { source_contracts, source_refs } = packet.compatibility;
+    if (
+      idempotency_key !== null ||
+      !source_contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01) ||
+      uniqueProtocolValuesV01(source_refs).length !== source_refs.length
+    ) {
+      throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
+    }
+    // The compiler inherits the full ancestry and adds one prior ref per
+    // step. Depth only indexes candidates. Prove every edge below.
+    const depth = persistedSemanticPriorPacketRefsV01(packet).length - priorDepth;
+    if (byDepth.has(depth)) {
+      throw transitionError("operator_pilot_compiled_packet_replay_conflict", 409);
+    }
+    byDepth.set(depth, packet);
+  }
+  let prior = priorPacket;
+  for (let depth = 1; depth <= byDepth.size; depth++) {
+    const packet = byDepth.get(depth);
+    if (
+      !packet ||
+      resolveImmediatePersistedSemanticPriorPacketV01({
+        packet,
+        prior_packets: [prior],
+      }).status !== "resolved"
+    ) {
+      throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
+    }
     const relation = validateSemanticTransitionFullChainV01({
       ...transition.eligibility_input,
       receipt: transition.receipt,
-      prior_packet: priorPacket,
+      prior_packet: prior,
       later_packet: packet,
     });
     if (relation.status !== "valid") {
       throw transitionError("operator_pilot_compiled_packet_relation_invalid", 422);
     }
-    matches.push(packet);
+    prior = packet;
   }
-  if (matches.length > 1) {
-    throw transitionError("operator_pilot_compiled_packet_replay_conflict", 409);
-  }
-  return matches[0] ?? null;
+  return byDepth.get(1) ?? null;
 }
 
 function compileLaterPacketInsideTransactionV01(
