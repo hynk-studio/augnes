@@ -35,7 +35,7 @@ import {
   type VNextOperatorBrowserFixtureManifestV01,
   validateVNextOperatorBrowserFixtureV01,
 } from "./vnext-operator-browser-fixture-builder-v0-1";
-import { createVNextOperatorSharedInspectorReadHandlerV01 } from "../app/api/vnext/operator/inspector/route";
+import { createVNextOperatorSharedInspectorReadHandlerV01 } from "../app/api/vnext/operator/inspector/handlers";
 import {
   issueVNextLocalOperatorBootstrapV01,
   consumeVNextLocalOperatorBootstrapV01,

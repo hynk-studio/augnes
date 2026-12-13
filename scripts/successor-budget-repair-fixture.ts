@@ -17,7 +17,7 @@ import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrap
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { runDirectNativeHostRoundTripV01 } from "../lib/vnext/runtime/direct-native-host-round-trip";
 import { createDeterministicCodexAdapterV01 } from "../lib/vnext/native-host/deterministic-codex-adapter";
-import { createVNextOperatorContextUseReviewHandlerV01, createVNextOperatorProjectContinuityHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
+import { createVNextOperatorContextUseReviewHandlerV01, createVNextOperatorProjectContinuityHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
 import { normalizeInitialProjectWorkDefinitionV01 } from "../lib/intake/work-definition";
 
 const [mode, root] = process.argv.slice(2);

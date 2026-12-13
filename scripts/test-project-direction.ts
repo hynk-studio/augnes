@@ -16,9 +16,9 @@ import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrap
 import { defineInitialProjectWorkV01, readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
 import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
-import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
-import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/route";
-import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/route";
+import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
+import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/handlers";
+import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/handlers";
 import { appendDirectionRecord, assertPacketDirectionCurrent, effectiveDirection, packetDirectionBinding, readDirectionRecords, readPacketDirectionInterpretation, readProjectDirection, validateProjectDirectionHistory } from "../lib/vnext/persistence/project-direction-store";
 import { readVNextCoreRecordV01, listVNextCoreRecordsV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import { mutateProjectControlV01, readProjectAutomationControlV01 } from "../lib/vnext/persistence/project-control-store";

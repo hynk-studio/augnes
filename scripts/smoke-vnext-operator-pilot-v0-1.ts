@@ -27,16 +27,16 @@ import {
 import {
   createVNextOperatorHostRoundTripHandlerV01,
   createVNextOperatorHostRoundTripReadHandlerV01,
-} from "../app/api/vnext/operator/host-round-trip/route";
+} from "../app/api/vnext/operator/host-round-trip/handlers";
 import {
   createVNextOperatorAutomationCycleHandlerV01,
   createVNextOperatorAutomationCycleReadHandlerV01,
-} from "../app/api/vnext/operator/automation-cycle/route";
-import { createVNextOperatorRunResultReadHandlerV01 } from "../app/api/vnext/operator/run-results/route";
+} from "../app/api/vnext/operator/automation-cycle/handlers";
+import { createVNextOperatorRunResultReadHandlerV01 } from "../app/api/vnext/operator/run-results/handlers";
 import {
   createVNextOperatorContextUseReviewHandlerV01,
   createVNextOperatorProjectContinuityHandlerV01,
-} from "../app/api/vnext/operator/project-continuity/route";
+} from "../app/api/vnext/operator/project-continuity/handlers";
 import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
 import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/handlers";
 import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";

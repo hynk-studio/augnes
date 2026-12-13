@@ -12,7 +12,7 @@ import { build } from "esbuild";
 import Database from "better-sqlite3";
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 import { registerOwnedChild, terminateOwnedProcessTree, trackServerConnections, closeTrackedServer } from "./test-harness-process-lifecycle.mjs";
-import { createVNextOperatorContextUseReviewHandlerV01, createVNextOperatorProjectContinuityHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
+import { createVNextOperatorContextUseReviewHandlerV01, createVNextOperatorProjectContinuityHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
 import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
 import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
 import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/handlers";

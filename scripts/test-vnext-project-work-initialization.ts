@@ -668,7 +668,7 @@ async function assertOutcomeReuseV01(): Promise<void> {
       const before = fixture.db.serialize();
       const preparation = readResultWorkPreparationV01(fixture.db, { config: fixture.config, receipt_id: first.receipt.receipt_id, clock });
       if (disposition === "revise") {
-        const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
+        const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
         const handler = createVNextOperatorContextUseReviewHandlerV01({ clock, environment: { NODE_ENV: "test", AUGNES_DB_PATH: fixture.config.database_path,
           AUGNES_LOCAL_REVIEW_PROFILE: "companion_first_work_v1", AUGNES_RUNTIME_CONTRACT: "augnes-local-runtime-supervisor-v1",
           AUGNES_RUNTIME_CHILD_ROLE: "ui", AUGNES_DISTRIBUTION_MODE: "source" } });
@@ -2940,7 +2940,7 @@ async function assertRetainedSourceRecallV01(): Promise<void> {
 }
 
 async function assertWebMcpCurrentReadV01(): Promise<void> {
-  const { createVNextOperatorProjectContinuityHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
+  const { createVNextOperatorProjectContinuityHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
   const fixture = createFixtureV01("webmcp-current-read", false, true);
   try {
     const initial = defineInitialProjectWorkV01(fixture.db, {
@@ -3220,7 +3220,7 @@ function assertLocalReviewAccessIssuanceV01(): void {
 
 async function assertCompanionFirstWorkAccessV01(): Promise<void> {
   const { createVNextLocalOperatorSessionHandlersV01 } = await import("../app/api/vnext/operator/session/handlers");
-  const { createVNextOperatorProjectContinuityHandlerV01, createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
+  const { createVNextOperatorProjectContinuityHandlerV01, createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
   const { createVNextOperatorSemanticReviewHandlersV01 } = await import("../app/api/vnext/operator/semantic-review/handlers");
   const fixture = createFixtureV01("companion-first-work", false, true);
   const environment: NodeJS.ProcessEnv = {
@@ -5499,7 +5499,7 @@ async function assertReviewedOutcomeReuseV01(overBudget = false): Promise<void> 
       request: { ...revisionRequestV01(fixture, b.packet, "authored_successor_task", b.packet.task), selected_source_context: [], expected_source_comparison: removed.fingerprint }, clock: fixedClock("2026-08-01T00:00:24.000Z") });
     credential = credentialFromCookieV01(b1.session_admission.cookie_value);
     assert.equal(readSelectedWorkSources(b1.packet).length, 0);
-    const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
+    const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
     const handler = createVNextOperatorContextUseReviewHandlerV01({ clock: fixedClock("2026-08-01T00:00:24.500Z"), environment: {
       NODE_ENV: "test", AUGNES_DB_PATH: fixture.config.database_path, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
       AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: fixture.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: fixture.project_id,
@@ -7004,7 +7004,7 @@ async function assertSuccessorPacketAdmissionV01(): Promise<void> {
   const { createServer } = await import("node:http");
   const { trackServerConnections, closeTrackedServer } = await import("./test-harness-process-lifecycle.mjs");
   const { createVNextOperatorProjectContinuityHandlerV01: getFactory,
-    createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import("../app/api/vnext/operator/project-continuity/route");
+    createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import("../app/api/vnext/operator/project-continuity/handlers");
   const fixture = createFixtureV01("successor-packet-admission", false, true, true);
   const guard = installZeroNetworkGuard({ allowLoopback: true });
   let server: ReturnType<typeof createServer> | undefined;
@@ -7132,7 +7132,7 @@ async function assertSuccessorPacketAdmissionV01(): Promise<void> {
 }
 
 async function assertNativeSelectedSourceBudgetV01(): Promise<void> {
-  const { createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import('@/app/api/vnext/operator/project-continuity/route');
+  const { createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import('@/app/api/vnext/operator/project-continuity/handlers');
   const { readCodexRepositoryWorkSourcesV01 } = await import('@/lib/vnext/codex-repository-continuity/codex-repository-work-sources');
   const { parseRepositoryRetainedSourcesResponseV01 } = await import('../plugins/augnes-operator/mcp/companion-proxy.mjs');
   const measure=(v:unknown)=>Buffer.byteLength(canonicalizeProtocolValueV01(v));

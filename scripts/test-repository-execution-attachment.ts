@@ -17,10 +17,8 @@ import path from "node:path";
 
 import Database from "better-sqlite3";
 
-import {
-  POST as repositoryExecutionRoutePost,
-  repositoryExecutionTypedRefusalResponseV01,
-} from "../app/api/augnes/repository-execution/route";
+import { POST as repositoryExecutionRoutePost } from "../app/api/augnes/repository-execution/route";
+import { repositoryExecutionTypedRefusalResponseV01 } from "../app/api/augnes/repository-execution/handlers";
 import { POST as projectRoutePost } from "../app/api/vnext/projects/route";
 
 import {

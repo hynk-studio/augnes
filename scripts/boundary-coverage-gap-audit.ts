@@ -115,7 +115,7 @@ export const BOUNDARY_COVERAGE_AUDIT_ROWS_V01: readonly BoundaryCoverageAuditRow
       canonical_current_owner: "repository-managed-delegation",
       reachable_channels: ["Browser-confirmed Start", "Operator/MCP proxy", "local repository-execution route"],
       exact_sources: [
-        sourceRef("app/api/augnes/repository-execution/route.ts", "dispatchV01 start action", "startRepositoryManagedDelegationV01", "gate"),
+        sourceRef("app/api/augnes/repository-execution/handlers.ts", "dispatchV01 start action", "startRepositoryManagedDelegationV01", "gate"),
         sourceRef("lib/vnext/repository-execution/repository-managed-delegation.ts", "startRepositoryManagedDelegationV01", "start_repository_managed_delegation", "gate"),
         sourceRef("plugins/augnes-operator/mcp/companion-proxy.mjs", "callRepositoryExecutionV01", "callRepositoryExecutionV01", "gate"),
       ],
@@ -132,7 +132,7 @@ export const BOUNDARY_COVERAGE_AUDIT_ROWS_V01: readonly BoundaryCoverageAuditRow
       canonical_current_owner: "repository-managed-resume",
       reachable_channels: ["Browser-confirmed Resume", "Operator/MCP proxy", "local repository-execution route"],
       exact_sources: [
-        sourceRef("app/api/augnes/repository-execution/route.ts", "dispatchV01 resume_run action", "resumeRepositoryManagedDelegationV01", "gate"),
+        sourceRef("app/api/augnes/repository-execution/handlers.ts", "dispatchV01 resume_run action", "resumeRepositoryManagedDelegationV01", "gate"),
         sourceRef("lib/vnext/repository-execution/repository-managed-resume.ts", "resumeRepositoryManagedDelegationV01", "resume_repository_managed_delegation", "gate"),
         sourceRef("plugins/augnes-operator/mcp/companion-proxy.mjs", "callRepositoryExecutionV01", "resume_run", "gate"),
       ],

@@ -2,7 +2,7 @@ import { NativeHostReconciliationRequiredErrorV01 } from "../lib/vnext/native-ho
 import { readProjectWorkBindingV01 } from "../lib/vnext/runtime/project-work-binding";
 import { recordWorkExpectationMaterial } from "../lib/vnext/runtime/work-expectation";
 import { deriveCriterionIdentityV01 } from "../lib/vnext/criterion-identity";
-import { createVNextOperatorHostRoundTripHandlerV01, createVNextOperatorHostRoundTripReadHandlerV01 } from "../app/api/vnext/operator/host-round-trip/route";
+import { createVNextOperatorHostRoundTripHandlerV01, createVNextOperatorHostRoundTripReadHandlerV01 } from "../app/api/vnext/operator/host-round-trip/handlers";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";

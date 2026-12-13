@@ -24,7 +24,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { hasUnsettledAutonomyRunLedgerRecords, insertAutonomyRunLedgerRecord, updateAutonomyRunStepLedgerFields } from "../lib/autonomy/runner-ledger";
-import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
+import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
 import { readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
 import { readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { inspectPersistedHostProjectRootV01, runDirectNativeHostRoundTripV01 } from "../lib/vnext/runtime/direct-native-host-round-trip";
@@ -266,7 +266,7 @@ function unsettledOwnerContract(run: any) {
 async function statelessSuccessorPacketAdmissionContract() {
   const { createServer, request: send } = await import("node:http");
   const { trackServerConnections, closeTrackedServer } = await import("./test-harness-process-lifecycle.mjs");
-  const { createVNextOperatorProjectContinuityHandlerV01: getFactory } = await import("../app/api/vnext/operator/project-continuity/route");
+  const { createVNextOperatorProjectContinuityHandlerV01: getFactory } = await import("../app/api/vnext/operator/project-continuity/handlers");
   const f = await fixture("successor-http-admission");
   const settled = (await f.call({ action: "authorize_and_run", authorization: f.preview })).result;
   assert.equal(settled.run.status, "completed"); assert.equal(f.calls, 2);

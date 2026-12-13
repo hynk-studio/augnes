@@ -527,7 +527,8 @@ assert.equal(
 record("ai_workplane_application_refreshes_exact_state_and_guide_once");
 
 const directSource = source("lib/vnext/runtime/direct-native-host-round-trip.ts");
-const routeSource = source("app/api/vnext/operator/host-round-trip/route.ts");
+const routeSource = source("app/api/vnext/operator/host-round-trip/route.ts") +
+  source("app/api/vnext/operator/host-round-trip/handlers.ts");
 const normalizerSource = source("lib/vnext/native-host/native-host-result-normalization.ts");
 const writerSource = source("lib/vnext/persistence/structured-run-receipt-admission.ts");
 for (const forbidden of [

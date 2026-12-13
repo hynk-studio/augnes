@@ -6,7 +6,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { handleMessageV01 } from "../plugins/augnes-operator/mcp/companion-proxy.mjs";
 import { REPOSITORY_RUN_RESUME_ELIGIBILITY_AUTHORITY_V01 } from "../types/vnext/repository-run-resume.ts";
-import { POST as execute, repositoryExecutionTypedRefusalResponseV01 } from "../app/api/augnes/repository-execution/route.ts";
+import { POST as execute } from "../app/api/augnes/repository-execution/route.ts";
+import { repositoryExecutionTypedRefusalResponseV01 } from "../app/api/augnes/repository-execution/handlers.ts";
 import { RepositoryManagedDelegationErrorV01, RepositoryManagedStartExpiryV01 } from "../lib/vnext/repository-execution/repository-managed-delegation.ts";
 import { RepositoryManagedResumeErrorV01, RepositoryManagedResumeExpiryV01 } from "../lib/vnext/repository-execution/repository-managed-resume.ts";
 
