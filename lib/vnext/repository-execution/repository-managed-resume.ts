@@ -12,6 +12,7 @@ import {
   insertRepositoryManagedResumeAttemptInsideTransactionV01,
   insertRepositoryManagedResumeRuntimeClaimInsideTransactionV01,
   listRepositoryRunResumeCheckpointsV01,
+  readOpenRepositoryExecutionDecisionV01,
   readPhysicalRootBaselineV01,
   readRepositoryExecutionDecisionRequestV01,
   readRepositoryManagedResumeAttemptForCheckpointV01,
@@ -37,13 +38,17 @@ import {
   inspectPhysicalRootForExecutionV01,
   readExpectedDatabaseAdmissionStateV01,
   readRepositoryManagedPlatformCapabilityV01,
+  RepositoryExecutionErrorV01,
   type RepositoryExecutionDependenciesV01,
 } from "@/lib/vnext/repository-execution/repository-execution";
 import {
+  isRepositoryResumeBoundaryCurrentV01,
   readRepositoryRunResumeEligibilityV01,
+  RepositoryRunResumeErrorV01,
   repositoryResumeRequestBindingV01,
   requireConsumedRepositoryRunAttachmentV01,
   selectCanonicalRepositoryAttachmentRunV01,
+  uniqueLatestResumeCheckpointV01,
 } from "@/lib/vnext/repository-execution/repository-run-resume";
 import { inspectRepositoryWorktreeV01 } from "@/lib/vnext/repository-execution/worktree-observation";
 import type { LiveNativeHostRunServiceV01 } from "@/lib/vnext/runtime/live-native-host-run-service";
@@ -137,6 +142,12 @@ export async function prepareRepositoryManagedResumeV01(
   dependencies: RepositoryManagedResumeDependenciesV01 = {},
 ): Promise<RepositoryManagedResumePreparationV01> {
   const now = strictNowV01(dependencies.now);
+  const scope = {
+    action: "resume_repository_managed_delegation",
+    workspace_id: input.config.workspace_id,
+    project_id: input.config.project_id,
+  } as const;
+  const observedOpen = readOpenRepositoryExecutionDecisionV01(db, scope);
   const observed = await observeResumeReadySourceV01(
     db,
     input.config,
@@ -149,10 +160,7 @@ export async function prepareRepositoryManagedResumeV01(
     input.expected_resume_request_binding !== undefined &&
     input.expected_resume_request_binding !== repositoryResumeRequestBindingV01(observed.checkpoint)
   ) {
-    return blockedPreparationV01(
-      "stale",
-      "The resume target changed. Read repository continuity again.",
-    );
+    return stalePreparationV01();
   }
   const existingAttempt = readRepositoryManagedResumeAttemptForCheckpointV01(
     db,
@@ -168,14 +176,29 @@ export async function prepareRepositoryManagedResumeV01(
       observed,
     );
   }
-  const { decision_request: decision, decision_request_created } = selectOrCreateRepositoryDecisionV01(db, {
-    action: "resume_repository_managed_delegation",
-    workspace_id: input.config.workspace_id,
-    project_id: input.config.project_id,
-    expected_state_at: (requested_at, expires_at) => ({
-      ...observed.expected_state_base, requested_at, expires_at,
-    }),
-  }, { now: () => now, max_age_ms: RESUME_DECISION_MAX_AGE_MS });
+  let selection;
+  try {
+    selection = selectOrCreateRepositoryDecisionV01(db, {
+      ...scope,
+      observation: {
+        open: observedOpen,
+        assert_current_target: () => requireExactDatabaseSourceV01(db, input.config, observed, service),
+      },
+      expected_state_at: (requested_at, expires_at) => ({
+        ...observed.expected_state_base, requested_at, expires_at,
+      }),
+    }, { now: () => strictNowV01(dependencies.now), max_age_ms: RESUME_DECISION_MAX_AGE_MS });
+  } catch (error) {
+    if (
+      (error instanceof RepositoryManagedResumeErrorV01 && error.status === 409) ||
+      (error instanceof RepositoryRunResumeErrorV01 && error.status === 409) ||
+      (error instanceof RepositoryExecutionErrorV01 && error.code === "repository_execution_decision_stale")
+    ) {
+      return stalePreparationV01();
+    }
+    throw error;
+  }
+  const { decision_request: decision, decision_request_created } = selection;
   const granted = decision.status === "granted";
   return {
     preparation_version: REPOSITORY_MANAGED_RESUME_PREPARATION_VERSION_V01,
@@ -962,6 +985,7 @@ async function observeResumeReadySourceV01(
       ordinaryPlatformBlockedTextV01(platformCapability.reason),
     ) };
   }
+  let readyBinding: string | undefined;
   const eligibility = await readRepositoryRunResumeEligibilityV01(db, {
     config,
     generated_at: now,
@@ -970,6 +994,7 @@ async function observeResumeReadySourceV01(
     read_controller: (candidateConfig, runId) =>
       service.readRepositoryControllerObservationV01(candidateConfig, runId),
     read_capability: () => service.readCapabilityContractV01(),
+    on_ready_binding: (binding) => { readyBinding = binding; },
   });
   if (eligibility.status !== "resume_ready") {
     const status = eligibility.status === "unavailable"
@@ -993,7 +1018,11 @@ async function observeResumeReadySourceV01(
     ...config,
     run_id: run.run_id,
   });
-  const checkpoint = checkpoints.at(-1);
+  const checkpoint = uniqueLatestResumeCheckpointV01(checkpoints);
+  // Eligibility inspected the worktree for one checkpoint, even for project-only requests.
+  if (!checkpoint || repositoryResumeRequestBindingV01(checkpoint) !== readyBinding) {
+    return { preparation: stalePreparationV01() };
+  }
   const registration = readCanonicalProjectWithRootV01(db, config);
   const baseline = readPhysicalRootBaselineV01(db, {
     ...config,
@@ -1004,7 +1033,7 @@ async function observeResumeReadySourceV01(
     node_scope_fingerprint: attachment.node_scope_fingerprint,
   });
   const runtime = service.readRepositoryResumeRuntimeClaimV01();
-  if (!checkpoint || !registration || !baseline) {
+  if (!registration || !baseline) {
     refuse("repository_managed_resume_source_unavailable");
   }
   const step = run.steps.find((candidate) => candidate.step_id === checkpoint.step_id);
@@ -1090,10 +1119,11 @@ function requireExactDatabaseSourceV01(
     refuse("repository_managed_resume_run_drift");
   }
   const attachment = requireConsumedRepositoryRunAttachmentV01(db, run);
-  const checkpoint = listRepositoryRunResumeCheckpointsV01(db, {
+  const checkpoints = listRepositoryRunResumeCheckpointsV01(db, {
     ...config,
     run_id: run.run_id,
-  }).at(-1);
+  });
+  const checkpoint = uniqueLatestResumeCheckpointV01(checkpoints);
   const step = run.steps.find((candidate) => candidate.step_id === checkpoint?.step_id);
   const registration = readCanonicalProjectWithRootV01(db, config);
   const state = checkpoint
@@ -1118,6 +1148,7 @@ function requireExactDatabaseSourceV01(
   if (
     controller.owned ||
     !checkpoint ||
+    !isRepositoryResumeBoundaryCurrentV01(db, config, run, checkpoint) ||
     !step ||
     !registration ||
     !state ||
@@ -1125,6 +1156,15 @@ function requireExactDatabaseSourceV01(
     !thread ||
     !turn ||
     run.metadata.pending_approval != null ||
+    run.metadata.control_revision !== checkpoint.run_control_revision ||
+    step.output.control_revision !== checkpoint.step_control_revision ||
+    run.metadata.runtime_instance_fingerprint !== checkpoint.runtime_instance_fingerprint ||
+    run.metadata.runtime_generation_fingerprint !== checkpoint.runtime_generation_fingerprint ||
+    state.task_context_packet_id !== run.metadata.packet_id ||
+    state.task_context_packet_fingerprint !== run.metadata.packet_fingerprint ||
+    state.current_work_fingerprint !== attachment.current_work_fingerprint ||
+    state.root_binding_fingerprint !== checkpoint.root_binding_fingerprint ||
+    state.physical_root_baseline_fingerprint !== checkpoint.physical_root_baseline_fingerprint ||
     canonicalizeProtocolValueV01(attachment) !==
       canonicalizeProtocolValueV01(expected.attachment) ||
     canonicalizeProtocolValueV01(checkpoint) !==
@@ -1781,6 +1821,13 @@ export function validateRepositoryManagedResumeAttemptRelationsV01(
   } catch {
     return false;
   }
+}
+
+function stalePreparationV01() {
+  return blockedPreparationV01(
+    "stale",
+    "The resume target changed. Read repository continuity again.",
+  );
 }
 
 function blockedPreparationV01(

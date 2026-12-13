@@ -521,6 +521,10 @@ export function createRepositoryExecutionDecisionRequestV01(
 export function selectOrCreateRepositoryDecisionV01(
   db: Database.Database,
   input: DecisionScopeV01 & {
+    observation?: {
+      open: RepositoryExecutionDecisionRequestV01 | null;
+      assert_current_target: (now: string) => void;
+    };
     expected_state_at: (requestedAt: string, expiresAt: string) => Record<string, unknown>;
   },
   options: DecisionClockV01 = {},
@@ -528,14 +532,15 @@ export function selectOrCreateRepositoryDecisionV01(
   decision_request: RepositoryExecutionDecisionRequestProjectionV01;
   decision_request_created: boolean;
 } {
-  const now = (options.now ?? (() => new Date().toISOString()))();
-  const nowMs = Date.parse(now);
-  const maxAgeMs = options.max_age_ms ?? DEFAULT_DECISION_MAX_AGE_MS;
-  if (!Number.isFinite(nowMs) || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 1) {
-    throw new RepositoryExecutionErrorV01("repository_execution_decision_clock_invalid", 500);
-  }
-  const expiresAt = new Date(nowMs + maxAgeMs).toISOString();
   return db.transaction(() => {
+    const now = (options.now ?? (() => new Date().toISOString()))();
+    const nowMs = Date.parse(now);
+    const maxAgeMs = options.max_age_ms ?? DEFAULT_DECISION_MAX_AGE_MS;
+    if (!Number.isFinite(nowMs) || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 1) {
+      throw new RepositoryExecutionErrorV01("repository_execution_decision_clock_invalid", 500);
+    }
+    const expiresAt = new Date(nowMs + maxAgeMs).toISOString();
+    input.observation?.assert_current_target(now);
     const open = readOpenRepositoryExecutionDecisionV01(db, input);
     if (open) {
       // Only the identical target can replay its original clock and grant.
@@ -547,12 +552,27 @@ export function selectOrCreateRepositoryDecisionV01(
             open.expected_state_fingerprint === createProtocolSha256V01(expected)) {
           return { decision_request: repositoryExecutionDecisionProjectionV01(open), decision_request_created: false };
         }
+        // A different target may only replace the request and grant seen before observation.
+        const prior = input.observation?.open;
+        const changed = prior !== undefined && (
+          open.request_fingerprint !== prior?.request_fingerprint ||
+          open.grant_fingerprint !== prior?.grant_fingerprint
+        );
+        if (
+          changed ||
+          Date.parse(open.requested_at) > nowMs ||
+          (open.granted_at !== null && Date.parse(open.granted_at) > nowMs)
+        ) {
+          throw new RepositoryExecutionErrorV01("repository_execution_decision_stale");
+        }
       }
-      updateRepositoryExecutionDecisionInsideTransactionV01(db, {
+      if (!updateRepositoryExecutionDecisionInsideTransactionV01(db, {
         request_fingerprint: open.request_fingerprint,
         from: ["pending", "granted"],
         to: expired ? "expired" : "superseded",
-      });
+      })) {
+        throw new RepositoryExecutionErrorV01("repository_execution_decision_stale");
+      }
     }
     const expectedStateJson = canonicalizeProtocolValueV01(input.expected_state_at(now, expiresAt));
     const expectedStateFingerprint = createProtocolSha256V01(expectedStateJson);
