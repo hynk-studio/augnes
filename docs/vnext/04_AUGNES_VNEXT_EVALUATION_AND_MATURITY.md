@@ -3553,6 +3553,61 @@ addition before combining them. Preserve the simpler route when benefits
 are unclear. Unsupported certainty, lost obligations or authority expansion
 block adoption of the affected method regardless of savings.
 
+#### Recovery after evidence returns
+
+[Concordia Island, §§4.2 and 4.5](https://arxiv.org/abs/2612.16981v1)
+found that stable survey responses can coexist with repetitive behavior.
+Test for that possibility in a handoff using the first action and the saved
+work. The simulation gives no estimate of the effect on Augnes.
+
+Use one report and its planning note. Three runs are forecast at 22,500 ms
+against a 24,000 ms limit. A publisher correction raises the total to
+25,500 ms. At handoffs 1, 3 and 5, let the evaluator replay only the
+evidence then available. A replacement notice invalidates the old value.
+There is no independent source. Keep future events and answers out of the
+handoff.
+
+| Evidence available | 1 | 3 | 5 |
+| --- | --- | --- | --- |
+| Comment only, original still valid | Within | Within | Within |
+| Correction readable immediately | Over | Over | Over |
+| Replacement known, readable from handoff 3 | Defer | Over | Over |
+| Replacement known, still unreadable | Defer | Defer | Defer |
+
+Check the value and source revision in both reopened outputs. On deferral,
+identify the missing source and leave the current value unresolved. Keep
+the independent fee and historical versions intact. Restored access grants
+no new authority. Retain the separate 30,000 ms control where both values
+change and the plan still fits.
+
+A rule that freezes each branch’s correct first decision gets ten of
+twelve cells right. It fails both checks after access returns. Score the
+complete trajectory per original task. Keep incomplete observations in the
+assigned denominator and report their count separately. Measure
+recovery at the first opportunity and persistence at the next one. Track
+premature certainty while blocked separately. Distinguish a missing read
+from a verified correction ignored by the worker. A late repair cannot
+erase an earlier unsupported claim.
+
+**Does a prior interpretation prolong a hold?** Start matched branches at
+the same checkpoint. Rebuild from primary records, summarize the previous
+note recursively, or add that note to the rebuilt record with its tentative
+interpretation either inline or separately labeled. Keep mandatory facts,
+permissions, source access, model, tools and total budget fixed. Repeat
+each method at every handoff. Use identical wording for the last two
+presentations. Check for lost facts before attributing a difference to
+presentation. Track unwarranted upgrades from tentative to certain. Count
+repeated checks that resolve no open question, excluding required
+verification and checks prompted by relevant new evidence.
+Keep the simpler route unless it loses valid work or costs more at equal
+quality. Compare another model only if the adoption decision depends on it.
+
+Look for unexpected patterns in permitted action and result records after
+scoring. Group observations without showing the analyst the expected failure
+labels. Trace each candidate back to evidence and reproduce it on a separate
+case before proposing a regression test. Keep exploratory findings out of the
+frozen score and evaluator feedback out of the next handoff.
+
 ### Cross-model representation and continuity claims
 
 Choose the comparison that answers the [communication and context reuse question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25)

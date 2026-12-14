@@ -766,6 +766,9 @@ changes and cost of reopening evidence before choosing what to retain.
    When a successor stalls, check whether the summary still supports a
    solution within budget, whether the worker proposed a viable first step
    and which step the worker actually took. Repair the earliest proven gap.
+   Include a temporary loss of access. Once the successor can verify the
+   correction, does the earlier deferral still block the work? Compare with
+   uninterrupted access and with evidence that stays unavailable.
 2. Once the distinctions are explicit, test **change impact analysis**.
    Starting from a corrected source, locate the judgments and saved uses
    that need work. Check against a full recomputation, including alternatives
@@ -773,6 +776,14 @@ changes and cost of reopening evidence before choosing what to retain.
 3. Use those checks to test **reuse of verified intermediate results**.
    Start with one calculation or discriminating test. Determine when checking
    its inputs and applicability saves work across a later change of conditions.
+
+If a hold or repeated check persists after its reason expires, compare
+rebuilding the handoff from sources with carrying forward an earlier
+interpretation. Use [the same correction](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#recovery-after-evidence-returns)
+before considering a change to what successors see. For later creative
+work, test whether a recurring motif follows the source edition or appears
+with the same model even without that lineage. Keep this comparison
+separate from the decision to publish.
 
 These are priorities within P3/P4/P5 research. A later comparison can use
 full records if compression adds no value. Keep each simpler method where
