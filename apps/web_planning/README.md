@@ -1480,6 +1480,10 @@ output update. The module exposes `evidenceFile`, `inspectUse`,
 and verifies any exact selected saved output. `list` is the current-use entry;
 `context` retains its existing exact current-revision response.
 
+After a confirmed return decision or reassessment, a failed read of the
+latest work leaves the saved revision acknowledged. **Refresh saved version**
+reads the work again without resubmitting the decision.
+
 After an unknown acknowledgement, **Check decision save** or `check-reassessment`
 reconciles that exact operation. Retry only its unchanged pending body. Browser
 recovery reuses the per-operation IndexedDB journal, scoped to the consuming

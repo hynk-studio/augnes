@@ -628,6 +628,35 @@ $('return-prepare').onclick=()=>run(async()=>{
     mode+': '+(judgment.name??'no material selected')+' · '+judgment.rationale+' · Next: '+judgment.next_action+
     (judgment.participant_feedback?'\nShared with participant: '+mode+' · '+judgment.participant_feedback.explanation+' · Next: '+judgment.participant_feedback.next_action:'\nNo participant feedback shared.');
 });
+// The acknowledgement settles the write. A subsequent read cannot reopen
+// recovery or replace edits made while it was in flight.
+async function refreshAfterDecision(record,field,notice){
+  const id=work,edits=inputEpoch;
+  const canReplace=()=>!returnDraftBusy()&&!returnDecisionActive()&&!reassessmentBlocks()&&!releaseWaitFormHasInput();
+  let failed=false;
+  try{
+    if(id===record.work_id&&canReplace()){
+      let latest;
+      try{latest=await api('/api/work/'+id);}
+      catch(e){
+        if(accessLost||['work_not_found','work_erased'].includes(e.message))throw e;
+        failed=true;
+      }
+      if(work===id&&!returnInputsChanged(edits)&&canReplace()){
+        if(latest)await show(latest.saved,latest.exchanges,latest.release_wait_count);
+        else if(saved.revision<record.revision)await show(record);
+      }
+    }else if(field==='return-status'&&returnView){
+      const s=returnView.selection;await inspectReturned(s.returned,s.index);
+    }
+  }catch{failed=true;}
+  if(accessLost||work!==id)return;
+  if(failed){
+    notice+=' The latest view could not be loaded. Use Refresh saved version to read it again. No additional save is needed.';
+    status(notice);
+  }
+  $(field).textContent=notice;
+}
 async function finishReturn(response){
   if(response.outcome!=='saved'||!response.saved?.return_use){
     const m=returnMarker;if(!m)return;
@@ -639,16 +668,17 @@ async function finishReturn(response){
     $('return-reenter-field').hidden=stale||!!returnPrepared||m.choice.decision!=='adapted';
     $('return-status').textContent=stale?'The original save was not recorded and its basis has changed. Release it before reassessing.':'No matching save observed. Only an explicit retry of this same ticket can save this draft.';return;
   }
-  const d=response.saved;returnEdited=false;sessionStorage.removeItem(returnKey(work));returnPrepared=returnMarker=null;
-  $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;
+  const d=response.saved;
   const notice='Saved '+d.return_use.decision+' in '+d.definition.goal+' · '+returnRef(d)+'. Next: '+d.return_use.next_action;
-  $('return-status').textContent=notice;
-  if(work===d.work_id&&!returnDraftBusy()&&!reassessmentBlocks()){
-    const edits=inputEpoch,latest=await api('/api/work/'+work);
-    if(!returnInputsChanged(edits)&&!returnDraftBusy()&&!reassessmentBlocks())await show(latest.saved,latest.exchanges);
+  try{sessionStorage.removeItem(returnKey(work));}
+  catch{
+    $('return-status').textContent=notice+' Check this save again to clear the local recovery record.';
+    $('return-retry').hidden=$('return-abandon').hidden=true;
+    return;
   }
-  else if(returnView){const s=returnView.selection;await inspectReturned(s.returned,s.index);}
-  $('return-status').textContent=notice;
+  returnEdited=false;returnPrepared=returnMarker=null;
+  $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;
+  await refreshAfterDecision(d,'return-status',notice);
 }
 $('return-commit').onclick=()=>run(async()=>{
   const p=returnPrepared;if(!p||returnMarker||reassessmentBlocksReturn())return;
@@ -659,7 +689,8 @@ $('return-commit').onclick=()=>run(async()=>{
   await saveReturnDecision(p.work_id,p.body);
 });
 async function saveReturnDecision(id,body){
-  try{await finishReturn(await api('/api/work/'+id+'/save',body));}
+  let result;
+  try{result=await api('/api/work/'+id+'/save',body);}
   catch(err){
     if(err.message==='beta_work_limit'){
       sessionStorage.removeItem(returnKey(work));returnMarker=returnPrepared=null;
@@ -670,6 +701,7 @@ async function saveReturnDecision(id,body){
     if(!accessLost)$('return-status').textContent='Return save not confirmed. Check this exact save before preparing another.';
     throw err;
   }
+  await finishReturn(result);
 }
 $('return-resolve').onclick=()=>run(async()=>{if(returnMarker)await finishReturn(await api('/api/work/'+returnMarker.work_id+'/resolve',{ticket:returnMarker.ticket}));});
 $('return-retry').onclick=()=>run(async()=>{

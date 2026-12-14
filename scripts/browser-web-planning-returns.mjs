@@ -193,6 +193,34 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert.equal(deferred.return_use.decision,'deferred');assert.equal(deferred.return_use.index,1);
   assert.deepEqual(deferred.files,retained.files);
   checks.push('Edited, prepared and pending decisions protect each other in both orders. Explicit discard allows the second file to settle once after a lost reply.');
+  // A successful POST and a failed read of the new head are separate events.
+  async function failRefresh(action,kind,revision){
+    const at=requests.length,path='/api/work/'+before.work;
+    c.beforeRequest={path,method:'GET',unavailable:true};
+    await click(c,action);await settled(c);assert.equal(c.beforeRequest,null);
+    const notice=await c.eval(`$('${kind}-status').textContent`);
+    assert.match(notice,/Saved /);assert(notice.includes('revision '+revision));assert.match(notice,/Refresh saved version/);
+    assert.doesNotMatch(notice,/not confirmed|unknown|check this exact save/i);
+    assert(await c.eval("!returnMarker&&!reassessmentRows.length&&!sessionStorage.getItem(returnKey(work))&&$('return-recovery').hidden&&$('reassessment-recovery').hidden"));
+    assert.equal(await c.eval('saved.revision'),revision);
+    await click(c,'refresh-work');await settled(c);
+    assert.equal(await c.eval('saved.revision'),revision);
+    assert.equal(requests.slice(at).filter(r=>r.path===path+'/save'||r.path===path+'/reassessment-save').length,1);
+  }
+  await inspectFile(c,'seat-plan.md');
+  await set(c,'return-mode','declined');await set(c,'return-reason','The hall has no overflow space.');
+  await set(c,'return-next','Use the revised seating plan.');
+  await click(c,'return-prepare');await settled(c);
+  await failRefresh('return-commit','return',deferred.revision+1);
+  await reconsider();
+  await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',retained.work_id);
+  await click(c,'reassessment-files');await settled(c);await set(c,'reassessment-evidence',evidence);
+  await click(c,'reassessment-inspect');await settled(c);
+  await set(c,'reassessment-context','The aisle remains available.');await set(c,'reassessment-reason','The same clearance is required.');
+  await set(c,'reassessment-next','Check the blue markings.');
+  await click(c,'reassessment-preview-button');await settled(c);
+  await failRefresh('reassessment-save','reassessment',deferred.revision+2);
+  checks.push('An acknowledged return decision or reassessment survives a failed reread. Refresh shows the same revision without a second write.');
   async function cli(label,args){let stdout='',stderr='';const ch=await runCanonicalChild({suite:'web-planning-browser',label:'return-owner-'+label,command:process.execPath,cwd:process.cwd(),env,
     args:['apps/augnes_apps/scripts/file-exchange.mjs',...args],timeoutMs:10000,stdout:{write:b=>{stdout+=b;}},stderr:{write:b=>{stderr+=b;}}});
     assert.equal(canonicalChildAcceptanceFailure(ch,{requireNaturalExit:true}),null,stderr);return JSON.parse(stdout);}
