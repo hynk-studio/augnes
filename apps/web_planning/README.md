@@ -1437,6 +1437,11 @@ use, update it explicitly under an available name. Historical downloads keep
 their original bytes. Continue from the chosen saved result using ordinary work
 editing. No successor or extra handoff record is required.
 
+Finish a return decision or reassessment before starting another one. Opening
+the other inspector closes an untouched panel. If you edited or previewed a
+decision, save it or explicitly close it and confirm discarding the draft.
+Resolve pending saves first.
+
 An untouched reconsideration panel is temporarily read-only while an ordinary
 work change replaces the editor. If that save is unknown, use **Check save outcome** to
 reconcile it before authoring a consumer decision. A failed check retains the
@@ -1786,6 +1791,13 @@ choose a finite duration (1–90 days). **Create participant link** saves the ex
 selection; it does not contact anyone. The link is not a bearer credential.
 The recipient signs in through the configured verified ingress using their own
 identity. The owner can revisit these records and choose **End access**.
+
+If the response is lost, keep the tab open. The form stays locked. **Check link
+outcome** reads the access records. Follow **More access records** if needed.
+**Retry same participant link** uses the exact original request, including its
+expiry. If the record hasn't appeared, **Edit as a new link** starts a separate
+draft after confirmation. The first request may still complete. Check the
+records and end any unwanted access before sending a link.
 
 The participant page shows only that brief and those files. **Read** uses the
 existing exact byte-position reader; downloads verify the recorded size and
@@ -2365,8 +2377,10 @@ continue to use the same owners. Native and Web stores remain independent.
    `.markdown` files in ordinary work. **File name → Add writing** adds a new
    source file. This does not import host conversations or generate summaries.
 4. If another tab saved first, keep the refused draft. **Review latest saved
-   version** shows the latest original text beside the retained draft. Deliberately
-   choose **Use reviewed version as save base**, revise if needed, then Save.
+   version** shows the latest original text beside the retained draft. Starting
+   another review clears the previous choice. **Use reviewed version as save base**
+   becomes available only after the saved context and any original text finish
+   loading together. Choose that base, revise the draft if needed, then Save.
    No automatic merge or retry occurs. Unknown-save recovery retains the original
    request; use **Check save outcome** before another write.
 5. Under **History, export and erasure**, download both **Readable history**
@@ -2564,10 +2578,13 @@ path below. Nested story forks, shared worlds and automatic semantic merging rem
    context. Superseded settings are labelled historical; current scoped knowledge,
    undecided intentions and rejected changes remain distinct. The previous draft
    and exact selected originals remain accessible. Save the resulting prose normally.
-6. From a current primary comparison choose **Export both story directions**.
-   Keep `story-directions.json` and both readable HTML copies. In an explicitly
-   configured quiesced empty replacement store, use the existing reconstruction
-   file picker. Reopen both works after restarting the disposable runtime/browser.
+6. From the original work choose **Compare a private branch**, then **Export
+   both story directions** beside the alternate. This download works even when
+   more than 16 reviewed proposals prevent comparison. You can also export
+   from a current comparison. Keep `story-directions.json` and both readable
+   HTML copies. In an explicitly configured quiesced empty replacement store,
+   use the existing reconstruction file picker. Reopen both works after
+   restarting the disposable runtime/browser.
 
 The synthetic example reinterprets the unopened letter at event 2 / reveal 1 in
 an alternate, allowing Harin to open it and learn the emperor survived. The primary

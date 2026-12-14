@@ -95,6 +95,39 @@ export async function checkDirections({start,client,newWork,save,passed}){
  alternate=await ordinary(alternate,{scene:dependent});alternate=await review(alternate,dependent,['adopted'],'명시된 전제와 함께 채택');
  const selection={dispositions:['undecided','undecided','undecided','adopted'],reason:'전제 없는 선택은 거절되어야 한다.'};
  assert.equal((await c.request(route(primary,'incorporation-preview'),{expected:headBinding(primary),intent:{source:reference(alternate),selection}})).data.error,'scene_prerequisite_missing');
+ // Four proposals have been reviewed. Rejected proposals also count in the
+ // comparison, but all saved versions must survive a complete round trip.
+ for(const [count,added] of [[16,12],[17,1]]){
+   const proposals=Array.from({length:added},(_,i)=>({
+     kind:'fact',subject:'Clock',text:'Chime '+count+'-'+i,event_time:3,reveal_order:2
+   }));
+   const extra={id:randomUUID(),...parameters,draft:'Review the chimes',proposals};
+   alternate=await ordinary(alternate,{scene:extra});
+   const prior=reference(alternate);
+   alternate=await review(alternate,extra,proposals.map(()=>'rejected'),'Keep the existing bell.');
+   const input={expected:headBinding(primary),source:reference(alternate)};
+   const comparison=await c.request(route(primary,'compare'),input);
+   if(count===16){
+     assert.equal(comparison.status,200);assert.equal(comparison.data.direction.units.length,16);
+   }else{
+     assert.equal(comparison.status,422);assert.equal(comparison.data.error,'direction_selection_capacity');
+     const clipped={source:input.source,selection:{dispositions:Array(16).fill('undecided'),reason:'Review only part'}};
+     assert.equal((await c.request(route(primary,'incorporation-preview'),{expected:input.expected,intent:clipped})).data.error,'direction_selection_capacity');
+   }
+   const exportPair=(reader,body=input)=>reader.request(route(primary,'direction-export'),body);
+   assert.equal((await exportPair(c,{...input,source:prior})).data.error,'refresh_required');
+   assert.equal((await exportPair(c,{...input,expected:headBinding(origin)})).data.error,'refresh_required');
+   for(const r of [primary,alternate])assert.equal((await c.request(route(r,'export'))).data.error,'direction_closure_required');
+   const recoveryPair=await ok(exportPair(c));
+   assert.equal(recoveryPair.reading.length,2);
+   for(const [i,r] of [primary,alternate].entries()){
+     assert.deepEqual(recoveryPair.recovery.works[i].revisions,(await ok(c.request(route(r,'history')))).revisions);
+   }
+   const restored=await client(await start('direction-boundary-'+count));
+   await ok(restored.request('/api/reconstruct-files',{export:recoveryPair.recovery,confirm:'reconstruct-empty-store'}));
+   assert.deepEqual(await ok(exportPair(restored)),recoveryPair);
+   passed('directions: '+count+' reviewed proposals preserve both histories and files through empty D1 recovery with exact current heads');
+ }
  const growing={id:randomUUID(),...parameters,draft:'容量のある範囲の下書き',proposals:[]};
  for(let i=0;i<17;i++)alternate=await ordinary(alternate,{scene:{...growing,draft:growing.draft+i}});
  assert.equal((await ok(c.request(`/api/work/${alternate.work_id}`))).saved.fingerprint,alternate.fingerprint);

@@ -390,9 +390,15 @@ Object.assign(messages,{
   return_selection_unavailable:'The exact returned file is unavailable. No other return has been substituted.'
 });
 let returnView=null,returnPrepared=null,returnMarker=null,returnTargetCursor=null,returnEdited=false;
+function returnDecisionActive(){return !!(returnMarker||returnEdited||returnPrepared);}
+function reassessmentBlocksReturn(){
+  if(!reassessmentBlocks())return false;
+  status('Finish or close the consumer decision, or check its pending save, before starting another decision.');
+  return true;
+}
 function returnDecisionBlocksWork() {
-  if (reassessmentBlocks()) status('Finish the consumer decision or check its pending save before changing this work.');
-  else if (returnMarker) status('Check the pending return save before changing this work.');
+  if (reassessmentBlocksReturn()) return true;
+  if (returnMarker) status('Check the pending return save before changing this work.');
   else if (returnEdited || returnPrepared) status('Finish or close your return decision before changing this work.');
   else return false;
   return true;
@@ -531,6 +537,7 @@ function returnInputsChanged(epoch) {
   return true;
 }
 async function inspectReturned(ref,index){
+  if(reassessmentBlocksReturn())return;
   if(returnMarker){$('return-recovery').hidden=false;status('Check the pending return save first.');return;}
   if((returnEdited||returnPrepared)&&!confirm('Discard this unsaved return decision?'))return;
   const edits=inputEpoch;
@@ -539,7 +546,11 @@ async function inspectReturned(ref,index){
     resetReturnPanel();const message=$('return-status');
     message.textContent='Recorded source unavailable: '+returnRef(ref)+' · file '+(index+1)+'. The saved destination bytes and their recorded attribution remain here.';
     message.focus();return;}throw e;}
-  if(returnInputsChanged(edits))return;resetReturnPanel();returnView=view;
+  if(returnInputsChanged(edits)||reassessmentBlocksReturn())return;
+  // Replace only a pristine inspector. Two editable panels could otherwise
+  // let a late acknowledgement clear the other panel's new input.
+  if(reassessmentView)resetReassessment();
+  resetReturnPanel();returnView=view;
   $('return-feedback').hidden=!view.returned.contributor;
   const box=$('return-basis'),file=view.returned.files[index];
   returnText(box,'Request: '+view.request.message+' · '+returnRef(view.request.ref));
@@ -591,11 +602,11 @@ $('return-targets').onclick=()=>run(async()=>{
   returnTargetCursor=list.next??false;$('return-targets').hidden=!list.next;$('return-targets').textContent='List more saved work';
 });
 $('return-fields').addEventListener('input',()=>{returnEdited=true;returnOptions();});
-$('return-cancel').onclick=()=>{if(!busy&&!returnMarker&&(!returnEdited||confirm('Discard this unsaved return decision?')))resetReturnPanel();};
+$('return-cancel').onclick=()=>{if(!busy&&!returnMarker&&(!returnDecisionActive()||confirm('Discard this unsaved return decision?')))resetReturnPanel();};
 $('return-mode').onchange=$('return-destination').onchange=returnOptions;
 const returnDraftBusy=()=>dirty||directionDirty||pending||relationPending||sceneReviewPending||exchangePending||exchangeDraft||sceneModified;
 $('return-prepare').onclick=()=>run(async()=>{
-  if(returnMarker||!returnView)return;
+  if(returnMarker||!returnView||reassessmentBlocksReturn())return;
   const dest=$('return-destination'),mode=$('return-mode').value,used=mode==='unchanged'||mode==='adapted';
   const judgment={decision:mode,name:used?$('return-name').value:null,text:mode==='adapted'?$('return-text').value:null,
     rationale:$('return-reason').value,limits:$('return-limits').value,reported_check:$('return-checks').value,next_action:$('return-next').value};
@@ -632,15 +643,15 @@ async function finishReturn(response){
   $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;
   const notice='Saved '+d.return_use.decision+' in '+d.definition.goal+' · '+returnRef(d)+'. Next: '+d.return_use.next_action;
   $('return-status').textContent=notice;
-  if(work===d.work_id&&!returnDraftBusy()){
+  if(work===d.work_id&&!returnDraftBusy()&&!reassessmentBlocks()){
     const edits=inputEpoch,latest=await api('/api/work/'+work);
-    if(!returnInputsChanged(edits)&&!returnDraftBusy())await show(latest.saved,latest.exchanges);
+    if(!returnInputsChanged(edits)&&!returnDraftBusy()&&!reassessmentBlocks())await show(latest.saved,latest.exchanges);
   }
   else if(returnView){const s=returnView.selection;await inspectReturned(s.returned,s.index);}
   $('return-status').textContent=notice;
 }
 $('return-commit').onclick=()=>run(async()=>{
-  const p=returnPrepared;if(!p||returnMarker)return;
+  const p=returnPrepared;if(!p||returnMarker||reassessmentBlocksReturn())return;
   if(p.work_id===work&&returnDraftBusy()){status('Finish the destination draft before saving.');return;}
   const {text,...choice}=p.body.return_choice;
   const marker={work_id:p.work_id,ticket:p.body.ticket,expected:p.expected,choice,goal:p.expected.revision===0?p.body.definition.goal:null};
@@ -692,28 +703,94 @@ function addGrantControls(article,item){
     brief.maxLength=next.maxLength=500;
     const days=field('Access duration in days (1–90)','number','7');days.min='1';days.max='90';
     const selections=item.files.map((f,index)=>{const l=document.createElement('label'),el=document.createElement('input');el.type='checkbox';el.checked=!betaAuthor && f.name!==returnTermsFilename;l.append(el,document.createTextNode(f.name+' · '+f.digest));fields.append(l);return {el,index};});
-    panel.append(fields);const records=document.createElement('div');panel.append(records);
-    async function show(cursor=null){const {grants,next:more}=await api('/api/work/'+item.ref.work_id+'/participation'+(cursor?'?cursor='+cursor:''));if(!cursor)records.replaceChildren();
-      for(const g of grants.filter(g=>g.disclosure.request.fingerprint===item.ref.fingerprint)){
-        const row=document.createElement('article');returnText(row,g.recipient+' · '+(g.revoked_at?'Access ended':new Date(g.expires).toLocaleString()));
-        if(g.link){const link=document.createElement('a');link.href=g.link;link.textContent=g.link;row.append(link);}
-        else returnText(row,'The public file request address is unavailable.');
-        returnText(row,'Disclosed brief: '+g.disclosure.brief+' · Return conditions: '+g.disclosure.next_action);
-        for(const f of g.disclosure.files)returnText(row,f.original.file.name+' · '+f.original.file.digest);
-        if(!g.revoked_at)row.append(returnButton('End access',async()=>{await api('/api/work/'+item.ref.work_id+'/participation/revoke',{grant_id:g.id});await show();}));
-        records.append(row);
+    const path='/api/work/'+item.ref.work_id+'/participation';
+    const records=document.createElement('div'),notice=document.createElement('p');
+    notice.setAttribute('role','status');
+    const refresh=returnButton('Refresh access records',()=>show());
+    const retry=returnButton('Retry same participant link',()=>{
+      if(pendingGrant)return submitGrant(pendingGrant);
+    });
+    const edit=returnButton('Edit as a new link',()=>{
+      if(!pendingGrant||edit.hidden)return;
+      if(!confirm('The original link could still be saved. A new link cannot replace or end that access. Start a separate draft?'))return;
+      pendingGrant=null;
+      controls('New draft. Review the files and recipient before creating a separate link. Check access records for any late result.');
+    });
+    function controls(message,allowNew=false){
+      fields.disabled=!!pendingGrant;
+      refresh.textContent=pendingGrant?'Check link outcome':'Refresh access records';
+      retry.hidden=!pendingGrant;
+      edit.hidden=!pendingGrant||!allowNew;
+      notice.textContent=message;
+      if(pendingGrant){
+        const files=pendingGrant.indices.map(i=>item.files[i].name).join(', ');
+        notice.append(' Pending link for '+pendingGrant.recipient+' · '+files+' · expires '+new Date(pendingGrant.expires).toLocaleString());
       }
-      if(more){const button=returnButton('More access records',async()=>{button.remove();await show(more);});records.append(button);}
+    }
+    function record(g){
+      const row=document.createElement('article');
+      returnText(row,g.recipient+' · '+(g.revoked_at?'Access ended':new Date(g.expires).toLocaleString()));
+      if(g.link){const link=document.createElement('a');link.href=g.link;link.textContent=g.link;row.append(link);}
+      else returnText(row,'The public file request address is unavailable.');
+      returnText(row,'Disclosed brief: '+g.disclosure.brief+' · Return conditions: '+g.disclosure.next_action);
+      for(const f of g.disclosure.files)returnText(row,f.original.file.name+' · '+f.original.file.digest);
+      if(!g.revoked_at)row.append(returnButton('End access',async()=>{await api(path+'/revoke',{grant_id:g.id});await show();}));
+      return row;
+    }
+    function acknowledge(g){
+      const p=pendingGrant,d=g.disclosure;
+      if(g.id!==p.grant_id||g.recipient!==p.recipient.toLowerCase()||g.expires!==p.expires||
+         d.request.fingerprint!==p.request.fingerprint||d.expected.fingerprint!==p.expected.fingerprint||
+         d.brief!==p.brief.trim()||d.next_action!==p.next_action.trim()||
+         d.files.length!==p.indices.length||d.files.some((f,i)=>f.index!==p.indices[i]||f.original.file.digest!==item.files[f.index].digest)){
+        controls('The saved access record does not match this request. Check the records before sharing any link.');
+        return;
+      }
+      pendingGrant=null;
+      controls(g.revoked_at?'This participant link was saved and its access has ended.':'Participant link saved. No invitation was sent.');
+      status(notice.textContent);
+    }
+    async function show(cursor=null,checking=pendingGrant){
+      if(checking&&checking===pendingGrant)edit.hidden=true;
+      const {grants,next:more}=await api(path+(cursor?'?cursor='+cursor:''));
+      if(!cursor)records.replaceChildren();
+      for(const g of grants.filter(g=>g.disclosure.request.fingerprint===item.ref.fingerprint))records.append(record(g));
+      if(more){
+        const button=returnButton('More access records',async()=>{await show(more,checking);button.remove();});
+        records.append(button);
+      }
+      // Only a fresh read started for this operation can unlock a new draft.
+      if(checking&&checking===pendingGrant){
+        const found=grants.find(g=>g.id===checking.grant_id);
+        if(found)acknowledge(found);
+        else if(more)controls('Link not found on this page. Check More access records for the original request.');
+        else controls('No matching link observed. The original request could still complete. Retry it unchanged or edit a separate new link.',true);
+      }
+    }
+    async function submitGrant(input){
+      const retrying=!!pendingGrant;
+      pendingGrant=input;
+      controls('Saving this exact participant link…');
+      let savedGrant;
+      try{savedGrant=await api(path+'/create',input);}
+      catch(e){
+        if(accessLost)throw e;
+        if(!retrying&&(e.status===422||['refresh_required','exchange_already_answered','beta_grant_limit'].includes(e.message))){
+          pendingGrant=null;controls('This request was refused.');throw e;
+        }
+        controls('Link outcome unknown. Keep this tab open. Check the original request or retry the same recipient, files, brief and expiry.');
+        status(notice.textContent);return;
+      }
+      acknowledge(savedGrant);
+      if(!pendingGrant)records.prepend(record(savedGrant));
     }
     fields.append(returnButton('Create participant link',async()=>{
-      if(!pendingGrant){if(!recipient.checkValidity()||!recipient.value||!days.value||!days.checkValidity()||!brief.value.trim()||!selections.some(v=>v.el.checked))throw Error('Choose a recipient, expiry, brief and at least one original');
-        pendingGrant={grant_id:crypto.randomUUID(),request:item.ref,expected:exchangeState.head,recipient:recipient.value,brief:brief.value,next_action:next.value,
-          indices:selections.filter(v=>v.el.checked).map(v=>v.index),expires:Date.now()+Number(days.value)*86400000};}
-      fields.disabled=true;
-      try{await api('/api/work/'+item.ref.work_id+'/participation/create',pendingGrant);pendingGrant=null;await show();status('Participant link saved. No invitation was sent.');}
-      catch(e){if(e.status===422||['refresh_required','exchange_already_answered','beta_grant_limit'].includes(e.message))pendingGrant=null;throw e;}
-      finally{fields.disabled=false;}
+      if(pendingGrant)return;
+      if(!recipient.checkValidity()||!recipient.value||!days.value||!days.checkValidity()||!brief.value.trim()||!selections.some(v=>v.el.checked))throw Error('Choose a recipient, expiry, brief and at least one original');
+      await submitGrant({grant_id:crypto.randomUUID(),request:item.ref,expected:exchangeState.head,recipient:recipient.value,brief:brief.value,next_action:next.value,
+        indices:selections.filter(v=>v.el.checked).map(v=>v.index),expires:Date.now()+Number(days.value)*86400000});
     }));
-    panel.append(returnButton('Refresh access records',show));run(show);
+    controls('');
+    panel.append(fields,notice,refresh,retry,edit,records);run(show);
   };
 }

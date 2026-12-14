@@ -553,8 +553,43 @@ $('saved-context').onclick=()=>run(async()=>{ $('context-view').replaceChildren(
 $('refresh-work').onclick=()=>run(()=>openWork(work));
 $('resolve-save').onclick=()=>runWorkChange(async()=>{const r=await api('/api/work/'+work+'/resolve',pending);if(r.outcome==='saved')await acknowledged(r.saved);else status('The original request is not visible yet. Its outcome remains unknown; any explicit retry uses the same request and material.');});
 $('retry-save').onclick=()=>runWorkChange(dispatch);
-$('review-latest').onclick=()=>run(async()=>{const r=await api('/api/work/'+work);reviewed=r.saved;reviewedReleaseWaitCount=r.release_wait_count??0;const html=await readPrivate(await request('/api/work/'+work+'/context',{expected:binding(reviewed)}),'text');showSavedContext($('conflict-latest'),html);await compareAuthored(reviewed);$('rebase-draft').hidden=false;status('Compare this saved version with your retained draft before choosing a new base.');});
-$('rebase-draft').onclick=()=>{if(!reviewed)return;if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}invalidateSceneContext();invalidateSceneReview();saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);if(activeScene){selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);const f=saved.files?.find(f=>f.name===sceneFile);if(f)selectedFiles.push({...f});sceneModified=true;}reviewed=null;saveTicket=null;pending=null;$('conflict').hidden=true;$('context-view').replaceChildren();changed();status('Reviewed base selected. Your draft remains unsaved; review its changes and press Save deliberately.');};
+$('review-latest').onclick=()=>run(async()=>{
+  // A failed or partial read must never promote an unseen head to the save base.
+  reviewed=null;reviewedReleaseWaitCount=0;
+  $('rebase-draft').hidden=true;
+  $('conflict-latest').replaceChildren();
+  const id=work,base=saved,edits=inputEpoch;
+  const result=await api('/api/work/'+id),revision=result.saved;
+  if(revision.work_id!==id)throw Error('refresh_required');
+  const html=await readPrivate(await request('/api/work/'+id+'/context',{expected:binding(revision)}),'text');
+  const view=document.createElement('div');
+  showSavedContext(view,html);
+  const shown=view.querySelector('article.saved-context')?.dataset;
+  if(shown?.revision!==String(revision.revision)||shown.fingerprint!==revision.fingerprint)throw Error('refresh_required');
+  await compareAuthored(revision,view);
+  if(accessLost||work!==id||saved!==base)return;
+  if(inputEpoch!==edits){status('Your draft changed during the comparison. Review the latest saved version again.');return;}
+  $('conflict-latest').replaceChildren(...view.childNodes);
+  reviewed=revision;reviewedReleaseWaitCount=result.release_wait_count??0;
+  $('rebase-draft').hidden=false;
+  status('Compare this saved version with your retained draft before choosing a new base.');
+});
+$('rebase-draft').onclick=()=>{
+  if(busy||!reviewed||reviewed.work_id!==work||pending||$('rebase-draft').hidden)return;
+  if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}
+  invalidateSceneContext();invalidateSceneReview();
+  saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
+  if(activeScene){
+    selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);
+    const file=saved.files?.find(f=>f.name===sceneFile);
+    if(file)selectedFiles.push({...file});
+    sceneModified=true;
+  }
+  reviewed=null;saveTicket=null;
+  $('rebase-draft').hidden=$('conflict').hidden=true;
+  $('context-view').replaceChildren();changed();
+  status('Reviewed base selected. Your draft remains unsaved. Review its changes and press Save deliberately.');
+};
 $('export').onclick=()=>run(async()=>{const response=await request('/api/work/'+work+'/export');const url=URL.createObjectURL(await readPrivate(response,'blob'));const a=document.createElement('a');a.href=url;a.download='planning-work.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Export download requested. Confirm that planning-work.json is saved in your browser before relying on it. Keep exports private.');});
 function showEraseOutcome(operation,message){operation.message=message;eraseOutcome=operation;$('erase-recovery').hidden=false;$('erase-outcome').textContent='Work '+operation.work_id+': '+message;$('erase-reconcile').hidden=operation.kind==='erased';status(message);}
 async function confirmedErasure(operation){
@@ -630,7 +665,20 @@ function preparedChange(data){relationPending={work_id:data.work_id,ticket:data.
   $('relation-state').textContent=data.noop?'This comparison is unchanged. Confirming will acknowledge the same revision.':'Review the exact proposed material before saving. Nothing has been written.';freezeDirection(false);}
 $('branch-preview').onclick=()=>run(async()=>{if(!requireSavedDirection())return;const r=beginDirection(),data=await api('/api/work/'+r.work+'/branch-preview',{expected:binding(saved),intent:{reason:$('branch-reason').value}});if(await admitDirection(r,data))preparedChange(data);});
 async function branchChoices(append=false){if(!requireSavedDirection())return;const data=await api('/api/works'+(append&&branchCursor?'?cursor='+branchCursor:''));if(!append)$('branch-choices').replaceChildren();
- for(const item of data.items.filter(i=>i.branch_of===work)){const b=document.createElement('button');b.textContent=`Compare: ${item.goal}`;b.onclick=()=>run(()=>readComparison({work_id:item.work_id,...binding(item)}));$('branch-choices').append(b);}
+ for(const item of data.items.filter(i=>i.branch_of===work)){
+   const source={work_id:item.work_id,...binding(item)};
+   const compare=document.createElement('button');
+   compare.textContent='Compare: '+item.goal;
+   compare.onclick=()=>run(()=>readComparison(source));
+   $('branch-choices').append(compare);
+   if(!saved.relations?.origin&&saved.files?.some(f=>f.name===sceneFile&&f.role==='other')&&
+      !sceneBook?.adoptions?.some(a=>a.source.work_id!==item.work_id)){
+     const download=document.createElement('button');
+     download.textContent='Export both story directions with '+item.goal+' (revision '+item.revision+')';
+     download.onclick=()=>run(()=>exportDirections(source));
+     $('branch-choices').append(download);
+   }
+ }
  branchCursor=data.next;$('more-branches').hidden=!branchCursor;if(!$('branch-choices').children.length)$('relation-state').textContent='No branches on this page. Continue another direction or check More branches.';}
 $('choose-branch').onclick=()=>run(()=>branchChoices());$('more-branches').onclick=()=>run(()=>branchChoices(true));
 function targetChoices(){return [...$('target-choices').querySelectorAll('input')].map(input=>({source_ref:input.dataset.ref,retained:input.checked}));}
@@ -995,7 +1043,23 @@ $('reading-export').onclick=()=>run(async()=>{const response=await request('/api
 messages.story_name_conflict='A selected file already uses '+storyFile+'. It stays selected. To use Story & Worldbuilding, first remove that selection or reselect the file under a different name.';
 Object.assign(messages,{story_presentation_incompatible:'The saved Story & Worldbuilding presentation version is unsupported. Preserve its files and use a compatible reader.',authored_source_missing:'The chosen original text file is missing. No blank replacement was created.',authored_name_invalid:'Choose a text file name ending in .txt or .md.',invalid_authored_unicode:'The draft contains malformed Unicode; it was not replaced or saved.',incompatible_format:'The recovery format is incompatible. No replacement was imported; use a compatible reader.',export_integrity:'The recovery file failed its integrity check. No replacement was imported.',duplicate_file_name:'That file name already exists. Open it to revise its original text.'});
 
-async function compareAuthored(revision){if(activeScene){const f=revision.files?.find(f=>f.name===sceneFile&&f.role==='other');const book=f?JSON.parse(await fileText(f,revision)):null;const scene=book?.scenes.find(s=>s.id===activeScene.id);const pre=document.createElement('pre');pre.textContent=scene?scene.draft+'\n\n'+(scene.review?'Reviewed scene: further revision requires a separately scoped change.':'Unreviewed draft.'):'This scene is not present in the latest saved revision.';$('conflict-latest').append(pre);return;}if(!authored)return;const file=revision.files?.find(f=>f.name===authored.name);const heading=document.createElement('h3');heading.textContent='Latest saved original writing: '+authored.name;const text=document.createElement('pre');text.className='note-text';text.textContent=file?await fileText(file,revision):'This text file is not selected in the latest saved revision. Your draft remains in the editor.';$('conflict-latest').append(heading,text);}
+async function compareAuthored(revision,view){
+  if(activeScene){
+    const file=revision.files?.find(f=>f.name===sceneFile&&f.role==='other');
+    const book=file?JSON.parse(await fileText(file,revision)):null;
+    const scene=book?.scenes.find(s=>s.id===activeScene.id);
+    const pre=document.createElement('pre');
+    pre.textContent=scene?scene.draft+'\n\n'+(scene.review?'Reviewed scene: further revision requires a separately scoped change.':'Unreviewed draft.'):'This scene is not present in the latest saved revision.';
+    view.append(pre);return;
+  }
+  if(!authored)return;
+  const file=revision.files?.find(f=>f.name===authored.name);
+  const heading=document.createElement('h3');
+  heading.textContent='Latest saved original writing: '+authored.name;
+  const text=document.createElement('pre');text.className='note-text';
+  text.textContent=file?await fileText(file,revision):'This text file is not selected in the latest saved revision. Your draft remains in the editor.';
+  view.append(heading,text);
+}
 
 // Scene drafts share Original text, the ordinary Save/resolve path, and its
 // retained-draft behavior. Only the separate grouped review can adopt material.
@@ -1113,9 +1177,18 @@ function showDirectionComparison(data,retained){
  }
  $('direction-export').hidden=false;$('relation-state').textContent='Review the current source and target. Only explicitly selected fictional changes are adopted. Prose stays independent; unstated dependencies are unknown.';
 }
-$('direction-export').onclick=()=>run(async()=>{if(!requireSavedDirection()||relationPending||!comparison?.direction||!comparisonCurrent)return;const r=beginDirection(),data=await api('/api/work/'+work+'/direction-export',{expected:binding(saved),source:{work_id:comparison.branch.work_id,...binding(comparison.branch)}});if(!currentDirection(r))return;
- for(const [name,value,type] of [['story-directions.json',JSON.stringify(data.recovery),'application/json'],...data.reading.map((v,i)=>['story-direction-'+(i+1)+'.html',v,'text/html'])]){const url=URL.createObjectURL(new Blob([value],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}status('Download requests sent for the complete histories and readable copies. Confirm that every file is saved in your browser before relying on the export. Reconstruct story-directions.json in a separate empty store.');});
-Object.assign(messages,{direction_closure_required:'Use Compare a private branch, then Export both story directions. A one-work file would omit required lineage.',direction_pair_scope:'This flow supports one primary and its direct alternate. Preserve the complete pair; nested branching is unavailable.',direction_source_unavailable:'A required historical direction or its bytes are unavailable. No complete preparation or recovery was claimed.',scene_prerequisite_missing:'This selection needs consequential context or exact original sources missing from the target. Include the required changes or leave it undecided.',scene_revision_basis:'A reinterpretation must name an adopted or rejected earlier decision at the same fictional event and reveal positions.',direction_selection_capacity:'This comparison exceeds 16 consequential changes. No selection was clipped.',source_proposal_not_adopted:'This proposal has not been adopted in the source scope. It cannot be adopted by this transfer.'});
+$('direction-export').onclick=()=>run(async()=>{
+  if(comparison?.direction&&comparisonCurrent)await exportDirections({work_id:comparison.branch.work_id,...binding(comparison.branch)});
+});
+async function exportDirections(source){
+ if(!requireSavedDirection())return;
+ if(relationPending){status('Finish the reviewed change or return to editing before exporting.');return;}
+ const operation=beginDirection(false);
+ const data=await api('/api/work/'+work+'/direction-export',{expected:binding(saved),source});
+ if(!currentDirection(operation))return;
+ for(const [name,value,type] of [['story-directions.json',JSON.stringify(data.recovery),'application/json'],...data.reading.map((v,i)=>['story-direction-'+(i+1)+'.html',v,'text/html'])]){const url=URL.createObjectURL(new Blob([value],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}status('Download requests sent for the complete histories and readable copies. Confirm that every file is saved in your browser before relying on the export. Reconstruct story-directions.json in a separate empty store.');
+}
+Object.assign(messages,{direction_closure_required:'From the original work, choose Compare a private branch, then Export both story directions beside the alternate. A one-work file would omit required lineage.',direction_pair_scope:'This flow supports one primary and its direct alternate. Preserve the complete pair; nested branching is unavailable.',direction_source_unavailable:'A required historical direction or its bytes are unavailable. No complete preparation or recovery was claimed.',scene_prerequisite_missing:'This selection needs consequential context or exact original sources missing from the target. Include the required changes or leave it undecided.',scene_revision_basis:'A reinterpretation must name an adopted or rejected earlier decision at the same fictional event and reveal positions.',direction_selection_capacity:'This comparison exceeds 16 consequential changes. No selection was clipped. Choose Export both story directions in the branch list to download the complete histories.',source_proposal_not_adopted:'This proposal has not been adopted in the source scope. It cannot be adopted by this transfer.'});
 
 async function admitDirection(r,data){
  if(!currentDirection(r))return false;

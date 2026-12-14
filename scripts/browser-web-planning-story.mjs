@@ -16,6 +16,13 @@ export async function browserStoryJourney({a,debug,origin,page,click,set,settled
  const rival=await page(debug,origin);await ready(rival);await choose(rival);await set(rival,'authored-text',storyRevised+'\n\n별도 초안은 보존한다.');
  await set(a,'authored-text',storyRevised);await click(a,'save');await saved(a,2);await settled(a);
  await click(rival,'save');await settled(rival);assert.equal(await rival.eval("$('conflict').hidden"),false);assert.equal(await rival.eval("$('authored-text').value"),storyRevised+'\n\n별도 초안은 보존한다.');
+ const latest=await a.eval('saved');
+ const index=latest.files.findIndex(file=>file.name==='manuscript.txt');
+ rival.beforeRequest={method:'GET',path:'/api/work/'+latest.work_id+'/files/'+latest.revision+'/'+latest.fingerprint.slice(7)+'/'+index,unavailable:true};
+ await click(rival,'review-latest');await settled(rival);
+ assert.equal(rival.beforeRequest,null);
+ assert(await rival.eval("!reviewed && $('rebase-draft').hidden && !$('conflict-latest').childElementCount"));
+ assert.equal(await rival.eval('saved.fingerprint'),first.fingerprint);
  await click(rival,'review-latest');await settled(rival);assert.match(await rival.eval("$('conflict-latest').innerText"),/재등장 시점도 열어 둔다/);
  await click(rival,'rebase-draft');await click(rival,'save');await saved(rival,3);await settled(rival);const recoveredDraft=await rival.eval("$('authored-text').value");
  await set(rival,'presentation','ordinary');await rival.eval("$('presentation').dispatchEvent(new Event('change',{bubbles:true}))");await settled(rival);await click(rival,'save');await saved(rival,4);await settled(rival);

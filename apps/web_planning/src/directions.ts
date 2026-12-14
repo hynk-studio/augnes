@@ -37,9 +37,12 @@ export function validateDirectionReferences(book:SceneNotebook,lookup:(ref:WorkR
   if(canonical(units)!==canonical(a.units))fail("direction_source_integrity",409);
  }
 }
+export function requireDirectionOrigin(target:Revision,branchBook:SceneNotebook){
+ if(branchBook.inheritance?.source.work_id!==target.work_id)fail("not_a_branch_of_target",409);
+}
 export async function directionComparison(a:Access,target:Revision,branch:Revision){
  const targetBook=await notebook(a,[target]),branchBook=await notebook(a,[branch]);
- if(!branchBook.inheritance||branchBook.inheritance.source.work_id!==target.work_id)fail("not_a_branch_of_target",409);
+ requireDirectionOrigin(target,branchBook);
  await checkDirectionReferences(a,branchBook);await checkDirectionReferences(a,targetBook);
  const units=sceneUnits(branchBook).filter(u=>u.ref.work_id===branch.work_id&&u.review);
  if(units.length>16)fail("direction_selection_capacity",422);

@@ -45,4 +45,35 @@ export async function browserRetainedRevisionJourney({debug,origin,page,click,se
  primary=await open(result.definition.goal);await compare(primary,expanded);const recoveredPreview=await preview(primary);assert.match(recoveredPreview.state,/unchanged/);assert.deepEqual(await confirm(primary),result);
  console.log(JSON.stringify({retained_revision_browser:{adopted,additional_selection:result,initial_attribution:firstBook.adoptions.at(-1),final_book:afterBook,recovered,recovery:bundle,provenance:'Real browser controls and D1; fresh tickets, explicit confirmations and empty-store recovery; no model use'}}));
  checks.push('C retained retcon: fresh-ticket no-op without changed bytes; retain exact retcon plus new independent reviewed setting; one intended update, preserved attribution/prose/target edits; actual export/import and fresh-process reopening; recovered no-op');
+
+ // Add thirteen rejected changes to the four reviewed ones in the restored
+ // alternate. The comparison must still refuse, with a usable independent export.
+ alternate=await open(expected[1].head.definition.goal);
+ await click(alternate,'scene-new');await set(alternate,'scene-title','Additional bell proposals');
+ await set(alternate,'authored-text','Keep the original bell.');
+ for(let i=0;i<13;i++){
+   await click(alternate,'scene-add-proposal');
+   const field=await alternate.eval("$('scene-proposals').lastElementChild.querySelector('[data-scene-field=text]').id");
+   await set(alternate,field,'Bell proposal '+(i+1));
+ }
+ await click(alternate,'save');await settled(alternate);
+ for(let i=0;i<13;i++)await set(alternate,'scene-disposition-'+i,'rejected');
+ await set(alternate,'scene-reason','Keep the original bell.');
+ await click(alternate,'scene-review-preview');await settled(alternate);
+ await click(alternate,'scene-review-save');await settled(alternate);
+ const latest=await alternate.eval('saved');
+ assert.equal(latest.revision,expected[1].head.revision+2);
+ await click(primary,'choose-branch');await settled(primary);
+ await primary.eval("$('branch-choices').querySelector('button').click()");await settled(primary);
+ assert.match(await primary.eval("$('status').textContent"),/exceeds 16/);
+ assert(await primary.eval("!comparison && !relationPending && !$('relation-save').checkVisibility()"));
+ const directory=path.join(root,'over-capacity-downloads');await mkdir(directory);
+ await downloadBrowserFiles(primary,directory,['story-directions.json'],wait,async()=>{
+   await primary.eval("[...$('branch-choices').querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.startsWith('Export both story directions')).click()");
+   await settled(primary);
+ },'pair download without a comparison');
+ const complete=JSON.parse(await readFile(path.join(directory,'story-directions.json'),'utf8'));
+ assert.deepEqual(complete.works.map(w=>w.revisions.at(-1)),[result,latest]);
+ assert.deepEqual(complete.works[1].revisions.slice(0,-2),bundle.works[1].revisions);
+ checks.push('A comparison over 16 proposals refuses while the branch list downloads both full story histories and the latest review');
 }

@@ -52,11 +52,15 @@ function drawReassessmentBasis(view){
   }else returnText(box,'Original source unavailable: '+view.origin.reason+'. Historical destination output remains readable.');
 }
 async function beginReassessment(ref){
-  if(reassessmentBlocks()||returnMarker||returnEdited||returnPrepared){status('Finish the current decision or check its pending save first.');return;}
-  if(work!==ref.work_id){await openWork(ref.work_id);if(work!==ref.work_id)return;}
+  if(returnDecisionBlocksWork())return;
+  if(work!==ref.work_id){
+    await openWork(ref.work_id);
+    if(work!==ref.work_id||returnDecisionBlocksWork())return;
+  }
   if(returnDraftBusy()){status('Finish the consumer draft first. Your edits remain unchanged.');return;}
   const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+ref.work_id+'/inspect-use',{use:ref,evidence:null});
-  if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||work!==ref.work_id)return;
+  if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||work!==ref.work_id||returnDecisionBlocksWork())return;
+  if(returnView)resetReturnPanel();
   reassessmentView=view;drawReassessmentBasis(view);$('reassessment-panel').hidden=false;$('reassessment-heading').focus();$('reassessment-heading').scrollIntoView({block:'nearest'});
   $('reassessment-context').value=view.current.judgment?.context??'';$('reassessment-next').value=view.current.judgment?.next_action??view.original_use.next_action;
 }
@@ -110,7 +114,7 @@ $('reassessment-work').onchange=()=>{
   $('reassessment-evidence').replaceChildren(new Option('Choose a saved file',''));
 };
 $('reassessment-preview-button').onclick=()=>run(async()=>{
-  if(!reassessmentView?.selection||reassessmentRows.length||returnDraftBusy()){status('Read the selected evidence and finish other drafts before previewing.');return;}
+  if(!reassessmentView?.selection||reassessmentRows.length||returnDecisionActive()||returnDraftBusy()){status('Read the selected evidence and finish other drafts before previewing.');return;}
   const edits=inputEpoch,epoch=reassessmentEpoch,updated=$('reassessment-decision').value==='updated',name=$('reassessment-name').value,text=$('reassessment-text').value;
   const intent={selection:reassessmentView.selection,decision:$('reassessment-decision').value,rationale:$('reassessment-reason').value,context:$('reassessment-context').value,
     limits:$('reassessment-limits').value,reported_check:$('reassessment-checks').value,next_action:$('reassessment-next').value,
@@ -126,7 +130,10 @@ async function finishReassessment(p,result){
     if(accessLost||work!==id||reassessmentPending?.request_key!==p.request_key)return;
     chooseReassessment(rows,null);reassessmentPrepared=null;reassessmentEdited=false;
     const notice='Saved current '+result.saved.return_reassessment.decision+' decision. Next: '+result.saved.return_reassessment.next_action;
-    if(!returnDraftBusy()&&!rows.length){const edits=inputEpoch,v=await api('/api/work/'+id);if(!returnInputsChanged(edits)&&work===id&&!returnDraftBusy())await show(v.saved,v.exchanges);}
+    if(!returnDraftBusy()&&!returnDecisionActive()&&!rows.length){
+      const edits=inputEpoch,v=await api('/api/work/'+id);
+      if(!returnInputsChanged(edits)&&work===id&&!returnDraftBusy()&&!returnDecisionActive())await show(v.saved,v.exchanges);
+    }
     if(!accessLost)$('reassessment-status').textContent=notice;
   }else if(!accessLost&&work===id&&reassessmentPending?.request_key===p.request_key){
     $('reassessment-retry').hidden=result.outcome!=='unknown';$('reassessment-release').hidden=result.outcome!=='not_saved';
@@ -134,7 +141,7 @@ async function finishReassessment(p,result){
   }
 }
 $('reassessment-save').onclick=()=>run(async()=>{
-  const p=reassessmentPrepared,epoch=reassessmentEpoch;if(!p||reassessmentRows.length||returnDraftBusy())return;
+  const p=reassessmentPrepared,epoch=reassessmentEpoch;if(!p||reassessmentRows.length||returnDecisionActive()||returnDraftBusy())return;
   reassessmentJournalActive=true;lockReassessmentFields();
   try{
     const rows=await reassessmentJournal(p.work_id,'put',p);
@@ -155,4 +162,4 @@ $('reassessment-release').onclick=()=>run(async()=>{const p=reassessmentPending;
   const rows=await reassessmentJournal(p.work_id,'delete',p);if(!accessLost&&work===p.work_id&&reassessmentPending?.request_key===p.request_key){chooseReassessment(rows,null);reassessmentPrepared=null;reassessmentEdited=false;$('reassessment-status').textContent='Unrecorded operation released. Inspect current evidence before another decision.';}
 });
 $('reassessment-download').onclick=()=>{const p=reassessmentPending;if(!p)return;const u=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='pending-consumer-decision-'+p.request_key+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
-$('reassessment-close').onclick=()=>{if(!busy&&!reassessmentRows.length&&(!reassessmentEdited||confirm('Discard the unsaved consumer decision?')))resetReassessment();};
+$('reassessment-close').onclick=()=>{if(!busy&&!reassessmentRows.length&&(!reassessmentBlocks()||confirm('Discard the unsaved consumer decision?')))resetReassessment();};

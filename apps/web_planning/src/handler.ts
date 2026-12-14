@@ -57,7 +57,7 @@ import { inspectWorkMatch, searchQuery, searchWork } from "./work-search";
 import { LARGE_EXPORT, exchangeList, fileReturnStatus } from "./exchange";
 import { writeExchange } from "./exchange-write";
 import { notebookFrom } from "./scene-contract";
-import { directionComparison, validateDirectionReferences } from "./directions";
+import { directionComparison, requireDirectionOrigin, validateDirectionReferences } from "./directions";
 import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
@@ -666,16 +666,20 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(action==="compare"||action==="direction-export") {
         exact(input,"workspace_id,project_id,expected,source");
         const result=await compare(access,id,input.expected,input.source);
-        const direction=hasSceneFile(result.branch)?await directionComparison(access,result.target,result.branch):undefined;
         if(action==="direction-export"){
           const chains=await Promise.all([readWork(access,result.target.work_id),readWork(access,result.branch.work_id)]);
           const works=[];for(const chain of chains)works.push(await completeExport(access,chain));
-          const recovery=directionExport(works);validateDirectionExport(access,recovery);
+          // Recovery validates every historical reference and body in the pair.
+          // Only a selective comparison needs to enumerate the review choices.
+          const recovery=directionExport(works);
+          const [,alternate]=validateDirectionExport(access,recovery);
+          if(hasSceneFile(result.branch))requireDirectionOrigin(result.target,notebookFrom(result.branch,alternate.bodies));
           if(!await headsCurrent(access,reference(result.target),reference(result.branch)))fail("refresh_required",409);
           return json({recovery,reading:works.map(w=>readableExport(w.revisions,w.files))});
         }
-        if(!await headsCurrent(access,reference(result.target),reference(result.branch)))fail("refresh_required",409);
         const {target,branch,baseline}=result;
+        const direction=hasSceneFile(branch)?await directionComparison(access,target,branch):undefined;
+        if(!await headsCurrent(access,reference(target),reference(branch)))fail("refresh_required",409);
         return json({target,branch,baseline,direction,html:renderComparison(target,branch,baseline)});
       }
       exact(input,"workspace_id,project_id,expected,intent");
