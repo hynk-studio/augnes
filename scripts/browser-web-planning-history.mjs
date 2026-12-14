@@ -330,7 +330,7 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
  }
  async function preserveMultilineInput(){
    const definition={goal:'Check the line endings',success_criteria:['Verify one\nwhole condition'],non_goals:['Publish\r\nwithout review']};
-   const note={text:'First line\r\nSecond line',source:'Field log\nSheet 2',observed_at:null,provenance:'user_declaration',label:'Changed assumption / user correction'};
+   const note={text:'First line\r\nSecond line',source:'Field log\nSheet 2',observed_at:'2026-08-02T17:05:00.000Z',provenance:'user_declaration',label:'Changed assumption / user correction'};
    const data={definition,notes:[note],material_edits:[{dependencies:[],adapts:null}],files:[]};
    const first=await a.eval(`(async()=>{const data=${JSON.stringify(data)},d=await api('/api/drafts',data);return (await api('/api/work/'+d.work_id+'/save',{...data,ticket:d.ticket})).saved})()`);
    await a.eval(`openWork(${JSON.stringify(first.work_id)})`);await saved(a,1);await settled(a);
@@ -353,6 +353,32 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    assert.equal(edited.sources[0].compatibility_source_ref.external_id,note.source);
    assert.equal(edited.relations.materials[0].from.source_ref,first.sources[0].source_ref);
    checks.push('Save unchanged and edit only the goal without altering CRLF, multiline attribution or list boundaries. Explicit edits still create an adaptation.');
+   // An in-place edit may still carry the field log's attribution. Retain
+   // it verbatim until the user explicitly chooses to author a revision.
+   await b.eval(`openWork(${JSON.stringify(edited.work_id)})`);await saved(b,3);await settled(b);
+   await set(a,'goal','Keep the attributed field log.');
+   await b.eval("document.querySelector('.note-heading button').click()");
+   await click(b,'save');await saved(b,4);await settled(b);
+   await click(a,'save');await settled(a);await click(a,'review-latest');await settled(a);await click(a,'rebase-draft');
+   const occurrence={work_id:edited.work_id,revision:3,fingerprint:edited.fingerprint,source_ref:edited.sources[0].source_ref};
+   assert.deepEqual(await a.eval('draft().material_edits[0]'),{mode:'reuse',historical:occurrence,dependencies:[]});
+   assert.equal(await a.eval('draft().notes[0].source'),note.source);
+   assert.equal(await a.eval('draft().notes[0].observed_at'),note.observed_at);
+   const revised='Carry the two readings into the next shift.';
+   await a.eval(`(()=>{const f=$('notes').querySelector('[data-field=text]');f.value=${JSON.stringify(revised)};f.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+   assert.equal(await a.eval('draft().notes[0].source'),note.source);
+   assert.equal(await a.eval('draft().notes[0].observed_at'),note.observed_at);
+   assert(await a.eval("$('notes').querySelector('[data-revival] button').checkVisibility()"));
+   await a.eval("$('notes').querySelector('[data-revival] button').click()");
+   assert.equal(await a.eval('draft().notes[0].source'),edited.author_ref);
+   assert.equal(await a.eval('draft().notes[0].observed_at'),null);
+   assert.deepEqual(await a.eval('draft().material_edits[0]'),{mode:'adapt',historical:occurrence,dependencies:[]});
+   await click(a,'save');await saved(a,5);await settled(a);
+   assert.deepEqual(await a.eval('saved.relations.materials[0].from'),occurrence);
+   const history=await a.eval("api('/api/work/'+work+'/export')");
+   assert.equal(history.revisions[4].sources[0].bounded_summary,revised);
+   assert.deepEqual(history.revisions[2],edited);
+   checks.push('A removed field interpretation keeps the original source and time until explicit attribution of a new interpretation. Its direct predecessor is still inspectable.');
  }
  checks.push('latest-version conflict: activate the recorded source with the keyboard, open its exact non-head revision and note, retain the stale draft and save on the explicitly reviewed base');
 }

@@ -122,8 +122,12 @@ function draft(includeFiles=true){const rows=[...$('notes').children];const note
      // Decide at serialization time. An edit made before or after rebase
      // adapts the occurrence the editor actually read, including its history.
      const {prior,occurrence}=row._revival;
-     edit=changedOriginal?{historical:occurrence,mode:'adapt'}:
-       {historical:prior.from,mode:prior.kind==='inherited'?'reuse':'adapt'};
+     if(changedOriginal)edit={historical:occurrence,mode:'adapt'};
+     else if(prior.kind==='adapted'&&needsAttribution(notes[i])){
+       // An ordinary inline edit may retain a field source and observation
+       // time. Carry that exact note, including its prior link, as a whole.
+       edit={historical:occurrence,mode:'reuse'};
+     }else edit={historical:prior.from,mode:prior.kind==='inherited'?'reuse':'adapt'};
    }
    return {dependencies:row._depIds.map(id=>rows.findIndex(r=>r.id===id)),...edit};
  });
@@ -156,7 +160,29 @@ function criteriaRefused(error,value){
   if(error.message!=='first_work_success_criteria_invalid'||accessLost||$('criteria').value!==value)return;
   criteriaError(capacityReason({code:error.message}));$('criteria').focus();
 }
+function needsAttribution(note){
+  return note.source!==saved.author_ref||note.observed_at!==null;
+}
+function showRevivedAttribution(row,note,edit){
+  const previous=row.querySelector('[data-revival]');
+  if(!row._revival||row._historyEdit||edit.mode!=='adapt'||!needsAttribution(note)){
+    previous?.remove();return;
+  }
+  if(previous)return;
+  const explanation=document.createElement('p');
+  explanation.dataset.revival='';
+  explanation.textContent='To revise this earlier interpretation, use your project author as the source and clear the observation time. The original attribution and time stay in revision '+edit.historical.revision+'. ';
+  const use=recordElement('button','Use my attribution for this interpretation');
+  use.type='button';use.onclick=()=>{
+    const source=row.querySelector('[data-field=source]');
+    source.value=saved.author_ref;
+    row.querySelector('[data-field=observed_at]').value='';
+    changed();source.focus();
+  };
+  explanation.append(use);row.append(explanation);
+}
 function reviewChanges(){const d=draft();const lines=[];
+  for(const [i,row] of [...$('notes').children].entries())showRevivedAttribution(row,d.notes[i],d.material_edits[i]);
   for(const item of document.querySelectorAll('#history-view [data-history-note],#search-view [data-history-note]'))item.refreshSelection(d);
   if(!saved)lines.push('New work will be created only when you press Save.');
   else {for(const [k,label] of [['goal','Goal'],['success_criteria','Success criteria'],['non_goals','Non-goals']])
