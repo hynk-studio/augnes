@@ -3763,6 +3763,29 @@ bisection saves probes for a late loss. Withhold the position, accept any
 supported route and group all variants as one development family. Compare
 progress after, for example, one, three and seven reads within the same run.
 
+**First check and follow-up.** Keep this diagnostic separate from proposal
+timing. Following [Ma et al., §2.2](https://arxiv.org/abs/2612.11711v2),
+compare actions from the same state by their continuations. In the synthetic
+case, count the first probe against the cap. For each first stage (1–7), apply
+two rules to the remaining interval. Probe in order from its low end or
+bisect it, rounding down. Keep the hidden loss position, starting evidence
+and cost per probe matched. Compare first probes within a rule and rules
+at a fixed first probe. The evaluator alone sees alternative continuations.
+
+With equal weight on the eight positions, one read can establish a boundary
+only from stage 1 or 7. With three reads, stage 4 then bisection covers all
+eight positions. With sequential follow-up, stages 3 and 5 each cover five,
+compared with four from stage 4. At seven reads every combination finishes.
+These are finite reference counts for adjacent evidence, not worker scores.
+Preserve ties. A lower count under one rule does not invalidate a different
+supported route. Do not choose a different first probe for each hidden case.
+
+For a successor comparison, distinguish a cap disclosed before the first
+choice from intermediate observations of a longer run. Within each cap,
+hold proposal timing fixed. Record the first proposal, actual first probe,
+subsequent probes and reopened evidence separately. Missing follow-up
+evidence leaves its effect unknown. Retain the existing whole-task measure.
+
 From the same checkpoint, give both successors the goal, observations,
 uncertainties, sources, obligations, authority and remaining limits up front.
 Show only the optional prior proposal at different times, either before or

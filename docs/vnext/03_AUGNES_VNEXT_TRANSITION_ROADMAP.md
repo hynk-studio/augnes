@@ -3707,6 +3707,9 @@ These are forward questions, not claims that supporting mechanics prove them:
   on cases where continuing pays and cases where another route could save
   work. Use the existing P4/P5 comparisons before considering any change to
   how work resumes or how agents share proposals.
+  Separately, does the best first check change with the available reads
+  or the way the next worker follows up? Compare these conditions before
+  carrying a recommendation into a new handoff.
 - **P4 / P5 — recombining experience:** can useful components from different
   tasks be composed for new conditions while irrelevant components are omitted?
   Candidates include aligning source time/applicability, choosing the cheapest
