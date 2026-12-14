@@ -546,21 +546,26 @@ export function inspectVNextOperatorPilotPacketLineagesV01(
   })();
 }
 
-/** Recovery of immutable authored records only. Resolve each exact identity
+/** Historical inspection of immutable authored records. Resolve each exact identity
  * and validate its complete family in one display snapshot. No caller supplies
  * a history, an edge index or a validation result. */
 export function validateHistoricalAuthoredSuccessorsV01(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
   packets: ReadonlyArray<{ packet_id: string; packet_fingerprint: string }>,
-): void {
-  db.transaction(() => {
+  purpose: "recovery" | "result_detail" = "recovery",
+) {
+  return db.transaction(() => {
     const readers = packetLineageReadersInsideReadV01(db, config, "display");
-    readers.readHistory();
+    const { transition } = readers.readHistory();
+    // A plausible last result can still have a competing sibling. Recovery
+    // checks current work separately. Detail must prove it in this same read.
+    if (transition && purpose === "result_detail") currentPacketInsideReadV01(db, config, readers, "display");
     for (const identity of packets) {
       const lineage = inspectPacketLineageInsideReadV01(db, { ...identity, config }, readers);
       if (lineage.lineage_kind !== "authored_successor_task") throw continuityError("operator_pilot_revision_profile_invalid", 409);
     }
+    return { separateResult: transition !== null };
   })();
 }
 

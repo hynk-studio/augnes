@@ -33,9 +33,10 @@ import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 
 /** Model the old writer in a disposable copy. Insert generic inputs between
  * the real authenticated predecessor and its unmodified semantic output. */
-export function assertLegacyAuthoredHistory(
+export function withLegacyAuthoredHistory(
   source: Database.Database, config: VNextLocalOperatorPilotConfigV01, output: TaskContextPacketV01,
-  focus?: TaskContextPacketV01,
+  inspect: (db: Database.Database) => void,
+  excess: 0 | 1 = 1,
 ) {
   const db = new Database(source.serialize());
   try {
@@ -52,7 +53,7 @@ export function assertLegacyAuthoredHistory(
     const original = readProjectWorkPacketHistoryV01(db, config);
     assert.equal(original.at(-1)?.record_id, output.packet_id);
     assert(original.at(-2)!.created_at < input.generated_at && input.generated_at < output.generated_at);
-    let remaining = limit + 1 - original.reduce((sum, r) => sum + bytes(r.packet), 0);
+    let remaining = limit + excess - original.reduce((sum, r) => sum + bytes(r.packet), 0);
     // The serialized token estimate can gain a digit as the goal grows.
     // Measure the last full-size packet before assigning its exact padding.
     const padding = Math.floor(remaining / 176) - bytes(filler(1));
@@ -69,6 +70,16 @@ export function assertLegacyAuthoredHistory(
     })();
     assert.equal(remaining, 0);
     const saved = db.serialize();
+    inspect(db);
+    assert(saved.equals(db.serialize()));
+  } finally { db.close(); }
+}
+
+export function assertLegacyAuthoredHistory(
+  source: Database.Database, config: VNextLocalOperatorPilotConfigV01, output: TaskContextPacketV01,
+  focus?: TaskContextPacketV01,
+) {
+  withLegacyAuthoredHistory(source, config, output, db => {
     const read = { config, clock: { now: () => output.generated_at } };
     assert.throws(() => projectVNextOperatorPilotContinuityV01(db, read), /project_work_history_read_budget_exceeded/);
     assert.equal(inspectOperatorContinuityForDisplayV01(db, read).latest_compiled_packet?.packet_id, output.packet_id);
@@ -81,9 +92,9 @@ export function assertLegacyAuthoredHistory(
       assert.equal(inspector.target.target_kind, "task_context_packet");
       assert.equal(inspector.authority.read_only, true);
     }
-    assert(saved.equals(db.serialize()));
-    console.log(JSON.stringify({ legacy_authored_recovery: focus ? "after_preparation" : "after_revision", bytes: limit + 1, strict_read: "refused" }));
-  } finally { db.close(); }
+    console.log(JSON.stringify({ legacy_authored_recovery: focus ? "after_preparation" : "after_revision",
+      bytes: PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes + 1, strict_read: "refused" }));
+  });
 }
 
 /** Apply one genuine reviewed change before the fixture creates its own kind

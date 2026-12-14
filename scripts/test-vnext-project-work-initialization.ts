@@ -1,6 +1,6 @@
 import { assertReceiptProvenance } from "./native-host-receipt-provenance-checks";
 import { insertLegacySemanticSiblingFixture } from "./legacy-semantic-sibling-fixture";
-import { assertLegacyAuthoredHistory } from "./semantic-successor-checks";
+import { applyBeforeSpecialSuccessor, assertLegacyAuthoredHistory, withLegacyAuthoredHistory } from "./semantic-successor-checks";
 import { captureProjectWorkInput, captureProjectWorkFile, projectWorkSeedBytes } from "./project-work-comparison-capture.mjs";
 import { assertOptionalExpectationDeparture } from "./work-expectation-departure-checks";
 import { assertFreshProjectWorkSemanticStateReadsV01 } from "./project-work-semantic-state-read-checks";
@@ -5882,6 +5882,44 @@ async function assertSuccessorExpectationV01(finalRevisionOnly = false): Promise
       assert.equal(detail.expectation?.outcome_source, "operator_report");
       assert.equal(canonicalizeProtocolValueV01({ packet: b2.packet, receipt: result.receipt, assessment: detail.criterion_assessment }), protectedResult);
     }
+    // A later semantic result in an older database can push the combined
+    // history over budget. Neither earlier receipt should lose its comparison.
+    const legacy = new Database(fixture.db.serialize());
+    try {
+      let ms = Date.parse("2026-08-01T00:00:47.000Z");
+      const applied = applyBeforeSpecialSuccessor(legacy, fixture.config, credential,
+        () => new Date(ms).toISOString(), delta => { ms += delta; });
+      // At exactly the limit reporting still works. A second valid child
+      // beyond it must not be mistaken for a single recoverable result.
+      withLegacyAuthoredHistory(legacy, fixture.config, applied.direct, db => {
+        const lookup = { ...fixture, receipt_id: result.receipt.receipt_id };
+        assert.deepEqual(readProjectRunResultDetailV01(db, lookup).expectation, detail.expectation);
+        const fork = new Database(db.serialize());
+        try {
+          insertLegacySemanticSiblingFixture(fork, applied.direct);
+          const ambiguous = readProjectRunResultDetailV01(fork, lookup);
+          assert.equal(ambiguous.expectation, null);
+          assert.equal(ambiguous.expectation_unavailable, true);
+        } finally { fork.close(); }
+      }, 0);
+      withLegacyAuthoredHistory(legacy, fixture.config, applied.direct, db => {
+        for (const [receipt, expected] of [[first.receipt, firstComparison], [result.receipt, detail.expectation!]] as const) {
+          const shown = readProjectRunResultDetailV01(db, { ...fixture, receipt_id: receipt.receipt_id });
+          assert.equal(shown.expectation_unavailable, false);
+          assert.deepEqual(shown.expectation, { ...expected, report_allowed: false });
+        }
+        const source = { ...fixture, packet: b2.packet, receipt: result.receipt, assessment: detail.criterion_assessment };
+        assert.throws(() => readWorkExpectationComparison(db, source), /project_work_history_read_budget_exceeded/);
+        assert.equal(readReviewedOutcomeReuseV01(db, source).status, "unavailable");
+        assert.throws(() => recordWorkExpectationMaterial(db, { config: fixture.config, credential: applied.session_admission.credential,
+          request: { action: "report_work_expectation_outcome", expected_active_project_id: fixture.project_id,
+            expected_active_selection_revision: currentRequest.expected_active_selection_revision,
+            expected_previous_id: detail.expectation!.reports.at(-1)!.record_id, expectation_id: winningForecast.record.record_id,
+            receipt_id: result.receipt.receipt_id, receipt_fingerprint: result.receipt.integrity.fingerprint,
+            outcome: "satisfied", applicability: "applied", observation: "Cannot append through historical review." },
+          clock: fixedClock("2026-08-01T00:00:49.000Z") }), /project_work_history_read_budget_exceeded/);
+      });
+    } finally { legacy.close(); }
     const beforeReplay = readWorkExpectationRecords(fixture.db, fixture);
     const replay = await runDirectNativeHostRoundTripV01(fixture.db, { config: starter.config, mode: "interactive",
       operator_mutation: { credential: credentialFromCookieV01(result.session_admission!.cookie_value), clock: fixedClock("2026-08-01T00:00:44.000Z") } }, {
