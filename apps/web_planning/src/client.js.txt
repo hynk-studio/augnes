@@ -494,6 +494,7 @@ async function acknowledged(r){
   if(updateAddress && saved===r && !accessLost)setWorkLocation(r.work_id);
   status(`Saved revision ${r.revision}. Reopen or read Saved context.`);return list();
 }
+const expiredSaveNotice='The save ticket has expired. The outcome remains unknown. Keep your draft and check the original save again.';
 async function dispatch(){
   if(!pending)return;
   const criteria=pending.definition.success_criteria.join('\n'),edits=inputEpoch;
@@ -507,7 +508,9 @@ async function dispatch(){
       $('conflict').hidden=limited;reportError(limited?messages.beta_work_limit:'Save refused. Your draft remains intact. Review the latest saved version.',edits===inputEpoch);}
     else if(e.status===422||e.status===413){pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;criteriaRefused(e,criteria);reportError('Save refused: '+(messages[e.message]??e.message.replaceAll('_',' '))+'. No clipping or partial save was performed.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');}
     else if(e.status===410){pending=null;$('uncertain').hidden=true;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
-    else{$('uncertain').hidden=false;status(e.message==='editor_rechecked'?'Access refreshed. Check the original save before retrying.':'Save outcome unknown. Keep this tab open and check the original request.');}
+    else{$('uncertain').hidden=false;
+      $('retry-save').hidden=e.message==='save_ticket_expired';
+      status($('retry-save').hidden?expiredSaveNotice:e.message==='editor_rechecked'?'Access refreshed. Check the original save before retrying.':'Save outcome unknown. Keep this tab open and check the original request.');}
     queueCapacity();return;}
   await acknowledged(data.saved);
 }
@@ -564,8 +567,14 @@ $('saved-context').onclick=()=>run(async()=>{ $('context-view').replaceChildren(
   showSavedContext($('context-view'),html);status(`Fresh server read of saved revision ${saved.revision}. Unsaved edits are excluded.`);
   $('context-view').focus({preventScroll:true});$('context-view').scrollIntoView({block:'start'});});
 $('refresh-work').onclick=()=>run(()=>openWork(work));
-$('resolve-save').onclick=()=>runWorkChange(async()=>{const r=await api('/api/work/'+work+'/resolve',pending);if(r.outcome==='saved')await acknowledged(r.saved);else status('The original request is not visible yet. Its outcome remains unknown; any explicit retry uses the same request and material.');});
-$('retry-save').onclick=()=>runWorkChange(dispatch);
+$('resolve-save').onclick=()=>runWorkChange(async()=>{
+  if(!pending)return;
+  const r=await api('/api/work/'+work+'/resolve',pending);
+  if(r.outcome==='saved')return acknowledged(r.saved);
+  $('retry-save').hidden=r.ticket_expired===true;
+  status($('retry-save').hidden?expiredSaveNotice:'The original request is not visible yet. Its outcome remains unknown. An explicit retry uses the same request and material.');
+});
+$('retry-save').onclick=()=>runWorkChange(()=>{if(!$('retry-save').hidden)return dispatch();});
 let reviewedWriting=null;
 function clearConflictReview(){
   reviewed=null;reviewedWriting=null;reviewedReleaseWaitCount=0;

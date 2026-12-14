@@ -664,6 +664,7 @@ async function finishReturn(response){
     catch(e){if(e.message!=='work_erased'&&e.message!=='work_not_found')throw e;}
     const stale=source?.fingerprint!==m.choice.selection.source_head.fingerprint||response.head.fingerprint!==m.expected.fingerprint;
     if(stale){const last=await api('/api/work/'+m.work_id+'/resolve',{ticket:m.ticket});if(last.outcome==='saved')return finishReturn(last);}
+    if(!stale&&response.ticket_expired)return expiredReturn();
     $('return-abandon').hidden=!stale;$('return-retry').hidden=stale;
     $('return-reenter-field').hidden=stale||!!returnPrepared||m.choice.decision!=='adapted';
     $('return-status').textContent=stale?'The original save was not recorded and its basis has changed. Release it before reassessing.':'No matching save observed. Only an explicit retry of this same ticket can save this draft.';return;
@@ -688,10 +689,16 @@ $('return-commit').onclick=()=>run(async()=>{
   sessionStorage.setItem(returnKey(work),JSON.stringify(marker));returnMarker=marker;$('return-fields').disabled=true;$('return-commit').hidden=true;$('return-recovery').hidden=false;
   await saveReturnDecision(p.work_id,p.body);
 });
+function expiredReturn(){
+  $('return-abandon').hidden=$('return-retry').hidden=$('return-reenter-field').hidden=true;
+  $('return-status').textContent=expiredSaveNotice;
+  status(expiredSaveNotice);
+}
 async function saveReturnDecision(id,body){
   let result;
   try{result=await api('/api/work/'+id+'/save',body);}
   catch(err){
+    if(!accessLost&&err.message==='save_ticket_expired')return expiredReturn();
     if(err.message==='beta_work_limit'){
       sessionStorage.removeItem(returnKey(work));returnMarker=returnPrepared=null;
       $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;

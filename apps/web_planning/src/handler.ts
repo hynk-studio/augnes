@@ -162,6 +162,11 @@ function savedPlanning(r:Revision){
   return {definition:r.definition,sources:r.sources,relations:r.relations,...(r.files!==undefined?{files:r.files}:{})};
 }
 function sealedPlanning(r:Revision){return {...savedPlanning(r),...(r.return_use?{return_use:r.return_use}:{})};}
+// Expiry prevents a future write. It cannot prove an earlier attempt failed.
+function resolvedSave(ticket:{expires:number},saved:Revision|undefined,head?:Revision){
+  return saved?{outcome:"saved",saved,head:headBinding(head)}:
+    {outcome:"unknown",saved:null,head:headBinding(head),ticket_expired:ticket.expires<Date.now()};
+}
 function draftFingerprint(input:Record<string,unknown>){
   const {ticket,expected,workspace_id,project_id,...draft}=input;
   return hash(canonical(draft));
@@ -717,7 +722,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(!t.draft_fingerprint||!t.payload_fingerprint)fail("bound_selection_ticket_required",409);
       const chain=await readWork(access,id),saved=chain.find(r=>r.request_key===t.request_key);
       if(saved && (!saved.return_use||hash(canonical(sealedPlanning(saved)))!==t.payload_fingerprint||saved.predecessor!==t.expected.fingerprint||saved.revision!==t.expected.revision+1))fail("altered_replay",409);
-      return json({outcome:saved?"saved":"unknown",saved:saved??null,head:headBinding(chain.at(-1))});
+      return json(resolvedSave(t,saved,chain.at(-1)));
     }
     exact(input,"workspace_id,project_id,ticket,definition,notes"+("material_edits" in input?",material_edits":"")+("files" in input?",files":"")+("scene" in input?",scene":"")+("return_choice" in input?",return_choice":""));
     const t=readTicket(access,input.ticket,id,action==="resolve");
@@ -739,7 +744,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
           checkReplayedOccurrences(head,input.material_edits);
           return json({outcome:"saved",saved:head,head:headBinding(head),noop:true});
         }
-        return json({outcome:"unknown",saved:null,head:headBinding(head)});
+        return json(resolvedSave(t,undefined,head));
       }
     }
     const {histories,snapshots}=await selectionHistories(access,id,input.material_edits);
@@ -760,7 +765,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     if(action==="resolve") {
       const observed=await readWork(access,id), resolved=observed.find(r=>r.request_key===t.request_key);
       if(resolved && resolved.request_fingerprint!==fingerprint)fail("altered_replay",409);
-      return json({outcome:resolved?"saved":"unknown",saved:resolved??null,head:headBinding(observed.at(-1))});
+      return json(resolvedSave(t,resolved,observed.at(-1)));
     }
     if(!previousRequest) {
       if(!sameBinding(headBinding(previous.at(-1)),t.expected))fail("conflict",409);

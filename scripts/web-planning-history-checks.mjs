@@ -226,7 +226,8 @@ export async function checkCumulativeHistory({start,client,newWork,save,edit,pas
    assert.equal((await server.mf.dispatchFetch(server.origin+'/api/drafts',{method:'POST',headers:{cookie:oldCsrf.cookies,origin:server.origin,'content-type':'application/json','x-csrf-token':oldCsrf.csrf},body:JSON.stringify(scope)})).status,403);
    assert.equal((await save(c,expired)).data.error,'save_ticket_expired');
    assert.equal((await c.request('/api/work/'+r.work_id+'/resolve',input.input)).data.saved.fingerprint,r.fingerprint,'original successful request reconciles after expiry');
-   assert.equal((await c.request('/api/work/'+r.work_id+'/resolve',expired.input)).data.outcome,'unknown');
+   const unresolved=(await c.request('/api/work/'+r.work_id+'/resolve',expired.input)).data;
+   assert.equal(unresolved.outcome,'unknown');assert.equal(unresolved.ticket_expired,true);
    input=await edit(c,r,'Fresh authorization after four days');input.input.files=r.files;
    r=(await save(c,input)).data.saved;assert.equal(r.revision,34);
    assert.deepEqual((await unchanged(server)).web_planning_revision.filter(v=>v.revision<=32),before.web_planning_revision);

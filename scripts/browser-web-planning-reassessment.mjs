@@ -177,6 +177,12 @@ const read=await c.savedFile(saved.saved.revision,process.argv[3]);if(read.text!
   await c.eval(`(async()=>{const p=${JSON.stringify(first)};await finishReassessment(p,await api('/api/work/'+p.work_id+'/reassessment-save',{ticket:p.ticket,intent:p.intent}));})()`);
   assert.deepEqual(await c.eval('reassessmentRows.map(p=>p.request_key)'),[second.request_key]);
   await set(c,'reassessment-pending',second.request_key);await c.eval("$('reassessment-pending').dispatchEvent(new Event('change'))");
+  // A check before the competing write becomes visible could still report
+  // an unknown outcome. Expiry by itself cannot authorize release.
+  c.beforeRequest={method:'POST',path:'/api/work/'+second.work_id+'/reassessment-resolve',response:{status:200,data:{outcome:'unknown',saved:null,head:second.expected,ticket_expired:true}}};
+  await click(c,'reassessment-check');await settled(c);assert.equal(c.beforeRequest,null);
+  assert(await c.eval("$('reassessment-retry').hidden&&$('reassessment-release').hidden&&$('reassessment-download').checkVisibility()&&$('reassessment-status').textContent.includes('expired')"));
+  assert.deepEqual(await c.eval('reassessmentPending'),second);
   await click(c,'reassessment-check');await settled(c);assert.equal(await c.eval("$('reassessment-release').hidden"),false);
   await click(c,'reassessment-release');await settled(c);assert.equal(await c.eval('reassessmentRows.length'),0);
   checks.push('Consumer reassessment: browser exact comparison/update and lost-ack recovery, independent authenticated CLI retention, fresh saved-state follow-up, responsive entry and operation-specific late acknowledgement');

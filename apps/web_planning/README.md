@@ -1485,7 +1485,10 @@ latest work leaves the saved revision acknowledged. **Refresh saved version**
 reads the work again without resubmitting the decision.
 
 After an unknown acknowledgement, **Check decision save** or `check-reassessment`
-reconciles that exact operation. Retry only its unchanged pending body. Browser
+reconciles that exact operation. Retry only its unchanged pending body while
+the ticket remains valid. After 24 hours the server can still confirm a
+commit. If the outcome is unknown and the ticket has expired, keep the
+pending download and continue checking. Expiry alone cannot release it. Browser
 recovery reuses the per-operation IndexedDB journal, scoped to the consuming
 project/work, and retains full private draft bytes until confirmed or explicitly
 released after a proven stale noncommit. Download them before release or loss of
@@ -3651,8 +3654,9 @@ predecessor for 24 hours. Same key/material returns the original revision;
 altered replay refuses. A save timeout/storage failure retains the draft and original
 request in the tab as **outcome unknown**. Check outcome explicitly; absence is
 not proof of failure. Retry explicitly with the same key/content. The bound
-outcome read remains possible after ticket expiry, but an expired ticket cannot
-write. Closing the tab can lose an unacknowledged local draft; reopen the server
+outcome read remains possible after ticket expiry. An unknown outcome with
+`ticket_expired: true` keeps the draft available for checking and removes
+the retry option for that ticket, including for return decisions. Closing the tab can lose an unacknowledged local draft; reopen the server
 list to inspect committed work. There is no automatic browser-storage backup.
 
 Once a save or outcome read acknowledges the exact revision, a later work-list

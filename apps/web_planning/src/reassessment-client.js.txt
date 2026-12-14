@@ -142,9 +142,25 @@ async function finishReassessment(p,result){
     chooseReassessment(rows,null);reassessmentPrepared=null;reassessmentEdited=false;
     await refreshAfterDecision(d,'reassessment-status',notice);
   }else if(!accessLost&&work===id&&reassessmentPending?.request_key===p.request_key){
+    if(result.outcome==='unknown'&&result.ticket_expired)return expiredReassessment();
     $('reassessment-retry').hidden=result.outcome!=='unknown';$('reassessment-release').hidden=result.outcome!=='not_saved';
     $('reassessment-status').textContent=result.outcome==='not_saved'?'This operation was not saved and its exact basis is no longer current. Preserve a download before releasing it.':'Save remains unknown. Preserve the pending bytes; only retry this exact operation.';
   }
+}
+function expiredReassessment(){
+  $('reassessment-retry').hidden=$('reassessment-release').hidden=true;
+  $('reassessment-status').textContent=expiredSaveNotice+' Download the pending decision to preserve an exact copy.';
+}
+async function submitReassessment(p){
+  let result;
+  try{result=await api('/api/work/'+p.work_id+'/reassessment-save',{ticket:p.ticket,intent:p.intent});}
+  catch(e){
+    if(accessLost||work!==p.work_id||reassessmentPending?.request_key!==p.request_key)return;
+    if(e.message==='save_ticket_expired')return expiredReassessment();
+    $('reassessment-status').textContent='Decision save not confirmed. Exact pending bytes are retained; check before replacing.';
+    throw e;
+  }
+  await finishReassessment(p,result);
 }
 $('reassessment-save').onclick=()=>run(async()=>{
   const p=reassessmentPrepared,epoch=reassessmentEpoch;if(!p||reassessmentRows.length||returnDecisionActive()||returnDraftBusy())return;
@@ -156,15 +172,12 @@ $('reassessment-save').onclick=()=>run(async()=>{
     if(accessLost||work!==p.work_id||epoch!==reassessmentEpoch)return;
     chooseReassessment(rows,p.request_key);$('reassessment-save').hidden=true;
     if(reassessmentPrepared!==p){$('reassessment-status').textContent='Prepared decision changed. Check the exact pending operation before replacing it.';return;}
-    let result;
-    try{result=await api('/api/work/'+p.work_id+'/reassessment-save',{ticket:p.ticket,intent:p.intent});}
-    catch(e){if(!accessLost)$('reassessment-status').textContent='Decision save not confirmed. Exact pending bytes are retained; check before replacing.';throw e;}
-    await finishReassessment(p,result);
+    await submitReassessment(p);
   }finally{reassessmentJournalActive=false;if(!accessLost)lockReassessmentFields();}
 });
 $('reassessment-pending').onchange=()=>chooseReassessment(reassessmentRows,$('reassessment-pending').value);
 $('reassessment-check').onclick=()=>run(async()=>{const p=reassessmentPending;if(p)await finishReassessment(p,await api('/api/work/'+p.work_id+'/reassessment-resolve',{ticket:p.ticket}));});
-$('reassessment-retry').onclick=()=>run(async()=>{const p=reassessmentPending;if(p&&!$('reassessment-retry').hidden)await finishReassessment(p,await api('/api/work/'+p.work_id+'/reassessment-save',{ticket:p.ticket,intent:p.intent}));});
+$('reassessment-retry').onclick=()=>run(async()=>{const p=reassessmentPending;if(p&&!$('reassessment-retry').hidden)await submitReassessment(p);});
 $('reassessment-release').onclick=()=>run(async()=>{const p=reassessmentPending;if(!p||$('reassessment-release').hidden)return;
   const r=await api('/api/work/'+p.work_id+'/reassessment-resolve',{ticket:p.ticket});if(r.outcome!=='not_saved'){await finishReassessment(p,r);return;}
   const rows=await reassessmentJournal(p.work_id,'delete',p);if(!accessLost&&work===p.work_id&&reassessmentPending?.request_key===p.request_key){chooseReassessment(rows,null);reassessmentPrepared=null;reassessmentEdited=false;$('reassessment-status').textContent='Unrecorded operation released. Inspect current evidence before another decision.';}

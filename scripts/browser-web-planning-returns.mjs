@@ -127,6 +127,11 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   // The work link now restores the exact saved edition without a second click.
   assert.deepEqual(await c.eval("({work,goal:saved?.definition.goal,base:binding(saved),recovery:$('return-recovery').checkVisibility()})"),
     {work:before.work,goal,base:before.base,recovery:true});
+  // Simulate expiry, then use the real fixture's outcome read to check
+  // that a live ticket can still retry without losing its recovery marker.
+  c.beforeRequest={method:'POST',path:'/api/work/'+before.work+'/resolve',response:{status:200,data:{outcome:'unknown',saved:null,head:before.base,ticket_expired:true}}};
+  await click(c,'return-resolve');await settled(c);assert.equal(c.beforeRequest,null);
+  assert(await c.eval("!!returnMarker&&$('return-retry').hidden&&$('return-abandon').hidden&&$('return-status').textContent.includes('expired')"));
   await click(c,'return-resolve');await settled(c);assert.equal(await c.eval("$('return-retry').checkVisibility()&&!$('return-abandon').checkVisibility()"),true);
   const lost=await barrier(c,'/api/work/'+before.work+'/save');await click(c,'return-retry');await lost.wait();await lost.release('disconnect');await settled(c);
   assert.equal(await c.eval("$('return-recovery').checkVisibility()"),true);assert.equal(await c.eval('saved.fingerprint'),before.base.fingerprint);
