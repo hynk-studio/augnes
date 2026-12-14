@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir,writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pendingSummaryReady } from './browser-web-planning-participation.mjs';
 
 // All journey writes below use ordinary forms. Local identity cookies simulate
 // separate admitted sign-ins; they do not demonstrate hosted adoption.
@@ -36,6 +37,7 @@ export async function browserCrossProjectContributions({owner,participant,local,
   await set(b,'own-title','B checks the notice');await set(b,'own-next',ownNext);
   const retaining=await barrier(b,api+'/retain');await click(b,'retain');await retaining.wait();await retaining.release('disconnect');assert.equal(await b.eval('pending.operation'),'retain');
   const retainedBody=await b.eval('pending');
+  await pendingSummaryReady(b,wait);
   await enter(b,link);assert.equal(await b.eval('pending'),null);
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',independent.project_id);
   const kept=await b.eval('ownWorks[0]'),ownLink=await b.eval("document.querySelector('#own-works a').href");
@@ -101,6 +103,7 @@ export async function browserCrossProjectContributions({owner,participant,local,
   b.beforeRequest={method:'POST',path:api+'/project-return-resolve',response:{status:200,data:{outcome:'saved'}}};
   await click(b,'check');await settled(b);
   assert.deepEqual(await b.eval('pending'),originalReturn,'a missing receipt scope cannot acknowledge the pending return');
+  await pendingSummaryReady(b,wait);
   await enter(b,link);assert.equal(await b.eval('pending'),null);
   assert.equal(await b.eval("!state.can_submit&&$('project-return-fields').matches(':disabled')"),true,'an answered request cannot submit another selected return');
   const sent=await b.eval('state.items[1]');assert.equal(sent.contributor.project.work.fingerprint,made.fingerprint);
@@ -130,6 +133,11 @@ export async function browserCrossProjectContributions({owner,participant,local,
   }
   // Make two consecutive revisions share a timestamp, then turn back the
   // clock without changing the persisted revision order.
+  // Replacing the worker script restarts the local listener for every tab.
+  // Verify both saved editors have finished their deferred capacity reads
+  // before either clock transition. A settled save alone is too early.
+  const checked=c=>wait(()=>c.eval("!capacityInFlight&&$('draft-capacity').dataset.state==='fits'"),'saved capacity before changing the clock');
+  await Promise.all([checked(writing),checked(owner)]);
   const instant=Date.now()+300000;
   const clock=`const OriginalDate=Date;globalThis.Date=class extends OriginalDate{constructor(...args){super(...(args.length?args:[${instant}]));}static now(){return ${instant};}};\n`;
   try{
@@ -138,6 +146,7 @@ export async function browserCrossProjectContributions({owner,participant,local,
     await shareDecision('declined','Second response at the same time.');
     await checkLatest('Second response at the same time.');
     assert.equal(await b.eval("new Set([...$('feedback').querySelectorAll('article')].map(r=>r.dataset.recordedAt)).size"),1);
+    await checked(owner);
   }finally{await local.setOptions({script:local.code});}
   await shareDecision('deferred','Last response after the clock moved back.');
   await checkLatest('Last response after the clock moved back.');

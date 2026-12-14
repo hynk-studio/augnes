@@ -184,18 +184,19 @@ async function checkCapacityCorrection({a,b,local,folder,seed,enter,click,set,se
   checks.push('6 MiB original and different 3 MiB return preserve the draft across reload. Verified recovery bytes, explicit 1 MiB replacement, one new key and saved receipt after a lost response.');
 }
 
+// Losing a save response reveals the first monospace pending summary.
+// Do not navigate away during its font request. A completed API call
+// alone does not establish that the recovery copy has been rendered.
+export async function pendingSummaryReady(c,wait){
+  await wait(()=>c.eval(`(()=>{
+    const summary=document.getElementById('pending-summary');
+    if(!summary?.checkVisibility()||!pending?.request_key||!summary.textContent.includes(pending.request_key))return false;
+    const style=getComputedStyle(summary);
+    return document.fonts.check(style.fontSize+' '+style.fontFamily,summary.textContent);
+  })()`),'rendered pending return before participant navigation');
+}
+
 export async function browserParticipation({owner,participant,local,root,click,set,settled,wait,navigate,barrier,checks,publication}){
-  // Losing a save response reveals the first monospace pending summary.
-  // Do not navigate away during its font request. A completed API call
-  // alone does not establish that the recovery copy has been rendered.
-  async function pendingSummaryReady(c){
-    await wait(()=>c.eval(`(()=>{
-      const summary=document.getElementById('pending-summary');
-      if(!summary?.checkVisibility()||!summary.textContent)return false;
-      const style=getComputedStyle(summary);
-      return document.fonts.check(style.fontSize+' '+style.fontFamily,summary.textContent);
-    })()`),'rendered pending return before participant navigation');
-  }
   const origin=local.origin,folder=path.join(root,'participant-cli');await mkdir(folder,{mode:0o700});
   const seed=await owner.eval(`(async()=>{
     const first=await api('/api/drafts',{}),base='/api/work/'+first.work_id;
@@ -327,7 +328,7 @@ export async function browserParticipation({owner,participant,local,root,click,s
   await set(p,'replacement',returned);await set(p,'message','Corrected the arrival and accessible entrance.');await set(p,'next','Confirm the room and publish the notice.');
   const lost=await barrier(p,'/api/participation/'+id+'/save');await click(p,'send');await lost.wait();await lost.release('disconnect');
   assert.equal(await p.eval('!!pending'),true);assert.equal(await p.eval("$('recovery').checkVisibility()"),true);
-  await pendingSummaryReady(p);
+  await pendingSummaryReady(p,wait);
   // Reload the same participant context: IndexedDB supplies the exact prior
   // return, and only resolution is sent. No replacement answer is generated.
   await navigate(p,link);await wait(()=>p.eval("typeof state!=='undefined'&&!!state&&!busy&&!pending"),'participant reconciles saved return');
@@ -388,7 +389,7 @@ export async function browserParticipation({owner,participant,local,root,click,s
   await set(recovery,'message','Room confirmed.');await set(recovery,'review','The confirmed room is Room B.');await set(recovery,'next','Owner: check the booking.');
   const interrupted=await barrier(recovery,'/api/participation/'+recoveryGrant.id+'/save');await click(recovery,'send');await interrupted.wait();await interrupted.release('disconnect');
   await settled(recovery);const pendingCopy=await recovery.eval('pending');assert(pendingCopy);
-  await pendingSummaryReady(recovery);
+  await pendingSummaryReady(recovery,wait);
   await owner.eval(`api('/api/work/'+${JSON.stringify(seed.work_id)}+'/participation/revoke',{grant_id:${JSON.stringify(recoveryGrant.id)}})`);
   await navigate(recovery,recoveryGrant.link);await wait(()=>recovery.eval("document.getElementById('recover')?.hidden===false"),'ended access local recovery');
   assert.match(await recovery.eval('document.body.innerText'),/saved status is unknown/);
