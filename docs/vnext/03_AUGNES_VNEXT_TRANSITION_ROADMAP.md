@@ -3694,6 +3694,13 @@ These are forward questions, not claims that supporting mechanics prove them:
   eliminating a false explanation? More analyses, artifacts, subtasks, tests,
   documents or persuasive critiques alone do not show progress. Preparation
   may have delayed value; this is not an automatic stop gate.
+  After a handoff, can a successor recognize a counterexample yet keep
+  spending effort on the same unsupported fix? First check whether the
+  evidence reached the successor and was understood. If the next action
+  still stalls, [compare ways to present the prior strategy](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#strategy-recovery-after-a-handoff)
+  while preserving the goal, verified findings and constraints. Include cases
+  where continuing or withholding judgment is warranted. This remains a
+  research question within P3/P4 and the existing P5 handoff evaluation.
 - **P4 / P5 — recombining experience:** can useful components from different
   tasks be composed for new conditions while irrelevant components are omitted?
   Candidates include aligning source time/applicability, choosing the cheapest

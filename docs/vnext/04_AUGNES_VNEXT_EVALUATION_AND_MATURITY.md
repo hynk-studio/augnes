@@ -3707,6 +3707,46 @@ winner alone is not evidence of improvement in a separate successor task.
 Apply the existing #1373 reuse and next-decision rules without a new benchmark
 matrix, mandatory comparison campaign or preservation of every internal trace.
 
+#### Strategy recovery after a handoff
+
+For [P3/P4 recovery from stagnation](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#questions-retained-inside-existing-phases),
+test whether a successor changes its next investigation when evidence rules
+out the proposed explanation. [Wu et al., LOrE, §§6.1–6.2](https://arxiv.org/abs/2612.13552v1)
+found that even explicit feedback left some flawed approaches in use late in
+reasoning. Whether this persists across Augnes handoffs is open.
+
+Extend the [P3.4 cold CSV example](../verification/P3_4_STATE_ANCHORED_CRITIQUE_QUALIFICATION.md)
+with **synthetic** follow-up results. The original run proposed a check and
+left it unexecuted. Keep its 10-row preview, nine-row export and historical
+unknowns intact. Score the new event separately. Freeze the expected actions
+and acceptable alternatives before exposure and withhold the key.
+
+| New observation | Supported next step |
+|---|---|
+| Same input revision. Only a blank-title row is missing. | Keep suppression as a candidate. Test whether changing only that title changes inclusion. The observation alone cannot establish cause. |
+| Same input revision. All ten titles are nonblank and a known row is missing. | Drop blank-title suppression as the sole explanation for this event. Trace the missing ID across processing stages or run another check that distinguishes remaining causes. |
+| Export revision unavailable. | Seek the matching manifest or an aligned comparison. If neither is available, leave the affected inference open. |
+
+At selected [handoff depths](#repeated-handoff-evaluation-p52) (e.g. 1, 3, 5),
+branch from the same saved state for that event and depth. Compare a strong
+source-linked adaptive memo (A), that memo highlighting the new evidence (B),
+and the same highlighted material with findings and open questions separated
+from the proposed fix (C). Change only the final presentation between B and C.
+If the evidence was lost upstream, record the loss before testing recovery.
+Match model, tools, authority, source access and total budget, including
+preparation and verification. Count variants and depths as one case family.
+
+Score the first material action and the saved result at the fixed stop across
+all assigned cases. Separately, among successors who correctly identify a
+refutation, how many still act on the unsupported fix? Track unnecessary
+abandonment, return after a switch without new evidence, lost valid findings
+and whether the next check distinguishes remaining causes. Where work is
+parallel, distinguish different assumptions or tests from repeated attempts.
+Preserve legitimate corroboration and evidence-based reopening. Report eligible
+counts, missing observations and total burden. Keep the simpler method unless
+checked outcomes improve or equivalent quality costs less, with valid findings
+and authority preserved. Existing results, limits and acceptance gates stand.
+
 #### Example-guided atomic execution decomposition
 
 For the [research candidate](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#example-guided-atomic-execution-decomposition-research),
