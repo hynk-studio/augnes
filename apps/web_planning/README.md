@@ -1792,8 +1792,11 @@ selection; it does not contact anyone. The link is not a bearer credential.
 The recipient signs in through the configured verified ingress using their own
 identity. The owner can revisit these records and choose **End access**.
 
-If the response is lost, keep the tab open. The form stays locked. **Check link
-outcome** reads the access records. Follow **More access records** if needed.
+If the response is lost, keep the tab open. **Refresh saved version** and
+reopening the request in this page retain its locked selection and original
+expiry. Closing or reloading the browser page can lose this in-memory request.
+**Check link outcome** reads the access records. Follow **More access records**
+if needed. An unsuccessful check leaves the request locked.
 **Retry same participant link** uses the exact original request, including its
 expiry. If the record hasn't appeared, **Edit as a new link** starts a separate
 draft after confirmation. The first request may still complete. Check the
@@ -2377,8 +2380,10 @@ continue to use the same owners. Native and Web stores remain independent.
    `.markdown` files in ordinary work. **File name → Add writing** adds a new
    source file. This does not import host conversations or generate summaries.
 4. If another tab saved first, keep the refused draft. **Review latest saved
-   version** shows the latest original text beside the retained draft. Starting
-   another review clears the previous choice. **Use reviewed version as save base**
+   version** shows the current original and any other saved text that the
+   draft would replace or leave out. Check all of them, including files you
+   edited earlier. Opening another file or scene clears the previous choice.
+   Review again before selecting a base. **Use reviewed version as save base**
    becomes available only after the saved context and any original text finish
    loading together. Choose that base, revise the draft if needed, then Save.
    No automatic merge or retry occurs. Unknown-save recovery retains the original

@@ -689,11 +689,18 @@ $('editor').addEventListener('click', event => {
   }
 }, true);
 
+// The owner's authenticated document can render the same request repeatedly.
+// Keep unacknowledged inputs in memory, separate from the replaceable form.
+const pendingGrants=new Map();
+function forgetWorkGrants(id){
+  for(const [key,entry] of pendingGrants)if(entry.input.request.work_id===id)pendingGrants.delete(key);
+}
 // Request disclosure is immutable; editing work later never changes this grant.
 function addGrantControls(article,item){
   const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Participant access for this request';details.append(summary);
   const panel=document.createElement('div');details.append(panel);article.append(details);
-  let loaded=false,pendingGrant=null;
+  const key=item.ref.work_id+':'+item.ref.fingerprint;
+  let loaded=false;
   details.ontoggle=()=>{if(!details.open||loaded)return;loaded=true;
     const betaAuthor=!!document.querySelector('meta[name="beta-author"]');
     returnText(panel,betaAuthor?'Select the files to share. Include any due date and participation terms in the return conditions. Send the saved link to the named recipient.':'Choose exact originals and the brief to disclose. The recipient uses their own verified login. Access grants do not invite or contact anyone.');
@@ -704,6 +711,19 @@ function addGrantControls(article,item){
     const days=field('Access duration in days (1–90)','number','7');days.min='1';days.max='90';
     const selections=item.files.map((f,index)=>{const l=document.createElement('label'),el=document.createElement('input');el.type='checkbox';el.checked=!betaAuthor && f.name!==returnTermsFilename;l.append(el,document.createTextNode(f.name+' · '+f.digest));fields.append(l);return {el,index};});
     const path='/api/work/'+item.ref.work_id+'/participation';
+    const original=pendingGrants.get(key);
+    let pendingGrant=original?.input??null;
+    if(pendingGrant){
+      recipient.value=pendingGrant.recipient;
+      brief.value=pendingGrant.brief;
+      next.value=pendingGrant.next_action;
+      days.value=original.days;
+      for(const {el,index} of selections)el.checked=pendingGrant.indices.includes(index);
+    }
+    function release(){
+      if(pendingGrants.get(key)?.input===pendingGrant)pendingGrants.delete(key);
+      pendingGrant=null;
+    }
     const records=document.createElement('div'),notice=document.createElement('p');
     notice.setAttribute('role','status');
     const refresh=returnButton('Refresh access records',()=>show());
@@ -713,7 +733,7 @@ function addGrantControls(article,item){
     const edit=returnButton('Edit as a new link',()=>{
       if(!pendingGrant||edit.hidden)return;
       if(!confirm('The original link could still be saved. A new link cannot replace or end that access. Start a separate draft?'))return;
-      pendingGrant=null;
+      release();
       controls('New draft. Review the files and recipient before creating a separate link. Check access records for any late result.');
     });
     function controls(message,allowNew=false){
@@ -746,7 +766,7 @@ function addGrantControls(article,item){
         controls('The saved access record does not match this request. Check the records before sharing any link.');
         return;
       }
-      pendingGrant=null;
+      release();
       controls(g.revoked_at?'This participant link was saved and its access has ended.':'Participant link saved. No invitation was sent.');
       status(notice.textContent);
     }
@@ -769,6 +789,7 @@ function addGrantControls(article,item){
     }
     async function submitGrant(input){
       const retrying=!!pendingGrant;
+      if(!retrying)pendingGrants.set(key,{input,days:days.value});
       pendingGrant=input;
       controls('Saving this exact participant link…');
       let savedGrant;
@@ -776,7 +797,7 @@ function addGrantControls(article,item){
       catch(e){
         if(accessLost)throw e;
         if(!retrying&&(e.status===422||['refresh_required','exchange_already_answered','beta_grant_limit'].includes(e.message))){
-          pendingGrant=null;controls('This request was refused.');throw e;
+          release();controls('This request was refused.');throw e;
         }
         controls('Link outcome unknown. Keep this tab open. Check the original request or retry the same recipient, files, brief and expiry.');
         status(notice.textContent);return;
@@ -790,7 +811,7 @@ function addGrantControls(article,item){
       await submitGrant({grant_id:crypto.randomUUID(),request:item.ref,expected:exchangeState.head,recipient:recipient.value,brief:brief.value,next_action:next.value,
         indices:selections.filter(v=>v.el.checked).map(v=>v.index),expires:Date.now()+Number(days.value)*86400000});
     }));
-    controls('');
+    controls(pendingGrant?'Link outcome unknown. Check access records or retry the original request.':'');
     panel.append(fields,notice,refresh,retry,edit,records);run(show);
   };
 }

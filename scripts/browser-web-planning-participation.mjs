@@ -220,6 +220,18 @@ export async function browserParticipation({owner,participant,local,root,click,s
   async function press(label){await pressWithoutWaiting(label);await settled(owner);}
   const grants=()=>owner.eval("api('/api/work/'+work+'/participation').then(r=>r.grants)");
   await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'access controls');
+  async function refreshGrant(failRead){
+    await click(owner,'refresh-work');await settled(owner);
+    if(failRead)owner.beforeRequest={path:accessPath,method:'GET',unavailable:true};
+    await owner.eval("[...document.querySelectorAll('#exchange-list summary')].find(e=>e.textContent==='Participant access for this request').click()");
+    await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'reopened access controls');
+    if(failRead)assert.equal(owner.beforeRequest,null);
+    assert(await locked());
+    assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].some(b=>b.checkVisibility()&&b.textContent==='Retry same participant link')"));
+    const {recipient,brief,next_action,indices}=creates.at(-1);
+    assert.deepEqual(await owner.eval("[...document.querySelectorAll('#exchange-list fieldset input,#exchange-list fieldset textarea')].map(el=>el.type==='checkbox'?el.checked:el.value)"),
+      [recipient,brief,next_action,'7',indices.includes(0),indices.includes(1)]);
+  }
   owner.handlers.push(observe);
   try{
     await grantField('Recipient email',participantEmail);
@@ -235,7 +247,12 @@ export async function browserParticipation({owner,participant,local,root,click,s
     await press('Check link outcome');
     assert(await locked());
     assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Edit as a new link').hidden"));
-    await press('Check link outcome');
+    await refreshGrant(false);
+    assert.equal(creates.length,1);
+    const cancel=m=>{if(m.method==='Page.javascriptDialogOpening')void owner.send('Page.handleJavaScriptDialog',{accept:false});};
+    owner.handlers.push(cancel);
+    try{await press('Edit as a new link');}finally{owner.handlers.splice(owner.handlers.indexOf(cancel),1);}
+    assert(await locked());
     const confirm=m=>{if(m.method==='Page.javascriptDialogOpening')void owner.send('Page.handleJavaScriptDialog',{accept:true});};
     owner.handlers.push(confirm);
     try{await press('Edit as a new link');}finally{owner.handlers.splice(owner.handlers.indexOf(confirm),1);}
@@ -256,6 +273,9 @@ export async function browserParticipation({owner,participant,local,root,click,s
       await pressWithoutWaiting('Retry same participant link');
       await held.wait();await held.release('disconnect');
       assert(await locked());assert.deepEqual(creates[2],creates[1]);
+      await refreshGrant(true);
+      await press('Create participant link');assert.equal(creates.length,3);
+      assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Edit as a new link').hidden"));
       await press('Check link outcome');
       assert.equal(creates.length,3);
     }else assert.equal(creates.length,2);
@@ -264,6 +284,7 @@ export async function browserParticipation({owner,participant,local,root,click,s
     assert.equal(rows[0].id,creates[1].grant_id);assert.equal(rows[0].disclosure.brief,brief);
     assert.deepEqual(rows[0].disclosure.files.map(f=>f.original.file.name),['notice.md']);
     assert.equal(rows[0].expires,creates[1].expires);
+    checks.push('Refreshing the saved work retains one exact pending link through empty or failed record reads, including cancellation of a separate draft.');
     checks.push('Unconfirmed access locks the original selection. A new draft changes the selection and ID. '+
       (publication?'One matching link is acknowledged directly.':'An exact retry preserves the body and a lost response resolves to one matching link.'));
   }finally{owner.handlers.splice(owner.handlers.indexOf(observe),1);}
