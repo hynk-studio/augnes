@@ -2147,6 +2147,20 @@ and retain the basis for selective later reconsideration. Reuse existing expecta
 outcome and agenda/re-entry owners; this adds no separate framework, study
 allocation, phase or completion gate and reopens no completed study.
 
+**Research question for L1 re-entry.** Can a successor discover a
+correction and update every output that used the changed value, even when
+the overall decision holds? The [selective report](#current-p31--p52--selective-reporting-consumer)
+follows a declared dependency chain. The [Web reassessment test](../../scripts/web-planning-reassessment-checks.mjs)
+supplies two consumers' decisions and checks their separate effects. Neither
+exercise establishes that a successor can find the affected uses unaided.
+
+When this question matters, trace an output back to its source revision,
+then follow the corrected value forward to its uses. Check what a fresh
+executor finds, revises and reopens through ordinary authorized paths using
+the [paired report cases](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#corrections-across-dependent-outputs).
+Target the first demonstrated gap in discovery, judgment or application.
+Keep the existing path if it suffices. Work order and allocations stay unchanged.
+
 [WikiSkill](https://arxiv.org/html/2608.27454v1) and
 [REM](https://arxiv.org/html/2610.27377v1) inform the compact-method/source-reading
 question; [ProactMem](https://arxiv.org/html/2610.36967v1) informs event relevance.
