@@ -1,7 +1,7 @@
 import { isOrdinarySuccessorRevisionV01, reconstructOrdinarySuccessorRevisionsV01 } from "./authored-successor-revision";
 import { ProjectWorkPacketHistoryReadErrorV01, readProjectWorkPacketHistoryV01, readProjectWorkPacketProjectionInputsV01 } from "./project-work-packet-history";
-import { isStatelessTerminalSuccessor, inspectStatelessTerminalSuccessor, terminalAuthorshipKey } from "./stateless-terminal-authorship";
-import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "./stateless-review-disposition";
+import { isStatelessTerminalSuccessor, reconstructStatelessTerminalSuccessor, terminalAuthorshipKey } from "./stateless-terminal-authorship";
+import { isStatelessReplacement, reconstructStatelessReplacement, statelessReplacementIdempotencyKey } from "./stateless-review-disposition";
 import { AUTHORED_SUCCESSOR_TASK_V01 } from "@/lib/vnext/authored-successor-task";
 import { indexAuthoredSuccessorPredecessorsV01, reconstructAuthoredSuccessorV01, isStandaloneAuthoredSuccessorV01, authoredSuccessorPacketIdempotencyKeyV01, type AuthoredSuccessorPacketLineageV01 } from "./authored-successor-task";
 import type Database from "better-sqlite3";
@@ -267,8 +267,8 @@ export interface VNextOperatorPilotOperationalContinuationPacketLineageInspectio
 }
 
 export type VNextOperatorPilotPacketLineageInspectionV01 =
-  | ReturnType<typeof inspectStatelessTerminalSuccessor>
-  | ReturnType<typeof inspectStatelessReplacement>
+  | ReturnType<typeof reconstructStatelessTerminalSuccessor>
+  | ReturnType<typeof reconstructStatelessReplacement>
   | { lineage_kind: "bounded_preparation"; packet: TaskContextPacketV01; prior_packet: { packet_id: string; packet_fingerprint: string }; projection_current: boolean; source_transition_receipt: null }
   | AuthoredSuccessorPacketLineageV01
   | VNextOperatorPilotTransitionPacketLineageInspectionV01
@@ -513,6 +513,15 @@ export function inspectVNextOperatorPilotPacketLineageV01(
   return db.transaction(() => inspectPacketLineageInsideReadV01(db, input, packetLineageReadersInsideReadV01(db, input.config)))();
 }
 
+/** Exact historical focus only. A packet may be an ancestor of the result
+ * displayed by continuity. Use the same rules for both read-only views. */
+export function inspectOperatorPacketForDisplayV01(
+  db: Database.Database,
+  input: Parameters<typeof inspectVNextOperatorPilotPacketLineageV01>[1],
+): VNextOperatorPilotPacketLineageInspectionV01 {
+  return db.transaction(() => inspectPacketLineageInsideReadV01(db, input, packetLineageReadersInsideReadV01(db, input.config, "display")))();
+}
+
 /** Current-work projection owns this synchronous read transaction. Its lazy
  * revision result (including failure) is private to the batch: no callback,
  * session handle or cached result can cross a write, request, scope or database.
@@ -621,12 +630,13 @@ function packetLineageReadersInsideReadV01(db: Database.Database, config: VNextL
     : { records: readProjectWorkPacketHistoryV01(db, config), transition: null };
   let predecessors: Set<string> | undefined;
   const authoredPredecessors = () => predecessors ??= indexAuthoredSuccessorPredecessorsV01(readHistory().records);
+  const inspectPrior = (prior: AuthoredSuccessorPacketLineageV01["prior_packet"]): VNextOperatorPilotPacketLineageInspectionV01 =>
+    inspectPacketLineageInsideReadV01(db, { ...prior, config }, readers);
   const inspectAuthored = (packet: TaskContextPacketV01): AuthoredSuccessorPacketLineageV01 =>
-    reconstructAuthoredSuccessorV01(db, { config, packet },
-      prior => inspectPacketLineageInsideReadV01(db, { ...prior, config }, readers),
-      id => authoredPredecessors().has(id));
+    reconstructAuthoredSuccessorV01(db, { config, packet }, inspectPrior, id => authoredPredecessors().has(id));
   const readers = {
     readHistory,
+    inspectPrior,
     inspectAuthored,
     assertSchema() {
       if (schemaChecked) return;
@@ -673,8 +683,8 @@ function inspectLoadedLineageV01(
 ): VNextOperatorPilotPacketLineageInspectionV01 {
   const currentEntries = readers.validateSemanticState();
   const { readRevision } = readers;
-  if (isStatelessTerminalSuccessor(packet)) return inspectStatelessTerminalSuccessor(db, { config: input.config, packet });
-  if (isStatelessReplacement(packet)) return inspectStatelessReplacement(db, { config: input.config, packet });
+  if (isStatelessTerminalSuccessor(packet)) return reconstructStatelessTerminalSuccessor(db, { config: input.config, packet }, readers.inspectPrior);
+  if (isStatelessReplacement(packet)) return reconstructStatelessReplacement(db, { config: input.config, packet }, readers.inspectPrior);
   if (packet.compatibility.source_contracts.includes(PROSPECTIVE_PREPARATION_PACKET)) {
     const grantRef = packet.capability_grant?.grant_external_ref;
     if (!grantRef?.source_ref) throw continuityError("prospective_preparation_grant_missing", 409);
@@ -691,7 +701,7 @@ function inspectLoadedLineageV01(
       throw continuityError("prospective_preparation_authorization_conflict", 409);
     // Authorization's source reader requires a null-grant authored packet, so
     // this recursion cannot follow another preparation or an authority cycle.
-    const prior = inspectPacketLineageInsideReadV01(db, { config: input.config, ...work.source_packet }, readers);
+    const prior = readers.inspectPrior(work.source_packet);
     const expected = buildBoundedAutomationTaskContextPacketV01({ ...input.config, source_packet: prior.packet, work, grant,
       work_ref: createAutomationWorkRefV01(work), grant_ref: createBoundedAutomationGrantRefV01(grant), generated_at: packet.generated_at });
     if (canonicalizeProtocolValueV01(expected) !== canonicalizeProtocolValueV01(packet)) throw continuityError("prospective_preparation_packet_conflict", 409);

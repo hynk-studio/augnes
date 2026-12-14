@@ -224,19 +224,27 @@ export interface StatelessReplacementLineage {
   prior_packet: { packet_id: string; packet_fingerprint: string }; projection_current: boolean; source_transition_receipt: null;
 }
 export function inspectStatelessReplacement(db: Database.Database, input: { config: Config; packet: TaskContextPacketV01 }): StatelessReplacementLineage {
+  return reconstructStatelessReplacement(db, input, prior => inspectVNextOperatorPilotPacketLineageV01(db, { ...prior, config: input.config }));
+}
+
+export function reconstructStatelessReplacement(
+  db: Database.Database,
+  input: { config: Config; packet: TaskContextPacketV01 },
+  inspectPrior: (prior: StatelessReplacementLineage["prior_packet"]) => ReturnType<typeof inspectVNextOperatorPilotPacketLineageV01>,
+): StatelessReplacementLineage {
   const { packet, config } = input, m = replacementMaterial(packet);
   const run = readRun(db, config, m.disposition.run_id), d = readStatelessDisposition(db, config, run);
   check(d && d.fingerprint === m.disposition.disposition_fingerprint && d.binding.packet_id === m.prior_packet.packet_id && d.binding.packet_fingerprint === m.prior_packet.packet_fingerprint, "replacement_disposition_changed");
   const prior = packetFrom(db, config, m.prior_packet.packet_id, m.prior_packet.packet_fingerprint);
   check(packet.generated_at >= d.at && packet.generated_at > prior.generated_at, "replacement_time_invalid");
   sessionAt(db, config, m.session_id, packet.generated_at, m.operator_id);
-  const lineage = inspectVNextOperatorPilotPacketLineageV01(db, { config, ...m.prior_packet });
+  const lineage = inspectPrior(m.prior_packet);
   let resumed: TaskContextPacketV01 | undefined;
   if (m.resumes_packet) {
     const old = packetFrom(db, config, m.resumes_packet.packet_id, m.resumes_packet.packet_fingerprint);
     check(isStatelessReplacement(old) && old.expires_at !== null && old.generated_at < packet.generated_at, "replacement_resume_invalid");
     check(!replacementMaterial(old).resumes_packet && same(replacementDefinition(replacementMaterial(old)), replacementDefinition(m)), "replacement_resume_changed");
-    inspectStatelessReplacement(db, { config, packet: old });
+    reconstructStatelessReplacement(db, { config, packet: old }, inspectPrior);
     assertReplacementUnadmitted(db, config, old);
     resumed = old;
   }

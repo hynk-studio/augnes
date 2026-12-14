@@ -1,7 +1,7 @@
 import { createRecoveryBackup, RECOVERY_DATABASE_PAYLOAD } from "./recovery-backup.mjs";
 import { inspectRecoveryDatabaseFile } from "./runtime-database-bootstrap.mjs";
 import assert from "node:assert/strict";
-import { applyBeforeSpecialSuccessor } from "./semantic-successor-checks";
+import { applyBeforeSpecialSuccessor as applyReviewedChange, assertLegacyAuthoredHistory } from "./semantic-successor-checks";
 import { mkdtempSync, mkdirSync, realpathSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -285,7 +285,7 @@ async function testHost(hostCase: "disqualified" | "semantic" | "standard") {
     assert.equal(hash(canonical(sealed(packet.generated_at))), hash(canonical(sealed(current))));
     assert.notEqual(sealed(at(60_001)).suggested_next_action, sealed(current).suggested_next_action);
     const change = hostCase === "semantic"
-      ? applyBeforeSpecialSuccessor(db, config, credential, now,
+      ? applyReviewedChange(db, config, credential, now,
           ms => { current = new Date(Date.parse(current) + ms).toISOString(); })
       : null;
     if (change) {
@@ -599,12 +599,17 @@ async function testHost(hostCase: "disqualified" | "semantic" | "standard") {
     // into the ordinary authenticated successor writer and its fresh GuideBrief.
     current = at(21_000);
     const preview = previewResultReview(settled.receipt_id);
-    const { packet: successor } = await defineAuthoredSuccessorTaskV01(db, { config, credential, request: preview.request, clock: { now } });
+    const { packet: successor, session_admission } = await defineAuthoredSuccessorTaskV01(db, { config, credential, request: preview.request, clock: { now } });
     const successorInput = readAgendaInput(readSelectedWorkSources(successor), current)!;
     assert.equal(judgeAgenda(successorInput, current).action, "retain");
     assert.match(prospectiveGuidance(successor, current)!, /release recommendation/);
     assert.equal(successor.capability_grant, null, "Result reuse grants no subsequent execution");
     assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    // A preparation can link a pre-execution revision to an ordinary task.
+    // Only that later task receives a fresh review and semantic result.
+    const { direct } = applyReviewedChange(db, config, session_admission.credential, now,
+      ms => { current = new Date(Date.parse(current) + ms).toISOString(); });
+    assertLegacyAuthoredHistory(db, config, direct, successor);
     console.log(JSON.stringify({ prospective_reentry: "pass", production_path: "ordinary initial authoring -> selected-source revision with null grant -> authenticated authorization preview and opt-in -> authenticated arm -> durable due wake -> atomic grant/native admission -> two real file reads -> receipt -> result event -> retained judgment -> ordinary successor",
       fixture: "constructed_exposed", model_calls: 0, inspection_runs: 1, ordinary_model_use: "not_run_no_authorized_case", comparative_usefulness: "not_run" }));
   } finally { await host?.live.shutdown(); db?.close(); rmSync(root, { recursive: true, force: true }); }

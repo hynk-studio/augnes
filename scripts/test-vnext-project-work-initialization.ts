@@ -1,7 +1,6 @@
 import { assertReceiptProvenance } from "./native-host-receipt-provenance-checks";
 import { insertLegacySemanticSiblingFixture } from "./legacy-semantic-sibling-fixture";
-import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
-import { PROJECT_WORK_HISTORY_READ_BUDGET_V01, readProjectWorkPacketHistoryV01 } from "../lib/vnext/runtime/project-work-packet-history";
+import { assertLegacyAuthoredHistory } from "./semantic-successor-checks";
 import { captureProjectWorkInput, captureProjectWorkFile, projectWorkSeedBytes } from "./project-work-comparison-capture.mjs";
 import { assertOptionalExpectationDeparture } from "./work-expectation-departure-checks";
 import { assertFreshProjectWorkSemanticStateReadsV01 } from "./project-work-semantic-state-read-checks";
@@ -79,7 +78,6 @@ import {
 import {
   createTaskContextPacketFingerprintV01,
   deriveTaskContextPacketIdV01,
-  buildTaskContextPacketV01,
   validateTaskContextPacketV01,
 } from "../lib/vnext/task-context-packet";
 import {
@@ -127,7 +125,7 @@ import { buildAIWorkplaneResultViewV01 } from "../lib/vnext/ai-workplane/ai-work
 import { readVNextOperatorPilotSemanticReviewV01, recordVNextOperatorPilotReviewDecisionV01 } from "../lib/vnext/runtime/operator-pilot-review-material";
 import { prepareVNextOperatorPilotSemanticCommitPreviewV01, confirmVNextOperatorPilotSemanticCommitV01, applyVNextOperatorPilotReviewedSemanticTransitionV01 } from "../lib/vnext/runtime/operator-pilot-semantic-transition";
 import { createEpisodeDeltaCandidateFingerprintV01 } from "../lib/vnext/review-decision";
-import { inspectOperatorContinuityForDisplayV01, inspectVNextOperatorPilotPacketLineageV01, projectVNextOperatorPilotContinuityV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
+import { inspectVNextOperatorPilotPacketLineageV01, projectVNextOperatorPilotContinuityV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
 import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
 import { readSharedProjectInspectorV01 } from "../lib/vnext/runtime/shared-project-inspector";
 import type { EpisodeDeltaProposalV01 } from "../types/vnext/episode-delta-proposal";
@@ -2692,50 +2690,6 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
       console.log(JSON.stringify({ persisted_continuation: scenario, elapsed_ms: performance.now() - started, fake_host_launches: fakeLaunches, model_calls: 0 }));
     }
   }
-}
-
-/** Model the old writer in a disposable copy. Insert generic inputs between
- * the real authenticated revision and its unmodified semantic output. */
-function assertLegacyAuthoredHistory(source: Database.Database, config: VNextLocalOperatorPilotConfigV01, output: TaskContextPacketV01) {
-  const db = new Database(source.serialize());
-  try {
-    const bytes = (p: TaskContextPacketV01) => Buffer.byteLength(JSON.stringify(p));
-    const at = Date.parse(output.generated_at);
-    const input: typeof genericCliBuilderInputFixture = JSON.parse(JSON.stringify(genericCliBuilderInputFixture)
-      .replaceAll(genericCliBuilderInputFixture.generated_at, new Date(at - 1).toISOString())
-      .replaceAll(genericCliBuilderInputFixture.expires_at, new Date(at + 60_000).toISOString()));
-    const filler = (n: number, size = 0) => buildTaskContextPacketV01({
-      ...input, workspace_id: config.workspace_id, project_id: config.project_id,
-      task: { ...input.task, goal: `Earlier input ${n}: ${"가".repeat(Math.floor(size / 3))}${"x".repeat(size % 3)}` },
-    });
-    const limit = PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes;
-    const original = readProjectWorkPacketHistoryV01(db, config);
-    assert.equal(original.at(-1)?.record_id, output.packet_id);
-    assert(original.at(-2)!.created_at < input.generated_at && input.generated_at < output.generated_at);
-    let remaining = limit + 1 - original.reduce((sum, r) => sum + bytes(r.packet), 0);
-    // The serialized token estimate can gain a digit as the goal grows.
-    // Measure the last full-size packet before assigning its exact padding.
-    const padding = Math.floor(remaining / 176) - bytes(filler(1));
-    db.transaction(() => {
-      for (let n = 1; n <= 176; n++) {
-        const packet = filler(n, n < 176 ? padding : padding + remaining - bytes(filler(n, padding)));
-        assert.equal(insertVNextCoreRecordV01(db, {
-          record_kind: "task_context_packet", record_id: packet.packet_id, workspace_id: config.workspace_id,
-          project_id: config.project_id, fingerprint: packet.integrity.fingerprint, idempotency_key: null,
-          payload: packet, created_at: packet.generated_at,
-        }).status, "inserted");
-        remaining -= bytes(packet);
-      }
-    })();
-    assert.equal(remaining, 0);
-    const saved = db.serialize();
-    const read = { config, clock: fixedClock(output.generated_at) };
-    assert.throws(() => projectVNextOperatorPilotContinuityV01(db, read), /project_work_history_read_budget_exceeded/);
-    assert.equal(inspectOperatorContinuityForDisplayV01(db, read).latest_compiled_packet?.packet_id, output.packet_id);
-    assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
-    assert(saved.equals(db.serialize()));
-    console.log(JSON.stringify({ legacy_authored_revision_recovered: true, bytes: limit + 1, strict_read: "refused" }));
-  } finally { db.close(); }
 }
 
 async function assertRetainedSourceRecallV01(): Promise<void> {

@@ -1,12 +1,12 @@
 import { validateExternalStore } from '../lib/vnext/persistence/external-response-store.mjs';
-import { isStatelessTerminalSuccessor, inspectStatelessTerminalSuccessor, terminalAuthorshipKey } from "../lib/vnext/runtime/stateless-terminal-authorship";
-import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "../lib/vnext/runtime/stateless-review-disposition";
+import { isStatelessTerminalSuccessor, terminalAuthorshipKey } from "../lib/vnext/runtime/stateless-terminal-authorship";
+import { isStatelessReplacement, statelessReplacementIdempotencyKey } from "../lib/vnext/runtime/stateless-review-disposition";
 import { validateStatelessGrant, statelessGrantKey } from "../lib/vnext/stateless-work";
 import { readStatelessGrant } from "../lib/vnext/persistence/stateless-work-grant";
 import { validateProjectDirectionHistory } from "../lib/vnext/persistence/project-direction-store";
 import { assertWorkExpectationRecord } from "../lib/vnext/work-expectation";
 import { PROSPECTIVE_PREPARATION_PACKET } from "../lib/vnext/prospective-agenda";
-import { inspectVNextOperatorPilotPacketLineageV01, validateHistoricalAuthoredSuccessorsV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
+import { inspectOperatorPacketForDisplayV01, validateHistoricalAuthoredSuccessorsV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
 import { validateProspectiveAuthorization, prospectiveAuthorizationKey, readProspectiveAuthorization } from "../lib/vnext/persistence/prospective-authorization";
 import { readWorkExpectationRecords } from "../lib/vnext/persistence/work-expectation-store";
 import { authoredSuccessorPacketIdempotencyKeyV01, isStandaloneAuthoredSuccessorV01 } from "../lib/vnext/runtime/authored-successor-task";
@@ -905,20 +905,18 @@ function validateCompiledTaskContextPacketRelationV01(
   byIdentity: Map<string, ParsedCanonicalRecordV01>,
 ): void {
   const packet = record.payload as unknown as TaskContextPacketV01;
-  if (packet.compatibility.source_contracts.includes(PROSPECTIVE_PREPARATION_PACKET)) {
-    inspectVNextOperatorPilotPacketLineageV01(db, { packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint,
-      config: { enabled: true, workspace_id: record.workspace_id, project_id: record.project_id, operator_id: "recovery-read", database_path: db.name } });
-    return;
-  }
-  if (isStatelessTerminalSuccessor(packet)) {
-    if (record.idempotency_key !== terminalAuthorshipKey(packet)) refuseV01();
-    inspectStatelessTerminalSuccessor(db, { packet, config: { enabled: true, workspace_id: record.workspace_id,
-      project_id: record.project_id, operator_id: "recovery-read", database_path: db.name } });
-    return;
-  }
-  if (isStatelessReplacement(packet)) {
-    inspectStatelessReplacement(db, { packet, config: { enabled: true, workspace_id: record.workspace_id,
-      project_id: record.project_id, operator_id: "recovery-read", database_path: db.name } });
+  // These historical packets may themselves depend on a revision or
+  // authored task. Their grants, dispositions and session bindings are still
+  // checked by the exact packet inspector, including the envelope key.
+  const kind = packet.compatibility.source_contracts.includes(PROSPECTIVE_PREPARATION_PACKET) ? "bounded_preparation"
+    : isStatelessTerminalSuccessor(packet) ? "stateless_review_terminal_successor"
+    : isStatelessReplacement(packet) ? "stateless_review_replacement" : null;
+  if (kind) {
+    const lineage = inspectOperatorPacketForDisplayV01(db, {
+      config: { enabled: true, workspace_id: record.workspace_id, project_id: record.project_id, operator_id: "recovery-read", database_path: db.name },
+      packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint,
+    });
+    if (lineage.lineage_kind !== kind) refuseV01();
     return;
   }
   // Authored origins and revisions were validated together by the relation owner.

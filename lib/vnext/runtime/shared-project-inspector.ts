@@ -41,7 +41,7 @@ import { DEFAULT_LIVE_TIMEOUT_MS } from "@/lib/vnext/runtime/live-native-host-ru
 import type { VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
 import {
   VNextOperatorPilotContinuityErrorV01,
-  inspectVNextOperatorPilotPacketLineageV01,
+  inspectOperatorPacketForDisplayV01,
   inspectOperatorContinuityForDisplayV01,
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
@@ -1589,7 +1589,7 @@ function validateAndDescribeCoreRecordV01(
       const packet = assertPacketV01(record, observedAt);
       let proposalId: string | null = null;
       try {
-        const packetLineage = inspectVNextOperatorPilotPacketLineageV01(db, {
+        const packetLineage = inspectOperatorPacketForDisplayV01(db, {
           config,
           packet_id: packet.packet_id,
           packet_fingerprint: packet.integrity.fingerprint,

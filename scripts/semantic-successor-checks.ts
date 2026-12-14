@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
+import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
+import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
+import { PROJECT_WORK_HISTORY_READ_BUDGET_V01, readProjectWorkPacketHistoryV01 } from "../lib/vnext/runtime/project-work-packet-history";
+import { readSharedProjectInspectorV01 } from "../lib/vnext/runtime/shared-project-inspector";
+import { validateRecoveryCanonicalDatabaseV01 } from "./recovery-canonical-record-validator";
 import {
   buildSemanticReviewLoopProposalFixture,
   buildSemanticReviewLoopRunReceiptFixture,
@@ -11,7 +16,7 @@ import {
   VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01, readVNextLocalOperatorCredentialFromRequestV01,
   type VNextLocalOperatorPilotConfigV01, type VNextLocalOperatorSessionCredentialV01,
 } from "../lib/vnext/runtime/local-operator-session";
-import { readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
+import { inspectOperatorContinuityForDisplayV01, projectVNextOperatorPilotContinuityV01, readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
 import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
 import { recordVNextOperatorPilotReviewDecisionV01 } from "../lib/vnext/runtime/operator-pilot-review-material";
 import {
@@ -25,6 +30,61 @@ import {
 } from "../lib/vnext/persistence/bounded-automation-authority";
 import { compileBoundedAutomationTaskContextPacketV01, compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
+
+/** Model the old writer in a disposable copy. Insert generic inputs between
+ * the real authenticated predecessor and its unmodified semantic output. */
+export function assertLegacyAuthoredHistory(
+  source: Database.Database, config: VNextLocalOperatorPilotConfigV01, output: TaskContextPacketV01,
+  focus?: TaskContextPacketV01,
+) {
+  const db = new Database(source.serialize());
+  try {
+    const bytes = (p: TaskContextPacketV01) => Buffer.byteLength(JSON.stringify(p));
+    const at = Date.parse(output.generated_at);
+    const input: typeof genericCliBuilderInputFixture = JSON.parse(JSON.stringify(genericCliBuilderInputFixture)
+      .replaceAll(genericCliBuilderInputFixture.generated_at, new Date(at - 1).toISOString())
+      .replaceAll(genericCliBuilderInputFixture.expires_at, new Date(at + 60_000).toISOString()));
+    const filler = (n: number, size = 0) => buildTaskContextPacketV01({
+      ...input, workspace_id: config.workspace_id, project_id: config.project_id,
+      task: { ...input.task, goal: `Earlier input ${n}: ${"가".repeat(Math.floor(size / 3))}${"x".repeat(size % 3)}` },
+    });
+    const limit = PROJECT_WORK_HISTORY_READ_BUDGET_V01.packet_bytes;
+    const original = readProjectWorkPacketHistoryV01(db, config);
+    assert.equal(original.at(-1)?.record_id, output.packet_id);
+    assert(original.at(-2)!.created_at < input.generated_at && input.generated_at < output.generated_at);
+    let remaining = limit + 1 - original.reduce((sum, r) => sum + bytes(r.packet), 0);
+    // The serialized token estimate can gain a digit as the goal grows.
+    // Measure the last full-size packet before assigning its exact padding.
+    const padding = Math.floor(remaining / 176) - bytes(filler(1));
+    db.transaction(() => {
+      for (let n = 1; n <= 176; n++) {
+        const packet = filler(n, n < 176 ? padding : padding + remaining - bytes(filler(n, padding)));
+        assert.equal(insertVNextCoreRecordV01(db, {
+          record_kind: "task_context_packet", record_id: packet.packet_id, workspace_id: config.workspace_id,
+          project_id: config.project_id, fingerprint: packet.integrity.fingerprint, idempotency_key: null,
+          payload: packet, created_at: packet.generated_at,
+        }).status, "inserted");
+        remaining -= bytes(packet);
+      }
+    })();
+    assert.equal(remaining, 0);
+    const saved = db.serialize();
+    const read = { config, clock: { now: () => output.generated_at } };
+    assert.throws(() => projectVNextOperatorPilotContinuityV01(db, read), /project_work_history_read_budget_exceeded/);
+    assert.equal(inspectOperatorContinuityForDisplayV01(db, read).latest_compiled_packet?.packet_id, output.packet_id);
+    assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    if (focus) {
+      const inspector = readSharedProjectInspectorV01(db, {
+        config, authenticated_session_id: "session:historical-inspection", observed_at: output.generated_at,
+        target: { target_kind: "task_context_packet", record_id: focus.packet_id, expected_fingerprint: focus.integrity.fingerprint },
+      });
+      assert.equal(inspector.target.target_kind, "task_context_packet");
+      assert.equal(inspector.authority.read_only, true);
+    }
+    assert(saved.equals(db.serialize()));
+    console.log(JSON.stringify({ legacy_authored_recovery: focus ? "after_preparation" : "after_revision", bytes: limit + 1, strict_read: "refused" }));
+  } finally { db.close(); }
+}
 
 /** Apply one genuine reviewed change before the fixture creates its own kind
  * of follow-up. Keep the original gate and session for an independent retry. */
@@ -83,6 +143,7 @@ export function applyBeforeSpecialSuccessor(
   assert.equal(first.status, "applied");
   const { later_packet: direct, transition_receipt: receipt, session_admission } = first;
   return {
+    direct,
     session_admission,
     check(kind: "stateless_review_terminal_successor" | "stateless_review_replacement" | "bounded_preparation",
       currentSession = session_admission.credential) {
