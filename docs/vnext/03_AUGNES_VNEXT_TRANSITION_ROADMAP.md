@@ -763,6 +763,9 @@ changes and cost of reopening evidence before choosing what to retain.
    apparently interchangeable histories require different answers. Retain
    the missing distinction or a permitted way to recover it. Compare against
    keeping every relevant source path and a strong indexed note.
+   When a successor stalls, check whether the summary still supports a
+   solution within budget, whether the worker proposed a viable first step
+   and which step the worker actually took. Repair the earliest proven gap.
 2. Once the distinctions are explicit, test **change impact analysis**.
    Starting from a corrected source, locate the judgments and saved uses
    that need work. Check against a full recomputation, including alternatives

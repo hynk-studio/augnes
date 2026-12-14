@@ -3503,6 +3503,31 @@ count in a finite model measures distinctions, not bytes saved. A search
 that stops early leaves coverage open. A changed question, missing link or
 new source can require a fresh read or an explicit hold.
 
+**Where did recovery fail?** Adapt the distinction between generating and
+choosing actions in [Ma et al., §2](https://arxiv.org/abs/2612.11711v2).
+Fix the task, cutoff, permissions, remaining budget and success conditions.
+Keep the answer key and later observations with the evaluator.
+
+1. **Information loss.** Show that the permitted full record suffices but
+   no procedure using the summary and allowed reads works across all
+   indistinguishable histories. Preserve a witness and the failed branches.
+   A single unsuccessful search cannot establish this.
+2. **Generation failure.** If recovery is possible, find the first steps
+   that admit a valid continuation for every possible reply. None appears
+   in the complete set of distinct, actionable proposals recorded before
+   the choice. Count equivalent steps together and allow valid alternatives.
+3. **Selection failure.** A viable step was available in that set, but the
+   worker chose a step that ruled out guaranteed recovery. Compare at the
+   same observation and budget. A bad realized outcome alone proves neither
+   fault. A viable first step followed by a bad save calls for a later check.
+
+Use a separate diagnostic if eliciting alternatives changes the task. Do
+not infer a candidate set from a single suggestion, a final action or private
+reasoning. Missing observations or incomplete proofs leave the affected
+diagnosis open. Separate delivery failures, blocked access and justified
+deferral. Report the earliest supported gap, eligible counts and unknowns
+alongside reopened output quality and total cost over all assignments.
+
 **Impact.** Compare full replay, following every downstream link and
 recomputing only affected results. Include a correction that crosses a
 threshold and one that leaves the decision intact, an independent
