@@ -1,7 +1,7 @@
 import { projectClientHref } from "@/lib/vnext/project-client-href";
 import { readProjectWorkBindingV01 } from "./project-work-binding";
 import { readActiveProjectSelectionV01 } from "@/lib/vnext/persistence/project-lifecycle-registry";
-import { readWorkExpectationComparison } from "@/lib/vnext/persistence/work-expectation-store";
+import { readWorkExpectationComparisonForDisplay } from "@/lib/vnext/persistence/work-expectation-store";
 import { readWorkflowCostCheckComparison } from "./workflow-cost-check-comparison";
 import type Database from "better-sqlite3";
 
@@ -127,18 +127,30 @@ export function readProjectRunResultOverviewV01(
   };
 }
 
+type ResultDetailInput = { workspace_id: string; project_id: string; receipt_id: string };
+
 export function readProjectRunResultDetailV01(
   db: Database.Database,
-  input: { workspace_id: string; project_id: string; receipt_id: string },
+  input: ResultDetailInput,
+  evaluatedAt?: string,
 ): ProjectRunResultDetailV01 {
-  return readProjectRunResultDetailWithTaskV01(db, input).detail;
+  return readProjectRunResultDetailWithTaskV01(db, input, evaluatedAt).detail;
 }
 
 // Project Home needs the task that produced this receipt. Keep the validated
 // binding and the detail on the same read, without exposing the packet in the API.
 export function readProjectRunResultDetailWithTaskV01(
   db: Database.Database,
-  input: { workspace_id: string; project_id: string; receipt_id: string },
+  input: ResultDetailInput,
+  evaluatedAt?: string,
+) {
+  return db.transaction(() => readResultDetailInsideSnapshot(db, input, evaluatedAt))();
+}
+
+function readResultDetailInsideSnapshot(
+  db: Database.Database,
+  input: ResultDetailInput,
+  evaluatedAt?: string,
 ) {
   const binding = readProjectRunResultSourceBindingV01(db, input);
   const { receipt, packet, criterion_assessment: criterionAssessment } = binding;
@@ -148,7 +160,7 @@ export function readProjectRunResultDetailWithTaskV01(
   let expectation: ProjectRunResultDetailV01["expectation"] = null;
   let expectationUnavailable = false;
   try {
-    if (packet) expectation = readWorkExpectationComparison(db, { ...input, packet, receipt, assessment: criterionAssessment });
+    if (packet) expectation = readWorkExpectationComparisonForDisplay(db, { ...input, packet, receipt, assessment: criterionAssessment });
   } catch { expectationUnavailable = true; }
   const sourceTransitionRef = findRefV01(
     receipt.source_refs,
@@ -223,7 +235,7 @@ export function readProjectRunResultDetailWithTaskV01(
         },
     expectation,
     expectation_unavailable: expectationUnavailable,
-    expectation_project_work_binding: expectation ? readProjectWorkBindingV01(db, input) : null,
+    expectation_project_work_binding: expectation ? readProjectWorkBindingV01(db, input, evaluatedAt) : null,
     expectation_active_selection_revision: expectation ? readActiveProjectSelectionV01(db, input.workspace_id)?.selection_revision ?? null : null,
     criterion_assessment: criterionAssessment,
     proposal: projectProposalReadbackV01(db, binding),

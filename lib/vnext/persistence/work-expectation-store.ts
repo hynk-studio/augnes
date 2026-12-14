@@ -8,6 +8,7 @@ import { readVNextLocalOperatorSessionHistoryV01 } from "@/lib/vnext/runtime/loc
 import { inspectProjectManagedRunHistoryV01 } from "@/lib/vnext/runtime/project-managed-run-history";
 import { inspectCurrentOrdinarySuccessorRevisionChainV01, assertOrdinarySuccessorRevisionRootV01, ordinarySuccessorRevisionExecutionBlockedV01 } from "@/lib/vnext/runtime/authored-successor-revision";
 import { inspectAuthoredSuccessorPacketV01 } from "@/lib/vnext/runtime/authored-successor-task";
+import { validateHistoricalAuthoredSuccessorsV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import { AUTHORED_SUCCESSOR_CONTEXT_V01 } from "@/types/vnext/project-work-initialization";
 import { readActiveProjectSelectionV01 } from "./project-lifecycle-registry";
 import { assertWorkExpectationRecord, buildWorkExpectationRecord, expectationCheck, expectationHash, expectationRef, expectationSourceRef } from "@/lib/vnext/work-expectation";
@@ -29,7 +30,14 @@ export function insertWorkExpectationRecord(db: Database.Database, record: WorkE
     workspace_id: record.workspace_id, project_id: record.project_id, fingerprint: record.integrity.fingerprint,
     idempotency_key: null, payload: record, created_at: record.recorded_at });
 }
-export function readWorkExpectationRecords(db: Database.Database, scope: Scope): WorkExpectationRecord[] {
+export function readWorkExpectationRecords(db: Database.Database, scope: Scope, mode: "strict" | "recovery" = "strict"): WorkExpectationRecord[] {
+  return readExpectationHistory(db, scope, mode).records;
+}
+
+function readExpectationHistory(db: Database.Database, scope: Scope, mode: "strict" | "recovery" | "result_detail") {
+  const config = { workspace_id: scope.workspace_id, project_id: scope.project_id,
+    enabled: true as const, database_path: db.name, operator_id: "expectation-reader" };
+  const historicalAttempts: { packet_id: string; packet_fingerprint: string }[] = [];
   const rows = db.prepare(`SELECT record_id FROM vnext_core_records
     WHERE workspace_id = ? AND project_id = ? AND record_kind = 'work_expectation_record'
     ORDER BY created_at, record_id LIMIT 257`).all(scope.workspace_id, scope.project_id) as { record_id: string }[];
@@ -66,7 +74,9 @@ export function readWorkExpectationRecords(db: Database.Database, scope: Scope):
           // Validate the immutable family and genuine result anchor, without
           // requiring the historical packet to remain current or a local run
           // to be invented after import. Local chronology is checked separately.
-          inspectAuthoredSuccessorPacketV01(db, { config: { ...scope, enabled: true, database_path: db.name, operator_id: "expectation-reader" }, packet });
+          if (mode === "recovery" || mode === "result_detail") {
+            historicalAttempts.push({ packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint });
+          } else inspectAuthoredSuccessorPacketV01(db, { config, packet });
         } else expectationCheck(!packet.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_CONTEXT_V01), "expectation_chronology_profile_invalid");
         expectationCheck(records.filter(item => item.kind === "attempt_binding" && item.packet_ref.external_id === r.packet_ref.external_id).length === 1);
         const preceding = records.filter((item): item is WorkExpectation => item.kind === "expectation" && item.packet_ref.external_id === r.packet_ref.external_id);
@@ -97,7 +107,11 @@ export function readWorkExpectationRecords(db: Database.Database, scope: Scope):
         Date.parse(prior.recorded_at) < Date.parse(r.recorded_at) : r.previous_ref === null);
     }
   }
-  return records;
+  // All attempted successors share one verified history, including attempts
+  // on other results in this project. Never skip them when selecting a receipt.
+  const separateResult = mode !== "strict" && historicalAttempts.length > 0 &&
+    validateHistoricalAuthoredSuccessorsV01(db, config, historicalAttempts, mode).separateResult;
+  return { records, separateResult };
 }
 
 /** Called only in the existing Start transaction, before its ledger insert.
@@ -140,11 +154,23 @@ export function bindWorkExpectationToAttempt(db: Database.Database, input: Scope
   return binding;
 }
 
-export function readWorkExpectationComparison(db: Database.Database, input: Scope & {
+type ComparisonInput = Scope & {
   packet: TaskContextPacketV01; receipt: RunReceiptV01; assessment: CriterionAssessmentReadbackV01;
-}): WorkExpectationComparison | null {
+};
+
+/** Report writes and reviewed-outcome reuse require the complete history. */
+export function readWorkExpectationComparison(db: Database.Database, input: ComparisonInput) {
+  return compareExpectation(db, input, "strict");
+}
+
+export function readWorkExpectationComparisonForDisplay(db: Database.Database, input: ComparisonInput) {
+  expectationCheck(db.inTransaction, "expectation_transaction_required");
+  return compareExpectation(db, input, "result_detail");
+}
+
+function compareExpectation(db: Database.Database, input: ComparisonInput, mode: "strict" | "result_detail"): WorkExpectationComparison | null {
   const { packet, receipt } = input;
-  const records = readWorkExpectationRecords(db, input);
+  const { records, separateResult } = readExpectationHistory(db, input, mode);
   const history = records.filter((r): r is WorkExpectation => r.kind === "expectation" &&
     r.packet_ref.external_id === packet.packet_id && r.packet_ref.source_ref === packet.integrity.fingerprint);
   if (!history.length) return null;
@@ -175,7 +201,7 @@ export function readWorkExpectationComparison(db: Database.Database, input: Scop
       ...(!completed ? ["This run did not complete the observation window; no match or mismatch is assigned."] : []),
       ...(typed ? criterion?.uncertainty ?? [] : ["Natural-language criteria require an explicit source-linked operator observation; worker summaries and overall completion are not proof."]),
       ...(!conditionsKnown ? ["Applicability conditions have not been established by an operator report."] : [])],
-    report_allowed: exact && completed,
+    report_allowed: exact && completed && !separateResult,
     packet_href: projectClientHref(createSharedInspectorHrefV01({ target_kind: "task_context_packet", record_id: packet.packet_id, expected_fingerprint: packet.integrity.fingerprint }), packet.project_id),
     result_href: projectClientHref(createRunResultReviewHrefV01(receipt.receipt_id), receipt.project_id),
   };

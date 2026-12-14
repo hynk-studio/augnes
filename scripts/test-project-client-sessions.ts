@@ -7,8 +7,8 @@ import { applyCanonicalDatabaseMigrations } from "./canonical-database-migration
 import { getOrCreateDefaultWorkspaceIdentityV01, getOrCreateCanonicalProjectForLocalRootV01, normalizeLocalProjectRootRefV01 } from "../lib/vnext/persistence/project-identity-registry";
 import { issueVNextLocalOperatorBootstrapV01, issueVNextRepositoryDecisionChallengeV01, readVNextRepositoryDecisionCredentialFromRequestV01, readVNextLocalOperatorRequestProjectV01,
   type VNextLocalOperatorPilotConfigV01 } from "../lib/vnext/runtime/local-operator-session";
-import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
-import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/route";
+import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
+import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
 import { resolveProjectClientEntryProjectV01 } from "../lib/vnext/runtime/project-client-entry";
 import { readProjectSelectionStateV02, selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 

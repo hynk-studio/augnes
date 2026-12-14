@@ -1,7 +1,4 @@
-import { inspectVNextOperatorPilotPacketLineagesV01 } from "./operator-pilot-project-continuity";
-import { isStatelessTerminalSuccessor } from "./stateless-terminal-authorship";
-import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "./stateless-review-disposition";
-import { authoredSuccessorPacketIdempotencyKeyV01, isStandaloneAuthoredSuccessorV01 } from "./authored-successor-task";
+import { transitionPacketOutputs } from "./transition-packet-succession";
 import type Database from "better-sqlite3";
 
 import {
@@ -15,7 +12,6 @@ import {
   parseStrictIsoTimestampV01,
 } from "@/lib/vnext/protocol-primitives";
 import { validateStateTransitionReceiptV01 } from "@/lib/vnext/state-transition-receipt";
-import { validateTaskContextPacketV01 } from "@/lib/vnext/task-context-packet";
 import {
   loadValidatedVNextSemanticTransitionRelationV01,
   type ValidatedVNextSemanticTransitionRelationV01,
@@ -25,26 +21,16 @@ import {
   type VNextLocalRuntimeClockV01,
 } from "@/lib/vnext/runtime/local-runtime-clock";
 import type { VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
-import { initialProjectWorkIdempotencyKeyV01 } from "@/lib/vnext/runtime/initial-project-work-context";
-import { preExecutionProjectWorkRevisionIdempotencyKeyV01 } from "@/lib/vnext/runtime/pre-execution-project-work-revision";
-import { readOperationalContinuationLineageStateV01 } from "@/lib/vnext/runtime/source-linked-operational-continuation-lineage";
 import {
-  inspectVNextOperatorPilotPacketLineageV01,
-  readOperatorPacketProjectionV01,
+  readProjectWorkPacketLineagesV01,
   type VNextOperatorPilotTransitionPacketLineageInspectionV01,
 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   validateVNextOperatorPilotReviewDecisionProvenanceV01,
 } from "@/lib/vnext/runtime/operator-pilot-review-material";
 import { validateVNextOperatorPilotSemanticGateConfirmationProvenanceV01 } from "@/lib/vnext/runtime/operator-pilot-semantic-transition";
-import {
-  VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01,
-  VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
-} from "@/lib/vnext/runtime/persisted-semantic-context-compiler";
 import type { EpisodeDeltaProposalV01 } from "@/types/vnext/episode-delta-proposal";
 import type { StateTransitionReceiptV01 } from "@/types/vnext/state-transition-receipt";
-import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
-import { SOURCE_LINKED_OPERATIONAL_CONTINUATION_VERSION_V01 } from "@/types/vnext/operational-context-selection";
 
 export const VNEXT_OPERATOR_PILOT_WORKBENCH_LINEAGE_VERSION_V01 =
   "vnext_operator_pilot_workbench_lineage.v0.1" as const;
@@ -111,10 +97,6 @@ export interface VNextOperatorPilotProposalDurableLineageChainV01 {
   >;
 }
 
-interface ValidatedCompiledPacketV01 {
-  inspection: VNextOperatorPilotTransitionPacketLineageInspectionV01;
-}
-
 export function readVNextOperatorPilotProposalDurableLineageV01(
   db: Database.Database,
   input: {
@@ -165,12 +147,18 @@ function readProposalDurableLineage(
     input.config,
     input.proposal,
   );
-  const compiledPackets = loadValidatedCompiledPackets(db, input.config);
+  let edges;
+  try {
+    edges = readProjectWorkPacketLineagesV01(db, input.config, "proposal_detail");
+  } catch {
+    throw lineageError("operator_pilot_workbench_lineage_packet_invalid");
+  }
   const chains: VNextOperatorPilotProposalDurableLineageChainV01[] = [];
   for (const transition of transitions) {
     chains.push(buildLineageChain({
       transition,
-      compiled_packets: compiledPackets,
+      compiled: transitionPacketOutputs(db, edges, transition.receipt,
+        () => lineageError("operator_pilot_workbench_lineage_packet_relation_ambiguous", 409))?.latest,
       observed_at: observedAt,
     }));
   }
@@ -263,112 +251,15 @@ function* loadValidatedTransitions(
   }
 }
 
-function loadValidatedCompiledPackets(
-  db: Database.Database,
-  config: VNextLocalOperatorPilotConfigV01,
-): ValidatedCompiledPacketV01[] {
-  const compiled: ValidatedCompiledPacketV01[] = [];
-  const { records, transition } = readOperatorPacketProjectionV01(db, config);
-  const authored = records.filter(r =>
-    isStandaloneAuthoredSuccessorV01(r.packet) || isStatelessTerminalSuccessor(r.packet),
-  );
-  const lineages = inspectVNextOperatorPilotPacketLineagesV01(db, { config,
-    packets: authored.map(r => ({ packet_id: r.record_id, packet_fingerprint: r.fingerprint })),
-  });
-  if (lineages.some(r => r === null)) throw lineageError("operator_pilot_workbench_lineage_packet_invalid");
-  for (const record of records) {
-    const packet = record.payload as TaskContextPacketV01;
-    // The batch inspector checks the terminal authorship key and reconstructs
-    // its predecessor. This packet cannot represent a semantic transition.
-    if (isStatelessTerminalSuccessor(packet)) continue;
-    if (
-      validateTaskContextPacketV01(packet, {
-        evaluated_at:
-          typeof packet?.generated_at === "string" ? packet.generated_at : "",
-      }).status !== "valid"
-    ) {
-      throw lineageError("operator_pilot_workbench_lineage_packet_invalid");
-    }
-    if (
-      packet.compatibility.source_contracts.includes(
-        SOURCE_LINKED_OPERATIONAL_CONTINUATION_VERSION_V01,
-      )
-    ) {
-      const continuation = readOperationalContinuationLineageStateV01(db, {
-        workspace_id: config.workspace_id,
-        project_id: config.project_id,
-      });
-      if (
-        !continuation ||
-        continuation.packet_b.packet_id !== packet.packet_id ||
-        continuation.packet_b.integrity.fingerprint !==
-          packet.integrity.fingerprint ||
-        continuation.record.record_id !==
-          continuation.admission.admission_id
-      ) {
-        throw lineageError(
-          "operator_pilot_workbench_lineage_continuation_packet_invalid",
-        );
-      }
-      continue;
-    }
-    assertRecordEnvelope(record, {
-      record_id: packet.packet_id,
-      fingerprint: packet.integrity.fingerprint,
-      idempotency_key:
-        statelessReplacementIdempotencyKey(packet) ?? authoredSuccessorPacketIdempotencyKeyV01(packet) ??
-        initialProjectWorkIdempotencyKeyV01(packet) ??
-        preExecutionProjectWorkRevisionIdempotencyKeyV01(packet),
-      created_at: packet.generated_at,
-      workspace_id: packet.workspace_id,
-      project_id: packet.project_id,
-    });
-    if (isStatelessReplacement(packet)) { inspectStatelessReplacement(db, { config, packet }); continue; }
-    // Already checked together in this read; revisiting every ancestor for
-    // each packet would make recovery quadratic as ordinary history grows.
-    if (isStandaloneAuthoredSuccessorV01(packet)) continue;
-    if (
-      !packet.compatibility.source_contracts.includes(
-        VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
-      ) ||
-      packet.compatibility.source_contracts.includes(
-        VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01,
-      )
-    ) {
-      continue;
-    }
-    const inspection = inspectVNextOperatorPilotPacketLineageV01(db, {
-        config,
-        packet_id: packet.packet_id,
-        packet_fingerprint: packet.integrity.fingerprint,
-      });
-    if (inspection.lineage_kind !== "semantic_transition") {
-      throw lineageError(
-        "operator_pilot_workbench_lineage_packet_kind_invalid",
-      );
-    }
-    compiled.push({ inspection });
-  }
-  if (transition) compiled.push({ inspection: transition });
-  return compiled;
-}
-
 function buildLineageChain(input: {
   transition: ValidatedVNextSemanticTransitionRelationV01;
-  compiled_packets: ValidatedCompiledPacketV01[];
+  compiled: VNextOperatorPilotTransitionPacketLineageInspectionV01 | undefined;
   observed_at: string;
 }): VNextOperatorPilotProposalDurableLineageChainV01 {
   const receipt = input.transition.receipt;
-  const matchingPackets = input.compiled_packets.filter(
-    ({ inspection }) =>
-      inspection.source_transition_receipt.transition_receipt_id ===
-        receipt.transition_receipt_id &&
-      inspection.source_transition_receipt.transition_receipt_fingerprint ===
-        receipt.integrity.fingerprint,
-  );
-  const compiled = resolveCompiledPacketSuccessorV01(matchingPackets);
+  const compiled = input.compiled;
   const packetSummary = compiled
-    ? summarizePacket(compiled.inspection, input.observed_at)
+    ? summarizePacket(compiled, input.observed_at)
     : null;
   const gate = input.transition.gate_record;
   return {
@@ -393,47 +284,6 @@ function buildLineageChain(input: {
     compiled_packet: packetSummary,
     stage_status: compiled ? "packet_compiled" : "applied_awaiting_packet",
   };
-}
-
-function resolveCompiledPacketSuccessorV01(
-  packets: ValidatedCompiledPacketV01[],
-): ValidatedCompiledPacketV01 | null {
-  if (packets.length <= 1) return packets[0] ?? null;
-  // Recompiling the same Transition can retain a linear history of packets.
-  // The packet reader has already validated each exact immediate predecessor;
-  // use those edges, never timestamp or identifier order, to find its tip.
-  const key = (id: string, fingerprint: string) => `${id}|${fingerprint}`;
-  const byIdentity = new Map(packets.map((entry) => [
-    key(entry.inspection.packet.packet_id, entry.inspection.packet.integrity.fingerprint),
-    entry,
-  ]));
-  const successors = new Map<string, ValidatedCompiledPacketV01>();
-  const roots: ValidatedCompiledPacketV01[] = [];
-  const ambiguous = () => lineageError(
-    "operator_pilot_workbench_lineage_packet_relation_ambiguous", 409,
-  );
-  for (const entry of packets) {
-    const prior = entry.inspection.prior_packet;
-    const priorKey = key(prior.packet_id, prior.packet_fingerprint);
-    if (!byIdentity.has(priorKey)) roots.push(entry);
-    else {
-      if (successors.has(priorKey)) throw ambiguous();
-      successors.set(priorKey, entry);
-    }
-  }
-  if (roots.length !== 1 || byIdentity.size !== packets.length) throw ambiguous();
-  const visited = new Set<string>();
-  let current = roots[0]!;
-  while (true) {
-    const currentKey = key(current.inspection.packet.packet_id, current.inspection.packet.integrity.fingerprint);
-    if (visited.has(currentKey)) throw ambiguous();
-    visited.add(currentKey);
-    const next = successors.get(currentKey);
-    if (!next) break;
-    current = next;
-  }
-  if (visited.size !== packets.length) throw ambiguous();
-  return current;
 }
 
 function summarizePacket(

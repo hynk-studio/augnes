@@ -7,7 +7,10 @@ import {
   SEMANTIC_SURFACE_ROLE,
   SEMANTIC_VISUAL_PRIORITY,
 } from "@/lib/vnext/semantic-visual/semantic-visual-contract";
-import type { PortableProjectPreviewV01 } from "@/types/vnext/portable-project";
+import {
+  MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01,
+  type PortableProjectPreviewV01,
+} from "@/types/vnext/portable-project";
 import styles from "./portability.module.css";
 
 interface ImportResultV01 {
@@ -20,6 +23,19 @@ interface ImportResultV01 {
 }
 
 type PreviewStateV01 = "checking" | "available" | "unavailable";
+
+function unavailableNotice(error: unknown): string {
+  switch (error instanceof Error ? error.message : "") {
+    case "portable_project_active_project_unavailable":
+      return "No current project is available to export. Import is still available.";
+    case "portable_project_session_limit_exceeded_use_recovery_backup":
+      return `This project's history exceeds the export limit of ${MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01} operator sessions. Use Backups and recovery to preserve the full history. Import is still available.`;
+    case "portable_project_direction_not_supported_use_recovery_backup":
+      return "Project packages cannot include saved project direction. Use Backups and recovery to preserve the full history. Import is still available.";
+    default:
+      return "Project transfer details could not be read. Import is still available.";
+  }
+}
 
 export default function PortabilityPage() {
   const [snapshot, setSnapshot] = useState<PortableProjectPreviewV01 | null>(null);
@@ -65,12 +81,7 @@ export default function PortabilityPage() {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setSnapshot(null);
       setPreviewState("unavailable");
-      setNotice(
-        error instanceof Error &&
-          error.message === "portable_project_active_project_unavailable"
-          ? "No current project is available to export. Import is still available."
-          : "Project transfer details could not be read. Import is still available.",
-      );
+      setNotice(unavailableNotice(error));
     }
   }
 

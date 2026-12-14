@@ -17,8 +17,8 @@ function expectationAuthoringAvailable(eligibility: ReturnType<typeof readProjec
     eligibility.status === "revision_limit_reached");
 }
 
-export function readWorkExpectationPreparation(db: Database.Database, config: { workspace_id: string; project_id: string }) {
-  const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, config);
+export function readWorkExpectationPreparation(db: Database.Database, config: { workspace_id: string; project_id: string }, evaluatedAt?: string) {
+  const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, config, { evaluated_at: evaluatedAt });
   const records = readWorkExpectationRecords(db, config);
   const history = records.filter((r): r is WorkExpectation => r.kind === "expectation" &&
     r.packet_ref.external_id === eligibility.current_packet_id && r.packet_ref.source_ref === eligibility.current_packet_fingerprint);
@@ -47,7 +47,7 @@ export function recordWorkExpectationMaterial(db: Database.Database, input: {
     expectationCheck(request.expected_active_project_id === input.config.project_id, "expectation_selection_changed");
     if (request.expected_project_work_binding !== undefined) {
       expectationCheck(typeof request.expected_project_work_binding === "string" &&
-        request.expected_project_work_binding === readProjectWorkBindingV01(db, input.config), "expectation_project_binding_changed");
+        request.expected_project_work_binding === readProjectWorkBindingV01(db, input.config, admission.action_observed_at), "expectation_project_binding_changed");
     } else {
       const selection = readActiveProjectSelectionV01(db, input.config.workspace_id);
       expectationCheck(selection && selection.project_id === input.config.project_id &&

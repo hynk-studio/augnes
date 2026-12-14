@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import type Database from "better-sqlite3";
 
 import { openDatabase } from "@/lib/db";
+import { createProtocolSha256V01 } from "@/lib/vnext/protocol-primitives";
 import {
   attachProjectExternalRefV01,
   findCanonicalProjectByLocalRootV01,
@@ -45,9 +46,11 @@ import {
 import {
   insertPhysicalRootBaselineIfAbsentInsideTransactionV01,
   listPhysicalRootBaselinesByIdentityV01,
+  readOpenRepositoryExecutionDecisionV01,
+  readPhysicalRootBaselineV01,
 } from "@/lib/vnext/persistence/repository-execution-store";
-import { readPhysicalRootBaselineV01 } from "@/lib/vnext/persistence/repository-execution-store";
 import {
+  RepositoryExecutionErrorV01,
   baselineMatchesObservation,
   buildPhysicalRootBaselineV01,
   fingerprintProjectRootBindingV01,
@@ -1204,34 +1207,17 @@ export async function rebindLocalProjectRootFromSelectionV01(db: Database.Databa
   ) {
     throw new ProjectOnboardingErrorV01("inspection_stale", 409);
   }
-  const now = (options.now ?? (() => new Date().toISOString()))();
   if (!inspection.physical_root_observation_fingerprint) {
     throw new ProjectOnboardingErrorV01("physical_identity_unavailable", 409);
   }
   if (!input.expected_old_baseline_fingerprint) {
     throw new ProjectOnboardingErrorV01("physical_identity_unavailable", 409);
   }
-  const preview = await previewRepositoryExecutionRootRebindV01(db, {
-    workspace_id: workspace.workspace_id,
-    project_id: input.project_id,
-    new_local_root: inspection.local_root,
-    expected_selection_binding_fingerprint:
-      record.selection_binding_fingerprint,
-  }, { now: () => now });
-  if (
-    preview.status !== "ready" ||
-    !preview.decision_request ||
-    preview.expected_old_root_binding_fingerprint !==
-      input.expected_old_root_binding_fingerprint ||
-    preview.expected_old_baseline_fingerprint !==
-      input.expected_old_baseline_fingerprint ||
-    preview.expected_new_observation_fingerprint !==
-      inspection.physical_root_observation_fingerprint ||
-    preview.decision_request.request_fingerprint !==
-      input.decision_request_fingerprint
-  ) {
-    throw new ProjectOnboardingErrorV01("inspection_stale", 409);
-  }
+  const assertSelectionFresh = (now: string) => {
+    if (!((options.now_ms?.() ?? Date.parse(now)) < record.expires_at)) {
+      throw new ProjectOnboardingErrorV01("inspection_stale", 409);
+    }
+  };
   await rebindRepositoryExecutionRootV01(db, {
     workspace_id: workspace.workspace_id,
     project_id: input.project_id,
@@ -1241,13 +1227,31 @@ export async function rebindLocalProjectRootFromSelectionV01(db: Database.Databa
     expected_new_observation_fingerprint: inspection.physical_root_observation_fingerprint,
     expected_selection_binding_fingerprint:
       record.selection_binding_fingerprint,
-    decision_request_fingerprint: preview.decision_request.request_fingerprint,
-    decision_grant_fingerprint: options.decision_grant_fingerprint,
+    decision_request_fingerprint: input.decision_request_fingerprint,
   }, {
-    now: () => now,
-    authorize_decision_inside_transaction:
-      options.authorize_decision_inside_transaction,
-    after_rebind_inside_transaction: () => {
+    now: options.now,
+    authorize_decision_inside_transaction: (decision) => {
+      // Confirmation must never issue a replacement request or supersede a
+      // different selection while rechecking the prepared target.
+      assertSelectionFresh(decision.now);
+      const open = readOpenRepositoryExecutionDecisionV01(db, decision);
+      if (!open || open.request_fingerprint !== decision.request_fingerprint ||
+          open.expected_state_fingerprint !== decision.expected_state_fingerprint ||
+          createProtocolSha256V01(open.expected_state_json) !== decision.expected_state_fingerprint) {
+        throw new ProjectOnboardingErrorV01("inspection_stale", 409);
+      }
+      if (options.authorize_decision_inside_transaction) {
+        return options.authorize_decision_inside_transaction(decision);
+      }
+      if (!options.decision_grant_fingerprint) {
+        throw new RepositoryExecutionErrorV01("repository_execution_decision_not_granted");
+      }
+      return { grant_fingerprint: options.decision_grant_fingerprint };
+    },
+    after_rebind_inside_transaction: (_, now) => {
+      assertSelectionFresh(now);
+      // Compare the active selection at commit, including archived projects.
+      // A conflict rolls back the inline grant, root, baseline and receipt.
       assertProjectSelectionV01(db, {
         workspace_id: workspace.workspace_id,
         expected_project_id: record.expected_active_project_id,

@@ -34,7 +34,10 @@ function createPacketBudgetCheck() {
 /** The caller owns the immediate transaction through insertion. An existing
  * identity can only replay or conflict at the Core writer, never add a row.
  * Stream project payloads without repeating the operator's lineage checks. */
-export function assertProjectWorkPacketAppendFitsV01(db: Database.Database, packet: TaskContextPacketV01) {
+export function assertProjectWorkPacketAppendFitsV01(
+  db: Database.Database,
+  packet: TaskContextPacketV01,
+) {
   const scope = { workspace_id: packet.workspace_id, project_id: packet.project_id, record_kind: "task_context_packet" as const };
   if (readVNextCoreRecordV01(db, { ...scope, record_id: packet.packet_id })) return;
   const check = createPacketBudgetCheck();

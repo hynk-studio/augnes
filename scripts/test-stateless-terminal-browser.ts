@@ -11,8 +11,8 @@ import { build } from "esbuild";
 import Database from "better-sqlite3";
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 import { registerOwnedChild, terminateOwnedProcessTree, trackServerConnections, closeTrackedServer } from "./test-harness-process-lifecycle.mjs";
-import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/route";
-import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/route";
+import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/handlers";
+import { createVNextLocalOperatorSessionHandlersV01 } from "../app/api/vnext/operator/session/handlers";
 import { issueVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01,
   revokeVNextLocalOperatorSessionByCredentialV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_PATH_V01 } from "../lib/vnext/runtime/local-operator-session";
 import { readProjectAutomationControlV01 } from "../lib/vnext/persistence/project-control-store";

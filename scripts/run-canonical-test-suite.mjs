@@ -362,7 +362,21 @@ const suites = {
       id: "fresh-session-semantic-application",
       label: "persisted Decision fresh-session semantic application",
       requirements: ["database", "filesystem"],
-      ...rootNode("scripts/test-vnext-fresh-session-semantic-application.ts"),
+      ...rootNode("scripts/test-vnext-fresh-session-semantic-application.ts", "--sessions"),
+      timeoutMs: 30_000,
+    },
+    {
+      id: "semantic-packet-history",
+      label: "bounded semantic history, legacy recovery and direct replay",
+      requirements: ["database", "filesystem"],
+      ...rootNode("scripts/test-vnext-fresh-session-semantic-application.ts", "--packet-history"),
+      timeoutMs: 30_000,
+    },
+    {
+      id: "semantic-receipt-lineage",
+      label: "sibling refusal, interleaved receipts and current project recovery",
+      requirements: ["database", "filesystem"],
+      ...rootNode("scripts/test-vnext-fresh-session-semantic-application.ts", "--receipt-lineage"),
       timeoutMs: 30_000,
     },
     {

@@ -134,6 +134,60 @@ reconstructs the resulting history before commit. A refused next revision leaves
 the preceding packets and auxiliary records intact. This does not establish that
 every packet-producing operation has identical admission behavior.
 
+### Applying reviewed changes to a project
+
+An acceptance refers to the packet used to prepare its proposal. Apply
+checks the stored predecessor and the resulting current packet in its write
+transaction. If another candidate already advanced that packet, the action
+returns a conflict. The earlier result and both reviews remain available.
+Open the current work and review a new proposal for the remaining change.
+No decision or authorization carries over automatically.
+
+A retry of a completed action returns its original direct result when its
+own effects remain current. Review can show a newer packet for the same
+receipt after later selections. An unrelated correction may make an older
+packet stale for new work while its original result remains readable.
+Every new selection still requires current local state and exact provenance.
+
+A task authored after a terminal source review, linked work after an unknown
+dispatch, and a separately authorized preparation each advance their exact
+source packet. A preparation may carry an older receipt without producing
+another result for it. None of these three packets can be the direct source
+of a new project change. The review is retained. Preview, confirmation and
+application return HTTP 409 (`operator_pilot_ordinary_successor_required`).
+
+- For a source review, check the current sources and cost and authorize a
+  separate run if needed. Keep any earlier unknown cost and effects open.
+- For a preparation, use the result of the authorized host wake. The grant
+  covers only that preparation. A pending wake or an unresolved outcome
+  provides no completed result.
+- From an eligible completed result, create a follow-up task. Review a fresh
+  proposal on that task and confirm its impact separately. Existing warnings
+  and restrictions still apply.
+
+### Recovering a conflicting packet history
+
+An older writer could save two children of one packet, or save a semantic
+result carrying a source-review authorship marker without its matching key.
+The inconsistency can prevent startup and backup even when SQLite integrity
+and foreign keys are sound. A retry below a fork cannot select a branch.
+
+1. Stop writes and preserve the complete original database with its journal
+   files, the last verified backup and the required project files separately.
+   Retain the failed verification result. Do not edit the ledger, strip a
+   marker, reissue a grant or overwrite a backup.
+2. On isolated copies, compare each child's exact predecessor ID and
+   fingerprint, the authoring request or work and grant, receipts, later
+   approvals, withdrawals, results and unresolved effects. Timestamps and
+   successful retries cannot establish which branch to retain.
+3. Restore a verified checkpoint into a separate target. Check the selected
+   backup, canonical validation, current work, proposal detail and restart.
+   Compare changes after the checkpoint and obtain an explicit recovery
+   decision before replacing an installation or discarding later work.
+4. If no checkpoint passes or neither branch can be established, retain the
+   originals and leave recovery pending for a separately reviewed repair.
+   This release does not reconcile conflicting rows or resume execution.
+
 ### Reading a previously committed semantic result
 
 An older compiler could commit one semantic output after reading a valid
@@ -186,8 +240,12 @@ At zero available records, the owner can read the saved project and withdraw
 outstanding grants. New grants and renewals use the ordinary budget.
 
 Every new direction decision must name the latest committed decision, even
-after a clock rollback. Its time must be strictly later than that decision
-and every child decision that references it. A stale reference returns
+after a clock rollback. Its time must be strictly later than that decision,
+every child decision that references it and every earlier task binding that
+references it without an explicit `basis`. Those bindings depend on which
+direction was effective at the packet generation time. A binding with
+`basis: "selected_direction"` preserves the packet's explicit choice and
+adds no such time restriction. A stale reference returns
 `project_direction_stale_revision`. A conflicting time returns
 `project_direction_decision_time_conflict`. Both refusals preserve the session
 nonce, agent sequence and historical references. Refresh the direction and
@@ -224,10 +282,15 @@ After a refused write, use the ordinary current-work and complete-history reader
 to establish what is still available. A current projection, history read, export
 and recovery checkpoint are distinct results. Do not treat a failed read as empty
 history, or an export from before refusal as proof of current recoverability.
-The [portable owner](../lib/vnext/portability/portable-project.ts) has separate
-4,096-record and 16 MiB **package** limits: native packet history can remain
-readable while its larger portable package is refused. Projects with direction
-state explicitly refuse portable export with
+The [portable owner](../lib/vnext/portability/portable-project.ts) limits each
+**package** to 4,096 records, 64 distinct operator sessions and 16 MiB. Native
+history can remain readable when export is refused. Preview and export check
+the sessions required by each choice. If only the Personal Perspective option
+exceeds the limit, the default package remains available. If the default also
+exceeds it, both operations refuse with
+`portable_project_session_limit_exceeded_use_recovery_backup`.
+Any saved project direction, including records dated after the local clock,
+blocks preview and export even with a previously reviewed fingerprint. Both return
 `portable_project_direction_not_supported_use_recovery_backup`.
 
 Use the existing **Backups and recovery** workflow to create and explicitly verify
@@ -260,7 +323,7 @@ usable credential secrets under the existing suspension contract. An earlier
 checkpoint cannot contain a later withdrawal; restoring it still suspends the old
 bearer. Unresolved reconciliation and unknown external effects remain unresolved.
 
-For historical parent conflicts and duplicate revisions, see the
-[project direction recovery design](PROJECT_DIRECTION_RECOVERY_DESIGN.md).
+For historical parent conflicts, duplicate revisions and earlier task
+binding conflicts, see the [project direction recovery design](PROJECT_DIRECTION_RECOVERY_DESIGN.md).
 The proposal keeps conflicting records and subsequent withdrawals available
 for separate review. It does not change the supported restore procedure.

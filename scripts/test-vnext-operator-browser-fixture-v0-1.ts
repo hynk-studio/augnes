@@ -35,7 +35,7 @@ import {
   type VNextOperatorBrowserFixtureManifestV01,
   validateVNextOperatorBrowserFixtureV01,
 } from "./vnext-operator-browser-fixture-builder-v0-1";
-import { createVNextOperatorSharedInspectorReadHandlerV01 } from "../app/api/vnext/operator/inspector/route";
+import { createVNextOperatorSharedInspectorReadHandlerV01 } from "../app/api/vnext/operator/inspector/handlers";
 import {
   issueVNextLocalOperatorBootstrapV01,
   consumeVNextLocalOperatorBootstrapV01,
@@ -975,7 +975,7 @@ try {
   const activeInspectorLinkSources = [
     "lib/vnext/runtime/project-run-result-read-model.ts",
     "lib/vnext/project-home/project-home-projection.ts",
-    "app/api/vnext/operator/semantic-review/route.ts",
+    "app/api/vnext/operator/semantic-review/handlers.ts",
     "components/workbench/semantic-review/project-verification-workbench.tsx",
     "components/workplane/agent-workplane.tsx",
   ].map((relative) => readFileSync(path.join(process.cwd(), relative), "utf8"));

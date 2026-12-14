@@ -25,10 +25,22 @@ import { mutateProjectControlV01, readPersonalPerspectiveEffectiveScopeV01 } fro
 import { createPersonalPerspectiveScopeLineageRefV01 } from "../lib/vnext/project-controls/project-controls";
 import { insertVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
-import { revokeVNextLocalOperatorSessionByIdV01 } from "../lib/vnext/runtime/local-operator-session";
+import {
+  consumeVNextLocalOperatorBootstrapV01,
+  issueVNextLocalOperatorBootstrapV01,
+  revokeVNextLocalOperatorSessionByIdV01,
+  type VNextLocalOperatorPilotConfigV01,
+} from "../lib/vnext/runtime/local-operator-session";
+import { mutateHumanDirection } from "../lib/vnext/runtime/project-direction";
+import {
+  createVNextOperatorPilotDecisionRequestFingerprintV01,
+  createVNextOperatorPilotReviewDecisionSessionBasisRefV01,
+  recordVNextOperatorPilotReviewDecisionV01,
+} from "../lib/vnext/runtime/operator-pilot-review-material";
+import { buildReviewDecisionV01, createEpisodeDeltaCandidateFingerprintV01 } from "../lib/vnext/review-decision";
 import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
 import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
-import { buildSemanticReviewLoopRunReceiptFixture } from "../fixtures/vnext/protocol/semantic-review-loop-v0-1";
+import { buildSemanticReviewLoopProposalFixture, buildSemanticReviewLoopRunReceiptFixture } from "../fixtures/vnext/protocol/semantic-review-loop-v0-1";
 import {
   getOrCreateCanonicalProjectForLocalRootV01,
   normalizeLocalProjectRootRefV01,
@@ -684,9 +696,9 @@ try {
         created_at: packet.generated_at, idempotency_key: null,
       });
     }
-    admitStructuredRunReceiptV01(source, buildSemanticReviewLoopRunReceiptFixture({
-      ...scope, fixture_id: "portable-consent", run_id: "run:portable-consent",
-    }, personal));
+    const personalContext = { ...scope, fixture_id: "portable-consent", run_id: "run:portable-consent" };
+    const personalReceipt = buildSemanticReviewLoopRunReceiptFixture(personalContext, personal);
+    admitStructuredRunReceiptV01(source, personalReceipt);
     await assertStale(restoredPreview.preview_fingerprint, true);
     await assertStale(restoredPreview.preview_fingerprint, false);
     const secondPreview = await portabilityGet(localRequestV01("GET")).json() as PortableProjectPreviewV01;
@@ -809,6 +821,99 @@ try {
       expected_project_id: null,
       expected_revision: readProjectSelectionStateV02(source, fixtureManifest.workspace_id)!.selection_revision,
     });
+
+    // A first direction saved ahead of the local clock is still durable
+    // history. Refuse both a new preview and the old consent in this project.
+    const prior = previewActivePortableProjectV01(source);
+    const sourceConfig = { ...config, database_path: sourceDbPath };
+    const future = new Date(Date.now() + 90_000).toISOString();
+    mutateHumanDirection(source, {
+      config: sourceConfig, credential: openSession(source, sourceConfig, future).credential,
+      clock: { now: () => future },
+      request: {
+        action: "decide", expected_ref: null, status: "active", proposal_ref: null,
+        content: { purpose: "Preserve the reviewed result", criteria: [], constraints: [] },
+        reason: "Synthetic direction for a clock rollback.",
+      },
+    });
+    const directionCode = "portable_project_direction_not_supported_use_recovery_backup";
+    await assertRecoveryRefusal(portabilityGet(localRequestV01("GET")), directionCode);
+    await assertRecoveryRefusal(await requestExport(prior.preview_fingerprint, false), directionCode);
+
+    // A different active project remains eligible. Give its two packets
+    // separate review material so each consent choice has its own provenance.
+    selectProject(second.project_id);
+    const ordinaryContext = { ...scope, fixture_id: "portable-limit", run_id: "run:portable-limit" };
+    const ordinaryReceipt = buildSemanticReviewLoopRunReceiptFixture(ordinaryContext, ordinary);
+    admitStructuredRunReceiptV01(source, ordinaryReceipt);
+    const ordinaryProposal = buildSemanticReviewLoopProposalFixture(ordinaryContext, ordinary, ordinaryReceipt, { primary_delta_type: "agent_plan_delta" });
+    const personalProposal = buildSemanticReviewLoopProposalFixture(personalContext, personal, personalReceipt, { primary_delta_type: "agent_plan_delta" });
+    for (const item of [ordinaryProposal, personalProposal]) {
+      insertVNextCoreRecordV01(source, {
+        ...scope, record_kind: "episode_delta_proposal", record_id: item.proposal_id, payload: item,
+        fingerprint: item.integrity.fingerprint, created_at: item.created_at, idempotency_key: null,
+      });
+    }
+    const reviewConfig = { ...sourceConfig, ...scope };
+    const review = (item: EpisodeDeltaProposalV01) => {
+      const candidate = item.proposed_deltas[0]!;
+      return recordVNextOperatorPilotReviewDecisionV01(source, {
+        config: reviewConfig, credential: openSession(source, reviewConfig, observedAt).credential,
+        clock: { now: () => observedAt },
+        request: {
+          proposal_id: item.proposal_id, proposal_fingerprint: item.integrity.fingerprint,
+          candidate_id: candidate.candidate_id, candidate_fingerprint: createEpisodeDeltaCandidateFingerprintV01(candidate),
+          decision: "reject", revisit: null, rationale_summary: "Synthetic bounded review.",
+        },
+      }).decision;
+    };
+    const template = review(ordinaryProposal);
+    review(personalProposal);
+    for (let count = 2; count <= 63; count++) {
+      addSyntheticReview(source, reviewConfig, template, count);
+    }
+    const boundary = previewActivePortableProjectV01(source);
+    for (const include of [false, true]) {
+      const bytes = exportActivePortableProjectV01(source, {
+        preview_fingerprint: boundary.preview_fingerprint, include_personal_perspective: include,
+        exported_at: "2026-07-21T03:30:00.000Z",
+      }).bytes;
+      const received = parseAndValidatePortableProjectV01(bytes);
+      assert.equal(received.operator_provenance_sessions.length, include ? 64 : 63);
+      assert.equal(received.records.some(row => row.record_id === personalProposal.proposal_id), include);
+      if (include) {
+        const file = path.join(root, "at-limit.db");
+        initializeDatabase(file);
+        const recipient = new Database(file);
+        try {
+          const result = importPortableProjectV01(recipient, {
+            bytes, destination_root_base: destinationProjects, imported_at: "2026-07-21T03:40:00.000Z",
+          });
+          assert.equal(result.status, "imported");
+          assert.equal(tableCount(recipient, "vnext_local_operator_sessions"), 64);
+        } finally { recipient.close(); }
+        const excessive = mutatePackageV01(received, pkg => {
+          const first = pkg.operator_provenance_sessions[0]!;
+          pkg.operator_provenance_sessions.push({ ...first, session_id: "vnext-local-operator-session:zz-extra" });
+        });
+        assert.throws(() => parseAndValidatePortableProjectV01(excessive), { code: "portable_project_provenance_invalid" });
+      }
+    }
+    const limitCode = "portable_project_session_limit_exceeded_use_recovery_backup";
+    addSyntheticReview(source, reviewConfig, template, 64);
+    const defaultOnly = previewActivePortableProjectV01(source);
+    assert.equal(defaultOnly.personal_perspective.consent_available, false);
+    assert.equal(defaultOnly.with_personal_perspective, null);
+    assert(defaultOnly.warnings.some(warning => warning.includes("64 operator sessions")));
+    const allowed = await requestExport(defaultOnly.preview_fingerprint, false);
+    assert.equal(allowed.status, 200);
+    const received = parseAndValidatePortableProjectV01(new Uint8Array(await allowed.arrayBuffer()));
+    assert.equal(received.operator_provenance_sessions.length, 64);
+    assert.deepEqual(received.manifest.warnings, defaultOnly.warnings);
+    await assertRecoveryRefusal(await requestExport(defaultOnly.preview_fingerprint, true), limitCode);
+    addSyntheticReview(source, reviewConfig, template, 65);
+    await assertRecoveryRefusal(portabilityGet(localRequestV01("GET")), limitCode);
+    await assertRecoveryRefusal(await requestExport(defaultOnly.preview_fingerprint, false), limitCode);
   } finally {
     if (previousDatabasePath === undefined) delete process.env.AUGNES_DB_PATH;
     else process.env.AUGNES_DB_PATH = previousDatabasePath;
@@ -829,6 +934,8 @@ try {
     export_bound_to_reviewed_project_selection_and_personal_scope: true,
     choice_counts_and_warnings_match_dependent_records: true,
     changed_public_session_refuses_both_old_choices: true,
+    future_direction_refuses_preview_and_prior_consent: true,
+    distinct_session_limit_per_choice_63_64_65: true,
     safe_display_name_filename: true,
     safe_ascii_content_disposition_fallback: true,
     unicode_content_disposition_filename: true,
@@ -862,6 +969,45 @@ void main().catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;
 });
+
+async function assertRecoveryRefusal(response: Response, code: string): Promise<void> {
+  assert.equal(response.status, 409);
+  assert.equal(response.headers.get("content-disposition"), null);
+  const value = await response.json();
+  assert.equal(value.reason_code, code);
+  assert.equal(value.next_action, "use_recovery_backup");
+}
+
+function openSession(db: Database.Database, config: VNextLocalOperatorPilotConfigV01, at: string) {
+  const clock = { now: () => at };
+  const { bootstrap_token } = issueVNextLocalOperatorBootstrapV01(db, { config, clock });
+  return consumeVNextLocalOperatorBootstrapV01(db, { config, clock, bootstrap_token });
+}
+
+// Reuse the real rejection's validated material without re-reading the growing
+// review history for every fixture row. Each row has a fresh local session.
+function addSyntheticReview(
+  db: Database.Database, config: VNextLocalOperatorPilotConfigV01,
+  template: ReturnType<typeof recordVNextOperatorPilotReviewDecisionV01>["decision"], count: number,
+) {
+  const at = new Date(Date.parse(observedAt) + count * 1_000).toISOString();
+  const { session } = openSession(db, config, at);
+  const request = { ...template.candidate, proposal_id: template.source_proposal.proposal_id,
+    proposal_fingerprint: template.source_proposal.proposal_fingerprint,
+    decision: template.decision, rationale_summary: template.rationale_summary, revisit: null };
+  const basis = createVNextOperatorPilotReviewDecisionSessionBasisRefV01(config, session, request, at);
+  const decision = buildReviewDecisionV01({
+    ...template, decided_at: at, authorization_basis_refs: [basis],
+    actor_ref: { ...template.actor_ref, observed_at: at, source_ref: basis.source_ref },
+    compatibility: { ...template.compatibility, external_refs: [basis] },
+  });
+  insertVNextCoreRecordV01(db, {
+    record_kind: "review_decision", record_id: decision.decision_id, created_at: at,
+    workspace_id: config.workspace_id, project_id: config.project_id,
+    payload: decision, fingerprint: decision.integrity.fingerprint,
+    idempotency_key: createVNextOperatorPilotDecisionRequestFingerprintV01(config, session.session_id, request),
+  });
+}
 
 function initializeDatabase(databasePath: string): void {
   mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });

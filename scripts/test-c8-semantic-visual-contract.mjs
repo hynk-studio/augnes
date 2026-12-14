@@ -3,13 +3,21 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 
+import { useProjectClientHref } from "../components/workbench/semantic-review/project-client-scope.tsx";
 import {
   SEMANTIC_VISUAL_PRIORITIES,
+  SEMANTIC_VISUAL_PRIORITY,
   semanticVisualOrderIsValid,
 } from "../lib/vnext/semantic-visual/semantic-visual-contract.ts";
+import { CONTINUITIES_TEMPORAL_CONTEXT_VERSION_V01 } from "../types/vnext/blank-state.ts";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -210,14 +218,7 @@ assert.match(
 );
 assert.doesNotMatch(blankState, /aria-selected|localStorage/u);
 assert.doesNotMatch(blankState, /Other items to review|Since you last looked/u);
-assertOrdered(blankState, [
-  'className="blank-state-focus"',
-  'data-continuities-filter="shown-items"',
-  'data-blank-state-continuity-list="v0.1"',
-  "<ContinuitiesTemporalContext view={temporalContext} />",
-  "<GuideBriefConversation",
-  "<ManagementSafety",
-]);
+assertBlankStateTemporalContext(blankState);
 const temporalContext = read(
   "lib/vnext/blank-state/continuities-temporal-context.ts",
 );
@@ -1027,6 +1028,84 @@ function assertOrdered(source, values) {
     const current = source.indexOf(value);
     assert(current > previous, `${value} is not in semantic order`);
     previous = current;
+  }
+}
+
+function assertBlankStateTemporalContext(source) {
+  const tree = ts.createSourceFile("blank-state-client.tsx", source, ts.ScriptTarget.Latest, true);
+  const declaration = (name) => {
+    const fn = tree.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name);
+    assert(fn, `Missing ${name}`);
+    return fn;
+  };
+  // Compare actual JSX landmarks independently of whitespace and prop order.
+  const landmarks = [];
+  const contexts = [];
+  function visit(node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const name = node.tagName.getText(tree);
+      landmarks.push(name);
+      if (name === "ContinuitiesTemporalContext") contexts.push(node);
+      for (const prop of node.attributes.properties) {
+        if (ts.isJsxAttribute(prop) && prop.initializer && ts.isStringLiteral(prop.initializer)) {
+          landmarks.push(`${prop.name.getText(tree)}=${prop.initializer.text}`);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(declaration("BlankStateClient"));
+  assertOrdered(landmarks, [
+    "className=blank-state-focus",
+    "data-continuities-filter=shown-items",
+    "data-blank-state-continuity-list=v0.1",
+    "ContinuitiesTemporalContext",
+    "GuideBriefConversation",
+    "ManagementSafety",
+  ]);
+  assert.equal(contexts.length, 1);
+  for (const [prop, expected] of [["view", "temporalContext"], ["hydrated", "hydrated"]]) {
+    const attrs = contexts[0].attributes.properties.filter((attr) =>
+      ts.isJsxAttribute(attr) && attr.name.getText(tree) === prop);
+    assert.equal(attrs.length, 1, `Expected one temporal context ${prop} binding`);
+    const expr = attrs[0].initializer?.expression;
+    assert(expr && ts.isIdentifier(expr) && expr.text === expected, `Incorrect temporal context ${prop} binding`);
+  }
+
+  // Render the production component and formatter with one recorded instant.
+  const code = ts.transpileModule(
+    ["ContinuitiesTemporalContext", "formatTimestamp"].map((name) => declaration(name).getText(tree)).join("\n"),
+    { fileName: tree.fileName, compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } },
+  ).outputText;
+  const Context = runInNewContext(`${code}\nContinuitiesTemporalContext`, {
+    React, Date, useProjectClientHref, SEMANTIC_VISUAL_PRIORITY,
+  });
+  const { parse } = createRequire(import.meta.url)("next/dist/compiled/node-html-parser");
+  const recorded = "2026-07-23T20:01:06.000Z";
+  const view = {
+    temporal_context_version: CONTINUITIES_TEMPORAL_CONTEXT_VERSION_V01,
+    current: { label: "Current", summary: "Synthetic project" },
+    next_items: [],
+    recent_items: [{ item_id: "event", occurred_at: recorded, summary: "Recorded", href: null }],
+    projection_only: true, semantic_authority_granted: false,
+  };
+  function renderTime(hydrated) {
+    const html = renderToStaticMarkup(React.createElement(Context, { view, hydrated }));
+    const times = parse(html).querySelectorAll("time");
+    assert.equal(times.length, 1);
+    assert.equal(times[0].getAttribute("datetime"), recorded);
+    return times[0].textContent.trim();
+  }
+  const priorZone = process.env.TZ;
+  try {
+    for (const zone of ["UTC", "Asia/Seoul"]) {
+      process.env.TZ = zone;
+      assert.equal(renderTime(false), recorded);
+      assert.equal(renderTime(true), new Date(recorded).toLocaleString());
+    }
+  } finally {
+    if (priorZone === undefined) delete process.env.TZ;
+    else process.env.TZ = priorZone;
   }
 }
 

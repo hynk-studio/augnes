@@ -5,6 +5,7 @@ import type { ProjectIdentityV01, WorkspaceIdentityV01 } from "./project-identit
 export const PORTABLE_PROJECT_CONTRACT_V01 =
   "augnes.portable-project.v1" as const;
 export const PORTABLE_PROJECT_CONTRACT_VERSION_V01 = 1 as const;
+export const MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01 = 64;
 export const PORTABLE_PROJECT_CANONICALIZATION_V01 =
   "augnes-json-c14n-v0_1" as const;
 

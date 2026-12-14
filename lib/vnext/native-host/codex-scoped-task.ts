@@ -383,9 +383,40 @@ export interface ScopedCodexLaunchV01 {
   assert_settings(response: unknown): void;
 }
 
-/** Reads local configuration only to suppress sources before process startup.
- * Never returns config contents, credentials, prompts, or personal memory. */
+// The pinned macOS process profile adds these platform defaults after its
+// exact path rules. Deny descendants even when all task inputs are elsewhere.
+const SHARED_PLATFORM_ROOTS = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/Applications"];
+
+function assertPrivatePlacement(location: string) {
+  if (!path.isAbsolute(location)) refuse("placement_unavailable");
+  let physical: string;
+  try { physical = realpathSync.native(location); }
+  catch { refuse("placement_unavailable"); }
+  const resolved = physical.toLowerCase().replace(/^\/system\/volumes\/data(?=\/)/u, "");
+  if (SHARED_PLATFORM_ROOTS.some(root => resolved === root.toLowerCase() || resolved.startsWith(root.toLowerCase() + "/")))
+    refuse("shared_placement_refused");
+}
+
+/** Actual paired launches require a usable, physically separate placement.
+ * No fallback to mutable input or a less restricted runtime. */
 export function prepareScopedCodexLaunchV01(scope: CodexScopedTaskV01, environment: NodeJS.ProcessEnv,
+  runtime: CodexScopedRuntimeArtifactV01 = selectPinnedCodexQualifiedRuntimeV01().artifact): ScopedCodexLaunchV01 {
+  const m = material(scope);
+  if (runtime.version === "0.153.4" && process.platform === "darwin") {
+    const home = environment.HOME ?? os.homedir();
+    const codexHome = environment.CODEX_HOME ?? path.join(home, ".codex");
+    for (const location of [m.root, m.snapshot.root, ...m.approved_instruction_files.map(file => file.path),
+      environment.TMPDIR ?? "/tmp", environment.TEMP, environment.TMP,
+      home, codexHome, environment.CODEX_SQLITE_HOME]) {
+      if (location !== undefined) assertPrivatePlacement(location);
+    }
+  }
+  return projectScopedCodexLaunchV01(scope, environment, runtime);
+}
+
+/** Configuration projection for inspection and the fixed fake transport.
+ * It conveys no native launch authority. */
+export function projectScopedCodexLaunchV01(scope: CodexScopedTaskV01, environment: NodeJS.ProcessEnv,
   runtime: CodexScopedRuntimeArtifactV01 = selectPinnedCodexQualifiedRuntimeV01().artifact): ScopedCodexLaunchV01 {
   const m = material(scope);
   return prepareRestrictedCodexLaunchV01({ ...m, source_root: m.root, root: m.snapshot.root }, scope.fingerprint, environment, runtime, false);
@@ -437,6 +468,7 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
     sourceHashes.set(p, existsSync(p) ? digest(fileBytes(p)) : null);
     const c = readConfig(p);
     assertNoUnapprovedConfiguration(c);
+    if (processCodeMode && c.sqlite_home != null) refuse("state_redirected");
     if (nativeCanary) {
       if (c.sqlite_home != null) refuse("native_canary_state_redirected");
       // Let official AuthManager own selection/refresh. Only compare explicit
@@ -470,7 +502,8 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
   // database, third-party library and terminal read exceptions. The preset by
   // itself is NOT an approved synthetic data boundary.
   const runtimeDataDenials = ["/etc", "/private/etc", "/var/db", "/private/var/db", "/Library/Preferences",
-    "/Library/Filesystems/NetFSPlugins", "/opt/homebrew/lib", "/usr/local/lib", "/dev/tty", "/dev/ttys*"];
+    "/Library/Filesystems/NetFSPlugins", "/opt/homebrew/lib", "/usr/local/lib", "/dev/tty", "/dev/ttys*",
+    ...(processCodeMode ? SHARED_PLATFORM_ROOTS.map(root => `${root}/**`) : [])];
   const profile = { filesystem: { ":minimal": "read", ...Object.fromEntries(runtimeDataDenials.map(p => [p, "deny"])),
     ...Object.fromEntries(m.files.map(f => [path.join(m.root, f.relative_path), "read"])) }, network: { enabled: false } };
   const settings: Record<string, unknown> = {
@@ -500,6 +533,7 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
     assertSources();
     const r = record(response), c = record(r.config);
     assertNoUnapprovedConfiguration(c);
+    if (processCodeMode && c.sqlite_home != null) refuse("state_redirected");
     if (nativeCanary && c.sqlite_home != null) refuse("native_canary_state_redirected");
     assertShellEnvironmentPolicy(c.shell_environment_policy, true);
     for (const key of ["model", "model_provider", "model_reasoning_effort", "default_permissions", "web_search", "project_doc_max_bytes", "allow_login_shell"])

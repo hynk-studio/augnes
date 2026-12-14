@@ -316,6 +316,14 @@ export interface ValidatedVNextSemanticTransitionRelationV01 {
   eligibility: StateTransitionEligibilityResultV01;
 }
 
+/** The receipt names the reviewed candidate. A superseding decision can
+ * materialize a different, explicitly bound candidate from that proposal. */
+export function appliedStateCandidateBindingV01(transition: ValidatedVNextSemanticTransitionRelationV01) {
+  return transition.decision.decision === "supersede"
+    ? transition.decision.lineage.superseding_candidate
+    : transition.receipt.source_candidate;
+}
+
 export type VNextSemanticTransitionRelationReadSessionV01 = (input: {
   transition_receipt_id: string;
   transition_receipt_fingerprint: string;

@@ -87,10 +87,16 @@ const TYPED_EXECUTION_REFUSALS_V01 = {
     ["repository_delegation_cancel_binding_mismatch", 409],
   ]),
 };
-const START_EXPIRY_TEXT_V01 = new Map([
-  ["repository_execution_decision_expired", "The Start approval expired. This request did not create a run."],
-  ["repository_delegation_attachment_expired", "The repository attachment expired. This request did not create a run."],
-]);
+const EXPIRY_TEXT_BY_ACTION_V01 = {
+  start: new Map([
+    ["repository_execution_decision_expired", "The Start approval expired. This request did not create a run."],
+    ["repository_delegation_attachment_expired", "The repository attachment expired. This request did not create a run."],
+  ]),
+  resume_run: new Map([
+    ["repository_execution_decision_expired", "The Resume approval expired. This request did not resume the run."],
+  ]),
+  cancel_run: new Map(),
+};
 const PROXY_ACCESS_VERSION = "augnes-companion-proxy-access.v0.1";
 
 export async function discoverVerifiedCompanionV01(environment = process.env) {
@@ -979,6 +985,7 @@ async function callRepositoryExecutionV01(companion, body) {
   const parsed = JSON.parse(text);
   if (!response.ok) return parseRepositoryExecutionRefusalResponseV01(
     parsed, body.action, response.status, requestText, response.headers.get("x-augnes-start-request-binding"),
+    response.headers.get("x-augnes-resume-run-request-binding"),
   );
   const result = parseRepositoryExecutionResponseV01(parsed, body.action);
   if (["start", "resume_run", "cancel_run"].includes(body.action)) {
@@ -1004,6 +1011,7 @@ export function parseRepositoryExecutionRefusalResponseV01(
   httpStatus,
   requestText,
   startRequestBinding = null,
+  resumeRunRequestBinding = null,
 ) {
   if (
     !value ||
@@ -1021,14 +1029,17 @@ export function parseRepositoryExecutionRefusalResponseV01(
   ) invalidExecutionContractV01();
   rejectPrivatePhysicalMaterialV01(value);
   if (typeof action !== "string" || !Object.hasOwn(TYPED_EXECUTION_REFUSALS_V01, action)) invalidExecutionContractV01();
-  const expiryText = action === "start" ? START_EXPIRY_TEXT_V01.get(value.error.code) : undefined;
+  const expiryText = EXPIRY_TEXT_BY_ACTION_V01[action].get(value.error.code);
   const expectedStatus = expiryText ? 409 : TYPED_EXECUTION_REFUSALS_V01[action].get(value.error.code);
   if (expectedStatus === undefined || expectedStatus !== httpStatus) invalidExecutionContractV01();
-  if (expiryText && typeof requestText !== "string") invalidExecutionContractV01();
+  if (expiryText && (typeof requestText !== "string" || !requestText)) invalidExecutionContractV01();
   const expectedBinding = expiryText
     ? createHash("sha256").update(value.error.code).update("\n").update(requestText).digest("hex")
     : null;
-  if (startRequestBinding !== expectedBinding) invalidExecutionContractV01();
+  if (
+    startRequestBinding !== (action === "start" ? expectedBinding : null) ||
+    resumeRunRequestBinding !== (action === "resume_run" ? expectedBinding : null)
+  ) invalidExecutionContractV01();
   const authorityKeys = [
     "execution_authority_granted",
     "execution_started",

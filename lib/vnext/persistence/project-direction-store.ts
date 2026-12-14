@@ -101,6 +101,10 @@ export function readDirectionRecords(db: Database.Database, scope: DirectionScop
   directionTime(at);
   return readCompleteDirectionHistory(db, scope).records.filter(entry => entry.value.at <= at);
 }
+// A transfer must account for all saved records, even after a clock rollback.
+export function hasProjectDirectionHistory(db: Database.Database, scope: DirectionScope): boolean {
+  return hasStore(db) && readCompleteDirectionHistory(db, scope).records.length > 0;
+}
 function readCompleteDirectionHistory(db: Database.Database, scope: DirectionScope) {
   const observed = db.prepare(`WITH direction_history AS MATERIALIZED (
     SELECT * FROM vnext_project_direction_records WHERE workspace_id=? AND project_id=?
@@ -225,10 +229,16 @@ export function effectiveDirection(db: Database.Database, scope: DirectionScope,
 export function directionPredecessorForWrite(db: Database.Database, scope: DirectionScope, expected: string | null, at: string) {
   directionCheck(db.inTransaction, "transaction_required");
   directionTime(at);
-  const previous = effectiveFromRecords(readCompleteDirectionHistory(db, scope).records);
+  const { records } = readCompleteDirectionHistory(db, scope);
+  const previous = effectiveFromRecords(records);
   directionCheck((previous?.ref ?? null) === expected, "stale_revision");
   if (previous) {
     directionCheck(previous.value.at < at, "decision_time_conflict");
+    // A legacy binding resolves the effective direction at the packet's
+    // inclusive cutoff. Explicit selections retain their own source instead.
+    const bindingConflict = records.some(({ value }) => value.kind === "binding" && value.basis === undefined &&
+      value.direction_ref === previous.ref && value.at >= at);
+    directionCheck(!bindingConflict, "decision_time_conflict");
     // Historical lookup is inclusive. Replacing the parent at a child's
     // decision time would change which parent that child saw.
     const conflict = db.prepare(`SELECT 1 FROM vnext_project_direction_records

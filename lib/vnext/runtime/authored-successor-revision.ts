@@ -17,7 +17,7 @@ import { AUTHORED_SUCCESSOR_CONTEXT_V01, AUTHORED_SUCCESSOR_TASK_V01, DURABLE_AU
 import { AUTHORED_SUCCESSOR_REVISION_V01, type RevisePreExecutionProjectWorkRequestV01 } from "@/types/vnext/project-work-revision";
 import type { ExternalRefV01 } from "@/types/vnext/external-ref";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
-import { readAuthoredSuccessorPredecessorIdsV01, inspectAuthoredSuccessorPacketV01, readOrdinarySuccessorRootBindingV01, type AuthoredSuccessorPacketLineageV01 } from "./authored-successor-task";
+import { indexAuthoredSuccessorPredecessorsV01, inspectAuthoredSuccessorPacketV01, isStandaloneAuthoredSuccessorV01, readOrdinarySuccessorRootBindingV01, type AuthoredSuccessorPacketLineageV01 } from "./authored-successor-task";
 import { normalizeInitialProjectWorkDefinitionV01, workDefinitionNonGoalGaps } from "./initial-project-work-context";
 import { readVNextLocalOperatorSessionHistoryV01, type VNextLocalOperatorPilotConfigV01 } from "./local-operator-session";
 import { readCurrentProjectWorkPacketLineageV01 } from "./operator-pilot-project-continuity";
@@ -42,7 +42,10 @@ interface Material {
 const MATERIAL = `${AUTHORED_SUCCESSOR_REVISION_V01}:source`;
 const configFor = (db: Database.Database, scope: Scope): VNextLocalOperatorPilotConfigV01 =>
   ({ ...scope, enabled: true, database_path: db.name, operator_id: "lineage-reader" });
-export const isOrdinarySuccessorRevisionV01 = (p: TaskContextPacketV01) => p.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_REVISION_V01);
+// A later semantic selection inherits these contracts but has its own
+// compiler, predecessor and envelope. Only the authored revision is keyed.
+export const isOrdinarySuccessorRevisionV01 = (p: TaskContextPacketV01) =>
+  isStandaloneAuthoredSuccessorV01(p) && p.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_REVISION_V01);
 
 export function ordinarySuccessorRevisionMaterialV01(packet: TaskContextPacketV01): Material {
   const entries = packet.selected_context.filter(e => e.entry_id === MATERIAL);
@@ -132,38 +135,49 @@ export function buildOrdinarySuccessorRevisionV01(prior: TaskContextPacketV01, a
 export function inspectOrdinarySuccessorRevisionLineagesV01(db: Database.Database, config: VNextLocalOperatorPilotConfigV01, member: TaskContextPacketV01): AuthoredSuccessorPacketLineageV01[] {
   return db.transaction(() => {
     const records = readProjectWorkPacketHistoryV01(db, config);
-    const packets = new Map(records.map(r => [r.packet.packet_id, r.packet]));
-    const superseded = readAuthoredSuccessorPredecessorIdsV01(db, config);
-    const originId = ordinarySuccessorRevisionMaterialV01(member).origin_packet_id;
-    const families = new Map<string, Map<string, TaskContextPacketV01>>();
-    for (const { packet } of records) {
-      if (!isOrdinarySuccessorRevisionV01(packet)) continue;
-      const m = ordinarySuccessorRevisionMaterialV01(packet);
-      if (m.origin_packet_id !== originId) continue;
-      const edges = families.get(m.origin_packet_id) ?? new Map();
-      check(!edges.has(m.request.expected_current_packet_id), "revision_branch");
-      edges.set(m.request.expected_current_packet_id, packet); families.set(m.origin_packet_id, edges);
-    }
-    const results: AuthoredSuccessorPacketLineageV01[] = [];
-    for (const [originId, edges] of families) {
-      const origin = packets.get(originId);
-      check(origin && !isOrdinarySuccessorRevisionV01(origin), "revision_origin");
-      let prior = origin, lineage = inspectAuthoredSuccessorPacketV01(db, { config, packet: origin });
-      const family = new Map([[originId, origin]]);
-      while (edges.has(prior.packet_id)) {
-        const packet = edges.get(prior.packet_id)!;
-        check(!family.has(packet.packet_id), "revision_cycle");
-        lineage = inspectRevisionLinkV01(db, { config, packet }, prior, lineage, family, superseded);
-        family.set(packet.packet_id, packet); results.push(lineage); prior = packet;
-      }
-      check(family.size === edges.size + 1, "revision_chain_incomplete");
-      // The union of the original per-edge checks, in one complete query.
-      const ancestors = [...family.keys()].slice(0, -1);
-      check(!hasAutonomyRunAdmissionForPreparation({ db, scope: config.project_id, workspace_id: config.workspace_id,
-        packet_ids: ancestors, prepared_at: origin.generated_at, through: prior.generated_at }), "revision_execution_history");
-    }
-    return results;
+    return reconstructOrdinarySuccessorRevisionsV01(db, config, member, records, indexAuthoredSuccessorPredecessorsV01(records),
+      packet => inspectAuthoredSuccessorPacketV01(db, { config, packet }));
   })();
+}
+
+export function reconstructOrdinarySuccessorRevisionsV01(
+  db: Database.Database,
+  config: VNextLocalOperatorPilotConfigV01,
+  member: TaskContextPacketV01,
+  records: ReadonlyArray<{ packet: TaskContextPacketV01 }>,
+  superseded: ReadonlySet<string>,
+  inspectOrigin: (origin: TaskContextPacketV01) => AuthoredSuccessorPacketLineageV01,
+): AuthoredSuccessorPacketLineageV01[] {
+  const originId = ordinarySuccessorRevisionMaterialV01(member).origin_packet_id;
+  const edges = new Map<string, TaskContextPacketV01>();
+  let origin: TaskContextPacketV01 | undefined;
+  for (const { packet } of records) {
+    if (packet.packet_id === originId) origin = packet;
+    if (!isOrdinarySuccessorRevisionV01(packet)) continue;
+    const m = ordinarySuccessorRevisionMaterialV01(packet);
+    if (m.origin_packet_id !== originId) continue;
+    check(!edges.has(m.request.expected_current_packet_id), "revision_branch");
+    edges.set(m.request.expected_current_packet_id, packet);
+  }
+  if (!edges.size) return [];
+  check(origin && isStandaloneAuthoredSuccessorV01(origin) && !isOrdinarySuccessorRevisionV01(origin), "revision_origin");
+  let prior = origin, lineage = inspectOrigin(origin);
+  const family = new Map([[originId, origin]]);
+  const results: AuthoredSuccessorPacketLineageV01[] = [];
+  while (edges.has(prior.packet_id)) {
+    const packet = edges.get(prior.packet_id)!;
+    check(!family.has(packet.packet_id), "revision_cycle");
+    lineage = inspectRevisionLinkV01(db, { config, packet }, prior, lineage, family, superseded);
+    family.set(packet.packet_id, packet);
+    results.push(lineage);
+    prior = packet;
+  }
+  check(family.size === edges.size + 1, "revision_chain_incomplete");
+  // The union of the original per-edge checks, in one complete query.
+  const ancestors = [...family.keys()].slice(0, -1);
+  check(!hasAutonomyRunAdmissionForPreparation({ db, scope: config.project_id, workspace_id: config.workspace_id,
+    packet_ids: ancestors, prepared_at: origin.generated_at, through: prior.generated_at }), "revision_execution_history");
+  return results;
 }
 
 export function inspectOrdinarySuccessorRevisionV01(db: Database.Database, input: { config: VNextLocalOperatorPilotConfigV01; packet: TaskContextPacketV01 }): AuthoredSuccessorPacketLineageV01 {

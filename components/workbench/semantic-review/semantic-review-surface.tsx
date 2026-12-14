@@ -326,7 +326,11 @@ function ScopedSemanticReviewSurface({
           });
           return;
         }
-        setPrivateError(publicErrorCode(body.error_code));
+        setPrivateError(
+          body.error_code === "operator_pilot_decision_time_conflict"
+            ? "Decision not saved. The previous decision still stands. Refresh the review and retry once the local clock is past that decision’s time."
+            : publicErrorCode(body.error_code),
+        );
         return;
       }
       if (body.status !== "inserted" && body.status !== "exact_replay") {

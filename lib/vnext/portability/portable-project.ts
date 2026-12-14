@@ -1,5 +1,5 @@
 import { handoffEntries } from "../work-handoff";
-import { readDirectionRecords } from "../persistence/project-direction-store";
+import { hasProjectDirectionHistory } from "../persistence/project-direction-store";
 import type { WorkExpectationRecord } from "@/types/vnext/work-expectation";
 import { AUTHORED_SUCCESSOR_TASK_V01 } from "@/lib/vnext/authored-successor-task";
 import { isStandaloneAuthoredSuccessorV01 } from "@/lib/vnext/runtime/authored-successor-task";
@@ -60,6 +60,7 @@ import type { OperationalContinuationAdmissionV01 } from "@/types/vnext/operatio
 import { initialProjectWorkIdempotencyKeyV01 } from "@/lib/vnext/runtime/initial-project-work-context";
 import { preExecutionProjectWorkRevisionIdempotencyKeyV01 } from "@/lib/vnext/runtime/pre-execution-project-work-revision";
 import {
+  MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01,
   PORTABLE_PROJECT_CANONICALIZATION_V01,
   PORTABLE_PROJECT_CONTRACT_V01,
   PORTABLE_PROJECT_CONTRACT_VERSION_V01,
@@ -387,7 +388,7 @@ export function parseAndValidatePortableProjectV01(
   };
   if (
     !Array.isArray(candidate.operator_provenance_sessions) ||
-    candidate.operator_provenance_sessions.length > 64
+    candidate.operator_provenance_sessions.length > MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01
   ) {
     refuseV01("portable_project_provenance_invalid");
   }
@@ -656,17 +657,34 @@ function readPortableSourceV01(db: Database.Database) {
   const scope = { workspace_id: workspace.workspace_id, project_id: project.project_id };
   if (db.prepare("SELECT 1 FROM vnext_core_records WHERE workspace_id=? AND project_id=? AND record_kind='capability_grant' AND json_extract(payload_json,'$.grant_version')='stateless_source_review_grant.v0.1' LIMIT 1").get(scope.workspace_id, scope.project_id)) refuseV01("portable_stateless_review_not_supported_use_recovery_backup", 409);
   if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='vnext_external_records'").get() && (db.prepare("SELECT 1 FROM vnext_external_records WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id) || db.prepare("SELECT 1 FROM vnext_external_materials WHERE workspace_id=? AND project_id=? LIMIT 1").get(scope.workspace_id,scope.project_id))) refuseV01("portable_external_response_not_supported_use_recovery_backup",409);
-  if (readDirectionRecords(db, scope).length) refuseV01("portable_project_direction_not_supported_use_recovery_backup", 409);
+  if (hasProjectDirectionHistory(db, scope)) refuseV01("portable_project_direction_not_supported_use_recovery_backup", 409);
   const all = readBoundedProjectRecordsV01(db, scope);
   refuseImportedWorkHandoff(all);
   const personal = readPersonalPerspectiveEffectiveScopeV01(db, scope);
   const withoutPersonal = selectPortableRecordsV01(all, false);
-  const withPersonal = personal.status === "included" ? selectPortableRecordsV01(all, true) : null;
+  const defaultIds = portableOperatorProvenanceIdsV01(withoutPersonal.records);
+  if (defaultIds.size > MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01) {
+    refuseV01("portable_project_session_limit_exceeded_use_recovery_backup", 409);
+  }
+  // The optional choice may need more sessions than the default. Never trim
+  // its lineage to fit or block an otherwise valid transfer without it.
+  const allIds = personal.status === "included" && withoutPersonal.excludedPersonalCount > 0
+    ? portableOperatorProvenanceIdsV01(all)
+    : defaultIds;
+  const personalOverLimit = allIds.size > MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01;
+  const withPersonal = personal.status === "included" && !personalOverLimit
+    ? selectPortableRecordsV01(all, true)
+    : null;
+  if (personalOverLimit) {
+    withoutPersonal.warnings.push(
+      `Including Personal Perspective would exceed the limit of ${MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01} operator sessions. Use Backups and recovery to preserve the full history.`,
+    );
+  }
   const personalScope = withPersonal ? readPersonalPerspectiveProjectScopeV01(db, scope) : null;
   // Both choices come from one snapshot. Bind the public session fields of
   // every selectable record, including revocation, without exposing them in GET.
   const sessions = readPortableOperatorProvenanceSessionsV01(
-    db, (withPersonal ?? withoutPersonal).records, scope,
+    db, withPersonal ? allIds : defaultIds, scope,
   );
   const previewFingerprint = createProtocolSha256V01(canonicalizeProtocolValueV01({
     contract: "augnes.portable-project-preview.v1",
@@ -680,16 +698,20 @@ function readPortableSourceV01(db: Database.Database) {
     records: all.map(({ record_kind, record_id, fingerprint, idempotency_key, created_at }) =>
       [record_kind, record_id, fingerprint, idempotency_key, created_at]),
   }));
-  return { workspace, project, scope, all, personal, withoutPersonal, withPersonal, personalScope, sessions, previewFingerprint };
+  return { workspace, project, scope, all, personal, withoutPersonal, withPersonal, personalScope,
+    defaultIds, personalOverLimit, sessions, previewFingerprint };
 }
 
 function readReviewedExportV01(db: Database.Database, input: PortableExportInputV01) {
   const {
     workspace, project, scope, personal: effectivePersonal, withoutPersonal,
-    withPersonal, personalScope: reviewedScope, sessions, previewFingerprint,
+    withPersonal, personalScope: reviewedScope, defaultIds, personalOverLimit, sessions, previewFingerprint,
   } = readPortableSourceV01(db);
   if (previewFingerprint !== input.preview_fingerprint) {
     refuseV01("portable_project_preview_stale", 409);
+  }
+  if (input.include_personal_perspective && personalOverLimit) {
+    refuseV01("portable_project_session_limit_exceeded_use_recovery_backup", 409);
   }
   const selected = input.include_personal_perspective ? withPersonal : withoutPersonal;
   const personalScope = input.include_personal_perspective ? reviewedScope : null;
@@ -700,9 +722,9 @@ function readReviewedExportV01(db: Database.Database, input: PortableExportInput
     assertPortableRecordMaterialV01(record, scope);
   }
   // A session used only by an excluded record must stay out of the package.
-  const operatorProvenanceSessions = withPersonal && selected.excludedPersonalCount > 0
-    ? readPortableOperatorProvenanceSessionsV01(db, selected.records, scope)
-    : sessions;
+  const operatorProvenanceSessions = input.include_personal_perspective
+    ? sessions
+    : sessions.filter(session => defaultIds.has(session.session_id));
   return { workspace, project, effectivePersonal, selected, personalScope, operatorProvenanceSessions };
 }
 
@@ -1073,11 +1095,9 @@ function portableContentFingerprintV01(input: {
   }));
 }
 
-function readPortableOperatorProvenanceSessionsV01(
-  db: Database.Database,
+function portableOperatorProvenanceIdsV01(
   records: VNextCoreRecordEnvelopeV01[],
-  scope: { workspace_id: string; project_id: string },
-): PortableProjectV01["operator_provenance_sessions"] {
+): Set<string> {
   const ids = new Set<string>();
   for (const record of records) {
     let refs: Array<{ ref_type?: string; external_id?: string }> = [];
@@ -1135,6 +1155,14 @@ function readPortableOperatorProvenanceSessionsV01(
     }
     ids.add(refs[0]!.external_id!);
   }
+  return ids;
+}
+
+function readPortableOperatorProvenanceSessionsV01(
+  db: Database.Database,
+  ids: Set<string>,
+  scope: { workspace_id: string; project_id: string },
+): PortableProjectV01["operator_provenance_sessions"] {
   return [...ids]
     .sort((left, right) => left.localeCompare(right))
     .map((sessionId) => {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { insertVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import assert from "node:assert/strict";
 import { projectClientHref, projectClientTargetQuery } from "../lib/vnext/project-client-href";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -458,6 +459,12 @@ function preparePersonalPerspectiveCompilerFixture(
     buildSemanticReviewLoopTaskContextPacketFixture(project),
     priorSelected,
   );
+  insertVNextCoreRecordV01(database, {
+    workspace_id: workspaceId, project_id: projectId,
+    record_kind: "task_context_packet", record_id: priorPacket.packet_id,
+    fingerprint: priorPacket.integrity.fingerprint, idempotency_key: null,
+    payload: priorPacket, created_at: priorPacket.generated_at,
+  });
   const runReceipt = buildSemanticReviewLoopRunReceiptFixture(project, priorPacket);
   const proposal = buildSemanticReviewLoopProposalFixture(
     project,

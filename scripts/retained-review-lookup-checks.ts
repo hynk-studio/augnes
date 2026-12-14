@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type Database from "better-sqlite3";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
+import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
 import { ReviewLookupReadout } from "../components/workbench/semantic-review/retained-review-lookup";
 import { buildSelectedWorkSourceEntry, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
 import { readRetainedReviewLookup } from "../lib/vnext/runtime/retained-review-lookup";

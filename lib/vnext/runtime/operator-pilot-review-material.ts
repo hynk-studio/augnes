@@ -889,11 +889,23 @@ export function recordVNextOperatorPilotReviewDecisionV01(
       replay,
       request,
     );
+    // The observed action time is also the persisted decision time. Sample it
+    // once under the write lock so an ID tie-break or clock rollback cannot
+    // leave the previous judgment in force after a successful new decision.
+    const observedAt = readVNextLocalRuntimeClockNowV01(input.clock, "operator_pilot_decided_at");
+    if (
+      !replay &&
+      material.effective_decision &&
+      parseStrictIsoTimestampV01(observedAt)! <=
+        parseStrictIsoTimestampV01(material.effective_decision.decided_at)!
+    ) {
+      throw reviewError("operator_pilot_decision_time_conflict", 409);
+    }
     const nonceAdmission =
       admitVNextLocalOperatorMutationInsideTransactionV01(db, {
         config: input.config,
         credential: input.credential,
-        clock: input.clock,
+        clock: { now: () => observedAt },
         secret_source: input.secret_source,
       });
     assertSessionScope(input.config, nonceAdmission.session);
@@ -1087,7 +1099,7 @@ export function recordVNextOperatorPilotReviewDecisionV01(
 }
 
 interface ResolvedDecisionRequestMaterialV01 {
-  detail: VNextOperatorPilotReviewDetailV01;
+  effective_decision: ReviewDecisionV01 | null;
   proposal: EpisodeDeltaProposalV01;
   candidate: EpisodeDeltaProposalDeltaCandidateV01;
   candidate_fingerprint: string;
@@ -1114,24 +1126,15 @@ function assertDecisionRequestAllowedBeforeNonceV01(
     material.candidate,
   );
   if (material.admission.review_mode === "proposal_only_no_activation") {
-    const effectiveBinding = material.detail.effective_candidate_decisions?.find(
-      (entry) => entry.candidate_id === material.candidate.candidate_id &&
-        entry.candidate_fingerprint === material.candidate_fingerprint,
-    );
-    const effective = material.detail.decision_history.find((entry) =>
-      entry.decision.decision_id === effectiveBinding?.decision_id &&
-      entry.decision.integrity.fingerprint === effectiveBinding.decision_fingerprint,
-    );
+    const effective = material.effective_decision;
     if (
       effective &&
-      (effective.decision.decision === "accept" ||
-        effective.decision.decision === "reject")
+      (effective.decision === "accept" || effective.decision === "reject")
     ) {
       if (
         replay &&
-        replay.decision_id === effective.decision.decision_id &&
-        replay.integrity.fingerprint ===
-          effective.decision.integrity.fingerprint
+        replay.decision_id === effective.decision_id &&
+        replay.integrity.fingerprint === effective.integrity.fingerprint
       ) {
         return applying;
       }
@@ -1264,8 +1267,21 @@ function resolveDecisionRequestMaterial(
   if (admission.candidate_fingerprint !== candidateFingerprint) {
     throw reviewError("operator_pilot_candidate_policy_mismatch", 422);
   }
+  // This binding is computed over the full validated history, including
+  // effective decisions outside the recent display window.
+  const binding = detail.effective_candidate_decisions?.find(
+    (entry) => entry.candidate_id === candidate.candidate_id &&
+      entry.candidate_fingerprint === candidateFingerprint,
+  );
+  const effective = binding && detail.decision_history.find((entry) =>
+    entry.decision.decision_id === binding.decision_id &&
+    entry.decision.integrity.fingerprint === binding.decision_fingerprint,
+  );
+  if (binding && !effective) {
+    throw reviewError("operator_pilot_persisted_decision_missing", 422);
+  }
   return {
-    detail,
+    effective_decision: effective?.decision ?? null,
     proposal,
     candidate,
     candidate_fingerprint: candidateFingerprint,

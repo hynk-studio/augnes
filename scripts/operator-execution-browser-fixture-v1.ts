@@ -11,8 +11,8 @@ import path from "node:path";
 
 import Database from "better-sqlite3";
 
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
-import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/route";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
+import { createVNextOperatorSemanticTransitionHandlersV01 } from "../app/api/vnext/operator/semantic-transition/handlers";
 import {
   buildSemanticReviewLoopTaskContextPacketFixture,
   buildSemanticReviewLoopProposalFixture,

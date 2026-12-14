@@ -44,7 +44,7 @@ export function prepareDirectionAgenda(db: Database.Database, input: {
   const at = input.clock?.now() ?? new Date().toISOString();
   const current = effectiveDirection(db, input.config, at);
   check(current && current.ref === request.expected_ref, "stale_revision");
-  const work = readProjectWorkInitializationV01(db, input.config);
+  const work = readProjectWorkInitializationV01(db, input.config, { evaluated_at: at });
   check(work.current_packet && work.current_work && work.project_work_binding, "define_ordinary_work_first");
   check(["initial_user_defined", "pre_execution_user_revision", "pre_execution_new_task", "authored_successor_task"].includes(work.current_packet.lineage_kind), "preparation_profile_unsupported");
   const packet = inspectVNextOperatorPilotPacketLineageV01(db, { config: input.config, packet_id: work.current_packet.packet_id, packet_fingerprint: work.current_packet.packet_fingerprint }).packet;

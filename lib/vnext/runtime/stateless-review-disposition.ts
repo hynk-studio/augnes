@@ -103,12 +103,12 @@ export function readStatelessDisposition(db: Database.Database, scope: Scope, ru
     run.metadata.reconciliation_required === true && run.events.some(e => e.event_type === "host_event_observed" && e.step_id === binding.step_id && same(e.payload, d)), "disposition_binding_changed");
   return d;
 }
-export function readStatelessDispositionPreparation(db: Database.Database, scope: Scope, run: AutonomyRunRecord) {
+export function readStatelessDispositionPreparation(db: Database.Database, scope: Scope, run: AutonomyRunRecord, evaluatedAt?: string) {
   try {
     const disposition = readStatelessDisposition(db, scope, run);
     const active = readActiveProjectSelectionV01(db, scope.workspace_id);
     return { binding: disposition?.binding ?? historicalBinding(db, scope, run), disposition, warning: WARNING,
-      expected_project_work_binding: readProjectWorkBindingV01(db, scope),
+      expected_project_work_binding: readProjectWorkBindingV01(db, scope, evaluatedAt),
       expected_active_selection_revision: active?.project_id === scope.project_id ? active.selection_revision : null };
   } catch { return null; }
 }
@@ -189,9 +189,9 @@ const replacementKey = (m: ReplacementMaterial) => fingerprint({ profile: STATEL
 const replacementDefinition = (m: ReplacementMaterial) => ({ disposition: m.disposition, prior_packet: m.prior_packet, review: m.review });
 export const statelessReplacementIdempotencyKey = (p: TaskContextPacketV01) => isStatelessReplacement(p) ? replacementKey(replacementMaterial(p)) : null;
 /** The existing authenticated writer rechecks current source versions and lineage. */
-export function readReplacementWorkResumption(db: Database.Database, config: Config, packet: TaskContextPacketV01) {
+export function readReplacementWorkResumption(db: Database.Database, config: Config, packet: TaskContextPacketV01, evaluatedAt?: string) {
   const m = replacementMaterial(packet);
-  const binding = readProjectWorkBindingV01(db, config);
+  const binding = readProjectWorkBindingV01(db, config, evaluatedAt);
   check(binding, "replacement_project_binding_unavailable");
   return { action: "prepare_linked_work" as const, disposition: m.disposition,
     expected_project_work_binding: binding,
@@ -224,19 +224,27 @@ export interface StatelessReplacementLineage {
   prior_packet: { packet_id: string; packet_fingerprint: string }; projection_current: boolean; source_transition_receipt: null;
 }
 export function inspectStatelessReplacement(db: Database.Database, input: { config: Config; packet: TaskContextPacketV01 }): StatelessReplacementLineage {
+  return reconstructStatelessReplacement(db, input, prior => inspectVNextOperatorPilotPacketLineageV01(db, { ...prior, config: input.config }));
+}
+
+export function reconstructStatelessReplacement(
+  db: Database.Database,
+  input: { config: Config; packet: TaskContextPacketV01 },
+  inspectPrior: (prior: StatelessReplacementLineage["prior_packet"]) => ReturnType<typeof inspectVNextOperatorPilotPacketLineageV01>,
+): StatelessReplacementLineage {
   const { packet, config } = input, m = replacementMaterial(packet);
   const run = readRun(db, config, m.disposition.run_id), d = readStatelessDisposition(db, config, run);
   check(d && d.fingerprint === m.disposition.disposition_fingerprint && d.binding.packet_id === m.prior_packet.packet_id && d.binding.packet_fingerprint === m.prior_packet.packet_fingerprint, "replacement_disposition_changed");
   const prior = packetFrom(db, config, m.prior_packet.packet_id, m.prior_packet.packet_fingerprint);
   check(packet.generated_at >= d.at && packet.generated_at > prior.generated_at, "replacement_time_invalid");
   sessionAt(db, config, m.session_id, packet.generated_at, m.operator_id);
-  const lineage = inspectVNextOperatorPilotPacketLineageV01(db, { config, ...m.prior_packet });
+  const lineage = inspectPrior(m.prior_packet);
   let resumed: TaskContextPacketV01 | undefined;
   if (m.resumes_packet) {
     const old = packetFrom(db, config, m.resumes_packet.packet_id, m.resumes_packet.packet_fingerprint);
     check(isStatelessReplacement(old) && old.expires_at !== null && old.generated_at < packet.generated_at, "replacement_resume_invalid");
     check(!replacementMaterial(old).resumes_packet && same(replacementDefinition(replacementMaterial(old)), replacementDefinition(m)), "replacement_resume_changed");
-    inspectStatelessReplacement(db, { config, packet: old });
+    reconstructStatelessReplacement(db, { config, packet: old }, inspectPrior);
     assertReplacementUnadmitted(db, config, old);
     resumed = old;
   }
@@ -257,7 +265,7 @@ export function prepareLinkedStatelessWork(db: Database.Database, input: { confi
     const prior = packetFrom(db, input.config, d.binding.packet_id, d.binding.packet_fingerprint);
     let binding: Pick<ReplacementMaterial, "selection_revision" | "project_work_binding">;
     if (input.expected_project_work_binding !== undefined) {
-      check(reviewSha(input.expected_project_work_binding) === readProjectWorkBindingV01(db, input.config), "replacement_project_binding_changed");
+      check(reviewSha(input.expected_project_work_binding) === readProjectWorkBindingV01(db, input.config, admission.action_observed_at), "replacement_project_binding_changed");
       binding = { project_work_binding: input.expected_project_work_binding as string };
     } else {
       const active = readActiveProjectSelectionV01(db, input.config.workspace_id);

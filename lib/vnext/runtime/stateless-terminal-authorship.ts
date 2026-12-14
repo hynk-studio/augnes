@@ -310,7 +310,7 @@ function requestFrom(value: unknown): Request {
 function compileMaterial(db: Database.Database, config: Config, raw: unknown, at: string, requireOmissions: boolean) {
   const request = requestFrom(raw), h = readTerminalAttemptHistory(db, config, request.predecessor.run_id);
   check(equal(request.predecessor, h.binding) && !stateOf(h.run).recovery_suspended, "terminal_authorship_history_changed");
-  const binding = readProjectWorkBindingV01(db, config);
+  const binding = readProjectWorkBindingV01(db, config, at);
   check(binding, "terminal_authorship_project_binding_unavailable");
   const { review, observed } = prepareMaterial(db, config, request.material, at);
   const notes = request.notes.map(n => {
@@ -396,6 +396,14 @@ function build(prior: TaskContextPacketV01, material: Material, availability: Re
 
 export interface StatelessTerminalLineage { lineage_kind: "stateless_review_terminal_successor"; packet: TaskContextPacketV01; prior_packet: { packet_id: string; packet_fingerprint: string }; projection_current: boolean; source_transition_receipt: null }
 export function inspectStatelessTerminalSuccessor(db: Database.Database, input: { config: Config; packet: TaskContextPacketV01 }): StatelessTerminalLineage {
+  return reconstructStatelessTerminalSuccessor(db, input, prior => inspectVNextOperatorPilotPacketLineageV01(db, { ...prior, config: input.config }));
+}
+
+export function reconstructStatelessTerminalSuccessor(
+  db: Database.Database,
+  input: { config: Config; packet: TaskContextPacketV01 },
+  inspectPrior: (prior: StatelessTerminalLineage["prior_packet"]) => ReturnType<typeof inspectVNextOperatorPilotPacketLineageV01>,
+): StatelessTerminalLineage {
   const m = materialFrom(input.packet), h = readTerminalAttemptHistory(db, input.config, m.predecessor.run_id);
   check(equal(h.binding, m.predecessor) && input.packet.generated_at > h.packet.generated_at && input.packet.generated_at >= h.run.finished_at!, "terminal_authorship_history_changed");
   const comparison = compareSelectedWorkSources(h.packet, m.selected);
@@ -416,11 +424,11 @@ export function inspectStatelessTerminalSuccessor(db: Database.Database, input: 
     const old = readHistoricalStatelessPacket(db, input.config, m.resumes_packet.packet_id, m.resumes_packet.packet_fingerprint);
     check(isStatelessTerminalSuccessor(old) && old.expires_at !== null && old.generated_at < input.packet.generated_at, "terminal_authorship_resume_invalid");
     check(!materialFrom(old).resumes_packet && equal(savedDefinition(materialFrom(old)), savedDefinition(m)), "terminal_authorship_resume_changed");
-    inspectStatelessTerminalSuccessor(db, { config: input.config, packet: old });
+    reconstructStatelessTerminalSuccessor(db, { config: input.config, packet: old }, inspectPrior);
     assertUnadmitted(db, input.config, old);
   }
   check(equal(build(h.packet, m, h.availability, input.packet.generated_at), input.packet), "terminal_authorship_compiler_binding");
-  const prior = inspectVNextOperatorPilotPacketLineageV01(db, { config: input.config, packet_id: h.packet.packet_id, packet_fingerprint: h.packet.integrity.fingerprint });
+  const prior = inspectPrior({ packet_id: h.packet.packet_id, packet_fingerprint: h.packet.integrity.fingerprint });
   return { lineage_kind: "stateless_review_terminal_successor", packet: input.packet, prior_packet: m.resumes_packet ?? { packet_id: h.packet.packet_id, packet_fingerprint: h.packet.integrity.fingerprint },
     projection_current: prior.lineage_kind === "authored_successor_task" ? prior.inherited_context_current : prior.projection_current, source_transition_receipt: null };
 }

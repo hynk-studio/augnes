@@ -6,6 +6,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import {
   assertCodexScopedTaskCurrentV01, assertCodexScopedSnapshotCurrentV01, consumeScopedCodexTaskV01, prepareScopedCodexLaunchV01,
+  projectScopedCodexLaunchV01,
   readCodexScopedRequestBindingV01, readCodexScopedSnapshotV01, settleCodexScopedTaskV01,
   SCOPED_CODEX_CONTRACT_V01, SCOPED_CODEX_MODEL_V01, SCOPED_CODEX_EFFORT_V01,
   type CodexScopedTaskV01, type ScopedCodexLaunchV01,
@@ -2049,11 +2050,13 @@ class CodexAppServerInvocationV01 {
       assertCodexAppServerCompatibilityImplementedV01(selectedRuntime);
       if (this.options.scoped_task) {
         // Custom transport is solely an existing credential-free fixture seam.
-        if (this.options.launch && !(launch.environment?.NODE_ENV === "test" && launch.command === process.execPath &&
-            launch.prefix_args?.length === 1 && launch.prefix_args[0] === path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs")))
+        const fixture = launch.command === process.execPath && launch.prefix_args?.length === 1 &&
+          launch.prefix_args[0] === path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs");
+        if (this.options.launch && !(launch.environment?.NODE_ENV === "test" && fixture))
           throw new Error("codex_scoped_unmanaged_launch_refused");
         await consumeScopedCodexTaskV01(this.options.scoped_task, this.request);
-        this.scopedLaunch = prepareScopedCodexLaunchV01(this.options.scoped_task,
+        const prepare = fixture ? projectScopedCodexLaunchV01 : prepareScopedCodexLaunchV01;
+        this.scopedLaunch = prepare(this.options.scoped_task,
           launch.environment ?? boundedCodexChildEnvironmentV01(process.env, false), selectedRuntime.artifact);
         if (this.control.cancellation_signal.aborted) throw new Error("codex_scoped_cancelled_before_spawn");
       }

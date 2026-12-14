@@ -7,7 +7,11 @@ import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protoc
 /** Compare material owned by the target project. Display selection never grants
  * authority. Authentication, exact work/source comparisons and admission remain
  * the writer's responsibility. No additional durable authority state is stored. */
-export function readProjectWorkBindingV01(db: Database.Database, scope: { workspace_id: string; project_id: string }): string | null {
+export function readProjectWorkBindingV01(
+  db: Database.Database,
+  scope: { workspace_id: string; project_id: string },
+  evaluatedAt = new Date().toISOString(),
+): string | null {
   const registration = readCanonicalProjectWithRootV01(db, scope);
   if (!registration) return null;
   let physicalRoot;
@@ -17,7 +21,7 @@ export function readProjectWorkBindingV01(db: Database.Database, scope: { worksp
     contract: "augnes.project-work-binding.v0.1", workspace_id: scope.workspace_id, project_id: scope.project_id,
     root_binding: registration.root_binding,
     physical_root: physicalRoot,
-    direction_ref: effectiveDirection(db, scope, new Date().toISOString())?.ref ?? null,
+    direction_ref: effectiveDirection(db, scope, evaluatedAt)?.ref ?? null,
   }));
 }
 

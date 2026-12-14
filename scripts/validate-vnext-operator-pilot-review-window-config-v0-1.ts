@@ -7,7 +7,7 @@ import path from "node:path";
 
 import Database from "better-sqlite3";
 
-import { createVNextOperatorSemanticTransitionHandlersV01 } from "@/app/api/vnext/operator/semantic-transition/route";
+import { createVNextOperatorSemanticTransitionHandlersV01 } from "@/app/api/vnext/operator/semantic-transition/handlers";
 import {
   buildSemanticTransitionLoopFixtureV01,
   semanticTransitionLoopProjectAFixture,

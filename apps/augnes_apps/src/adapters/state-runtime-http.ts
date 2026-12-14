@@ -127,10 +127,16 @@ const typedExecutionRefusals = {
   ]),
 };
 
-const startExpiryText = new Map([
-  ["repository_execution_decision_expired", "The Start approval expired. This request did not create a run."],
-  ["repository_delegation_attachment_expired", "The repository attachment expired. This request did not create a run."],
-]);
+const expiryTextByAction = {
+  start: new Map([
+    ["repository_execution_decision_expired", "The Start approval expired. This request did not create a run."],
+    ["repository_delegation_attachment_expired", "The repository attachment expired. This request did not create a run."],
+  ]),
+  resume_run: new Map([
+    ["repository_execution_decision_expired", "The Resume approval expired. This request did not resume the run."],
+  ]),
+  cancel_run: new Map<string, string>(),
+};
 
 function parseExecutionRefusal(
   action: unknown, response: Response, requestText: string, value: unknown,
@@ -138,14 +144,15 @@ function parseExecutionRefusal(
   const parsed = RepositoryExecutionRefusalSchema.safeParse(value);
   if (isManagedExecutionAction(action) && parsed.success) {
     const { error, authority } = parsed.data;
-    const expiryText = action === "start" ? startExpiryText.get(error.code) : undefined;
+    const expiryText = expiryTextByAction[action].get(error.code);
     const expectedStatus = expiryText ? 409 : typedExecutionRefusals[action].get(error.code);
     const expectedBinding = expiryText
       ? createHash("sha256").update(error.code).update("\n").update(requestText).digest("hex")
       : null;
     if (
       error.status === response.status && expectedStatus === response.status &&
-      response.headers.get("x-augnes-start-request-binding") === expectedBinding
+      response.headers.get("x-augnes-start-request-binding") === (action === "start" ? expectedBinding : null) &&
+      response.headers.get("x-augnes-resume-run-request-binding") === (action === "resume_run" ? expectedBinding : null)
     ) {
       return {
         refusal_version: "repository_execution_proxy_refusal.v0.1",

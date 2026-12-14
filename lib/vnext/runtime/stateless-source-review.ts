@@ -71,7 +71,7 @@ export function readPreparedStatelessWork(db: Database.Database, config: Config,
     const issued = db.prepare("SELECT 1 FROM autonomy_runs WHERE scope=? AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json,'$.packet_id')=? ELSE 1 END LIMIT 1").get(config.project_id, packet.packet_id);
     if (issued || packet.capability_grant) return null;
     const resumption_request = packet.expires_at === null ? null : isStatelessTerminalSuccessor(packet) ? readTerminalWorkResumption(db, config, packet, at)
-      : isStatelessReplacement(packet) ? readReplacementWorkResumption(db, config, packet) : null;
+      : isStatelessReplacement(packet) ? readReplacementWorkResumption(db, config, packet, at) : null;
     if (state.packet_currentness === "expired" && !resumption_request) return null;
     return { packet_id: packet.packet_id, review: readSourceReview(packet), selected_notes: readStatelessSelectedNotes(packet), predecessor_effects_unknown: statelessUnresolvedEntries(packet).length > 0,
       ...(resumption_request ? { resumption_request } : {}) };
@@ -120,7 +120,8 @@ export function prepareStatelessReplacement(db: Database.Database, input: { conf
 
 /** Ordinary selected-note preparation. No grant, model invocation or action dispatch. */
 export function prepareStatelessReview(db: Database.Database, input: { config: Config; credential: Credential; request: unknown; now: () => string }) {
-  const at = input.now(), packet = currentPacket(db, input.config, at), work = readProjectWorkInitializationV01(db, input.config);
+  const at = input.now(), packet = currentPacket(db, input.config, at);
+  const work = readProjectWorkInitializationV01(db, input.config, { evaluated_at: at });
   check(work.current_packet && work.current_work && work.project_work_binding, "ordinary_work_required");
   assertPacketDirectionCurrent(db, packet, at);
   const { review, observed } = prepareMaterial(db, input.config, input.request, at);
@@ -233,8 +234,9 @@ export class StatelessSourceReviewHost {
     try {
       const run = readRun(db, this.options.config, this.runId);
       const step = run.steps.find(s => s.status === "running");
-      const disposition = readStatelessDispositionPreparation(db, this.options.config, run);
-      const preparation = readTerminalPreparationProjection(db, this.options.config, this.runId, this.now());
+      const at = this.now();
+      const disposition = readStatelessDispositionPreparation(db, this.options.config, run, at);
+      const preparation = readTerminalPreparationProjection(db, this.options.config, this.runId, at);
       const inspectionUnavailable = preparation.history_reads.observation_checkpoint === "unavailable" || preparation.history_reads.receipt === "unavailable" ||
         preparation.terminal_preparation.status === "failed" || (preparation.terminal_preparation.status === "blocked" && preparation.terminal_preparation.reason !== "attempt_not_stopped");
       return { run, ...preparation, failures: readStatelessFailureReviews(run), disposition_preparation: disposition, stage: run.metadata.stateless_review_disposition !== undefined

@@ -269,6 +269,7 @@ function projectContinuitySnapshotV01(
   }));
 
   const { projection: workInitialization, packet: validatedPacket, task_origin_fingerprint: taskOriginFingerprint } = readProjectWorkInitializationSnapshotV01(db, scope, {
+    evaluated_at: generatedAt,
     root_available: () => rootAvailability === "available",
   });
   const configuredOperator = readMatchingOperatorConfigV01(
@@ -323,7 +324,7 @@ function projectContinuitySnapshotV01(
       resultDetail = readProjectRunResultDetailV01(db, {
         ...scope,
         receipt_id: overview.latest_result.receipt_ref,
-      });
+      }, generatedAt);
     }
   } catch {
     resultReadError = true;

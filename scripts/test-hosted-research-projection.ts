@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { buildHostedResearchProjectionV02, type HostedResearchProjectionInputV02 } from "../lib/vnext/adapters/hosted-research-projection";
 import { buildSelectedWorkSourceEntry, compareSelectedWorkSources, SELECTED_WORK_SOURCE_LIMITS } from "../lib/intake/selected-work-source-comparison";
 import { getOrCreateCanonicalProjectForLocalRootV01, getOrCreateDefaultWorkspaceIdentityV01, normalizeLocalProjectRootRefV01, renameCanonicalProjectDisplayNameV01 } from "../lib/vnext/persistence/project-identity-registry";
-import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
+import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
 import { readActiveProjectSelectionV01, selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import { insertVNextCoreRecordV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import { defineInitialProjectWorkV01, readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";

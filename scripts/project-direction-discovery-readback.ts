@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/route";
+import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/handlers";
 const token = process.env.AUGNES_TEST_DIRECTION_CREDENTIAL!;
 const expected = JSON.parse(process.env.AUGNES_TEST_DIRECTION_EXPECTED!);
 const handler = createAgentProjectDirectionHandler({ environment: process.env, clock: { now: () => expected.at } });

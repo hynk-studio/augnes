@@ -1790,7 +1790,8 @@ function mutateCompiledPacketLineageV01(databasePath: string): void {
     const compiled = compileTaskContextPacketFromPersistedSemanticStateV01(db, {
       workspace_id: lineage.later_packet.workspace_id,
       project_id: lineage.later_packet.project_id,
-      prior_packet: lineage.prior_packet,
+      // Start with a unique valid successor, then corrupt only its direct edge.
+      prior_packet: lineage.later_packet,
       transition_receipt_id: lineage.transition_receipt.transition_receipt_id,
       transition_receipt_fingerprint:
         lineage.transition_receipt.integrity.fingerprint,
@@ -1805,6 +1806,7 @@ function mutateCompiledPacketLineageV01(databasePath: string): void {
     const priorRef = packet.compatibility.source_refs.find(
       (ref) =>
         ref.ref_type === "task_context_packet" &&
+        ref.external_id === lineage.later_packet.packet_id &&
         ref.compatibility_namespace ===
           VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
     );

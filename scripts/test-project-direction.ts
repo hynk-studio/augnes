@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { testDirectionRevocation } from "./project-direction-revocation-checks";
 import { testDirectionContinuation } from "./project-direction-continuation-checks";
 import { testDirectionHistoryReuse } from "./project-direction-history-checks";
@@ -14,10 +15,10 @@ import { readActiveProjectSelectionV01, selectActiveProjectV01, readProjectOrgan
 import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01 } from "../lib/vnext/runtime/local-operator-session";
 import { defineInitialProjectWorkV01, readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { revisePreExecutionProjectWorkV01 } from "../lib/vnext/runtime/project-work-revision";
-import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/route";
-import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
-import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/route";
-import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/route";
+import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
+import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
+import { createAgentProjectDirectionHandler } from "../app/api/vnext/agent/project-direction/handlers";
+import { createProspectiveReentryHandler } from "../app/api/vnext/operator/prospective-reentry/handlers";
 import { appendDirectionRecord, assertPacketDirectionCurrent, effectiveDirection, packetDirectionBinding, readDirectionRecords, readPacketDirectionInterpretation, readProjectDirection, validateProjectDirectionHistory } from "../lib/vnext/persistence/project-direction-store";
 import { readVNextCoreRecordV01, listVNextCoreRecordsV01 } from "../lib/vnext/persistence/durable-semantic-store";
 import { mutateProjectControlV01, readProjectAutomationControlV01 } from "../lib/vnext/persistence/project-control-store";
@@ -232,6 +233,26 @@ async function main() {
     writeFileSync(path.join(projectRoot, "compatibility.txt"), "ready\n"); writeFileSync(path.join(projectRoot, "recovery.txt"), "ready\n");
     tick();
     selectActiveProjectV01(db, { ...scope, project_id: independent.project_id, expected_project_id: active.project_id, expected_revision: active.selection_revision, now: now() });
+    // A direction is effective at the request clock. Ambient time crossing
+    // its boundary in either direction must not change an unchanged binding.
+    const boundary = Date.parse(first.record.value.at);
+    for (const [read, write] of [[-1, 0], [1, -1]] as const) {
+      const copy = new Database(db.serialize());
+      const seen = new Set<boolean>();
+      try {
+        mock.timers.enable({ apis: ["Date"], now: boundary + read });
+        const result = prepareDirectionAgenda(copy, { config, credential: credential(),
+          clock: { now: () => {
+            seen.add(copy.inTransaction);
+            mock.timers.setTime(boundary + (copy.inTransaction ? write : read));
+            return now();
+          } },
+          request: { action: "prepare_inspection", expected_ref: firstRef, files: [{ path: "compatibility.txt", contains: "ready" }] } });
+        assert.equal(result.direction_ref, firstRef);
+        assert.deepEqual(seen, new Set([false, true]));
+        assert.equal(copy.prepare("SELECT count(*) FROM vnext_core_records WHERE record_kind='task_context_packet'").pluck().get(), 2);
+      } finally { mock.timers.reset(); copy.close(); }
+    }
     const prepared = await call(human, humanUrl, { action: "prepare_inspection", expected_ref: firstRef, files: [{ path: "compatibility.txt", contains: "ready" }, { path: "recovery.txt", contains: "ready" }] });
     const selectedOther = readActiveProjectSelectionV01(db, scope.workspace_id)!;
     assert.equal(selectedOther.project_id, independent.project_id, "Preparation stays bound to A while unrelated B is displayed");

@@ -118,7 +118,7 @@ export function readProjectWorkRevisionEligibilityStrictV01(
       reason: "project_unavailable",
     });
   }
-  const projectWorkBinding = readProjectWorkBindingV01(db, input);
+  const projectWorkBinding = readProjectWorkBindingV01(db, input, dependencies.evaluated_at);
   Object.assign(activeBinding, { project_work_binding: projectWorkBinding });
   const rootAvailable =
     dependencies.root_available ?? rootAvailableSynchronouslyV01;
@@ -329,7 +329,7 @@ export function revisePreExecutionProjectWorkInsideTransactionV01(
     input.scope.workspace_id,
   );
   if (request.expected_project_work_binding !== undefined &&
-    request.expected_project_work_binding !== readProjectWorkBindingV01(db, input.scope)) refuse("work_revision_project_binding_changed", 409);
+    request.expected_project_work_binding !== readProjectWorkBindingV01(db, input.scope, input.admission.action_observed_at)) refuse("work_revision_project_binding_changed", 409);
   if (request.expected_project_work_binding === undefined && (
     active?.project_id !== request.expected_active_project_id ||
     active.selection_revision !== request.expected_active_selection_revision
@@ -385,7 +385,7 @@ export function revisePreExecutionProjectWorkInsideTransactionV01(
   const eligibility = readProjectWorkRevisionEligibilityStrictV01(
     db,
     input.scope,
-    { root_available: rootAvailable },
+    { root_available: rootAvailable, evaluated_at: input.admission.action_observed_at },
   );
   if (!exactExpectedCurrent) {
     assertEligibleForExactSuccessorReplayV01(eligibility, chain);
@@ -466,7 +466,7 @@ export function revisePreExecutionProjectWorkInsideTransactionV01(
   const afterEligibility = readProjectWorkRevisionEligibilityStrictV01(
     db,
     input.scope,
-    { root_available: rootAvailable },
+    { root_available: rootAvailable, evaluated_at: input.admission.action_observed_at },
   );
   return resultV01(
     write.status === "inserted" ? "inserted" : "exact_replay",
@@ -748,11 +748,11 @@ function refuse(code: string, status = 409): never {
 }
 
 /** Authenticated read callers provide one coherent snapshot; never writes. */
-export function previewNewProjectWorkV01(db: Database.Database, scope: { workspace_id: string; project_id: string }, value: Record<string, unknown>) {
+export function previewNewProjectWorkV01(db: Database.Database, scope: { workspace_id: string; project_id: string }, value: Record<string, unknown>, evaluatedAt?: string) {
   if (!db.inTransaction) refuse("work_revision_transaction_conflict", 409);
   const { omitted_sources, action: _action, ...fields } = value;
   const chain = inspectPreExecutionProjectWorkRevisionChainV01(db, scope);
-  const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, scope);
+  const eligibility = readProjectWorkRevisionEligibilityStrictV01(db, scope, { evaluated_at: evaluatedAt });
   assertEligibleForMutationV01(eligibility);
   if (fields.workspace_id !== scope.workspace_id || fields.project_id !== scope.project_id ||
     fields.expected_active_project_id !== scope.project_id || (fields.expected_project_work_binding !== undefined

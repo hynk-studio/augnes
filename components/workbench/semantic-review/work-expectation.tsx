@@ -33,7 +33,8 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
   const [prediction, setPrediction] = useWorkDraftState(draft, "expectationPrediction", "satisfied");
   const [reason, setReason] = useWorkDraftState(draft, "expectationReason", "");
   const [conditions, setConditions] = useWorkDraftState(draft, "expectationConditions", "");
-  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [refreshVersion, setRefreshVersion] = useState<number | null>(0);
+  const activeRead = useRef<symbol | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const saving = useRef(false);
@@ -47,11 +48,14 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
   const canRecord = Boolean(started && materialCurrent && material?.authoring_available && material.capacity_available && !needsReview &&
     material.criteria.some(c => c.criterion === criterion));
   useEffect(() => {
-    if (!opened) return;
+    if (!opened || refreshVersion === null) return;
     setMaterial(null);
-    const controller = new AbortController();
-    void fetch(ROUTE, { cache: "no-store", credentials: "same-origin", signal: controller.signal }).then(async response => {
-      if (controller.signal.aborted) return;
+    // Superseded GETs may finish, but only the current read can affect the
+    // draft, even when refresh happens during body parsing or authentication.
+    const read = Symbol();
+    activeRead.current = read;
+    void fetch(ROUTE, { cache: "no-store", credentials: "same-origin" }).then(async response => {
+      if (activeRead.current !== read) return;
       if (response.status === 401 || response.status === 403) {
         setReviewRequired(true);
         setMessage("Your expectation draft is retained. Authenticate the original project and operator before recording.");
@@ -59,7 +63,7 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
         return;
       }
       const body = await response.json();
-      if (controller.signal.aborted) return;
+      if (activeRead.current !== read) return;
       if (!response.ok || body.eligibility.current_packet_id !== initialization.current_packet?.packet_id ||
         body.eligibility.current_packet_fingerprint !== initialization.current_packet?.packet_fingerprint ||
         body.eligibility.project_work_binding !== initialization.project_work_binding) {
@@ -68,8 +72,10 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
         return;
       }
       setMaterial(body);
-    }).catch(() => { if (!controller.signal.aborted) setMessage("Expectation material could not be loaded."); });
-    return () => controller.abort();
+    }).catch(() => { if (activeRead.current === read) setMessage("Expectation material could not be loaded."); });
+    return () => {
+      if (activeRead.current === read) activeRead.current = null;
+    };
   }, [opened, initialization.current_packet?.packet_id, initialization.current_packet?.packet_fingerprint, initialization.project_work_binding, refreshVersion, fetch]);
   const latest = material?.history.at(-1);
   return <details className={styles.panel} style={{ overflowWrap: "anywhere" }} open={opened} onToggle={e => {
@@ -91,10 +97,16 @@ export function WorkExpectationPreparation({ initialization, draft, onAccessRefu
       <p>Original task: {boundWork.current_work?.goal}</p><p>Current task: {initialization.current_work?.goal}</p>
       <ul>{initialization.current_work?.success_criteria.map(c => <li key={c}>{c}</li>)}</ul>
       <button type="button" disabled={busy} data-expectation-action="refresh" onClick={async () => {
-        setBusy(true); setMaterial(null);
-        try { await onRefreshCurrentWork?.(); setRefreshVersion(v => v + 1); }
-        catch { setMessage("Current work could not be refreshed. Your draft is retained."); }
-        finally { setBusy(false); }
+        // Invalidate the open-panel request before yielding to the parent.
+        // A parent render during refresh must not start a competing read.
+        activeRead.current = null;
+        setBusy(true); setMaterial(null); setRefreshVersion(null);
+        try {
+          await onRefreshCurrentWork?.();
+          if (mounted.current) setRefreshVersion((refreshVersion ?? 0) + 1);
+        } catch {
+          if (mounted.current) setMessage("Current work could not be refreshed. Your draft is retained.");
+        } finally { if (mounted.current) setBusy(false); }
       }}>Refresh current work and expectation history</button>
       {materialCurrent && material?.authoring_available && material.capacity_available ? <button type="button" disabled={busy} data-expectation-action="review" onClick={() => {
         setBoundWork(initialization); setReviewRequired(false); setMessage("Current work reviewed. Check the retained requirement, prediction and conditions before recording.");

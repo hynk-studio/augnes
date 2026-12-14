@@ -1,7 +1,7 @@
 import { buildSemanticReviewLoopRunReceiptFixture, buildSemanticReviewLoopProposalFixture } from "../fixtures/vnext/protocol/semantic-review-loop-v0-1";
 import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
 import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
-import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/route";
+import { createVNextOperatorSemanticReviewHandlersV01 } from "../app/api/vnext/operator/semantic-review/handlers";
 import { checkpointProcessReplacement } from "./test-stateless-observation-checkpoint";
 import { durableWorkContract } from "./test-durable-work-resumption";
 import { OPENAI_PLANNER_SOL_LOW, OPENAI_PLANNER_SOL_LOW_REF } from "../lib/vnext/model-gateway/planner-execution-configuration";
@@ -9,6 +9,7 @@ import { STATELESS_LIMITS, STATELESS_SOL_LOW_LIMITS } from "../lib/vnext/statele
 import { statelessTerminalEntries, statelessMandatoryEntries } from "../lib/vnext/stateless-work";
 import { authorTerminalWork, terminalAuthorshipKey, inspectStatelessTerminalSuccessor, readTerminalAuthorshipPreparation, readTerminalAttemptHistory, assertTerminalHistoryActive, previewTerminalAuthorship, type TerminalPreparationResult } from "../lib/vnext/runtime/stateless-terminal-authorship";
 import { StatelessTerminalAuthorship, StatelessTerminalPreparation } from "../components/blank-state/stateless-terminal-authorship";
+import { applyBeforeSpecialSuccessor } from "./semantic-successor-checks";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 import { pathToFileURL } from "node:url";
 import { readStatelessDispositionPreparation, assertStatelessUnsettledAdmission, statelessUnresolvedEntries } from "../lib/vnext/runtime/stateless-review-disposition";
@@ -24,15 +25,17 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { hasUnsettledAutonomyRunLedgerRecords, insertAutonomyRunLedgerRecord, updateAutonomyRunStepLedgerFields } from "../lib/autonomy/runner-ledger";
-import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/route";
+import { createVNextOperatorContextUseReviewHandlerV01 } from "../app/api/vnext/operator/project-continuity/handlers";
 import { readSelectedWorkSources, selectedWorkSourceInput } from "../lib/intake/selected-work-source-comparison";
+import { mock } from "node:test";
+import { readProjectWorkBindingV01 } from "../lib/vnext/runtime/project-work-binding";
 import { readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { inspectPersistedHostProjectRootV01, runDirectNativeHostRoundTripV01 } from "../lib/vnext/runtime/direct-native-host-round-trip";
 import { inspectCurrentOrdinarySuccessorRevisionChainV01, ordinarySuccessorRevisionExecutionBlockedV01 } from "../lib/vnext/runtime/authored-successor-revision";
 import { readSourceReview, readStatelessSelectedNotes, validateStatelessGrant, statelessGrantKey } from "../lib/vnext/stateless-work";
 import { fingerprintNativeHostPhysicalRootIdentityV01 } from "../lib/vnext/native-host/project-root-identity";
 import { previewActivePortableProjectV01 } from "../lib/vnext/portability/portable-project";
-import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/route";
+import { createProjectDirectionHandler } from "../app/api/vnext/operator/project-direction/handlers";
 import { packetDirectionBinding, readPacketDirectionInterpretation } from "../lib/vnext/persistence/project-direction-store";
 import type { ModelAdapterV01 } from "../lib/vnext/model-gateway/contracts";
 import { channel } from "node:diagnostics_channel";
@@ -45,7 +48,7 @@ import { readActiveProjectSelectionV01, selectActiveProjectV01 } from "../lib/vn
 import { issueVNextLocalOperatorBootstrapV01, consumeVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01, revokeVNextLocalOperatorSessionByCredentialV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01 } from "../lib/vnext/runtime/local-operator-session";
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { mutateProjectControlV01, readProjectAutomationControlV01 } from "../lib/vnext/persistence/project-control-store";
-import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/route";
+import { createStatelessSourceReviewHandler } from "../app/api/vnext/operator/stateless-source-review/handlers";
 import { StatelessSourceReviewHost, authorizeStatelessReview, prepareStatelessReview, previewStatelessReview } from "../lib/vnext/runtime/stateless-source-review";
 import { createOpenAIResponsesAdapterV01 } from "../lib/vnext/model-gateway/openai/responses-adapter";
 import { preparePlannerModelGatewayRouteV01 } from "../lib/vnext/model-gateway/model-gateway";
@@ -266,7 +269,7 @@ function unsettledOwnerContract(run: any) {
 async function statelessSuccessorPacketAdmissionContract() {
   const { createServer, request: send } = await import("node:http");
   const { trackServerConnections, closeTrackedServer } = await import("./test-harness-process-lifecycle.mjs");
-  const { createVNextOperatorProjectContinuityHandlerV01: getFactory } = await import("../app/api/vnext/operator/project-continuity/route");
+  const { createVNextOperatorProjectContinuityHandlerV01: getFactory } = await import("../app/api/vnext/operator/project-continuity/handlers");
   const f = await fixture("successor-http-admission");
   const settled = (await f.call({ action: "authorize_and_run", authorization: f.preview })).result;
   assert.equal(settled.run.status, "completed"); assert.equal(f.calls, 2);
@@ -435,7 +438,7 @@ function selectOtherProject(f: Awaited<ReturnType<typeof fixture>>) {
   return () => select(f.scope.project_id);
 }
 async function directionDispositionContract() {
-  for (const mode of ["unchanged", "changed", "unselected"] as const) {
+  for (const mode of ["unchanged", "bound", "changed", "unselected"] as const) {
     const f = await fixture(`disposition-direction-${mode}`);
     let direction: any;
     const decide = (expected_ref: string | null, purpose: string) => f.direction({ action: "decide", expected_ref,
@@ -448,16 +451,32 @@ async function directionDispositionContract() {
     f.loseDispatch();
     const lost = (await f.call({ action: "authorize_and_run", authorization })).result;
     assert.equal(lost.stage, "dispatch_outcome_unknown");
-    const ended = (await f.call({ action: "end_work", binding: lost.disposition_preparation.binding })).result;
+    if (mode === "bound") mock.timers.enable({ apis: ["Date"], now: Date.parse(direction.record.value.at) - 1 });
+    let ended;
+    try {
+      ended = (await f.call({ action: "end_work", binding: lost.disposition_preparation.binding })).result;
+      const binding = ended.disposition_preparation.expected_project_work_binding;
+      assert.equal(binding, readProjectWorkBindingV01(f.db, f.scope, f.now()));
+      if (mode === "bound") assert.notEqual(binding, readProjectWorkBindingV01(f.db, f.scope));
+    } finally { if (mode === "bound") mock.timers.reset(); }
     const history = canonical(ended.run);
     if (mode === "changed") await decide(direction.record.ref, "A different direction requires explicit reconsideration");
     if (mode === "unselected") await decide(null, "This effective direction has not been selected by the historical packet");
     const records = () => canonical({ packets: listVNextCoreRecordsV01(f.db, { ...f.scope, record_kinds: ["task_context_packet"], limit: 128 }),
       directions: f.db.prepare("SELECT * FROM vnext_project_direction_records ORDER BY ref").all() });
     const before = records();
-    const linked = await f.call({ action: "prepare_linked_work", expected_active_selection_revision: readActiveProjectSelectionV01(f.db, f.scope.workspace_id)!.selection_revision, disposition: { run_id: lost.run.run_id,
-      disposition_fingerprint: ended.run.metadata.stateless_review_disposition.fingerprint }, material: replacementMaterial }, mode === "unchanged" ? 200 : 409);
-    if (mode === "unchanged") {
+    const request = { action: "prepare_linked_work", disposition: { run_id: lost.run.run_id,
+      disposition_fingerprint: ended.run.metadata.stateless_review_disposition.fingerprint }, material: replacementMaterial };
+    const bound = { expected_project_work_binding: ended.disposition_preparation.expected_project_work_binding };
+    const unchanged = mode === "unchanged" || mode === "bound";
+    if (!unchanged) {
+      const refused = await f.call({ ...request, ...bound }, 409);
+      assert.equal(refused.error, "stateless_review_replacement_project_binding_changed");
+      assert.equal(records(), before);
+    }
+    const selection = { expected_active_selection_revision: readActiveProjectSelectionV01(f.db, f.scope.workspace_id)!.selection_revision };
+    const linked = await f.call({ ...request, ...(mode === "bound" ? bound : selection) }, unchanged ? 200 : 409);
+    if (unchanged) {
       const packet = listVNextCoreRecordsV01(f.db, { ...f.scope, record_kinds: ["task_context_packet"], limit: 128 }).find(r => r.record_id === linked.result.packet_id)!.payload as any;
       assert.equal(packetDirectionBinding(f.db, packet)!.value.direction_ref, direction.record.ref);
       assert.equal(readPacketDirectionInterpretation(f.db, packet, f.now()).status, "current");
@@ -1318,7 +1337,12 @@ async function terminalAuthorshipContract() {
     }
     assert.equal(canonical(f.host(auth.run_id).read().run), snapshot); assert.equal(canonical(f.host(unknown.run.run_id).read().run), unknownSnapshot);
     await f.call({ action: "author_terminal_work", request, expected_preview: preview.preview_binding }, 409);
-    await ordinarySuccessor(f, result, f.calls);
+    // The action clock has crossed the new direction. The ambient clock can
+    // still predate even the first direction when the next task is prepared.
+    if (!legacy) mock.timers.enable({ apis: ["Date"], now: Date.parse(direction.record.value.at) - 1 });
+    try {
+      await ordinarySuccessor(f, result, f.calls);
+    } finally { if (!legacy) mock.timers.reset(); }
     const current = readProjectWorkInitializationV01(f.db, f.config).current_packet!;
     const next = listVNextCoreRecordsV01(f.db, { ...f.scope, record_kinds: ["task_context_packet"], limit: 128 }).find(r => r.record_id === current.packet_id)!.payload as any;
     assert.deepEqual(statelessMandatoryEntries(next), statelessMandatoryEntries(packet));
@@ -1521,6 +1545,62 @@ async function terminalRouteAuthorshipContract({ model = "gpt-6.1-sol", persiste
     original_records_unchanged: true, exact_replay: true, fresh_process_readback: true, provider_egress: requests }));
 }
 
+async function authorAfterInvalidReturn(
+  f: Awaited<ReturnType<typeof fixture>>,
+  name: string,
+  writer: Awaited<ReturnType<typeof historicalResponseHost>>,
+) {
+  const { db, config, now, adapter } = f;
+  const grant = await writer.previewStatelessReview(db, { config, now, adapter }, pricing);
+  const auth = f.authorizeOnly(grant, writer.authorizeStatelessReview);
+  f.controls.transform = output => { output.recommendations[0].rationale = "x".repeat(1201); };
+  const host = new writer.StatelessSourceReviewHost({ config, now, adapter }, auth.run_id);
+  await assert.rejects(() => host.run());
+  const preparation = availablePreparation(readTerminalAuthorshipPreparation(db, config, auth.run_id, now()));
+  assert.equal(preparation.evidence.layer, name === "current" ? "host_validation" : "unavailable");
+  f.tick();
+  const request = { predecessor: preparation.binding,
+    definition: { goal: "Check the remaining connection", success_criteria: ["Attribute direct calls to source"], non_goals: ["No semantic acceptance"] },
+    material: { ...replacementMaterial, question: "Which direct calls does this source show?" }, notes: [], omitted_sources: [] as { source_binding: string; reason: string }[] };
+  const comparison = previewTerminalAuthorship(db, config, request, now(), true).comparison;
+  request.omitted_sources = comparison.unselected_previous.map(e => ({ source_binding: e.source_ref!, reason: "Retain the previous question in history." }));
+  const preview = previewTerminalAuthorship(db, config, request, now());
+  const { packet } = authorTerminalWork(db, { config, credential: f.credential(), request, expected_preview: preview.preview_binding, now });
+  f.refreshSession();
+  return { packet, predecessor: readTerminalAttemptHistory(db, config, auth.run_id) };
+}
+
+async function checkSemanticSuccessors() {
+  const writer = { StatelessSourceReviewHost, authorizeStatelessReview, previewStatelessReview };
+  for (const kind of ["stateless_review_terminal_successor", "stateless_review_replacement"] as const) {
+    const f = await fixture({ name: "semantic-" + kind, prepare: false });
+    f.tick();
+    prepareStatelessReview(f.db, { config: f.config, now: f.now, credential: f.credential(), request: replacementMaterial });
+    f.refreshSession();
+    const change = applyBeforeSpecialSuccessor(f.db, f.config, f.credential(), f.now, f.tick);
+    f.refreshSession();
+    f.tick();
+    if (kind === "stateless_review_terminal_successor") {
+      await authorAfterInvalidReturn(f, "current", writer);
+    } else {
+      const authorization = (await f.call({ action: "preview", pricing })).authorization;
+      f.loseDispatch();
+      const lost = (await f.call({ action: "authorize_and_run", authorization })).result;
+      assert.equal(lost.stage, "dispatch_outcome_unknown");
+      const ended = (await f.call({ action: "end_work", binding: lost.disposition_preparation.binding })).result;
+      assert.equal(ended.stage, "ended_effects_unknown");
+      const linked = (await f.call({ action: "prepare_linked_work", material: replacementMaterial,
+        expected_project_work_binding: ended.disposition_preparation.expected_project_work_binding,
+        disposition: { run_id: lost.run.run_id, disposition_fingerprint: ended.disposition_preparation.disposition.fingerprint },
+      })).result;
+      assert.equal(linked.authorized, false);
+    }
+    change.check(kind);
+    assert.equal(f.calls, 1);
+    assert.equal(validateRecoveryCanonicalDatabaseV01(f.db).status, "valid");
+  }
+}
+
 async function mixedTerminalLineageContract() {
   // Exercise the production writers with the scripted transport, independently
   // of the macOS-only stateless ingress. Proposal detail still uses its HTTP handler.
@@ -1531,27 +1611,12 @@ async function mixedTerminalLineageContract() {
     ["legacy-grant", await historicalResponseHost("d6101051213965a45798c7738852d8af3eddc966")],
   ] as const) {
     const f = await fixture({ name: `mixed-terminal-${name}`, prepare: false });
-    const { db, config, now, adapter } = f;
+    const { db, config, now } = f;
     f.tick();
     prepareStatelessReview(db, { config, now, credential: f.credential(), request: replacementMaterial });
     f.refreshSession();
-    const grant = await writer.previewStatelessReview(db, { config, now, adapter }, pricing);
-    const auth = f.authorizeOnly(grant, writer.authorizeStatelessReview);
-    f.controls.transform = output => { output.recommendations[0].rationale = "x".repeat(1201); };
-    const host = new writer.StatelessSourceReviewHost({ config, now, adapter }, auth.run_id);
-    await assert.rejects(() => host.run());
-    const preparation = availablePreparation(readTerminalAuthorshipPreparation(db, config, auth.run_id, now()));
-    assert.equal(preparation.evidence.layer, name === "current" ? "host_validation" : "unavailable");
-    f.tick();
-    const request = { predecessor: preparation.binding,
-      definition: { goal: "Check the remaining connection", success_criteria: ["Attribute direct calls to source"], non_goals: ["No semantic acceptance"] },
-      material: { ...replacementMaterial, question: "Which direct calls does this source show?" }, notes: [], omitted_sources: [] as { source_binding: string; reason: string }[] };
-    const comparison = previewTerminalAuthorship(db, config, request, now(), true).comparison;
-    request.omitted_sources = comparison.unselected_previous.map(e => ({ source_binding: e.source_ref!, reason: "Retain the previous question in history." }));
-    const preview = previewTerminalAuthorship(db, config, request, now());
-    const { packet } = authorTerminalWork(db, { config, credential: f.credential(), request, expected_preview: preview.preview_binding, now });
-    f.refreshSession();
-    histories.push({ name, f, packet, predecessor: readTerminalAttemptHistory(db, config, auth.run_id) });
+    const { packet, predecessor } = await authorAfterInvalidReturn(f, name, writer);
+    histories.push({ name, f, packet, predecessor });
   }
   for (const { name, f, packet, predecessor } of histories) {
     const foreign = histories.find(h => h.packet.project_id !== packet.project_id)!.packet;
@@ -1954,6 +2019,12 @@ async function main() {
     if (process.argv[2] === "--disposition") {
       await dispositionContract(); assert.equal(requests, 0);
       console.log(JSON.stringify({ status: "passed", successor_review_reentry: true, fresh_process_and_recovery_warning: true, separate_grant_required: true, external_requests: requests })); return;
+    }
+    await checkSemanticSuccessors();
+    if (process.argv[2] === "--semantic-successors") {
+      assert.equal(requests, 0);
+      assert.equal(zeroNetwork.attempts.length, 0);
+      return;
     }
     await independentProjectRunsContract();
     const previewAdapter = scripted();

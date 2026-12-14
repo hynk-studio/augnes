@@ -1,4 +1,6 @@
 import { assertReceiptProvenance } from "./native-host-receipt-provenance-checks";
+import { insertLegacySemanticSiblingFixture } from "./legacy-semantic-sibling-fixture";
+import { applyBeforeSpecialSuccessor, assertLegacyAuthoredHistory, withLegacyAuthoredHistory } from "./semantic-successor-checks";
 import { captureProjectWorkInput, captureProjectWorkFile, projectWorkSeedBytes } from "./project-work-comparison-capture.mjs";
 import { assertOptionalExpectationDeparture } from "./work-expectation-departure-checks";
 import { assertFreshProjectWorkSemanticStateReadsV01 } from "./project-work-semantic-state-read-checks";
@@ -10,7 +12,7 @@ import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 import { buildWorkExpectationRecord, expectationRef } from "../lib/vnext/work-expectation";
 import { RETRY_INSPECTION_INPUT_V01, RETRY_INSPECTION_OUTLOOK_V01, RETRY_INSPECTION_OUTLOOK_V02, buildRetryInspectionOutlookV01, buildRetryInspectionOutlookV02, readRetryInspectionOutlookV01, retryInspectionGuidanceV01, type RetryInspectionInputV01 } from "../lib/vnext/retry-inspection-outlook";
 import { ORDINARY_SUCCESSOR_EXPECTATION_CHRONOLOGY, type WorkExpectation, type WorkExpectationAttempt } from "../types/vnext/work-expectation";
-import { createWorkExpectationHandler } from "../app/api/vnext/operator/work-expectations/route";
+import { createWorkExpectationHandler } from "../app/api/vnext/operator/work-expectations/handlers";
 import { assertWebMcpCurrentWork } from "./test-webmcp-current-work";
 import { recordWorkExpectationMaterial, readWorkExpectationPreparation } from "../lib/vnext/runtime/work-expectation";
 import { bindWorkExpectationToAttempt, insertWorkExpectationRecord, readWorkExpectationRecords, readWorkExpectationComparison } from "../lib/vnext/persistence/work-expectation-store";
@@ -667,7 +669,7 @@ async function assertOutcomeReuseV01(): Promise<void> {
       const before = fixture.db.serialize();
       const preparation = readResultWorkPreparationV01(fixture.db, { config: fixture.config, receipt_id: first.receipt.receipt_id, clock });
       if (disposition === "revise") {
-        const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
+        const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
         const handler = createVNextOperatorContextUseReviewHandlerV01({ clock, environment: { NODE_ENV: "test", AUGNES_DB_PATH: fixture.config.database_path,
           AUGNES_LOCAL_REVIEW_PROFILE: "companion_first_work_v1", AUGNES_RUNTIME_CONTRACT: "augnes-local-runtime-supervisor-v1",
           AUGNES_RUNTIME_CHILD_ROLE: "ui", AUGNES_DISTRIBUTION_MODE: "source" } });
@@ -1724,7 +1726,7 @@ async function assertMinimumDiscriminatingCheckV01(): Promise<void> {
 // Server command items through the production scoped adapter and service.
 // These are model-free substitutions, not observed native task-file reads.
 async function assertPersistedScopedContinuationV01(scenarios: readonly string[] = ["complete", "expired_review", "repeat_arm", "auth_refused", "missing_transition",
-  "expired_start", "wrong_scope", "failed_B", "wrong_context", "wrong_prior", "superseded", "request_refusal"]): Promise<void> {
+  "expired_start", "wrong_scope", "failed_B", "wrong_context", "wrong_prior", "superseded", "sibling", "request_refusal"]): Promise<void> {
   for (const scenario of scenarios) {
     const started = performance.now();
     const expiredScenario = scenario === "settled_expired" || scenario === "settled_expired_refusals";
@@ -1877,23 +1879,49 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
         assert.equal(coordinator.window.snapshot().attempts, 0);
         continue;
       }
+      // Preserve the transition and A before B is compiled. A second isolated
+      // compilation can then model historical siblings without a stale write.
+      let beforePacket: Buffer | undefined;
       const applied = coordinator.apply({ credential, request: { ...binding, gate_record_id: gate.gate_record.gate_record_id, gate_record_fingerprint: gate.gate_record.integrity.fingerprint,
-        prior_packet_id: initial.packet.packet_id, prior_packet_fingerprint: initial.packet.integrity.fingerprint }, clock: fixedClock(wall(11)) });
+        prior_packet_id: initial.packet.packet_id, prior_packet_fingerprint: initial.packet.integrity.fingerprint }, clock: fixedClock(wall(11)),
+        test_options: scenario === "sibling" ? { on_checkpoint(checkpoint) {
+          if (checkpoint === "after_receipt_insert_before_commit") beforePacket = fixture.db.serialize();
+        } } : undefined });
       credential = credentialFromCookieV01(applied.session_admission.cookie_value);
       assert.equal(applied.status, "applied");
       assert.notEqual(applied.later_packet.packet_id, initial.packet.packet_id);
       assert.deepEqual(applied.later_packet.work_ref, initial.packet.work_ref);
-      if (scenario === "superseded") {
-        // A separate normal compilation supersedes the exact later packet
-        // retained by this coordinator; an applied Decision alone cannot admit B.
-        const later = compileTaskContextPacketFromPersistedSemanticStateV01(fixture.db, {
-          workspace_id: fixture.workspace_id, project_id: fixture.project_id, prior_packet: initial.packet,
+      if (scenario === "superseded" || scenario === "sibling") {
+        const compile = (db: Database.Database, prior_packet: TaskContextPacketV01) => compileTaskContextPacketFromPersistedSemanticStateV01(db, {
+          workspace_id: fixture.workspace_id, project_id: fixture.project_id, prior_packet,
           transition_receipt_id: applied.transition_receipt.transition_receipt_id,
           transition_receipt_fingerprint: applied.transition_receipt.integrity.fingerprint,
           expiry_policy: { mode: "reuse_prior" }, clock: fixedClock(wall(13)),
         });
-        assert.notEqual(later.later_packet.packet_id, applied.later_packet.packet_id);
-        await assert.rejects(coordinator.prepareStage2({ files }), /transition_superseded/);
+        if (scenario === "superseded") {
+          const later = compile(fixture.db, applied.later_packet);
+          assert.equal(later.status, "inserted");
+          assert.notEqual(later.later_packet.packet_id, applied.later_packet.packet_id);
+          await assert.rejects(coordinator.prepareStage2({ files }), {
+            name: "PersistedCodexContinuationErrorV01", code: "codex_continuation_transition_superseded",
+          });
+        } else {
+          assert(beforePacket);
+          const branch = new Database(beforePacket);
+          try {
+            const sibling = compile(branch, initial.packet);
+            assert.equal(sibling.status, "inserted");
+            assert.notEqual(sibling.later_packet.packet_id, applied.later_packet.packet_id);
+            const record = readVNextCoreRecordV01(branch, { ...fixture, record_kind: "task_context_packet", record_id: sibling.later_packet.packet_id });
+            assert(record);
+            assert.equal(insertVNextCoreRecordV01(fixture.db, record).status, "inserted");
+          } finally { branch.close(); }
+          await assert.rejects(coordinator.prepareStage2({ files }), {
+            name: "VNextOperatorPilotContinuityErrorV01", code: "operator_pilot_current_packet_ambiguous", status: 409,
+          });
+        }
+        assert.equal(coordinator.window.snapshot().attempts, 0);
+        assert.equal(fakeLaunches, 0);
         continue;
       }
       if (scenario === "wrong_context") {
@@ -2044,11 +2072,107 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
         }
         await assert.rejects(defineAuthoredSuccessorTaskV01(fixture.db, { config: fixture.config, credential: { ...credential, session_id: "session:forged" }, request: handoffRequest, clock: { now: () => new Date().toISOString() } }), /session/);
         }
+        const beforeAuthorship = scenario === "handoff" ? fixture.db.serialize() : null;
+        const originalCredential = credential;
         const authored = await defineAuthoredSuccessorTaskV01(fixture.db, { config: fixture.config, credential, request: handoffRequest, clock: { now: () => new Date().toISOString() } });
         credential = credentialFromCookieV01(authored.session_admission.cookie_value);
         assert.equal(authored.status, "inserted"); assert.equal(authored.execution_authority_granted, false); assert.equal(authored.semantic_transition_created, false);
         assert.notDeepEqual(authored.packet.work_ref, initial.packet.work_ref);
         assert.notEqual(authored.packet.packet_id, prepared.admission.packet.packet_id);
+        if (beforeAuthorship) {
+          // A -> B(X) -> authored C -> D(X). X's replay remains B even
+          // when its latest selection moves to D. Keep the live handoff at C.
+          const branch = new Database(beforeAuthorship);
+          const chain = new Database(fixture.db.serialize());
+          const fork = new Database(fixture.db.serialize());
+          const edited = new Database(beforeAuthorship);
+          try {
+            const { config } = fixture;
+            const clock = fixedClock(new Date(Date.now() + 500).toISOString());
+            const B = prepared.admission.packet;
+            const C = authored.packet;
+            const X = applied.transition_receipt;
+            const compile = (db: Database.Database, prior_packet: TaskContextPacketV01) =>
+              compileTaskContextPacketFromPersistedSemanticStateV01(db, {
+                workspace_id: config.workspace_id, project_id: config.project_id, prior_packet,
+                transition_receipt_id: X.transition_receipt_id, transition_receipt_fingerprint: X.integrity.fingerprint,
+                expiry_policy: { mode: "reuse_prior" }, clock,
+              });
+            const replay = (db: Database.Database, current = credential) => applyVNextOperatorPilotReviewedSemanticTransitionV01(db, {
+              config, credential: current, clock, request: { ...binding, gate_record_id: gate.gate_record.gate_record_id,
+                gate_record_fingerprint: gate.gate_record.integrity.fingerprint, prior_packet_id: initial.packet.packet_id,
+                prior_packet_fingerprint: initial.packet.integrity.fingerprint },
+            });
+            const detail = (db: Database.Database) => readVNextOperatorPilotProposalDurableLineageV01(db, {
+              config, proposal: revised.proposal, clock,
+            }).chains.map(item => item.compiled_packet?.packet_id);
+            const assertLinear = (tip: TaskContextPacketV01, selected: TaskContextPacketV01, source = chain, current = credential) => {
+              const copy = new Database(source.serialize());
+              try {
+                const records = () => copy.prepare("SELECT * FROM vnext_core_records ORDER BY rowid").all();
+                const original = records();
+                const result = replay(copy, current);
+                assert.equal(result.status, "exact_replay");
+                assert.deepEqual(result.later_packet, B);
+                assert.equal(result.transition_receipt.transition_receipt_id, X.transition_receipt_id);
+                assert.equal(result.transition_receipt.integrity.fingerprint, X.integrity.fingerprint);
+                assert.deepEqual(records(), original);
+                assert.equal(projectVNextOperatorPilotContinuityV01(copy, { config, clock }).latest_compiled_packet?.packet_id, tip.packet_id);
+                assert.deepEqual(detail(copy), [selected.packet_id]);
+                assert.equal(validateRecoveryCanonicalDatabaseV01(copy).status, "valid");
+              } finally { copy.close(); }
+            };
+            assertLinear(C, B);
+            const unchanged = chain.serialize();
+            assert.throws(() => compile(chain, B), /prior_task_context_packet_already_advanced/);
+            assert(chain.serialize().equals(unchanged));
+            const next = compile(chain, C);
+            assert.equal(next.status, "inserted");
+            assert.equal(next.full_chain_relation.status, "valid");
+            assertLinear(next.later_packet, next.later_packet);
+
+            // Ordinary task edits add another authored edge. The semantic
+            // output inherits its source contracts but has no revision key.
+            const earlier = fixedClock(new Date(Date.parse(clock.now()) - 20).toISOString());
+            const preparation = readResultWorkPreparationV01(edited, { config, receipt_id: laterReceipt.receipt_id, clock: earlier });
+            const comparison = compareResultWorkSourcesV01(edited, { config, binding: preparation.binding, clock: earlier, notes: [] });
+            const preview = previewResultWorkV01(edited, {
+              config, binding: preparation.binding, session_id: originalCredential.session_id, clock: earlier,
+              definition: { goal: "Review one calibration", success_criteria: ["Compare the new value"], non_goals: ["No other condition"] },
+              selected_sources: { selected_source_context: comparison.entries, expected_source_comparison: comparison.fingerprint, omitted_sources: [] },
+            });
+            const ordinary = await defineAuthoredSuccessorTaskV01(edited, { config, credential: originalCredential, request: preview.request, clock: earlier });
+            const edit = revisePreExecutionProjectWorkV01(edited, {
+              config, credential: credentialFromCookieV01(ordinary.session_admission.cookie_value),
+              request: revisionRequestV01({ ...fixture, db: edited }, ordinary.packet, "authored_successor_task",
+                { ...ordinary.packet.task, goal: "Check the calibration against the original reference" }),
+              clock: fixedClock(new Date(Date.parse(clock.now()) - 10).toISOString()),
+            });
+            const selected = compile(edited, edit.packet);
+            assert.equal(selected.status, "inserted");
+            const editor = credentialFromCookieV01(edit.session_admission.cookie_value);
+            assertLinear(selected.later_packet, selected.later_packet, edited, editor);
+            assertLegacyAuthoredHistory(edited, config, selected.later_packet);
+            insertLegacySemanticSiblingFixture(edited, selected.later_packet);
+            const editedConflict = edited.serialize();
+            assert.throws(() => detail(edited), /operator_pilot_workbench_lineage_packet_relation_ambiguous/);
+            assert.throws(() => replay(edited, editor), /operator_pilot_compiled_packet_replay_conflict/);
+            assert(edited.serialize().equals(editedConflict));
+
+            // Import an independently valid B -> D edge from before C.
+            // A historical fork must not be resolved by timestamps or IDs.
+            const sibling = compile(branch, B);
+            assert.equal(sibling.status, "inserted");
+            const row = readVNextCoreRecordV01(branch, { ...fixture, record_kind: "task_context_packet", record_id: sibling.later_packet.packet_id });
+            assert(row);
+            assert.equal(insertVNextCoreRecordV01(fork, row).status, "inserted");
+            const conflicted = fork.serialize();
+            assert.throws(() => replay(fork), /operator_pilot_compiled_packet_replay_conflict/);
+            assert.throws(() => detail(fork), /operator_pilot_workbench_lineage_packet_relation_ambiguous/);
+            assert.equal(validateRecoveryCanonicalDatabaseV01(fork).code, "database_reader_incompatible");
+            assert(fork.serialize().equals(conflicted));
+          } finally { branch.close(); chain.close(); fork.close(); edited.close(); }
+        }
         assert.equal(canonicalizeProtocolValueV01(listVNextCoreRecordsV01(fixture.db, { ...fixture,
           record_kinds: ["episode_delta_proposal", "review_decision", "state_transition_receipt", "run_receipt"], limit: 100 })), canonicalizeProtocolValueV01(semanticPrefix), "Task authorship never reapplies clarification or accepts the later proposal");
         assert.equal(readFileSync(oldDispositionPath, "utf8"), consumedDisposition);
@@ -2504,15 +2628,43 @@ async function assertPersistedScopedContinuationV01(scenarios: readonly string[]
         const driftGate = confirmVNextOperatorPilotSemanticCommitV01(fixture.db, { config: fixture.config, credential,
           request: { ...driftBinding, confirmation_digest: driftPreview.preview.confirmation_digest }, preview_binding_cookie: driftPreview.preview_binding_cookie });
         credential = credentialFromCookieV01(driftGate.session_admission.cookie_value);
-        const driftApplied = applyVNextOperatorPilotReviewedSemanticTransitionV01(fixture.db, { config: fixture.config, credential,
-          request: { ...driftBinding, gate_record_id: driftGate.gate_record.gate_record_id, gate_record_fingerprint: driftGate.gate_record.integrity.fingerprint,
-            prior_packet_id: prepared.admission.packet.packet_id, prior_packet_fingerprint: prepared.admission.packet.integrity.fingerprint } });
+        // Preserve the last selection of X on the authored path even after
+        // the independently reviewed correction retires that path.
+        const historical = compileTaskContextPacketFromPersistedSemanticStateV01(fixture.db, {
+          workspace_id: fixture.workspace_id, project_id: fixture.project_id, prior_packet: second.packet,
+          transition_receipt_id: applied.transition_receipt.transition_receipt_id,
+          transition_receipt_fingerprint: applied.transition_receipt.integrity.fingerprint,
+          expiry_policy: { mode: "reuse_prior" },
+        });
+        assert.equal(historical.status, "inserted");
+        const driftRequest = { ...driftBinding, gate_record_id: driftGate.gate_record.gate_record_id,
+          gate_record_fingerprint: driftGate.gate_record.integrity.fingerprint,
+          prior_packet_id: prepared.admission.packet.packet_id, prior_packet_fingerprint: prepared.admission.packet.integrity.fingerprint };
+        const driftApplied = applyVNextOperatorPilotReviewedSemanticTransitionV01(fixture.db, { config: fixture.config, credential, request: driftRequest });
         credential = credentialFromCookieV01(driftApplied.session_admission.cookie_value);
         assert.equal(driftApplied.status, "applied");
         const staleSecond = inspectVNextOperatorPilotPacketLineageV01(fixture.db, secondBinding);
         assert(staleSecond.lineage_kind === "authored_successor_task");
         assert.equal(staleSecond.inherited_context_current, false);
         assert.equal(staleSecond.projection_current, false);
+        const corrected = fixture.db.serialize();
+        assert.throws(() => compileTaskContextPacketFromPersistedSemanticStateV01(fixture.db, {
+          workspace_id: fixture.workspace_id, project_id: fixture.project_id, prior_packet: historical.later_packet,
+          transition_receipt_id: driftApplied.transition_receipt.transition_receipt_id,
+          transition_receipt_fingerprint: driftApplied.transition_receipt.integrity.fingerprint,
+          expiry_policy: { mode: "reuse_prior" },
+        }), /prior_task_context_packet_already_advanced/);
+        assert(fixture.db.serialize().equals(corrected));
+        const replayed = applyVNextOperatorPilotReviewedSemanticTransitionV01(fixture.db, { config: fixture.config, credential, request: driftRequest });
+        assert.equal(replayed.status, "exact_replay");
+        assert.deepEqual(replayed.later_packet, driftApplied.later_packet);
+        assert.deepEqual(readVNextOperatorPilotProposalDurableLineageV01(fixture.db, {
+          config: fixture.config, proposal: driftRevision.proposal,
+        }).chains.map(item => item.compiled_packet?.packet_id), [driftApplied.later_packet.packet_id]);
+        assert.deepEqual(readVNextOperatorPilotProposalDurableLineageV01(fixture.db, {
+          config: fixture.config, proposal: revised.proposal,
+        }).chains.map(item => item.compiled_packet?.packet_id), [historical.later_packet.packet_id]);
+        assert.equal(validateRecoveryCanonicalDatabaseV01(fixture.db).status, "valid", "A reviewed change to inherited state supersedes the authored chain");
         await assert.rejects(prepareAuthoredSuccessorHandoffV01(fixture.db, secondBinding), /direct_host_packet_stale/);
         assert.equal(successorFakeLaunches, 1, "S2 admission and stale refusal launch no worker");
         assert.equal(readFileSync(oldDispositionPath, "utf8"), consumedDisposition);
@@ -2790,7 +2942,7 @@ async function assertRetainedSourceRecallV01(): Promise<void> {
 }
 
 async function assertWebMcpCurrentReadV01(): Promise<void> {
-  const { createVNextOperatorProjectContinuityHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
+  const { createVNextOperatorProjectContinuityHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
   const fixture = createFixtureV01("webmcp-current-read", false, true);
   try {
     const initial = defineInitialProjectWorkV01(fixture.db, {
@@ -3069,9 +3221,9 @@ function assertLocalReviewAccessIssuanceV01(): void {
 }
 
 async function assertCompanionFirstWorkAccessV01(): Promise<void> {
-  const { createVNextLocalOperatorSessionHandlersV01 } = await import("../app/api/vnext/operator/session/route");
-  const { createVNextOperatorProjectContinuityHandlerV01, createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
-  const { createVNextOperatorSemanticReviewHandlersV01 } = await import("../app/api/vnext/operator/semantic-review/route");
+  const { createVNextLocalOperatorSessionHandlersV01 } = await import("../app/api/vnext/operator/session/handlers");
+  const { createVNextOperatorProjectContinuityHandlerV01, createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
+  const { createVNextOperatorSemanticReviewHandlersV01 } = await import("../app/api/vnext/operator/semantic-review/handlers");
   const fixture = createFixtureV01("companion-first-work", false, true);
   const environment: NodeJS.ProcessEnv = {
     NODE_ENV: "test",
@@ -5349,7 +5501,7 @@ async function assertReviewedOutcomeReuseV01(overBudget = false): Promise<void> 
       request: { ...revisionRequestV01(fixture, b.packet, "authored_successor_task", b.packet.task), selected_source_context: [], expected_source_comparison: removed.fingerprint }, clock: fixedClock("2026-08-01T00:00:24.000Z") });
     credential = credentialFromCookieV01(b1.session_admission.cookie_value);
     assert.equal(readSelectedWorkSources(b1.packet).length, 0);
-    const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/route");
+    const { createVNextOperatorContextUseReviewHandlerV01 } = await import("../app/api/vnext/operator/project-continuity/handlers");
     const handler = createVNextOperatorContextUseReviewHandlerV01({ clock: fixedClock("2026-08-01T00:00:24.500Z"), environment: {
       NODE_ENV: "test", AUGNES_DB_PATH: fixture.config.database_path, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
       AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: fixture.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: fixture.project_id,
@@ -5730,6 +5882,44 @@ async function assertSuccessorExpectationV01(finalRevisionOnly = false): Promise
       assert.equal(detail.expectation?.outcome_source, "operator_report");
       assert.equal(canonicalizeProtocolValueV01({ packet: b2.packet, receipt: result.receipt, assessment: detail.criterion_assessment }), protectedResult);
     }
+    // A later semantic result in an older database can push the combined
+    // history over budget. Neither earlier receipt should lose its comparison.
+    const legacy = new Database(fixture.db.serialize());
+    try {
+      let ms = Date.parse("2026-08-01T00:00:47.000Z");
+      const applied = applyBeforeSpecialSuccessor(legacy, fixture.config, credential,
+        () => new Date(ms).toISOString(), delta => { ms += delta; });
+      // At exactly the limit reporting still works. A second valid child
+      // beyond it must not be mistaken for a single recoverable result.
+      withLegacyAuthoredHistory(legacy, fixture.config, applied.direct, db => {
+        const lookup = { ...fixture, receipt_id: result.receipt.receipt_id };
+        assert.deepEqual(readProjectRunResultDetailV01(db, lookup).expectation, detail.expectation);
+        const fork = new Database(db.serialize());
+        try {
+          insertLegacySemanticSiblingFixture(fork, applied.direct);
+          const ambiguous = readProjectRunResultDetailV01(fork, lookup);
+          assert.equal(ambiguous.expectation, null);
+          assert.equal(ambiguous.expectation_unavailable, true);
+        } finally { fork.close(); }
+      }, 0);
+      withLegacyAuthoredHistory(legacy, fixture.config, applied.direct, db => {
+        for (const [receipt, expected] of [[first.receipt, firstComparison], [result.receipt, detail.expectation!]] as const) {
+          const shown = readProjectRunResultDetailV01(db, { ...fixture, receipt_id: receipt.receipt_id });
+          assert.equal(shown.expectation_unavailable, false);
+          assert.deepEqual(shown.expectation, { ...expected, report_allowed: false });
+        }
+        const source = { ...fixture, packet: b2.packet, receipt: result.receipt, assessment: detail.criterion_assessment };
+        assert.throws(() => readWorkExpectationComparison(db, source), /project_work_history_read_budget_exceeded/);
+        assert.equal(readReviewedOutcomeReuseV01(db, source).status, "unavailable");
+        assert.throws(() => recordWorkExpectationMaterial(db, { config: fixture.config, credential: applied.session_admission.credential,
+          request: { action: "report_work_expectation_outcome", expected_active_project_id: fixture.project_id,
+            expected_active_selection_revision: currentRequest.expected_active_selection_revision,
+            expected_previous_id: detail.expectation!.reports.at(-1)!.record_id, expectation_id: winningForecast.record.record_id,
+            receipt_id: result.receipt.receipt_id, receipt_fingerprint: result.receipt.integrity.fingerprint,
+            outcome: "satisfied", applicability: "applied", observation: "Cannot append through historical review." },
+          clock: fixedClock("2026-08-01T00:00:49.000Z") }), /project_work_history_read_budget_exceeded/);
+      });
+    } finally { legacy.close(); }
     const beforeReplay = readWorkExpectationRecords(fixture.db, fixture);
     const replay = await runDirectNativeHostRoundTripV01(fixture.db, { config: starter.config, mode: "interactive",
       operator_mutation: { credential: credentialFromCookieV01(result.session_admission!.cookie_value), clock: fixedClock("2026-08-01T00:00:44.000Z") } }, {
@@ -6854,7 +7044,7 @@ async function assertSuccessorPacketAdmissionV01(): Promise<void> {
   const { createServer } = await import("node:http");
   const { trackServerConnections, closeTrackedServer } = await import("./test-harness-process-lifecycle.mjs");
   const { createVNextOperatorProjectContinuityHandlerV01: getFactory,
-    createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import("../app/api/vnext/operator/project-continuity/route");
+    createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import("../app/api/vnext/operator/project-continuity/handlers");
   const fixture = createFixtureV01("successor-packet-admission", false, true, true);
   const guard = installZeroNetworkGuard({ allowLoopback: true });
   let server: ReturnType<typeof createServer> | undefined;
@@ -6982,7 +7172,7 @@ async function assertSuccessorPacketAdmissionV01(): Promise<void> {
 }
 
 async function assertNativeSelectedSourceBudgetV01(): Promise<void> {
-  const { createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import('@/app/api/vnext/operator/project-continuity/route');
+  const { createVNextOperatorContextUseReviewHandlerV01: postFactory } = await import('@/app/api/vnext/operator/project-continuity/handlers');
   const { readCodexRepositoryWorkSourcesV01 } = await import('@/lib/vnext/codex-repository-continuity/codex-repository-work-sources');
   const { parseRepositoryRetainedSourcesResponseV01 } = await import('../plugins/augnes-operator/mcp/companion-proxy.mjs');
   const measure=(v:unknown)=>Buffer.byteLength(canonicalizeProtocolValueV01(v));
