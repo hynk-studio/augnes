@@ -1332,6 +1332,12 @@ Ordinary file limits still apply: eight names, 256 KiB per output, 512 KiB
 together and the existing per-work history quotas. A larger return can still be
 read/downloaded intact, or used as the basis of a smaller authored adaptation.
 
+When the destination confirms the save, the browser clears the preview and
+the old decision list. If the follow-on was saved but the original file could
+not be inspected again, choose **Recheck this returned file**. This reads the
+same file and its decisions without saving again. **Refresh saved version**
+reads the work currently open.
+
 The original item lists decisions on that exact returned file (ten per page).
 A project owner can expand **Decisions citing this file** or run
 `return-references VERSION NAME [CURSOR_JSON]` to read up to ten direct
@@ -1801,13 +1807,19 @@ identity. The owner can revisit these records and choose **End access**.
 
 If the response is lost, keep the tab open. **Refresh saved version** and
 reopening the request in this page retain its locked selection and original
-expiry. Closing or reloading the browser page can lose this in-memory request.
-**Check link outcome** reads the access records. Follow **More access records**
-if needed. An unsuccessful check leaves the request locked.
-**Retry same participant link** uses the exact original request, including its
-expiry. If the record hasn't appeared, **Edit as a new link** starts a separate
-draft after confirmation. The first request may still complete. Check the
-records and end any unwanted access before sending a link.
+expiry. **Retry same participant link** sends that exact request again.
+
+A full page reload in the same tab retains only the operation ID and a digest
+under the workspace, project, work and request. The private form is gone and
+cannot be replayed. Reopen the request, choose **Check link outcome** and
+follow **More access records** if needed. A failed or incomplete lookup leaves
+the request locked. A matching record confirms the original link. If the
+tab cannot store the recovery record, creation stops before sending.
+
+If no matching record appears, **Edit as a new link** starts a separate draft
+after confirmation. The first request could still complete. Closing the tab
+or clearing its storage can remove the reminder. Check access records and end
+any unwanted access before sending a link.
 
 The participant page shows only that brief and those files. **Read** uses the
 existing exact byte-position reader; downloads verify the recorded size and
@@ -2527,6 +2539,13 @@ reason. The containing revision supplies actual save time and immutable lineage.
 Generic file uploads, replacement or removal cannot manufacture adoption or erase
 this history. Presentation detach/reattach retains the notebook and originals.
 
+After a conflict, compare the saved scene and its origin with your draft.
+Choosing the reviewed base keeps the saved notebook. Saving a definition
+change alone sends no scene edit. An unsaved scene edit stays in the editor
+and remains subject to the review lock. A branch cannot reuse an inherited
+scene ID for a local draft. Both ticket preparation and the writer check
+this before a revision or file body can be added.
+
 The notebook uses one selected slot and
 one distinct historical body per changed draft/review, rather than one note/file
 per fact. It additionally admits at most 32 scenes and 16 consequential proposals
@@ -2656,6 +2675,31 @@ A normal draft/review creates one compact notebook version; capacity can be reac
 well before the scene-count bound. Refusal preserves saved state and the current
 draft, never clips history or raises limits. This supports the measured small
 workflow, not unlimited long-form writing.
+
+### Recovering a branch with an earlier scene ID collision
+
+If a previous writer returned `invalid_scene_identity` and the branch no
+longer opens, preserve the original database, its ledger and any unsaved
+edits. Stop writes through the approved checkpoint procedure. The reader
+still rejects a duplicate identity. Never edit an existing envelope, delete
+the last row or change a fingerprint to make the branch open.
+
+1. On an isolated copy, verify the workspace, project, both work IDs, exact
+   heads and erasure state. Prefer a validated paired export from immediately
+   before the failed save. Retain the complete checkpoint separately.
+2. If only a checkpoint exists, a recovery operator can check the original
+   revision chain and all file bodies with `readEnvelopes` and `readFileBodies`.
+   For a single final revision that appended a local copy of an inherited ID,
+   retain that entire revision and its additional files separately for review.
+   Use `exportFiles` with the complete primary history and the branch through
+   its last intact revision, each with its exact file membership. Validate
+   the pair using `directionExport` and `validateDirectionExport`. Stop if
+   any other damage, missing reference or unconfirmed head remains.
+3. Restore the validated pair through `/api/reconstruct-files` in an isolated,
+   quiescent empty store. Restart, reopen both works and compare all included
+   revisions, file bytes and the paired export. The recovered branch excludes
+   the failed save. Review its isolated changes with the owner before any
+   deliberate re-entry. Keep any operational replacement a separate decision.
 
 ## Cumulative saved history (#1397)
 
@@ -3645,9 +3689,13 @@ contract, without truncating overflowing material.
 
 Leaving a field unchanged preserves the stored line endings and list items,
 even when an item spans multiple lines. Editing a criteria or non-goals list
-uses one item per line. After a conflict, retaining a note from another
-revision keeps its recorded origin and required context. If that selection
-can no longer be verified, review the source and explicitly select it again.
+uses one item per line. After a conflict, restoring an unchanged note keeps
+its recorded origin and required context. If another editor removed an
+interpretation and you revise it before or after choosing the new base,
+**Inspect recorded source note** opens the interpretation you edited. Its
+earlier source remains available through that revision’s own history. If a
+selection can no longer be verified, review the source and explicitly
+select it again.
 
 Save tickets bind server-issued work/request identity, scope and displayed
 predecessor for 24 hours. Same key/material returns the original revision;
