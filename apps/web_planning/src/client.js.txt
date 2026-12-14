@@ -89,23 +89,34 @@ async function request(path,body){
 async function readPrivate(response,format){const data=await response[format]();if(accessLost)throw new Error('access_denied');return data;}
 async function api(path,body){return readPrivate(await request(path,body),'json');}
 function noteInput(s){return {text:s.bounded_summary,source:s.compatibility_source_ref.external_id,observed_at:s.external_ref.observed_at??null,provenance:s.trust_class,label:s.why_included};}
+// Controls normalize newlines. Preserve the accepted values and list boundaries
+// until the displayed field actually changes, including across a rebase.
+function fillEditorField(field,original){
+  field.value=Array.isArray(original)?original.join('\n'):original??'';
+  field._loaded={original,display:field.value};
+}
+function editorValue(field){
+  if(field._loaded?.display===field.value)return field._loaded.original;
+  if(Array.isArray(field._loaded?.original))return field.value.split('\n');
+  return field.dataset.field==='observed_at'?(field.value||null):field.value;
+}
 function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_declaration',label:'Unclassified / needs review'},original=null){
   const row=document.createElement('section');row.className='note';const n=crypto.randomUUID();row.id=n;row._original=original;row._note=original?note:null;row._depIds=[];
   const h=document.createElement('div');h.className='note-heading';const title=document.createElement('h4');title.textContent='Context note';h.append(title);
   const remove=document.createElement('button');remove.type='button';remove.textContent='Remove from selection';remove.onclick=()=>{const nextFocus=row.nextElementSibling?.querySelector('.note-heading button')??row.previousElementSibling?.querySelector('.note-heading button')??$('add-note');row.remove();syncDependencies();changed();nextFocus?.focus();status('Context note removed from the selection.');};h.append(remove);row.append(h);
   function field(key,label,value,options){const wrap=document.createElement('div'),l=document.createElement('label');l.textContent=label;l.htmlFor=n+key;
-    const e=document.createElement(options?'select':key==='text'?'textarea':'input');e.id=n+key;e.dataset.field=key;
+    const e=document.createElement(options?'select':key==='text'||(key==='source'&&/[\r\n]/.test(value))?'textarea':'input');e.id=n+key;e.dataset.field=key;
     if(options)for(const opt of options){const o=document.createElement('option');o.value=opt;o.textContent=opt.replaceAll('_',' ');e.append(o);}
     if(key==='text'){e.rows=4;e.required=true;}if(key==='source')e.required=true;if(key==='observed_at')e.placeholder='Unknown, or ISO time with timezone';
-    e.value=value??'';wrap.append(l,e);return wrap;}
+    fillEditorField(e,value);wrap.append(l,e);return wrap;}
   row.append(field('text','Note',note.text),field('source','Source / attribution',note.source));
   const meta=document.createElement('div');meta.className='note-metadata';meta.append(field('label','Note type',note.label,labels),field('provenance','Provenance',note.provenance,['user_declaration','derived_interpretation','imported_unverified']),field('observed_at','Observation time (optional)',note.observed_at));row.append(meta);const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Required context';const label=document.createElement('label');label.textContent='Required whole notes (select all that apply)';const deps=document.createElement('select');deps.id=n+'dependencies';label.htmlFor=deps.id;deps.multiple=true;deps.className='dependencies';deps.setAttribute('aria-label','Required whole notes');deps.onchange=()=>{row._depIds=[...deps.selectedOptions].map(o=>o.value);changed();};label.append(deps);details.append(summary,label);row.append(details);const usage=document.createElement('p');usage.className='hint note-capacity';usage.id=n+'capacity';row.querySelector('[data-field=text]').setAttribute('aria-describedby',usage.id);row.append(usage);$('notes').append(row);
   return row;
 }
 function syncDependencies(){const rows=[...$('notes').children];for(const row of rows){const number=rows.indexOf(row)+1;row.querySelector('h4').textContent='Context note '+number;row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');const select=row.querySelector('.dependencies');select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${other.querySelector('[data-field=text]').value.slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}}}
-function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,e.dataset.field==='observed_at'?(e.value||null):e.value])));
+function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
  const material_edits=rows.map((row,i)=>{const changedOriginal=row._original && Object.keys(notes[i]).some(key=>notes[i][key]!==row._note[key]);return {dependencies:row._depIds.map(id=>rows.findIndex(r=>r.id===id)),...(row._historyEdit??{adapts:changedOriginal?row._original:null})};});
- return {definition:{goal:$('goal').value,success_criteria:$('criteria').value.split('\n'),non_goals:$('non-goals').value.split('\n')},notes,material_edits,...(includeFiles?{files:selectedFiles.map(f=>({...f})),...(activeScene&&sceneModified?{scene:sceneInput()}:{} )}:{})};}
+ return {definition:{goal:editorValue($('goal')),success_criteria:editorValue($('criteria')),non_goals:editorValue($('non-goals'))},notes,material_edits,...(includeFiles?{files:selectedFiles.map(f=>({...f})),...(activeScene&&sceneModified?{scene:sceneInput()}:{} )}:{})};}
 
 function changed(event){
   // Every semantic button mutation uses this owner; capture listeners also cover
@@ -118,7 +129,7 @@ function changed(event){
   invalidateSceneReview();
   if(sceneContextRequest&&!currentSceneContext(sceneContextRequest))invalidateSceneContext();
   // An explicit edit adapts a saved note. Reading/checking the draft is pure.
-  for(const row of $('notes').children)if(row._original && [...row.querySelectorAll('[data-field]')].some(e=>(e.dataset.field==='observed_at'?(e.value||null):e.value)!==row._note[e.dataset.field]))row.querySelector('[data-field=provenance]').value='derived_interpretation';
+  for(const row of $('notes').children)if(row._original && [...row.querySelectorAll('[data-field]')].some(e=>editorValue(e)!==row._note[e.dataset.field]))row.querySelector('[data-field=provenance]').value='derived_interpretation';
   if(event?.target.matches('[data-field=text]'))syncDependencies();
   saveTicket=null;
   dirty=true;$('saved-label').textContent=saved?`Unsaved edits · based on revision ${saved.revision}`:'Unsaved draft';
@@ -162,7 +173,7 @@ function showWorkingSource(panel,note){
   const changes=recordElement('dl');
   for(const input of row.querySelectorAll('[data-field]')){
     const key=input.dataset.field;
-    if(input.value!==(original[key]??''))changes.append(recordPair(fields[key],input.value||'Cleared in this draft'));
+    if(editorValue(input)!==original[key])changes.append(recordPair(fields[key],editorValue(input)||'Cleared in this draft'));
   }
   if(changes.children.length){panel.append(heading,changes);panel.hidden=false;}
 }
@@ -232,7 +243,9 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
   if(!r && location.hash.startsWith('#work=')) setWorkLocation(null);
   $('editor').hidden=false;document.querySelector('.intro').hidden=true;
-  $('goal').value=r?.definition.goal??'';$('criteria').value=(r?.definition.success_criteria??[]).join('\n');$('non-goals').value=(r?.definition.non_goals??[]).join('\n');
+  fillEditorField($('goal'),r?.definition.goal??'');
+  fillEditorField($('criteria'),r?.definition.success_criteria??[]);
+  fillEditorField($('non-goals'),r?.definition.non_goals??[]);
   criteriaError();
   $('notes').replaceChildren();for(const n of r?.sources??[])noteRow(noteInput(n),n.source_ref);const rows=[...$('notes').children];for(const row of rows){const m=r?.relations?.materials.find(m=>m.source_ref===row._original);row._depIds=(m?.dependencies??[]).map(ref=>rows.find(n=>n._original===ref)?.id??'missing:'+ref);}syncDependencies();resetDirections();
   $('editor-title').textContent=r?r.definition.goal:'New work';
@@ -594,6 +607,27 @@ $('review-latest').onclick=()=>run(async()=>{
   $('rebase-draft').hidden=false;
   status('Compare this saved version with your retained draft before choosing a new base.');
 });
+// Ordinary edits retain the immediately preceding material. If that material
+// disappeared or now denotes another occurrence, submit the original locator
+// through the historical-note validator. Never infer an origin from text.
+function retainDraftOrigins(base,latest){
+  const replacements=new Map();
+  for(const row of $('notes').children){
+    if(!row._original||row._historyEdit)continue;
+    const prior=base.relations?.materials.find(m=>m.source_ref===row._original);
+    const next=latest.relations?.materials.find(m=>m.source_ref===row._original);
+    if(!prior?.from&&!next?.from)continue;
+    if(prior?.kind===next?.kind&&['work_id','revision','fingerprint','source_ref'].every(k=>prior.from[k]===next.from[k]))continue;
+    if(prior?.kind==='inherited')replacements.set(row,{historical:prior.from,mode:'reuse'});
+    else if(prior?.kind==='adapted'&&!next)replacements.set(row,{historical:prior.from,mode:'adapt'});
+    else {
+      status('The origin of '+row.querySelector('h4').textContent+' changed. Your draft is intact. Remove that selection and explicitly choose its source from history before saving.');
+      return false;
+    }
+  }
+  for(const [row,edit] of replacements)row._historyEdit=edit;
+  return true;
+}
 $('rebase-draft').onclick=()=>{
   // A completed comparison can supersede an unrelated pending scene read.
   if(!reviewed||reviewed.work_id!==work||pending||$('rebase-draft').hidden)return;
@@ -601,6 +635,7 @@ $('rebase-draft').onclick=()=>{
     clearConflictReview();status('Your selection changed. Review the saved originals again.');return;
   }
   if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}
+  if(!retainDraftOrigins(saved,reviewed))return;
   invalidateSceneContext();invalidateSceneReview();
   saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
   if(activeScene){

@@ -3628,6 +3628,12 @@ canonical UTF-8 bytes. Selection limits are eight 2,000-codepoint whole notes an
 above; lists retain ten-item keyset pages. Normalization trims/deduplicates/sorts under the original
 contract, without truncating overflowing material.
 
+Leaving a field unchanged preserves the stored line endings and list items,
+even when an item spans multiple lines. Editing a criteria or non-goals list
+uses one item per line. After a conflict, retaining a note from another
+revision keeps its recorded origin and required context. If that selection
+can no longer be verified, review the source and explicitly select it again.
+
 Save tickets bind server-issued work/request identity, scope and displayed
 predecessor for 24 hours. Same key/material returns the original revision;
 altered replay refuses. A save timeout/storage failure retains the draft and original

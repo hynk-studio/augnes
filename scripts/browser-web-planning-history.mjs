@@ -249,5 +249,71 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
  await click(a,'save');await saved(a,retained.revision+2);await settled(a);
  assert.deepEqual(await a.eval('saved.definition.non_goals'),[changed]);
  console.log(JSON.stringify({conflict_source_browser:{locator,source_head:trace.latest.revision,inspected_revision:view.revision,stale_base:view.base,reviewed_latest:latest,draft_unchanged:true,saved_follow_up:await a.eval('binding(saved)')}}));
+ await restoreRemovedContext();
+ await preserveMultilineInput();
+ async function restoreRemovedContext(){
+   // The competing editor drops the timing, its prerequisite and the
+   // interpretation. A definition-only edit must not silently author them.
+   await click(b,'refresh-work');await saved(b,4);await settled(b);
+   await set(a,'goal','Publish the dispatch card after checking the stock.');
+   await b.eval("while($('notes').firstElementChild)$('notes').firstElementChild.querySelector('.note-heading button').click()");
+   await click(b,'save');await saved(b,5);await settled(b);
+   assert.equal(await b.eval('saved.sources.length'),0);
+   await click(a,'save');await settled(a);await click(a,'review-latest');await settled(a);
+   await click(a,'rebase-draft');
+   const edits=await a.eval('draft().material_edits');
+   for(const [i,m] of retained.relations.materials.entries()){
+     assert.deepEqual(edits[i].historical,m.from);
+     assert.equal(edits[i].mode,m.kind==='adapted'?'adapt':'reuse');
+   }
+   await click(a,'save');await saved(a,6);await settled(a);
+   assert.deepEqual(await a.eval('saved.sources'),retained.sources);
+   assert.deepEqual(await a.eval('saved.relations.materials'),retained.relations.materials);
+   await click(a,'saved-context');await settled(a);
+   assert(await a.eval("$('context-view').querySelectorAll('[data-note-origin]').length>0"));
+   // A later editor picks the same words from a different non-head revision.
+   // Both origins are valid. Reapplying our choice must keep revision 2.
+   await click(b,'refresh-work');await saved(b,6);await settled(b);
+   await set(a,'non-goals','Keep the loading conditions and their sources.');
+   const older={...locator,revision:1,fingerprint:trace.original.fingerprint};
+   await b.eval(`(async()=>{
+     const material=draft(),i=saved.sources.findIndex(n=>n.source_ref===${JSON.stringify(ref)});
+     material.material_edits[i]={dependencies:material.material_edits[i].dependencies,historical:${JSON.stringify(older)},mode:'reuse'};
+     const {ticket}=await api('/api/work/'+work+'/ticket',{expected:binding(saved),...material});
+     await acknowledged((await api('/api/work/'+work+'/save',{...material,ticket})).saved);
+   })()`);
+   await saved(b,7);await settled(b);
+   assert.deepEqual(await b.eval(`saved.relations.materials.find(m=>m.source_ref===${JSON.stringify(ref)}).from`),older);
+   await click(a,'save');await settled(a);await click(a,'review-latest');await settled(a);
+   await click(a,'rebase-draft');await click(a,'save');await saved(a,8);await settled(a);
+   assert.deepEqual(await a.eval('saved.relations.materials'),retained.relations.materials);
+   checks.push('Rebasing a definition change restores removed notes, prerequisites and interpretation with their exact recorded origins.');
+ }
+ async function preserveMultilineInput(){
+   const definition={goal:'Check the line endings',success_criteria:['Verify one\nwhole condition'],non_goals:['Publish\r\nwithout review']};
+   const note={text:'First line\r\nSecond line',source:'Field log\nSheet 2',observed_at:null,provenance:'user_declaration',label:'Changed assumption / user correction'};
+   const data={definition,notes:[note],material_edits:[{dependencies:[],adapts:null}],files:[]};
+   const first=await a.eval(`(async()=>{const data=${JSON.stringify(data)},d=await api('/api/drafts',data);return (await api('/api/work/'+d.work_id+'/save',{...data,ticket:d.ticket})).saved})()`);
+   await a.eval(`openWork(${JSON.stringify(first.work_id)})`);await saved(a,1);await settled(a);
+   assert.deepEqual(await a.eval('draft().notes'),data.notes);
+   assert.deepEqual(await a.eval('draft().definition'),first.definition);
+   await click(a,'save');await settled(a);assert.deepEqual(await a.eval('saved'),first);
+   assert.match(await a.eval("$('status').textContent"),/Saved revision 1/);
+   await set(a,'goal','Only the goal changed');
+   await click(a,'save');await saved(a,2);await settled(a);
+   const second=await a.eval('saved');
+   assert.deepEqual(second.sources,first.sources);
+   assert.deepEqual(second.relations,first.relations);
+   assert.deepEqual(second.definition,{...first.definition,goal:'Only the goal changed'});
+   await set(a,'criteria','First condition\nSecond condition');
+   await a.eval("(()=>{const f=$('notes').querySelector('[data-field=text]');f.value+='!';f.dispatchEvent(new Event('input',{bubbles:true}))})()");
+   await click(a,'save');await saved(a,3);await settled(a);
+   const edited=await a.eval('saved');
+   assert.deepEqual(edited.definition.success_criteria,['First condition','Second condition']);
+   assert.equal(edited.sources[0].trust_class,'derived_interpretation');
+   assert.equal(edited.sources[0].compatibility_source_ref.external_id,note.source);
+   assert.equal(edited.relations.materials[0].from.source_ref,first.sources[0].source_ref);
+   checks.push('Save unchanged and edit only the goal without altering CRLF, multiline attribution or list boundaries. Explicit edits still create an adaptation.');
+ }
  checks.push('latest-version conflict: activate the recorded source with the keyboard, open its exact non-head revision and note, retain the stale draft and save on the explicitly reviewed base');
 }
