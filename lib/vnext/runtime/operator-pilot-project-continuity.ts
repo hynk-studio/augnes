@@ -5,6 +5,8 @@ import { isStatelessReplacement, inspectStatelessReplacement, statelessReplaceme
 import { AUTHORED_SUCCESSOR_TASK_V01 } from "@/lib/vnext/authored-successor-task";
 import { inspectAuthoredSuccessorPacketV01, isStandaloneAuthoredSuccessorV01, authoredSuccessorPacketIdempotencyKeyV01, type AuthoredSuccessorPacketLineageV01 } from "./authored-successor-task";
 import type Database from "better-sqlite3";
+import { LOCAL_PROJECT_ROOT_VERIFICATION_WORK_PROFILE_V01 } from "@/types/vnext/automation-work-item";
+import { BOUNDED_AUTOMATION_CYCLE_PROFILE_V01 } from "@/types/vnext/bounded-automation-cycle";
 import { PROSPECTIVE_PREPARATION_PACKET, SELECTED_SOURCE_INSPECTION } from "../prospective-agenda";
 import { readProspectiveAuthorization, prospectiveAuthorizationSummary } from "../persistence/prospective-authorization";
 import { readCurrentVNextAutomationWorkSnapshotV01, readBoundedAutomationCapabilityGrantV01, createAutomationWorkRefV01, createBoundedAutomationGrantRefV01 } from "../persistence/bounded-automation-authority";
@@ -1147,10 +1149,10 @@ export function readOperatorPacketProjectionV01(db: Database.Database, config: V
 export function readProjectWorkPacketLineagesV01(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
-  mode: "strict" | "display" = "strict",
+  mode: "strict" | "proposal_detail" = "strict",
 ) {
   if (!db.inTransaction) throw new Error("project_work_packet_snapshot_required");
-  const readers = packetLineageReadersInsideReadV01(db, config, mode);
+  const readers = packetLineageReadersInsideReadV01(db, config, mode === "strict" ? "strict" : "display");
   return projectWorkPacketLineagesInsideReadV01(db, config, readers, mode).lineages;
 }
 
@@ -1167,18 +1169,36 @@ function currentPacketInsideReadV01(
   return current;
 }
 
+// Proposal detail has historically excluded bounded copies carrying only a
+// compiler marker. The original packet can already carry a capability grant.
+// A queued source, work item or preparation profile must still be inspected,
+// even if its grant is missing. Never filter current work, a write or a retry.
+function isUnboundBoundedCopy(packet: TaskContextPacketV01) {
+  const { source_contracts: contracts, source_refs: refs } = packet.compatibility;
+  return contracts.includes(VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01) &&
+    contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01) &&
+    !contracts.includes(PROSPECTIVE_PREPARATION_PACKET) &&
+    !contracts.includes(SELECTED_SOURCE_INSPECTION) &&
+    !contracts.includes(LOCAL_PROJECT_ROOT_VERIFICATION_WORK_PROFILE_V01) &&
+    !isStatelessTerminalSuccessor(packet) && !isStatelessReplacement(packet) &&
+    (typeof packet.work_ref === "string" || packet.work_ref?.ref_type !== "automation_work_item") &&
+    !refs.some(ref => ref.compatibility_namespace === VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01 ||
+      ref.compatibility_namespace === BOUNDED_AUTOMATION_CYCLE_PROFILE_V01);
+}
+
 function projectWorkPacketLineagesInsideReadV01(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
   readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
-  mode: "strict" | "display",
+  mode: "strict" | "display" | "proposal_detail",
 ) {
   readers.assertSchema();
   // Preserve the scoped lookup and idempotency check even for filtered
   // history. Only the history owner supplies a validated payload here.
-  const projection = mode === "display" ? readOperatorPacketProjectionV01(db, config) : null;
+  const projection = mode === "strict" ? null : readOperatorPacketProjectionV01(db, config);
   const lineages = (projection?.records ?? readProjectWorkPacketHistoryV01(db, config))
     .map((record) => loadPacket(db, config, record.record_id, record.fingerprint, record.packet))
+    .filter((packet) => mode !== "proposal_detail" || !isUnboundBoundedCopy(packet))
     .filter(
       (packet) =>
         isStatelessTerminalSuccessor(packet) || isStatelessReplacement(packet) || packet.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_TASK_V01) ||

@@ -73,6 +73,7 @@ import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 import {
   compileTaskContextPacketFromPersistedSemanticStateV01,
   compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01,
+  VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01,
 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
 import { PROJECT_WORK_HISTORY_READ_BUDGET_V01, readProjectWorkPacketHistoryV01 } from "../lib/vnext/runtime/project-work-packet-history";
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
@@ -885,6 +886,32 @@ function checkInterleavedReceipts(f: Fixture, sparse: boolean) {
   at(7, 1);
   replay(f, x, first);
   replay(next, y, gate);
+  // A bounded marker alone is not a queued work item or a transition.
+  // Inspecting the two proposals must still find their own real outputs.
+  if (sparse) {
+    const display = new Database(db.serialize());
+    try {
+      const child = y.later_packet;
+      const marked = buildTaskContextPacketV01({
+        ...child, generated_at: "2026-07-11T09:07:01.000Z",
+        compatibility: { ...child.compatibility, source_contracts: [
+          ...child.compatibility.source_contracts, VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01,
+        ] },
+        authority_notes: child.authority_summary.notes,
+      });
+      putPacket(display, marked);
+      const saved = display.serialize();
+      for (const [subject, result] of [[f, x], [next, y]] as const) {
+        const detail = readVNextOperatorPilotProposalDurableLineageV01(display, {
+          config, proposal: subject.proposal, clock,
+        });
+        assert.equal(detail.chains[0]!.compiled_packet?.packet_id, result.later_packet.packet_id);
+      }
+      assert.throws(() => apply({ ...next, db: display }, y.session_admission.credential, gate.gate_record),
+        /operator_pilot_compiled_packet_replay_conflict/);
+      assert(saved.equals(display.serialize()));
+    } finally { display.close(); }
+  }
   // Both actions must see the fork above Y, including the direct parent B.
   const fork = new Database(db.serialize());
   try {

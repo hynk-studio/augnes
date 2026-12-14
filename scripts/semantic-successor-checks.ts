@@ -12,6 +12,7 @@ import {
   type VNextLocalOperatorPilotConfigV01, type VNextLocalOperatorSessionCredentialV01,
 } from "../lib/vnext/runtime/local-operator-session";
 import { readCurrentProjectWorkPacketLineageV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
+import { readVNextOperatorPilotProposalDurableLineageV01 } from "../lib/vnext/runtime/operator-pilot-workbench-lineage";
 import { recordVNextOperatorPilotReviewDecisionV01 } from "../lib/vnext/runtime/operator-pilot-review-material";
 import {
   applyVNextOperatorPilotReviewedSemanticTransitionV01,
@@ -59,12 +60,13 @@ export function applyBeforeSpecialSuccessor(
     });
     const cookie = VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01 + "=" + session_cookie.value;
     tick(10);
-    return { config, clock,
+    return { proposal, input: { config, clock,
       credential: readVNextLocalOperatorCredentialFromRequestV01(new Request("http://127.0.0.1", { headers: { cookie } })),
-      request: { ...binding, decision_id: decision.decision_id, decision_fingerprint: decision.integrity.fingerprint } };
+      request: { ...binding, decision_id: decision.decision_id, decision_fingerprint: decision.integrity.fingerprint },
+    } };
   }
   const prior = readCurrentProjectWorkPacketLineageV01(db, config)!.packet;
-  const input = accept(db, prior, "before-successor", credential);
+  const { proposal, input } = accept(db, prior, "before-successor", credential);
   const preview = prepareVNextOperatorPilotSemanticCommitPreviewV01(db, input);
   tick(10);
   const confirmed = confirmVNextOperatorPilotSemanticCommitV01(db, { ...input,
@@ -89,6 +91,8 @@ export function applyBeforeSpecialSuccessor(
       assert.equal(latest.lineage_kind, kind);
       assert.deepEqual(latest.prior_packet, { packet_id: direct.packet_id, packet_fingerprint: direct.integrity.fingerprint });
       const before = db.serialize();
+      const detail = readVNextOperatorPilotProposalDurableLineageV01(db, { config, proposal, clock });
+      assert.equal(detail.chains[0]!.compiled_packet?.packet_id, direct.packet_id);
       // A post-insert rollback alone does not prove the competing write was
       // stopped before the writer. Fail distinctly if it reaches SQLite.
       db.exec(`CREATE TEMP TRIGGER reject_second_child BEFORE INSERT ON vnext_core_records
@@ -134,6 +138,8 @@ export function applyBeforeSpecialSuccessor(
             .run(latest.packet.capability_grant!.grant_ref).changes, 1);
           broken.exec(trigger as string);
           const damaged = broken.serialize();
+          assert.throws(() => readVNextOperatorPilotProposalDurableLineageV01(broken, { config, proposal, clock }),
+            /operator_pilot_workbench_lineage_packet_invalid/);
           assert.throws(() => applyVNextOperatorPilotReviewedSemanticTransitionV01(broken, {
             config, clock, credential: currentSession, request,
           }), /operator_pilot_compiled_packet_relation_invalid/);
@@ -151,7 +157,7 @@ export function applyBeforeSpecialSuccessor(
         assert.deepEqual(retry.later_packet, direct);
         assert.deepEqual(retry.transition_receipt, receipt);
         assert.deepEqual(rows(), saved);
-        const other = accept(copy, latest.packet, "after-successor", retry.session_admission.credential);
+        const { input: other } = accept(copy, latest.packet, "after-successor", retry.session_admission.credential);
         const reviewed = copy.serialize();
         assert.throws(() => prepareVNextOperatorPilotSemanticCommitPreviewV01(copy, other),
           { code: "operator_pilot_ordinary_successor_required", status: 409 });

@@ -149,7 +149,7 @@ function readProposalDurableLineage(
   );
   let edges;
   try {
-    edges = readProjectWorkPacketLineagesV01(db, input.config, "display");
+    edges = readProjectWorkPacketLineagesV01(db, input.config, "proposal_detail");
   } catch {
     throw lineageError("operator_pilot_workbench_lineage_packet_invalid");
   }
