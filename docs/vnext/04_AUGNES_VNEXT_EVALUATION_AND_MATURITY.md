@@ -3483,6 +3483,51 @@ unnecessary rereading, and common preparation separately from arm-specific
 burden. This is an application of the existing evaluation distinctions, not a
 new framework or authorization to execute a study or change a product default.
 
+### Decision-preserving compression and later use
+
+For the [research sequence](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#research-sequence-for-preserving-decisions-across-changes),
+start with the smallest question whose answer matters to a successor.
+Keep the original records intact. Fix the time cutoff, admissible events,
+access, required evidence, obligations and observable outputs. Distinguish
+an unresolved fact from a failed observation. Score justified deferral and
+unnecessary deferral separately.
+
+**Compression.** Without further reads, two histories may share a summary
+only if every allowed continuation through the stated horizon, including
+every prefix, permits the same answers. Test the decision alone, then add
+which citations or output fields require revision. Search for the shortest
+disagreement. With further reads, give the reader only the summary, events
+and a bounded source interface. Require an explicit recovery procedure.
+Charge for the index, reconstruction, updates and failed reads. A class
+count in a finite model measures distinctions, not bytes saved. A search
+that stops early leaves coverage open. A changed question, missing link or
+new source can require a fresh read or an explicit hold.
+
+**Impact.** Compare full replay, following every downstream link and
+recomputing only affected results. Include a correction that crosses a
+threshold and one that leaves the decision intact, an independent
+alternative, a copy and a change with no substantive effect. Check the
+reason to reopen, the surviving evidence and the actual saved fields
+separately. Count missed changes, unnecessary work and stale uses after
+reopening the outputs. Preserve historical versions.
+
+**Reuse.** Compare recomputing from scratch, ordinary notes with reusable
+code, and a previously checked result with its inputs, revision, scope
+and invalidation conditions. Change one prerequisite, restore it on fresh
+inputs, then transfer to another task. Observe the first check and final
+work before corrective feedback. Count stale reuse, rejected valid work
+and the cost of preparing, checking and repairing each result. Reusing a
+method does not establish that its previous answer still applies.
+
+Keep exposed examples for development. Freeze candidates before revealing
+later events on separate task families. Match tools, access, model and total
+budget against the current route and [strong alternatives](#strong-comparisons-and-independence).
+Group variants by original task. Compare complete successful tasks and
+[total burden](#cost-and-user-burden) with each baseline. Isolate each
+addition before combining them. Preserve the simpler route when benefits
+are unclear. Unsupported certainty, lost obligations or authority expansion
+block adoption of the affected method regardless of savings.
+
 ### Cross-model representation and continuity claims
 
 Choose the comparison that answers the [communication and context reuse question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25)
