@@ -114,14 +114,45 @@ export async function browserCrossProjectContributions({owner,participant,local,
   assert.equal(await owner.eval("document.querySelector('#work-record .record-resume h3 + p').textContent"),sent.next_action);
   assert.match(await owner.eval("document.querySelector('#work-record .record-resume h3').textContent"),/propos.*return/i);
   await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Inspect return and decide').click()");await settled(owner);
-  await set(owner,'return-mode','adapted');await set(owner,'return-name','private-final.md');await set(owner,'return-text','Arrival 18:00. Use the east ramp. Room B.\n');
+  async function shareDecision(mode,explanation){
+    await set(owner,'return-mode',mode);await owner.eval("$('return-mode').dispatchEvent(new Event('change',{bubbles:true}))");
+    await set(owner,'return-reason','A_PRIVATE_REASON');await set(owner,'return-next','A_PRIVATE_NEXT');
+    if(!await owner.eval("$('return-share').checked"))await click(owner,'return-share');
+    await set(owner,'return-public-reason',explanation);await set(owner,'return-public-next','Read this update.');
+    await click(owner,'return-prepare');await settled(owner);await click(owner,'return-commit');await settled(owner);
+    assert.equal(await owner.eval('saved.return_use.decision'),mode);
+    await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Inspect return and decide').click()");await settled(owner);
+  }
+  async function checkLatest(explanation){
+    await click(b,'refresh');await settled(b);
+    const marked=await b.eval("[...$('feedback').querySelectorAll('[data-latest-shared-feedback]')].map(v=>v.innerText)");
+    assert.equal(marked.length,1);assert(marked[0].includes(explanation));
+  }
+  // Make two consecutive revisions share a timestamp, then turn back the
+  // clock without changing the persisted revision order.
+  const instant=Date.now()+300000;
+  const clock=`const OriginalDate=Date;globalThis.Date=class extends OriginalDate{constructor(...args){super(...(args.length?args:[${instant}]));}static now(){return ${instant};}};\n`;
+  try{
+    await local.setOptions({script:clock+local.code});
+    await shareDecision('deferred','Check the ramp.');
+    await shareDecision('declined','Second response at the same time.');
+    await checkLatest('Second response at the same time.');
+    assert.equal(await b.eval("new Set([...$('feedback').querySelectorAll('article')].map(r=>r.dataset.recordedAt)).size"),1);
+  }finally{await local.setOptions({script:local.code});}
+  await shareDecision('deferred','Last response after the clock moved back.');
+  await checkLatest('Last response after the clock moved back.');
+  const times=await b.eval("[...$('feedback').querySelectorAll('article')].map(r=>r.dataset.recordedAt)");
+  assert.equal(times.length,3);assert(times[2]<times[1]);
+  await set(owner,'return-mode','adapted');await owner.eval("$('return-mode').dispatchEvent(new Event('change',{bubbles:true}))");await set(owner,'return-name','private-final.md');await set(owner,'return-text','Arrival 18:00. Use the east ramp. Room B.\n');
   await set(owner,'return-reason','A_PRIVATE_REASON');await set(owner,'return-next','A_PRIVATE_NEXT');
   await set(owner,'return-destination','new');await set(owner,'return-goal','A_PRIVATE_DESTINATION');
-  await click(owner,'return-share');await set(owner,'return-public-reason','Used arrival and ramp; added our room. Did not use the unmeasured noise statement.');await set(owner,'return-public-next','Continue your separate investigation if useful.');
+  if(!await owner.eval("$('return-share').checked"))await click(owner,'return-share');await set(owner,'return-public-reason','Used arrival and ramp; added our room. Did not use the unmeasured noise statement.');await set(owner,'return-public-next','Continue your separate investigation if useful.');
   await click(owner,'return-prepare');await settled(owner);const destination=await owner.eval('returnPrepared.work_id');await click(owner,'return-commit');await settled(owner);
   assert.match(await owner.eval("$('return-status').innerText"),/Saved adapted/);
   const fresh=await participant();await login(fresh,local.env.LOCAL_PARTICIPANT_SESSION);await enter(fresh,link);
   const feedback=await fresh.eval("$('feedback').innerText");assert.match(feedback,/Did not use/);assert(!feedback.includes('PRIVATE'));assert(!feedback.includes(destination));
+  assert(await fresh.eval("$('feedback').querySelectorAll('article').length===4&&!$('feedback').querySelector('[data-latest-shared-feedback]')"));
+  checks.push('Shared feedback uses revision order even for equal or reversed clocks. Decisions across private works have no single latest badge.');
   await navigate(fresh,ownLink);await wait(()=>fresh.eval(`typeof saved!=='undefined'&&saved?.work_id===${JSON.stringify(made.work_id)}&&!busy`),'fresh B work');
   await set(fresh,'criteria','Measure evening noise for our independent venue investigation.');await click(fresh,'save');await settled(fresh);
   assert.equal(await fresh.eval('saved.revision'),3);assert.equal(await fresh.eval('saved.author_ref'),independent.author_ref);

@@ -133,16 +133,16 @@ async function feedback(append=false){
   if(!$('feedback').children.length)text($('feedback'),'The request owner has not shared a decision with you.');
   cursor=result.next;$('more').hidden=!cursor;
   if(!cursor){
-    // Pages are ordered by work and revision. Compare the timestamps only
-    // after every shared entry has arrived, independently for each file.
-    const rows=$('feedback').querySelectorAll('article'),latest=new Map();
-    for(const row of rows){
-      const {fileIndex,recordedAt}=row.dataset;
-      if(!latest.has(fileIndex) || recordedAt>latest.get(fileIndex))latest.set(fileIndex,recordedAt);
+    // Only the last page can establish one revision sequence per file.
+    // Timestamps can tie or run backwards, even in the same work.
+    const latest=new Map();
+    for(const row of $('feedback').querySelectorAll('article')){
+      const index=Number(row.dataset.fileIndex);
+      if(result.revision_ordered_files?.includes(index))latest.set(index,row);
     }
-    for(const row of rows)if(row.dataset.recordedAt===latest.get(row.dataset.fileIndex)){
+    for(const row of latest.values()){
       row.dataset.latestSharedFeedback='true';
-      const label=document.createElement('strong');label.textContent='Most recently recorded feedback shared with you for this file';row.prepend(label);
+      const label=document.createElement('strong');label.textContent='Latest feedback shared with you for this file by saved revision';row.prepend(label);
     }
   }
 }

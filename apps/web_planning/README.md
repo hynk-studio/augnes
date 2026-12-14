@@ -1847,6 +1847,10 @@ No separate approval step or second feedback write is needed.
 A fresh participant session can reopen the same permitted request and read its
 own return and explicitly shared committed decisions, including decisions saved
 in another private work. The feedback cursor conceals destination identifiers.
+After reading all pages, the browser marks the latest shared decision for
+each file by revision order within one work. If multiple works shared
+decisions for that file, no single decision is marked latest. Recorded
+times alone cannot establish this order.
 No feedback means no shared committed decision is available, not rejection.
 Feedback reading changes no use, readback, acceptance or execution state.
 
