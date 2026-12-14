@@ -3747,6 +3747,46 @@ counts, missing observations and total burden. Keep the simpler method unless
 checked outcomes improve or equivalent quality costs less, with valid findings
 and authority preserved. Existing results, limits and acceptance gates stand.
 
+#### When the inherited strategy still works
+
+[Jiang et al., §§3.2, 4.2 and Appendix E](https://arxiv.org/abs/2612.15488v1)
+found that the value of refining an earlier solution varied by model, task
+and budget in code optimization. Test the [handoff question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#questions-retained-inside-existing-phases)
+separately from recovery after a refutation. Keep the strong adaptive memo
+as a practical comparison.
+
+For example, in a new synthetic CSV pipeline a row is present at stage 0,
+absent at stage 8 and never returns once lost. Find the first missing stage
+and support it with adjacent observations. Checking stages in order works
+for every loss position. It needs one probe for a loss at stage 1, while
+bisection saves probes for a late loss. Withhold the position, accept any
+supported route and group all variants as one development family. Compare
+progress after, for example, one, three and seven reads within the same run.
+
+From the same checkpoint, give both successors the goal, observations,
+uncertainties, sources, obligations, authority and remaining limits up front.
+Show only the optional prior proposal at different times, either before or
+after each successor records one candidate check. Both see the same proposal
+before choosing and executing the first check. Match tools, model, effort,
+opportunities and total budget. Flag unintended early exposure. If a fact
+needed for the task would be delayed, use another case. Separately, ask for
+a second proposal that avoids the named strategy or leave that choice open
+under the same allowance. Either worker may ultimately keep the original.
+
+At each budget, report supported saved outcomes over all assignments,
+including stops and missing observations. Record cost and elapsed time to the
+same verified target, keeping non-attainment visible. Separate proposed checks,
+actual probes and reopened outputs. Compare which possibilities a check
+distinguishes on common inputs. Count redundant work and lost valid findings
+separately. A different action alone earns no credit.
+
+If a collaboration decision remains, compare one adaptive worker, independent
+attempts and selective sharing after initial proposals. Include selection,
+verification, duplicates and human repair in total cost. Distinguish savings
+in elapsed time from savings in work and from overlapping tool waits. Keep
+existing adoption criteria and require fresh tasks for transfer claims.
+This design allocates no runs and introduces no automatic switching.
+
 #### Example-guided atomic execution decomposition
 
 For the [research candidate](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#example-guided-atomic-execution-decomposition-research),

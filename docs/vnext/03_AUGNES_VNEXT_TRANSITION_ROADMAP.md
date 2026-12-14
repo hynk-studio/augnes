@@ -3701,6 +3701,12 @@ These are forward questions, not claims that supporting mechanics prove them:
   while preserving the goal, verified findings and constraints. Include cases
   where continuing or withholding judgment is warranted. This remains a
   research question within P3/P4 and the existing P5 handoff evaluation.
+  Could seeing a sound proposal too early narrow the search? Would asking
+  for a candidate check first improve the verified result or lower its cost?
+  [Test proposal timing](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#when-the-inherited-strategy-still-works)
+  on cases where continuing pays and cases where another route could save
+  work. Use the existing P4/P5 comparisons before considering any change to
+  how work resumes or how agents share proposals.
 - **P4 / P5 — recombining experience:** can useful components from different
   tasks be composed for new conditions while irrelevant components are omitted?
   Candidates include aligning source time/applicability, choosing the cheapest
