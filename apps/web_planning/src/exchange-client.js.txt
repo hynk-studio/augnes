@@ -498,6 +498,7 @@ function resetReturnPanel(){
   $('return-retry').hidden=$('return-reenter-field').hidden=true;$('return-reenter').value='';
   $('return-inspector').hidden=$('return-recovery').hidden=$('return-commit').hidden=$('return-abandon').hidden=true;
   $('return-status').textContent=$('return-preview').textContent='';
+  $('return-more').hidden=true;$('return-recovery').querySelector('p').hidden=false;
   $('return-feedback').hidden=true;$('return-share').checked=false;$('return-public-reason').value=$('return-public-next').value='';$('return-fields').disabled=false;
   for(const id of ['return-basis','return-decisions','return-destination'])$(id).replaceChildren();
   for(const id of ['return-name','return-text','return-reason','return-limits','return-checks','return-next','return-goal'])$(id).value='';
@@ -633,7 +634,7 @@ $('return-prepare').onclick=()=>run(async()=>{
 async function refreshAfterDecision(record,field,notice){
   const id=work,edits=inputEpoch;
   const canReplace=()=>!returnDraftBusy()&&!returnDecisionActive()&&!reassessmentBlocks()&&!releaseWaitFormHasInput();
-  let failed=false;
+  let failed=false,inspecting=false;
   try{
     if(id===record.work_id&&canReplace()){
       let latest;
@@ -646,16 +647,22 @@ async function refreshAfterDecision(record,field,notice){
         if(latest)await show(latest.saved,latest.exchanges,latest.release_wait_count);
         else if(saved.revision<record.revision)await show(record);
       }
-    }else if(field==='return-status'&&returnView){
-      const s=returnView.selection;await inspectReturned(s.returned,s.index);
+    }else if(field==='return-status'){
+      inspecting=true;
+      await inspectReturned(record.return_use.returned,record.return_use.index);
     }
   }catch{failed=true;}
   if(accessLost||work!==id)return;
   if(failed){
-    notice+=' The latest view could not be loaded. Use Refresh saved version to read it again. No additional save is needed.';
+    notice+=inspecting?' The return could not be inspected again. No additional save is needed.':
+      ' The latest view could not be loaded. Use Refresh saved version to read it again. No additional save is needed.';
     status(notice);
   }
   $(field).textContent=notice;
+  if(inspecting&&!returnView){
+    const {returned,index}=record.return_use;
+    $(field).append(' ',returnButton('Recheck this returned file',()=>inspectReturned(returned,index)));
+  }
 }
 async function finishReturn(response){
   if(response.outcome!=='saved'||!response.saved?.return_use){
@@ -674,14 +681,19 @@ async function finishReturn(response){
   }
   const d=response.saved;
   const notice='Saved '+d.return_use.decision+' in '+d.definition.goal+' · '+returnRef(d)+'. Next: '+d.return_use.next_action;
+  // The submitted form is frozen until this acknowledgement. Retire the
+  // preview and its decision cursor before any fallible storage or read step.
+  const marker=returnMarker;
+  resetReturnPanel();
+  $('return-status').textContent=notice;
   try{sessionStorage.removeItem(returnKey(work));}
   catch{
+    returnMarker=marker;
     $('return-status').textContent=notice+' Check this save again to clear the local recovery record.';
-    $('return-retry').hidden=$('return-abandon').hidden=true;
+    $('return-recovery').querySelector('p').hidden=true;
+    $('return-recovery').hidden=false;
     return;
   }
-  returnEdited=false;returnPrepared=returnMarker=null;
-  $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;
   await refreshAfterDecision(d,'return-status',notice);
 }
 $('return-commit').onclick=()=>run(async()=>{
