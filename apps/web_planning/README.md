@@ -2695,11 +2695,13 @@ the last row or change a fingerprint to make the branch open.
    its last intact revision, each with its exact file membership. Validate
    the pair using `directionExport` and `validateDirectionExport`. Stop if
    any other damage, missing reference or unconfirmed head remains.
-3. Restore the validated pair through `/api/reconstruct-files` in an isolated,
-   quiescent empty store. Restart, reopen both works and compare all included
-   revisions, file bytes and the paired export. The recovered branch excludes
-   the failed save. Review its isolated changes with the owner before any
-   deliberate re-entry. Keep any operational replacement a separate decision.
+3. Restore the validated pair in an isolated, quiescent empty store. The
+   importer uses `/api/reconstruct-files` for ordinary pairs and
+   `/api/reconstruct-directions` for extended formats. Restart, reopen
+   both works and compare all included revisions, file bytes and the
+   paired export. The recovered branch excludes the failed save. Review
+   its isolated changes with the owner before any deliberate re-entry.
+   Keep any operational replacement a separate decision.
 
 ## Cumulative saved history (#1397)
 
@@ -3693,9 +3695,13 @@ uses one item per line. After a conflict, restoring an unchanged note keeps
 its recorded origin and required context. If another editor removed an
 interpretation and you revise it before or after choosing the new base,
 **Inspect recorded source note** opens the interpretation you edited. Its
-earlier source remains available through that revision’s own history. If a
-selection can no longer be verified, review the source and explicitly
-select it again.
+earlier source remains available through that revision’s own history. An
+unchanged interpretation with a field attribution or observation time is
+reused as a whole note from its exact saved revision. To revise it, choose
+**Use my attribution for this interpretation**. This sets the source to the
+project author and clears the observation time in the draft. Check the
+revised wording and attribution before saving. If a selection can no longer
+be verified, review the source and explicitly select it again.
 
 Save tickets bind server-issued work/request identity, scope and displayed
 predecessor for 24 hours. Same key/material returns the original revision;
