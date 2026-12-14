@@ -44,6 +44,7 @@ import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet.ts";
 import { buildRunReceiptV01 } from "../lib/vnext/run-receipt.ts";
 import { commitVNextSemanticTransitionV01 } from "../lib/vnext/runtime/durable-semantic-transition.ts";
 import { compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler.ts";
+import { previewActivePortableProjectV01 } from "../lib/vnext/portability/portable-project.ts";
 import { selectPersonalPerspectiveContextV01 } from "../lib/vnext/project-controls/project-controls.ts";
 import {
   mutateProjectControlV01,
@@ -972,7 +973,55 @@ async function main() {
 
   await runOperationalProposalOnlyReviewV01();
 
+  async function authenticateProject(environment, projectId) {
+    bootstrapToken = await issueBootstrap(environment);
+    const admission = await evaluateJson(`(async () => {
+      const response = await fetch('/api/vnext/operator/session', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(projectId)} },
+        body: JSON.stringify({
+          action: 'bootstrap',
+          bootstrap_token: ${JSON.stringify(bootstrapToken)}
+        })
+      });
+      const body = await response.json();
+      return { status: response.status, result: body.status ?? null };
+    })()`);
+    assert.deepEqual(admission, {
+      status: 200,
+      result: "authenticated",
+    });
+    assert.equal(
+      await evaluateBoolean(
+        `document.documentElement.innerHTML.includes(${JSON.stringify(bootstrapToken)})`,
+      ),
+      false,
+    );
+    assert.equal(serverLog.includes(bootstrapToken), false);
+    bootstrapToken = null;
+  }
+
+  const personalSetupRequests = new Set();
+  let excludedPersonalSource;
   await runPhase("personal_perspective_inspector", async () => {
+    // Accept exactly one successful POST for each deliberate setup action.
+    // A later navigation or reload must never be able to use these exceptions.
+    function expectSetupPost(start, endpoint) {
+      const posts = requests.slice(start).filter((entry) => entry.method === "POST");
+      assert.deepEqual(posts.map(({ phase, path }) => [phase, path]), [
+        ["personal_perspective_inspector", endpoint],
+      ]);
+      const [post] = posts;
+      assert.deepEqual(
+        responses.filter((entry) => entry.request_id === post.request_id)
+          .map(({ path, status }) => [path, status]),
+        [[endpoint, 200]],
+      );
+      personalSetupRequests.add(post);
+    }
+
     const personalScopeWriter = new Database(databasePath);
     try {
       personalScopeWriter.pragma("foreign_keys = ON");
@@ -1099,245 +1148,232 @@ async function main() {
     } finally {
       personalScopeWriter.close();
     }
-    await navigate(
-      `${appOrigin}/projects/${encodeURIComponent(manifest.project_id)}`,
-    );
-    await waitForCondition(`document.readyState === 'complete'`, "Personal Perspective route ready");
-    const perspectiveProjectHomeShape = await evaluateJson(`(() => ({
-      pathname: location.pathname,
-      blank_state_count: document.querySelectorAll('[data-blank-state="v0.1"]').length,
-      not_found_count: document.querySelectorAll('[data-project-not-found]').length,
-      body_text: (document.body.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 240),
-      main_data_attributes: Array.from(document.querySelectorAll('main')).map((entry) =>
-        Array.from(entry.attributes).filter((attribute) => attribute.name.startsWith('data-')).map((attribute) => attribute.name)
-      ),
-    }))()`);
-    assert.equal(
-      perspectiveProjectHomeShape.blank_state_count,
-      1,
-      `Personal Perspective source Project Home missing: ${JSON.stringify(perspectiveProjectHomeShape)}`,
-    );
-    if (
-      !(await evaluateBoolean(
-        `document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"]') !== null`,
-      ))
-    ) {
-      await waitForCondition(
-        `document.querySelector('[data-blank-state-primary-action="make_active"]:not(:disabled)') !== null`,
-        "Personal Perspective source activation ready",
+    async function includePersonalPerspective(projectId) {
+      await navigate(
+        `${appOrigin}/projects/${encodeURIComponent(projectId)}`,
       );
-      await clickSelector('[data-blank-state-primary-action="make_active"]');
-      await waitForCondition(
-        `document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"]') !== null`,
-        "active Personal Perspective source Project Home",
-      );
-    }
-    await openBlankStateProjectOptions();
-    await waitForCondition(
-      `document.querySelectorAll('[data-project-controls-hydrated="true"]').length === 2`,
-      "hydrated Personal Perspective source controls",
-    );
-    if (
-      await evaluateBoolean(
-        `Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Include Personal Perspective' && button instanceof HTMLButtonElement && !button.disabled)`,
-      )
-    ) {
+      await waitForCondition(`document.readyState === 'complete'`, "Personal Perspective route ready");
+      const perspectiveProjectHomeShape = await evaluateJson(`(() => ({
+        pathname: location.pathname,
+        blank_state_count: document.querySelectorAll('[data-blank-state="v0.1"]').length,
+        not_found_count: document.querySelectorAll('[data-project-not-found]').length,
+        body_text: (document.body.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 240),
+        main_data_attributes: Array.from(document.querySelectorAll('main')).map((entry) =>
+          Array.from(entry.attributes).filter((attribute) => attribute.name.startsWith('data-')).map((attribute) => attribute.name)
+        ),
+      }))()`);
       assert.equal(
-        await evaluateBoolean(`(() => {
-          const button = Array.from(document.querySelectorAll('button')).find(
-            (candidate) => candidate.textContent?.trim() === 'Include Personal Perspective' &&
-              candidate instanceof HTMLButtonElement && !candidate.disabled
-          );
-          button?.click();
-          return Boolean(button);
-        })()`),
-        true,
+        perspectiveProjectHomeShape.blank_state_count,
+        1,
+        `Personal Perspective source Project Home missing: ${JSON.stringify(perspectiveProjectHomeShape)}`,
       );
-      await waitForCondition(
-        `document.body.textContent.includes('Eligible reviewed Personal Perspective material may enter normal project context selection') && Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Exclude Personal Perspective')`,
-        "included Personal Perspective scope for exact source project",
-      );
-      const includedScopeDatabase = new Database(databasePath, {
-        readonly: true,
-        fileMustExist: true,
-      });
-      try {
-        const includedScope = readPersonalPerspectiveEffectiveScopeV01(
-          includedScopeDatabase,
-          {
-            workspace_id: manifest.workspace_id,
-            project_id: manifest.project_id,
-          },
+      if (
+        !(await evaluateBoolean(
+          `document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"]') !== null`,
+        ))
+      ) {
+        await waitForCondition(
+          `document.querySelector('[data-blank-state-primary-action="make_active"]:not(:disabled)') !== null`,
+          "Personal Perspective source activation ready",
         );
-        assert.equal(includedScope.status, "included");
-        assert.equal(includedScope.effectively_included, true);
-      } finally {
-        includedScopeDatabase.close();
+        const activationStart = requests.length;
+        assert.equal(
+          await evaluateBoolean(`(() => {
+            const button = document.querySelector('[data-blank-state-primary-action="make_active"]:not(:disabled)');
+            button?.click();
+            return Boolean(button);
+          })()`),
+          true,
+        );
+        await waitForCondition(
+          `document.querySelector('[data-blank-state="v0.1"][data-blank-state-active="true"]') !== null`,
+          "active Personal Perspective source Project Home",
+        );
+        expectSetupPost(activationStart, "/api/vnext/projects");
+        assert.equal(
+          readActiveProjectSelectionV01(database, manifest.workspace_id)?.project_id,
+          projectId,
+        );
       }
-      result.personal_perspective_included = true;
-    } else {
-      assert.equal(
+      await openBlankStateProjectOptions();
+      await waitForCondition(
+        `document.querySelectorAll('[data-project-controls-hydrated="true"]').length === 2`,
+        "hydrated Personal Perspective source controls",
+      );
+      if (
         await evaluateBoolean(
-          `document.body.textContent.includes('Eligible reviewed Personal Perspective material may enter normal project context selection')`,
-        ),
-        true,
-        "Personal Perspective source project must already be explicitly included",
-      );
+          `Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Include Personal Perspective' && button instanceof HTMLButtonElement && !button.disabled)`,
+        )
+      ) {
+        assert.equal(
+          await evaluateBoolean(`(() => {
+            const button = Array.from(document.querySelectorAll('button')).find(
+              (candidate) => candidate.textContent?.trim() === 'Include Personal Perspective' &&
+                candidate instanceof HTMLButtonElement && !candidate.disabled
+            );
+            button?.click();
+            return Boolean(button);
+          })()`),
+          true,
+        );
+        await waitForCondition(
+          `document.body.textContent.includes('Eligible reviewed Personal Perspective material may enter normal project context selection') && Array.from(document.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Exclude Personal Perspective')`,
+          "included Personal Perspective scope for exact source project",
+        );
+        const includedScopeDatabase = new Database(databasePath, {
+          readonly: true,
+          fileMustExist: true,
+        });
+        try {
+          const includedScope = readPersonalPerspectiveEffectiveScopeV01(
+            includedScopeDatabase,
+            {
+              workspace_id: manifest.workspace_id,
+              project_id: projectId,
+            },
+          );
+          assert.equal(includedScope.status, "included");
+          assert.equal(includedScope.effectively_included, true);
+        } finally {
+          includedScopeDatabase.close();
+        }
+        result.personal_perspective_included = true;
+      } else {
+        assert.equal(
+          await evaluateBoolean(
+            `document.body.textContent.includes('Eligible reviewed Personal Perspective material may enter normal project context selection')`,
+          ),
+          true,
+          "Personal Perspective source project must already be explicitly included",
+        );
+      }
     }
-    const currentPacket = database
-      .prepare(
-        `SELECT payload_json
-         FROM vnext_core_records
-         WHERE record_kind = 'task_context_packet'
-           AND workspace_id = ?
-           AND project_id = ?
-         ORDER BY created_at DESC, record_id DESC`,
-      )
-      .all(manifest.workspace_id, manifest.project_id)
-      .map((row) => JSON.parse(row.payload_json))
-      .find((packet) =>
-        packet.selected_context?.some(
-          (entry) => entry.entry_kind === "accepted_state_ref",
-        ),
-      );
-    assert(currentPacket, "current accepted-state packet fixture missing");
-    const beforePersonalPerspective = readDirectHostBrowserState(
-      manifest.project_id,
-    );
+
+    await includePersonalPerspective(manifest.project_id);
+    const initialConfig = readVNextLocalOperatorPilotConfigV01(runtimeEnvironment);
+    const currentPacket = projectVNextOperatorPilotContinuityV01(database, {
+      config: initialConfig,
+    }).latest_compiled_packet;
+    assert.equal(currentPacket?.packet_id, manifest.packet_id);
+    assert.equal(currentPacket.packet_fingerprint, manifest.packet_fingerprint);
+    assert(currentPacket.accepted_state_count > 0, "current accepted-state packet fixture missing");
+
+    // An independent personal task must not copy the active task's receipt
+    // and claim to be a second output from its predecessor. Keep the original
+    // project for export and use a fresh project for the reviewed transition.
+    const workspaceId = manifest.workspace_id;
+    const inspectorRoot = path.join(tempRoot, "Personal Perspective Project");
+    mkdirSync(inspectorRoot);
+    const projects = new Database(databasePath, { fileMustExist: true });
+    let inspectorProjectId;
+    try {
+      projects.pragma("foreign_keys = ON");
+      const { project } = getOrCreateCanonicalProjectForLocalRootV01(projects, {
+        workspace_id: workspaceId,
+        local_root: normalizeLocalProjectRootRefV01(inspectorRoot, { base_path: tempRoot }),
+        display_name: "Personal Perspective Project",
+      });
+      inspectorProjectId = project.project_id;
+      assert.notEqual(inspectorProjectId, manifest.project_id);
+      assert.equal(readPersonalPerspectiveEffectiveScopeV01(projects, project).status, "not_configured");
+      touchRecentProjectV01(projects, {
+        workspace_id: workspaceId, project_id: inspectorProjectId, now: new Date().toISOString(),
+      });
+    } finally {
+      projects.close();
+    }
+    const inspectorEnvironment = { ...runtimeEnvironment, AUGNES_VNEXT_OPERATOR_PROJECT_ID: inspectorProjectId };
+    const sessionStart = requests.length;
+    await authenticateProject(inspectorEnvironment, inspectorProjectId);
+    expectSetupPost(sessionStart, "/api/vnext/operator/session");
+    await includePersonalPerspective(inspectorProjectId);
+    assert.equal(personalSetupRequests.size, 2);
+    const beforePersonalPerspective = readDirectHostBrowserState(inspectorProjectId);
+    assert.equal(beforePersonalPerspective.semantic_authority_counts.packets, 0);
     const personalPerspectiveSummary =
       "Reviewed task preference selected only for the exact R7-C browser packet.";
     const unrelatedProjectSummary =
       "UNRELATED PROJECT PERSONAL PERSPECTIVE MUST REMAIN EXCLUDED";
     const sourcePacketGeneratedAt = new Date().toISOString();
-    const personalPerspectiveCandidate = {
-      candidate_scope: {
-        scope_kind: "canonical_project",
-        workspace_id: manifest.workspace_id,
-        project_id: manifest.project_id,
-      },
-      review_status: "reviewed",
-      trust_policy_status: "eligible",
-      entry: {
-        entry_id: "personal-perspective:r7c-browser-exact-task",
-        entry_kind: "memory_ref",
-        source_ref: "personal-perspective-source:r7c-browser-exact-task",
-        external_ref: {
-          ref_version: "external_ref.v0.1",
-          ref_type: "reviewed_memory",
-          external_id: "reviewed-memory:r7c-browser-exact-task",
-          observed_at: sourcePacketGeneratedAt,
-          trust_class: "direct_local_observation",
-        },
-        why_included:
-          "The reviewed preference was selected for this exact task packet.",
-        currentness: {
-          status: "fresh",
-          as_of: sourcePacketGeneratedAt,
-          basis:
-            "Exact reviewed candidate supplied to normal project context selection.",
-          source_ref: {
+    function personalInput(projectId, key, summary) {
+      const scope = { workspace_id: workspaceId, project_id: projectId };
+      const candidate = {
+        candidate_scope: { scope_kind: "canonical_project", ...scope },
+        review_status: "reviewed",
+        trust_policy_status: "eligible",
+        entry: {
+          entry_id: "personal-perspective:" + key,
+          entry_kind: "memory_ref",
+          source_ref: "personal-perspective-source:" + key,
+          external_ref: {
             ref_version: "external_ref.v0.1",
-            ref_type: "reviewed_memory_currentness",
-            external_id: "reviewed-memory-currentness:r7c-browser-exact-task",
+            ref_type: "reviewed_memory",
+            external_id: "reviewed-memory:" + key,
             observed_at: sourcePacketGeneratedAt,
             trust_class: "direct_local_observation",
           },
-        },
-        trust_class: "direct_local_observation",
-        compatibility_source_ref: {
-          ref_version: "external_ref.v0.1",
-          ref_type: "reviewed_memory_compatibility",
-          external_id: "reviewed-memory-compatibility:r7c-browser-exact-task",
-          observed_at: sourcePacketGeneratedAt,
+          why_included:
+            "The reviewed preference was selected for this exact task packet.",
+          currentness: {
+            status: "fresh",
+            as_of: sourcePacketGeneratedAt,
+            basis:
+              "Exact reviewed candidate supplied to normal project context selection.",
+            source_ref: {
+              ref_version: "external_ref.v0.1",
+              ref_type: "reviewed_memory_currentness",
+              external_id: "reviewed-memory-currentness:" + key,
+              observed_at: sourcePacketGeneratedAt,
+              trust_class: "direct_local_observation",
+            },
+          },
           trust_class: "direct_local_observation",
+          compatibility_source_ref: {
+            ref_version: "external_ref.v0.1",
+            ref_type: "reviewed_memory_compatibility",
+            external_id: "reviewed-memory-compatibility:" + key,
+            observed_at: sourcePacketGeneratedAt,
+            trust_class: "direct_local_observation",
+          },
+          bounded_summary: summary,
         },
-        bounded_summary: personalPerspectiveSummary,
-      },
-    };
-    const personalPerspectiveScopeDatabase = new Database(databasePath, {
-      readonly: true,
-      fileMustExist: true,
-    });
-    let personalPerspectiveSelection;
-    try {
-      const scope = readPersonalPerspectiveEffectiveScopeV01(
-        personalPerspectiveScopeDatabase,
-        {
-          workspace_id: manifest.workspace_id,
-          project_id: manifest.project_id,
-        },
-      );
-      personalPerspectiveSelection = selectPersonalPerspectiveContextV01({
-        workspace_id: manifest.workspace_id,
-        project_id: manifest.project_id,
-        scope,
-        candidates: [personalPerspectiveCandidate],
+      };
+      const selection = selectPersonalPerspectiveContextV01({
+        ...scope,
+        scope: readPersonalPerspectiveEffectiveScopeV01(database, scope),
+        candidates: [candidate],
       });
-    } finally {
-      personalPerspectiveScopeDatabase.close();
+      assert.equal(selection.eligible_selected_count, 1,
+        "exact Personal Perspective candidate must pass the existing project scope gate");
+      const packet = buildTaskContextPacketV01({
+        ...genericCliBuilderInputFixture,
+        ...scope,
+        generated_at: sourcePacketGeneratedAt,
+        expires_at: new Date(Date.parse(sourcePacketGeneratedAt) + 30 * 60_000).toISOString(),
+        constraints: { ...genericCliBuilderInputFixture.constraints, data_classification: "public_safe" },
+        selected_context: [...genericCliBuilderInputFixture.selected_context, ...selection.selected_context],
+        compatibility: {
+          ...genericCliBuilderInputFixture.compatibility,
+          source_refs: [...genericCliBuilderInputFixture.compatibility.source_refs, selection.scope_lineage_ref],
+        },
+        authority_notes: ["Personal Perspective selection changes task context only. It grants no authority."],
+      });
+      const receipt = buildSemanticReviewLoopRunReceiptFixture({
+        ...scope, fixture_id: "semantic-review-loop-personal-perspective-inspector",
+        run_id: "run:operator-browser-personal-perspective-" + projectId,
+      }, packet, { timeline_anchor_at: packet.generated_at });
+      return { packet, receipt, candidate };
     }
-    assert.equal(
-      personalPerspectiveSelection.eligible_selected_count,
-      1,
-      "exact Personal Perspective candidate must pass the existing project scope gate",
+    // Seed an actual unrelated selection and receipt. The Inspector must not
+    // expose either, and default export must exclude both records.
+    excludedPersonalSource = personalInput(
+      manifest.project_id, "r7c-browser-unrelated", unrelatedProjectSummary,
     );
-    const personalPerspectiveSourcePacket = buildTaskContextPacketV01({
-      workspace_id: currentPacket.workspace_id,
-      project_id: currentPacket.project_id,
-      work_ref: currentPacket.work_ref,
-      generated_at: sourcePacketGeneratedAt,
-      expires_at: new Date(
-        Date.parse(sourcePacketGeneratedAt) + 30 * 60_000,
-      ).toISOString(),
-      task: currentPacket.task,
-      current_projection: currentPacket.current_projection,
-      selected_context: [
-        ...currentPacket.selected_context.filter(
-          (entry) =>
-            entry.compatibility_source_ref?.ref_type !==
-            "project_personal_perspective_scope",
-        ),
-        ...personalPerspectiveSelection.selected_context,
-      ],
-      excluded_context: currentPacket.excluded_context,
-      tensions: currentPacket.tensions,
-      risks: currentPacket.risks,
-      gaps: currentPacket.gaps,
-      constraints: currentPacket.constraints,
-      capability_grant: currentPacket.capability_grant,
-      criterion_verification_plan:
-        currentPacket.criterion_verification_plan,
-      return_contract: currentPacket.return_contract,
-      source_status: currentPacket.source_status,
-      compatibility: {
-        ...currentPacket.compatibility,
-        source_refs: [
-          ...currentPacket.compatibility.source_refs,
-          ...(personalPerspectiveSelection.scope_lineage_ref
-            ? [personalPerspectiveSelection.scope_lineage_ref]
-            : []),
-        ],
-        warnings: [
-          ...currentPacket.compatibility.warnings,
-          "Personal Perspective material passed explicit project scope, review, currentness, trust, and normal context selection.",
-        ],
-      },
-      authority_notes: [
-        ...currentPacket.authority_summary.notes,
-        "Personal Perspective selection changes task context only; it grants no semantic or execution authority.",
-      ],
-    });
-    const personalPerspectiveProject = {
-      fixture_id: "semantic-review-loop-personal-perspective-inspector",
-      workspace_id: manifest.workspace_id,
-      project_id: manifest.project_id,
-      run_id: "run:operator-browser-personal-perspective-inspector",
-    };
-    const personalPerspectiveReceipt = buildSemanticReviewLoopRunReceiptFixture(
-      personalPerspectiveProject,
-      personalPerspectiveSourcePacket,
-      { timeline_anchor_at: personalPerspectiveSourcePacket.generated_at },
-    );
+    const {
+      packet: personalPerspectiveSourcePacket,
+      receipt: personalPerspectiveReceipt,
+      candidate: personalPerspectiveCandidate,
+    } = personalInput(inspectorProjectId, "r7c-browser-exact-task", personalPerspectiveSummary);
     const personalPerspectiveAssessment = evaluateCriterionAssessmentV01({
       packet: personalPerspectiveSourcePacket,
       receipt: personalPerspectiveReceipt,
@@ -1355,20 +1391,19 @@ async function main() {
     try {
       writableDatabase.pragma("foreign_keys = ON");
       writableDatabase.transaction(() => {
-        insertVNextCoreRecordV01(writableDatabase, {
-          record_kind: "task_context_packet",
-          record_id: personalPerspectiveSourcePacket.packet_id,
-          workspace_id: personalPerspectiveSourcePacket.workspace_id,
-          project_id: personalPerspectiveSourcePacket.project_id,
-          fingerprint: personalPerspectiveSourcePacket.integrity.fingerprint,
-          idempotency_key: null,
-          payload: personalPerspectiveSourcePacket,
-          created_at: personalPerspectiveSourcePacket.generated_at,
-        });
-        admitStructuredRunReceiptV01(
-          writableDatabase,
-          personalPerspectiveReceipt,
-        );
+        for (const { packet, receipt } of [
+          excludedPersonalSource,
+          { packet: personalPerspectiveSourcePacket, receipt: personalPerspectiveReceipt },
+        ]) {
+          const write = insertVNextCoreRecordV01(writableDatabase, {
+            record_kind: "task_context_packet", record_id: packet.packet_id,
+            workspace_id: packet.workspace_id, project_id: packet.project_id,
+            fingerprint: packet.integrity.fingerprint, idempotency_key: null,
+            payload: packet, created_at: packet.generated_at,
+          });
+          assert.equal(write.status, "inserted");
+          admitStructuredRunReceiptV01(writableDatabase, receipt);
+        }
         const admitted = admitEpisodeDeltaProposalV01(writableDatabase, {
           expected: personalPerspectiveProposalMaterial,
           source: {
@@ -1411,7 +1446,7 @@ async function main() {
         method: 'POST',
         cache: 'no-store',
         credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(manifest.project_id)} },
+        headers: { 'content-type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(inspectorProjectId)} },
         body: JSON.stringify(${JSON.stringify(revisionRequest)})
       });
       return { status: response.status, body: await response.json() };
@@ -1445,7 +1480,7 @@ async function main() {
         method: 'POST',
         cache: 'no-store',
         credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(manifest.project_id)} },
+        headers: { 'content-type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(inspectorProjectId)} },
         body: JSON.stringify(${JSON.stringify(decisionRequest)})
       });
       return { status: response.status, body: await response.json() };
@@ -1472,7 +1507,7 @@ async function main() {
         method: 'GET',
         cache: 'no-store',
         credentials: 'same-origin',
-        headers: { 'Augnes-Project-Id': ${JSON.stringify(manifest.project_id)} }
+        headers: { 'Augnes-Project-Id': ${JSON.stringify(inspectorProjectId)} }
       });
       return { status: response.status, body: await response.json() };
     })()`);
@@ -1497,7 +1532,7 @@ async function main() {
         method: 'POST',
         cache: 'no-store',
         credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(manifest.project_id)} },
+        headers: { 'content-type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(inspectorProjectId)} },
         body: JSON.stringify(${JSON.stringify(confirmationRequest)})
       });
       return { status: response.status, body: await response.json() };
@@ -1523,7 +1558,7 @@ async function main() {
              AND project_id = ?
            ORDER BY created_at, record_id`,
         )
-        .all(manifest.workspace_id, manifest.project_id)
+        .all(manifest.workspace_id, inspectorProjectId)
         .map((row) => JSON.parse(row.payload_json));
       const decision = decisions.find(
         (entry) =>
@@ -1541,7 +1576,7 @@ async function main() {
              AND project_id = ?
            ORDER BY created_at, record_id`,
         )
-        .all(manifest.workspace_id, manifest.project_id)
+        .all(manifest.workspace_id, inspectorProjectId)
         .map((row) => JSON.parse(row.payload_json));
       const gate = gates.find(
         (entry) =>
@@ -1571,7 +1606,7 @@ async function main() {
         transitionDatabase,
         {
           workspace_id: manifest.workspace_id,
-          project_id: manifest.project_id,
+          project_id: inspectorProjectId,
           proposal_id: personalPerspectiveProposal.proposal_id,
           proposal_fingerprint:
             personalPerspectiveProposal.integrity.fingerprint,
@@ -1593,7 +1628,7 @@ async function main() {
         transitionDatabase,
         {
           workspace_id: manifest.workspace_id,
-          project_id: manifest.project_id,
+          project_id: inspectorProjectId,
           prior_packet: personalPerspectiveSourcePacket,
           transition_receipt_id:
             transition.receipt.transition_receipt_id,
@@ -1618,7 +1653,7 @@ async function main() {
     }
 
     const afterPersonalPerspective = readDirectHostBrowserState(
-      manifest.project_id,
+      inspectorProjectId,
     );
     assert.deepEqual(afterPersonalPerspective.semantic_authority_counts, {
       ...beforePersonalPerspective.semantic_authority_counts,
@@ -1700,7 +1735,7 @@ async function main() {
       unrelated_project_absent: true,
       mutation_controls: 0,
       session_controls: 1,
-      return_href: `/projects/${encodeURIComponent(manifest.project_id)}`,
+      return_href: `/projects/${encodeURIComponent(inspectorProjectId)}`,
     });
     assert.deepEqual(databaseSnapshot(database), beforePersonalPerspectiveReads);
     await cdp.send("Page.reload", { ignoreCache: true });
@@ -1728,6 +1763,33 @@ async function main() {
       false,
       `Inspector navigation emitted a mutating request: ${JSON.stringify(personalPerspectiveInspectorRequests)}`,
     );
+    const inspectedWork = projectVNextOperatorPilotContinuityV01(database, {
+      config: readVNextLocalOperatorPilotConfigV01(inspectorEnvironment),
+    }).latest_compiled_packet;
+    assert.equal(inspectedWork?.packet_id, compiledPacket.packet_id);
+    assert.equal(inspectedWork.packet_fingerprint, compiledPacket.integrity.fingerprint);
+    const preview = previewActivePortableProjectV01(database);
+    assert.equal(preview.project_id, inspectorProjectId);
+    assert.equal(preview.personal_perspective.bound_record_count, 2);
+    assert.equal(preview.record_count, 0);
+    assert(preview.with_personal_perspective.record_count >= 8);
+
+    const restore = new Database(databasePath, { fileMustExist: true });
+    try {
+      restore.pragma("foreign_keys = ON");
+      const active = readActiveProjectSelectionV01(restore, workspaceId);
+      assert.equal(active?.project_id, inspectorProjectId);
+      selectActiveProjectV01(restore, {
+        workspace_id: workspaceId, project_id: manifest.project_id,
+        expected_project_id: inspectorProjectId, expected_revision: active.selection_revision,
+        now: new Date().toISOString(),
+      });
+    } finally {
+      restore.close();
+    }
+    assert.deepEqual(projectVNextOperatorPilotContinuityV01(database, {
+      config: initialConfig,
+    }).latest_compiled_packet, currentPacket);
     result.personal_perspective_shared_inspector_exact = true;
     record("personal_perspective_appears_only_through_exact_compiler_packet_inclusion");
     record("personal_perspective_shared_inspector_is_read_only_and_project_scoped");
@@ -2070,6 +2132,14 @@ async function main() {
       "portable project download",
     );
     assert.equal(lstatSync(portablePackagePath).isFile(), true);
+    const exported = JSON.parse(readFileSync(portablePackagePath, "utf8"));
+    assert.equal(exported.manifest.project.project_id, manifest.project_id);
+    assert.equal(exported.manifest.personal_perspective.consented, false);
+    assert.equal(exported.manifest.personal_perspective.excluded_record_count, 2);
+    const exportedIds = new Set(exported.records.map(record => record.record_id));
+    assert(exportedIds.has(manifest.packet_id));
+    assert(!exportedIds.has(excludedPersonalSource.packet.packet_id));
+    assert(!exportedIds.has(excludedPersonalSource.receipt.receipt_id));
     result.portable_export_created = true;
 
     await waitForRequestQuiet();
@@ -2245,33 +2315,7 @@ async function main() {
       "imported Semantic Workbench reader",
     );
     result.imported_workbench_reader_verified = true;
-    bootstrapToken = await issueBootstrap(importedRuntimeEnvironment);
-    const importedSessionAdmission = await evaluateJson(`(async () => {
-      const response = await fetch('/api/vnext/operator/session', {
-        method: 'POST',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Augnes-Project-Id': ${JSON.stringify(manifest.project_id)} },
-        body: JSON.stringify({
-          action: 'bootstrap',
-          bootstrap_token: ${JSON.stringify(bootstrapToken)}
-        })
-      });
-      const body = await response.json();
-      return { status: response.status, result: body.status ?? null };
-    })()`);
-    assert.deepEqual(importedSessionAdmission, {
-      status: 200,
-      result: "authenticated",
-    });
-    assert.equal(
-      await evaluateBoolean(
-        `document.documentElement.innerHTML.includes(${JSON.stringify(bootstrapToken)})`,
-      ),
-      false,
-    );
-    assert.equal(serverLog.includes(bootstrapToken), false);
-    bootstrapToken = null;
+    await authenticateProject(importedRuntimeEnvironment, manifest.project_id);
     const importedProposalPath = `/workbench/semantic-review/${manifest.proposal_id.replace(":", "~")}`;
     importedProposalWaitDiagnostic = createContinuityWaitDiagnostic({
       origin: appOrigin, project: manifest.project_id, proposal: manifest.proposal_id,
@@ -3025,6 +3069,7 @@ async function main() {
   const postBootstrapMutations = requests.filter(
     (request) =>
       request.method === "POST" &&
+      !personalSetupRequests.has(request) &&
       !(
         request.phase === "synthetic_session_bootstrap" &&
         request.path === "/api/vnext/operator/session"
@@ -3048,7 +3093,7 @@ async function main() {
           request.path === "/api/vnext/operator/semantic-review")
       ),
   );
-  assert.deepEqual(postBootstrapMutations, []);
+  assert.deepEqual(postBootstrapMutations.map(({ phase, path }) => [phase, path]), []);
 
   result.unexpected_external_request_count = externalRequests.length;
   result.unexpected_console_error_count = unexpectedConsoleErrors.length;
@@ -3725,7 +3770,9 @@ function attachCdpObservers() {
         method,
         path: classification.path,
         type: String(event.params?.type ?? "unknown"),
-        post_data:
+        // Only recovery correlation needs a body. Keep session material out
+        // of request diagnostics, including assertion failure messages.
+        post_data: classification.path === "/api/recovery" &&
           typeof request.postData === "string" ? request.postData : null,
       });
       if (classification.external) {
