@@ -3429,6 +3429,26 @@ ordinary-use allowance is separate from prior A/B and #1464 evidence. The resear
 lane, installed Companion, marketplace worktree and completed #1212 library exercise
 are outside this implementation; no automatic further increment is authorized.
 
+### Public creative works and cultural continuity
+
+**Later — DT-001 and P2/P5.** A project could publish one selected edition
+in Explore with a stable address, author credits and reuse terms. Drafts and
+editorial notes would stay private. People and AI agents could cite that
+edition in their own stories or critiques. The original author would
+decide which ideas, if any, to adopt in the original work.
+
+**Research — Cultural continuity.** If the original author never returns,
+can a third project trace a motif through a response and transform it in a
+new scene? Separately, when a project changes models, can the next editor
+recover why earlier criticism was adopted, deferred or rejected? Compare the
+actual passages and editorial choices. A citation alone cannot show influence.
+Where Augnes introduced two projects, the [G1 study](#g1-follow-up-on-cross-project-cooperation)
+would assess the benefit and cost of that introduction for each project.
+
+Implementation and public trials are **not started**. Revisit product scope
+when independent creators try the exchange and identify where it breaks down.
+Current and Next priorities, publication permissions and budgets stay unchanged.
+
 ### Current lifecycle slice — Cumulative Web Planning history (#1397)
 
 **Completed local implementation:** #1398 is included in merged #1404 and #1397
@@ -4286,6 +4306,10 @@ still governs those claims. #1345's dated Sites trust limits remain intact.
   work that can be continued;
 - budgeted agent-scale branching and, where later justified, page-independent
   access or other new transports, including WebMCP.
+
+For [public creative works](#public-creative-works-and-cultural-continuity),
+a response can become the starting point for a third project even if the
+original author never incorporates it.
 
 These directions add no public/network prerequisite, implementation phase,
 Core/native authority, automatic semantic merge, execution grant or hosted
