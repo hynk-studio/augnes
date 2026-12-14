@@ -751,7 +751,7 @@ function addGrantControls(article,item){
       status(notice.textContent);
     }
     async function show(cursor=null,checking=pendingGrant){
-      if(checking&&checking===pendingGrant)edit.hidden=true;
+      if(checking&&checking===pendingGrant)controls('Link outcome unconfirmed. Check access records before editing another link.');
       const {grants,next:more}=await api(path+(cursor?'?cursor='+cursor:''));
       if(!cursor)records.replaceChildren();
       for(const g of grants.filter(g=>g.disclosure.request.fingerprint===item.ref.fingerprint))records.append(record(g));

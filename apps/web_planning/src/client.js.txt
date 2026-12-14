@@ -575,7 +575,8 @@ $('review-latest').onclick=()=>run(async()=>{
   status('Compare this saved version with your retained draft before choosing a new base.');
 });
 $('rebase-draft').onclick=()=>{
-  if(busy||!reviewed||reviewed.work_id!==work||pending||$('rebase-draft').hidden)return;
+  // A completed comparison can supersede an unrelated pending scene read.
+  if(!reviewed||reviewed.work_id!==work||pending||$('rebase-draft').hidden)return;
   if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}
   invalidateSceneContext();invalidateSceneReview();
   saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
