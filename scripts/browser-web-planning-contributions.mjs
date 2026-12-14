@@ -35,6 +35,7 @@ export async function browserCrossProjectContributions({owner,participant,local,
   const ownNext='Read the venue confirmation and correct the notice.';
   await set(b,'own-title','B checks the notice');await set(b,'own-next',ownNext);
   const retaining=await barrier(b,api+'/retain');await click(b,'retain');await retaining.wait();await retaining.release('disconnect');assert.equal(await b.eval('pending.operation'),'retain');
+  const retainedBody=await b.eval('pending');
   await enter(b,link);assert.equal(await b.eval('pending'),null);
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',independent.project_id);
   const kept=await b.eval('ownWorks[0]'),ownLink=await b.eval("document.querySelector('#own-works a').href");
@@ -59,6 +60,38 @@ export async function browserCrossProjectContributions({owner,participant,local,
   await choose(b,'own-work',made.work_id);
   assert.equal(await b.eval("!document.querySelector('#result-files input:checked')&&!$('share-project-source').checked"),true,'a selection change clears file and attribution consent');
   await b.eval("document.querySelector('#result-files input').click()");await set(b,'project-message','Confirmed the arrival and east ramp; noise remains unknown.');await set(b,'project-next','Check the notice before use.');await click(b,'share-project-source');
+  const selectResult=async()=>{
+    await choose(b,'own-project',independent.project_id);await choose(b,'own-work',made.work_id);
+    await b.eval("document.querySelector('#result-files input').click()");await click(b,'share-project-source');
+  };
+  for(const action of ['clear','relist']){
+    if(action==='clear')await choose(b,'own-project','');
+    else{await click(b,'load-projects');await settled(b);}
+    assert(await b.eval("!$('own-project').value&&!$('own-work').value&&!ownWorks.length&&!$('own-works').children.length&&!$('result-files').children.length&&!$('share-project-source').checked"));
+    assert(await b.eval("$('project-send').matches(':disabled')&&!$('send').matches(':disabled')"));
+    await click(b,'project-send');await settled(b);
+    assert.deepEqual(await b.eval("journal('get')"),[]);
+    await selectResult();
+  }
+  const message=await b.eval("$('project-message').value"),next=await b.eval("$('project-next').value");
+  // A prior client could persist an inadmissible empty destination. Preserve
+  // an unrelated unacknowledged operation in this profile under the same grant.
+  const stale=await b.eval("({operation:'project-return',destination_project_id:'',request_key:crypto.randomUUID(),request:state.items[0].ref,expected:state.head,source:ownWorks.find(w=>w.ref.work_id===$('own-work').value).ref,indices:[0],message:$('project-message').value,next_action:$('project-next').value,confirm:'share-selected-results-and-attribution'})");
+  await b.eval(`journal('put',${JSON.stringify(retainedBody)})`);
+  await b.eval(`journal('put',${JSON.stringify(stale)}).then(()=>participantPreferred(grant,${JSON.stringify(stale.request_key)}))`);
+  await enter(b,link);await click(b,'check');await settled(b);
+  assert(await b.eval("!accessLost&&!$('correct').hidden&&$('retry').hidden&&$('release').hidden"));
+  assert.deepEqual(await b.eval('pending'),stale);
+  await click(b,'correct');await settled(b);
+  assert.deepEqual(await b.eval("journal('get')"),[retainedBody]);
+  await choose(b,'pending-choice',retainedBody.request_key);
+  await click(b,'check');await settled(b);
+  assert.deepEqual(await b.eval("journal('get')"),[]);
+  await enter(b,link);
+  assert(await b.eval("!accessLost&&state.can_submit&&!$('send').matches(':disabled')"));
+  await click(b,'load-projects');await settled(b);await selectResult();
+  await set(b,'project-message',message);await set(b,'project-next',next);
+  checks.push('Clearing or reloading projects clears work, files and consent. Repairing one invalid local draft preserves another receipt and restores submission.');
   const returning=await barrier(b,api+'/project-return');await click(b,'project-send');await returning.wait();
   assert.equal(await b.eval("busy&&$('own-work').matches(':disabled')&&$('project-return-fields').matches(':disabled')"),true,'an in-flight return locks selection and result fields');
   await returning.release('disconnect');await settled(b);

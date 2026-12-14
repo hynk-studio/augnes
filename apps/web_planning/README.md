@@ -1823,7 +1823,11 @@ acknowledgement is never permission to submit a replacement.
 Blank return text or a blank next action stays editable without a save. If an
 older browser journal contains input rejected before writing, **Download and
 edit rejected draft** preserves a copy and reopens the input after a matching
-validation refusal. Other pending operations still need to be checked first.
+validation refusal. Changing or reloading the project list clears the saved
+work, files and consent for a project return. A legacy draft with an empty
+destination cannot reach the writer. Download and edit that entry locally,
+then select the project and files again. Other pending operations still need
+to be checked first.
 If the login ends, sign in again and reopen the invitation with the original
 account. The page locks and the local recovery record remains available after
 authentication. A stale form token can be refreshed by reading the same
