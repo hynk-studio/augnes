@@ -8,6 +8,7 @@ import { readVNextLocalOperatorSessionHistoryV01 } from "@/lib/vnext/runtime/loc
 import { inspectProjectManagedRunHistoryV01 } from "@/lib/vnext/runtime/project-managed-run-history";
 import { inspectCurrentOrdinarySuccessorRevisionChainV01, assertOrdinarySuccessorRevisionRootV01, ordinarySuccessorRevisionExecutionBlockedV01 } from "@/lib/vnext/runtime/authored-successor-revision";
 import { inspectAuthoredSuccessorPacketV01 } from "@/lib/vnext/runtime/authored-successor-task";
+import { validateHistoricalAuthoredSuccessorsV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import { AUTHORED_SUCCESSOR_CONTEXT_V01 } from "@/types/vnext/project-work-initialization";
 import { readActiveProjectSelectionV01 } from "./project-lifecycle-registry";
 import { assertWorkExpectationRecord, buildWorkExpectationRecord, expectationCheck, expectationHash, expectationRef, expectationSourceRef } from "@/lib/vnext/work-expectation";
@@ -29,7 +30,7 @@ export function insertWorkExpectationRecord(db: Database.Database, record: WorkE
     workspace_id: record.workspace_id, project_id: record.project_id, fingerprint: record.integrity.fingerprint,
     idempotency_key: null, payload: record, created_at: record.recorded_at });
 }
-export function readWorkExpectationRecords(db: Database.Database, scope: Scope): WorkExpectationRecord[] {
+export function readWorkExpectationRecords(db: Database.Database, scope: Scope, mode: "strict" | "recovery" = "strict"): WorkExpectationRecord[] {
   const rows = db.prepare(`SELECT record_id FROM vnext_core_records
     WHERE workspace_id = ? AND project_id = ? AND record_kind = 'work_expectation_record'
     ORDER BY created_at, record_id LIMIT 257`).all(scope.workspace_id, scope.project_id) as { record_id: string }[];
@@ -66,7 +67,10 @@ export function readWorkExpectationRecords(db: Database.Database, scope: Scope):
           // Validate the immutable family and genuine result anchor, without
           // requiring the historical packet to remain current or a local run
           // to be invented after import. Local chronology is checked separately.
-          inspectAuthoredSuccessorPacketV01(db, { config: { ...scope, enabled: true, database_path: db.name, operator_id: "expectation-reader" }, packet });
+          const config = { ...scope, enabled: true as const, database_path: db.name, operator_id: "expectation-reader" };
+          if (mode === "recovery") {
+            validateHistoricalAuthoredSuccessorsV01(db, config, [{ packet_id: packet.packet_id, packet_fingerprint: packet.integrity.fingerprint }]);
+          } else inspectAuthoredSuccessorPacketV01(db, { config, packet });
         } else expectationCheck(!packet.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_CONTEXT_V01), "expectation_chronology_profile_invalid");
         expectationCheck(records.filter(item => item.kind === "attempt_binding" && item.packet_ref.external_id === r.packet_ref.external_id).length === 1);
         const preceding = records.filter((item): item is WorkExpectation => item.kind === "expectation" && item.packet_ref.external_id === r.packet_ref.external_id);

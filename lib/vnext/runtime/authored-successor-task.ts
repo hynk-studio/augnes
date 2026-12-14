@@ -32,7 +32,7 @@ import { admitVNextLocalOperatorMutationInsideTransactionV01, readVNextLocalOper
 import { readVNextLocalRuntimeClockNowV01, type VNextLocalRuntimeClockV01 } from "./local-runtime-clock";
 import { readProjectRunResultSourceBindingV01 } from "./project-run-result-read-model";
 import { admitPersistedHostTaskContextPacketV01, inspectPersistedHostProjectRootV01, buildPersistedHostProjectRootScopeRefV01 } from "./direct-native-host-round-trip";
-import { inspectVNextOperatorPilotPacketLineageV01, projectVNextOperatorPilotContinuityV01 } from "./operator-pilot-project-continuity";
+import { inspectVNextOperatorPilotPacketLineageV01, projectVNextOperatorPilotContinuityV01, type VNextOperatorPilotPacketLineageInspectionV01 } from "./operator-pilot-project-continuity";
 import type { TaskContextPacketV01 } from "@/types/vnext/task-context-packet";
 import type { ExternalRefV01 } from "@/types/vnext/external-ref";
 import { buildTaskStartGuideBriefCodexProjectionV02 } from "@/lib/vnext/guide-brief/project-guide-brief";
@@ -468,6 +468,19 @@ export function inspectAuthoredSuccessorPacketV01(db: Database.Database, input: 
   config: VNextLocalOperatorPilotConfigV01; packet: TaskContextPacketV01;
 }): AuthoredSuccessorPacketLineageV01 {
   if (isOrdinarySuccessorRevisionV01(input.packet)) return inspectOrdinarySuccessorRevisionV01(db, input);
+  return db.transaction(() => reconstructAuthoredSuccessorV01(db, input,
+    prior => inspectVNextOperatorPilotPacketLineageV01(db, { config: input.config, ...prior }),
+    id => hasAuthoredSuccessorOfPacketV01(db, input.config, id)))();
+}
+
+/** Rebuild one standalone task. Both lookups belong to the enclosing
+ * inspector's snapshot, including when the predecessor is itself authored. */
+export function reconstructAuthoredSuccessorV01(
+  db: Database.Database,
+  input: { config: VNextLocalOperatorPilotConfigV01; packet: TaskContextPacketV01 },
+  inspectPrior: (prior: AuthoredSuccessorPacketLineageV01["prior_packet"]) => VNextOperatorPilotPacketLineageInspectionV01,
+  hasSuccessor: (id: string) => boolean,
+): AuthoredSuccessorPacketLineageV01 {
   // Recovery/portable readers retain durable receipt and authenticated task
   // provenance without reconstructing a machine-local run or execution grant.
   const packet = input.packet, material = materialFrom(packet), prior = source(db, input.config, material.request, { selected_at: packet.generated_at });
@@ -483,8 +496,7 @@ export function inspectAuthoredSuccessorPacketV01(db: Database.Database, input: 
     (!prior.run || material.physical_root_fingerprint === prior.run.metadata.root_physical_identity_fingerprint) &&
     material.source_root_ref.ref_type === "project_root_scope" && material.source_root_ref.source_ref === material.request.expected_root_fingerprint &&
     prior.receipt.source_refs.some(r => r.ref_type === "project_root_scope" && r.source_ref === material.source_root_ref.source_ref && r.external_id === material.source_root_ref.external_id), "root_lineage");
-  const lineage = inspectVNextOperatorPilotPacketLineageV01(db, { config: input.config,
-    packet_id: prior.packet.packet_id, packet_fingerprint: prior.packet.integrity.fingerprint });
+  const lineage = inspectPrior({ packet_id: prior.packet.packet_id, packet_fingerprint: prior.packet.integrity.fingerprint });
   const expected = build({ prior: prior.packet, receipt: prior.receipt, material, operator_id: session.operator_id, at: packet.generated_at,
     outlook_version: retryInspectionOutlookVersion(packet) });
   check(equal(expected.packet, packet), "compiler_binding");
@@ -505,7 +517,7 @@ export function inspectAuthoredSuccessorPacketV01(db: Database.Database, input: 
       omitted_sources: prior.omittedSources,
     } } : {}),
     inherited_context_current: inheritedContextCurrent,
-    projection_current: inheritedContextCurrent && !hasAuthoredSuccessorOfPacketV01(db, input.config, packet.packet_id), source_transition_receipt: null };
+    projection_current: inheritedContextCurrent && !hasSuccessor(packet.packet_id), source_transition_receipt: null };
 }
 
 export function hasAuthoredSuccessorOfPacketV01(db: Database.Database, config: Pick<VNextLocalOperatorPilotConfigV01, "workspace_id" | "project_id">, packetId: string): boolean {
@@ -515,8 +527,12 @@ export function hasAuthoredSuccessorOfPacketV01(db: Database.Database, config: P
 /** Complete snapshot-local edge index. Invalid observations never become an
  * empty successor set. Compiler/provenance validation stays with lineage. */
 export function readAuthoredSuccessorPredecessorIdsV01(db: Database.Database, config: Pick<VNextLocalOperatorPilotConfigV01, "workspace_id" | "project_id">) {
+  return indexAuthoredSuccessorPredecessorsV01(readProjectWorkPacketHistoryV01(db, config));
+}
+
+export function indexAuthoredSuccessorPredecessorsV01(records: ReadonlyArray<{ packet: TaskContextPacketV01 }>) {
   const predecessors = new Set<string>();
-  for (const { packet } of readProjectWorkPacketHistoryV01(db, config)) {
+  for (const { packet } of records) {
     if (!isStandaloneAuthoredSuccessorV01(packet)) continue;
     const request = (isOrdinarySuccessorRevisionV01(packet) ? ordinarySuccessorRevisionMaterialV01(packet) : materialFrom(packet)).request;
     check(!predecessors.has(request.expected_current_packet_id), "successor_branch_invalid");

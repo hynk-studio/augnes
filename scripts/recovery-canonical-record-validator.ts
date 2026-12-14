@@ -1,5 +1,4 @@
 import { validateExternalStore } from '../lib/vnext/persistence/external-response-store.mjs';
-import { isOrdinarySuccessorRevisionV01 } from "../lib/vnext/runtime/authored-successor-revision";
 import { isStatelessTerminalSuccessor, inspectStatelessTerminalSuccessor, terminalAuthorshipKey } from "../lib/vnext/runtime/stateless-terminal-authorship";
 import { isStatelessReplacement, inspectStatelessReplacement, statelessReplacementIdempotencyKey } from "../lib/vnext/runtime/stateless-review-disposition";
 import { validateStatelessGrant, statelessGrantKey } from "../lib/vnext/stateless-work";
@@ -7,10 +6,10 @@ import { readStatelessGrant } from "../lib/vnext/persistence/stateless-work-gran
 import { validateProjectDirectionHistory } from "../lib/vnext/persistence/project-direction-store";
 import { assertWorkExpectationRecord } from "../lib/vnext/work-expectation";
 import { PROSPECTIVE_PREPARATION_PACKET } from "../lib/vnext/prospective-agenda";
-import { inspectVNextOperatorPilotPacketLineageV01, inspectVNextOperatorPilotPacketLineagesV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
+import { inspectVNextOperatorPilotPacketLineageV01, validateHistoricalAuthoredSuccessorsV01 } from "../lib/vnext/runtime/operator-pilot-project-continuity";
 import { validateProspectiveAuthorization, prospectiveAuthorizationKey, readProspectiveAuthorization } from "../lib/vnext/persistence/prospective-authorization";
 import { readWorkExpectationRecords } from "../lib/vnext/persistence/work-expectation-store";
-import { authoredSuccessorPacketIdempotencyKeyV01, inspectAuthoredSuccessorPacketV01, isStandaloneAuthoredSuccessorV01 } from "../lib/vnext/runtime/authored-successor-task";
+import { authoredSuccessorPacketIdempotencyKeyV01, isStandaloneAuthoredSuccessorV01 } from "../lib/vnext/runtime/authored-successor-task";
 import type Database from "better-sqlite3";
 import {
   VNEXT_LOCAL_CONTEXT_USE_PROBE_NAMESPACE_V01,
@@ -922,13 +921,8 @@ function validateCompiledTaskContextPacketRelationV01(
       project_id: record.project_id, operator_id: "recovery-read", database_path: db.name } });
     return;
   }
-  // Ordinary revision families were validated together by the relation owner.
-  if (isOrdinarySuccessorRevisionV01(packet)) return;
-  if (isStandaloneAuthoredSuccessorV01(packet)) {
-    inspectAuthoredSuccessorPacketV01(db, { packet, config: { enabled: true, workspace_id: record.workspace_id,
-      project_id: record.project_id, operator_id: "recovery-read", database_path: db.name } });
-    return;
-  }
+  // Authored origins and revisions were validated together by the relation owner.
+  if (isStandaloneAuthoredSuccessorV01(packet)) return;
   if (
     packet.compatibility.source_contracts.includes(
       SOURCE_LINKED_OPERATIONAL_CONTINUATION_VERSION_V01,
@@ -1259,19 +1253,17 @@ function validateDatabaseRelationsV01(
   records: ParsedCanonicalRecordV01[],
   byIdentity: Map<string, ParsedCanonicalRecordV01>,
 ): void {
-  const ordinaryScopes = new Map<string, ParsedCanonicalRecordV01[]>();
+  const authoredScopes = new Map<string, ParsedCanonicalRecordV01[]>();
   for (const record of records) {
-    if (record.record_kind !== "task_context_packet" || !isOrdinarySuccessorRevisionV01(record.payload as unknown as TaskContextPacketV01)) continue;
+    if (record.record_kind !== "task_context_packet" || !isStandaloneAuthoredSuccessorV01(record.payload as unknown as TaskContextPacketV01)) continue;
     const key = `${record.workspace_id}\0${record.project_id}`;
-    const group = ordinaryScopes.get(key) ?? []; group.push(record); ordinaryScopes.set(key, group);
+    const group = authoredScopes.get(key) ?? []; group.push(record); authoredScopes.set(key, group);
   }
-  for (const group of ordinaryScopes.values()) {
+  for (const group of authoredScopes.values()) {
     const scope = group[0]!;
-    const lineages = inspectVNextOperatorPilotPacketLineagesV01(db, {
-      config: { enabled: true, workspace_id: scope.workspace_id, project_id: scope.project_id, operator_id: "recovery-read", database_path: db.name },
-      packets: group.map(r => ({ packet_id: r.record_id, packet_fingerprint: r.fingerprint })),
-    });
-    if (lineages.some(r => r === null)) refuseV01();
+    validateHistoricalAuthoredSuccessorsV01(db, {
+      enabled: true, workspace_id: scope.workspace_id, project_id: scope.project_id, operator_id: "recovery-read", database_path: db.name,
+    }, group.map(r => ({ packet_id: r.record_id, packet_fingerprint: r.fingerprint })));
   }
   const validatedAutomationScopes = new Set<string>();
   const validatedExpectations = new Set<ParsedCanonicalRecordV01>();
@@ -1367,7 +1359,7 @@ function validateDatabaseRelationsV01(
         if (validatedExpectations.has(record)) break;
         // The owner validates the entire project's history in one read. Bind
         // each result to its exact canonical envelope before reusing that read.
-        const history = db.transaction(() => readWorkExpectationRecords(db, record))();
+        const history = db.transaction(() => readWorkExpectationRecords(db, record, "recovery"))();
         for (const item of history) {
           // A live writer can append after the canonical rows were enumerated.
           // The owner checked that addition; this invocation counts its original rows.
