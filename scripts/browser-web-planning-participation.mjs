@@ -276,8 +276,28 @@ export async function browserParticipation({owner,participant,local,root,click,s
       await refreshGrant(true);
       await press('Create participant link');assert.equal(creates.length,3);
       assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Edit as a new link').hidden"));
+      // A new document loses all in-memory input. Keep only a scoped
+      // operation ID and digest. Never replay a form reconstructed from defaults.
+      const original=creates[2],pageURL=await owner.eval('location.href');
+      const marker=()=>owner.eval(`Object.values(sessionStorage).find(value=>value.includes(${JSON.stringify(original.grant_id)}))??null`);
+      const raw=await marker();assert(raw);
+      assert.deepEqual(Object.keys(JSON.parse(raw)).sort(),['digest','grant_id']);
+      assert.equal(JSON.parse(raw).grant_id,original.grant_id);
+      assert.match(JSON.parse(raw).digest,/^sha256:[a-f0-9]{64}$/);
+      owner.handlers.push(confirm);
+      try{await navigate(owner,'about:blank');await navigate(owner,pageURL);}finally{owner.handlers.splice(owner.handlers.indexOf(confirm),1);}
+      await wait(()=>owner.eval("typeof saved!=='undefined'&&saved?.work_id==="+JSON.stringify(seed.work_id)+"&&!busy"),'owner reopened after losing the link response');
+      await owner.eval("[...document.querySelectorAll('#exchange-list summary')].find(e=>e.textContent==='Participant access for this request').click()");
+      await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'reopened access controls in a new document');
+      assert(await locked());assert.equal(await marker(),raw);
+      assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].every(b=>!b.checkVisibility()||b.matches(':disabled')||!['Retry same participant link','Create participant link','Edit as a new link'].includes(b.textContent))"));
+      owner.beforeRequest={path:accessPath,method:'GET',unavailable:true};
+      await press('Check link outcome');assert.equal(owner.beforeRequest,null);
+      assert(await locked());assert.equal(await marker(),raw);
       await press('Check link outcome');
-      assert.equal(creates.length,3);
+      assert.equal(await marker(),null);assert.equal(creates.length,3);
+      assert.match(await owner.eval("document.querySelector('#exchange-list [role=status]').textContent"),/Participant link saved/);
+      checks.push('A full page reload keeps an unresolved participant link locked through a failed lookup. A matching record clears the ID and digest without sending another request to create a link.');
     }else assert.equal(creates.length,2);
     assert.equal(await locked(),false);
     const rows=await grants();assert.equal(rows.length,1);

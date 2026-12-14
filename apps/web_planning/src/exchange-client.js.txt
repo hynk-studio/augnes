@@ -742,17 +742,28 @@ $('editor').addEventListener('click', event => {
   }
 }, true);
 
-// The owner's authenticated document can render the same request repeatedly.
-// Keep unacknowledged inputs in memory, separate from the replaceable form.
+// Private form input lives only in this document. A tab can compare a saved
+// record after a reload using just the operation ID and a digest of its terms.
 const pendingGrants=new Map();
+const grantPrefix=id=>exchangeStoragePrefix+'grant.'+id+'.';
+const grantMarker=({grant_id,digest})=>JSON.stringify({grant_id,digest});
+function grantDigest({grant_id,request,expected,recipient,brief,next_action,indices,expires}){
+  const terms=[grant_id,request.work_id,request.revision,request.fingerprint,expected.revision,expected.fingerprint,
+    recipient.toLowerCase(),brief.trim(),next_action.trim(),indices,expires];
+  return exchangeDigest(new TextEncoder().encode(JSON.stringify(terms)));
+}
 function forgetWorkGrants(id){
-  for(const [key,entry] of pendingGrants)if(entry.input.request.work_id===id)pendingGrants.delete(key);
+  const prefix=grantPrefix(id);
+  for(const key of pendingGrants.keys())if(key.startsWith(prefix))pendingGrants.delete(key);
+  try{
+    for(const key of Object.keys(sessionStorage))if(key.startsWith(prefix))sessionStorage.removeItem(key);
+  }catch{}
 }
 // Request disclosure is immutable; editing work later never changes this grant.
 function addGrantControls(article,item){
   const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Participant access for this request';details.append(summary);
   const panel=document.createElement('div');details.append(panel);article.append(details);
-  const key=item.ref.work_id+':'+item.ref.fingerprint;
+  const key=grantPrefix(item.ref.work_id)+item.ref.fingerprint;
   let loaded=false;
   details.ontoggle=()=>{if(!details.open||loaded)return;loaded=true;
     const betaAuthor=!!document.querySelector('meta[name="beta-author"]');
@@ -764,40 +775,64 @@ function addGrantControls(article,item){
     const days=field('Access duration in days (1–90)','number','7');days.min='1';days.max='90';
     const selections=item.files.map((f,index)=>{const l=document.createElement('label'),el=document.createElement('input');el.type='checkbox';el.checked=!betaAuthor && f.name!==returnTermsFilename;l.append(el,document.createTextNode(f.name+' · '+f.digest));fields.append(l);return {el,index};});
     const path='/api/work/'+item.ref.work_id+'/participation';
-    const original=pendingGrants.get(key);
-    let pendingGrant=original?.input??null;
-    if(pendingGrant){
-      recipient.value=pendingGrant.recipient;
-      brief.value=pendingGrant.brief;
-      next.value=pendingGrant.next_action;
-      days.value=original.days;
-      for(const {el,index} of selections)el.checked=pendingGrant.indices.includes(index);
+    let pendingGrant=pendingGrants.get(key),storageBlocked=false;
+    if(!pendingGrant){
+      try{
+        const raw=sessionStorage.getItem(key);
+        if(raw!==null){
+          const marker=JSON.parse(raw);
+          if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(marker.grant_id)||
+             !/^sha256:[a-f0-9]{64}$/.test(marker.digest)||grantMarker(marker)!==raw)storageBlocked=true;
+          else pendingGrant=marker;
+        }
+      }catch{storageBlocked=true;}
+    }
+    if(pendingGrant?.input){
+      const {input,days:duration}=pendingGrant;
+      recipient.value=input.recipient;
+      brief.value=input.brief;
+      next.value=input.next_action;
+      days.value=duration;
+      for(const {el,index} of selections)el.checked=input.indices.includes(index);
+    }else if(pendingGrant){
+      // The defaults do not describe the unresolved request.
+      brief.value=next.value='';
+      for(const {el} of selections)el.checked=false;
     }
     function release(){
-      if(pendingGrants.get(key)?.input===pendingGrant)pendingGrants.delete(key);
-      pendingGrant=null;
+      try{
+        const stored=sessionStorage.getItem(key);
+        if(stored!==null&&stored!==grantMarker(pendingGrant))throw Error('different_pending_link');
+        sessionStorage.removeItem(key);
+      }catch{
+        controls('Could not clear the link record in this tab. Reopen this request and check its access records.');
+        return false;
+      }
+      if(pendingGrants.get(key)===pendingGrant)pendingGrants.delete(key);
+      pendingGrant=null;return true;
     }
     const records=document.createElement('div'),notice=document.createElement('p');
     notice.setAttribute('role','status');
     const refresh=returnButton('Refresh access records',()=>show());
     const retry=returnButton('Retry same participant link',()=>{
-      if(pendingGrant)return submitGrant(pendingGrant);
+      if(pendingGrant?.input&&!retry.hidden)return submitGrant(pendingGrant.input);
     });
     const edit=returnButton('Edit as a new link',()=>{
       if(!pendingGrant||edit.hidden)return;
       if(!confirm('The original link could still be saved. A new link cannot replace or end that access. Start a separate draft?'))return;
-      release();
+      if(!release())return;
       controls('New draft. Review the files and recipient before creating a separate link. Check access records for any late result.');
     });
     function controls(message,allowNew=false){
-      fields.disabled=!!pendingGrant;
+      fields.disabled=storageBlocked||!!pendingGrant;
+      fields.hidden=!!pendingGrant&&!pendingGrant.input;
       refresh.textContent=pendingGrant?'Check link outcome':'Refresh access records';
-      retry.hidden=!pendingGrant;
+      retry.hidden=!pendingGrant?.input;
       edit.hidden=!pendingGrant||!allowNew;
-      notice.textContent=message;
-      if(pendingGrant){
-        const files=pendingGrant.indices.map(i=>item.files[i].name).join(', ');
-        notice.append(' Pending link for '+pendingGrant.recipient+' · '+files+' · expires '+new Date(pendingGrant.expires).toLocaleString());
+      notice.textContent=storageBlocked?'This tab cannot use the link recovery record. Check existing access and restore tab storage before creating a link.':message;
+      if(pendingGrant?.input){
+        const p=pendingGrant.input,files=p.indices.map(i=>item.files[i].name).join(', ');
+        notice.append(' Pending link for '+p.recipient+' · '+files+' · expires '+new Date(p.expires).toLocaleString());
       }
     }
     function record(g){
@@ -810,16 +845,16 @@ function addGrantControls(article,item){
       if(!g.revoked_at)row.append(returnButton('End access',async()=>{await api(path+'/revoke',{grant_id:g.id});await show();}));
       return row;
     }
-    function acknowledge(g){
+    async function acknowledge(g){
       const p=pendingGrant,d=g.disclosure;
-      if(g.id!==p.grant_id||g.recipient!==p.recipient.toLowerCase()||g.expires!==p.expires||
-         d.request.fingerprint!==p.request.fingerprint||d.expected.fingerprint!==p.expected.fingerprint||
-         d.brief!==p.brief.trim()||d.next_action!==p.next_action.trim()||
-         d.files.length!==p.indices.length||d.files.some((f,i)=>f.index!==p.indices[i]||f.original.file.digest!==item.files[f.index].digest)){
+      const digest=await grantDigest({...d,grant_id:g.id,recipient:g.recipient,expires:g.expires,indices:d.files.map(f=>f.index)});
+      if(accessLost||p!==pendingGrant)return;
+      if(g.id!==p.grant_id||d.request.fingerprint!==item.ref.fingerprint||digest!==p.digest||
+         d.files.some(f=>f.original.file.digest!==item.files[f.index]?.digest)){
         controls('The saved access record does not match this request. Check the records before sharing any link.');
         return;
       }
-      release();
+      if(!release())return;
       controls(g.revoked_at?'This participant link was saved and its access has ended.':'Participant link saved. No invitation was sent.');
       status(notice.textContent);
     }
@@ -828,43 +863,61 @@ function addGrantControls(article,item){
       const {grants,next:more}=await api(path+(cursor?'?cursor='+cursor:''));
       if(!cursor)records.replaceChildren();
       for(const g of grants.filter(g=>g.disclosure.request.fingerprint===item.ref.fingerprint))records.append(record(g));
+      const found=checking&&grants.find(g=>g.id===checking.grant_id);
       if(more){
-        const button=returnButton('More access records',async()=>{await show(more,checking);button.remove();});
+        const button=returnButton('More access records',async()=>{await show(more,found?null:checking);button.remove();});
         records.append(button);
       }
       // Only a fresh read started for this operation can unlock a new draft.
       if(checking&&checking===pendingGrant){
-        const found=grants.find(g=>g.id===checking.grant_id);
-        if(found)acknowledge(found);
+        if(found)await acknowledge(found);
         else if(more)controls('Link not found on this page. Check More access records for the original request.');
-        else controls('No matching link observed. The original request could still complete. Retry it unchanged or edit a separate new link.',true);
+        else controls('No matching link observed. The original request could still complete. '+
+          (checking.input?'Retry it unchanged or edit a separate new link.':'The original form is unavailable after reload. Check again or explicitly start a separate link.'),true);
       }
     }
     async function submitGrant(input){
       const retrying=!!pendingGrant;
-      if(!retrying)pendingGrants.set(key,{input,days:days.value});
-      pendingGrant=input;
+      if(!retrying){
+        pendingGrant={grant_id:input.grant_id,input,days:days.value};
+        controls('Preparing this exact participant link…');
+        try{
+          pendingGrant.digest=await grantDigest(input);
+          if(accessLost||!panel.isConnected)return;
+          if(sessionStorage.getItem(key)!==null)throw Error('different_pending_link');
+          sessionStorage.setItem(key,grantMarker(pendingGrant));
+        }catch{
+          pendingGrant=null;storageBlocked=true;
+          controls('');status('This tab could not record the pending link. No request was sent. Check access records before reopening.');
+          return;
+        }
+        pendingGrants.set(key,pendingGrant);
+      }
       controls('Saving this exact participant link…');
       let savedGrant;
       try{savedGrant=await api(path+'/create',input);}
       catch(e){
         if(accessLost)throw e;
         if(!retrying&&(e.status===422||['refresh_required','exchange_already_answered','beta_grant_limit'].includes(e.message))){
-          release();controls('This request was refused.');throw e;
+          if(release())controls('This request was refused.');
+          throw e;
         }
         controls('Link outcome unknown. Keep this tab open. Check the original request or retry the same recipient, files, brief and expiry.');
         status(notice.textContent);return;
       }
-      acknowledge(savedGrant);
+      await acknowledge(savedGrant);
       if(!pendingGrant)records.prepend(record(savedGrant));
     }
     fields.append(returnButton('Create participant link',async()=>{
-      if(pendingGrant)return;
+      if(storageBlocked||pendingGrant)return;
       if(!recipient.checkValidity()||!recipient.value||!days.value||!days.checkValidity()||!brief.value.trim()||!selections.some(v=>v.el.checked))throw Error('Choose a recipient, expiry, brief and at least one original');
       await submitGrant({grant_id:crypto.randomUUID(),request:item.ref,expected:exchangeState.head,recipient:recipient.value,brief:brief.value,next_action:next.value,
         indices:selections.filter(v=>v.el.checked).map(v=>v.index),expires:Date.now()+Number(days.value)*86400000});
     }));
-    controls(pendingGrant?'Link outcome unknown. Check access records or retry the original request.':'');
-    panel.append(fields,notice,refresh,retry,edit,records);run(show);
+    const reopened=pendingGrant&&!pendingGrant.input;
+    controls(reopened?'An earlier link has no confirmed outcome. Check link outcome before creating another link.':
+      pendingGrant?'Link outcome unknown. Check access records or retry the original request.':'');
+    panel.append(fields,notice,refresh,retry,edit,records);
+    if(!reopened)run(show);
   };
 }
