@@ -258,7 +258,8 @@ export async function referenceAvailability(a:Store,r:Revision):Promise<{availab
   }
   // Check only the directly recorded occurrences for this explicit context
   // view. Opening the original uses the integrity-checked note reader.
-  const notes=r.relations?.materials.flatMap(m=>m.from && m.from.work_id!==r.work_id?[m.from]:[])??[];
+  // A revised interpretation can point back into this work as well.
+  const notes=r.relations?.materials.flatMap(m=>m.from?[m.from]:[])??[];
   if(notes.length){
     const rows=await a.DB.prepare(`SELECT p.key AS idx, EXISTS(SELECT 1 FROM web_planning_revision v
       WHERE v.workspace_id=? AND v.project_id=? AND v.work_id=json_extract(p.value,'$.work_id')

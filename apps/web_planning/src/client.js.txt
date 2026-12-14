@@ -115,7 +115,18 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
 }
 function syncDependencies(){const rows=[...$('notes').children];for(const row of rows){const number=rows.indexOf(row)+1;row.querySelector('h4').textContent='Context note '+number;row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');const select=row.querySelector('.dependencies');select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${other.querySelector('[data-field=text]').value.slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}}}
 function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
- const material_edits=rows.map((row,i)=>{const changedOriginal=row._original && Object.keys(notes[i]).some(key=>notes[i][key]!==row._note[key]);return {dependencies:row._depIds.map(id=>rows.findIndex(r=>r.id===id)),...(row._historyEdit??{adapts:changedOriginal?row._original:null})};});
+ const material_edits=rows.map((row,i)=>{
+   const changedOriginal=row._original&&Object.keys(notes[i]).some(key=>notes[i][key]!==row._note[key]);
+   let edit=row._historyEdit??{adapts:changedOriginal?row._original:null};
+   if(!row._historyEdit&&row._revival){
+     // Decide at serialization time. An edit made before or after rebase
+     // adapts the occurrence the editor actually read, including its history.
+     const {prior,occurrence}=row._revival;
+     edit=changedOriginal?{historical:occurrence,mode:'adapt'}:
+       {historical:prior.from,mode:prior.kind==='inherited'?'reuse':'adapt'};
+   }
+   return {dependencies:row._depIds.map(id=>rows.findIndex(r=>r.id===id)),...edit};
+ });
  return {definition:{goal:editorValue($('goal')),success_criteria:editorValue($('criteria')),non_goals:editorValue($('non-goals'))},notes,material_edits,...(includeFiles?{files:selectedFiles.map(f=>({...f})),...(activeScene&&sceneModified&&!sceneInherited&&!activeScene.review?{scene:sceneInput()}:{} )}:{})};}
 
 function changed(event){
@@ -623,18 +634,19 @@ function retainDraftOrigins(base,latest){
   const replacements=new Map();
   for(const row of $('notes').children){
     if(!row._original||row._historyEdit)continue;
-    const prior=base.relations?.materials.find(m=>m.source_ref===row._original);
+    const prior=row._revival?.prior??base.relations?.materials.find(m=>m.source_ref===row._original);
     const next=latest.relations?.materials.find(m=>m.source_ref===row._original);
     if(!prior?.from&&!next?.from)continue;
-    if(prior?.kind===next?.kind&&['work_id','revision','fingerprint','source_ref'].every(k=>prior.from[k]===next.from[k]))continue;
-    if(prior?.kind==='inherited')replacements.set(row,{historical:prior.from,mode:'reuse'});
-    else if(prior?.kind==='adapted'&&!next)replacements.set(row,{historical:prior.from,mode:'adapt'});
-    else {
+    if(prior?.kind===next?.kind&&['work_id','revision','fingerprint','source_ref'].every(k=>prior.from[k]===next.from[k])){
+      replacements.set(row,null);
+    }else if(prior?.kind==='inherited'||(prior?.kind==='adapted'&&!next)){
+      replacements.set(row,row._revival??{prior,occurrence:{work_id:base.work_id,...binding(base),source_ref:row._original}});
+    }else {
       status('The origin of '+row.querySelector('h4').textContent+' changed. Your draft is intact. Remove that selection and explicitly choose its source from history before saving.');
       return false;
     }
   }
-  for(const [row,edit] of replacements)row._historyEdit=edit;
+  for(const [row,revival] of replacements)row._revival=revival;
   return true;
 }
 $('rebase-draft').onclick=()=>{

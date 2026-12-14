@@ -250,6 +250,8 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
  assert.deepEqual(await a.eval('saved.definition.non_goals'),[changed]);
  console.log(JSON.stringify({conflict_source_browser:{locator,source_head:trace.latest.revision,inspected_revision:view.revision,stale_base:view.base,reviewed_latest:latest,draft_unchanged:true,saved_follow_up:await a.eval('binding(saved)')}}));
  await restoreRemovedContext();
+ await reviseRemovedInterpretation('before');
+ await reviseRemovedInterpretation('after');
  await preserveMultilineInput();
  async function restoreRemovedContext(){
    // The competing editor drops the timing, its prerequisite and the
@@ -288,6 +290,43 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    await click(a,'rebase-draft');await click(a,'save');await saved(a,8);await settled(a);
    assert.deepEqual(await a.eval('saved.relations.materials'),retained.relations.materials);
    checks.push('Rebasing a definition change restores removed notes, prerequisites and interpretation with their exact recorded origins.');
+ }
+ async function reviseRemovedInterpretation(when){
+   const base=await a.eval('saved'),i=base.relations.materials.findIndex(m=>m.kind==='adapted');
+   assert(i>=0);
+   const source={work_id:base.work_id,revision:base.revision,fingerprint:base.fingerprint,source_ref:base.sources[i].source_ref};
+   const revised='Reserve '+(when==='before'?'three':'four')+' batches and verify the stock.';
+   const revise=()=>a.eval(`(()=>{const f=$('notes').children[${i}].querySelector('[data-field=text]');f.value=${JSON.stringify(revised)};f.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+   await click(b,'refresh-work');await saved(b,base.revision);await settled(b);
+   await set(a,'goal','Adjust the dispatch card '+when+' review.');
+   if(when==='before')await revise();
+   await b.eval(`$('notes').children[${i}].querySelector('.note-heading button').click()`);
+   const conflict=async revision=>{
+     await click(b,'save');await saved(b,revision);await settled(b);
+     await click(a,'save');await settled(a);await click(a,'review-latest');await settled(a);
+     await click(a,'rebase-draft');assert.equal(await a.eval('saved.revision'),revision);
+   };
+   await conflict(base.revision+1);
+   if(when==='after'){
+     assert.deepEqual(await a.eval(`draft().material_edits[${i}].historical`),base.relations.materials[i].from);
+     await revise();
+     // A second rebase cannot invent a locator in a revision without the note.
+     await set(b,'non-goals','Leave the bay unchanged.');await conflict(base.revision+2);
+   }
+   const next=await a.eval('saved.revision+1');
+   assert.deepEqual(await a.eval(`draft().material_edits[${i}].historical`),source);
+   await click(a,'save');await saved(a,next);await settled(a);
+   const recorded=await a.eval('saved');
+   const material=recorded.relations.materials.find(m=>m.kind==='adapted');
+   assert.deepEqual(material.from,source);assert.deepEqual(material.dependencies,base.relations.materials[i].dependencies);
+   await click(a,'saved-context');await settled(a);
+   await a.eval(`[...$('context-view').querySelectorAll('[data-note-origin]')].find(b=>JSON.parse(b.dataset.noteOrigin).source_ref===${JSON.stringify(source.source_ref)}).click()`);await settled(a);
+   assert.equal(await a.eval("$('history-revision').value"),String(source.revision));
+   assert.equal(await a.eval("$('history-view').querySelector('article > strong').parentElement.querySelector('.note-text').textContent"),base.sources[i].bounded_summary);
+   const exported=await a.eval("api('/api/work/'+work+'/export')");
+   assert.deepEqual(exported.revisions.at(-1).relations.materials.find(m=>m.kind==='adapted').from,source);
+   assert.deepEqual(exported.revisions[source.revision-1].relations.materials[i],base.relations.materials[i]);
+   checks.push('Editing an interpretation '+when+' rebase links to the edited occurrence on screen and in the export, retaining prerequisites and its own earlier origin');
  }
  async function preserveMultilineInput(){
    const definition={goal:'Check the line endings',success_criteria:['Verify one\nwhole condition'],non_goals:['Publish\r\nwithout review']};
