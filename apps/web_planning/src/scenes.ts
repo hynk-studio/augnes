@@ -31,6 +31,9 @@ export async function prepareSceneDraft(a:Access,chain:Revision[],prepared:{payl
   if(!r)fail("scene_saved_source_required",409);
   const value=sceneDraft(input);let book=await notebook(a,chain);
   if(value.proposals.some(p=>p.revises||p.requires))book=directionNotebook(book);
+  // Inherited scenes occupy the same identity space as local scenes. Refuse
+  // before issuing a bound ticket or writing through an unbound ticket.
+  if(book.inheritance?.scenes.some(s=>s.id===value.id))fail("invalid_scene_identity");
   const index=book.scenes.findIndex(s=>s.id===value.id);
   if(index>=0&&book.scenes[index].review)fail("scene_review_locked",409);
   if(index<0&&book.scenes.length+(book.adoptions?.length??0)>=32)fail("scene_notebook_capacity");

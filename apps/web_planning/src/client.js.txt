@@ -116,7 +116,7 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
 function syncDependencies(){const rows=[...$('notes').children];for(const row of rows){const number=rows.indexOf(row)+1;row.querySelector('h4').textContent='Context note '+number;row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');const select=row.querySelector('.dependencies');select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${other.querySelector('[data-field=text]').value.slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}}}
 function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
  const material_edits=rows.map((row,i)=>{const changedOriginal=row._original && Object.keys(notes[i]).some(key=>notes[i][key]!==row._note[key]);return {dependencies:row._depIds.map(id=>rows.findIndex(r=>r.id===id)),...(row._historyEdit??{adapts:changedOriginal?row._original:null})};});
- return {definition:{goal:editorValue($('goal')),success_criteria:editorValue($('criteria')),non_goals:editorValue($('non-goals'))},notes,material_edits,...(includeFiles?{files:selectedFiles.map(f=>({...f})),...(activeScene&&sceneModified?{scene:sceneInput()}:{} )}:{})};}
+ return {definition:{goal:editorValue($('goal')),success_criteria:editorValue($('criteria')),non_goals:editorValue($('non-goals'))},notes,material_edits,...(includeFiles?{files:selectedFiles.map(f=>({...f})),...(activeScene&&sceneModified&&!sceneInherited&&!activeScene.review?{scene:sceneInput()}:{} )}:{})};}
 
 function changed(event){
   // Every semantic button mutation uses this owner; capture listeners also cover
@@ -608,11 +608,11 @@ $('review-latest').onclick=()=>run(async()=>{
   const shown=view.querySelector('article.saved-context')?.dataset;
   if(shown?.revision!==String(revision.revision)||shown.fingerprint!==revision.fingerprint)throw Error('refresh_required');
   const writing=writingForReview(revision);
-  await compareAuthored(revision,view,writing);
+  const notebook=await compareAuthored(revision,view,writing);
   if(accessLost||work!==id||saved!==base)return;
   if(inputEpoch!==edits||JSON.stringify(writing)!==JSON.stringify(writingForReview(revision))){status('Your draft changed during the comparison. Review the latest saved version again.');return;}
   $('conflict-latest').replaceChildren(...view.childNodes);
-  reviewed=revision;reviewedWriting=JSON.stringify(writing);reviewedReleaseWaitCount=result.release_wait_count??0;
+  reviewed=revision;reviewedWriting={selection:JSON.stringify(writing),notebook};reviewedReleaseWaitCount=result.release_wait_count??0;
   $('rebase-draft').hidden=false;
   status('Compare this saved version with your retained draft before choosing a new base.');
 });
@@ -640,19 +640,14 @@ function retainDraftOrigins(base,latest){
 $('rebase-draft').onclick=()=>{
   // A completed comparison can supersede an unrelated pending scene read.
   if(!reviewed||reviewed.work_id!==work||pending||$('rebase-draft').hidden)return;
-  if(reviewedWriting!==JSON.stringify(writingForReview(reviewed))){
+  if(reviewedWriting?.selection!==JSON.stringify(writingForReview(reviewed))){
     clearConflictReview();status('Your selection changed. Review the saved originals again.');return;
   }
   if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}
   if(!retainDraftOrigins(saved,reviewed))return;
   invalidateSceneContext();invalidateSceneReview();
   saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
-  if(activeScene){
-    selectedFiles=selectedFiles.filter(f=>f.name!==sceneFile);
-    const file=saved.files?.find(f=>f.name===sceneFile);
-    if(file)selectedFiles.push({...file});
-    sceneModified=true;
-  }
+  rebaseNotebook(reviewedWriting.notebook);
   clearConflictReview();saveTicket=null;
   $('conflict').hidden=true;
   $('context-view').replaceChildren();changed();
@@ -1114,12 +1109,14 @@ messages.story_name_conflict='A selected file already uses '+storyFile+'. It sta
 Object.assign(messages,{story_presentation_incompatible:'The saved Story & Worldbuilding presentation version is unsupported. Preserve its files and use a compatible reader.',authored_source_missing:'The chosen original text file is missing. No blank replacement was created.',authored_name_invalid:'Choose a text file name ending in .txt or .md.',invalid_authored_unicode:'The draft contains malformed Unicode; it was not replaced or saved.',incompatible_format:'The recovery format is incompatible. No replacement was imported; use a compatible reader.',export_integrity:'The recovery file failed its integrity check. No replacement was imported.',duplicate_file_name:'That file name already exists. Open it to revise its original text.'});
 
 async function compareAuthored(revision,view,writing){
+  const file=revision.files?.find(f=>f.name===sceneFile&&f.role==='other');
+  const book=file?JSON.parse(await fileText(file,revision)):null;
+  const inherited=book?.inheritance?.scenes.find(s=>s.id===writing.scene);
+  const scene=inherited??book?.scenes.find(s=>s.id===writing.scene);
   if(writing.scene){
-    const file=revision.files?.find(f=>f.name===sceneFile&&f.role==='other');
-    const book=file?JSON.parse(await fileText(file,revision)):null;
-    const scene=book?.scenes.find(s=>s.id===writing.scene);
     const pre=document.createElement('pre');
-    pre.textContent=scene?scene.draft+'\n\n'+(scene.review?'Reviewed scene: further revision requires a separately scoped change.':'Unreviewed draft.'):'This scene is not present in the latest saved revision.';
+    const origin=inherited?'Inherited scene from '+book.inheritance.source.work_id+' at revision '+book.inheritance.source.revision+'.\n\n':'';
+    pre.textContent=scene?origin+scene.draft+'\n\n'+(scene.review?'Reviewed scene: further revision requires a separately scoped change.':'Unreviewed draft.'):'This scene is not present in the latest saved revision.';
     view.append(pre);
   }
   for(const name of writing.names){
@@ -1130,6 +1127,26 @@ async function compareAuthored(revision,view,writing){
     text.textContent=file?await fileText(file,revision):'This text file is not selected in the latest saved revision. Your draft remains in the editor.';
     view.append(heading,text);
   }
+  return book?{book,file,scene}:null;
+}
+
+// The notebook is server-managed. A change of save base must keep the
+// reviewed bytes even when another file is open. Only a genuine local scene
+// draft should replace those bytes on Save.
+function rebaseNotebook(notebook){
+  if(!notebook)return;
+  const {file,book,scene}=notebook;
+  const i=selectedFiles.findIndex(f=>f.name===sceneFile);
+  if(i<0||!sameFile(selectedFiles[i],file)){
+    // Keep an unrelated local attachment visible so Save can report its
+    // reserved-name conflict instead of silently removing the selection.
+    if(i<0)selectedFiles.push({...file});
+    else if(selectedFiles[i].role==='other'&&selectedFiles[i].data===undefined)selectedFiles[i]={...file};
+    fileSelectionVersion++;renderFiles();
+  }
+  setSceneBook(book);
+  if(activeScene)$('scene-choice').value=activeScene.id;
+  if(scene&&!sceneModified&&JSON.stringify(scene)!==JSON.stringify(activeScene))displayScene(scene);
 }
 
 // Scene drafts share Original text, the ordinary Save/resolve path, and its
@@ -1159,7 +1176,7 @@ function sceneProposal(p={kind:'fact',subject:'',text:'',event_time:Number($('sc
   if(key==='kind')for(const [value,text] of [['fact','Author fact'],['knowledge','Character knowledge / experience'],['belief','Character belief'],['assertion','Public or narrator assertion'],['intention','Author intention']]){const o=document.createElement('option');o.value=value;o.textContent=text;e.append(o);}
   if(key==='event_time'||key==='reveal_order'){e.type='number';e.min='0';e.step='1';}e.value=p[key];row.append(label,e);}
  appendProposalLinks(row,p);
- const remove=document.createElement('button');remove.type='button';remove.dataset.sceneRemove='';remove.onclick=()=>{if(activeScene?.review)return;const nextFocus=row.nextElementSibling?.querySelector('[data-scene-remove]')??row.previousElementSibling?.querySelector('[data-scene-remove]')??$('scene-add-proposal');row.remove();nameSceneProposals();sceneModified=true;changed();nextFocus.focus();};row.append(remove);$('scene-proposals').append(row);nameSceneProposals();
+ const remove=document.createElement('button');remove.type='button';remove.dataset.sceneRemove='';remove.onclick=()=>{if(sceneInherited||activeScene?.review)return;const nextFocus=row.nextElementSibling?.querySelector('[data-scene-remove]')??row.previousElementSibling?.querySelector('[data-scene-remove]')??$('scene-add-proposal');row.remove();nameSceneProposals();sceneModified=true;changed();nextFocus.focus();};row.append(remove);$('scene-proposals').append(row);nameSceneProposals();
 }
 function nameSceneProposals(){[...$('scene-proposals').children].forEach((row,index)=>row.querySelector('[data-scene-remove]').textContent='Remove proposed change '+(index+1));}
 function sceneFields(s){for(const [id,key] of [['scene-title','title'],['scene-viewpoint','viewpoint'],['scene-event','event_time'],['scene-reveal','reveal_order']])$(id).value=s[key];
@@ -1171,15 +1188,23 @@ function displayScene(s){if(reviewed&&activeScene?.id!==s.id)clearConflictReview
  setNewsWritingLabel();
  $('authored-material').open=true;$('scene-tools').open=true;$('authored-text').disabled=sceneInherited||!!s.review;$('authored-state').textContent=s.title+' · '+(s.review?'Reviewed scene; original draft preserved. Choose Next scene to continue.':'Scene draft. Save does not adopt its proposals.');
  sceneFields(s);$('scene-choice').value=s.id;
- for(const e of $('scene-tools').querySelectorAll('input,textarea,[data-scene-field],[data-links],#scene-add-proposal'))e.disabled=sceneInherited||!!s.review;
+ for(const e of $('scene-tools').querySelectorAll('input,textarea,[data-scene-field],[data-links],[data-scene-remove],#scene-add-proposal,#scene-sources'))e.disabled=sceneInherited||!!s.review;
  $('scene-review').hidden=false;renderSceneReview(s);if(sceneInherited)$('authored-state').textContent='Inherited original scene and review from the named origin. This is not a new branch review. Choose Next scene for local writing.';
+}
+function setSceneBook(book){
+ sceneBook=book;$('scene-choice').replaceChildren();
+ for(const s of [...(book.inheritance?.scenes??[]),...book.scenes]){
+   const o=document.createElement('option');o.value=s.id;
+   o.textContent=s.title+(book.inheritance?.scenes.includes(s)?' · inherited':'')+(s.review?' · reviewed':' · draft');
+   $('scene-choice').append(o);
+ }
 }
 async function loadScenes(r){const loadEpoch=++sceneLoadEpoch,loadEdits=inputEpoch,displayGeneration=showEpoch;invalidateSceneContext();invalidateSceneReview();sceneBook=null;activeScene=null;sceneInherited=false;sceneModified=false;sceneContext=sceneReviewPending=null;sceneUnknown=false;$('scene-review').hidden=true;$('scene-tools').hidden=!r;
  $('scene-context').textContent='';$('scene-context-download').hidden=true;$('scene-choice').replaceChildren();$('scene-sources').replaceChildren();
  for(const f of r?.files??[])if(f.role==='source'&&textFile(f.name)){const o=document.createElement('option');o.value=f.name;o.textContent=f.name;o.selected=true;$('scene-sources').append(o);}
  const file=r?.files?.find(f=>f.name===sceneFile);if(!file){$('scene-state').textContent='Save original sources, then choose Next scene. No lore forms are required for ordinary writing.';return;}
  if(file.role!=='other'){$('scene-tools').hidden=true;return;}
- const loadedScenes=JSON.parse(await fileText(file,r));if(accessLost||loadEpoch!==sceneLoadEpoch||displayGeneration!==showEpoch||saved!==r)return;sceneBook=loadedScenes;for(const s of [...(sceneBook.inheritance?.scenes??[]),...sceneBook.scenes]){const o=document.createElement('option');o.value=s.id;o.textContent=s.title+(sceneBook.inheritance?.scenes.includes(s)?' · inherited':'')+(s.review?' · reviewed':' · draft');$('scene-choice').append(o);}if(loadEdits!==inputEpoch||activeScene||sceneModified){$('scene-state').textContent='Saved scene history loaded, but was not displayed over your newer draft. Save or explicitly reopen after reviewing your edits.';return;}const last=sceneBook.scenes.at(-1)??sceneBook.inheritance?.scenes.at(-1);if(last)displayScene(last);
+ const loadedScenes=JSON.parse(await fileText(file,r));if(accessLost||loadEpoch!==sceneLoadEpoch||displayGeneration!==showEpoch||saved!==r)return;setSceneBook(loadedScenes);if(loadEdits!==inputEpoch||activeScene||sceneModified){$('scene-state').textContent='Saved scene history loaded, but was not displayed over your newer draft. Save or explicitly reopen after reviewing your edits.';return;}const last=sceneBook.scenes.at(-1)??sceneBook.inheritance?.scenes.at(-1);if(last)displayScene(last);
 }
 function sceneCanStart(){if(saved?.files?.some(f=>f.name===sceneFile)&&!sceneBook){status('Saved scene history is still unavailable. Reopen this work and read its scenes before starting another scene; no draft was changed.');return false;}if(!saved||dirty||pending||sceneReviewPending||relationPending){status('Save or resolve the current draft before preparing another scene. Your writing is retained.');return false;}return true;}
 $('scene-new').onclick=()=>{if(!sceneCanStart())return;const last=sceneBook?.scenes.at(-1)??sceneBook?.inheritance?.scenes.at(-1);const s={id:crypto.randomUUID(),title:'',viewpoint:last?.viewpoint??'',event_time:(last?.event_time??0)+1,reveal_order:(last?.reveal_order??0)+1,source_names:[...$('scene-sources').options].map(o=>o.value),draft:'',proposals:[],review:null};displayScene(s);$('scene-review').hidden=true;sceneModified=true;changed();$('scene-title').focus();};

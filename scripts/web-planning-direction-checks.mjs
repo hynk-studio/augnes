@@ -28,6 +28,25 @@ export async function checkDirections({start,client,newWork,save,passed}){
  const book=async r=>{const i=r.files.findIndex(f=>f.name===SCENE_FILE);return JSON.parse((await ok(c.request(`/api/work/${r.work_id}/files/${r.revision}/${r.fingerprint.slice(7)}/${i}`))));};
  assert.deepEqual((await book(alternate)).inheritance.scenes[0].review.dispositions,sceneChoices);
  assert.equal((await book(alternate)).scenes.length,0);assert.deepEqual(await ok(c.request(route(primary,'export'))),originalExport);
+ // A stale editor may send the read-only inherited scene as a new local
+ // draft. Reject it before both ticket preparation and the legacy write.
+ {
+   const pair=()=>ok(c.request(route(primary,'direction-export'),{expected:headBinding(primary),source:reference(alternate)}));
+   const before=await pair(),expected=headBinding(alternate);
+   const duplicate={definition:alternate.definition,notes:[],files:alternate.files,scene:{...oldScene,draft:'This must never be saved locally.'}};
+   const bound=await c.request(route(alternate,'ticket'),{expected,...duplicate});
+   const loose=await ok(c.request(route(alternate,'ticket'),{expected}));
+   const attempted=await c.request(route(alternate,'save'),{ticket:loose.ticket,...duplicate});
+   for(const response of [attempted,bound]){
+     assert.equal(response.status,422);assert.equal(response.data.error,'invalid_scene_identity');
+   }
+   assert.deepEqual(await pair(),before);
+   const target=await client(await start('direction-rejected-save'));
+   await ok(target.request('/api/reconstruct-files',{export:before.recovery,confirm:'reconstruct-empty-store'}));
+   const restored=await ok(target.request(route(primary,'direction-export'),{expected:headBinding(primary),source:reference(alternate)}));
+   assert.deepEqual(restored,before);
+   passed('directions: inherited IDs refuse before any write, preserving both histories and file bytes for empty-store recovery');
+ }
  const altScene={id:randomUUID(),...alternateScene(primary.work_id,oldScene.id)};alternate=await ordinary(alternate,{definition:{...alternate.definition,goal:'황제의 대안'},scene:altScene});alternate=await review(alternate,altScene,['adopted','adopted','undecided'],alternateReason);
  const parameters={title:'새벽의 다음 장면',viewpoint:'하린',event_time:3,reveal_order:2,source_names:['manuscript.txt']};
  const context=async(r,p=parameters)=>ok(c.request(route(r,'scene-context'),{expected:headBinding(r),intent:p}));

@@ -68,6 +68,7 @@ export async function browserSceneResponseJourney({a,debug,origin,page,click,set
  const silent=await fresh();await set(silent,'scene-reason','明示レビュー');await click(silent,'scene-review-preview');await settled(silent);const beforeSilent=requests.length;await silent.eval("$('scene-disposition-0').value='adopted'");await click(silent,'scene-review-save');await settled(silent);await noReview(silent);assert.equal(requests.slice(beforeSilent).filter(r=>r.path.endsWith('/scene-review-save')).length,0);
  const review=await held(b,'/scene-review-preview','scene-review-preview');await review.release();assert.equal(await b.eval('sceneReviewPending.intent.dispositions[0]'),'undecided');assert.equal(await b.eval('sceneReviewPending.intent.reason'),'현재 선택은 미정');
  await click(b,'scene-review-cancel');await noReview(b);await set(b,'scene-reason','완료 후 바뀐 이유');await click(b,'scene-review-preview');await settled(b);await set(b,'scene-reason','최종 미정');await noReview(b);
+ const untouched=await fresh();await set(untouched,'criteria','My edits do not touch the scene.');
  const finalReview=await held(b,'/scene-review-preview','scene-review-preview');await finalReview.release();const intended=await b.eval('sceneReviewPending');const start=requests.length;await click(b,'scene-review-save');await saved(b,3);await settled(b);
  const writes=requests.slice(start).filter(r=>r.path.endsWith('/scene-review-save'));assert.equal(writes.length,1);const submitted=JSON.parse(writes[0].body);assert.equal(submitted.ticket,intended.ticket);assert.deepEqual(submitted.intent,intended.intent);
  const reopened=await fresh();assert.equal(await reopened.eval('activeScene.review.dispositions[0]'),'undecided');assert.equal(await reopened.eval('activeScene.review.reason'),'최종 미정');
@@ -78,6 +79,37 @@ export async function browserSceneResponseJourney({a,debug,origin,page,click,set
  await click(stale,'save');await settled(stale);assert.equal(await stale.eval("$('conflict').hidden"),false);await click(stale,'review-latest');await settled(stale);assert.equal(await stale.eval('reviewed.revision'),4);
  const oldBasis=await barrier(stale,'/scene-context',409);await click(stale,'scene-prepare');await oldBasis.wait();await click(stale,'rebase-draft');assert.equal(await stale.eval('saved.revision'),4);const rebasedStatus=await stale.eval("$('status').textContent");await oldBasis.release();await noContext(stale);assert.equal(await stale.eval("$('conflict').hidden"),true);assert.equal(await stale.eval("$('status').textContent"),rebasedStatus);assert.equal(await stale.eval("$('criteria').value"),'Keep this unsaved criterion.');assert.equal(await stale.eval("$('authored-text').value"),sceneFixture.draft);
  const newBasis=await held(stale,'/scene-context','scene-prepare');await newBasis.release();assert.equal(await stale.eval('sceneContext.basis.revision'),4);
+ // A stale scene that has since been reviewed must become read-only. Choosing
+ // a new base must never fabricate a scene edit or reuse the stale notebook.
+ await click(untouched,'save');await settled(untouched);await click(untouched,'review-latest');await settled(untouched);await click(untouched,'rebase-draft');
+ assert.deepEqual(await untouched.eval('activeScene.review'),await reopened.eval('activeScene.review'));
+ assert.equal(await untouched.eval("$('authored-text').disabled&&!sceneModified"),true);
+ const saveCriteria=async(c,revision,criterion,book)=>{
+   assert.equal(await c.eval("!sceneModified&&!draft().scene&&$('authored-text').disabled&&$('scene-sources').disabled&&$('scene-proposals').querySelector('button').disabled"),true);
+   const cursor=requests.length;
+   await click(c,'save');await saved(c,revision);await settled(c);
+   const saves=requests.slice(cursor).filter(r=>r.path.endsWith('/save'));assert.equal(saves.length,1);
+   assert.equal('scene' in JSON.parse(saves[0].body),false);
+   assert.deepEqual(await c.eval('saved.definition.success_criteria'),[criterion]);
+   assert.deepEqual(await c.eval('sceneBook'),book);
+ };
+ await saveCriteria(stale,5,'Keep this unsaved criterion.',await rival.eval('sceneBook'));
+ const primary=await stale.eval('saved');
+ await click(stale,'branch-open');await set(stale,'branch-reason','Explore another direction.');await click(stale,'branch-preview');await settled(stale);await click(stale,'relation-save');await settled(stale);
+ const branch=await stale.eval('work'),book=await stale.eval('sceneBook');
+ assert.notEqual(branch,primary.work_id);assert.equal(await stale.eval('sceneInherited'),true);
+ const open=async revision=>{const c=await page(debug,origin);await navigate(c,origin+'/#work='+branch);await saved(c,revision);await settled(c);return c;};
+ const concurrent=await open(1);
+ await set(stale,'criteria','A separate ending.');await set(concurrent,'criteria','First change.');await click(concurrent,'save');await saved(concurrent,2);await settled(concurrent);
+ await click(stale,'save');await settled(stale);await click(stale,'review-latest');await settled(stale);
+ const comparison=await stale.eval("$('conflict-latest').innerText");
+ assert.match(comparison,/Inherited scene/);assert(comparison.includes(primary.work_id));assert(comparison.includes(sceneFixture.draft));assert(!comparison.includes('This scene is not present'));
+ await click(stale,'rebase-draft');await saveCriteria(stale,3,'A separate ending.',book);
+ const freshBranch=await open(3);
+ assert.deepEqual(await freshBranch.eval('sceneBook'),book);
+ const pair=await freshBranch.eval(`api('/api/work/'+${JSON.stringify(primary.work_id)}+'/direction-export',{expected:${JSON.stringify({revision:primary.revision,fingerprint:primary.fingerprint})},source:{work_id:work,...binding(saved)}})`);
+ assert.deepEqual(pair.recovery.works.map(w=>w.revisions.length),[5,3]);
+ checks.push('scene conflict bases preserve reviewed and inherited scenes, show the inherited original and submit only the changed criteria, with paired export after reopening');
  console.log(JSON.stringify({scene_response_admission:{status:'pass',explicit_review_request:submitted.intent,persisted_review:await reopened.eval('activeScene.review'),normal_context_download:true,deterministic_response_barriers:true}}));
  checks.push('scene response admission: both reported races, all preparation parameters/source selection, ABA edits, scene replacement, serialized work navigation, actual stale-save rebase, draft/proposal changes, completed-preview edit/cancel, current/stale rejected responses, action snapshot refusal, unchanged delayed display/download/review and exact explicit adoption/persisted choice');
 }
