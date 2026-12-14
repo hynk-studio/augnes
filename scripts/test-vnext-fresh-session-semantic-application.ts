@@ -499,6 +499,21 @@ function checkDirectPacketReplay(f: Fixture) {
   assert.equal(f.count("semantic_state"), 1);
   assert.equal(validateRecoveryCanonicalDatabaseV01(f.db).status, "valid");
 
+  // Project controls order edits by revision. A later edit may have an
+  // earlier wall-clock sample than the scope reference in this result.
+  const edited = new Database(f.db.serialize());
+  try {
+    const copy = { ...f, db: edited };
+    f.set("2026-07-11T09:03:59.999Z");
+    assert.equal(changeScope(copy, "include_personal_perspective", 2).scope_revision, 3);
+    f.set("2026-07-11T09:04:03.000Z");
+    const checked = apply(copy, replay.session_admission.credential, gate);
+    assert.equal(checked.packet_status, "exact_replay");
+    assert.deepEqual(checked.later_packet, original.later_packet);
+    assert.deepEqual(checked.transition_receipt, receipt);
+    assert.equal(validateRecoveryCanonicalDatabaseV01(edited).status, "valid");
+  } finally { edited.close(); }
+
   // Fork the synthetic database so every failed replay uses a fresh nonce.
   const refused = (
     change: (db: Database.Database) => void,
@@ -547,6 +562,11 @@ function checkDirectPacketReplay(f: Fixture) {
   refused((db) => {
     assert.equal(db.prepare("UPDATE vnext_semantic_target_heads SET revision = revision + 1").run().changes, 1);
   }, /state_replay_conflict/);
+  refused((db) => {
+    // The observed time of revision one is still bound to the stored creation.
+    assert.equal(db.prepare("UPDATE vnext_project_personal_perspective_scopes SET created_at = ?")
+      .run("2026-07-11T09:03:59.999Z").changes, 1);
+  }, /operator_pilot_compiled_packet_replay_conflict/);
   cases.push("same_receipt_reselection_replays_direct_child_and_preserves_unique_tip");
 }
 
@@ -850,8 +870,8 @@ function checkInterleavedReceipts(f: Fixture, sparse: boolean) {
   const gate = authorize(next);
   at(7);
   const y = apply(next, gate.session_admission.credential, gate.gate_record);
-  const replay = (subject: Fixture, result: typeof x, authorization: typeof first) => {
-    const copy = new Database(db.serialize());
+  const replay = (subject: Fixture, result: typeof x, authorization: typeof first, source = db) => {
+    const copy = new Database(source.serialize());
     try {
       const again = apply({ ...subject, db: copy }, result.session_admission.credential, authorization.gate_record);
       assert.equal(again.status, "exact_replay");
@@ -859,7 +879,7 @@ function checkInterleavedReceipts(f: Fixture, sparse: boolean) {
       assert.deepEqual(again.later_packet, result.later_packet);
       assert.deepEqual(again.transition_receipt, result.transition_receipt);
       assert.deepEqual(copy.prepare("SELECT * FROM vnext_core_records ORDER BY rowid").all(),
-        db.prepare("SELECT * FROM vnext_core_records ORDER BY rowid").all());
+        source.prepare("SELECT * FROM vnext_core_records ORDER BY rowid").all());
     } finally { copy.close(); }
   };
   at(7, 1);
@@ -959,6 +979,15 @@ function checkInterleavedReceipts(f: Fixture, sparse: boolean) {
     at(11, 2);
     assert.equal(changeScope(f, "exclude_personal_perspective", null).status, "excluded");
     replay(next, y, gate);
+    // The same edit committed after Y can also be sampled 1 ms before Y.
+    const earlier = new Database(saved);
+    try {
+      f.set(new Date(Date.parse(y.later_packet.generated_at) - 1).toISOString());
+      assert.equal(changeScope({ ...f, db: earlier }, "exclude_personal_perspective", null).scope_revision, 1);
+      at(11, 3);
+      replay(next, y, gate, earlier);
+      assert.equal(validateRecoveryCanonicalDatabaseV01(earlier).status, "valid");
+    } finally { earlier.close(); }
   }
   cases.push(sparse ? "interleaved_receipts_and_two_prior_acceptances" : "later_acceptance_and_dense_replay");
 }

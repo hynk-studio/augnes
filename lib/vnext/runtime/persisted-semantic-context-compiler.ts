@@ -1319,6 +1319,9 @@ function recordedOperatorSelection(
   empty: PersonalPerspectiveContextSelectionV01,
 ): PersonalPerspectiveContextSelectionV01 {
   const invalid = () => new Error("compiled_packet_replay_mismatch");
+  // Control writes compare revisions, not wall-clock order. Only the first
+  // and latest revision have an independently stored timestamp to compare.
+  const revisions = new Set<number>();
   let revision = 0;
   let latest: ExternalRefV01 | null = null;
   for (const ref of packet.compatibility.source_refs) {
@@ -1327,10 +1330,10 @@ function recordedOperatorSelection(
     const n = Number(ref.source_ref?.match(/^scope-revision:([1-9]\d*)$/)?.[1]);
     const at = ref.observed_at && parseStrictIsoTimestampV01(ref.observed_at);
     if (!scope.scope_revision || !scope.created_at || !scope.updated_at ||
-        !Number.isSafeInteger(n) || n > scope.scope_revision || typeof at !== "number" ||
-        at < Date.parse(scope.created_at) || at > Date.parse(scope.updated_at) ||
+        !Number.isSafeInteger(n) || n > scope.scope_revision || revisions.has(n) || typeof at !== "number" ||
         (n === 1 && ref.observed_at !== scope.created_at) ||
         (n === scope.scope_revision && ref.observed_at !== scope.updated_at)) throw invalid();
+    revisions.add(n);
     const expected = createPersonalPerspectiveScopeLineageRefV01({
       ...scope, scope_revision: n, updated_at: ref.observed_at!,
     });
@@ -1339,7 +1342,8 @@ function recordedOperatorSelection(
     if (n > revision) { revision = n; latest = ref; }
   }
   if (!latest) {
-    if (scope.created_at && Date.parse(scope.created_at) < Date.parse(packet.generated_at)) throw invalid();
+    // A later first edit cannot add a source to an immutable result. The
+    // caller still requires the exact stored packet and current own effects.
     return { ...empty, scope_status: "not_configured", scope_revision: null, scope_lineage_ref: null };
   }
   // Each edit after the first explicit choice must toggle inclusion.
