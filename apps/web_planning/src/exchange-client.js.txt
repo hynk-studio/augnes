@@ -660,11 +660,14 @@ async function refreshAfterDecision(record,field,notice){
 async function finishReturn(response){
   if(response.outcome!=='saved'||!response.saved?.return_use){
     const m=returnMarker;if(!m)return;
+    // A failed source read cannot make a known-expired ticket retryable.
+    // Keep checking for a saved result or evidence that release is safe.
+    if(response.ticket_expired)expiredReturn();
     let source=null;try{source=(await api('/api/work/'+m.choice.selection.source_head.work_id)).saved;}
     catch(e){if(e.message!=='work_erased'&&e.message!=='work_not_found')throw e;}
     const stale=source?.fingerprint!==m.choice.selection.source_head.fingerprint||response.head.fingerprint!==m.expected.fingerprint;
     if(stale){const last=await api('/api/work/'+m.work_id+'/resolve',{ticket:m.ticket});if(last.outcome==='saved')return finishReturn(last);}
-    if(!stale&&response.ticket_expired)return expiredReturn();
+    if(!stale&&response.ticket_expired)return;
     $('return-abandon').hidden=!stale;$('return-retry').hidden=stale;
     $('return-reenter-field').hidden=stale||!!returnPrepared||m.choice.decision!=='adapted';
     $('return-status').textContent=stale?'The original save was not recorded and its basis has changed. Release it before reassessing.':'No matching save observed. Only an explicit retry of this same ticket can save this draft.';return;
@@ -692,7 +695,6 @@ $('return-commit').onclick=()=>run(async()=>{
 function expiredReturn(){
   $('return-abandon').hidden=$('return-retry').hidden=$('return-reenter-field').hidden=true;
   $('return-status').textContent=expiredSaveNotice;
-  status(expiredSaveNotice);
 }
 async function saveReturnDecision(id,body){
   let result;

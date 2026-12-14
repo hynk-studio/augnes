@@ -127,9 +127,19 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   // The work link now restores the exact saved edition without a second click.
   assert.deepEqual(await c.eval("({work,goal:saved?.definition.goal,base:binding(saved),recovery:$('return-recovery').checkVisibility()})"),
     {work:before.work,goal,base:before.base,recovery:true});
-  // Simulate expiry, then use the real fixture's outcome read to check
-  // that a live ticket can still retry without losing its recovery marker.
-  c.beforeRequest={method:'POST',path:'/api/work/'+before.work+'/resolve',response:{status:200,data:{outcome:'unknown',saved:null,head:before.base,ticket_expired:true}}};
+  // A live retry must disappear as soon as expiry is known, even when
+  // the follow-up source read cannot establish whether release is safe.
+  await click(c,'return-resolve');await settled(c);assert(await c.eval("$('return-retry').checkVisibility()"));
+  const expiredOutcome={method:'POST',path:'/api/work/'+before.work+'/resolve',response:{status:200,data:{outcome:'unknown',saved:null,head:before.base,ticket_expired:true}}};
+  const sourceRead=await barrier(c,'/api/work/'+before.work);
+  c.beforeRequest=expiredOutcome;
+  await click(c,'return-resolve');await sourceRead.wait();
+  const retryWhileReading=await c.eval("$('return-retry').checkVisibility()");
+  await sourceRead.release('unavailable');assert.equal(c.beforeRequest,null);
+  assert(await c.eval("!!returnMarker&&$('return-retry').hidden&&$('return-reenter-field').hidden&&$('return-abandon').hidden&&$('return-resolve').checkVisibility()&&$('return-status').textContent.includes('expired')"));
+  assert.equal(retryWhileReading,false);
+  // Check a successful source read and restore the real live fixture.
+  c.beforeRequest=expiredOutcome;
   await click(c,'return-resolve');await settled(c);assert.equal(c.beforeRequest,null);
   assert(await c.eval("!!returnMarker&&$('return-retry').hidden&&$('return-abandon').hidden&&$('return-status').textContent.includes('expired')"));
   await click(c,'return-resolve');await settled(c);assert.equal(await c.eval("$('return-retry').checkVisibility()&&!$('return-abandon').checkVisibility()"),true);
