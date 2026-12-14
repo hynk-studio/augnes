@@ -1,4 +1,8 @@
-import { authoredPacketFollows, authoredPriorRef, replacesAuthoredSelection } from "./transition-packet-succession";
+import { requiresOrdinarySuccessor, transitionPacketOutputs } from "./transition-packet-succession";
+import {
+  resolveCurrentProjectWorkLineageV01,
+  readProjectWorkPacketLineagesV01,
+} from "./operator-pilot-project-continuity";
 import { SELECTED_SOURCE_INSPECTION, PROSPECTIVE_PREPARATION_PACKET } from "../prospective-agenda";
 import type Database from "better-sqlite3";
 import { assertProjectWorkPacketAppendFitsV01 } from "./project-work-packet-history";
@@ -49,6 +53,7 @@ import {
 import { readPersonalPerspectiveEffectiveScopeV01 } from "@/lib/vnext/persistence/project-control-store";
 import {
   assertProjectVerifyLifecyclePersistedStateSourceBoundWithReadSessionV01,
+  appliedStateCandidateBindingV01,
   createValidatedVNextSemanticTransitionRelationReadSessionV01,
   type ValidatedVNextSemanticTransitionRelationV01,
   type VNextSemanticTransitionRelationReadSessionV01,
@@ -366,13 +371,10 @@ export function compileTaskContextPacketFromPersistedSemanticStateInsideTransact
     throw new Error("persisted_context_compiler_transaction_required");
   }
   assertCompilerInputKeys(input);
-  return compileTaskContextPacketInternalV01(db, {
-    ...input,
-    generated_at: readVNextLocalRuntimeClockNowV01(
-      input.clock,
-      "task_context_packet_generated_at",
-    ),
-  });
+  const generated_at = readVNextLocalRuntimeClockNowV01(input.clock, "task_context_packet_generated_at");
+  // Roll back an unsuccessful post-insert check even if the surrounding
+  // transaction catches the refusal and continues with other work.
+  return db.transaction(() => compileTaskContextPacketInternalV01(db, { ...input, generated_at }))();
 }
 
 function compileTaskContextPacketInternalV01(
@@ -410,19 +412,25 @@ function compileTaskContextPacketInternalV01(
     readTransition,
   );
   assertVNextSemanticProjectionPresenceV01(db, input);
-  validatePersistedStateAndPriorSelections(
-    db,
-    transition,
-    currentStateEntries,
-    input.prior_packet,
-    readTransition,
-  );
   const laterPacket = buildLaterPacket(
     input,
     transition,
     resolvedPresentEffects,
     personalPerspectiveSelection,
     personalPerspectiveScopeResolution.canonical_project_scope,
+  );
+  // An exact retry cannot append. Prove the entire deterministic output
+  // before treating any unrelated selection as a historical snapshot.
+  const existing = readVNextCoreRecordV01(db, {
+    workspace_id: input.workspace_id, project_id: input.project_id,
+    record_kind: "task_context_packet", record_id: laterPacket.packet_id,
+  });
+  const exactReplay = existing !== null && existing.idempotency_key === null &&
+    existing.fingerprint === laterPacket.integrity.fingerprint &&
+    existing.created_at === laterPacket.generated_at &&
+    canonicalizeProtocolValueV01(existing.payload) === canonicalizeProtocolValueV01(laterPacket);
+  validatePersistedStateAndPriorSelections(
+    db, transition, currentStateEntries, input.prior_packet, readTransition, exactReplay,
   );
   const packetValidation = validateTaskContextPacketV01(laterPacket, {
     evaluated_at: input.generated_at,
@@ -501,22 +509,23 @@ function compileTaskContextPacketInternalV01(
     stored.created_at !== prior.generated_at ||
     canonicalizeProtocolValueV01(stored.payload) !== canonicalizeProtocolValueV01(prior)
   ) throw new Error("prior_task_context_packet_binding_mismatch");
-  // Exact replays add no row. A new semantic output must never create
-  // another immediate successor, including for a different receipt.
-  const receiptRef = canonicalizeProtocolValueV01(createStateTransitionReceiptLineageRefV01(transition.receipt));
-  const selections = new Set<string>();
-  assertProjectWorkPacketAppendFitsV01(db, laterPacket, (existing) => {
-    const contracts = existing.compatibility.source_contracts;
-    const compiled = contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01);
-    const competing = compiled
-      ? resolveImmediatePersistedSemanticPriorPacketV01({ packet: existing, prior_packets: [prior] }).status === "resolved"
-      : authoredPacketFollows(existing, prior) && !replacesAuthoredSelection(existing, transition.receipt);
-    if (competing) throw new Error("prior_task_context_packet_already_advanced");
-    if (compiled && !contracts.includes(VNEXT_BOUNDED_AUTOMATION_CONTEXT_COMPILER_VERSION_V01) &&
-        existing.compatibility.source_refs.some(ref => ref.ref_type === "state_transition_receipt" &&
-          canonicalizeProtocolValueV01(ref) === receiptRef)) selections.add(existing.packet_id);
-  });
-  assertReselectionExtendsHistory(db, prior, transition, selections);
+  // Inspect actual predecessors, including resumed work and the authorized
+  // source of a preparation. Inherited source lists are not parent pointers.
+  // The scope is read-only. Authorship is checked against recorded sessions.
+  const config = {
+    enabled: true as const, database_path: db.name, operator_id: "packet-lineage-read",
+    workspace_id: input.workspace_id, project_id: input.project_id,
+  };
+  assertProjectWorkPacketAppendFitsV01(db, laterPacket);
+  const lineages = readProjectWorkPacketLineagesV01(db, config);
+  if (!existing) {
+    const source = lineages.find(item => item.packet.packet_id === prior.packet_id);
+    if (source && requiresOrdinarySuccessor(source)) {
+      throw new Error("prior_task_context_packet_requires_ordinary_successor");
+    }
+  }
+  const conflict = () => new Error("prior_task_context_packet_already_advanced");
+  transitionPacketOutputs(db, lineages, transition.receipt, conflict, existing ? undefined : prior);
   const write = insertVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",
     record_id: laterPacket.packet_id,
@@ -538,6 +547,27 @@ function compileTaskContextPacketInternalV01(
   ) {
     throw new Error("persisted_task_context_packet_envelope_mismatch");
   }
+  if (write.status === "inserted") {
+    const after = readProjectWorkPacketLineagesV01(db, config);
+    const latest = transitionPacketOutputs(db, after, transition.receipt, conflict)?.latest;
+    if (!latest || latest.packet.packet_id !== laterPacket.packet_id ||
+        latest.packet.integrity.fingerprint !== laterPacket.integrity.fingerprint) throw conflict();
+    const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(after);
+    if (ambiguous || (current && current !== latest)) throw conflict();
+    if (!current) {
+      // A standalone Core store can carry foreign accepted-state references
+      // that the local operator cannot resolve. Require a unique structural
+      // tip there without making it current for local execution or handoff.
+      const foreign = laterPacket.selected_context.some(entry => entry.entry_kind === "accepted_state_ref" &&
+        entry.external_ref?.compatibility_namespace &&
+        entry.external_ref.compatibility_namespace !== VNEXT_LOCAL_SEMANTIC_STATE_NAMESPACE_V01);
+      if (personalPerspectiveScopeResolution.canonical_project_scope || !foreign ||
+          !after.every(edge => edge.lineage_kind === "semantic_transition" && !edge.automation_source_packet)) throw conflict();
+      const parents = new Set(after.map(edge => edge.prior_packet!.packet_id));
+      const leaves = after.filter(edge => !parents.has(edge.packet.packet_id));
+      if (leaves.length !== 1 || leaves[0] !== latest) throw conflict();
+    }
+  }
   return {
     status: write.status,
     later_packet: laterPacket,
@@ -547,53 +577,6 @@ function compileTaskContextPacketInternalV01(
     current_state_entries: currentStateEntries,
     personal_perspective_selection: personalPerspectiveSelection,
   };
-}
-
-// A correction can retire an authored path whose last packet has no child.
-// Selecting the same receipt there would create a second, disconnected tip.
-// Follow real parents even across edits that replace cumulative source refs.
-function assertReselectionExtendsHistory(
-  db: Database.Database, prior: TaskContextPacketV01, transition: ValidatedVNextSemanticTransitionRelationV01,
-  candidates: Set<string>,
-) {
-  if (!candidates.size) return;
-  const packetRecord = (record_id: string) => readVNextCoreRecordV01(db, {
-    workspace_id: prior.workspace_id, project_id: prior.project_id, record_kind: "task_context_packet", record_id,
-  });
-  const read = (ref: ExternalRefV01) => {
-    const record = packetRecord(ref.external_id);
-    if (!record || record.fingerprint !== ref.source_ref || record.created_at !== ref.observed_at)
-      throw new Error("prior_task_context_packet_binding_mismatch");
-    return record.payload as TaskContextPacketV01;
-  };
-  const parent = (packet: TaskContextPacketV01) => {
-    if (!packet.compatibility.source_contracts.includes(VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01)) {
-      const ref = authoredPriorRef(packet);
-      return ref && read(ref);
-    }
-    const result = resolveImmediatePersistedSemanticPriorPacketV01({
-      packet, prior_packets: persistedSemanticPriorPacketRefsV01(packet).map(read),
-    });
-    if (result.status !== "resolved") throw new Error("prior_task_context_packet_binding_mismatch");
-    return result.prior_packet;
-  };
-  const visited = new Set<string>();
-  for (let cursor: TaskContextPacketV01 | null = prior; cursor; cursor = parent(cursor)) {
-    if (visited.has(cursor.packet_id)) throw new Error("prior_task_context_packet_binding_mismatch");
-    visited.add(cursor.packet_id);
-    candidates.delete(cursor.packet_id);
-    if (!candidates.size) return;
-  }
-  // A carried receipt alone does not identify the author of another edge.
-  for (const id of candidates) {
-    const record = packetRecord(id);
-    if (!record) throw new Error("prior_task_context_packet_missing");
-    const packet = record.payload as TaskContextPacketV01;
-    const from = parent(packet);
-    if (!from || validateSemanticTransitionFullChainV01({
-      ...transition.eligibility_input, receipt: transition.receipt, prior_packet: from, later_packet: packet,
-    }).status === "valid") throw new Error("prior_task_context_packet_already_advanced");
-  }
 }
 
 function validatePriorPacket(
@@ -669,7 +652,10 @@ function resolvePersistedEffectStates(
       throw new Error("applied_semantic_state_projection_drift");
     }
     const state = loadValidatedProjectionState(db, projection, readTransition);
+    const stateCandidate = appliedStateCandidateBindingV01(transition);
     if (
+      !stateCandidate || state.source_candidate_id !== stateCandidate.candidate_id ||
+      state.source_candidate_fingerprint !== stateCandidate.candidate_fingerprint ||
       state.target_key !== targetKey ||
       canonicalizeProtocolValueV01(state.target_ref) !==
         canonicalizeProtocolValueV01(effect.target_ref) ||
@@ -711,6 +697,7 @@ function validatePersistedStateAndPriorSelections(
   currentEntries: VNextSemanticStateProjectionEntryV01[],
   priorPacket: TaskContextPacketV01,
   readTransition: VNextSemanticTransitionRelationReadSessionV01,
+  exactReplay: boolean,
 ): void {
   const affectedTargetKeys = new Set(
     transition.receipt.effects.map((effect) =>
@@ -771,14 +758,21 @@ function validatePersistedStateAndPriorSelections(
       throw new Error("prior_packet_local_semantic_state_snapshot_invalid");
     }
     const key = snapshotKey(entry.external_ref, entry.source_ref);
-    if (
-      !affectedBeforeSnapshots.has(key) &&
-      !currentProjectionSnapshots.has(key)
-    ) {
-      throw new Error("prior_packet_stale_local_semantic_state_selection");
-    }
     if (affectedBeforeSnapshots.has(key)) continue;
-    const receipt = sourceReceipts.get(key) ?? transition.receipt;
+    let receipt = sourceReceipts.get(key) ?? transition.receipt;
+    if (!currentProjectionSnapshots.has(key)) {
+      // The requested effects were checked against their current heads above.
+      // A different target may have changed since the original result. Still
+      // require its exact historical Transition, observation and snapshot.
+      const ref = entry.compatibility_source_ref;
+      if (!exactReplay || ref?.ref_type !== "state_transition_receipt" || !ref.source_ref) {
+        throw new Error("prior_packet_stale_local_semantic_state_selection");
+      }
+      receipt = readTransition({
+        transition_receipt_id: ref.external_id,
+        transition_receipt_fingerprint: ref.source_ref,
+      }).receipt;
+    }
     const effect = receipt.effects.find(
       (item) =>
         item.after_state.presence === "present" &&
@@ -926,6 +920,7 @@ function assertProjectionHeadAndReceipt(
     transition_receipt_fingerprint: head.source_transition_receipt_fingerprint,
   });
   const receipt = transition.receipt;
+  const stateCandidate = appliedStateCandidateBindingV01(transition);
   const effect = receipt.effects.find(
     (item) =>
       deriveVNextSemanticTargetKeyV01(item.target_ref) ===
@@ -938,8 +933,8 @@ function assertProjectionHeadAndReceipt(
       canonicalizeProtocolValueV01(projection.state_ref) ||
     receipt.source_proposal.proposal_id !== projection.source_proposal_id ||
     receipt.source_proposal.proposal_fingerprint !== projection.source_proposal_fingerprint ||
-    receipt.source_candidate.candidate_id !== projection.source_candidate_id ||
-    receipt.source_candidate.candidate_fingerprint !== projection.source_candidate_fingerprint ||
+    !stateCandidate || stateCandidate.candidate_id !== projection.source_candidate_id ||
+    stateCandidate.candidate_fingerprint !== projection.source_candidate_fingerprint ||
     transition.gate_record.intended_effects.find(
       (item) => item.target_key === projection.target_key,
     )?.expected_revision !== head.revision

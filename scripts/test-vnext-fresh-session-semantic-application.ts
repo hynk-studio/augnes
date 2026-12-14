@@ -1,3 +1,5 @@
+import { buildEpisodeDeltaProposalV01 } from "../lib/vnext/episode-delta-proposal";
+import { recordVNextOperatorPilotProposalRevisionV01 } from "../lib/vnext/runtime/operator-pilot-proposal-revision";
 import { insertLegacySemanticSiblingFixture } from "./legacy-semantic-sibling-fixture";
 import assert from "node:assert/strict";
 import {
@@ -67,7 +69,10 @@ import { applyCanonicalDatabaseMigrations } from "./canonical-database-migration
 import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
 import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
-import { compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
+import {
+  compileTaskContextPacketFromPersistedSemanticStateV01,
+  compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01,
+} from "../lib/vnext/runtime/persisted-semantic-context-compiler";
 import { PROJECT_WORK_HISTORY_READ_BUDGET_V01, readProjectWorkPacketHistoryV01 } from "../lib/vnext/runtime/project-work-packet-history";
 import { installZeroNetworkGuard } from "./test-harness-zero-network-guard.mjs";
 
@@ -439,10 +444,32 @@ function checkDirectPacketReplay(f: Fixture) {
     config: f.config, clock: f.clock,
   }).latest_compiled_packet?.packet_id;
   f.set("2026-07-11T09:04:01.000Z");
+  const beforeSelection = f.db.serialize();
   const next = compile(f.db, original.later_packet);
   assert.equal(next.status, "inserted");
   assert.equal(tip(), next.later_packet.packet_id);
   f.set("2026-07-11T09:04:02.000Z");
+  // Simulate another child becoming visible only at insertion. Catching
+  // the refusal inside the caller's transaction must leave no partial row.
+  const changed = new Database(beforeSelection);
+  try {
+    const row = f.db.prepare("SELECT * FROM vnext_core_records WHERE record_kind='task_context_packet' AND record_id=?")
+      .raw().get(next.later_packet.packet_id) as unknown[];
+    changed.exec("CREATE TEMP TABLE earlier AS SELECT * FROM vnext_core_records LIMIT 0");
+    changed.prepare("INSERT INTO earlier VALUES (" + row.map(() => "?").join(",") + ")").run(...row);
+    changed.exec(`CREATE TEMP TRIGGER insert_earlier AFTER INSERT ON vnext_core_records
+      WHEN NEW.record_kind='task_context_packet' AND NEW.record_id <> (SELECT record_id FROM earlier)
+      BEGIN INSERT INTO vnext_core_records SELECT * FROM earlier; END`);
+    changed.exec("BEGIN IMMEDIATE");
+    assert.throws(() => compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01(changed, {
+      workspace_id: f.config.workspace_id, project_id: f.config.project_id, prior_packet: original.later_packet,
+      transition_receipt_id: receipt.transition_receipt_id, transition_receipt_fingerprint: receipt.integrity.fingerprint,
+      expiry_policy: { mode: "explicit", expires_at: null }, clock: f.clock,
+    }), /prior_task_context_packet_already_advanced/);
+    assert(changed.inTransaction);
+    assert(beforeSelection.equals(changed.serialize()));
+    changed.exec("COMMIT");
+  } finally { changed.close(); }
   const replay = apply(f, original.session_admission.credential, gate);
   assert.equal(replay.status, "exact_replay");
   assert.equal(replay.packet_status, "exact_replay");
@@ -819,6 +846,22 @@ function checkInterleavedReceipts(f: Fixture, sparse: boolean) {
   };
   at(7, 1);
   replay(f, x, first);
+  replay(next, y, gate);
+  // Both actions must see the fork above Y, including the direct parent B.
+  const fork = new Database(db.serialize());
+  try {
+    insertLegacySemanticSiblingFixture(fork, x.later_packet);
+    const saved = fork.serialize();
+    for (const [subject, result, approval] of [[f, x, first], [next, y, gate]] as const) {
+      assert.throws(() => apply({ ...subject, db: fork }, result.session_admission.credential, approval.gate_record),
+        /operator_pilot_compiled_packet_replay_conflict/);
+      assert.throws(() => readVNextOperatorPilotProposalDurableLineageV01(fork, {
+        config, proposal: subject.proposal, clock,
+      }), /operator_pilot_workbench_lineage_packet_relation_ambiguous/);
+      assert(saved.equals(fork.serialize()), "Fork refusal must preserve both branches and the caller's nonce");
+    }
+  } finally { fork.close(); }
+
   if (sparse) {
     const extend = (prior_packet: TaskContextPacketV01, result: typeof x) =>
       compileTaskContextPacketFromPersistedSemanticStateV01(db, {
@@ -843,6 +886,57 @@ function checkInterleavedReceipts(f: Fixture, sparse: boolean) {
     assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
     replay(f, x, first);
     replay(next, y, gate);
+  } else {
+    // X was selected in B. A correction to X changes neither Y's current
+    // target nor the historical snapshot in the exact output of Y.
+    const third = { ...context, fixture_id: "correct-first", run_id: "run:correct-first" };
+    const time = { timeline_anchor_at: "2026-07-11T09:07:05.000Z" };
+    const run = buildSemanticReviewLoopRunReceiptFixture(third, y.later_packet, time);
+    const draft = buildSemanticReviewLoopProposalFixture(third, y.later_packet, run, {
+      primary_delta_type: "agent_plan_delta", ...time,
+    });
+    const candidate = draft.proposed_deltas[0]!;
+    candidate.target_refs = structuredClone(f.candidate.target_refs);
+    const correction = buildEpisodeDeltaProposalV01({ ...draft, authority_notes: draft.authority_summary.notes });
+    admitStructuredRunReceiptV01(db, run);
+    insertVNextCoreRecordV01(db, {
+      record_kind: "episode_delta_proposal", record_id: correction.proposal_id,
+      workspace_id: config.workspace_id, project_id: config.project_id,
+      fingerprint: correction.integrity.fingerprint, payload: correction,
+      created_at: correction.created_at, idempotency_key: null,
+    });
+    at(8);
+    const revised = recordVNextOperatorPilotProposalRevisionV01(db, {
+      config, credential: f.session(), clock, request: {
+        action: "revise", proposal_id: correction.proposal_id, proposal_fingerprint: correction.integrity.fingerprint,
+        candidate_id: candidate.candidate_id, candidate_fingerprint: createEpisodeDeltaCandidateFingerprintV01(candidate),
+        delta_type: "agent_plan_delta", operation: "revise", title: "Correct only the first plan",
+        proposed_state_summary: "Require a second review of the first plan.",
+        rationale_summary: "Keep the other plan unchanged.", uncertainties: [], limitations: ["No execution requested."],
+      },
+    }).proposal;
+    at(9);
+    const index = revised.proposed_deltas.findIndex(c => c.candidate_id === revised.operation_revision!.revised_candidate.candidate_id);
+    assert(index > 0);
+    const last = accept(y.later_packet, revised, index);
+    at(10);
+    const approved = authorize(last);
+    at(11);
+    const z = apply(last, approved.session_admission.credential, approved.gate_record);
+    assert.deepEqual(z.transition_receipt.effects.map(e => e.before_state), x.transition_receipt.effects.map(e => e.after_state));
+    assert.equal(validateRecoveryCanonicalDatabaseV01(db).status, "valid");
+    at(11, 1);
+    const saved = db.serialize();
+    assert.throws(() => apply(f, x.session_admission.credential, first.gate_record), /state_replay_conflict/);
+    replay(next, y, gate);
+    assert.throws(() => compileTaskContextPacketFromPersistedSemanticStateV01(db, {
+      workspace_id: config.workspace_id, project_id: config.project_id, prior_packet: packet,
+      transition_receipt_id: y.transition_receipt.transition_receipt_id,
+      transition_receipt_fingerprint: y.transition_receipt.integrity.fingerprint,
+      expiry_policy: { mode: "reuse_prior" }, clock,
+    }), /prior_packet_stale_local_semantic_state_selection/);
+    assert.equal(readCurrentProjectWorkPacketLineageV01(db, config)?.packet.packet_id, z.later_packet.packet_id);
+    assert(saved.equals(db.serialize()));
   }
   cases.push(sparse ? "interleaved_receipts_and_two_prior_acceptances" : "later_acceptance_and_dense_replay");
 }

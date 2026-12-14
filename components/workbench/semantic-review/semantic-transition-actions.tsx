@@ -151,6 +151,7 @@ export const SemanticTransitionActions = forwardRef<
   const [busyStep, setBusyStep] = useState<TransitionStepV01 | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const priorAdvanced = errorCode === "operator_pilot_prior_packet_already_advanced";
+  const needsSuccessor = errorCode === "operator_pilot_ordinary_successor_required";
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const requestInFlight = useRef(false);
   const previewButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -241,7 +242,7 @@ export const SemanticTransitionActions = forwardRef<
   }
 
   async function preparePreview(): Promise<SemanticTransitionPreviewPreparationResultV01> {
-    if (!selectedDecision || requestInFlight.current) {
+    if (!selectedDecision || needsSuccessor || requestInFlight.current) {
       return {
         status: "unavailable",
         public_observed_effect:
@@ -356,6 +357,7 @@ export const SemanticTransitionActions = forwardRef<
     if (
       !selectedDecision ||
       !previewResponse ||
+      needsSuccessor ||
       !previewReviewed ||
       requestInFlight.current ||
       !tryBeginOperatorMutation()
@@ -434,7 +436,7 @@ export const SemanticTransitionActions = forwardRef<
       !selectedDecision ||
       !confirmationResponse ||
       !priorPacket ||
-      priorAdvanced ||
+      priorAdvanced || needsSuccessor ||
       !gateReviewed ||
       requestInFlight.current ||
       !tryBeginOperatorMutation()
@@ -529,6 +531,12 @@ export const SemanticTransitionActions = forwardRef<
       onSessionInvalid(code);
       return;
     }
+    if (code === "operator_pilot_ordinary_successor_required") {
+      setPreviewResponse(null);
+      setConfirmationResponse(null);
+      setPreviewReviewed(false);
+      setGateReviewed(false);
+    }
     setErrorCode(code);
   }
 
@@ -541,7 +549,7 @@ export const SemanticTransitionActions = forwardRef<
   const laterPacket = applyResponse?.later_packet ?? null;
   const allBusy = busyStep !== null;
   const previewAvailable =
-    Boolean(selectedDecision) && !preview && !receipt && !allBusy;
+    Boolean(selectedDecision) && !preview && !receipt && !allBusy && !needsSuccessor;
   const ownerFocusStage:
     | "preview"
     | "preview_review"
@@ -549,7 +557,7 @@ export const SemanticTransitionActions = forwardRef<
     | "confirmation_review"
     | "application"
     | "unavailable" =
-    !selectedDecision || receipt || allBusy || priorAdvanced
+    !selectedDecision || receipt || allBusy || priorAdvanced || needsSuccessor
       ? "unavailable"
       : !preview
         ? "preview"
@@ -627,7 +635,7 @@ export const SemanticTransitionActions = forwardRef<
       data-vnext-transition-selected-decision-kind={selectedDecision?.decision ?? "none"}
       data-vnext-local-authentication="secret-possession-not-external-identity"
       data-ai-workplane-change-stage={
-        receipt
+        needsSuccessor ? "unavailable" : receipt
           ? "project_updated"
           : gate
             ? "apply_ready"
@@ -641,7 +649,7 @@ export const SemanticTransitionActions = forwardRef<
       <div className={styles.panelHeader}>
         <p className={styles.kicker}>Apply an approved change</p>
         <h2 id="apply-approved-change-title">
-          {receipt
+          {needsSuccessor ? "Create a follow-up task" : receipt
             ? "Project updated"
             : gate
               ? "Apply to project"
@@ -650,7 +658,7 @@ export const SemanticTransitionActions = forwardRef<
                 : "Review impact"}
         </h2>
         <p className={styles.copy}>
-          {receipt
+          {needsSuccessor ? "Your review is saved. A source review or preparation cannot apply this change directly." : receipt
             ? "The reviewed change is now reflected in saved project state."
             : gate
               ? "This is the step that changes saved project state."
@@ -702,12 +710,18 @@ export const SemanticTransitionActions = forwardRef<
               Your review is saved. This change could not be applied because the project has moved on.{" "}
               <a href={scopedHref("/")}>Open the current work</a> and review a new proposal based on it.
             </>
+          ) : needsSuccessor ? (
+            <>
+              <a href={scopedHref("/")}>Open the current work</a>. If a source review is still needed, check its
+              cost and authorize it separately. From the completed result, create a new task and review a new proposal.
+              The earlier approval does not carry over.
+            </>
           ) : errorCode}
         </p>
       ) : null}
       {statusMessage ? <p className={styles.success} role="status">{statusMessage}</p> : null}
 
-      {selectedDecision && !preview && !receipt ? (
+      {selectedDecision && !preview && !receipt && !needsSuccessor ? (
         <section
           className={styles.transitionStep}
           data-vnext-transition-step="preview"

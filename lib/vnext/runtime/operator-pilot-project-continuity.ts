@@ -28,6 +28,7 @@ import {
   canonicalizeProtocolValueV01,
   createProtocolSha256V01,
   parseStrictIsoTimestampV01,
+  uniqueProtocolValuesV01,
 } from "@/lib/vnext/protocol-primitives";
 import { validateEpisodeDeltaProposalV01 } from "@/lib/vnext/episode-delta-proposal";
 import { deriveOperationalFrictionProposalAdmissionIdentityV01 } from "@/lib/vnext/operational-friction-proposal";
@@ -54,6 +55,7 @@ import {
   validateSemanticTransitionFullChainV01,
 } from "@/lib/vnext/state-transition-eligibility";
 import {
+  appliedStateCandidateBindingV01,
   createValidatedVNextSemanticTransitionRelationReadSessionV01,
   loadValidatedVNextSemanticTransitionRelationV01,
   type VNextSemanticTransitionRelationReadSessionV01,
@@ -1036,6 +1038,7 @@ function validateCurrentSemanticState(
       transition_receipt_id: entry.source_transition_receipt_id,
       transition_receipt_fingerprint: entry.source_transition_receipt_fingerprint,
     });
+    const stateCandidate = appliedStateCandidateBindingV01(transition);
     const effect = transition.receipt.effects.find(
       (item) => deriveVNextSemanticTargetKeyV01(item.target_ref) === entry.target_key,
     );
@@ -1049,9 +1052,10 @@ function validateCurrentSemanticState(
       transition.receipt.source_proposal.proposal_id !== entry.source_proposal_id ||
       transition.receipt.source_proposal.proposal_fingerprint !==
         entry.source_proposal_fingerprint ||
-      transition.receipt.source_candidate.candidate_id !== entry.source_candidate_id ||
-      transition.receipt.source_candidate.candidate_fingerprint !==
-        entry.source_candidate_fingerprint
+      rebuilt.source_decision_id !== transition.decision.decision_id ||
+      rebuilt.source_decision_fingerprint !== transition.decision.integrity.fingerprint ||
+      !stateCandidate || stateCandidate.candidate_id !== entry.source_candidate_id ||
+      stateCandidate.candidate_fingerprint !== entry.source_candidate_fingerprint
     ) {
       throw continuityError("operator_pilot_semantic_state_receipt_drift", 422);
     }
@@ -1137,11 +1141,37 @@ export function readOperatorPacketProjectionV01(db: Database.Database, config: V
   return { records, transition: inspection };
 }
 
+/** The compiler, replay and detail readers must see the same direct edges
+ * as current work. Only display may resolve the historical overflow result.
+ * The caller owns the transaction. Never cache these inspections across writes. */
+export function readProjectWorkPacketLineagesV01(
+  db: Database.Database,
+  config: VNextLocalOperatorPilotConfigV01,
+  mode: "strict" | "display" = "strict",
+) {
+  if (!db.inTransaction) throw new Error("project_work_packet_snapshot_required");
+  const readers = packetLineageReadersInsideReadV01(db, config, mode);
+  return projectWorkPacketLineagesInsideReadV01(db, config, readers, mode).lineages;
+}
+
 function currentPacketInsideReadV01(
   db: Database.Database,
   config: VNextLocalOperatorPilotConfigV01,
   readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
   mode: "strict" | "display" = "strict",
+) {
+  const { lineages, separate } = projectWorkPacketLineagesInsideReadV01(db, config, readers, mode);
+  const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(lineages);
+  if (ambiguous || (separate && current !== separate))
+    throw continuityError("operator_pilot_current_packet_ambiguous", 409);
+  return current;
+}
+
+function projectWorkPacketLineagesInsideReadV01(
+  db: Database.Database,
+  config: VNextLocalOperatorPilotConfigV01,
+  readers: ReturnType<typeof packetLineageReadersInsideReadV01>,
+  mode: "strict" | "display",
 ) {
   readers.assertSchema();
   // Preserve the scoped lookup and idempotency check even for filtered
@@ -1152,6 +1182,10 @@ function currentPacketInsideReadV01(
     .filter(
       (packet) =>
         isStatelessTerminalSuccessor(packet) || isStatelessReplacement(packet) || packet.compatibility.source_contracts.includes(AUTHORED_SUCCESSOR_TASK_V01) ||
+        packet.compatibility.source_contracts.includes(PROSPECTIVE_PREPARATION_PACKET) ||
+        // Removing a compiler marker cannot hide a recorded predecessor.
+        packet.compatibility.source_refs.some(ref => ref.ref_type === "task_context_packet" &&
+          ref.compatibility_namespace === VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01) ||
         packet.compatibility.source_contracts.includes(
           VNEXT_PERSISTED_SEMANTIC_CONTEXT_COMPILER_VERSION_V01,
         ) ||
@@ -1165,10 +1199,7 @@ function currentPacketInsideReadV01(
     )
     .map((packet) => inspectLoadedLineageV01(db, { config }, packet, readers));
   if (projection?.transition) lineages.push(projection.transition);
-  const { current, ambiguous } = resolveCurrentProjectWorkLineageV01(lineages);
-  if (ambiguous || (projection?.transition && current !== projection.transition))
-    throw continuityError("operator_pilot_current_packet_ambiguous", 409);
-  return current;
+  return { lineages, separate: projection?.transition };
 }
 
 function validateCompiledPacketLineage(
@@ -1184,6 +1215,11 @@ function validateCompiledPacketLineage(
     )
   ) {
     throw continuityError("operator_pilot_handoff_packet_not_compiled", 409);
+  }
+  // Normalization must not hide duplicate raw compiler references.
+  const refs = packet.compatibility.source_refs;
+  if (uniqueProtocolValuesV01(refs).length !== refs.length) {
+    throw continuityError("operator_pilot_compiled_packet_lineage_invalid", 422);
   }
   const priorRefs = packet.compatibility.source_refs.filter(
     (ref) =>

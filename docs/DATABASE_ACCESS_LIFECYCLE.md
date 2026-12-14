@@ -144,14 +144,49 @@ Open the current work and review a new proposal for the remaining change.
 No decision or authorization carries over automatically.
 
 A retry of a completed action returns its original direct result when its
-effect remains current. Review can show a newer packet for the same receipt
-after later selections. Both readers trace the exact predecessor on each
-step, even when other receipts occur between two selections.
+own effects remain current. Review can show a newer packet for the same
+receipt after later selections. An unrelated correction may make an older
+packet stale for new work while its original result remains readable.
+Every new selection still requires current local state and exact provenance.
 
-For a historical fork, keep the complete original and the last verified
-backup separate. Compare both branches and subsequent approvals and
-withdrawals in isolation before choosing a recovery point. Neither branch
-order nor the newest timestamp establishes which decision to retain.
+A task authored after a terminal source review, linked work after an unknown
+dispatch, and a separately authorized preparation each advance their exact
+source packet. A preparation may carry an older receipt without producing
+another result for it. None of these three packets can be the direct source
+of a new project change. The review is retained. Preview, confirmation and
+application return HTTP 409 (`operator_pilot_ordinary_successor_required`).
+
+- For a source review, check the current sources and cost and authorize a
+  separate run if needed. Keep any earlier unknown cost and effects open.
+- For a preparation, use the result of the authorized host wake. The grant
+  covers only that preparation. A pending wake or an unresolved outcome
+  provides no completed result.
+- From an eligible completed result, create a follow-up task. Review a fresh
+  proposal on that task and confirm its impact separately. Existing warnings
+  and restrictions still apply.
+
+### Recovering a conflicting packet history
+
+An older writer could save two children of one packet, or save a semantic
+result carrying a source-review authorship marker without its matching key.
+The inconsistency can prevent startup and backup even when SQLite integrity
+and foreign keys are sound. A retry below a fork cannot select a branch.
+
+1. Stop writes and preserve the complete original database with its journal
+   files, the last verified backup and the required project files separately.
+   Retain the failed verification result. Do not edit the ledger, strip a
+   marker, reissue a grant or overwrite a backup.
+2. On isolated copies, compare each child's exact predecessor ID and
+   fingerprint, the authoring request or work and grant, receipts, later
+   approvals, withdrawals, results and unresolved effects. Timestamps and
+   successful retries cannot establish which branch to retain.
+3. Restore a verified checkpoint into a separate target. Check the selected
+   backup, canonical validation, current work, proposal detail and restart.
+   Compare changes after the checkpoint and obtain an explicit recovery
+   decision before replacing an installation or discarding later work.
+4. If no checkpoint passes or neither branch can be established, retain the
+   originals and leave recovery pending for a separately reviewed repair.
+   This release does not reconcile conflicting rows or resume execution.
 
 ### Reading a previously committed semantic result
 

@@ -1,6 +1,7 @@
 import { createRecoveryBackup, RECOVERY_DATABASE_PAYLOAD } from "./recovery-backup.mjs";
 import { inspectRecoveryDatabaseFile } from "./runtime-database-bootstrap.mjs";
 import assert from "node:assert/strict";
+import { applyBeforeSpecialSuccessor } from "./semantic-successor-checks";
 import { mkdtempSync, mkdirSync, realpathSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -223,7 +224,7 @@ function pure() {
   assert.equal(projectProspectiveConditionPreview(full, at(10_000))!.clocks.conditions.length, 9);
 }
 
-async function testHost(hostCase: "disqualified" | "standard") {
+async function testHost(hostCase: "disqualified" | "semantic" | "standard") {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-prospective-")));
   let host: ProspectiveReentryHost | null = null;
   let db: Database.Database | null = null;
@@ -250,7 +251,7 @@ async function testHost(hostCase: "disqualified" | "standard") {
       goal: "Prepare a source-grounded release recommendation", success_criteria: ["Inspect both selected prerequisites"], non_goals: ["Do not publish or deploy"] } });
     assert.equal(initial.packet.capability_grant, null);
     cookie = `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${initial.session_admission.cookie_value}`;
-    const selectedAgenda = hostCase === "disqualified"
+    const selectedAgenda = hostCase !== "standard"
       ? { ...agenda, inspections: [{ ...agenda.inspections[0]!, contains: "approved" }, agenda.inspections[1]!] }
       : agenda;
     const selectedNotes = entries(selectedAgenda);
@@ -283,6 +284,14 @@ async function testHost(hostCase: "disqualified" | "standard") {
     assert(!("decision_criteria" in sealed(packet.generated_at)));
     assert.equal(hash(canonical(sealed(packet.generated_at))), hash(canonical(sealed(current))));
     assert.notEqual(sealed(at(60_001)).suggested_next_action, sealed(current).suggested_next_action);
+    const change = hostCase === "semantic"
+      ? applyBeforeSpecialSuccessor(db, config, credential, now,
+          ms => { current = new Date(Date.parse(current) + ms).toISOString(); })
+      : null;
+    if (change) {
+      cookie = VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01 + "=" + change.session_admission.cookie_value;
+      credential = credentialFromCookie();
+    }
     const control = readProjectAutomationControlV01(db, scope);
     mutateProjectControlV01(db, { ...scope, action: "enable_automation", expected_active_project_id: scope.project_id,
       expected_active_selection_revision: active.selection_revision, expected_control_revision: control?.revision ?? null }, { now });
@@ -303,7 +312,7 @@ async function testHost(hostCase: "disqualified" | "standard") {
     const environment = { NODE_ENV: "test" as const, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
       AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: scope.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: scope.project_id,
       AUGNES_VNEXT_OPERATOR_ID: config.operator_id, AUGNES_DB_PATH: config.database_path };
-    if (hostCase === "disqualified") {
+    if (hostCase !== "standard") {
       const preparation = { host_fingerprint: prospectiveHostFingerprint(), agenda_ref: input.source_ref };
       const request = prospectiveAuthorizationPreview(db, { config, ...preparation, at: current });
       const authorized = authorizeProspectiveInspection(db, { config, credential, clock: { now }, ...preparation, request });
@@ -328,6 +337,7 @@ async function testHost(hostCase: "disqualified" | "standard") {
       const outcome = { action: judgment.action, phase: state.phase, next_wake_at: state.next_wake_at, active_agendas: activeAgendas };
       assert.deepEqual(outcome, { action: "withdraw", phase: "stopped", next_wake_at: null, active_agendas: 0 });
       assert.deepEqual(await host.wake(), { status: "stopped", state });
+      change?.check("bounded_preparation", credentialFromCookie());
       // Change only what the alternative requires. Both follow-up packets cite the same inspection receipt.
       const executionRecords = () => listVNextCoreRecordsV01(db!, { ...scope, record_kinds: ["capability_grant", "run_receipt"], limit: 128 });
       const beforeReview = executionRecords();
@@ -601,6 +611,8 @@ async function testHost(hostCase: "disqualified" | "standard") {
 }
 async function main() {
   pure();
+  await testHost("semantic");
+  if (process.argv.includes("--semantic-only")) return;
   await testHost("disqualified");
   if (!process.argv.includes("--disqualified-only")) await testHost("standard");
 }

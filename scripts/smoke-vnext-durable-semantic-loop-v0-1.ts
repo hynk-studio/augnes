@@ -2504,6 +2504,13 @@ function runContextCompilerCoverage(
       ),
       "non-local compatibility accepted-state selection remains unrelated and preserved",
     );
+    const compatibilityPacket = nonLocalCompiled.later_packet;
+    const observed = inspectVNextOperatorPilotPacketLineageV01(nonLocal.database, {
+      config: { enabled: true, database_path: nonLocal.database.name, operator_id: "compatibility-reader",
+        workspace_id: compatibilityPacket.workspace_id, project_id: compatibilityPacket.project_id },
+      packet_id: compatibilityPacket.packet_id, packet_fingerprint: compatibilityPacket.integrity.fingerprint,
+    });
+    assert.equal(observed.projection_current, false, "Preservation cannot confer local currentness");
 
     for (const operation of ["replace", "supersede", "retract"] as const) {
       const opened = openDatabase(operation);
