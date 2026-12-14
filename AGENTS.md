@@ -93,10 +93,14 @@ compatibility, or runtime behavior.
 
 ### Joint method improvement
 
-Contributors may change the method within the task's scope and budget. When
-claiming an improvement, compare the relevant behavior, cost or user outcome
-and explain what the observation supports. For a formal usefulness evaluation,
-use the [method-improvement evidence guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence).
+Contributors may change the method within the task's scope and budget. Before
+an experiment, name the decision it could change and check that the task can
+distinguish the claim from a plausible alternative. When claiming improvement,
+compare the relevant behavior, cost or user outcome. Record what changed,
+what was verified and what remains undecided. Reuse existing evidence and
+match [the evaluation](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#designing-an-experiment-around-a-decision)
+to the claim. The [method-improvement guidance](docs/vnext/04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence)
+governs formal usefulness comparisons.
 
 ### Task delegation and execution accounting
 

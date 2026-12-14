@@ -722,6 +722,22 @@ Recurring research/development operators and contributors are initial example
 cases, not an admission list or established product-market fit. Read-only,
 fixed-function and one-time participants remain within the product scope.
 
+### Research pilot for experiment review
+
+Use the next suitable design review to investigate whether presenting
+[04's decision questions](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#review-prompt-pilot)
+at review time changes a real recommendation. Start with decision-preserving
+compression for the changing report (LT02) when that work needs review.
+Two other opportunities are screening purpose-adaptive world-model tasks
+before a larger comparison and deciding whether a continuity regression
+check needs any follow-up. Use new unresolved decisions in each setting.
+
+Keep the outcome with the source task and link any resulting change in
+code, instructions or evaluation to its subsequent check. Decide whether
+to retain, narrow or drop the prompt under 04. This is a research proposal.
+Current and Next work, completed reviews, regression baselines, execution
+permissions and allocations remain unchanged.
+
 ### Applying project continuity to existing work
 
 Apply the [project continuity foundation](./01_AUGNES_VNEXT_MASTERPLAN.md#project-continuity-in-ordinary-work)
