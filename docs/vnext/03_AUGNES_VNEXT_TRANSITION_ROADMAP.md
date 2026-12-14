@@ -2120,6 +2120,15 @@ longer/structurally different tasks only when it resolves a concrete remaining
 question. Methods remain revisable within the existing assignment; this
 refinement launches no SFT or runtime work and adds no attempt cap or phase.
 
+When a successor spends several turns finding evidence, ask what each
+read made possible. A note may name two independent sources, or the first
+source may be the only way to discover the second. Test whether retaining
+a permitted source link or a verified intermediate result reduces the
+[lookup rounds needed to resume work](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#lookup-rounds-during-re-entry)
+within the same budget. Start with an existing correction or handoff case.
+Keep the simpler route if batching known reads suffices or the extra
+preparation and revalidation outweigh the benefit.
+
 Keep stable navigation/method guidance distinct from mutable state, source revisions
 and access/approval conditions. Preserve mandatory packet material and relevant
 condition/correction/counterevidence groups. Disclose coverage and omissions, retaining

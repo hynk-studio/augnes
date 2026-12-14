@@ -1414,6 +1414,41 @@ experience-presence/absence contrast asks a different question. Choose the
 contrast needed for the claim, not an automatic factorial design. Report
 remaining exposure, selection and causal limits even when both paths complete.
 
+#### Lookup rounds during re-entry
+
+When a lookup delay matters, separate three questions. Does the authorized
+record distinguish the required actions?
+Can the successor find the evidence through the available entry points?
+Can it apply the right revision to every affected output within budget?
+Record the first gap. Preserve required uncertainty, counterevidence and
+authority checks even if a shorter route seems available.
+
+For a bounded replay, start with the handed-off material at round zero.
+At each round, request the permitted missing sources already identifiable
+for unresolved conditions. A source revealed by a response can first be
+requested in the next round. Compare one read at a time with batching
+those known reads. Then vary the retained links with scheduling fixed.
+For example, a reprint and its original may take two rounds if only the
+reprint names the original, or one if both addresses are available.
+An address supports discovery only. Check the original, its revision,
+applicability and any withdrawal before reuse. Keep evaluator-only
+dependencies separate as an idealized comparison.
+
+Match access, worker, tool limits and total budget. Charge the retained
+links to the input budget. If depth still matters, vary chain length and
+available context separately. Count cases correctly resolved by each
+round limit, including zero, over all assigned cases.
+Report newly resolved conditions per round, total reads, elapsed time,
+index preparation and refresh, and propagation of stale intermediate
+results. Separate waits for review from waits for sources. Keep failures
+and justified holds visible. Group variants by source case. Use fresh
+events hidden at selection time for transfer claims.
+
+The [random-graph Sudoku study](https://arxiv.org/abs/2612.12049v1)
+(Section IV and Appendix I) motivates the question. These lookup rounds
+describe a retrieval procedure. They establish neither model reasoning
+depth nor a phase transition in Augnes. This diagnostic adds no new gate.
+
 #### Conditional sufficiency and selective reconsideration
 
 Within assigned L1 work, select this contrast when stopping or later reconsideration
