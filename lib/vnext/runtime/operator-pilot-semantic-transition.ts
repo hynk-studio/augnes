@@ -50,6 +50,7 @@ import {
 } from "@/lib/vnext/runtime/operator-pilot-review-window-config-v0-1";
 import {
   compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01,
+  readOperatorCompiledPacketReplayV01,
   type CompileTaskContextPacketFromPersistedSemanticStateResultV01,
 } from "@/lib/vnext/runtime/persisted-semantic-context-compiler";
 import {
@@ -1498,34 +1499,13 @@ function compileLaterPacketInsideTransactionV01(
     input.prior_packet,
   ) : null;
   if (existing) {
-    const replay =
-      compileTaskContextPacketFromPersistedSemanticStateInsideTransactionV01(
-        db,
-        {
-          workspace_id: input.config.workspace_id,
-          project_id: input.config.project_id,
-          prior_packet: input.prior_packet,
-          transition_receipt_id: input.transition_receipt_id,
-          transition_receipt_fingerprint:
-            input.transition_receipt_fingerprint,
-          expiry_policy: {
-            mode: "explicit",
-            expires_at: existing.expires_at,
-          },
-          clock: { now: () => existing.generated_at },
-        },
-      );
-    if (
-      replay.status !== "exact_replay" ||
-      canonicalizeProtocolValueV01(replay.later_packet) !==
-        canonicalizeProtocolValueV01(existing)
-    ) {
-      throw transitionError(
-        "operator_pilot_compiled_packet_replay_conflict",
-        409,
-      );
+    try {
+      return readOperatorCompiledPacketReplayV01(db, input.prior_packet, input.transition.receipt, existing);
+    } catch (error) {
+      if (error instanceof Error && error.message === "compiled_packet_replay_mismatch")
+        throw transitionError("operator_pilot_compiled_packet_replay_conflict", 409);
+      throw error;
     }
-    return replay;
   }
   const generatedAt = readVNextLocalRuntimeClockNowV01(
     input.clock,

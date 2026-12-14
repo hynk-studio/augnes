@@ -32,6 +32,7 @@ import {
   normalizeLocalProjectRootRefV01,
 } from "../lib/vnext/persistence/project-identity-registry";
 import { defineInitialProjectWorkV01 } from "../lib/vnext/runtime/project-work-initialization";
+import { mutateProjectControlV01 } from "../lib/vnext/persistence/project-control-store";
 import { selectActiveProjectV01 } from "../lib/vnext/persistence/project-lifecycle-registry";
 import { createEpisodeDeltaCandidateFingerprintV01 } from "../lib/vnext/review-decision";
 import {
@@ -291,6 +292,7 @@ function prepareFixture(source: Source = "generic") {
     config,
     clock,
     set,
+    selection,
     sessions,
     environment,
     exchangeSession,
@@ -419,6 +421,15 @@ function putPacket(db: Database.Database, packet: TaskContextPacketV01, key: str
   return packetBytes(packet);
 }
 
+function changeScope(f: Fixture, action: "include_personal_perspective" | "exclude_personal_perspective", revision: number | null) {
+  return mutateProjectControlV01(f.db, {
+    workspace_id: f.config.workspace_id, project_id: f.config.project_id,
+    expected_active_project_id: f.config.project_id,
+    expected_active_selection_revision: f.selection.selection_revision,
+    expected_control_revision: revision, action,
+  }, f.clock).personal_perspective!;
+}
+
 function checkDirectPacketReplay(f: Fixture) {
   applyCanonicalDatabaseMigrations(f.db);
   const session = fresh(f);
@@ -427,6 +438,7 @@ function checkDirectPacketReplay(f: Fixture) {
   const confirmed = confirm(f, session, preview);
   const gate = confirmed.gate_record;
   f.set("2026-07-11T09:04:00.000Z");
+  assert.equal(changeScope(f, "include_personal_perspective", null).scope_revision, 1);
   const original = apply(f, confirmed.session_admission.credential, gate);
   assert.equal(original.status, "applied");
   const receipt = original.transition_receipt;
@@ -444,8 +456,14 @@ function checkDirectPacketReplay(f: Fixture) {
     config: f.config, clock: f.clock,
   }).latest_compiled_packet?.packet_id;
   f.set("2026-07-11T09:04:01.000Z");
+  assert.equal(changeScope(f, "exclude_personal_perspective", 1).scope_revision, 2);
   const beforeSelection = f.db.serialize();
   const next = compile(f.db, original.later_packet);
+  assert.equal(next.personal_perspective_selection.scope_status, "excluded");
+  assert.equal(next.personal_perspective_selection.scope_revision, 2);
+  assert.equal(next.personal_perspective_selection.eligible_selected_count, 0);
+  assert(next.later_packet.compatibility.source_refs.some(r => r.source_ref === "scope-revision:2"));
+  assert(!original.later_packet.compatibility.source_refs.some(r => r.source_ref === "scope-revision:2"));
   assert.equal(next.status, "inserted");
   assert.equal(tip(), next.later_packet.packet_id);
   f.set("2026-07-11T09:04:02.000Z");
@@ -937,6 +955,10 @@ function checkInterleavedReceipts(f: Fixture, sparse: boolean) {
     }), /prior_packet_stale_local_semantic_state_selection/);
     assert.equal(readCurrentProjectWorkPacketLineageV01(db, config)?.packet.packet_id, z.later_packet.packet_id);
     assert(saved.equals(db.serialize()));
+    // A change of scope does not retroactively add a context source to Y.
+    at(11, 2);
+    assert.equal(changeScope(f, "exclude_personal_perspective", null).status, "excluded");
+    replay(next, y, gate);
   }
   cases.push(sparse ? "interleaved_receipts_and_two_prior_acceptances" : "later_acceptance_and_dense_replay");
 }

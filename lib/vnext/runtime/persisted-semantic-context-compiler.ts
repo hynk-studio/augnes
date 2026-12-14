@@ -1,11 +1,11 @@
-import { requiresOrdinarySuccessor, transitionPacketOutputs } from "./transition-packet-succession";
+import { assertAutomationSuccession, requiresOrdinarySuccessor, transitionPacketOutputs } from "./transition-packet-succession";
 import {
   resolveCurrentProjectWorkLineageV01,
   readProjectWorkPacketLineagesV01,
 } from "./operator-pilot-project-continuity";
 import { SELECTED_SOURCE_INSPECTION, PROSPECTIVE_PREPARATION_PACKET } from "../prospective-agenda";
 import type Database from "better-sqlite3";
-import { assertProjectWorkPacketAppendFitsV01 } from "./project-work-packet-history";
+import { assertProjectWorkPacketAppendFitsV01, readProjectWorkPacketHistoryV01 } from "./project-work-packet-history";
 
 import {
   readVNextLocalRuntimeClockNowV01,
@@ -32,6 +32,7 @@ import {
   canonicalizeProtocolValueV01,
   compareExternalRefsV01,
   normalizeExternalRefPrimitiveV01,
+  parseStrictIsoTimestampV01,
   uniqueProtocolValuesV01,
 } from "@/lib/vnext/protocol-primitives";
 import {
@@ -47,7 +48,9 @@ import {
 import { validateVNextAutomationWorkSourceV01 } from "@/lib/vnext/persistence/bounded-automation-authority";
 import { createLocalProjectRootCriterionVerificationPlanV01 } from "@/lib/vnext/automation/local-project-root-verification-profile";
 import {
+  createPersonalPerspectiveScopeLineageRefV01,
   isPersonalPerspectiveSelectedEntryV01,
+  PROJECT_CONTROLS_CONTEXT_LINEAGE_NAMESPACE_V01,
   selectPersonalPerspectiveContextV01,
 } from "@/lib/vnext/project-controls/project-controls";
 import { readPersonalPerspectiveEffectiveScopeV01 } from "@/lib/vnext/persistence/project-control-store";
@@ -202,6 +205,8 @@ export function buildBoundedAutomationTaskContextPacketV01(input: BoundedAutomat
   if (
     input.work.workspace_id !== input.workspace_id ||
     input.work.project_id !== input.project_id ||
+    input.work.source_packet.packet_id !== input.source_packet.packet_id ||
+    input.work.source_packet.packet_fingerprint !== input.source_packet.integrity.fingerprint ||
     input.grant.workspace_id !== input.workspace_id ||
     input.grant.project_id !== input.project_id ||
     input.grant.work_source_ref.external_id !== input.work.work_id ||
@@ -308,9 +313,62 @@ export function buildBoundedAutomationTaskContextPacketV01(input: BoundedAutomat
   return packet;
 }
 
-export function compileBoundedAutomationTaskContextPacketV01(db: Database.Database, input: BoundedAutomationPacketInput): CompileBoundedAutomationTaskContextPacketResultV01 {
+function lineageScope(db: Database.Database, packet: TaskContextPacketV01) {
+  return {
+    enabled: true as const, database_path: db.name, operator_id: "packet-lineage-read",
+    workspace_id: packet.workspace_id, project_id: packet.project_id,
+  };
+}
+
+function assertStoredPrior(db: Database.Database, prior: TaskContextPacketV01) {
+  const stored = readVNextCoreRecordV01(db, {
+    workspace_id: prior.workspace_id, project_id: prior.project_id,
+    record_kind: "task_context_packet", record_id: prior.packet_id,
+  });
+  if (!stored) throw new Error("prior_task_context_packet_missing");
+  if (
+    stored.fingerprint !== prior.integrity.fingerprint ||
+    stored.created_at !== prior.generated_at ||
+    canonicalizeProtocolValueV01(stored.payload) !== canonicalizeProtocolValueV01(prior)
+  ) throw new Error("prior_task_context_packet_binding_mismatch");
+}
+
+export function compileBoundedAutomationTaskContextPacketV01(
+  db: Database.Database, input: BoundedAutomationPacketInput,
+): CompileBoundedAutomationTaskContextPacketResultV01 {
   assertVNextDurableSemanticStoreSchemaV01(db);
   const packet = buildBoundedAutomationTaskContextPacketV01(input);
+  return db.transaction(() => {
+    const source = input.source_packet;
+    const config = lineageScope(db, source);
+    assertProjectWorkPacketAppendFitsV01(db, packet);
+    // The standalone protocol compiler can materialize a single packet in
+    // an empty Core store without a project registry. This cannot extend
+    // any stored project history or compete with an existing child.
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vnext_project_identities'").get() &&
+        readProjectWorkPacketHistoryV01(db, config).every(row => row.record_id === packet.packet_id)) {
+      return writeBoundedPacket(db, packet);
+    }
+    assertStoredPrior(db, source);
+    const existing = readVNextCoreRecordV01(db, {
+      ...config, record_kind: "task_context_packet", record_id: packet.packet_id,
+    });
+    const history = readProjectWorkPacketLineagesV01(db, config);
+    assertAutomationSuccession(db, history, source, existing ? packet : null);
+    if (!existing && resolveCurrentProjectWorkLineageV01(history).current?.packet.packet_id !== source.packet_id)
+      throw new Error("prior_task_context_packet_already_advanced");
+    const write = writeBoundedPacket(db, packet);
+    if (write.status === "inserted") {
+      const after = readProjectWorkPacketLineagesV01(db, config);
+      assertAutomationSuccession(db, after, source, packet);
+      if (resolveCurrentProjectWorkLineageV01(after).current?.packet.packet_id !== packet.packet_id)
+        throw new Error("prior_task_context_packet_already_advanced");
+    }
+    return write;
+  }).immediate();
+}
+
+function writeBoundedPacket(db: Database.Database, packet: TaskContextPacketV01) {
   const write = insertVNextCoreRecordV01(db, {
     record_kind: "task_context_packet",
     record_id: packet.packet_id,
@@ -377,19 +435,41 @@ export function compileTaskContextPacketFromPersistedSemanticStateInsideTransact
   return db.transaction(() => compileTaskContextPacketInternalV01(db, { ...input, generated_at }))();
 }
 
+/** Verify an operator result without issuing a new selection or writing a packet.
+ * Operator application never supplies personal context candidates. */
+export function readOperatorCompiledPacketReplayV01(
+  db: Database.Database,
+  prior: TaskContextPacketV01,
+  receipt: StateTransitionReceiptV01,
+  original: TaskContextPacketV01,
+) {
+  if (!db.inTransaction) throw new Error("persisted_context_compiler_transaction_required");
+  return compileTaskContextPacketInternalV01(db, {
+    workspace_id: prior.workspace_id, project_id: prior.project_id, prior_packet: prior,
+    transition_receipt_id: receipt.transition_receipt_id,
+    transition_receipt_fingerprint: receipt.integrity.fingerprint,
+    generated_at: original.generated_at,
+    expiry_policy: { mode: "explicit", expires_at: original.expires_at },
+  }, original);
+}
+
 function compileTaskContextPacketInternalV01(
   db: Database.Database,
   input: ResolvedCompileTaskContextPacketInputV01,
+  original?: TaskContextPacketV01,
 ): CompileTaskContextPacketFromPersistedSemanticStateResultV01 {
   validatePriorPacket(input.prior_packet, input.workspace_id, input.project_id);
   const personalPerspectiveScopeResolution =
     readCompilerPersonalPerspectiveScope(db, input);
-  const personalPerspectiveSelection = selectPersonalPerspectiveContextV01({
+  const selection = selectPersonalPerspectiveContextV01({
     workspace_id: input.workspace_id,
     project_id: input.project_id,
     scope: personalPerspectiveScopeResolution.scope,
     candidates: input.personal_perspective_candidates ?? [],
   });
+  const personalPerspectiveSelection = original && personalPerspectiveScopeResolution.canonical_project_scope
+    ? recordedOperatorSelection(original, personalPerspectiveScopeResolution.scope, selection)
+    : selection;
   // This invocation has finished reading the caller's clock and owns one
   // synchronous validation interval inside the caller's transaction. Reuse
   // exact immutable sources only until the packet insertion below: no writes
@@ -429,6 +509,10 @@ function compileTaskContextPacketInternalV01(
     existing.fingerprint === laterPacket.integrity.fingerprint &&
     existing.created_at === laterPacket.generated_at &&
     canonicalizeProtocolValueV01(existing.payload) === canonicalizeProtocolValueV01(laterPacket);
+  if (original && (!exactReplay ||
+      canonicalizeProtocolValueV01(laterPacket) !== canonicalizeProtocolValueV01(original))) {
+    throw new Error("compiled_packet_replay_mismatch");
+  }
   validatePersistedStateAndPriorSelections(
     db, transition, currentStateEntries, input.prior_packet, readTransition, exactReplay,
   );
@@ -499,23 +583,11 @@ function compileTaskContextPacketInternalV01(
   // The caller may hold a perfectly valid packet from a different copy of
   // this project. Bind it to the immutable row in this write transaction.
   const prior = input.prior_packet;
-  const stored = readVNextCoreRecordV01(db, {
-    workspace_id: input.workspace_id, project_id: input.project_id,
-    record_kind: "task_context_packet", record_id: prior.packet_id,
-  });
-  if (!stored) throw new Error("prior_task_context_packet_missing");
-  if (
-    stored.fingerprint !== prior.integrity.fingerprint ||
-    stored.created_at !== prior.generated_at ||
-    canonicalizeProtocolValueV01(stored.payload) !== canonicalizeProtocolValueV01(prior)
-  ) throw new Error("prior_task_context_packet_binding_mismatch");
+  assertStoredPrior(db, prior);
   // Inspect actual predecessors, including resumed work and the authorized
   // source of a preparation. Inherited source lists are not parent pointers.
   // The scope is read-only. Authorship is checked against recorded sessions.
-  const config = {
-    enabled: true as const, database_path: db.name, operator_id: "packet-lineage-read",
-    workspace_id: input.workspace_id, project_id: input.project_id,
-  };
+  const config = lineageScope(db, prior);
   assertProjectWorkPacketAppendFitsV01(db, laterPacket);
   const lineages = readProjectWorkPacketLineagesV01(db, config);
   if (!existing) {
@@ -526,16 +598,18 @@ function compileTaskContextPacketInternalV01(
   }
   const conflict = () => new Error("prior_task_context_packet_already_advanced");
   transitionPacketOutputs(db, lineages, transition.receipt, conflict, existing ? undefined : prior);
-  const write = insertVNextCoreRecordV01(db, {
-    record_kind: "task_context_packet",
-    record_id: laterPacket.packet_id,
-    workspace_id: laterPacket.workspace_id,
-    project_id: laterPacket.project_id,
-    fingerprint: laterPacket.integrity.fingerprint,
-    idempotency_key: null,
-    payload: laterPacket,
-    created_at: laterPacket.generated_at,
-  });
+  const write = original && existing && exactReplay
+    ? { status: "exact_replay" as const, record: existing }
+    : insertVNextCoreRecordV01(db, {
+        record_kind: "task_context_packet",
+        record_id: laterPacket.packet_id,
+        workspace_id: laterPacket.workspace_id,
+        project_id: laterPacket.project_id,
+        fingerprint: laterPacket.integrity.fingerprint,
+        idempotency_key: null,
+        payload: laterPacket,
+        created_at: laterPacket.generated_at,
+      });
   assertVNextCoreRecordMatchesProtocolPayloadBindingV01(write.record, {
     workspace_id: laterPacket.workspace_id,
     project_id: laterPacket.project_id,
@@ -1234,6 +1308,44 @@ function assertCompilerInputKeys(
         : `persisted_context_compiler_input_unknown_field:${key}`,
     );
   }
+}
+
+// Rebuild only the scope metadata in an existing operator output. No
+// candidates enter this path. A scope edit cannot change the original bytes
+// or authorize selection of personal material on a new task.
+function recordedOperatorSelection(
+  packet: TaskContextPacketV01,
+  scope: PersonalPerspectiveEffectiveScopeV01,
+  empty: PersonalPerspectiveContextSelectionV01,
+): PersonalPerspectiveContextSelectionV01 {
+  const invalid = () => new Error("compiled_packet_replay_mismatch");
+  let revision = 0;
+  let latest: ExternalRefV01 | null = null;
+  for (const ref of packet.compatibility.source_refs) {
+    if (ref.ref_type !== "project_personal_perspective_scope" ||
+        ref.compatibility_namespace !== PROJECT_CONTROLS_CONTEXT_LINEAGE_NAMESPACE_V01) continue;
+    const n = Number(ref.source_ref?.match(/^scope-revision:([1-9]\d*)$/)?.[1]);
+    const at = ref.observed_at && parseStrictIsoTimestampV01(ref.observed_at);
+    if (!scope.scope_revision || !scope.created_at || !scope.updated_at ||
+        !Number.isSafeInteger(n) || n > scope.scope_revision || typeof at !== "number" ||
+        at < Date.parse(scope.created_at) || at > Date.parse(scope.updated_at) ||
+        (n === 1 && ref.observed_at !== scope.created_at) ||
+        (n === scope.scope_revision && ref.observed_at !== scope.updated_at)) throw invalid();
+    const expected = createPersonalPerspectiveScopeLineageRefV01({
+      ...scope, scope_revision: n, updated_at: ref.observed_at!,
+    });
+    if (!expected || canonicalizeProtocolValueV01(ref) !==
+        canonicalizeProtocolValueV01(normalizeExternalRefPrimitiveV01(expected))) throw invalid();
+    if (n > revision) { revision = n; latest = ref; }
+  }
+  if (!latest) {
+    if (scope.created_at && Date.parse(scope.created_at) < Date.parse(packet.generated_at)) throw invalid();
+    return { ...empty, scope_status: "not_configured", scope_revision: null, scope_lineage_ref: null };
+  }
+  // Each edit after the first explicit choice must toggle inclusion.
+  const toggled = (scope.scope_revision! - revision) % 2 !== 0;
+  return { ...empty, scope_status: scope.effectively_included !== toggled ? "included" : "excluded",
+    scope_revision: revision, scope_lineage_ref: latest };
 }
 
 function readCompilerPersonalPerspectiveScope(

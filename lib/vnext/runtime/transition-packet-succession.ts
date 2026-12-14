@@ -61,21 +61,8 @@ function supersedes(db: Database.Database, next: Edge, other: Edge) {
     replacesAuthoredSelection(other.packet, record.payload as StateTransitionReceiptV01);
 }
 
-/** Use the complete inspected history, even for a retry whose own parent
- * is below a fork. Only a direct semantic compilation supplies a result.
- * The first output belongs to replay, the latest to proposal detail. */
-export function transitionPacketOutputs(
-  db: Database.Database,
-  lineages: readonly Lineage[],
-  receipt: StateTransitionReceiptV01,
-  conflict: () => Error,
-  appendFrom?: TaskContextPacketV01,
-) {
+function validatedGraph(db: Database.Database, lineages: readonly Lineage[], conflict: () => Error) {
   const edges = lineages.filter((lineage): lineage is Edge => lineage.prior_packet !== null);
-  const matches = (edge: Edge): edge is Compiled =>
-    directOutput(edge) &&
-    edge.source_transition_receipt.transition_receipt_id === receipt.transition_receipt_id &&
-    edge.source_transition_receipt.transition_receipt_fingerprint === receipt.integrity.fingerprint;
   const byIdentity = new Map(edges.map(edge => [identity(edge.packet), edge]));
   if (byIdentity.size !== edges.length) throw conflict();
   const successors = new Map<string, Edge[]>();
@@ -87,6 +74,44 @@ export function transitionPacketOutputs(
     siblings.push(edge);
     successors.set(parent(edge), siblings);
   }
+  return { edges, byIdentity, successors };
+}
+
+/** Queued work is an immediate child of the source in its grant. It may
+ * replay that exact edge, but can never replace an authored selection. */
+export function assertAutomationSuccession(
+  db: Database.Database,
+  lineages: readonly Lineage[],
+  source: TaskContextPacketV01,
+  result: TaskContextPacketV01 | null,
+) {
+  const conflict = () => new Error("prior_task_context_packet_already_advanced");
+  const children = validatedGraph(db, lineages, conflict).successors.get(identity(source)) ?? [];
+  if (!result) {
+    if (children.length) throw conflict();
+    return;
+  }
+  const [child] = children;
+  if (children.length !== 1 || !child || identity(child.packet) !== identity(result) ||
+      !(child.lineage_kind === "bounded_preparation" ||
+        (child.lineage_kind === "semantic_transition" && child.automation_source_packet))) throw conflict();
+}
+
+/** Use the complete inspected history, even for a retry whose own parent
+ * is below a fork. Only a direct semantic compilation supplies a result.
+ * The first output belongs to replay, the latest to proposal detail. */
+export function transitionPacketOutputs(
+  db: Database.Database,
+  lineages: readonly Lineage[],
+  receipt: StateTransitionReceiptV01,
+  conflict: () => Error,
+  appendFrom?: TaskContextPacketV01,
+) {
+  const { edges, byIdentity, successors } = validatedGraph(db, lineages, conflict);
+  const matches = (edge: Edge): edge is Compiled =>
+    directOutput(edge) &&
+    edge.source_transition_receipt.transition_receipt_id === receipt.transition_receipt_id &&
+    edge.source_transition_receipt.transition_receipt_fingerprint === receipt.integrity.fingerprint;
   const outputs = edges.filter(matches);
   if (appendFrom) {
     const source = identity(appendFrom);

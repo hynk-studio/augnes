@@ -18,7 +18,11 @@ import {
   confirmVNextOperatorPilotSemanticCommitV01,
   prepareVNextOperatorPilotSemanticCommitPreviewV01,
 } from "../lib/vnext/runtime/operator-pilot-semantic-transition";
-import { compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
+import {
+  createAutomationWorkRefV01, createBoundedAutomationGrantRefV01,
+  readBoundedAutomationCapabilityGrantV01, readCurrentVNextAutomationWorkSnapshotV01,
+} from "../lib/vnext/persistence/bounded-automation-authority";
+import { compileBoundedAutomationTaskContextPacketV01, compileTaskContextPacketFromPersistedSemanticStateV01 } from "../lib/vnext/runtime/persisted-semantic-context-compiler";
 import type { TaskContextPacketV01 } from "../types/vnext/task-context-packet";
 
 /** Apply one genuine reviewed change before the fixture creates its own kind
@@ -97,6 +101,28 @@ export function applyBeforeSpecialSuccessor(
       } finally { db.exec("DROP TRIGGER temp.reject_second_child"); }
       assert(before.equals(db.serialize()));
       if (kind === "bounded_preparation") {
+        const repeated = new Database(before);
+        try {
+          const ref = latest.packet.capability_grant!.grant_external_ref!;
+          const grant = readBoundedAutomationCapabilityGrantV01(repeated, {
+            workspace_id, project_id, grant_id: ref.external_id, grant_fingerprint: ref.source_ref!,
+          });
+          const work = readCurrentVNextAutomationWorkSnapshotV01(repeated, {
+            workspace_id, project_id, work_id: grant.work_source_ref.external_id,
+          })!.source;
+          const compile = (generated_at: string) => compileBoundedAutomationTaskContextPacketV01(repeated, {
+            workspace_id, project_id, source_packet: direct, work, grant,
+            work_ref: createAutomationWorkRefV01(work), grant_ref: createBoundedAutomationGrantRefV01(grant), generated_at,
+          });
+          assert.deepEqual(compile(latest.packet.generated_at), { status: "exact_replay", packet: latest.packet });
+          const same = repeated.serialize();
+          repeated.exec(`CREATE TEMP TRIGGER reject_preparation_sibling BEFORE INSERT ON vnext_core_records
+            WHEN NEW.record_kind='task_context_packet' BEGIN SELECT RAISE(ABORT, 'second_preparation_attempted'); END`);
+          assert.throws(() => compile(new Date(Date.parse(latest.packet.generated_at) + 1).toISOString()),
+            /prior_task_context_packet_already_advanced/);
+          repeated.exec("DROP TRIGGER temp.reject_preparation_sibling");
+          assert(same.equals(repeated.serialize()));
+        } finally { repeated.close(); }
         // The inherited references are insufficient without the actual
         // authorization. Remove only the grant in a disposable copy.
         const broken = new Database(before);
