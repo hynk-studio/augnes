@@ -93,6 +93,9 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await ordinaryWhileEditing('unresolved adaptation and ordinary Save',()=>click(c,'save'));
   assert.equal(await c.eval('sessionStorage.getItem(returnKey(work))'),pendingTicket);
   await click(c,'return-resolve');await settled(c);assert.equal(await c.eval("$('return-retry').checkVisibility()"),true);
+  const citations=`[...document.querySelectorAll('#exchange-list a')].find(e=>e.download==='seat-plan.md').closest('li').querySelector('.return-references')`;
+  await c.eval(citations+'.open=true');
+  await wait(()=>c.eval(citations+".textContent.includes('No saved choice')"),'empty citations before the decision');
   const cursor=requests.length,followOn=await c.eval('returnPrepared.work_id'),source=await c.eval('work');
   assert.notEqual(followOn,source);
   c.beforeRequest={path:'/api/work/'+source+'/inspect-return',method:'POST',unavailable:true};
@@ -100,9 +103,12 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   const notice=await c.eval("$('return-status').innerText");
   assert.match(notice,/Saved adapted/);assert(notice.includes(followOn));assert.doesNotMatch(notice,/Refresh saved version/);
   assert(await c.eval("!returnMarker&&!returnPrepared&&!$('return-preview').textContent&&!$('return-decisions').children.length&&!$('return-more').checkVisibility()&&$('return-commit').hidden&&$('return-recovery').hidden"));
+  assert.equal(await c.eval(citations+".textContent.includes('No saved choice')"),false);
   await inPanel(c,'return-status','Recheck this returned file');
   assert.deepEqual(await c.eval('returnView.selection'),priorSelection);
   assert(await c.eval(`[...$('return-decisions').querySelectorAll('article')].some(d=>d.dataset.destinationWork===${JSON.stringify(followOn)})`));
+  await c.eval(citations+'.open=true');
+  await wait(()=>c.eval(citations+'.textContent.includes('+JSON.stringify(followOn)+')'),'fresh citation of the confirmed follow-on');
   assert.equal(requests.slice(cursor).filter(r=>r.path.endsWith('/save')).length,1);
   checks.push('A saved follow-on replaces its preview and stale decision list even if the source inspection fails. Rechecking the same file finds the destination without resubmission.');
   assert.equal(await c.eval("$('goal').value"),'Local edit to check the loading door');

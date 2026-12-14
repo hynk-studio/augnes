@@ -175,7 +175,7 @@ function drawExchanges(state) {
         if (part.kind === 'return') {
           const index = part.files.indexOf(file);
           li.append(returnButton('Inspect return and decide', () => inspectReturned(part.ref, index)));
-          addReturnReferences(li, part.ref, index, file);
+          li.append(returnReferences(part.ref, index, file));
         }
         addOriginalFileReader(li, file, !reply && part === item && originals.length === 1 && originals[0] === file ? item : null);
       }
@@ -426,12 +426,12 @@ const returnKey=id=>exchangeStoragePrefix+'return-use.'+id;
 const returnRef=r=>r.work_id+' · revision '+r.revision+' · '+r.fingerprint;
 function returnButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);return b;}
 function returnText(parent,text){const p=document.createElement('p');p.textContent=text;parent.append(p);}
-function addReturnReferences(container, returned, index, file) {
+function returnReferences(returned, index, file) {
   const panel = document.createElement('details'), summary = document.createElement('summary');
   panel.className = 'return-references';
   summary.textContent = 'Decisions citing this file';
   panel.append(summary);
-  container.append(panel);
+  panel._returnSource = {returned, index, file};
   panel.ontoggle = () => {
     if (!panel.open) return;
     panel.ontoggle = null;
@@ -478,6 +478,17 @@ function addReturnReferences(container, returned, index, file) {
     more.onclick = readPage;
     void readPage();
   };
+  return panel;
+}
+function invalidateReturnReferences({returned, index}) {
+  // A detached list ignores any in-flight page. Reopening the replacement
+  // reads the confirmed decision without replacing another file's inspector.
+  for (const panel of $('exchange-list').querySelectorAll('.return-references')) {
+    const source = panel._returnSource;
+    if (source.returned.work_id === returned.work_id && source.returned.revision === returned.revision &&
+        source.returned.fingerprint === returned.fingerprint && source.index === index)
+      panel.replaceWith(returnReferences(returned, index, source.file));
+  }
 }
 function addReferenceRow(rows, item) {
   const row = rows.insertRow();
@@ -563,7 +574,7 @@ async function inspectReturned(ref,index){
   returnText(box,'Selected return file '+(index+1)+': '+file.name+' · '+file.bytes+' bytes · '+file.digest);
   addReturnTiming(box, view.request.ref, {returned: ref, index}, file);
   box.append(returnButton('Download original return',()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);
-  addReturnReferences(box, ref, index, file);
+  box.append(returnReferences(ref, index, file));
   returnText(box,'Selections allow 8 files, 256 KiB per file and 512 KiB together. Exact original reads and downloads stay available.');
   const large=file.bytes>262144;$('return-mode').options[0].disabled=large;
   if(large)returnText(box,'This original exceeds the 256 KiB selected-file limit. Read or download it in full; you can author a smaller adaptation.');
@@ -684,6 +695,7 @@ async function finishReturn(response){
   // The submitted form is frozen until this acknowledgement. Retire the
   // preview and its decision cursor before any fallible storage or read step.
   const marker=returnMarker;
+  invalidateReturnReferences(d.return_use);
   resetReturnPanel();
   $('return-status').textContent=notice;
   try{sessionStorage.removeItem(returnKey(work));}

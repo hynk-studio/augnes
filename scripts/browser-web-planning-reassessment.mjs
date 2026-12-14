@@ -97,6 +97,23 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
   const p=await c.eval('reassessmentPrepared');
   const lost=await barrier(c,'/reassessment-save');await click(c,'reassessment-save');await lost.wait();await lost.release('disconnect');
   assert.equal(await c.eval('reassessmentRows.length'),1);
+  // The server confirms the preceding save, then local cleanup fails. Keep
+  // the exact receipt available across reload without a contradictory preview.
+  await c.eval(`(()=>{
+    const remove=IDBObjectStore.prototype.delete;
+    window.restoreRemoval=()=>{IDBObjectStore.prototype.delete=remove;};
+    IDBObjectStore.prototype.delete=function(key){
+      if(this.name==='drafts'&&key[1]===reassessmentPending.request_key)throw Error('blocked journal removal');
+      return remove.call(this,key);
+    };
+  })()`);
+  try{
+    await click(c,'reassessment-check');await settled(c);
+    assert.match(await c.eval("$('reassessment-status').innerText"),/Saved current updated decision.*clear the local recovery record/);
+    assert.equal(await c.eval("$('reassessment-preview').textContent"),'');
+    assert(await c.eval("$('reassessment-save').hidden&&$('reassessment-retry').hidden&&$('reassessment-check').checkVisibility()"));
+    assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[p]);
+  }finally{await c.eval('restoreRemoval();delete window.restoreRemoval');}
   // The genuine dropdown keystrokes activate Chrome's leave warning for this
   // unresolved save. Accept only that warning during the deliberate re-entry.
   const acceptReload=event=>{if(event.method==='Page.javascriptDialogOpening'&&event.params.type==='beforeunload')void c.send('Page.handleJavaScriptDialog',{accept:true});};

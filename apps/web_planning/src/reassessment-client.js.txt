@@ -128,6 +128,16 @@ async function finishReassessment(p,result){
     const d=result.saved;
     if(d?.work_id!==id||d.request_key!==p.request_key||!d.return_reassessment)throw Error('original_receipt_mismatch');
     const notice='Saved current '+d.return_reassessment.decision+' decision · revision '+d.revision+'. Next: '+d.return_reassessment.next_action;
+    // A verified acknowledgement retires only its own preview. Keep the
+    // journal available for a read-only check if local removal fails.
+    if(!accessLost&&work===id){
+      if(reassessmentPrepared?.request_key===p.request_key){
+        reassessmentPrepared=null;reassessmentEdited=false;
+        $('reassessment-preview').replaceChildren();$('reassessment-save').hidden=true;
+      }
+      const evidence=d.return_reassessment.evidence;
+      if(evidence?.kind==='return')invalidateReturnReferences({returned:evidence.ref,index:evidence.index});
+    }
     let rows;
     try{rows=await reassessmentJournal(id,'delete',p);}
     catch{
@@ -139,7 +149,7 @@ async function finishReassessment(p,result){
     }
     // Delete only the exact acknowledged body. A late A response cannot clear B.
     if(accessLost||work!==id||reassessmentPending?.request_key!==p.request_key)return;
-    chooseReassessment(rows,null);reassessmentPrepared=null;reassessmentEdited=false;
+    chooseReassessment(rows,null);
     await refreshAfterDecision(d,'reassessment-status',notice);
   }else if(!accessLost&&work===id&&reassessmentPending?.request_key===p.request_key){
     if(result.outcome==='unknown'&&result.ticket_expired)return expiredReassessment();
