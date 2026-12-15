@@ -102,7 +102,7 @@ export const publicStyle = sharedStyle + `
 .entry-routes li { min-width: 0; }
 .entry-routes a:not(.action-link), .entry-access a { font-size: .95rem; font-weight: 500; }
 .entry-routes .action-link { gap: .7rem; }
-.entry-routes .action-link::after { content: '↓'; }
+.entry-routes .action-link::after { content: '→'; }
 .entry-routes li:nth-child(2) a::after, .feature-action a::after { content: '→'; margin-left: .55rem; }
 .entry-access { display: flex; gap: .2rem 1.5rem; flex-wrap: wrap; align-items: start; border-top: 1px solid var(--line); margin-top: 1rem; }
 .entry-access div { flex: 1 1 14rem; }
@@ -197,7 +197,7 @@ export const publicStyle = sharedStyle + `
 .plot-reading .measure { display: block; font: 400 clamp(2rem, 3.2vw, 3rem)/1.3 var(--mono); color: var(--selected); }
 .plot-reading p { margin-block: .7rem 1rem; }
 .comparison-bench:has([value=groups]:checked) .pooled-reading,
-.comparison-bench:has([value=pooled]:checked) :is(.group-reading,.group-fits,.plot-key span:first-child) { display: none; }
+.comparison-bench:has([value=pooled]:checked) :is(.group-reading,.group-fits,.plot-group-label,.plot-key span:first-child) { display: none; }
 .comparison-bench:has([value=pooled]:checked) .pooled-fit { stroke: var(--selected); stroke-width: 3; }
 .comparison-bench:has([value=pooled]:checked) .line-key.pooled { border-color: var(--selected); }
 

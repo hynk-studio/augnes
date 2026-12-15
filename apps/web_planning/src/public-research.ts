@@ -184,17 +184,17 @@ function comparisonBench(plot: string) {
     <fieldset class="plot-mode">
       <legend>Compare the same ${pooled.n} birds</legend>
       <div>
-        <label><input type="radio" name="trend" value="pooled">All together</label>
-        <label><input type="radio" name="trend" value="groups" checked>By species and sex</label>
+        <label><input type="radio" name="trend" value="pooled" aria-describedby="pooled-trend">All together</label>
+        <label><input type="radio" name="trend" value="groups" aria-describedby="group-trends" checked>By species and sex</label>
       </div>
     </fieldset>
     ${plot}
     <div class="plot-reading">
       <div class="group-reading"><span class="measure">${groups.filter(row=>row.slope>0).length} / ${groups.length}</span>
         <strong> groups slope up</strong>
-        <p>Within each group, birds with deeper bills tended to weigh more. Pooling the same birds reverses the trend.</p></div>
+        <p id="group-trends">Within each group, birds with deeper bills tended to weigh more. Pooling the same birds reverses the trend.</p></div>
       <div class="pooled-reading"><span class="measure">${pooled.slope.toFixed(2).replace('-', '−')}</span> <strong>g/mm</strong>
-        <p>Across all ${pooled.n} birds, the fitted body mass falls as bill depth increases. This compares different birds.</p></div>
+        <p id="pooled-trend">Across all ${pooled.n} birds, the fitted body mass falls as bill depth increases. This compares different birds.</p></div>
       <a href="#published-fits">See all eight published fits</a>
     </div>
   </section>`;
@@ -231,7 +231,7 @@ ${publicHeader({env,recipient})}
 <main id="main" tabindex="-1" class="research-case public-record">
 <p class="record-context"><a href="/explore">Explore</a> / Published research / ${study.label}</p>
 <div class="public-title"><h1>${study.question ?? study.title}</h1>
-${palmer?'<a href="#review-study" class="action-link">Check two claims ↓</a>':''}</div>
+${palmer?'<a href="#review-study" class="action-link">See the two claims ↓</a>':''}</div>
 <p class="public-lead">${study.introduction}</p>
 ${palmer ? `<p class="study-source">${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
 ${palmer ? comparisonBench(plot) : `<p class="study-finding">${study.finding}</p>`}

@@ -45,7 +45,8 @@ export function renderPalmerPlot(csv: string) {
   }
   return `<div class="palmer-chart">
     <div class="plot-label">Body mass (g)<span>n = ${pooled.n}</span></div>
-    <div class="plot-grid" role="img" aria-label="Scatterplot of bill depth in millimetres against body mass in grams for ${pooled.n} birds with recorded sex. The dashed pooled trend slopes down. Each of the six group trends slopes up.">
+    <div class="plot-grid" role="img" aria-labelledby="plot-summary">
+      <span class="sr-only" id="plot-summary">Scatterplot of bill depth in millimetres against body mass in grams for ${pooled.n} birds with recorded sex. The dashed pooled trend slopes down.<span class="plot-group-label"> Each of the six group trends slopes up.</span></span>
       <div class="plot-y" aria-hidden="true"><span>6,000</span><span>5,000</span><span>4,000</span><span>3,000</span></div>
       <svg viewBox="0 0 600 280" aria-hidden="true" focusable="false">
         <path class="grid-lines" d="M0 35h600M0 105h600M0 175h600M0 245h600M60 0v280M180 0v280M300 0v280M420 0v280M540 0v280"/>

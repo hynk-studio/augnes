@@ -41,7 +41,7 @@ export async function publicEntry(env: Environment) {
     schema: 'augnes.public-entry.v1', access: 'public_read',
     assistant_connections: { url: connectionCatalogPath },
     title: 'Trace decisions to their evidence.',
-    description: 'Augnes is a workspace for people and agents to record decisions and resume work. You can check a study or draft a story without signing in.',
+    description: 'Augnes helps people and agents record decisions and resume work. Without signing in, you can check claims, save a review in this browser and pass it on as a file.',
     news_watch: newsWatchDraft,
     featured_example: featuredResearchExample, examples: publicResearchExamples, directory, evidence_review:reviewDiscovery,
     open_requests: status ? { status, message: intakeMessages[status],

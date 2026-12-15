@@ -214,7 +214,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(page.includes(intake.message));
       const main = page.split(/<main\b[^>]*>/)[1];
       const targets = [...main.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].slice(0,4).map(match => match[1]);
-      assert.deepEqual(targets, ['#public-research', entry.news_watch.html, intake.html, entry.private_work.url]);
+      assert.deepEqual(targets, [entry.featured_example.url, entry.news_watch.html, intake.html, entry.private_work.url]);
+      assert(page.includes(entry.description), 'the human and machine entry points describe the same public work');
       assert.equal(entry.private_work.sign_in, 'verified_email');
       assert(page.includes('id="' + new URL(entry.private_work.url, publicOrigin).hash.slice(1) + '"'));
       const listing = await visit(intake.json);

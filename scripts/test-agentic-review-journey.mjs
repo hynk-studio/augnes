@@ -49,6 +49,17 @@ async function graphDigest(page,id) {
   return sha256(Buffer.from(result.body,result.base64Encoded?'base64':'utf8'));
 }
 
+async function checkPlotAccess(page, grouped) {
+  const {nodes}=await page.send('Accessibility.getFullAXTree');
+  const plot=nodes.find(n=>!n.ignored && n.role?.value==='image' && /bill depth/i.test(n.name?.value));
+  assert.match(plot?.name.value,/333 birds.*pooled trend slopes down/i);
+  assert.equal(/group trends/i.test(plot.name.value),grouped,'only the displayed trends are in the chart name');
+  const active=nodes.filter(n=>!n.ignored && n.role?.value==='radio' &&
+    n.properties.some(p=>p.name==='checked' && p.value.value==='true'));
+  assert.equal(active.length,1);
+  assert.equal(active[0].description?.value,await readText(page,grouped?'#group-trends':'#pooled-trend'));
+}
+
 test('public evidence and peer review travel into an authorized project revision', {timeout:120000}, async() => {
   const root=await mkdtemp(path.join(tmpdir(),'augnes-review-journey-'));
   const provider=fixtureProvider(), model=modelFixture({privateValues:[canary,email,'Review desk']});
@@ -105,10 +116,13 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(page, 'document.querySelector(".group-fits")?.checkVisibility()', 'published group fits');
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.plot-marks path'),
       path => path.getAttribute('d').split('M').length - 1)`), expectedFits.slice(2).map(([n]) => n));
+    await checkPlotAccess(page,true);
     await click(page,'input[name="trend"][value="pooled"]');
     assert(await page.eval(`document.querySelector(".pooled-reading").checkVisibility() &&
       !document.querySelector(".group-fits").checkVisibility()`));
+    await checkPlotAccess(page,false);
     await click(page,'input[name="trend"][value="groups"]');
+    await checkPlotAccess(page,true);
     await click(page,'a[href="#published-fits"]');
     await ready(page, 'document.querySelector("#published-fits")?.checkVisibility()', 'published table opens via the fragment');
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll("#published-fits tbody tr"),

@@ -120,7 +120,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       <div><h1>${entry.title}</h1><p>${entry.description}</p></div>
       <div><p class="entry-prompt">Start with public work</p>
       <ul class="entry-routes" aria-label="Public activities">
-        <li><a class="action-link" href="#public-research">Review a study</a></li>
+        <li><a class="action-link" href="${entry.featured_example.url}">Review a study</a></li>
         <li><a href="${entry.news_watch.html}">${entry.news_watch.goal}</a></li>
       </ul>
       <div class="entry-access">
