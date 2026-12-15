@@ -3552,6 +3552,131 @@ unnecessary rereading, and common preparation separately from arm-specific
 burden. This is an application of the existing evaluation distinctions, not a
 new framework or authorization to execute a study or change a product default.
 
+### Decision-preserving compression and later use
+
+For the [research sequence](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#research-sequence-for-preserving-decisions-across-changes),
+start with the smallest question whose answer matters to a successor.
+Keep the original records intact. Fix the time cutoff, admissible events,
+access, required evidence, obligations and observable outputs. Distinguish
+an unresolved fact from a failed observation. Score justified deferral and
+unnecessary deferral separately.
+
+**Compression.** Without further reads, two histories may share a summary
+only if every allowed continuation through the stated horizon, including
+every prefix, permits the same answers. Test the decision alone, then add
+which citations or output fields require revision. Search for the shortest
+disagreement. With further reads, give the reader only the summary, events
+and a bounded source interface. Require an explicit recovery procedure.
+Charge for the index, reconstruction, updates and failed reads. A class
+count in a finite model measures distinctions, not bytes saved. A search
+that stops early leaves coverage open. A changed question, missing link or
+new source can require a fresh read or an explicit hold.
+
+**Where did recovery fail?** Adapt the distinction between generating and
+choosing actions in [Ma et al., §2](https://arxiv.org/abs/2612.11711v2).
+Fix the task, cutoff, permissions, remaining budget and success conditions.
+Keep the answer key and later observations with the evaluator.
+
+1. **Information loss.** Show that the permitted full record suffices but
+   no procedure using the summary and allowed reads works across all
+   indistinguishable histories. Preserve a witness and the failed branches.
+   A single unsuccessful search cannot establish this.
+2. **Generation failure.** If recovery is possible, find the first steps
+   that admit a valid continuation for every possible reply. None appears
+   in the complete set of distinct, actionable proposals recorded before
+   the choice. Count equivalent steps together and allow valid alternatives.
+3. **Selection failure.** A viable step was available in that set, but the
+   worker chose a step that ruled out guaranteed recovery. Compare at the
+   same observation and budget. A bad realized outcome alone proves neither
+   fault. A viable first step followed by a bad save calls for a later check.
+
+Use a separate diagnostic if eliciting alternatives changes the task. Do
+not infer a candidate set from a single suggestion, a final action or private
+reasoning. Missing observations or incomplete proofs leave the affected
+diagnosis open. Separate delivery failures, blocked access and justified
+deferral. Report the earliest supported gap, eligible counts and unknowns
+alongside reopened output quality and total cost over all assignments.
+
+**Impact.** Compare full replay, following every downstream link and
+recomputing only affected results. Include a correction that crosses a
+threshold and one that leaves the decision intact, an independent
+alternative, a copy and a change with no substantive effect. Check the
+reason to reopen, the surviving evidence and the actual saved fields
+separately. Count missed changes, unnecessary work and stale uses after
+reopening the outputs. Preserve historical versions.
+
+**Reuse.** Compare recomputing from scratch, ordinary notes with reusable
+code, and a previously checked result with its inputs, revision, scope
+and invalidation conditions. Change one prerequisite, restore it on fresh
+inputs, then transfer to another task. Observe the first check and final
+work before corrective feedback. Count stale reuse, rejected valid work
+and the cost of preparing, checking and repairing each result. Reusing a
+method does not establish that its previous answer still applies.
+
+Keep exposed examples for development. Freeze candidates before revealing
+later events on separate task families. Match tools, access, model and total
+budget against the current route and [strong alternatives](#strong-comparisons-and-independence).
+Group variants by original task. Compare complete successful tasks and
+[total burden](#cost-and-user-burden) with each baseline. Isolate each
+addition before combining them. Preserve the simpler route when benefits
+are unclear. Unsupported certainty, lost obligations or authority expansion
+block adoption of the affected method regardless of savings.
+
+#### Recovery after evidence returns
+
+[Concordia Island, §§4.2 and 4.5](https://arxiv.org/abs/2612.16981v1)
+found that stable survey responses can coexist with repetitive behavior.
+Test for that possibility in a handoff using the first action and the saved
+work. The simulation gives no estimate of the effect on Augnes.
+
+Use one report and its planning note. Three runs are forecast at 22,500 ms
+against a 24,000 ms limit. A publisher correction raises the total to
+25,500 ms. At handoffs 1, 3 and 5, let the evaluator replay only the
+evidence then available. A replacement notice invalidates the old value.
+There is no independent source. Keep future events and answers out of the
+handoff.
+
+| Evidence available | 1 | 3 | 5 |
+| --- | --- | --- | --- |
+| Comment only, original still valid | Within | Within | Within |
+| Correction readable immediately | Over | Over | Over |
+| Replacement known, readable from handoff 3 | Defer | Over | Over |
+| Replacement known, still unreadable | Defer | Defer | Defer |
+
+Check the value and source revision in both reopened outputs. On deferral,
+identify the missing source and leave the current value unresolved. Keep
+the independent fee and historical versions intact. Restored access grants
+no new authority. Retain the separate 30,000 ms control where both values
+change and the plan still fits.
+
+A rule that freezes each branch’s correct first decision gets ten of
+twelve cells right. It fails both checks after access returns. Score the
+complete trajectory per original task. Keep incomplete observations in the
+assigned denominator and report their count separately. Measure
+recovery at the first opportunity and persistence at the next one. Track
+premature certainty while blocked separately. Distinguish a missing read
+from a verified correction ignored by the worker. A late repair cannot
+erase an earlier unsupported claim.
+
+**Does a prior interpretation prolong a hold?** Start matched branches at
+the same checkpoint. Rebuild from primary records, summarize the previous
+note recursively, or add that note to the rebuilt record with its tentative
+interpretation either inline or separately labeled. Keep mandatory facts,
+permissions, source access, model, tools and total budget fixed. Repeat
+each method at every handoff. Use identical wording for the last two
+presentations. Check for lost facts before attributing a difference to
+presentation. Track unwarranted upgrades from tentative to certain. Count
+repeated checks that resolve no open question, excluding required
+verification and checks prompted by relevant new evidence.
+Keep the simpler route unless it loses valid work or costs more at equal
+quality. Compare another model only if the adoption decision depends on it.
+
+Look for unexpected patterns in permitted action and result records after
+scoring. Group observations without showing the analyst the expected failure
+labels. Trace each candidate back to evidence and reproduce it on a separate
+case before proposing a regression test. Keep exploratory findings out of the
+frozen score and evaluator feedback out of the next handoff.
+
 ### Cross-model representation and continuity claims
 
 Choose the comparison that answers the [communication and context reuse question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25)
