@@ -4,7 +4,7 @@ import { brandLogo } from './workspace-brand';
 
 export const publicEntryPath = '/public-entry.json';
 export const newsWatchPath = '/news-watch/first-edition';
-export const publicMeta = '<meta name="theme-color" content="#f0eff2" media="(prefers-color-scheme: light)">' +
+export const publicMeta = '<meta name="theme-color" content="#f1f1f4" media="(prefers-color-scheme: light)">' +
   '<meta name="theme-color" content="#212330" media="(prefers-color-scheme: dark)">';
 
 type Page = 'home' | 'explore' | 'news' | 'settings' | 'workspace';
