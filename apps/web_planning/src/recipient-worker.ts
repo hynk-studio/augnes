@@ -166,7 +166,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
 async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
   if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
-    betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
+    betaEnabled(env)?'Sign in to your workspace':'Sign in to see shared work';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
     undefined,path==='/'?await publicEntry(env):undefined,locationPattern(path));
 }

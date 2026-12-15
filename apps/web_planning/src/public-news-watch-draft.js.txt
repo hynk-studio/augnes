@@ -53,4 +53,4 @@ form.addEventListener('submit', event => {
 document.getElementById('preview-title').textContent = 'Markdown preview';
 window.addEventListener('pageshow', updatePreview);
 updatePreview();
-form.hidden = false;
+form.querySelector('fieldset').disabled = false;

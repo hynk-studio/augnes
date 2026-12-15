@@ -231,7 +231,7 @@ ${publicHeader({env,recipient})}
 <main id="main" tabindex="-1" class="research-case public-record">
 <p class="record-context"><a href="/explore">Explore</a> / Published research / ${study.label}</p>
 <div class="public-title"><h1>${study.question ?? study.title}</h1>
-${palmer?'<a href="#review-study" class="action-link">Review the draft ↓</a>':''}</div>
+${palmer?'<a href="#review-study" class="action-link">Check two claims ↓</a>':''}</div>
 <p class="public-lead">${study.introduction}</p>
 ${palmer ? `<p class="study-source">${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
 ${palmer ? comparisonBench(plot) : `<p class="study-finding">${study.finding}</p>`}

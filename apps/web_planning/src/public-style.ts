@@ -274,8 +274,10 @@ export const publicStyle = sharedStyle + `
 #edition label:first-child { margin: 0; }
 #edition .hint { margin-block: .2rem .5rem; }
 #edition textarea { display: block; margin: .5rem 0 1rem; }
-.edition-layout:has(#edition[hidden]) { display: block; max-width: 46rem; }
-.edition-layout aside > p { margin-block: 1rem; }
+@media (scripting: none) {
+  #edition { display: none; }
+  .edition-layout { display: block; max-width: 46rem; }
+}
 .public-request .record-handoff { max-width: 76ch; }
 
 @media (max-width: 62rem) {

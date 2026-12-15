@@ -66,6 +66,8 @@ export function publicErrorPage(status: number, recipient: boolean) {
     <main class="public-message" id="main" tabindex="-1">
       <p class="record-context">HTTP ${status}</p><h1>${title}</h1><p>${help}</p>
       <div class="public-actions"><a class="action-link" href="/explore">Explore public work</a>
+      ${status === 401 && recipient ? '<a href="/#private-work">Sign in to your workspace</a>' : ''}
+      ${status === 503 ? '<a href="">Try again</a>' : ''}
       <a href="/">Return home</a></div>
     </main>${publicFooter()}</body></html>`;
 }

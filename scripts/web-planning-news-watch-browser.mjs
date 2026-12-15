@@ -20,7 +20,7 @@ async function checkPublicDraft(browser, server, origin) {
   const alternate = await page.eval(`document.querySelector('link[rel="alternate"][type="application/json"]').href`);
   const {news_watch: draft, private_work} = await (await server.mf.dispatchFetch(alternate)).json();
   await click(page, `.entry-routes a[href="${draft.html}"]`);
-  await ready(page, 'location.pathname === '+JSON.stringify(draft.html)+' && document.querySelector("#edition")?.checkVisibility()', 'public draft editor opened');
+  await ready(page, 'location.pathname === '+JSON.stringify(draft.html)+' && document.querySelector("#edition button:enabled")?.checkVisibility()', 'public draft editor opened');
   const html = {
     question: '강변역은 언제 문을 여나?',
     source: 'Transit bulletin, 8 Dec, §2\nTable A & its footnote. https://bulletin.example.test/dec-8',

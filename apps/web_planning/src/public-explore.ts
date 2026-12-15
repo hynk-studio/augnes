@@ -62,6 +62,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
     projects.length?directoryItems(projects,'h3'):'<p>'+emptyProjects+'</p>';
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
+  const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
+    : 'No results for this search';
   const title = query.trim() ? `Search results for “${escape(query)}”` : open ? 'Open contribution requests' : 'Explore public work';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   ${publicMeta}<title>${title} · Augnes</title><link rel="stylesheet" href="/auth/style.css">
@@ -73,9 +75,9 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
     ${query||open?'<a href="/explore">Clear search</a>':''}</div>
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
-    <h2 id="empty-heading">${open ? 'No open requests in this selection' : 'No results for this search'}</h2>
+    <h2 id="empty-heading">${emptyHeading}</h2>
     ${open ? '' : studyList}${projectResults}
-    <p>${open ? 'Remove the filter to include published studies.' : 'Try fewer words or a broader topic.'}</p>
+    <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
     <a href="/explore?q=bills">Find the penguin study</a></section>` : `
   <div class="explore-catalog">
     ${open?'':`<section aria-labelledby="study-results">

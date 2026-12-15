@@ -811,6 +811,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(!disabledHome.includes('href="/public-projects?open=1"'));
     assert(!disabledHome.includes('href="/public-projects"'));
     assert(!disabledHome.includes('href="/public-projects.json"'));
+    const disabledResults = await (await visit('/explore?open=1')).text();
+    assert.equal((await catalogue('?open=1')).directory,null);
+    assert(disabledResults.includes('Request listings are not available here'));
+    assert(!disabledResults.includes('No open requests') && !disabledResults.includes('name="open"'));
+    assert(disabledResults.includes('href="/explore">Clear search'));
     assert([401, 403, 404].includes((await visit('/public-projects')).status));
     assert([401, 403, 404].includes((await visit('/public-projects.json')).status));
     assert.equal(server.externalRequests(), 0);

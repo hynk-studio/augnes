@@ -162,6 +162,10 @@ test('public evidence and peer review travel into an authorized project revision
     await click(stale,'#review-check');
     await click(stale,'#review-proposals input[value="pooled-trend"]');
     assert.equal(await stale.eval('document.querySelectorAll("#review-proposals input:checked").length'),1);
+    await click(stale,'#review-check');
+    await ready(stale,'!document.querySelector("#review-check").disabled','same claims rechecked');
+    assert(!await stale.eval(`document.querySelector('#review-proposals input[value="pooled-trend"]').checked`),
+      'rechecking does not reselect a claim the reader chose to omit');
 
     await click(page,'#review-save');
     await ready(page,'document.querySelector("#review-download").checkVisibility()','confirmed saved review');

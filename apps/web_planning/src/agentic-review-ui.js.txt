@@ -82,10 +82,12 @@ function showComparison() {
     body.append(tr);
   }
   const container = el('review-proposals');
+  const priorSelection = container.childElementCount ? selectedIds() : null;
   container.replaceChildren();
   for (const claim of comparisons) {
     const item = node('div'), label = node('label'), check = node('input');
-    check.type = 'checkbox'; check.value = claim.id; check.checked = true;
+    check.type = 'checkbox'; check.value = claim.id;
+    check.checked = priorSelection ? priorSelection.includes(claim.id) : true;
     check.addEventListener('change', controls);
     label.append(check, document.createTextNode(claim.disposition === 'retain' ? 'Keep the pooled claim' : 'Revise the group claim'));
     item.append(label, node('p', claim.before));
