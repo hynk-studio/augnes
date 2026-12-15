@@ -959,9 +959,15 @@ restore().catch(() => {
   const selection = ['#review-current', '#review-selection', '#review-save'].includes(hash);
   const deferred = selection || ['#model-connections', '#resume-review', '#review-file', '#review-file-input'].includes(hash);
   const follow = deferred && entryHash === hash && scrollY === 0 && document.activeElement === document.body;
-  // After early input, let initial fragment positioning finish before its
-  // hidden target enters layout. Never force focus back onto the chart.
-  if (deferred && !follow && !document.hidden) await new Promise(requestAnimationFrame);
+  // A late image can trigger initial fragment positioning after the first
+  // frame. If the reader moved on, keep the target out of layout until
+  // that pass finishes. Leave native focus and any later navigation alone.
+  if (deferred && !follow) {
+    if (document.readyState !== 'complete') {
+      await new Promise(resolve => window.addEventListener('load', resolve, {once:true}));
+    }
+    if (!document.hidden) await new Promise(requestAnimationFrame);
+  }
   el('review-actions').hidden = false;
   el('review-agent').hidden = false;
   el('review-interactive').hidden = false;

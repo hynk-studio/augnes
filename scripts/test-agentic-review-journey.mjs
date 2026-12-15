@@ -37,6 +37,44 @@ async function publicTab(owner) {
   return page;
 }
 
+// Hold the image past module startup. Releasing it allows the browser's
+// initial fragment scroll, even if the reader has already used the chart.
+async function checkEarlyChartInput(page, origin) {
+  let image, script;
+  const paused = ({method,params}) => {
+    if (method !== 'Fetch.requestPaused') return;
+    if (params.resourceType === 'Image') image = params.requestId;
+    else script = params.requestId;
+  };
+  page.handlers.push(paused);
+  await page.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await page.send('Fetch.enable',{patterns:[{resourceType:'Image'},{urlPattern:origin+'/agentic/review-ui.js'}]});
+  try {
+    await page.send('Page.navigate',{url:origin+study+'#review-file'});
+    await waitFor(()=>image && script,'pending artwork and review module');
+    await ready(page,'document.readyState === "interactive"','script-free chart');
+    await page.eval(`(() => {
+      const pooled=document.querySelector('input[name="trend"][value="pooled"]');
+      pooled.focus(); pooled.click();
+    })()`);
+    await page.send('Fetch.continueRequest',{requestId:script});
+    await ready(page,'document.querySelector("#review-receipt").textContent','local review lookup');
+    await page.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))');
+  } finally {
+    await page.send('Fetch.disable');
+    await page.send('Network.setCacheDisabled',{cacheDisabled:false});
+    page.handlers.splice(page.handlers.indexOf(paused),1);
+  }
+  await ready(page,'document.readyState === "complete" && document.querySelector("#review-check").checkVisibility()', 'review ready');
+  assert(await page.eval(`(() => {
+    const plot = document.querySelector('#compare').getBoundingClientRect();
+    return plot.top < innerHeight && plot.bottom > 0 && document.querySelector('input[value="pooled"]').checked &&
+      !document.querySelector('#review-file').open;
+  })()`),'loading the file link must not move a reader away from their chosen chart');
+  await page.send('Page.navigate',{url:'about:blank'});
+  await ready(page,'location.href === "about:blank"', 'fresh study navigation');
+}
+
 async function pick(page, selector, file) {
   const {root}=await page.send('DOM.getDocument');
   const {nodeId}=await page.send('DOM.querySelector',{nodeId:root.nodeId,selector});
@@ -243,6 +281,7 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(owner,'typeof saved !== "undefined" && saved?.revision === 1 && !busy','first project revision');
     const projectURL=await owner.eval('location.href');
     page=await publicTab(owner);
+    await checkEarlyChartInput(page,a);
     assert.deepEqual((await page.send('Network.getCookies',{urls:[a,b]})).cookies,[]);
     await page.send('Network.setCookie',{url:b,name:canary,value:canary,path:'/agentic/methods/',secure:true,httpOnly:true});
     const peerCookies=await page.send('Network.getCookies',{urls:[b+'/agentic/methods/agent-manifest.json']});
