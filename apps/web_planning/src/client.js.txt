@@ -36,7 +36,7 @@ function deny(){
   clearNewsDraft();
   newsOriginal=null;
   preparedResearchReview=null;stagedResearchReviews.clear();
-  reviewedWriting=null;pendingGrants.clear();grantDrafts.clear();clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
+  reviewedWriting=null;pendingGrants.clear();grantDrafts.clear();consumerHead=null;clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
 // Use the normal authenticated project entry. Never navigate, insert its HTML,
 // submit a draft, or use a new account's token in the old editor.
 async function recheckEditor(){
@@ -87,7 +87,18 @@ async function request(path,body){
   return response;
 }
 async function readPrivate(response,format){const data=await response[format]();if(accessLost)throw new Error('access_denied');return data;}
-async function api(path,body){return readPrivate(await request(path,body),'json');}
+async function api(path,body){
+  const data=await readPrivate(await request(path,body),'json');
+  // A conflict review or history read can establish a newer version even
+  // when an editor replacement is declined. Keep the editing base separate.
+  if(work&&body===undefined){
+    const own='/api/work/'+work;
+    const head=path===own?data.saved:
+      (path===own+'/history'||path===own+'/history?view=notes')?data.revisions?.at(-1):null;
+    if(head?.work_id===work&&head.revision>saved?.revision)observeConsumerHead(work,head);
+  }
+  return data;
+}
 function noteInput(s){return {text:s.bounded_summary,source:s.compatibility_source_ref.external_id,observed_at:s.external_ref.observed_at??null,provenance:s.trust_class,label:s.why_included};}
 // Controls normalize newlines. Preserve the accepted values and list boundaries
 // until the displayed field actually changes, including across a rebase.
@@ -231,9 +242,9 @@ function openResumeFile(row,link,file,kind){
     catch(error){if(!accessLost && row.isConnected)reportError(messages[error.message]??'This exact file could not be opened.');}
     finally {reading=false;}
   }
-  const currentWork=kind==='adopted file'?file.ref.work_id:null;
-  link.onclick=event=>{event.preventDefault();read(()=>downloadExchangeFile(file,currentWork));};
-  addOriginalFileReader(row,file,null,{runRead:read,label:kind+' '+file.name,currentWork});
+  const stillCurrent=kind==='adopted file'?currentFileView(file.ref,row):null;
+  link.onclick=event=>{event.preventDefault();read(()=>downloadExchangeFile(file,stillCurrent));};
+  addOriginalFileReader(row,file,null,{runRead:read,label:kind+' '+file.name,stillCurrent});
 }
 async function showOwnerRecord(head,citation=null){
   // An unavailable citation can open the editor record later. Look up its
@@ -260,6 +271,7 @@ async function showOwnerRecord(head,citation=null){
       try{
         const {resume}=await api('/api/work/'+head.work_id);
         if(saved!==head || !record.isConnected || !resume)return;
+        if(olderConsumerHead(head.work_id,resume.head))return;
         if(resume.head.fingerprint!==head.fingerprint){
           record.prepend(recordElement('p','This work changed. Refresh to read its current next action.'));
           return;
@@ -309,6 +321,8 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   const recordRead=showOwnerRecord(r,citation);
   showReleaseWaitEditor(r,releaseWaitCount);
   openExchanges(r,exchanges);
+  if(r)observeConsumerHead(r.work_id,r);
+  else consumerHead=null;
   await Promise.all([recordRead,r&&restoreReassessments(r.work_id)]);
   if(!current())return;
   showNewsWatchContext(r,citation);
@@ -445,6 +459,9 @@ async function openWork(id,listed=null,record=null,citation=null,fromLocation=fa
   try {data=await api('/api/work/'+id);}
   catch(e){if(e.status!==404&&e.status!==410)throw e;status('This work is no longer available. Refresh the work list.');return;}
   if(epoch!==openEpoch||previousWork!==work||accessLost)return;
+  if(work===id&&data.saved?.work_id===id&&olderConsumerHead(id,data.saved)){
+    status('A newer version is available. Refresh the saved work again.');return;
+  }
   if(edits!==inputEpoch){status('Your edits changed while opening the work. They have been retained.');return;}
   const known=[listed,saved?.work_id===id?saved:null].filter(Boolean);
   if(known.some(r=>data.saved?.revision<r.revision||(data.saved?.revision===r.revision&&data.saved?.fingerprint!==r.fingerprint))||
@@ -654,7 +671,7 @@ $('review-latest').onclick=()=>run(async()=>{
   clearConflictReview();
   const id=work,base=saved,edits=inputEpoch;
   const result=await api('/api/work/'+id),revision=result.saved;
-  if(revision.work_id!==id)throw Error('refresh_required');
+  if(revision.work_id!==id||olderConsumerHead(id,revision))throw Error('refresh_required');
   const html=await readPrivate(await request('/api/work/'+id+'/context',{expected:binding(revision)}),'text');
   // Parsing a truncated 200 response would silently close the outer article.
   if(!html.trimEnd().endsWith('</article>'))throw Error('refresh_required');

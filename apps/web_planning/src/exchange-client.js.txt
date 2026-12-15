@@ -51,29 +51,29 @@ function beginExchange(source, textEdit = null) {
   exchangeControls();
   $(textEdit ? 'exchange-find' : 'exchange-message').focus();
 }
-async function readExchangeBytes(file,currentWork=null) {
-  if(currentWork&&!await confirmCurrentFile(currentWork,file))return;
+async function readExchangeBytes(file,stillCurrent=null) {
+  if(stillCurrent&&!await confirmCurrentFile(file,stillCurrent))return;
   const response = await request(file.download);
   const bytes = await verifiedOriginalBytes(file, await readPrivate(response,'arrayBuffer'));
   if (!bytes) {
     status('Downloaded bytes do not match this version. Reopen the task before trying again.'); return;
   }
-  if (!accessLost) return bytes;
+  if (!accessLost && (!stillCurrent || stillCurrent())) return bytes;
 }
-async function downloadExchangeFile(file,currentWork=null) {
-  const bytes = await readExchangeBytes(file,currentWork);
-  if (!bytes) return;
+async function downloadExchangeFile(file,stillCurrent=null) {
+  const bytes = await readExchangeBytes(file,stillCurrent);
+  if (!bytes || (stillCurrent && !stillCurrent())) return;
   const url = URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
   const link = document.createElement('a'); link.href = url; link.download = file.name; link.click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
-function addOriginalFileReader(container, file, source = null, {runRead=run,label=file.name,currentWork=null}={}) {
+function addOriginalFileReader(container, file, source = null, {runRead=run,label=file.name,stillCurrent=null}={}) {
   if (!file.download) return;
   const shownWork = work;
-  const readFile = () => readExchangeBytes(file,currentWork);
+  const readFile = () => readExchangeBytes(file,stillCurrent);
   addOriginalPngView(container, file, readFile, () => !accessLost && work === shownWork);
-  const pageRead = currentWork ? action => runRead(async()=>{
-    if(await confirmCurrentFile(currentWork,file))await action();
+  const pageRead = stillCurrent ? action => runRead(async()=>{
+    if(await confirmCurrentFile(file,stillCurrent))await action();
   }) : runRead;
   if (!textFile(file.name)) {
     if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file,pageRead,label);
@@ -197,17 +197,17 @@ function drawExchanges(state) {
     if(document.querySelector('meta[name="participation-enabled"]')?.content==='true')addGrantControls(article,item);
     list.append(article);
   }
-  for(const decision of state.decisions??[])drawReturnDecision(list,decision,true);
+  for(const decision of state.decisions??[])drawReturnDecision(list,{...decision,currentHead:state.head},true);
   if (!list.children.length) list.textContent = 'No file requests yet.';
 }
 async function readExchanges() {
   const target = work;
   const data = await api('/api/work/' + target + '/exchanges');
-  if (target !== work || accessLost) return;
-  observeConsumerHead(target,data.head);
+  if (!observeConsumerHead(target,data.head)) return false;
   drawExchanges(data);
   $('exchange-new').disabled = false;
   $('exchange-refresh').hidden = true;
+  return true;
 }
 function openExchanges(revision, view) {
   const previous = exchangeState;
@@ -319,7 +319,7 @@ $('exchange-review').oninput=exchangeControls;
 $('exchange-new').onclick = () => beginExchange(null);
 $('exchange-cancel').onclick = () => { if (busy) return; forgetExchange(work); $('edit-fields').disabled = false; exchangeDraft = null; $('exchange-form').reset(); exchangeControls(); };
 $('exchange-refresh').onclick = () => run(async () => {
-  await readExchanges();
+  if(!await readExchanges())return;
   if (exchangeDraft) {
     exchangeDraft.expected = exchangeState.head;
     exchangeDraft.answered = !!exchangeDraft.basis && exchangeState.items.some(r => r.basis?.fingerprint === exchangeDraft.basis.fingerprint);
@@ -564,6 +564,7 @@ async function inspectReturned(ref,index){
     resetReturnPanel();const message=$('return-status');
     message.textContent='Recorded source unavailable: '+returnRef(ref)+' · file '+(index+1)+'. The saved destination bytes and their recorded attribution remain here.';
     message.focus();return;}throw e;}
+  if(view.current.ref.work_id===work&&!observeConsumerHead(work,view.current.ref))return;
   if(returnInputsChanged(edits)||reassessmentBlocksReturn())return;
   // Replace only a pristine inspector. Two editable panels could otherwise
   // let a late acknowledgement clear the other panel's new input.
@@ -663,8 +664,8 @@ async function refreshAfterDecision(record,field,notice){
         if(accessLost||['work_not_found','work_erased'].includes(e.message))throw e;
         failed=true;
       }
-      if(latest)observeConsumerHead(id,latest.saved);
-      if(work===id&&!returnInputsChanged(edits)&&canReplace()){
+      const stale=latest&&olderConsumerHead(id,latest.saved);
+      if(!stale&&work===id&&!returnInputsChanged(edits)&&canReplace()){
         if(latest)await show(latest.saved,latest.exchanges,latest.release_wait_count,null,latest.resume);
         else if(saved.revision<record.revision)await show(record);
       }

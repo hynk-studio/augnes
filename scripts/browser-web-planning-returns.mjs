@@ -396,6 +396,17 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   checks.push('Reconsidering a different file starts fresh. A late reread preserves concurrent edits and checks the saved choice without a second write.');
   // A different tab replaces a file under the same name. The editor inspects
   // another use at that newer revision, then types during the post-save read.
+  // A Resume download can overlap the inspection. Hold the actual link
+  // check until the tab has learned of the intervening replacement.
+  const adoptedPlan=`document.querySelector('#work-record a[aria-label^="Download adopted file seat-plan.md"]')`;
+  const oldPath=await c.eval(adoptedPlan+".getAttribute('href')");
+  const checkStart=requests.length,linkCheck=await barrier(c,'/api/work/'+before.work+'/exchanges');
+  await c.eval(`(()=>{
+    const original=downloadExchangeFile;
+    downloadExchangeFile=(...args)=>{downloadExchangeFile=original;return window.planRead=original(...args);};
+    ${adoptedPlan}.click();
+  })()`);
+  await linkCheck.wait();
   const replacement=await fresh.eval(`(async()=>{
     const path='/api/work/'+${JSON.stringify(plan.work_id)};
     const {selection}=await api(path+'/inspect-use',{use:${JSON.stringify({work_id:plan.work_id,revision:plan.revision,fingerprint:plan.fingerprint})},evidence:${evidence}});
@@ -411,9 +422,13 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
     assert(await c.eval(priorPlan+".parentElement.innerText.includes('Download saved output')"));
     assert(await c.eval("!openedResume&&!$('work-record').querySelector('.record-resume')"));
   }
-  await reviewUse(retained);await readEvidence();
-  assert.equal(await c.eval('reassessmentView.consumer.ref.fingerprint'),replacement.fingerprint);
-  await historicalOnly();
+  try{
+    await reviewUse(retained);await readEvidence();
+    assert.equal(await c.eval('reassessmentView.consumer.ref.fingerprint'),replacement.fingerprint);
+    await historicalOnly();
+  }finally{await linkCheck.release();}
+  await c.eval("window.planRead.then(()=>delete window.planRead)");
+  assert(!requests.slice(checkStart).some(r=>r.path===oldPath),'a retired Resume link must not fetch the old bytes');
   await set(c,'reassessment-decision','ended');await set(c,'reassessment-reason','The aisle remains closed.');
   await click(c,'reassessment-preview-button');await settled(c);
   const lateRead=await barrier(c,'/api/work/'+before.work);

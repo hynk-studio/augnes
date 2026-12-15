@@ -47,51 +47,64 @@ function showCurrentUse(parent,d){
   returnText(section,'Current use: '+c.status.replaceAll('_',' ')+(c.judgment?' · '+c.judgment.decision+' · '+c.judgment.recorded_at:' · original decision'));
   if(c.judgment)returnText(section,c.judgment.context+' · Reason: '+c.judgment.rationale+' · Limits: '+(c.judgment.limits||'none reported')+' · Next: '+c.judgment.next_action);
   if(c.output){
-    const file={...c.output,download:c.download},id=c.use.work_id;
+    const file={...c.output,download:c.download};
+    const stillCurrent=currentFileView(d.currentHead,section);
     returnText(section,'Current output: '+file.name+' · '+file.digest);
-    section.append(returnButton('Download current output',()=>downloadExchangeFile(file,id)));
-    addOriginalFileReader(section,file,null,{currentWork:id});
+    section.append(returnButton('Download current output',()=>downloadExchangeFile(file,stillCurrent)));
+    addOriginalFileReader(section,file,null,{stillCurrent});
   }
   parent.append(section);
 }
 // An inspector, a save receipt (including a replay) or a later read can see
 // intervening changes to *other* files. Retire the whole older projection.
 // Do not advance the editor base, discard inputs or remove historical reads.
+let consumerHead=null;
+function olderConsumerHead(id,head){
+  return consumerHead?.work_id===id&&head.revision<consumerHead.revision;
+}
 function observeConsumerHead(id,head){
-  if(accessLost||work!==id)return;
-  if(saved?.revision<head.revision){
+  if(accessLost||work!==id)return false;
+  const older=olderConsumerHead(id,head);
+  if(!older)consumerHead={work_id:id,...binding(head)};
+  const revision=consumerHead.revision;
+  if(saved?.revision<revision){
     $('context-view').replaceChildren();
     openedResume=null;
     const panel=$('work-record');
     panel.querySelector('.record-resume')?.remove();
     panel.querySelector('.resume-stale')?.remove();
     panel.prepend(recordElement('p','The editor is based on revision '+saved.revision+
-      '. Revision '+head.revision+' is available. Finish your draft and refresh the saved version to see the latest next action.','resume-stale'));
+      '. Revision '+revision+' is available. Finish your draft and refresh the saved version to see the latest next action.','resume-stale'));
   }
-  if(exchangeState&&exchangeState.head.revision<head.revision){
+  if(exchangeState&&exchangeState.head.revision<revision){
     for(const section of $('exchange-list').querySelectorAll('[data-current-use]'))
       section.textContent='Current use may have changed. Choose Read latest file requests to check it.';
     $('exchange-refresh').hidden=false;
   }
-  if(reassessmentView&&reassessmentView.consumer.ref.revision<head.revision){
+  if(reassessmentView&&reassessmentView.consumer.ref.revision<revision){
     const section=$('reassessment-basis').querySelector('[data-current-use]');
     if(section)section.textContent='Current use may have changed. Read the selected evidence again.';
   }
+  return !older;
 }
-// Current and adopted file URLs bind a revision, fingerprint and file index.
-// A different tab can advance the work before this tab sees a new head.
-async function confirmCurrentFile(id,file){
-  const latest=await api('/api/work/'+id+'/exchanges');
-  if(accessLost||work!==id||latest.work_id!==id)return false;
-  observeConsumerHead(id,latest.head);
-  if(latest.decisions.some(d=>d.current?.download===file.download&&d.current.output?.digest===file.digest))return true;
+// Resume reads can overlap an inspection or editor refresh. Check the
+// originating view again after each read, including after byte verification.
+function currentFileView(head,node){
+  const id=work;
+  return ()=>!accessLost&&work===id&&node.isConnected&&consumerHead?.work_id===id&&consumerHead.fingerprint===head.fingerprint;
+}
+async function confirmCurrentFile(file,stillCurrent){
+  if(!stillCurrent())return false;
+  const id=work,latest=await api('/api/work/'+id+'/exchanges');
+  if(latest.work_id!==id||!observeConsumerHead(id,latest.head))return false;
+  if(stillCurrent()&&latest.decisions.some(d=>d.current?.download===file.download&&d.current.output?.digest===file.digest))return true;
   status('This file needs to be checked again. Read the latest file requests or refresh the saved version.');
   return false;
 }
 function drawReassessmentBasis(view){
   const box=$('reassessment-basis');box.replaceChildren();
   returnText(box,'Consumer now: '+view.consumer.definition.goal+' · '+returnRef(view.consumer.ref)+' · '+[...view.consumer.definition.success_criteria,...view.consumer.definition.non_goals,...view.consumer.notes].join(' / '));
-  drawReturnDecision(box,{...view.original_use,current:view.current},false,false);
+  drawReturnDecision(box,{...view.original_use,current:view.current,currentHead:view.consumer.ref},false,false);
   if(view.origin.status==='available'){
     const o=view.origin;returnText(box,'Old request basis: '+o.basis.definition.goal+' · '+returnRef(o.basis.ref)+' · '+[...o.basis.definition.success_criteria,...o.basis.definition.non_goals,...o.basis.notes].join(' / '));
     returnText(box,'Original request: '+o.request.message+' · Return: '+o.returned.message);
@@ -107,7 +120,7 @@ async function beginReassessment(ref){
   }
   if(returnDraftBusy()){status('Finish the consumer draft first. Your edits remain unchanged.');return;}
   const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+ref.work_id+'/inspect-use',{use:ref,evidence:null});
-  observeConsumerHead(ref.work_id,view.consumer.ref);
+  if(!observeConsumerHead(ref.work_id,view.consumer.ref))return;
   if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||work!==ref.work_id||returnDecisionBlocksWork())return;
   if(returnView)resetReturnPanel();
   // Only replace a pristine inspector after the new inspection succeeded
@@ -134,7 +147,7 @@ $('reassessment-inspect').onclick=()=>run(async()=>{
   const evidence = $('reassessment-evidence').value, sourceWork = $('reassessment-work').value;
   if(!reassessmentView||!evidence)return;
   const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:JSON.parse(evidence)});
-  observeConsumerHead(view.consumer.ref.work_id,view.consumer.ref);
+  if(!observeConsumerHead(view.consumer.ref.work_id,view.consumer.ref))return;
   if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||sourceWork!==$('reassessment-work').value||evidence!==$('reassessment-evidence').value)return;
   reassessmentView=view;reassessmentPrepared=null;$('reassessment-save').hidden=true;drawReassessmentBasis(view);
   const box=$('reassessment-selected');box.replaceChildren();

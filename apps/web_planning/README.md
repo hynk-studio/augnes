@@ -1453,8 +1453,10 @@ If another edit delays the refresh, choose **Read latest file requests** to
 check current use without resubmitting the decision or discarding your edit.
 When a newer revision is seen, earlier current-use controls are retired
 together. Opening a current or adopted file checks its exact revision against
-the latest file requests first. If the work has advanced, review the new
-selection before downloading. **Download saved output** still retrieves the
+the latest file requests first. A late response cannot restore earlier
+current-use links or finish a download after this page has seen a newer
+version. If the work has advanced, review the new selection before
+downloading. **Download saved output** still retrieves the
 historical file. The previous **Resume this work** suggestions stay hidden
 until you reopen the saved version.
 
