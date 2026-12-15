@@ -145,21 +145,33 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     assert.equal(await c.eval('accessLost&&work===null&&reassessmentPrepared===null&&reassessmentPending===null&&reassessmentRows.length===0'),true);
   }
 
-  await check('newer basis during real journal transaction',async()=>{
+  // The editor can learn of the same change through a positive read or
+  // through a refusal of the exact revision another tool tried to use.
+  for(const [route,input] of [
+    ['exchanges',null],
+    ['release-wait-note',{package_name:'hall-planning',after_version:'1.0',decision:'Check capacity.',next_check:'Review the next release.'}],
+    ['host-review',{action:'prepare',host:'codex'}],
+  ])await check('newer basis during real journal transaction via '+route,async()=>{
     const {prepared,revision,start}=await duringJournalWrite(async()=>{
       await advanceConsumer();
-      await c.eval("api('/api/work/'+work+'/exchanges')");
+      if(!input)await c.eval("api('/api/work/'+work+'/exchanges')");
+      else{
+        const refusal=await c.eval(`api('/api/work/'+work+'/${route}',{expected:binding(saved),...${JSON.stringify(input)}}).then(()=>null,e=>[e.status,e.message])`);
+        assert.deepEqual(refusal,[409,'refresh_required']);
+      }
     });
     const writes=requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save'));
     assert.equal(writes.length,1);assert.notEqual(JSON.parse(writes[0].body).ticket,prepared.ticket);
-    assert.equal(await c.eval('consumerHead.revision'),revision+1);
+    if(!input)assert.equal(await c.eval('consumerHead.revision'),revision+1);
+    assert(await c.eval("!reassessmentView.selection&&$('reassessment-save').hidden"));
     assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[]);
     assert(await c.eval("!reassessmentPending&&!reassessmentPrepared&&!$('reassessment-fields').disabled"));
     assert.equal(await c.eval("$('reassessment-reason').value"),prepared.intent.rationale);
     const accept=m=>{if(m.method==='Page.javascriptDialogOpening')void c.send('Page.handleJavaScriptDialog',{accept:true});};
     c.handlers.push(accept);
     try{await click(c,'reassessment-close');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(accept),1);}
-    return {before_revision:revision,observed_revision:revision+1,stale_writes:0,stale_journal_entries:0};
+    const observation=input?{refused_revision:revision}:{observed_revision:revision+1};
+    return {before_revision:revision,...observation,stale_writes:0,stale_journal_entries:0};
   });
 
   await check('refused basis before access loss during journal transaction',async()=>{

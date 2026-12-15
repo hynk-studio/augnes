@@ -194,7 +194,24 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await set(c,'reassessment-evidence',evidence);await click(c,'reassessment-inspect');await settled(c);
   await set(c,'reassessment-next','Check the aisle markings.');
   await click(c,'reassessment-preview-button');await settled(c);
-  assert((await consumerDraft()).prepared);
+  const unchanged=await consumerDraft();assert(unchanged.prepared);
+  await click(c,'reassessment-files');await settled(c);
+  assert.equal(await c.eval("$('reassessment-evidence').value"),evidence);
+  assert.deepEqual(await consumerDraft(),unchanged);
+  // Choose a different file while history is in flight. Its exact occurrence
+  // must win, and the prior comparison must not authorize the new choice.
+  const otherFile=await c.eval("[...$('reassessment-evidence').options].find(o=>o.textContent.includes('return')&&o.textContent.includes('seat-plan.md')).value");
+  const reload=await barrier(c,'/api/work/'+retained.work_id+'/history');
+  await click(c,'reassessment-files');await reload.wait();
+  try{await set(c,'reassessment-evidence',otherFile);}finally{await reload.release();}
+  assert.equal(await c.eval("$('reassessment-evidence').value"),otherFile);
+  assert(await c.eval("!reassessmentView.selection&&!reassessmentPrepared&&!$('reassessment-selected').textContent&&$('reassessment-save').hidden"));
+  assert.equal((await consumerDraft()).reason,unchanged.reason);
+  await click(c,'reassessment-inspect');await settled(c);
+  await click(c,'reassessment-preview-button');await settled(c);
+  const chosen=(await consumerDraft()).prepared.intent.selection.evidence;
+  assert.deepEqual({ref:chosen.ref,kind:chosen.kind,index:chosen.index},JSON.parse(otherFile));
+  checks.push('Listing evidence preserves an unchanged preview. A new selection during the read keeps its exact file and requires its own comparison.');
   await protectConsumer();
   const refuseDiscard=m=>{if(m.method==='Page.javascriptDialogOpening')void c.send('Page.handleJavaScriptDialog',{accept:false});};
   c.handlers.push(refuseDiscard);
@@ -469,6 +486,9 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
     assert(await c.eval("!$('reassessment-selected').textContent&&!$('reassessment-preview').textContent&&$('reassessment-save').hidden"));
     assert.equal(await c.eval("$('reassessment-reason').value"),keepReason);
     assert(await c.eval("!$('reassessment-fields').disabled&&!reassessmentRows.length"));
+    await click(c,'reassessment-files');await settled(c);
+    assert.equal(await c.eval("$('reassessment-evidence').value"),evidence);
+    assert(await c.eval("!reassessmentView.selection&&!reassessmentPrepared"));
     await click(c,'reassessment-inspect');await settled(c);
     assert.equal(await c.eval('reassessmentView.selection.consumer.fingerprint'),replacement.fingerprint);
     assert(await c.eval("!reassessmentPrepared&&$('reassessment-save').hidden&&!$('reassessment-preview').textContent"));
@@ -502,9 +522,47 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   const latest=await c.eval('exchangeState.head');
   assert.equal(latest.revision,finalUse.revision+2);
   checks.push('An intervening replacement retires the stale plan during a different decision. The independent list refresh reads only the new plan and preserves edits.');
-  // A later owner erases the source. The visible pane must not show stale
-  // source bytes, and neither the saved follow-on nor its local draft changes.
-  await c.eval("api('/api/work/'+work+'/erase',{expected:"+JSON.stringify(latest)+",confirm:'erase-whole-work'})");
+  // Both decisions depend on the same source. The second work has a
+  // separate file and must remain untouched when the source disappears.
+  c.handlers.push(onDialog);
+  try{await click(c,'refresh-work');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(onDialog),1);}
+  await reviewUse(plan);
+  await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',prepared.work_id);
+  await click(c,'reassessment-files');await settled(c);
+  const kit=await c.eval("[...$('reassessment-evidence').options].find(o=>o.textContent.includes('pack-kits.md')).value");
+  await set(c,'reassessment-evidence',kit);await click(c,'reassessment-inspect');await settled(c);
+  await set(c,'reassessment-reason',keepReason);await click(c,'reassessment-preview-button');await settled(c);
+  assert.equal(await c.eval('reassessmentPrepared.intent.selection.evidence.source_head.fingerprint'),cited.fingerprint);
+  await inPanel(fresh,'exchange-list','Inspect recorded return');
+  await set(fresh,'return-destination','new');await set(fresh,'return-goal',followOnGoal);
+  await set(fresh,'return-reason','Retain the kit count.');await set(fresh,'return-next','Call the caterer.');
+  await click(fresh,'return-prepare');await settled(fresh);
+  assert.equal(await fresh.eval('returnPrepared.body.return_choice.selection.source_head.fingerprint'),latest.fingerprint);
+  // The first version check succeeded. Hold the second until a separate
+  // timing read has reported the real erasure to the first tab.
+  const startErase=requests.length,gate=Promise.withResolvers();
+  let checking=false;
+  c.beforeRequest={path:'/api/work/'+prepared.work_id+'/exchanges',method:'GET',run:async()=>{checking=true;await gate.promise;}};
+  try{
+    await click(c,'reassessment-save');await wait(()=>checking,'second decision dependency');
+    await fresh.eval(`api('/api/work/${before.work}/erase',{expected:${JSON.stringify(latest)},confirm:'erase-whole-work'})`);
+    const timing="document.querySelector('#exchange-list .return-timing')";
+    await c.eval(timing+".querySelector('summary').click()");
+    await wait(()=>c.eval(timing+".querySelector('[aria-live]').textContent.startsWith('Unknown.')"),'erased timing source');
+    assert(await c.eval("busy&&!reassessmentView.selection&&!reassessmentPrepared&&$('reassessment-save').hidden"));
+  }finally{gate.resolve();}
+  await settled(c);
+  assert(!requests.slice(startErase).some(r=>r.path.endsWith('/reassessment-save')));
+  assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[]);
+  assert(await c.eval("!reassessmentPending&&!$('reassessment-fields').disabled"));
+  assert.equal(await c.eval("$('reassessment-reason').value"),keepReason);
+  await inPanel(fresh,'return-basis','Download original return');await noOldReturn();
+  assert.equal(await fresh.eval("api('/api/work/'+work).then(r=>r.saved.fingerprint)"),cited.fingerprint);
+  fresh.handlers.push(closeDraft);
+  try{await click(fresh,'return-cancel');await settled(fresh);}finally{fresh.handlers.splice(fresh.handlers.indexOf(closeDraft),1);}
+  checks.push('An erased timing source cancels the in-flight reassessment before journaling. An erased original also retires a separate return preview without losing either draft.');
+  // The visible pane must not show stale source bytes, and neither the
+  // saved follow-on nor its local draft changes.
   await inPanel(fresh,'exchange-list','Inspect recorded return');
   assert.equal(await fresh.eval("!$('return-inspector').checkVisibility() && !$('return-basis').children.length && document.activeElement===$('return-status')"),true);
   assert.match(await fresh.eval("$('return-status').innerText"),new RegExp(late.ref.fingerprint));

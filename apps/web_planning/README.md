@@ -1337,7 +1337,9 @@ changed, it withdraws the old preview and keeps your inputs.
 Choose **Read updated conditions**,
 review the source and destination, then **Preview saved effect** again.
 A refused preview also removes the previous Save action. The browser checks
-the saved versions again before recording a pending operation. A change
+the saved versions again before recording a pending operation. If a file or
+timing check reports that a required work was erased during these reads,
+the browser cancels the save and leaves the form editable. A change
 after that check can still lead to a server refusal. Use **Check return save**
 to resolve a submitted operation.
 
@@ -1441,9 +1443,15 @@ notes, definitions, dependencies, original decisions and historical bytes remain
 The original request owner's defer/decline still belongs to the original work.
 A consumer judgment neither changes other consumers nor publishes new feedback.
 
-When a read shows that the consuming work or evidence work has advanced,
-the comparison and prepared decision expire together. The selected file
-and your edits remain.
+**List its saved files** keeps the exact file selected when the list arrives,
+including a choice you made while waiting. If the same revision and file
+remain listed and both works are unchanged, the preview stays available.
+Choosing a different file clears the old comparison.
+
+If either work has advanced or the server rejects the reviewed revision
+as out of date, the comparison and prepared decision expire together.
+Your edits and any still-listed selection remain. If the evidence work
+was erased, choose another source.
 Use **Read selected basis together**, review the comparison and preview again.
 Rereading the exact same basis preserves a valid preview. Before a new save
 enters recovery storage, the browser rechecks both works. A pending decision

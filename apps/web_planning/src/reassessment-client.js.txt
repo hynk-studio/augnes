@@ -76,6 +76,24 @@ function observeWorkHead(ref){
     if(ref.revision>saved?.revision)observeConsumerHead(work,ref);
   }else if(returnView||reassessmentView)rememberDecisionHead(ref.work_id,ref);
 }
+// Only a refusal attributable to one work can invalidate that work's
+// decisions. A comparison or a write can fail because of another source.
+function observeDecisionRefusal(path,body,code){
+  if(accessLost||!work||(code!=='refresh_required'&&code!=='work_erased'))return;
+  const route=path.split('?')[0].match(/^\/api\/work\/([a-f0-9-]+)(?:\/(.+))?$/);
+  if(!route)return;
+  const [,id,operation='']=route;
+  const checksHead=['context','capacity','host-review','release-wait-note','release-waits',
+    'scene-context','scene-review-preview','branch-preview'].includes(operation);
+  if(code==='refresh_required'){
+    // The editor can still be based on an older revision than the decision.
+    if(checksHead&&body?.expected)rememberDecisionHead(id,body.expected,true);
+    return;
+  }
+  // A tombstone covers the work, including reads of a historical file.
+  if(checksHead||['','history','exchanges','export','reading-export','return-timing','inspect-return','inspect-use'].includes(operation)||
+    /^(files|exchange-files)\//.test(operation))rememberDecisionHead(id,null);
+}
 function rememberDecisionHead(id,head,refused=false){
   // Null is a confirmed erasure. Late reads cannot undo it or make
   // an explicitly refused version current again.
@@ -180,12 +198,27 @@ $('reassessment-list').onclick=()=>run(async()=>{
   reassessmentCursor=p.next;$('reassessment-list').hidden=!p.next;
 });
 $('reassessment-files').onclick=()=>run(async()=>{
-  const id=$('reassessment-work').value;if(!id)return;const epoch=reassessmentEpoch,p=await api('/api/work/'+id+'/history');if(epoch!==reassessmentEpoch||accessLost||$('reassessment-work').value!==id)return;
-  clearSelectedEvidence();
-  const box=$('reassessment-evidence');box.replaceChildren(new Option('Choose a saved file',''));
+  const id=$('reassessment-work').value,epoch=reassessmentEpoch;
+  if(!id)return;
+  const p=await api('/api/work/'+id+'/history');
+  if(epoch!==reassessmentEpoch||accessLost||$('reassessment-work').value!==id)return;
+  // The picker stays editable during the read. Preserve the exact occurrence
+  // selected now, independently of whether its work's head has advanced.
+  const box=$('reassessment-evidence'),selected=box.value;
+  box.replaceChildren(new Option('Choose a saved file',''));
   for(const r of p.revisions)for(const kind of ['file','return']){
     const files=kind==='file'?r.files??[]:r.exchange?.kind==='return'?r.exchange.artifacts.map(a=>a.file):[];
-    for(const [index,f] of files.entries())box.add(new Option('Revision '+r.revision+' · '+kind+' · '+f.name+' · '+f.digest,JSON.stringify({ref:{work_id:id,revision:r.revision,fingerprint:r.fingerprint},kind,index})));
+    const ref={work_id:id,revision:r.revision,fingerprint:r.fingerprint};
+    for(const [index,f] of files.entries()){
+      const label='Revision '+r.revision+' · '+kind+' · '+f.name+' · '+f.digest;
+      box.add(new Option(label,JSON.stringify({ref,kind,index})));
+    }
+  }
+  box.value=selected;
+  if(box.selectedIndex<0){
+    box.value='';
+    clearSelectedEvidence();
+    $('reassessment-status').textContent='The selected evidence is no longer listed. Choose a saved file and read it again.';
   }
 });
 $('reassessment-inspect').onclick=()=>run(async()=>{
@@ -243,8 +276,9 @@ function retireReassessment(){
   if(section)section.textContent='Current use may have changed. Read the selected evidence again.';
   if(!reassessmentRows.length)$('reassessment-status').textContent='Read the selected basis again and preview your decision. Your inputs are retained.';
 }
-$('reassessment-evidence').onchange=clearSelectedEvidence;
-$('reassessment-work').onchange=()=>{
+// Input may precede the committed change while a file list is in flight.
+$('reassessment-evidence').oninput=$('reassessment-evidence').onchange=clearSelectedEvidence;
+$('reassessment-work').oninput=$('reassessment-work').onchange=()=>{
   clearSelectedEvidence();
   $('reassessment-evidence').replaceChildren(new Option('Choose a saved file',''));
 };
