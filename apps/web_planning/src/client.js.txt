@@ -76,6 +76,12 @@ async function request(path,body){
       if(code==='invalid_news_watch_edition' && typeof failure.message==='string') detail=failure.message;
     }catch{}
     if(saved && ['work_erased','work_not_found'].includes(code)){
+      // A tombstone belongs to the work we read. A rejected write
+      // could instead refer to a different dependency of that request.
+      if(body===undefined&&code==='work_erased'){
+        const erased=path.split('?')[0].match(/^\/api\/work\/([a-f0-9-]+)(?:\/(?:history|exchanges))?$/);
+        if(erased)rememberDecisionHead(erased[1],null);
+      }
       const own='/api/work/'+saved.work_id;
       if([own,own+'/history',own+'/history?view=notes',own+'/context',own+'/save'].includes(path)){
         openedResume=null;const panel=$('work-record');panel.dataset.unavailable=saved.work_id;
@@ -92,13 +98,14 @@ async function api(path,body){
   // A read may establish a newer version even if the editor must keep
   // its old base. List and search results carry a head for each work.
   if(work&&body===undefined){
-    const own='/api/work/'+work,route=path.split('?')[0];
-    let head;
-    if(route===own)head=data.saved;
-    else if(route===own+'/history')head=data.revisions?.at(-1);
-    else if((route==='/api/works'||route==='/api/works/search')&&Array.isArray(data.items))
-      head=data.items.find(item=>item?.work_id===work);
-    if(head?.work_id===work&&head.revision>saved?.revision)observeConsumerHead(work,head);
+    const route=path.split('?')[0];
+    if(route==='/api/works'||route==='/api/works/search'){
+      if(Array.isArray(data.items))for(const item of data.items)observeWorkHead(item);
+    }else if(route.startsWith('/api/work/')){
+      if(route.endsWith('/history'))observeWorkHead(data.revisions?.at(-1));
+      else if(route.endsWith('/exchanges'))observeWorkHead({work_id:data.work_id,...data.head});
+      else if(data.saved)observeWorkHead(data.saved);
+    }
   }
   return data;
 }

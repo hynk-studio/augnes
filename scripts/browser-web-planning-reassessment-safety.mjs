@@ -89,7 +89,7 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     return {dialog:dialog.type,state};
   });
 
-  await check('access loss during real journal transaction',async()=>{
+  async function duringJournalWrite(whileQueued) {
     await open(seed.recovery.work_id);
     await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',seed.e.work_id);
     await click(c,'reassessment-files');await settled(c);
@@ -118,9 +118,7 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
       assert.equal(await c.eval("$('reassessment-reason').matches(':disabled')&&reassessmentJournalActive"),true);
       assert.equal(await c.eval("$('reassessment-reason').value"),reason);
       assert.equal(await c.eval('JSON.stringify(reassessmentPrepared)'),JSON.stringify(prepared));
-      await c.send('Network.clearBrowserCookies');
-      assert.equal(await c.eval("request('/api/works').then(()=>null,e=>e.message)"),'access_denied');
-      assert.equal(await c.eval('accessLost&&work===null&&reassessmentPrepared===null&&reassessmentPending===null&&reassessmentRows.length===0'),true);
+      await whileQueued();
     } catch(e){journalPrimary=e;failure('reassessment.journal',e);throw e;} finally {
       // Release even when an assertion fails; wait for the actual transaction's
       // finalizer before check() proceeds to another case.
@@ -129,6 +127,38 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     }
     assert.equal(await c.eval('journalGate.error'),null);
     await settled(c);await wait(()=>c.eval('journalGate.closed&&journalGate.completed===1'),'journal completion and owned barrier close');
+    return {prepared,revision,origin,start};
+  }
+
+  await check('newer basis during real journal transaction',async()=>{
+    const {prepared,revision,start}=await duringJournalWrite(async()=>{
+      // A separate writer advances the work after the preflight read.
+      // Observe it while the original transaction is still queued.
+      await c.eval(`(async()=>{
+        const path='/api/work/'+work, intent={...reassessmentPrepared.intent,context:'Other review completed.'};
+        const {ticket}=await api(path+'/reassessment-preview',{intent});
+        await api(path+'/reassessment-save',{ticket,intent});
+        await api(path+'/exchanges');
+      })()`);
+    });
+    const writes=requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save'));
+    assert.equal(writes.length,1);assert.notEqual(JSON.parse(writes[0].body).ticket,prepared.ticket);
+    assert.equal(await c.eval('consumerHead.revision'),revision+1);
+    assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[]);
+    assert(await c.eval("!reassessmentPending&&!reassessmentPrepared&&!$('reassessment-fields').disabled"));
+    assert.equal(await c.eval("$('reassessment-reason').value"),prepared.intent.rationale);
+    const accept=m=>{if(m.method==='Page.javascriptDialogOpening')void c.send('Page.handleJavaScriptDialog',{accept:true});};
+    c.handlers.push(accept);
+    try{await click(c,'reassessment-close');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(accept),1);}
+    return {before_revision:revision,observed_revision:revision+1,stale_writes:0,stale_journal_entries:0};
+  });
+
+  await check('access loss during real journal transaction',async()=>{
+    const {prepared,revision,origin,start}=await duringJournalWrite(async()=>{
+      await c.send('Network.clearBrowserCookies');
+      assert.equal(await c.eval("request('/api/works').then(()=>null,e=>e.message)"),'access_denied');
+      assert.equal(await c.eval('accessLost&&work===null&&reassessmentPrepared===null&&reassessmentPending===null&&reassessmentRows.length===0'),true);
+    });
     assert.equal(await c.eval('!busy&&!workChangeActive&&!reassessmentJournalActive&&accessLost&&work===null&&reassessmentView===null&&reassessmentPrepared===null&&reassessmentPending===null&&reassessmentRows.length===0&&!$("reassessment-fields")'),true);
     assert.match(await c.eval("$('status').textContent"),/Access is unavailable/);
     assert.equal(requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save')).length,0,'late journal completion cannot dispatch a save');

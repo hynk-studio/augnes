@@ -316,6 +316,13 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert.deepEqual(await fresh.eval("({work,base:binding(saved),goal:$('goal').value,dirty})"),draftBefore);
   checks.push('Fresh authenticated owner processes discover, compare, adapt, create, decline and recover exact origins; a fresh Chrome tab reopens both byte sets without disturbing a draft');
   const count=(await cli('final-catalogue',['tasks'])).items.filter(w=>w.goal===later).length;assert.equal(count,1);
+  // Prepare a follow-on from the original return in the other editor.
+  // Its ordinary unsaved goal must survive a change to that remote source.
+  const followOnGoal='Schedule the remaining kits.';
+  await set(fresh,'return-destination','new');await set(fresh,'return-goal',followOnGoal);
+  await set(fresh,'return-reason','Retain the kit count.');await set(fresh,'return-next','Call the caterer.');
+  await click(fresh,'return-prepare');await settled(fresh);
+  assert.equal(await fresh.eval('returnPrepared.body.return_choice.selection.source_head.fingerprint'),declined.fingerprint);
   // Two uses in one work. End just the aisle while a package form is open.
   await click(c,'refresh-work');await settled(c);
   assert.equal(await c.eval('saved.fingerprint'),declined.fingerprint);
@@ -323,6 +330,21 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await set(c,'return-next','Count the kits.');await click(c,'return-prepare');await settled(c);
   await click(c,'return-commit');await settled(c);
   const plan=await c.eval('saved');assert.equal(plan.return_use.output.name,'seat-plan.md');
+  async function noOldReturn(){
+    assert(await fresh.eval("!returnPrepared&&!$('return-preview').textContent&&!$('return-commit').checkVisibility()"));
+    assert(await fresh.eval("!returnMarker&&!sessionStorage.getItem(returnKey(work))&&!$('return-fields').disabled"));
+    assert.equal(await fresh.eval("$('return-goal').value"),followOnGoal);
+    assert.equal(await fresh.eval("$('return-reason').value"),'Retain the kit count.');
+  }
+  const followStart=requests.length;
+  await click(fresh,'return-prepare');await settled(fresh);
+  await noOldReturn();
+  assert.equal(requests.slice(followStart).filter(r=>r.path==='/api/drafts').length,1);
+  await click(fresh,'return-prepare');await settled(fresh);
+  await noOldReturn();
+  assert.equal(await fresh.eval('returnView.current.ref.fingerprint'),plan.fingerprint);
+  await click(fresh,'return-prepare');await settled(fresh);
+  assert.equal(await fresh.eval('returnPrepared.body.return_choice.selection.source_head.fingerprint'),plan.fingerprint);
   await c.eval("$('release-wait-compose').open=true");
   const packageDraft='hall-packaging';await set(c,'release-wait-package',packageDraft);
   const current=revision=>`document.querySelector('#exchange-list [data-current-use="${revision}"]')`;
@@ -346,6 +368,15 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await click(c,'reassessment-save');await settled(c);
   const ended=await c.eval('saved');
   assert.equal(ended.return_reassessment.decision,'ended');assert.equal(ended.return_reassessment.use.fingerprint,retained.fingerprint);
+  const unseen=requests.length;
+  await click(fresh,'return-commit');await settled(fresh);
+  await noOldReturn();
+  assert(!requests.slice(unseen).some(r=>r.path.endsWith('/save')));
+  assert.deepEqual(await fresh.eval("({work,base:binding(saved),goal:$('goal').value,dirty})"),draftBefore);
+  const closeDraft=m=>{if(m.method==='Page.javascriptDialogOpening')void fresh.send('Page.handleJavaScriptDialog',{accept:true});};
+  fresh.handlers.push(closeDraft);
+  try{await click(fresh,'return-cancel');await settled(fresh);}finally{fresh.handlers.splice(fresh.handlers.indexOf(closeDraft),1);}
+  checks.push('A refused follow-on preview and an intervening change before Save both retire the old action without locking either draft.');
   assert.equal(await c.eval("$('release-wait-package').value"),packageDraft);
   assert.match(await c.eval(current(retained.revision)+'.innerText'),/Current use: ended/);
   assert.deepEqual(await c.eval(`[...document.querySelectorAll('#work-record .record-resume a[aria-label^="Download adopted file"]')].map(a=>a.download)`),['seat-plan.md']);
@@ -398,6 +429,15 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   // another use at that newer revision, then types during the post-save read.
   // A Resume download can overlap the inspection. Hold the actual link
   // check until the tab has learned of the intervening replacement.
+  await reviewUse(plan);await readEvidence();
+  const keepReason='Confirm the ratio with the catering lead.';
+  await set(c,'reassessment-reason',keepReason);
+  await click(c,'reassessment-preview-button');await settled(c);
+  const preparedKey=await c.eval('reassessmentPrepared.request_key');
+  await click(c,'refresh-list');await settled(c);
+  await click(c,'reassessment-inspect');await settled(c);
+  assert.equal(await c.eval('reassessmentPrepared.request_key'),preparedKey);
+  assert.match(await c.eval("$('reassessment-selected').innerText"),/latest reassessment/);
   const adoptedPlan=`document.querySelector('#work-record a[aria-label^="Download adopted file seat-plan.md"]')`;
   const oldPath=await c.eval(adoptedPlan+".getAttribute('href')");
   const checkStart=requests.length,linkCheck=await barrier(c,'/api/work/'+before.work+'/exchanges');
@@ -425,6 +465,16 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   try{
     await click(c,'refresh-list');await settled(c);
     await historicalOnly();
+    assert(await c.eval("!reassessmentView.selection&&!reassessmentView.evidence_comparison&&!reassessmentPrepared"));
+    assert(await c.eval("!$('reassessment-selected').textContent&&!$('reassessment-preview').textContent&&$('reassessment-save').hidden"));
+    assert.equal(await c.eval("$('reassessment-reason').value"),keepReason);
+    assert(await c.eval("!$('reassessment-fields').disabled&&!reassessmentRows.length"));
+    await click(c,'reassessment-inspect');await settled(c);
+    assert.equal(await c.eval('reassessmentView.selection.consumer.fingerprint'),replacement.fingerprint);
+    assert(await c.eval("!reassessmentPrepared&&$('reassessment-save').hidden&&!$('reassessment-preview').textContent"));
+    checks.push('Reading the same evidence keeps the prepared decision until a newer revision retires the comparison and Save together.');
+    c.handlers.push(onDialog);
+    try{await click(c,'reassessment-close');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(onDialog),1);}
     await reviewUse(retained);await readEvidence();
     assert.equal(await c.eval('reassessmentView.consumer.ref.fingerprint'),replacement.fingerprint);
     await historicalOnly();

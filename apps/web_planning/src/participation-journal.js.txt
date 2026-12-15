@@ -1,7 +1,7 @@
 'use strict';
 // Keep the v1 store and legacy grant-keyed bodies readable. New records have
 // one compound key per exact operation; no tab owns another tab's recovery.
-async function participantJournal(grant,action,value){
+async function participantJournal(grant,action,value,canAdd=()=>true){
   const db=await new Promise((ok,no)=>{const q=indexedDB.open('augnes-participant-drafts',1);q.onupgradeneeded=()=>q.result.createObjectStore('drafts');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(Error('Recovery storage unavailable'));});
   try{return await new Promise((ok,no)=>{
     const tx=db.transaction('drafts',action==='get'?'readonly':'readwrite'),store=tx.objectStore('drafts');
@@ -16,7 +16,11 @@ async function participantJournal(grant,action,value){
           if(matching.some(r=>!same(r.body,value)))throw Error('This operation already has a different recovery body');
           if(action==='put'){
             // Comparison and creation happen in this same serialized transaction.
-            if(!matching.length){const key=[grant,value.request_key];store.add(value,key);records.push({key,body:value});}
+            // Another tab may advance a decision while this transaction
+            // waits. Only gate a new add, never an existing recovery body.
+            if(!matching.length&&canAdd()){
+              const key=[grant,value.request_key];store.add(value,key);records.push({key,body:value});
+            }
           }else if(action==='delete'){
             for(const r of matching){store.delete(r.key);records.splice(records.indexOf(r),1);}
           }else throw Error('Unknown recovery operation');

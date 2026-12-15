@@ -3,7 +3,7 @@
 let reassessmentView=null,reassessmentPrepared=null,reassessmentEdited=false,reassessmentRows=[],reassessmentPending=null,reassessmentCursor=null;
 let reassessmentEpoch=0,reassessmentJournalActive=false;
 const reassessmentKey=id=>'consumer:'+scope.workspace_id+':'+scope.project_id+':'+id;
-const reassessmentJournal=(id,action,value)=>participantJournal(reassessmentKey(id),action,value);
+const reassessmentJournal=(id,action,value,canAdd)=>participantJournal(reassessmentKey(id),action,value,canAdd);
 function reassessmentBlocks(){return reassessmentRows.length>0||reassessmentEdited||!!reassessmentPrepared;}
 // Editor replacement and unknown ordinary saves cannot accept a new consumer
 // draft. Reset/journal readback must preserve this lock until exact settlement.
@@ -59,6 +59,49 @@ function showCurrentUse(parent,d){
 // intervening changes to *other* files. Retire the whole older projection.
 // Do not advance the editor base, discard inputs or remove historical reads.
 let consumerHead=null;
+// Decisions may also depend on an evidence source or a destination other
+// than the open work. Retain only version bindings for this editor.
+const decisionHeads=new Map();
+function superseded(ref){
+  if(!ref)return false;
+  const head=decisionHeads.get(ref.work_id);
+  return head===null||!!head&&(head.revision>ref.revision||
+    (head.revision===ref.revision&&head.fingerprint!==ref.fingerprint));
+}
+function observeWorkHead(ref){
+  if(!ref?.work_id||!ref.fingerprint||!Number.isSafeInteger(ref.revision)||accessLost||!work)return;
+  if(ref.work_id===work){
+    if(ref.revision>saved?.revision)observeConsumerHead(work,ref);
+  }else if(returnView||reassessmentView)rememberDecisionHead(ref.work_id,ref);
+}
+function rememberDecisionHead(id,head){
+  // Null is a confirmed erasure. A late snapshot cannot undo it.
+  const seen=decisionHeads.get(id);
+  if(seen===null||(head&&seen?.revision>=head.revision))return;
+  decisionHeads.set(id,head?binding(head):null);
+  if(reassessmentView&&(superseded(reassessmentView.consumer.ref)||superseded(reassessmentView.selection?.evidence.source_head)))
+    retireReassessment();
+  if(returnView&&(superseded(returnView.current.ref)||superseded(returnDestination())))
+    retireReturn();
+}
+// Check each distinct dependency before creating recovery state. A read
+// can overlap a newer observation in another panel or an edit in this one.
+async function decisionStillCurrent(refs){
+  for(const [id,ref] of new Map(refs.map(r=>[r.work_id,r]))){
+    if(refs.some(superseded))return false;
+    let data;
+    try{data=await api('/api/work/'+id+'/exchanges');}
+    catch(error){
+      if(accessLost)throw error;
+      status(['work_erased','work_not_found'].includes(error.message)
+        ?'A work used by this decision is no longer available. No save was sent.'
+        :'The latest conditions could not be checked. No save was sent.');
+      return false;
+    }
+    if(data?.work_id!==id||data.head?.revision!==ref.revision||data.head.fingerprint!==ref.fingerprint)return false;
+  }
+  return !refs.some(superseded);
+}
 function olderConsumerHead(id,head){
   return consumerHead?.work_id===id&&head.revision<consumerHead.revision;
 }
@@ -66,6 +109,7 @@ function observeConsumerHead(id,head){
   if(accessLost||work!==id)return false;
   const older=olderConsumerHead(id,head);
   if(!older)consumerHead={work_id:id,...binding(head)};
+  rememberDecisionHead(id,consumerHead);
   const revision=consumerHead.revision;
   if(reviewed?.work_id===id&&reviewed.revision<revision)clearConflictReview();
   if(saved?.revision<revision){
@@ -81,10 +125,6 @@ function observeConsumerHead(id,head){
     for(const section of $('exchange-list').querySelectorAll('[data-current-use]'))
       section.textContent='Current use may have changed. Choose Read latest file requests to check it.';
     $('exchange-refresh').hidden=false;
-  }
-  if(reassessmentView&&reassessmentView.consumer.ref.revision<revision){
-    const section=$('reassessment-basis').querySelector('[data-current-use]');
-    if(section)section.textContent='Current use may have changed. Read the selected evidence again.';
   }
   return !older;
 }
@@ -104,7 +144,7 @@ async function confirmCurrentFile(file,stillCurrent){
 }
 function drawReassessmentBasis(view){
   const box=$('reassessment-basis');box.replaceChildren();
-  returnText(box,'Consumer now: '+view.consumer.definition.goal+' · '+returnRef(view.consumer.ref)+' · '+[...view.consumer.definition.success_criteria,...view.consumer.definition.non_goals,...view.consumer.notes].join(' / '));
+  returnText(box,'Consumer now: '+view.consumer.definition.goal+' · '+returnRef(view.consumer.ref)+' · '+[...view.consumer.definition.success_criteria,...view.consumer.definition.non_goals,...view.consumer.notes].join(' / ')).id='reassessment-conditions';
   drawReturnDecision(box,{...view.original_use,current:view.current,currentHead:view.consumer.ref},false,false);
   if(view.origin.status==='available'){
     const o=view.origin;returnText(box,'Old request basis: '+o.basis.definition.goal+' · '+returnRef(o.basis.ref)+' · '+[...o.basis.definition.success_criteria,...o.basis.definition.non_goals,...o.basis.notes].join(' / '));
@@ -146,11 +186,17 @@ $('reassessment-files').onclick=()=>run(async()=>{
 });
 $('reassessment-inspect').onclick=()=>run(async()=>{
   const evidence = $('reassessment-evidence').value, sourceWork = $('reassessment-work').value;
-  if(!reassessmentView||!evidence)return;
-  const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:JSON.parse(evidence)});
+  if(!reassessmentView||!evidence||reassessmentRows.length)return;
+  const edits=inputEpoch,epoch=reassessmentEpoch;
+  let view;
+  try{view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:JSON.parse(evidence)});}
+  catch(error){if(!accessLost&&epoch===reassessmentEpoch)retireReassessment();throw error;}
   if(!observeConsumerHead(view.consumer.ref.work_id,view.consumer.ref))return;
+  observeWorkHead(view.selection?.evidence.source_head);
   if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||sourceWork!==$('reassessment-work').value||evidence!==$('reassessment-evidence').value)return;
-  reassessmentView=view;reassessmentPrepared=null;$('reassessment-save').hidden=true;drawReassessmentBasis(view);
+  if(superseded(view.selection?.evidence.source_head)){retireReassessment();return;}
+  if(!view.selection||JSON.stringify(reassessmentView.selection)!==JSON.stringify(view.selection))clearReassessmentPreview();
+  reassessmentView=view;drawReassessmentBasis(view);$('reassessment-status').textContent='';
   const box=$('reassessment-selected');box.replaceChildren();
   if(!view.selection){returnText(box,'Selected evidence unavailable: '+view.evidence.reason+'. No replacement decision can be saved from this observation.');return;}
   const e=view.evidence;returnText(box,'Selected evidence: '+returnRef(e.selection.ref)+' · '+e.file.name+' · '+e.file.digest);
@@ -167,13 +213,31 @@ $('reassessment-inspect').onclick=()=>run(async()=>{
   returnText(box, 'Applicability to this work remains your judgment.');
   addOriginalFileReader(box,e.file);box.append(returnButton('Download selected evidence',()=>downloadExchangeFile(e.file)));
 });
-$('reassessment-fields').addEventListener('input',()=>{reassessmentEdited=true;reassessmentPrepared=null;$('reassessment-save').hidden=true;$('reassessment-preview').textContent='';$('reassessment-output').hidden=$('reassessment-decision').value!=='updated';});
-function clearSelectedEvidence(){
-  if(reassessmentView)reassessmentView.selection=null;
-  reassessmentPrepared=null;
+function clearReassessmentPreview(){
+  // The matching pending body still identifies the submitted form on acknowledgement.
+  if(!reassessmentRows.length)reassessmentPrepared=null;
   $('reassessment-save').hidden=true;
   $('reassessment-preview').textContent='';
+}
+$('reassessment-fields').addEventListener('input',()=>{
+  reassessmentEdited=true;clearReassessmentPreview();
+  $('reassessment-output').hidden=$('reassessment-decision').value!=='updated';
+});
+function clearSelectedEvidence(){
+  if(reassessmentView){
+    reassessmentView.selection=null;
+    reassessmentView.evidence_comparison=null;
+  }
+  clearReassessmentPreview();
   $('reassessment-selected').replaceChildren();
+}
+function retireReassessment(){
+  // Leave the chosen file, authored fields and any submitted journal alone.
+  clearSelectedEvidence();
+  $('reassessment-conditions').textContent='Read the selected evidence again to check current conditions.';
+  const section=$('reassessment-basis').querySelector('[data-current-use]');
+  if(section)section.textContent='Current use may have changed. Read the selected evidence again.';
+  if(!reassessmentRows.length)$('reassessment-status').textContent='Read the selected basis again and preview your decision. Your inputs are retained.';
 }
 $('reassessment-evidence').onchange=clearSelectedEvidence;
 $('reassessment-work').onchange=()=>{
@@ -182,11 +246,20 @@ $('reassessment-work').onchange=()=>{
 };
 $('reassessment-preview-button').onclick=()=>run(async()=>{
   if(!reassessmentView?.selection||reassessmentRows.length||returnDecisionActive()||returnDraftBusy()){status('Read the selected evidence and finish other drafts before previewing.');return;}
+  clearReassessmentPreview();
   const edits=inputEpoch,epoch=reassessmentEpoch,updated=$('reassessment-decision').value==='updated',name=$('reassessment-name').value,text=$('reassessment-text').value;
   const intent={selection:reassessmentView.selection,decision:$('reassessment-decision').value,rationale:$('reassessment-reason').value,context:$('reassessment-context').value,
     limits:$('reassessment-limits').value,reported_check:$('reassessment-checks').value,next_action:$('reassessment-next').value,
     name:updated&&(name||text)?name:null,text:updated&&(name||text)?text:null};
-  const p=await api('/api/work/'+work+'/reassessment-preview',{intent});if(returnInputsChanged(edits)||epoch!==reassessmentEpoch)return;
+  let p;
+  try{p=await api('/api/work/'+work+'/reassessment-preview',{intent});}
+  catch(error){
+    if(!accessLost&&epoch===reassessmentEpoch&&['refresh_required','evidence_conditions_changed','selected_evidence_unavailable','work_erased','work_not_found'].includes(error.message)){
+      retireReassessment();return;
+    }
+    throw error;
+  }
+  if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||reassessmentView.selection!==intent.selection)return;
   reassessmentPrepared=p;$('reassessment-preview').textContent='Prepared, not saved\n'+JSON.stringify(p.payload.return_reassessment,null,2);$('reassessment-save').hidden=false;
 });
 async function finishReassessment(p,result){
@@ -240,13 +313,20 @@ async function submitReassessment(p){
 }
 $('reassessment-save').onclick=()=>run(async()=>{
   const p=reassessmentPrepared,epoch=reassessmentEpoch;if(!p||reassessmentRows.length||returnDecisionActive()||returnDraftBusy())return;
+  const edits=inputEpoch,{consumer,evidence}=p.intent.selection;
+  const current=await decisionStillCurrent([consumer,evidence.source_head]);
+  if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||reassessmentPrepared!==p)return;
+  if(!current){retireReassessment();return;}
   reassessmentJournalActive=true;lockReassessmentFields();
   try{
-    const rows=await reassessmentJournal(p.work_id,'put',p);
+    // A known newer version cancels a queued add. Losing the view by
+    // itself is not proof of a stale version or permission to lose a draft.
+    const rows=await reassessmentJournal(p.work_id,'put',p,()=>!superseded(consumer)&&!superseded(evidence.source_head));
     // The durable exact body remains available to authenticated recovery even
     // when this view was disposed while its journal transaction was pending.
     if(accessLost||work!==p.work_id||epoch!==reassessmentEpoch)return;
-    chooseReassessment(rows,p.request_key);$('reassessment-save').hidden=true;
+    chooseReassessment(rows,p.request_key);clearReassessmentPreview();
+    if(!reassessmentPending)return;
     if(reassessmentPrepared!==p){$('reassessment-status').textContent='Prepared decision changed. Check the exact pending operation before replacing it.';return;}
     await submitReassessment(p);
   }finally{reassessmentJournalActive=false;if(!accessLost)lockReassessmentFields();}
