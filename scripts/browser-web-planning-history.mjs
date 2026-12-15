@@ -361,7 +361,7 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    assert.equal(exact.material_edits[at].mode,'restore');
    if(!releaseCondition){
      await requireOnly(at,null);await click(a,'save');await settled(a);
-     assert.match(await a.eval("$('status').textContent"),/inherited dependencies changed/i);
+     assert.match(await a.eval("$('status').textContent"),/required notes changed/i);
      assert.equal(await a.eval('saved.revision'),base.revision+1);
      await requireOnly(at,exact.material_edits[at].dependencies[0]);
      assert.deepEqual(await a.eval('draft()'),exact);

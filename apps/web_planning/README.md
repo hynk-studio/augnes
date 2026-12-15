@@ -1451,6 +1451,8 @@ context and next action. Choose evidence and supply a reason for that use.
 A saved decision keeps any unfinished package condition in the same work.
 If another edit delays the refresh, choose **Read latest file requests** to
 check current use without resubmitting the decision or discarding your edit.
+The previous **Resume this work** suggestions stay hidden until you reopen
+the saved version.
 
 An untouched reconsideration panel is temporarily read-only while an ordinary
 work change replaces the editor. If that save is unknown, use **Check save outcome** to
@@ -3698,8 +3700,9 @@ even when an item spans multiple lines. Editing a criteria or non-goals list
 uses one item per line. After a conflict, restoring an unchanged note keeps
 its recorded origin and required context. The restored interpretation uses
 the conditions in the version you read, including any earlier removal of a
-condition. To change its required notes, revise the interpretation explicitly
-or choose the matching version from history. If another editor removed an
+condition. To change the requirements, first restore the interpretation with
+its recorded conditions. Then revise it in a new edit. You can also select
+a matching version from history. If another editor removed an
 interpretation and you revise it before or after choosing the new base,
 **Inspect recorded source note** opens the interpretation you edited. Its
 earlier source remains available through that revision’s own history. An

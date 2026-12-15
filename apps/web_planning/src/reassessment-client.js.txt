@@ -53,7 +53,12 @@ function showCurrentUse(parent,d){
 // old current output actionable. The exchange list belongs to this work, so
 // its use revision identifies one decision. Keep historical downloads intact.
 function invalidateCurrentUse(record){
-  if(saved?.revision<record.revision)$('context-view').replaceChildren();
+  if(saved?.revision<record.revision){
+    $('context-view').replaceChildren();
+    openedResume=null;
+    $('work-record').querySelector('.record-resume')?.replaceWith(recordElement('p',
+      'A decision was saved at revision '+record.revision+'. Finish your draft and refresh the saved version to see the latest next action.'));
+  }
   if(!exchangeState||exchangeState.head.revision>=record.revision)return;
   const {use,decision}=record.return_reassessment;
   const section=$('exchange-list').querySelector('[data-current-use="'+use.revision+'"]');

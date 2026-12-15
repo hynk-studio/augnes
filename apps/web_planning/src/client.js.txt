@@ -317,7 +317,7 @@ function capacityReason(issue){const reasons={
   relation_budget_exceeded:'Source relationships exceed their separate stored-byte budget. Review required context and retained comparison material; shortening note text does not reduce this quantity.',
   invalid_dependencies:'A required note is missing. Restore it or explicitly revise the dependency and the necessary context.',
   required_material_missing:'A required whole note is missing or refers to itself. Review Required context without dropping necessary conditions.',
-  inherited_dependencies_changed:'Changing inherited dependencies requires an explicit adaptation of that note. Review its meaning and attribution.',
+  inherited_dependencies_changed:'The required notes changed. Restore the recorded conditions or select the matching note from history. To change the conditions, explicitly revise the saved interpretation.',
   invalid_adaptation_source:'An edited note is no longer in the selected saved base. Review the latest saved context and its attribution.',
   historical_note_unavailable:'The exact historical note is unavailable. Read history again before reusing it.',
   historical_note_mismatch:'The draft differs from the unchanged historical note.',
@@ -519,6 +519,7 @@ async function list(append=false){
 }
 async function run(fn){if(busy)return;busy=true;const edits=inputEpoch,picker=$('work-files'),pickerDisabled=picker?.disabled;if(picker)picker.disabled=true;try{await fn();}catch(e){if(e.status===422||e.status===413){reportError('Save refused: '+(messages[e.message]??e.message.replaceAll('_',' '))+'. Your draft is retained.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');return;}if(e.message==='refresh_required'&&saved)$('conflict').hidden=false;reportError(messages[e.message]??'The request could not be completed. Your draft is retained.',edits===inputEpoch);}finally{if(picker?.isConnected)picker.disabled=pickerDisabled;busy=false;}}
 const messages={
+  inherited_dependencies_changed:capacityReason({code:'inherited_dependencies_changed'}),
   editor_rechecked:'Your access was refreshed. Your draft is still in this tab. Review it before trying again.',
   beta_work_limit:'Your beta membership has used its 16 work slots. You can keep editing an existing work item.',
   beta_grant_limit:'Your beta membership has used its 64 file invitations. You can still open or end an existing invitation.',

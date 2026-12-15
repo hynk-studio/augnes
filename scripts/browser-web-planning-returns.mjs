@@ -348,6 +348,7 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert.equal(ended.return_reassessment.decision,'ended');assert.equal(ended.return_reassessment.use.fingerprint,retained.fingerprint);
   assert.equal(await c.eval("$('release-wait-package').value"),packageDraft);
   assert.match(await c.eval(current(retained.revision)+'.innerText'),/Current use: ended/);
+  assert.deepEqual(await c.eval(`[...document.querySelectorAll('#work-record .record-resume a[aria-label^="Download adopted file"]')].map(a=>a.download)`),['seat-plan.md']);
   assert.match(await c.eval(current(plan.revision)+'.innerText'),/Current use: selected/);
   assert.equal(await c.eval("[...document.querySelectorAll('button')].filter(b=>b.checkVisibility()&&b.textContent==='Download current output').length"),1);
   assert(await c.eval(current(retained.revision)+".parentElement.innerText.includes('Download saved output')"));
@@ -374,6 +375,7 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert(await c.eval("$('exchange-refresh').checkVisibility()"));
   await click(c,'exchange-refresh');await settled(c);
   assert.match(await c.eval(current(plan.revision)+'.innerText'),/The ratio matches the catering list/);
+  assert(await c.eval("!openedResume&&!$('work-record').querySelector('.record-resume')"));
   assert.equal(await c.eval("$('release-wait-package').value"),packageDraft);
   assert.equal(await c.eval("$('goal').value"),'Still drafting the catering plan.');
   assert.equal(await c.eval('saved.fingerprint'),ended.fingerprint);

@@ -94,6 +94,8 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
     const layout=await c.eval("({width:innerWidth,scroll:document.documentElement.scrollWidth,x:scrollX,overflow:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right+scrollX>innerWidth+1||e.scrollWidth>e.clientWidth+1).map(e=>({tag:e.tagName,id:e.id,cls:e.className,right:e.getBoundingClientRect().right,scroll:e.scrollWidth,client:e.clientWidth})).slice(0,25)})");
     assert(layout.scroll<=layout.width,'consumer overflow '+width+' '+JSON.stringify(layout));
   }
+  const adoptedLink=`document.querySelector('#work-record .record-resume a[aria-label^="Download adopted file choice.md"]')`;
+  assert(await c.eval(adoptedLink+'.checkVisibility()'));
   const p=await c.eval('reassessmentPrepared');
   const lost=await barrier(c,'/reassessment-save');await click(c,'reassessment-save');await lost.wait();await lost.release('disconnect');
   assert.equal(await c.eval('reassessmentRows.length'),1);
@@ -115,8 +117,10 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
     assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[p]);
     assert(await c.eval("$('reassessment-panel').hidden&&$('exchange-refresh').checkVisibility()"));
     assert.doesNotMatch(await c.eval("$('exchange-list').innerText"),/Download current output|Current use: selected/);
+    assert(await c.eval(`!openedResume&&!${adoptedLink}`));
     await click(c,'exchange-refresh');await settled(c);
     assert.match(await c.eval("$('exchange-list').innerText"),/Current use: selected · updated/);
+    assert(await c.eval(`!openedResume&&!${adoptedLink}`));
     assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[p]);
   }finally{await c.eval('restoreRemoval();delete window.restoreRemoval');}
   // The genuine dropdown keystrokes activate Chrome's leave warning for this
