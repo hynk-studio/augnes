@@ -268,18 +268,39 @@ test('public evidence and peer review travel into an authorized project revision
       assert((await readText(page, '#review-file-record')).includes(term));
     }
     assert.equal(await readText(page,'#review-receipt'), receipt, 'opening a file does not replace the browser selection');
+    const fileRows = () => page.eval(`Array.from(document.querySelectorAll('#review-file-evidence tbody tr'),
+      tr => ({outcome:tr.dataset.comparison, cells:Array.from(tr.cells,c=>c.innerText)}))`);
+    const matches = review.evidence.map(()=>'match');
+    assert.deepEqual((await fileRows()).map(row=>row.outcome), matches);
     const descriptions = review.evidence.map(({id}) => ({id, result:'Reported only as text.'}));
-    for (const [name, evidence, status] of [
-      ['descriptions', descriptions, 'No measurements were checked'],
-      ['mixed', [descriptions[0], ...review.evidence.slice(1)], '7 of 8 fits checked. 1 other evidence row remains unverified'],
-      ['different', [{...review.evidence[0], n:1}, ...review.evidence.slice(1)], 'measurements differ'],
+    const unverified = descriptions.map(()=>'unverified');
+    const different = [{...review.evidence[0], n:1}, ...review.evidence.slice(1)];
+    for (const [name, change, status, outcomes] of [
+      ['descriptions', {evidence:descriptions}, 'No measurements were checked', unverified],
+      ['mixed', {evidence:[descriptions[0], ...review.evidence.slice(1)]},
+        '7 of 8 fits checked. 1 other evidence row remains unverified', ['unverified', ...matches.slice(1)]],
+      ['different', {evidence:different}, 'measurements differ', ['mismatch', ...matches.slice(1)]],
+      ['two', {evidence:[different[0], {...different[1],slope:0}, ...different.slice(2)]},
+        'differ in 2 rows', ['mismatch','mismatch', ...matches.slice(2)]],
+      ['subset', {evidence:review.evidence.slice(0,2), claims:review.claims.slice(0,1)},
+        '2 of 8 fits checked', ['match','match']],
+      ['edition', {source:{...review.source,revision:'another'}}, 'another data edition', unverified],
+      ['invalid', {evidence:[]}, 'Invalid research review', []],
     ]) {
       const pathToReview = path.join(root, name + '.json');
-      await writeFile(pathToReview, JSON.stringify({...review, evidence}));
+      await writeFile(pathToReview, JSON.stringify({...review, ...change}));
       await pick(page, '#review-file-input', pathToReview);
       await ready(page, 'document.querySelector("#review-file-status").textContent.includes(' + JSON.stringify(status) + ')',
         'review evidence status for ' + name);
-      assert.equal(await page.eval('document.querySelector("#review-file-status").dataset.state'), 'warning');
+      assert.equal(await page.eval('document.querySelector("#review-file-status").dataset.state'), name==='subset'?'partial':'warning');
+      const rows=await fileRows();
+      assert.deepEqual(rows.map(row=>row.outcome), outcomes);
+      for (const {outcome,cells} of rows) assert(cells[0].toLowerCase().includes(outcome));
+      if (name==='different') {
+        assert.match(rows[0].cells[0],/all-birds/);
+        assert.match(rows[0].cells[1],/n = 1\b/);
+        assert.match(rows[0].cells[2],/n = 342\b/);
+      }
       assert.equal(await readText(page,'#review-receipt'), receipt);
     }
     assert.equal(model.calls.length, callsAtSave, 'reading the file needs no inference');

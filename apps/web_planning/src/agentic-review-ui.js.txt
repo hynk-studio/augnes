@@ -175,15 +175,23 @@ async function verifyRecord(record) {
   }
 }
 
-// The file contract allows a subset of rows, text evidence and earlier editions.
-// Display the supplied values even if the published CSV cannot be rechecked.
-function showEvidence(container, review) {
+function measurementCell(row, unit) {
+  if ('result' in row) return node('td', row.result);
+  const cell = node('td', 'n = ' + row.n);
+  cell.append(node('span', ' ' + slopeText(row.slope) + ' ' + unit));
+  return cell;
+}
+
+// A receipt is a record of the saved values. A file also shows the outcome of
+// this read, including rows for which no comparison was possible.
+function showEvidence(container, review, checks) {
   const table = node('table');
   table.className = 'record-values';
   table.createCaption().textContent = 'Recorded evidence · ' + review.method +
     (review.method_revision ? ' · ' + review.method_revision : '');
   const labels = table.createTHead().insertRow();
-  for (const title of ['Evidence ID', 'Recorded value']) {
+  const headings = checks ? ['Evidence ID', 'Recorded', 'Recalculated'] : ['Evidence ID', 'Recorded value'];
+  for (const title of headings) {
     const heading = node('th', title);
     heading.scope = 'col';
     labels.append(heading);
@@ -192,8 +200,15 @@ function showEvidence(container, review) {
   for (const row of review.evidence) {
     const label = node('th', row.id);
     label.scope = 'row';
-    const value = row.result ?? ('n = ' + row.n + ' · ' + slopeText(row.slope) + ' ' + review.unit);
-    body.insertRow().append(label, node('td', value));
+    const tr = body.insertRow();
+    tr.append(label, measurementCell(row, review.unit));
+    if (checks) {
+      const check = checks.get(row.id);
+      const outcome = !check ? 'Unverified' : check.match ? 'Match' : 'Mismatch';
+      tr.dataset.comparison = outcome.toLowerCase();
+      label.append(node('span', ' ' + outcome));
+      tr.append(check ? measurementCell(check.fit, check.fit.unit) : node('td', 'Not checked'));
+    }
   }
   container.replaceChildren(table);
 }
@@ -469,6 +484,31 @@ async function save() {
   } finally { running = false; controls(); }
 }
 
+function compareFileRows(review, verified) {
+  const checks = new Map();
+  let differences = 0;
+  for (const row of review.evidence) {
+    if ('result' in row) continue;
+    const fit = verified.rows.find(item => item.id === row.id);
+    if (!fit) continue;
+    const match = sameMeasurements({unit:review.unit, evidence:[row]}, verified);
+    if (!match) differences++;
+    checks.set(row.id, {fit, match});
+  }
+  if (!checks.size) return {checks, state:'warning',
+    message:'No numeric fit in this file has a recognized identifier. No measurements were checked.'};
+  const unchecked = review.evidence.length - checks.size;
+  const partial = checks.size < verified.rows.length;
+  let message = differences
+    ? 'The recorded measurements differ in ' + differences + (differences === 1 ? ' row. ' : ' rows. ')
+    : 'The compared measurements match the published data. ';
+  message += checks.size + ' of ' + verified.rows.length + ' fits checked.';
+  if (unchecked) message += ' ' + unchecked + (unchecked === 1 ? ' other evidence row remains' : ' other evidence rows remain') +
+    ' unverified. Only named numeric fits can be compared.';
+  return {checks, state:differences || unchecked ? 'warning' : partial ? 'partial' : 'match',
+    message:partial ? 'Partial comparison. ' + message : message};
+}
+
 let fileSelection = 0;
 async function openReviewFile() {
   const selection = ++fileSelection;
@@ -477,6 +517,7 @@ async function openReviewFile() {
   const retry = el('review-file-retry');
   retry.hidden = true;
   el('review-file-record').hidden = true;
+  for (const id of ['source','reviewer','evidence','claims','next']) el('review-file-' + id).replaceChildren();
   report.dataset.state = '';
   report.textContent = file ? 'Opening the review and checking its evidence…' : '';
   if (!file) return;
@@ -484,39 +525,27 @@ async function openReviewFile() {
     if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
     const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
     const review = validateEvidenceReview(JSON.parse(raw));
-    let message, matched = false, unavailable = false;
+    let message, state = 'warning', checks = new Map(), unavailable = false;
     if (review.study !== study) message = 'This retained review is for a different study. Its results have not been checked here.';
-    else if (review.source.revision !== section.dataset.revision || review.source.sha256 !== sourceHash) {
+    else if (!sameEdition(review)) {
       message = 'This retained review uses another data edition. Its results have not been checked against this edition.';
     } else if (review.evidence.every(row => 'result' in row)) {
       message = 'This file contains descriptions only. No measurements were checked.';
     } else if (review.unit !== 'g/mm') {
       message = 'This comparison requires values in g/mm. No measurements were checked.';
     } else {
-      try {
-        const verified = packet ?? await readPublicFits();
-        const evidence = review.evidence.filter(row => 'slope' in row && verified.rows.some(fit => fit.id === row.id));
-        const unchecked = review.evidence.length - evidence.length;
-        if (!evidence.length) {
-          message = 'No numeric fit in this file has a recognized identifier. No measurements were checked.';
-        } else {
-          const agree = sameMeasurements({...review, evidence}, verified);
-          matched = agree && unchecked === 0;
-          message = (agree ? 'The compared measurements match the published data. '
-            : 'Some compared measurements differ from the recalculated rows. ') +
-            evidence.length + ' of ' + verified.rows.length + ' fits checked.';
-          if (unchecked) message += ' ' + unchecked + (unchecked === 1 ? ' other evidence row remains' : ' other evidence rows remain') +
-            ' unverified. Only named numeric fits can be compared.';
-        }
-      } catch {
+      let verified;
+      try { verified = packet ?? await readPublicFits(); }
+      catch {
         unavailable = true;
         message = 'Opened the file. The CSV could not be verified, so the measurements are unconfirmed.';
       }
+      if (verified) ({message, state, checks} = compareFileRows(review, verified));
     }
     if (selection !== fileSelection) return;
     retry.hidden = !unavailable;
-    report.dataset.state = matched ? 'match' : 'warning';
-    showEvidence(el('review-file-evidence'), review);
+    report.dataset.state = state;
+    showEvidence(el('review-file-evidence'), review, checks);
     el('review-file-source').textContent = review.study + ' · source revision ' + review.source.revision + ' · SHA-256 ' + review.source.sha256;
     el('review-file-reviewer').textContent = review.inference?.kind === 'host' ? 'Reported review host · ' + review.inference.host : review.reviewer
       ? 'Reviewer recorded in file: ' + review.reviewer.network + (review.inference ? '. Personal model: ' + describePersonalModel(review.inference) : '')

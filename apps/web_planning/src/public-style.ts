@@ -259,10 +259,18 @@ export const publicStyle = sharedStyle + `
 #review-study .public-title h2 { margin: 0; }
 #review-study .public-title { margin-bottom: 1rem; }
 #review-study .public-title a { min-height: 44px; }
-#review-file-status[data-state=warning] { padding: .7rem 1rem; border-inline-start: 3px solid var(--warning-line); background: var(--warning); }
+#review-file-status:is([data-state=warning],[data-state=partial]) {
+  padding: .7rem 1rem; border-inline-start: 3px solid var(--warning-line); background: var(--warning);
+}
 #review-study .record-values { margin-block: 1rem; }
-.record-values td { font-family: var(--mono); font-size: .9rem; }
-.record-values tr > :last-child { text-align: end; }
+.record-values td { font: .9rem/1.5 var(--mono); font-variant-numeric: tabular-nums; }
+.record-values tr > :not(:first-child) { text-align: end; }
+.record-values span { display: block; }
+#review-file-evidence table { table-layout: fixed; }
+#review-file-evidence th span { font-size: .875rem; color: var(--muted); }
+#review-file-evidence [data-comparison=mismatch] { background: var(--warning); }
+#review-file-evidence [data-comparison=mismatch] th span { color: var(--ink); font-weight: 600; }
+#review-file-evidence [data-comparison=unverified] td:last-child { font: .875rem/1.5 Geist, system-ui, sans-serif; color: var(--muted); }
 #review-file-input::file-selector-button { padding: .5rem .7rem; margin-inline-end: .7rem; }
 #review-study :is(#review-file, #review-saved) { max-width: 50rem; }
 .public-page [data-model-connections] { margin: .8rem 0; padding: .25rem .9rem; }
@@ -331,7 +339,8 @@ export const publicStyle = sharedStyle + `
   .public-page .measurements td { font-size: .84rem; }
   .public-page .measurements th { line-height: 1.35; }
   .public-page .measurements th:last-child { min-width: 4.25rem; }
-  .public-page .record-values th { max-width: 9rem; }
+  .public-page .record-values td { font-size: .8125rem; }
+  #review-file-evidence thead th { font-size: .8125rem; }
   .public-footer nav { gap: .25rem 1rem; }
   .public-page dl { grid-template-columns: minmax(0,1fr); }
 }
