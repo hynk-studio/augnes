@@ -705,13 +705,13 @@ export async function handle(request:Request,env:Environment,principal:Principal
         if(!await headsCurrent(access,reference(head),reference(head)))fail("refresh_required",409);
         return html(renderContext(head,chain.at(-2),refs.availability,refs.reviewSource,exchangeList(chain).decisions.flatMap(d=>"current" in d?[d.current!]:[]),chain[0].contribution_request));}
       if(action==="ticket") {
-        const {histories}=await selectionHistories(access,id,input.material_edits);
+        const {histories,bindDraft}=await selectionHistories(access,id,input.material_edits);
         const prepared=bound?await applyReturn(access,id,chain,await prepareSceneDraft(access,chain,selectedFiles(editedPayload(access,normalizePayload(access,input.definition,input.notes),input.notes,input.material_edits,chain,histories),input.files,head),input.scene),input.return_choice):undefined;
         if(prepared){
           validateRetainedIncorporations(head,prepared.payload);
           historyFiles([...chain,{files:prepared.payload.files} as typeof head],access.fileHistoryLimit);
         }
-        return json({ticket:ticket(access,id,expected,prepared?hash(canonical(prepared.payload)):undefined,histories.size||input.return_choice?draftFingerprint(input):undefined)});
+        return json({ticket:ticket(access,id,expected,prepared?hash(canonical(prepared.payload)):undefined,bindDraft||input.return_choice?draftFingerprint(input):undefined)});
       }
       if(input.confirm!=="erase-whole-work")fail("confirmation_required");
       await eraseWork(access,id,expected); return json({erased:true});
@@ -727,8 +727,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
     exact(input,"workspace_id,project_id,ticket,definition,notes"+("material_edits" in input?",material_edits":"")+("files" in input?",files":"")+("scene" in input?",scene":"")+("return_choice" in input?",return_choice":""));
     const t=readTicket(access,input.ticket,id,action==="resolve");
     const previous=await readWork(access,id); // Integrity validation, NOT the write gate.
-    // For foreign selections the ticket also seals the submitted draft. Once
-    // committed, its request and exact payload live in B; A may have been erased.
+    // Check the exact sealed draft first. A committed selection or restoration
+    // can be resolved in this work even after an external source was erased.
     if(t.draft_fingerprint){
       if(draftFingerprint(input)!==t.draft_fingerprint)fail("altered_replay",409);
       const saved=previous.find(r=>r.request_key===t.request_key);
@@ -747,8 +747,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
         return json(resolvedSave(t,undefined,head));
       }
     }
-    const {histories,snapshots}=await selectionHistories(access,id,input.material_edits);
-    if((histories.size || input.return_choice) && !t.draft_fingerprint)fail("bound_selection_ticket_required",409);
+    const {histories,snapshots,bindDraft}=await selectionHistories(access,id,input.material_edits);
+    if((bindDraft || input.return_choice) && !t.draft_fingerprint)fail("bound_selection_ticket_required",409);
     const base=previous.find(r=>r.revision===t.expected.revision);
     const prefix=previous.slice(0,t.expected.revision);
     const {payload,bodies}=await applyReturn(access,id,prefix,await prepareSceneDraft(access,prefix,selectedFiles(editedPayload(access,normalizePayload(access,input.definition,input.notes),input.notes,input.material_edits,prefix,histories),input.files,base),input.scene),input.return_choice);

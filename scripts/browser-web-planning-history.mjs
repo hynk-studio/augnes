@@ -252,11 +252,14 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
  await restoreRemovedContext();
  await reviseRemovedInterpretation('before');
  await reviseRemovedInterpretation('after');
+ await restoreInterpretation(false);
+ await restoreInterpretation(true);
  await preserveMultilineInput();
  async function restoreRemovedContext(){
    // The competing editor drops the timing, its prerequisite and the
    // interpretation. A definition-only edit must not silently author them.
    await click(b,'refresh-work');await saved(b,4);await settled(b);
+   const base=await a.eval('saved');
    await set(a,'goal','Publish the dispatch card after checking the stock.');
    await b.eval("while($('notes').firstElementChild)$('notes').firstElementChild.querySelector('.note-heading button').click()");
    await click(b,'save');await saved(b,5);await settled(b);
@@ -265,8 +268,9 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    await click(a,'rebase-draft');
    const edits=await a.eval('draft().material_edits');
    for(const [i,m] of retained.relations.materials.entries()){
-     assert.deepEqual(edits[i].historical,m.from);
-     assert.equal(edits[i].mode,m.kind==='adapted'?'adapt':'reuse');
+     assert.deepEqual(edits[i].historical,m.kind==='adapted'
+       ?{work_id:base.work_id,revision:base.revision,fingerprint:base.fingerprint,source_ref:m.source_ref}:m.from);
+     assert.equal(edits[i].mode,m.kind==='adapted'?'restore':'reuse');
    }
    await click(a,'save');await saved(a,6);await settled(a);
    assert.deepEqual(await a.eval('saved.sources'),retained.sources);
@@ -308,7 +312,8 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    };
    await conflict(base.revision+1);
    if(when==='after'){
-     assert.deepEqual(await a.eval(`draft().material_edits[${i}].historical`),base.relations.materials[i].from);
+     assert.deepEqual(await a.eval(`draft().material_edits[${i}]`),{historical:source,mode:'restore',
+       dependencies:base.relations.materials[i].dependencies.map(ref=>base.sources.findIndex(s=>s.source_ref===ref))});
      await revise();
      // A second rebase cannot invent a locator in a revision without the note.
      await set(b,'non-goals','Leave the bay unchanged.');await conflict(base.revision+2);
@@ -327,6 +332,46 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    assert.deepEqual(exported.revisions.at(-1).relations.materials.find(m=>m.kind==='adapted').from,source);
    assert.deepEqual(exported.revisions[source.revision-1].relations.materials[i],base.relations.materials[i]);
    checks.push('Editing an interpretation '+when+' rebase links to the edited occurrence on screen and in the export, retaining prerequisites and its own earlier origin');
+ }
+ async function restoreInterpretation(releaseCondition){
+   // A classification-only adaptation can have the same text as its parent.
+   // A later explicit rewrite can legitimately remove the parent's condition.
+   const before=await a.eval('saved'),i=before.relations.materials.findIndex(m=>m.kind==='adapted');
+   assert.equal(before.relations.materials[i].dependencies.length,1);
+   const requireOnly=(index,required)=>a.eval(`(()=>{
+     const menu=$('notes').children[${index}].querySelector('.dependencies');
+     menu.closest('details').open=true;
+     for(const o of menu.options)o.selected=o.value===$('notes').children[${required??-1}]?.id;
+     menu.dispatchEvent(new Event('change',{bubbles:true}));
+   })()`);
+   const field=releaseCondition?'text':'label';
+   const value=releaseCondition?'Use the reserved stock regardless of press timing.':'Open question';
+   await a.eval(`(()=>{const f=$('notes').children[${i}].querySelector('[data-field=${field}]');f.value=${JSON.stringify(value)};f.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+   if(releaseCondition)await requireOnly(i,null);
+   await click(a,'save');await saved(a,before.revision+1);await settled(a);
+   const base=await a.eval('saved'),at=base.relations.materials.findIndex(m=>m.kind==='adapted');
+   assert.equal(base.relations.materials[at].dependencies.length,releaseCondition?0:1);
+   assert.equal(base.sources[at][releaseCondition?'bounded_summary':'why_included'],value);
+   await click(b,'refresh-work');await saved(b,base.revision);await settled(b);
+   await set(a,'goal','Print the dispatch card for shift '+base.revision);
+   await b.eval(`$('notes').children[${at}].querySelector('.note-heading button').click()`);
+   await click(b,'save');await saved(b,base.revision+1);await settled(b);
+   await click(a,'save');await settled(a);await click(a,'review-latest');await settled(a);await click(a,'rebase-draft');
+   const exact=await a.eval('draft()');
+   assert.equal(exact.material_edits[at].mode,'restore');
+   if(!releaseCondition){
+     await requireOnly(at,null);await click(a,'save');await settled(a);
+     assert.match(await a.eval("$('status').textContent"),/inherited dependencies changed/i);
+     assert.equal(await a.eval('saved.revision'),base.revision+1);
+     await requireOnly(at,exact.material_edits[at].dependencies[0]);
+     assert.deepEqual(await a.eval('draft()'),exact);
+   }
+   await click(a,'save');await saved(a,base.revision+2);await settled(a);
+   const restored=await a.eval("api('/api/work/'+work+'/export').then(x=>x.revisions.at(-1))");
+   assert.deepEqual(restored.sources,base.sources);
+   assert.deepEqual(restored.relations.materials,base.relations.materials);
+   checks.push(releaseCondition?'Restoration respects a condition removed by the saved interpretation.':
+     'Restoration accepts a label-only interpretation and refuses to drop its condition. The draft remains correctable.');
  }
  async function preserveMultilineInput(){
    const definition={goal:'Check the line endings',success_criteria:['Verify one\nwhole condition'],non_goals:['Publish\r\nwithout review']};

@@ -3692,7 +3692,10 @@ contract, without truncating overflowing material.
 Leaving a field unchanged preserves the stored line endings and list items,
 even when an item spans multiple lines. Editing a criteria or non-goals list
 uses one item per line. After a conflict, restoring an unchanged note keeps
-its recorded origin and required context. If another editor removed an
+its recorded origin and required context. The restored interpretation uses
+the conditions in the version you read, including any earlier removal of a
+condition. To change its required notes, revise the interpretation explicitly
+or choose the matching version from history. If another editor removed an
 interpretation and you revise it before or after choosing the new base,
 **Inspect recorded source note** opens the interpretation you edited. Its
 earlier source remains available through that revision’s own history. An

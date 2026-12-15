@@ -123,11 +123,10 @@ function draft(includeFiles=true){const rows=[...$('notes').children];const note
      // adapts the occurrence the editor actually read, including its history.
      const {prior,occurrence}=row._revival;
      if(changedOriginal)edit={historical:occurrence,mode:'adapt'};
-     else if(prior.kind==='adapted'&&needsAttribution(notes[i])){
-       // An ordinary inline edit may retain a field source and observation
-       // time. Carry that exact note, including its prior link, as a whole.
-       edit={historical:occurrence,mode:'reuse'};
-     }else edit={historical:prior.from,mode:prior.kind==='inherited'?'reuse':'adapt'};
+     else if(prior.kind==='inherited')edit={historical:prior.from,mode:'reuse'};
+     // Verify the interpretation the editor saw, never adapt its parent
+     // again. Field attributions still travel as a whole saved note.
+     else edit={historical:occurrence,mode:needsAttribution(notes[i])?'reuse':'restore'};
    }
    return {dependencies:row._depIds.map(id=>rows.findIndex(r=>r.id===id)),...edit};
  });
@@ -189,7 +188,7 @@ function reviewChanges(){const d=draft();const lines=[];
     if(JSON.stringify(definitionComparison(d.definition[k]))!==JSON.stringify(definitionComparison(saved.definition[k])))lines.push(label+' edited.');
     const before=saved.sources.map(noteInput),after=d.notes;
     if(after.some((n,i)=>d.material_edits[i].adapts))lines.push('Edited saved notes are attributed as derived interpretations, linked to their original revision.');
-    d.material_edits.forEach((m,i)=>{if(m.historical)lines.push(`Note ${i+1}: ${m.mode==='adapt'?'your interpretation':m.mode==='required'?'required context':'unchanged text'} from revision ${m.historical.revision}${m.historical.work_id!==work?' of work '+m.historical.work_id:''}.`);});
+    d.material_edits.forEach((m,i)=>{if(m.historical)lines.push(`Note ${i+1}: ${m.mode==='adapt'?'your interpretation':m.mode==='required'?'required context':m.mode==='restore'?'unchanged interpretation and required context':'unchanged text'} from revision ${m.historical.revision}${m.historical.work_id!==work?' of work '+m.historical.work_id:''}.`);});
     if(before.length!==after.length || before.some((n,i)=>Object.keys(n).some(k=>n[k]!==after[i][k])))lines.push('Selected context edited. Originals remain in earlier revisions.');
     if(d.material_edits.some((m,i)=>JSON.stringify([...m.dependencies].sort())!==JSON.stringify((saved.relations?.materials.find(m=>m.source_ref===saved.sources[i]?.source_ref)?.dependencies??[]).map(ref=>saved.sources.findIndex(s=>s.source_ref===ref)).sort())))lines.push('Required context edited. Review the linked whole notes.');
     if(JSON.stringify(selectedFiles)!==JSON.stringify(saved.files??[]))lines.push('File selection edited. Earlier revisions retain their bytes; removed files still use history capacity.');
