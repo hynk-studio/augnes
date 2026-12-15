@@ -89,7 +89,7 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     return {dialog:dialog.type,state};
   });
 
-  async function duringJournalWrite(whileQueued) {
+  async function duringJournalWrite(whileQueued,afterAdd=false) {
     await open(seed.recovery.work_id);
     await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',seed.e.work_id);
     await click(c,'reassessment-files');await settled(c);
@@ -98,9 +98,24 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     for(const [id,value] of Object.entries({'reassessment-decision':'retained','reassessment-reason':'Keep the operational hold after explicit recovery.','reassessment-limits':'No activation.','reassessment-context':'The durable operation survives loss of this view.','reassessment-next':'Obtain authorized operational observations.'}))await set(c,id,value);
     await click(c,'reassessment-preview-button');await settled(c);
     const prepared=await c.eval('reassessmentPrepared'),revision=await c.eval('saved.revision'),origin=await c.eval('location.origin'),start=requests.length;
-    // An owned, read-only keepalive in a real readwrite transaction blocks the
-    // journal's later transaction. No journal method or stored body is mocked.
-    await c.eval(`(async()=>{
+    // Hold either a preceding transaction or the actual write between a
+    // successful add and commit. The only extra requests are local reads.
+    if(afterAdd)await c.eval(`(()=>{
+      const add=IDBObjectStore.prototype.add;
+      window.journalGate={release:false,queued:0,completed:0,closed:false,error:null};
+      IDBObjectStore.prototype.add=function(...args){
+        const request=add.apply(this,args),tx=this.transaction;
+        if(tx.db.name==='augnes-participant-drafts'){
+          IDBObjectStore.prototype.add=add;
+          tx.addEventListener('complete',()=>{journalGate.completed++;journalGate.closed=true;});
+          tx.addEventListener('abort',()=>{journalGate.error=tx.error?.name??'aborted';journalGate.closed=true;});
+          const keep=()=>{if(!journalGate.release)this.get('__owned_readonly_barrier__').onsuccess=keep;};
+          request.addEventListener('success',()=>{journalGate.queued++;keep();});
+        }
+        return request;
+      };
+    })()`);
+    else await c.eval(`(async()=>{
       const db=await new Promise((ok,no)=>{const q=indexedDB.open('augnes-participant-drafts',1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});
       const original=IDBDatabase.prototype.transaction,tx=db.transaction('drafts','readwrite'),store=tx.objectStore('drafts');
       window.journalGate={release:false,queued:0,completed:0,closed:false,error:null};
@@ -147,11 +162,11 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
 
   // The editor can learn of the same change through a positive read or
   // through a refusal of the exact revision another tool tried to use.
-  for(const [route,input] of [
-    ['exchanges',null],
-    ['release-wait-note',{package_name:'hall-planning',after_version:'1.0',decision:'Check capacity.',next_check:'Review the next release.'}],
-    ['host-review',{action:'prepare',host:'codex'}],
-  ])await check('newer basis during real journal transaction via '+route,async()=>{
+  for(const [route,input,afterAdd] of [
+    ['exchanges',null,false],
+    ['release-wait-note',{package_name:'hall-planning',after_version:'1.0',decision:'Check capacity.',next_check:'Review the next release.'},false],
+    ['host-review',{action:'prepare',host:'codex'},true],
+  ])await check('newer basis '+(afterAdd?'after':'before')+' journal add via '+route,async()=>{
     const {prepared,revision,start}=await duringJournalWrite(async()=>{
       await advanceConsumer();
       if(!input)await c.eval("api('/api/work/'+work+'/exchanges')");
@@ -159,7 +174,8 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
         const refusal=await c.eval(`api('/api/work/'+work+'/${route}',{expected:binding(saved),...${JSON.stringify(input)}}).then(()=>null,e=>[e.status,e.message])`);
         assert.deepEqual(refusal,[409,'refresh_required']);
       }
-    });
+      assert.equal(await c.eval('journalGate.completed'),0);
+    },afterAdd);
     const writes=requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save'));
     assert.equal(writes.length,1);assert.notEqual(JSON.parse(writes[0].body).ticket,prepared.ticket);
     if(!input)assert.equal(await c.eval('consumerHead.revision'),revision+1);
@@ -199,6 +215,8 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     await login(c,origin);await c.eval(`openWork(${JSON.stringify(prepared.work_id)})`);await settled(c);
     assert.equal(await c.eval('saved.revision'),revision,'no append before authenticated recovery');
     assert.equal(await c.eval('JSON.stringify(reassessmentPending)'),JSON.stringify(prepared),'the exact durable journal body survives view disposal');
+    const existing=await c.eval("reassessmentJournal(work,'put',reassessmentPending,()=>false)");
+    assert.deepEqual(existing,[prepared],'a late refusal must never withdraw a matching pre-existing record');
     await click(c,'reassessment-check');await settled(c);assert.equal(await c.eval("$('reassessment-retry').hidden"),false);
     assert.equal(requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save')).length,0,'recovery read is not an automatic resend');
     await click(c,'reassessment-retry');await settled(c);
