@@ -3737,6 +3737,22 @@ These are forward questions, not claims that supporting mechanics prove them:
   eliminating a false explanation? More analyses, artifacts, subtasks, tests,
   documents or persuasive critiques alone do not show progress. Preparation
   may have delayed value; this is not an automatic stop gate.
+  After a handoff, can a successor recognize a counterexample yet keep
+  spending effort on the same unsupported fix? First check whether the
+  evidence reached the successor and was understood. If the next action
+  still stalls, [compare ways to present the prior strategy](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#strategy-recovery-after-a-handoff)
+  while preserving the goal, verified findings and constraints. Include cases
+  where continuing or withholding judgment is warranted. This remains a
+  research question within P3/P4 and the existing P5 handoff evaluation.
+  Could seeing a sound proposal too early narrow the search? Would asking
+  for a candidate check first improve the verified result or lower its cost?
+  [Test proposal timing](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#when-the-inherited-strategy-still-works)
+  on cases where continuing pays and cases where another route could save
+  work. Use the existing P4/P5 comparisons before considering any change to
+  how work resumes or how agents share proposals.
+  Separately, does the best first check change with the available reads
+  or the way the next worker follows up? Compare these conditions before
+  carrying a recommendation into a new handoff.
 - **P4 / P5 — recombining experience:** can useful components from different
   tasks be composed for new conditions while irrelevant components are omitted?
   Candidates include aligning source time/applicability, choosing the cheapest

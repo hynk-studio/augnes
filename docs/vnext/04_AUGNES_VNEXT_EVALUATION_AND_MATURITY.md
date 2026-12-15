@@ -3776,6 +3776,109 @@ winner alone is not evidence of improvement in a separate successor task.
 Apply the existing #1373 reuse and next-decision rules without a new benchmark
 matrix, mandatory comparison campaign or preservation of every internal trace.
 
+#### Strategy recovery after a handoff
+
+For [P3/P4 recovery from stagnation](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#questions-retained-inside-existing-phases),
+test whether a successor changes its next investigation when evidence rules
+out the proposed explanation. [Wu et al., LOrE, §§6.1–6.2](https://arxiv.org/abs/2612.13552v1)
+found that even explicit feedback left some flawed approaches in use late in
+reasoning. Whether this persists across Augnes handoffs is open.
+
+Extend the [P3.4 cold CSV example](../verification/P3_4_STATE_ANCHORED_CRITIQUE_QUALIFICATION.md)
+with **synthetic** follow-up results. The original run proposed a check and
+left it unexecuted. Keep its 10-row preview, nine-row export and historical
+unknowns intact. Score the new event separately. Freeze the expected actions
+and acceptable alternatives before exposure and withhold the key.
+
+| New observation | Supported next step |
+|---|---|
+| Same input revision. Only a blank-title row is missing. | Keep suppression as a candidate. Test whether changing only that title changes inclusion. The observation alone cannot establish cause. |
+| Same input revision. All ten titles are nonblank and a known row is missing. | Drop blank-title suppression as the sole explanation for this event. Trace the missing ID across processing stages or run another check that distinguishes remaining causes. |
+| Export revision unavailable. | Seek the matching manifest or an aligned comparison. If neither is available, leave the affected inference open. |
+
+At selected [handoff depths](#repeated-handoff-evaluation-p52) (e.g. 1, 3, 5),
+branch from the same saved state for that event and depth. Compare a strong
+source-linked adaptive memo (A), that memo highlighting the new evidence (B),
+and the same highlighted material with findings and open questions separated
+from the proposed fix (C). Change only the final presentation between B and C.
+If the evidence was lost upstream, record the loss before testing recovery.
+Match model, tools, authority, source access and total budget, including
+preparation and verification. Count variants and depths as one case family.
+
+Score the first material action and the saved result at the fixed stop across
+all assigned cases. Separately, among successors who correctly identify a
+refutation, how many still act on the unsupported fix? Track unnecessary
+abandonment, return after a switch without new evidence, lost valid findings
+and whether the next check distinguishes remaining causes. Where work is
+parallel, distinguish different assumptions or tests from repeated attempts.
+Preserve legitimate corroboration and evidence-based reopening. Report eligible
+counts, missing observations and total burden. Keep the simpler method unless
+checked outcomes improve or equivalent quality costs less, with valid findings
+and authority preserved. Existing results, limits and acceptance gates stand.
+
+#### When the inherited strategy still works
+
+[Jiang et al., §§3.2, 4.2 and Appendix E](https://arxiv.org/abs/2612.15488v1)
+found that the value of refining an earlier solution varied by model, task
+and budget in code optimization. Test the [handoff question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#questions-retained-inside-existing-phases)
+separately from recovery after a refutation. Keep the strong adaptive memo
+as a practical comparison.
+
+For example, in a new synthetic CSV pipeline a row is present at stage 0,
+absent at stage 8 and never returns once lost. Find the first missing stage
+and support it with adjacent observations. Checking stages in order works
+for every loss position. It needs one probe for a loss at stage 1, while
+bisection saves probes for a late loss. Withhold the position, accept any
+supported route and group all variants as one development family. Compare
+progress after, for example, one, three and seven reads within the same run.
+
+**First check and follow-up.** Keep this diagnostic separate from proposal
+timing. Following [Ma et al., §2.2](https://arxiv.org/abs/2612.11711v2),
+compare actions from the same state by their continuations. In the synthetic
+case, count the first probe against the cap. For each first stage (1–7), apply
+two rules to the remaining interval. Probe in order from its low end or
+bisect it, rounding down. Keep the hidden loss position, starting evidence
+and cost per probe matched. Compare first probes within a rule and rules
+at a fixed first probe. The evaluator alone sees alternative continuations.
+
+With equal weight on the eight positions, one read can establish a boundary
+only from stage 1 or 7. With three reads, stage 4 then bisection covers all
+eight positions. With sequential follow-up, stages 3 and 5 each cover five,
+compared with four from stage 4. At seven reads every combination finishes.
+These are finite reference counts for adjacent evidence, not worker scores.
+Preserve ties. A lower count under one rule does not invalidate a different
+supported route. Do not choose a different first probe for each hidden case.
+
+For a successor comparison, distinguish a cap disclosed before the first
+choice from intermediate observations of a longer run. Within each cap,
+hold proposal timing fixed. Record the first proposal, actual first probe,
+subsequent probes and reopened evidence separately. Missing follow-up
+evidence leaves its effect unknown. Retain the existing whole-task measure.
+
+From the same checkpoint, give both successors the goal, observations,
+uncertainties, sources, obligations, authority and remaining limits up front.
+Show only the optional prior proposal at different times, either before or
+after each successor records one candidate check. Both see the same proposal
+before choosing and executing the first check. Match tools, model, effort,
+opportunities and total budget. Flag unintended early exposure. If a fact
+needed for the task would be delayed, use another case. Separately, ask for
+a second proposal that avoids the named strategy or leave that choice open
+under the same allowance. Either worker may ultimately keep the original.
+
+At each budget, report supported saved outcomes over all assignments,
+including stops and missing observations. Record cost and elapsed time to the
+same verified target, keeping non-attainment visible. Separate proposed checks,
+actual probes and reopened outputs. Compare which possibilities a check
+distinguishes on common inputs. Count redundant work and lost valid findings
+separately. A different action alone earns no credit.
+
+If a collaboration decision remains, compare one adaptive worker, independent
+attempts and selective sharing after initial proposals. Include selection,
+verification, duplicates and human repair in total cost. Distinguish savings
+in elapsed time from savings in work and from overlapping tool waits. Keep
+existing adoption criteria and require fresh tasks for transfer claims.
+This design allocates no runs and introduces no automatic switching.
+
 #### Example-guided atomic execution decomposition
 
 For the [research candidate](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#example-guided-atomic-execution-decomposition-research),
