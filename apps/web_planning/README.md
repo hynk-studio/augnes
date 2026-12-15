@@ -1450,8 +1450,9 @@ Choosing a different file clears the old comparison.
 
 If either work has advanced or the server rejects the reviewed revision
 as out of date, the comparison and prepared decision expire together.
-Your edits and any still-listed selection remain. If the evidence work
-was erased, choose another source.
+Your edits and any still-listed selection remain. If a read confirms that
+the evidence work was erased, the comparison and Save disappear even if
+you typed while waiting. Choose another source to continue.
 Use **Read selected basis together**, review the comparison and preview again.
 Rereading the exact same basis preserves a valid preview. Before a new save
 enters recovery storage, the browser rechecks both works. If a change is
@@ -2699,7 +2700,9 @@ contract. A superseded unit cannot be reactivated by selecting it again.
 
 A branch keeps current original bytes locally, while historical source bytes and
 review bases remain in the named primary chain. Complete preparation refuses if
-that required history is unavailable; it never supplies an invented empty source.
+that required history is unavailable. Erasing the source blocks preparation
+and scene review that depend on it. The surviving work stays readable, and
+you can still review and save independent returned-file decisions there.
 Readable copies label inherited attribution and target decisions. The versioned
 `web_planning_direction_export.v1` recovery file includes **both** full histories
 and file bodies. The existing `/api/reconstruct-files` route validates all hashes,

@@ -1,4 +1,4 @@
-import { canonical, exact, fail, reference, type Payload, type Revision, type WorkRef } from "./contract";
+import { canonical, exact, fail, reference, Refusal, type Payload, type Revision, type WorkRef } from "./contract";
 import { historyFiles, type FileBody } from "./files";
 import { notebook, replaceNotebook } from "./scenes";
 import { DIRECTION_FORMAT, directionNotebook, notebookFrom, sceneText, sceneUnits, validateProposalLinks, type SceneNotebook } from "./scene-contract";
@@ -21,7 +21,13 @@ export async function checkDirectionReferences(a:Access,book:SceneNotebook){
  const refs=[...(book.inheritance?[book.inheritance.source]:[]),...(book.adoptions??[]).map(d=>d.source)];
  const chains=new Map<string,{chain:Revision[];bodies:FileBody[]}>();
  for(const ref of refs){if(chains.has(ref.work_id))continue;
-  const chain=await readWork(a,ref.work_id);if(!chain.length)fail("direction_source_unavailable",409);
+  // Losing an inherited or adopted source blocks this operation. Only
+  // a direct read of the requested work can report its own erasure.
+  const chain=await readWork(a,ref.work_id).catch(error=>{
+   if(error instanceof Refusal&&error.code==="work_erased")fail("direction_source_unavailable",409);
+   throw error;
+  });
+  if(!chain.length)fail("direction_source_unavailable",409);
   chains.set(ref.work_id,{chain,bodies:await readFileBodies(a,chain)});
  }
  validateDirectionReferences(book,ref=>{const value=chains.get(ref.work_id),r=value?.chain.find(r=>canonical(reference(r))===canonical(ref));return r&&value?notebookFrom(r,value.bodies):undefined;});

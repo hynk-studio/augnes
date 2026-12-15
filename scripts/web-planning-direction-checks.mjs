@@ -150,7 +150,12 @@ export async function checkDirections({start,client,newWork,save,passed}){
  const growing={id:randomUUID(),...parameters,draft:'容量のある範囲の下書き',proposals:[]};
  for(let i=0;i<17;i++)alternate=await ordinary(alternate,{scene:{...growing,draft:growing.draft+i}});
  assert.equal((await ok(c.request(`/api/work/${alternate.work_id}`))).saved.fingerprint,alternate.fingerprint);
- await ok(c.request(route(alternate,'erase'),{expected:headBinding(alternate),confirm:'erase-whole-work'}));assert.notEqual((await c.request(route(primary,'scene-context'),{expected:headBinding(primary),intent:parameters})).status,200);
+ await ok(c.request(route(alternate,'erase'),{expected:headBinding(alternate),confirm:'erase-whole-work'}));
+ const unavailable=async request=>{
+   const response=await request;
+   assert.equal(response.status,409);assert.equal(response.data.error,'direction_source_unavailable');
+ };
+ await unavailable(c.request(route(primary,'scene-context'),{expected:headBinding(primary),intent:parameters}));
  passed('directions: missing explicitly linked prerequisite refuses, and missing external source cannot masquerade as complete context');
  // An ordinary file comparison can precede the existing creative workflow.
  // Keep its v0.4 review meaning and copied-file attribution through the C branch.
@@ -172,4 +177,19 @@ export async function checkDirections({start,client,newWork,save,passed}){
  await ok(c.request(route(upgraded,'compare'),{expected:headBinding(upgraded),source:reference(creative)}));
  assert.deepEqual(await ok(c.request(route(upgraded,'export'))),upgradedExport);
  passed('directions: ordinary v0.4 file review remains compatible with later creative branch, inherited files and reserved notebook validation');
+ // A direction may outlive its original. Test both fresh reads and a
+ // review that was prepared before the original disappeared.
+ const local={...growing,id:randomUUID()},live=await ordinary(creative,{scene:local});
+ const expected=headBinding(live),intentReview={scene_id:local.id,dispositions:[],reason:'Review the alternate ending.'};
+ const previewReview=()=>c.request(route(live,'scene-review-preview'),{expected,intent:intentReview});
+ const prepared=await ok(previewReview());
+ await ok(c.request(route(upgraded,'erase'),{expected:headBinding(upgraded),confirm:'erase-whole-work'}));
+ await unavailable(c.request(route(live,'scene-context'),{expected,intent:parameters}));
+ await unavailable(previewReview());
+ await unavailable(c.request(route(live,'scene-review-save'),{ticket:prepared.ticket,intent:prepared.intent}));
+ assert.deepEqual((await ok(c.request('/api/work/'+live.work_id))).saved,live);
+ await ok(c.request(route(live,'erase'),{expected,confirm:'erase-whole-work'}));
+ const erased=await previewReview();
+ assert.equal(erased.status,410);assert.equal(erased.data.error,'work_erased');
+ passed('directions: an erased original blocks dependent context and review while only direct erasure marks the alternate gone');
 }

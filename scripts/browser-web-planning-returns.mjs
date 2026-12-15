@@ -522,12 +522,43 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   const latest=await c.eval('exchangeState.head');
   assert.equal(latest.revision,finalUse.revision+2);
   checks.push('An intervening replacement retires the stale plan during a different decision. The independent list refresh reads only the new plan and preserves edits.');
-  // Both decisions depend on the same source. The second work has a
-  // separate file and must remain untouched when the source disappears.
+  // A successful inspection can report that its evidence disappeared.
+  // Search input while it was in flight must survive the refusal.
   c.handlers.push(onDialog);
   try{await click(c,'refresh-work');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(onDialog),1);}
+  const estimate=await fresh.eval(`(async()=>{
+    const t=await api('/api/drafts',{});
+    const {saved}=await api('/api/work/'+t.work_id+'/save',{ticket:t.ticket,notes:[],
+      definition:{goal:'Outside estimate',success_criteria:['Count places'],non_goals:[]},
+      files:[{name:'estimate.txt',role:'source',data:btoa('20 guest places')}]});
+    return {work_id:t.work_id,expected:binding(saved)};
+  })()`);
   await reviewUse(plan);
-  await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',prepared.work_id);
+  await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',estimate.work_id);
+  await click(c,'reassessment-files');await settled(c);
+  const estimateFile=await c.eval("$('reassessment-evidence').options[1].value");
+  await set(c,'reassessment-evidence',estimateFile);await click(c,'reassessment-inspect');await settled(c);
+  await set(c,'reassessment-reason',keepReason);await click(c,'reassessment-preview-button');await settled(c);
+  assert(await c.eval("!!reassessmentView.evidence_comparison&&$('reassessment-save').checkVisibility()"));
+  await fresh.eval(`api('/api/work/${estimate.work_id}/erase',{expected:${JSON.stringify(estimate.expected)},confirm:'erase-whole-work'})`);
+  const reread=await barrier(c,'/api/work/'+before.work+'/inspect-use');
+  await click(c,'reassessment-inspect');await reread.wait();
+  try{
+    await c.eval("$('work-search-tools').open=true;$('work-search-query').focus()");
+    await c.send('Input.insertText',{text:'Venue'});
+  }finally{await reread.release();}
+  assert.equal(await c.eval("$('work-search-query').value"),'Venue');
+  assert.equal(await c.eval("$('reassessment-reason').value"),keepReason);
+  assert(await c.eval("!reassessmentView.selection&&!reassessmentView.evidence_comparison&&!reassessmentPrepared"));
+  assert.match(await c.eval("$('reassessment-selected').textContent"),/erased/i);
+  assert(await c.eval("!$('reassessment-selected').children.length&&!$('reassessment-preview').textContent&&$('reassessment-save').hidden"));
+  assert(await c.eval("!$('reassessment-fields').disabled&&!reassessmentRows.length"));
+  assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[]);
+  await set(c,'reassessment-work',prepared.work_id);
+  assert.equal(await c.eval("$('reassessment-selected').textContent"),'');
+  checks.push('An erased basis reported during search retires comparison and Save while keeping the draft editable for a different evidence work.');
+  // Both decisions depend on the same source. The second work has a
+  // separate file and must remain untouched when the source disappears.
   await click(c,'reassessment-files');await settled(c);
   const kit=await c.eval("[...$('reassessment-evidence').options].find(o=>o.textContent.includes('pack-kits.md')).value");
   await set(c,'reassessment-evidence',kit);await click(c,'reassessment-inspect');await settled(c);

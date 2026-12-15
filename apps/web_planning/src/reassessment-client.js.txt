@@ -230,18 +230,33 @@ $('reassessment-files').onclick=()=>run(async()=>{
 $('reassessment-inspect').onclick=()=>run(async()=>{
   const evidence = $('reassessment-evidence').value, sourceWork = $('reassessment-work').value;
   if(!reassessmentView||!evidence||reassessmentRows.length)return;
-  const edits=inputEpoch,epoch=reassessmentEpoch;
+  const edits=inputEpoch,epoch=reassessmentEpoch,pick=JSON.parse(evidence);
   let view;
-  try{view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:JSON.parse(evidence)});}
+  try{view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:pick});}
   catch(error){if(!accessLost&&epoch===reassessmentEpoch)retireReassessment();throw error;}
   if(!observeConsumerHead(view.consumer.ref.work_id,view.consumer.ref))return;
   observeWorkHead(view.selection?.evidence.source_head);
-  if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||sourceWork!==$('reassessment-work').value||evidence!==$('reassessment-evidence').value)return;
+  // A successful inspection can report an erased dependency. Match the
+  // exact request before recording it, even if an edit prevents repainting.
+  const observed=view.evidence?.selection;
+  const erased=!view.selection&&view.evidence?.status==='unavailable'&&view.evidence.reason==='work_erased'&&
+    sourceWork!==work&&pick.ref.work_id===sourceWork&&observed?.ref?.work_id===sourceWork&&
+    observed.ref.revision===pick.ref.revision&&observed.ref.fingerprint===pick.ref.fingerprint&&
+    observed.kind===pick.kind&&observed.index===pick.index;
+  if(erased)rememberDecisionHead(sourceWork,null);
+  if(epoch!==reassessmentEpoch||sourceWork!==$('reassessment-work').value||evidence!==$('reassessment-evidence').value)return;
+  const erasedNotice='The selected evidence work was erased. Choose another source.';
+  if(erased&&edits!==inputEpoch){
+    $('reassessment-selected').textContent=erasedNotice;
+    $('reassessment-status').textContent='Your edits are retained.';
+    return;
+  }
+  if(returnInputsChanged(edits))return;
   if(superseded(view.selection?.evidence.source_head)){retireReassessment();return;}
   if(!view.selection||JSON.stringify(reassessmentView.selection)!==JSON.stringify(view.selection))clearReassessmentPreview();
   reassessmentView=view;drawReassessmentBasis(view);$('reassessment-status').textContent='';
   const box=$('reassessment-selected');box.replaceChildren();
-  if(!view.selection){returnText(box,'Selected evidence unavailable: '+view.evidence.reason+'. No replacement decision can be saved from this observation.');return;}
+  if(!view.selection){returnText(box,erased?erasedNotice:'Selected evidence unavailable: '+view.evidence.reason+'. No replacement decision can be saved from this observation.');return;}
   const e=view.evidence;returnText(box,'Selected evidence: '+returnRef(e.selection.ref)+' · '+e.file.name+' · '+e.file.digest);
   returnText(box,'Evidence context: '+e.basis.definition.goal+' · '+[...e.basis.definition.success_criteria,...e.basis.definition.non_goals,...e.basis.notes].join(' / '));
   const originalMatch = e.file.digest === view.original_use.original.file.digest;
