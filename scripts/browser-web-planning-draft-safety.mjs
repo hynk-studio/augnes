@@ -38,6 +38,51 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
         assert.equal(await c.eval('saved.definition.goal'),goal);
       }
     });
+    await check('Conflict review requires the complete displayed version before changing the save base',async()=>{
+      await create();
+      const id=await c.eval('work');
+      // Another writer keeps advancing while the tab retains its original draft.
+      async function advance(criterion){
+        return c.eval(`(async()=>{
+          const url='/api/work/'+work, head=(await api(url)).saved;
+          const {ticket}=await api(url+'/ticket',{expected:binding(head)});
+          const definition={...head.definition,success_criteria:[...head.definition.success_criteria,${JSON.stringify(criterion)}]};
+          return (await api(url+'/save',{ticket,definition,notes:[],files:head.files})).saved;
+        })()`);
+      }
+      await set(c,'goal','Retain this local draft');
+      const second=await advance('Second version');
+      await click(c,'save');await settled(c);
+      assert(await c.eval("$('review-latest').checkVisibility()"));
+      await click(c,'review-latest');await settled(c);
+      assert.equal(await c.eval("$('conflict-latest').firstElementChild.dataset.fingerprint"),second.fingerprint);
+      assert(await c.eval("$('rebase-draft').checkVisibility()"));
+      const third=await advance('Keep the newest condition');
+      const held=await barrier(c,'/context');
+      await click(c,'review-latest');await held.wait();
+      try {
+        assert(await c.eval("!$('rebase-draft').checkVisibility()"));
+        await click(c,'rebase-draft');
+        assert.equal(await c.eval('saved.revision'),1);
+      } finally {await held.release('unavailable');}
+      assert(await c.eval("!$('rebase-draft').checkVisibility() && !reviewed"));
+      await click(c,'rebase-draft');await click(c,'save');await settled(c);
+      assert.equal(await c.eval("$('goal').value"),'Retain this local draft');
+      assert.equal(await c.eval('saved.revision'),1);
+      assert.deepEqual(await c.eval("api('/api/work/'+work).then(v=>v.saved)"),third);
+      c.beforeRequest={method:'POST',path:'/api/work/'+id+'/context',response:{status:200,data:{}}};
+      await click(c,'review-latest');await settled(c);
+      assert(await c.eval("!$('rebase-draft').checkVisibility() && !reviewed"));
+      await click(c,'review-latest');await settled(c);
+      assert.match(await c.eval("$('conflict-latest').innerText"),/Keep the newest condition/);
+      await click(c,'rebase-draft');
+      assert.equal(await c.eval('saved.fingerprint'),third.fingerprint);
+      assert.equal(await c.eval("$('goal').value"),'Retain this local draft');
+      await set(c,'criteria',third.definition.success_criteria.join('\n'));
+      await click(c,'save');await saved(c,4);await settled(c);
+      assert.equal(await c.eval('saved.predecessor'),third.fingerprint);
+      assert.deepEqual(await c.eval('saved.definition.success_criteria'),third.definition.success_criteria);
+    });
     await create();
     const exported=await c.eval("api('/api/work/'+work+'/export')");
     const reconstructionRoute=['web_planning_export.v0.3','web_planning_export.v0.4','web_planning_export.v0.5'].includes(exported.format)?'/api/reconstruct-files':'/api/reconstruct';

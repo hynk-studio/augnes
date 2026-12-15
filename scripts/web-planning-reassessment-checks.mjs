@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { advancedClock } from './web-planning-history-checks.mjs';
 import { randomUUID,createHash } from 'node:crypto';
 import { canonical,hash,reference,headBinding,makeRevision } from '../apps/web_planning/src/contract.ts';
 import { exportFiles } from '../apps/web_planning/src/files.ts';
@@ -98,6 +99,19 @@ export async function checkReturnReassessment({start,client,newWork,save,passed}
   await server.db.prepare("CREATE TRIGGER consumer_file_fault BEFORE INSERT ON web_planning_file BEGIN SELECT RAISE(ABORT,'controlled-consumer-file-fault'); END").run();
   assert.equal((await commit(broken)).status,503);assert.equal((await resolve(broken)).outcome,'unknown');
   await server.db.prepare('DROP TRIGGER consumer_file_fault').run();
+  assert.equal((await resolve(broken)).ticket_expired,false);
+  try{
+    await server.setOptions({script:advancedClock(server.code,2)});
+    const later=await client(server);
+    const check=async op=>(await later.request(route(op,'reassessment-resolve'),{ticket:op.ticket})).data;
+    const unknownAfterExpiry=await check(broken);
+    assert.equal(unknownAfterExpiry.outcome,'unknown');assert.equal(unknownAfterExpiry.ticket_expired,true);
+    const retry=await later.request(route(broken,'reassessment-save'),{ticket:broken.ticket,intent:broken.intent});
+    assert.equal(retry.status,409);assert.equal(retry.data.error,'save_ticket_expired');
+    assert.equal((await check(p)).saved.fingerprint,aAfter.fingerprint);
+    assert.equal((await check(competing)).outcome,'not_saved');
+  }finally{await server.setOptions({script:server.code});}
+  passed('expired reassessment tickets still distinguish unobserved requests, confirmed saves and proven stale noncommits');
   assert.equal((await req(route(a,'history'))).revisions.length,aAfter.revision);
   const ended=await finish(await preview(a,judgment('ended',{context:'Current use ended; keep the earlier selection historical.'})));
   assert.deepEqual(ended.files,[a.files[0]]);assert.equal((await resolve(broken)).outcome,'not_saved');

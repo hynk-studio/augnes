@@ -110,6 +110,7 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   const used=(await req(route(s.base,'inspect-return'),{returned:returnedRef,index:0,after:null})).decisions[0];
   assert.equal((await owner.request(used.download)).data,judgment.text);
   const again=await participantClient(server,id),feedback=(await again.request('/feedback')).data;
+  assert.deepEqual(feedback.revision_ordered_files,[0]);
   assert.equal(feedback.feedback[0].disposition,'adapted');assert.equal(feedback.feedback[0].explanation,judgment.participant_feedback.explanation);
   for(const secret of ['PRIVATE_',prepared.work_id,output.saved.fingerprint,'attendee-notice.md',judgment.text,'reported_check','destination'])assert(!JSON.stringify(feedback).includes(secret),secret);
   console.log(JSON.stringify({request_participation_output:{original:download.data,returned:Buffer.from(returned.data,'base64').toString(),saved_output:judgment.text,shared_feedback:feedback.feedback[0],authentication:'local fixture email',hosted_adoption:false}}));
@@ -128,7 +129,10 @@ export async function checkParticipation({start,client,newWork,save,passed}){
   }
   const page=(await again.request('/feedback')).data;assert.equal(page.feedback.length,10);assert(page.next);
   assert(!Buffer.from(page.next,'base64url').toString().includes(s.base.work_id));assert(!Buffer.from(page.next,'base64url').toString().includes(prepared.work_id));
-  assert.equal((await again.request('/feedback?cursor='+encodeURIComponent(page.next))).data.feedback.length,1);
+  assert.equal(page.revision_ordered_files,undefined);
+  const lastPage=(await again.request('/feedback?cursor='+encodeURIComponent(page.next))).data;
+  assert.equal(lastPage.feedback.length,1);assert.deepEqual(lastPage.revision_ordered_files,[]);
+  for(const privateId of [prepared.work_id,s.base.work_id])assert(!JSON.stringify([page,lastPage]).includes(privateId));
   assert.equal((await again.request('/feedback?cursor=altered')).status,422);
   passed('participation: owner saves useful adapted cross-work output; fresh feedback projects only explicitly shared committed fields, including opaque pagination and private non-use');
   const exported=await req(route(s.base,'export'));assert.equal(exported.format,'web_planning_export.v0.8');

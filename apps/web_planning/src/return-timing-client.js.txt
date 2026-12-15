@@ -97,6 +97,8 @@ function showReturnTiming(box, data, request, selection, selectedFile) {
     if (data.receipt.file) add('Returned file', data.receipt.file.name + ' · ' + data.receipt.file.digest);
     else add('Returned file', 'No matching file identity established for this view.');
   } else add('Recorded return', 'No returned version in the work history checked at this cutoff.');
+  // Even a cutoff view can prove a newer revision exists.
+  observeWorkHead(data.ledger);
   box.replaceChildren(list);
 }
 

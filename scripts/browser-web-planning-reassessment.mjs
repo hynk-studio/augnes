@@ -94,9 +94,35 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
     const layout=await c.eval("({width:innerWidth,scroll:document.documentElement.scrollWidth,x:scrollX,overflow:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right+scrollX>innerWidth+1||e.scrollWidth>e.clientWidth+1).map(e=>({tag:e.tagName,id:e.id,cls:e.className,right:e.getBoundingClientRect().right,scroll:e.scrollWidth,client:e.clientWidth})).slice(0,25)})");
     assert(layout.scroll<=layout.width,'consumer overflow '+width+' '+JSON.stringify(layout));
   }
+  const adoptedLink=`document.querySelector('#work-record .record-resume a[aria-label^="Download adopted file choice.md"]')`;
+  assert(await c.eval(adoptedLink+'.checkVisibility()'));
   const p=await c.eval('reassessmentPrepared');
   const lost=await barrier(c,'/reassessment-save');await click(c,'reassessment-save');await lost.wait();await lost.release('disconnect');
   assert.equal(await c.eval('reassessmentRows.length'),1);
+  // The server confirms the preceding save, then local cleanup fails. Keep
+  // the exact receipt available across reload without a contradictory preview.
+  await c.eval(`(()=>{
+    const remove=IDBObjectStore.prototype.delete;
+    window.restoreRemoval=()=>{IDBObjectStore.prototype.delete=remove;};
+    IDBObjectStore.prototype.delete=function(key){
+      if(this.name==='drafts'&&key[1]===reassessmentPending.request_key)throw Error('blocked journal removal');
+      return remove.call(this,key);
+    };
+  })()`);
+  try{
+    await click(c,'reassessment-check');await settled(c);
+    assert.match(await c.eval("$('reassessment-status').innerText"),/Saved current updated decision.*clear the local recovery record/);
+    assert.equal(await c.eval("$('reassessment-preview').textContent"),'');
+    assert(await c.eval("$('reassessment-save').hidden&&$('reassessment-retry').hidden&&$('reassessment-check').checkVisibility()"));
+    assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[p]);
+    assert(await c.eval("$('reassessment-panel').hidden&&$('exchange-refresh').checkVisibility()"));
+    assert.doesNotMatch(await c.eval("$('exchange-list').innerText"),/Download current output|Current use: selected/);
+    assert(await c.eval(`!openedResume&&!${adoptedLink}`));
+    await click(c,'exchange-refresh');await settled(c);
+    assert.match(await c.eval("$('exchange-list').innerText"),/Current use: selected · updated/);
+    assert(await c.eval(`!openedResume&&!${adoptedLink}`));
+    assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[p]);
+  }finally{await c.eval('restoreRemoval();delete window.restoreRemoval');}
   // The genuine dropdown keystrokes activate Chrome's leave warning for this
   // unresolved save. Accept only that warning during the deliberate re-entry.
   const acceptReload=event=>{if(event.method==='Page.javascriptDialogOpening'&&event.params.type==='beforeunload')void c.send('Page.handleJavaScriptDialog',{accept:true});};
@@ -177,6 +203,12 @@ const read=await c.savedFile(saved.saved.revision,process.argv[3]);if(read.text!
   await c.eval(`(async()=>{const p=${JSON.stringify(first)};await finishReassessment(p,await api('/api/work/'+p.work_id+'/reassessment-save',{ticket:p.ticket,intent:p.intent}));})()`);
   assert.deepEqual(await c.eval('reassessmentRows.map(p=>p.request_key)'),[second.request_key]);
   await set(c,'reassessment-pending',second.request_key);await c.eval("$('reassessment-pending').dispatchEvent(new Event('change'))");
+  // A check before the competing write becomes visible could still report
+  // an unknown outcome. Expiry by itself cannot authorize release.
+  c.beforeRequest={method:'POST',path:'/api/work/'+second.work_id+'/reassessment-resolve',response:{status:200,data:{outcome:'unknown',saved:null,head:second.expected,ticket_expired:true}}};
+  await click(c,'reassessment-check');await settled(c);assert.equal(c.beforeRequest,null);
+  assert(await c.eval("$('reassessment-retry').hidden&&$('reassessment-release').hidden&&$('reassessment-download').checkVisibility()&&$('reassessment-status').textContent.includes('expired')"));
+  assert.deepEqual(await c.eval('reassessmentPending'),second);
   await click(c,'reassessment-check');await settled(c);assert.equal(await c.eval("$('reassessment-release').hidden"),false);
   await click(c,'reassessment-release');await settled(c);assert.equal(await c.eval('reassessmentRows.length'),0);
   checks.push('Consumer reassessment: browser exact comparison/update and lost-ack recovery, independent authenticated CLI retention, fresh saved-state follow-up, responsive entry and operation-specific late acknowledgement');

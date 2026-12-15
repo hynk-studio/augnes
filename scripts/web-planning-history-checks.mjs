@@ -95,6 +95,48 @@ export async function checkRetainedNotes({c,passed}) {
  assert.deepEqual(reply.item.basis,request.item.ref);assert.deepEqual((await c.request(path)).data.saved.relations,eighth.relations);
  console.log(JSON.stringify({retained_note_journey:{initial_selected_bytes:canonicalBytes(first.sources),replacement_bytes:canonicalBytes(third.sources),reselected_bytes:fit.selection.used,follow_up_bytes:canonicalBytes(sixth.sources),retained_origin_revision:2,prior_adaptation_revision:1,save_base:4,unchanged_revision:5,adapted_revision:6,unanswered_file_requests:1}}));
  passed('retained notes: earlier adaptation and conditions; unchanged copy, authored interpretation, draft preservation, scope, stale/replay, export and native selection');
+ // Restoring an interpretation verifies the occurrence the editor read,
+ // even if a different occurrence would reproduce identical saved material.
+ const ninth=(await c.request(path)).data.saved;
+ const restore=(head,source)=>{
+   const d=selectHistoricalNote(planningDraft(head),head,source,derived.source_ref);
+   d.material_edits.find(m=>m.historical?.source_ref===derived.source_ref).mode='restore';
+   return d;
+ };
+ const proposal=restore(ninth,sixth),row=proposal.material_edits.findIndex(m=>m.mode==='restore');
+ const check=async(d,code)=>{
+   const {definition,notes,material_edits}=d,expected=headBinding(ninth);
+   const capacity=await post('capacity',{expected,check_id:randomUUID(),definition,notes,material_edits});
+   assert(!capacity.fits&&capacity.issues.some(i=>i.code===code),JSON.stringify(capacity.issues));
+   assert.equal((await c.request(path+'/ticket',{...d,expected})).data.error,code);
+ };
+ const other=proposal.notes.findIndex(n=>n.text===continuation.text);
+ assert(other>=0&&!proposal.material_edits[row].dependencies.includes(other));
+ for(const dependencies of [[],[other],[other,...proposal.material_edits[row].dependencies]]){
+   const d=structuredClone(proposal);d.material_edits[row].dependencies=dependencies;
+   await check(d,'inherited_dependencies_changed');
+ }
+ const changed=structuredClone(proposal);changed.notes[row].text='Changed wording';
+ await check(changed,'historical_note_mismatch');
+ for(const replacement of [{work_id:randomUUID()},{fingerprint:second.fingerprint}]){
+   const d=structuredClone(proposal);Object.assign(d.material_edits[row].historical,replacement);
+   await check(d,'historical_note_unavailable');
+ }
+ const unbound=await post('ticket',{expected:headBinding(ninth)});
+ assert.equal((await c.request(path+'/save',{...proposal,...unbound})).data.error,'bound_selection_ticket_required');
+ const restored=await commit(ninth,proposal);
+ assert.deepEqual(restored.relations.materials.find(m=>m.source_ref===derived.source_ref),sixth.relations.materials.find(m=>m.source_ref===derived.source_ref));
+ assert.equal((await c.request(path+'/ticket',{...proposal,expected:headBinding(restored)})).data.error,'historical_selection_conflict');
+ const dropped=await commit(restored,planningDraft(ninth));
+ const repeat=await prepare(dropped,restore(dropped,restored));
+ const different={...restore(dropped,sixth),ticket:repeat.ticket};
+ assert.equal((await c.request(path+'/save',different)).data.error,'altered_replay');
+ const last=(await post('save',repeat)).saved;
+ assert.equal((await c.request(path+'/resolve',different)).data.error,'altered_replay');
+ assert.deepEqual((await post('resolve',repeat)).saved,last);
+ assert.deepEqual((await post('save',repeat)).saved,last);
+ assert.deepEqual((await c.request(path+'/export')).data.revisions.at(-1),last);
+ passed('restored interpretations bind one local occurrence, exact content and conditions through capacity, save, replay and export');
 }
 
 // Test-only clock; production keeps its ordinary clock and 24-hour seals.
@@ -226,7 +268,8 @@ export async function checkCumulativeHistory({start,client,newWork,save,edit,pas
    assert.equal((await server.mf.dispatchFetch(server.origin+'/api/drafts',{method:'POST',headers:{cookie:oldCsrf.cookies,origin:server.origin,'content-type':'application/json','x-csrf-token':oldCsrf.csrf},body:JSON.stringify(scope)})).status,403);
    assert.equal((await save(c,expired)).data.error,'save_ticket_expired');
    assert.equal((await c.request('/api/work/'+r.work_id+'/resolve',input.input)).data.saved.fingerprint,r.fingerprint,'original successful request reconciles after expiry');
-   assert.equal((await c.request('/api/work/'+r.work_id+'/resolve',expired.input)).data.outcome,'unknown');
+   const unresolved=(await c.request('/api/work/'+r.work_id+'/resolve',expired.input)).data;
+   assert.equal(unresolved.outcome,'unknown');assert.equal(unresolved.ticket_expired,true);
    input=await edit(c,r,'Fresh authorization after four days');input.input.files=r.files;
    r=(await save(c,input)).data.saved;assert.equal(r.revision,34);
    assert.deepEqual((await unchanged(server)).web_planning_revision.filter(v=>v.revision<=32),before.web_planning_revision);

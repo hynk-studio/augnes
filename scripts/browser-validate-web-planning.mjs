@@ -303,7 +303,10 @@ try {
  const a=await page(debug,origin);
  browserUse.version((await (await fetch(`http://127.0.0.1:${debug}/json/version`)).json()).Browser);
  browserUse.version((await a.send("Browser.getVersion")).product,"cdp");
- await login(a,origin);
+ // These isolated journeys immediately replace the initial runtime. Their
+ // own actors sign in on the replacement origin. Signing in on the disposable
+ // page first races its favicon request against teardown.
+ if(!publicOnly&&!cooperationOnly&&!successionOnly&&!recoveryOnly)await login(a,origin);
  async function draftSafetyJourney(c){let destination=0;const port=Number(new URL(c.origin).port);const bindings=local.env;
    await browserDraftSafety({c,root,click,set,saved,settled,wait,barrier:sceneResponseBarrier,requests,checks,
      replaceRuntime:async()=>{for(const tab of clients)await navigate(tab,'about:blank');await closeLocalRuntime();local=null;

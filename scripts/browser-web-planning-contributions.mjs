@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir,writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pendingSummaryReady } from './browser-web-planning-participation.mjs';
 
 // All journey writes below use ordinary forms. Local identity cookies simulate
 // separate admitted sign-ins; they do not demonstrate hosted adoption.
@@ -35,6 +36,8 @@ export async function browserCrossProjectContributions({owner,participant,local,
   const ownNext='Read the venue confirmation and correct the notice.';
   await set(b,'own-title','B checks the notice');await set(b,'own-next',ownNext);
   const retaining=await barrier(b,api+'/retain');await click(b,'retain');await retaining.wait();await retaining.release('disconnect');assert.equal(await b.eval('pending.operation'),'retain');
+  const retainedBody=await b.eval('pending');
+  await pendingSummaryReady(b,wait);
   await enter(b,link);assert.equal(await b.eval('pending'),null);
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',independent.project_id);
   const kept=await b.eval('ownWorks[0]'),ownLink=await b.eval("document.querySelector('#own-works a').href");
@@ -59,6 +62,38 @@ export async function browserCrossProjectContributions({owner,participant,local,
   await choose(b,'own-work',made.work_id);
   assert.equal(await b.eval("!document.querySelector('#result-files input:checked')&&!$('share-project-source').checked"),true,'a selection change clears file and attribution consent');
   await b.eval("document.querySelector('#result-files input').click()");await set(b,'project-message','Confirmed the arrival and east ramp; noise remains unknown.');await set(b,'project-next','Check the notice before use.');await click(b,'share-project-source');
+  const selectResult=async()=>{
+    await choose(b,'own-project',independent.project_id);await choose(b,'own-work',made.work_id);
+    await b.eval("document.querySelector('#result-files input').click()");await click(b,'share-project-source');
+  };
+  for(const action of ['clear','relist']){
+    if(action==='clear')await choose(b,'own-project','');
+    else{await click(b,'load-projects');await settled(b);}
+    assert(await b.eval("!$('own-project').value&&!$('own-work').value&&!ownWorks.length&&!$('own-works').children.length&&!$('result-files').children.length&&!$('share-project-source').checked"));
+    assert(await b.eval("$('project-send').matches(':disabled')&&!$('send').matches(':disabled')"));
+    await click(b,'project-send');await settled(b);
+    assert.deepEqual(await b.eval("journal('get')"),[]);
+    await selectResult();
+  }
+  const message=await b.eval("$('project-message').value"),next=await b.eval("$('project-next').value");
+  // A prior client could persist an inadmissible empty destination. Preserve
+  // an unrelated unacknowledged operation in this profile under the same grant.
+  const stale=await b.eval("({operation:'project-return',destination_project_id:'',request_key:crypto.randomUUID(),request:state.items[0].ref,expected:state.head,source:ownWorks.find(w=>w.ref.work_id===$('own-work').value).ref,indices:[0],message:$('project-message').value,next_action:$('project-next').value,confirm:'share-selected-results-and-attribution'})");
+  await b.eval(`journal('put',${JSON.stringify(retainedBody)})`);
+  await b.eval(`journal('put',${JSON.stringify(stale)}).then(()=>participantPreferred(grant,${JSON.stringify(stale.request_key)}))`);
+  await enter(b,link);await click(b,'check');await settled(b);
+  assert(await b.eval("!accessLost&&!$('correct').hidden&&$('retry').hidden&&$('release').hidden"));
+  assert.deepEqual(await b.eval('pending'),stale);
+  await click(b,'correct');await settled(b);
+  assert.deepEqual(await b.eval("journal('get')"),[retainedBody]);
+  await choose(b,'pending-choice',retainedBody.request_key);
+  await click(b,'check');await settled(b);
+  assert.deepEqual(await b.eval("journal('get')"),[]);
+  await enter(b,link);
+  assert(await b.eval("!accessLost&&state.can_submit&&!$('send').matches(':disabled')"));
+  await click(b,'load-projects');await settled(b);await selectResult();
+  await set(b,'project-message',message);await set(b,'project-next',next);
+  checks.push('Clearing or reloading projects clears work, files and consent. Repairing one invalid local draft preserves another receipt and restores submission.');
   const returning=await barrier(b,api+'/project-return');await click(b,'project-send');await returning.wait();
   assert.equal(await b.eval("busy&&$('own-work').matches(':disabled')&&$('project-return-fields').matches(':disabled')"),true,'an in-flight return locks selection and result fields');
   await returning.release('disconnect');await settled(b);
@@ -68,6 +103,7 @@ export async function browserCrossProjectContributions({owner,participant,local,
   b.beforeRequest={method:'POST',path:api+'/project-return-resolve',response:{status:200,data:{outcome:'saved'}}};
   await click(b,'check');await settled(b);
   assert.deepEqual(await b.eval('pending'),originalReturn,'a missing receipt scope cannot acknowledge the pending return');
+  await pendingSummaryReady(b,wait);
   await enter(b,link);assert.equal(await b.eval('pending'),null);
   assert.equal(await b.eval("!state.can_submit&&$('project-return-fields').matches(':disabled')"),true,'an answered request cannot submit another selected return');
   const sent=await b.eval('state.items[1]');assert.equal(sent.contributor.project.work.fingerprint,made.fingerprint);
@@ -81,14 +117,51 @@ export async function browserCrossProjectContributions({owner,participant,local,
   assert.equal(await owner.eval("document.querySelector('#work-record .record-resume h3 + p').textContent"),sent.next_action);
   assert.match(await owner.eval("document.querySelector('#work-record .record-resume h3').textContent"),/propos.*return/i);
   await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Inspect return and decide').click()");await settled(owner);
-  await set(owner,'return-mode','adapted');await set(owner,'return-name','private-final.md');await set(owner,'return-text','Arrival 18:00. Use the east ramp. Room B.\n');
+  async function shareDecision(mode,explanation){
+    await set(owner,'return-mode',mode);await owner.eval("$('return-mode').dispatchEvent(new Event('change',{bubbles:true}))");
+    await set(owner,'return-reason','A_PRIVATE_REASON');await set(owner,'return-next','A_PRIVATE_NEXT');
+    if(!await owner.eval("$('return-share').checked"))await click(owner,'return-share');
+    await set(owner,'return-public-reason',explanation);await set(owner,'return-public-next','Read this update.');
+    await click(owner,'return-prepare');await settled(owner);await click(owner,'return-commit');await settled(owner);
+    assert.equal(await owner.eval('saved.return_use.decision'),mode);
+    await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Inspect return and decide').click()");await settled(owner);
+  }
+  async function checkLatest(explanation){
+    await click(b,'refresh');await settled(b);
+    const marked=await b.eval("[...$('feedback').querySelectorAll('[data-latest-shared-feedback]')].map(v=>v.innerText)");
+    assert.equal(marked.length,1);assert(marked[0].includes(explanation));
+  }
+  // Make two consecutive revisions share a timestamp, then turn back the
+  // clock without changing the persisted revision order.
+  // Replacing the worker script restarts the local listener for every tab.
+  // Verify both saved editors have finished their deferred capacity reads
+  // before either clock transition. A settled save alone is too early.
+  const checked=c=>wait(()=>c.eval("!capacityInFlight&&$('draft-capacity').dataset.state==='fits'"),'saved capacity before changing the clock');
+  await Promise.all([checked(writing),checked(owner)]);
+  const instant=Date.now()+300000;
+  const clock=`const OriginalDate=Date;globalThis.Date=class extends OriginalDate{constructor(...args){super(...(args.length?args:[${instant}]));}static now(){return ${instant};}};\n`;
+  try{
+    await local.setOptions({script:clock+local.code});
+    await shareDecision('deferred','Check the ramp.');
+    await shareDecision('declined','Second response at the same time.');
+    await checkLatest('Second response at the same time.');
+    assert.equal(await b.eval("new Set([...$('feedback').querySelectorAll('article')].map(r=>r.dataset.recordedAt)).size"),1);
+    await checked(owner);
+  }finally{await local.setOptions({script:local.code});}
+  await shareDecision('deferred','Last response after the clock moved back.');
+  await checkLatest('Last response after the clock moved back.');
+  const times=await b.eval("[...$('feedback').querySelectorAll('article')].map(r=>r.dataset.recordedAt)");
+  assert.equal(times.length,3);assert(times[2]<times[1]);
+  await set(owner,'return-mode','adapted');await owner.eval("$('return-mode').dispatchEvent(new Event('change',{bubbles:true}))");await set(owner,'return-name','private-final.md');await set(owner,'return-text','Arrival 18:00. Use the east ramp. Room B.\n');
   await set(owner,'return-reason','A_PRIVATE_REASON');await set(owner,'return-next','A_PRIVATE_NEXT');
   await set(owner,'return-destination','new');await set(owner,'return-goal','A_PRIVATE_DESTINATION');
-  await click(owner,'return-share');await set(owner,'return-public-reason','Used arrival and ramp; added our room. Did not use the unmeasured noise statement.');await set(owner,'return-public-next','Continue your separate investigation if useful.');
+  if(!await owner.eval("$('return-share').checked"))await click(owner,'return-share');await set(owner,'return-public-reason','Used arrival and ramp; added our room. Did not use the unmeasured noise statement.');await set(owner,'return-public-next','Continue your separate investigation if useful.');
   await click(owner,'return-prepare');await settled(owner);const destination=await owner.eval('returnPrepared.work_id');await click(owner,'return-commit');await settled(owner);
   assert.match(await owner.eval("$('return-status').innerText"),/Saved adapted/);
   const fresh=await participant();await login(fresh,local.env.LOCAL_PARTICIPANT_SESSION);await enter(fresh,link);
   const feedback=await fresh.eval("$('feedback').innerText");assert.match(feedback,/Did not use/);assert(!feedback.includes('PRIVATE'));assert(!feedback.includes(destination));
+  assert(await fresh.eval("$('feedback').querySelectorAll('article').length===4&&!$('feedback').querySelector('[data-latest-shared-feedback]')"));
+  checks.push('Shared feedback uses revision order even for equal or reversed clocks. Decisions across private works have no single latest badge.');
   await navigate(fresh,ownLink);await wait(()=>fresh.eval(`typeof saved!=='undefined'&&saved?.work_id===${JSON.stringify(made.work_id)}&&!busy`),'fresh B work');
   await set(fresh,'criteria','Measure evening noise for our independent venue investigation.');await click(fresh,'save');await settled(fresh);
   assert.equal(await fresh.eval('saved.revision'),3);assert.equal(await fresh.eval('saved.author_ref'),independent.author_ref);

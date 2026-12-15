@@ -1332,6 +1332,23 @@ Ordinary file limits still apply: eight names, 256 KiB per output, 512 KiB
 together and the existing per-work history quotas. A larger return can still be
 read/downloaded intact, or used as the basis of a smaller authored adaptation.
 
+When the browser learns that the original work or chosen destination has
+changed, it withdraws the old preview and keeps your inputs.
+Choose **Read updated conditions**,
+review the source and destination, then **Preview saved effect** again.
+A refused preview also removes the previous Save action. The browser checks
+the saved versions again before recording a pending operation. If a file or
+timing check reports that a required work was erased during these reads,
+the browser cancels the save and leaves the form editable. A change
+after that check can still lead to a server refusal. Use **Check return save**
+to resolve a submitted operation.
+
+When the destination confirms the save, the browser clears the preview and
+the old decision list. If the follow-on was saved but the original file could
+not be inspected again, choose **Recheck this returned file**. This reads the
+same file and its decisions without saving again. **Refresh saved version**
+reads the work currently open.
+
 The original item lists decisions on that exact returned file (ten per page).
 A project owner can expand **Decisions citing this file** or run
 `return-references VERSION NAME [CURSOR_JSON]` to read up to ten direct
@@ -1426,6 +1443,24 @@ notes, definitions, dependencies, original decisions and historical bytes remain
 The original request owner's defer/decline still belongs to the original work.
 A consumer judgment neither changes other consumers nor publishes new feedback.
 
+**List its saved files** keeps the exact file selected when the list arrives,
+including a choice you made while waiting. If the same revision and file
+remain listed and both works are unchanged, the preview stays available.
+Choosing a different file clears the old comparison.
+
+If either work has advanced or the server rejects the reviewed revision
+as out of date, the comparison and prepared decision expire together.
+Your edits and any still-listed selection remain. If a read confirms that
+the evidence work was erased, the comparison and Save disappear even if
+you typed while waiting. Choose another source to continue.
+Use **Read selected basis together**, review the comparison and preview again.
+Rereading the exact same basis preserves a valid preview. Before a new save
+enters recovery storage, the browser rechecks both works. If a change is
+confirmed while the browser is recording a new decision locally, the browser
+withdraws that unsent entry. In browsers with Web Locks, another tab opening
+the same work waits for this step to finish. A decision already submitted
+keeps its original recovery record even when the comparison expires.
+
 **Preview current decision** is read-only. **Save current decision** appends one
 consumer revision and any new bytes atomically. Normal entry, **Saved context**
 and the task client's `list` show the latest judgment with `selected`, `ended`
@@ -1436,6 +1471,22 @@ the later selection and its attribution. To select a new output for the earlier
 use, update it explicitly under an available name. Historical downloads keep
 their original bytes. Continue from the chosen saved result using ordinary work
 editing. No successor or extra handoff record is required.
+
+Finish a return decision or reassessment before starting another one. Opening
+the other inspector closes an untouched panel. If you edited or previewed a
+decision, save it or explicitly close it and confirm discarding the draft.
+Resolve pending saves first. Opening a different use starts with its own
+context and next action. Choose evidence and supply a reason for that use.
+A saved decision keeps any unfinished package condition in the same work.
+If another edit delays the refresh, choose **Read latest file requests** to
+check current use without resubmitting the decision or discarding your edit.
+A newer version in the work list, search or review retires the older
+current-use controls together. Opening a current or adopted file checks
+its exact revision against the latest file requests before reading and
+again before showing or downloading the result. This is a point-in-time
+check. If the work has advanced, review the new selection before downloading.
+**Download saved output** still retrieves the historical file. The previous
+**Resume this work** suggestions stay hidden until you reopen the saved version.
 
 An untouched reconsideration panel is temporarily read-only while an ordinary
 work change replaces the editor. If that save is unknown, use **Check save outcome** to
@@ -1475,8 +1526,15 @@ output update. The module exposes `evidenceFile`, `inspectUse`,
 and verifies any exact selected saved output. `list` is the current-use entry;
 `context` retains its existing exact current-revision response.
 
+After a confirmed return decision or reassessment, a failed read of the
+latest work leaves the saved revision acknowledged. **Refresh saved version**
+reads the work again without resubmitting the decision.
+
 After an unknown acknowledgement, **Check decision save** or `check-reassessment`
-reconciles that exact operation. Retry only its unchanged pending body. Browser
+reconciles that exact operation. Retry only its unchanged pending body while
+the ticket remains valid. After 24 hours the server can still confirm a
+commit. If the outcome is unknown and the ticket has expired, keep the
+pending download and continue checking. Expiry alone cannot release it. Browser
 recovery reuses the per-operation IndexedDB journal, scoped to the consuming
 project/work, and retains full private draft bytes until confirmed or explicitly
 released after a proven stale noncommit. Download them before release or loss of
@@ -1787,6 +1845,27 @@ selection; it does not contact anyone. The link is not a bearer credential.
 The recipient signs in through the configured verified ingress using their own
 identity. The owner can revisit these records and choose **End access**.
 
+While this page stays open, refreshing the work or file requests keeps an
+unsent form for that exact request. Reopen the panel to review the recipient,
+brief, return conditions, duration and selected files. Refreshing the list
+does not create a link. Reloading or closing the page clears unsent forms.
+
+If the response is lost, keep the tab open. **Refresh saved version** and
+reopening the request in this page retain its locked selection and original
+expiry. **Retry same participant link** sends that exact request again.
+
+A full page reload in the same tab retains only the operation ID and a digest
+under the workspace, project, work and request. The private form is gone and
+cannot be replayed. Reopen the request, choose **Check link outcome** and
+follow **More access records** if needed. A failed or incomplete lookup leaves
+the request locked. A matching record confirms the original link. If the
+tab cannot store the recovery record, creation stops before sending.
+
+If no matching record appears, **Edit as a new link** starts a separate draft
+after confirmation. The first request could still complete. Closing the tab
+or clearing its storage can remove the reminder. Check access records and end
+any unwanted access before sending a link.
+
 The participant page shows only that brief and those files. **Read** uses the
 existing exact byte-position reader; downloads verify the recorded size and
 SHA-256. Small Markdown/text files support the existing unique-passage edit,
@@ -1808,7 +1887,11 @@ acknowledgement is never permission to submit a replacement.
 Blank return text or a blank next action stays editable without a save. If an
 older browser journal contains input rejected before writing, **Download and
 edit rejected draft** preserves a copy and reopens the input after a matching
-validation refusal. Other pending operations still need to be checked first.
+validation refusal. Changing or reloading the project list clears the saved
+work, files and consent for a project return. A legacy draft with an empty
+destination cannot reach the writer. Download and edit that entry locally,
+then select the project and files again. Other pending operations still need
+to be checked first.
 If the login ends, sign in again and reopen the invitation with the original
 account. The page locks and the local recovery record remains available after
 authentication. A stale form token can be refreshed by reading the same
@@ -1828,6 +1911,10 @@ No separate approval step or second feedback write is needed.
 A fresh participant session can reopen the same permitted request and read its
 own return and explicitly shared committed decisions, including decisions saved
 in another private work. The feedback cursor conceals destination identifiers.
+After reading all pages, the browser marks the latest shared decision for
+each file by revision order within one work. If multiple works shared
+decisions for that file, no single decision is marked latest. Recorded
+times alone cannot establish this order.
 No feedback means no shared committed decision is available, not rejection.
 Feedback reading changes no use, readback, acceptance or execution state.
 
@@ -2365,8 +2452,12 @@ continue to use the same owners. Native and Web stores remain independent.
    `.markdown` files in ordinary work. **File name → Add writing** adds a new
    source file. This does not import host conversations or generate summaries.
 4. If another tab saved first, keep the refused draft. **Review latest saved
-   version** shows the latest original text beside the retained draft. Deliberately
-   choose **Use reviewed version as save base**, revise if needed, then Save.
+   version** shows the current original and any other saved text that the
+   draft would replace or leave out. Check all of them, including files you
+   edited earlier. Opening another file or scene clears the previous choice.
+   Review again before selecting a base. **Use reviewed version as save base**
+   becomes available only after the saved context and any original text finish
+   loading together. Choose that base, revise the draft if needed, then Save.
    No automatic merge or retry occurs. Unknown-save recovery retains the original
    request; use **Check save outcome** before another write.
 5. Under **History, export and erasure**, download both **Readable history**
@@ -2493,6 +2584,13 @@ reason. The containing revision supplies actual save time and immutable lineage.
 Generic file uploads, replacement or removal cannot manufacture adoption or erase
 this history. Presentation detach/reattach retains the notebook and originals.
 
+After a conflict, compare the saved scene and its origin with your draft.
+Choosing the reviewed base keeps the saved notebook. Saving a definition
+change alone sends no scene edit. An unsaved scene edit stays in the editor
+and remains subject to the review lock. A branch cannot reuse an inherited
+scene ID for a local draft. Both ticket preparation and the writer check
+this before a revision or file body can be added.
+
 The notebook uses one selected slot and
 one distinct historical body per changed draft/review, rather than one note/file
 per fact. It additionally admits at most 32 scenes and 16 consequential proposals
@@ -2564,10 +2662,13 @@ path below. Nested story forks, shared worlds and automatic semantic merging rem
    context. Superseded settings are labelled historical; current scoped knowledge,
    undecided intentions and rejected changes remain distinct. The previous draft
    and exact selected originals remain accessible. Save the resulting prose normally.
-6. From a current primary comparison choose **Export both story directions**.
-   Keep `story-directions.json` and both readable HTML copies. In an explicitly
-   configured quiesced empty replacement store, use the existing reconstruction
-   file picker. Reopen both works after restarting the disposable runtime/browser.
+6. From the original work choose **Compare a private branch**, then **Export
+   both story directions** beside the alternate. This download works even when
+   more than 16 reviewed proposals prevent comparison. You can also export
+   from a current comparison. Keep `story-directions.json` and both readable
+   HTML copies. In an explicitly configured quiesced empty replacement store,
+   use the existing reconstruction file picker. Reopen both works after
+   restarting the disposable runtime/browser.
 
 The synthetic example reinterprets the unopened letter at event 2 / reveal 1 in
 an alternate, allowing Harin to open it and learn the emperor survived. The primary
@@ -2599,7 +2700,9 @@ contract. A superseded unit cannot be reactivated by selecting it again.
 
 A branch keeps current original bytes locally, while historical source bytes and
 review bases remain in the named primary chain. Complete preparation refuses if
-that required history is unavailable; it never supplies an invented empty source.
+that required history is unavailable. Erasing the source blocks preparation
+and scene review that depend on it. The surviving work stays readable, and
+you can still review and save independent returned-file decisions there.
 Readable copies label inherited attribution and target decisions. The versioned
 `web_planning_direction_export.v1` recovery file includes **both** full histories
 and file bodies. The existing `/api/reconstruct-files` route validates all hashes,
@@ -2619,6 +2722,33 @@ A normal draft/review creates one compact notebook version; capacity can be reac
 well before the scene-count bound. Refusal preserves saved state and the current
 draft, never clips history or raises limits. This supports the measured small
 workflow, not unlimited long-form writing.
+
+### Recovering a branch with an earlier scene ID collision
+
+If a previous writer returned `invalid_scene_identity` and the branch no
+longer opens, preserve the original database, its ledger and any unsaved
+edits. Stop writes through the approved checkpoint procedure. The reader
+still rejects a duplicate identity. Never edit an existing envelope, delete
+the last row or change a fingerprint to make the branch open.
+
+1. On an isolated copy, verify the workspace, project, both work IDs, exact
+   heads and erasure state. Prefer a validated paired export from immediately
+   before the failed save. Retain the complete checkpoint separately.
+2. If only a checkpoint exists, a recovery operator can check the original
+   revision chain and all file bodies with `readEnvelopes` and `readFileBodies`.
+   For a single final revision that appended a local copy of an inherited ID,
+   retain that entire revision and its additional files separately for review.
+   Use `exportFiles` with the complete primary history and the branch through
+   its last intact revision, each with its exact file membership. Validate
+   the pair using `directionExport` and `validateDirectionExport`. Stop if
+   any other damage, missing reference or unconfirmed head remains.
+3. Restore the validated pair in an isolated, quiescent empty store. The
+   importer uses `/api/reconstruct-files` for ordinary pairs and
+   `/api/reconstruct-directions` for extended formats. Restart, reopen
+   both works and compare all included revisions, file bytes and the
+   paired export. The recovered branch excludes the failed save. Review
+   its isolated changes with the owner before any deliberate re-entry.
+   Keep any operational replacement a separate decision.
 
 ## Cumulative saved history (#1397)
 
@@ -3606,13 +3736,35 @@ canonical UTF-8 bytes. Selection limits are eight 2,000-codepoint whole notes an
 above; lists retain ten-item keyset pages. Normalization trims/deduplicates/sorts under the original
 contract, without truncating overflowing material.
 
+Leaving a field unchanged preserves the stored line endings and list items,
+even when an item spans multiple lines. Editing a criteria or non-goals list
+uses one item per line. After a conflict, restoring an unchanged note keeps
+its recorded origin and required context. The restored interpretation uses
+the conditions in the version you read, including any earlier removal of a
+condition. To change the requirements, first restore the interpretation with
+its recorded conditions. Reverting the last field edit on a required note
+also undoes the automatic change to its provenance. Undo any explicit
+provenance change separately. Once the restoration is saved, revise the
+interpretation in a new edit. You can also select a matching version from
+history. If another editor removed an interpretation and you revise it
+before or after choosing the new base,
+**Inspect recorded source note** opens the interpretation you edited. Its
+earlier source remains available through that revision’s own history. An
+unchanged interpretation with a field attribution or observation time is
+reused as a whole note from its exact saved revision. To revise it, choose
+**Use my attribution for this interpretation**. This sets the source to the
+project author and clears the observation time in the draft. Check the
+revised wording and attribution before saving. If a selection can no longer
+be verified, review the source and explicitly select it again.
+
 Save tickets bind server-issued work/request identity, scope and displayed
 predecessor for 24 hours. Same key/material returns the original revision;
 altered replay refuses. A save timeout/storage failure retains the draft and original
 request in the tab as **outcome unknown**. Check outcome explicitly; absence is
 not proof of failure. Retry explicitly with the same key/content. The bound
-outcome read remains possible after ticket expiry, but an expired ticket cannot
-write. Closing the tab can lose an unacknowledged local draft; reopen the server
+outcome read remains possible after ticket expiry. An unknown outcome with
+`ticket_expired: true` keeps the draft available for checking and removes
+the retry option for that ticket, including for return decisions. Closing the tab can lose an unacknowledged local draft; reopen the server
 list to inspect committed work. There is no automatic browser-storage backup.
 
 Once a save or outcome read acknowledges the exact revision, a later work-list

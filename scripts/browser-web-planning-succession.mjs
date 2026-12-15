@@ -213,6 +213,48 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   const spans=layouts.map(({width,height,span})=>width+'×'+height+' / '+span.toFixed(1)+' CSS px').join(', ');
   checks.push('From shared home at 390px: recorded file decision and conflicting recipient suggestion are distinct, exact evidence bytes and decision revision open, exhausted and read-only grants expose no update action. '+
     'Decision and full proposal fit together after scrolling: '+spans);
+  await checkQuestionLinks();
+  async function checkQuestionLinks(){
+    const recipient=await fresh.eval('location.href.split("#")[0]');
+    const target=()=>owner.eval(`[...$('grants').querySelectorAll('a')].filter(a=>a.hash&&a.href.split('#')[0]===${JSON.stringify(recipient)}).map(a=>a.href)`);
+    const verify=async unit=>{
+      const [url,...others]=await target();
+      assert(url);assert.deepEqual(others,[]);
+      const exact=await owner.eval("recordNoteHash(current.follow_up_questions[0].ref)");
+      assert.equal(new URL(url).hash,exact);
+      await navigate(fresh,'about:blank');await continuation(fresh,url);
+      assert.equal(await fresh.eval('current.follow_up_questions[0].conditions.unit'),unit);
+      assert.equal(await fresh.eval("location.hash===recordNoteHash(current.follow_up_questions[0].ref)"),true);
+      assert((await fresh.eval("$('work-context').innerText")).includes(unit));
+      return url;
+    };
+    const correct=async unit=>{
+      await owner.eval("$('question-previous').selectedIndex=1;$('question-previous').dispatchEvent(new Event('change'))");
+      assert.equal(await owner.eval("$('question-text').value"),'How many places may we offer?');
+      await set(owner,'question-unit',unit);
+    };
+    await owner.eval("$('question-editor').open=true");
+    await set(owner,'question-text','How many places may we offer?');await set(owner,'question-unit','chairs');
+    await click(owner,'question-save');await settled(owner);
+    const first=await verify('chairs');
+    await correct('tables');await click(owner,'question-save');await settled(owner);
+    assert.notEqual(await verify('tables'),first);
+    await navigate(fresh,'about:blank');await continuation(fresh,first);
+    const cited=await fresh.eval("document.querySelector('.record-workspace [aria-label=\"Saved follow-up questions\"]').innerText");
+    assert.match(cited,/Historical/);assert.match(cited,/chairs/);
+    await correct('benches');
+    const reply=await barrier(owner,'/continuation/question');
+    await click(owner,'question-save');await reply.wait();await reply.release('disconnect');await settled(owner);
+    assert(await owner.eval('!!pending.question_key'));assert.deepEqual(await target(),[]);
+    await click(owner,'grant-reconcile');await settled(owner);await verify('benches');
+    assert.equal(await owner.eval("$('question-previous').options.length"),2);
+    await correct('stools');
+    owner.beforeRequest={path:'/api/work/'+initial.work_id+'/history',method:'GET',unavailable:true};
+    await click(owner,'question-save');await settled(owner);assert.equal(owner.beforeRequest,null);
+    assert.deepEqual(await target(),[]);assert.equal(await owner.eval('pending'),null);
+    await click(owner,'refresh');await settled(owner);await verify('stools');
+    checks.push('Recipient question links track corrections and recovered saves. Old citations stay historical and a failed read offers no stale link.');
+  }
   await checkPrivateOriginals({owner, participant:b, reader:fresh, ownerUrl, local, navigate, wait, settled, click, checks});
 }
 

@@ -184,18 +184,19 @@ async function checkCapacityCorrection({a,b,local,folder,seed,enter,click,set,se
   checks.push('6 MiB original and different 3 MiB return preserve the draft across reload. Verified recovery bytes, explicit 1 MiB replacement, one new key and saved receipt after a lost response.');
 }
 
+// Losing a save response reveals the first monospace pending summary.
+// Do not navigate away during its font request. A completed API call
+// alone does not establish that the recovery copy has been rendered.
+export async function pendingSummaryReady(c,wait){
+  await wait(()=>c.eval(`(()=>{
+    const summary=document.getElementById('pending-summary');
+    if(!summary?.checkVisibility()||!pending?.request_key||!summary.textContent.includes(pending.request_key))return false;
+    const style=getComputedStyle(summary);
+    return document.fonts.check(style.fontSize+' '+style.fontFamily,summary.textContent);
+  })()`),'rendered pending return before participant navigation');
+}
+
 export async function browserParticipation({owner,participant,local,root,click,set,settled,wait,navigate,barrier,checks,publication}){
-  // Losing a save response reveals the first monospace pending summary.
-  // Do not navigate away during its font request. A completed API call
-  // alone does not establish that the recovery copy has been rendered.
-  async function pendingSummaryReady(c){
-    await wait(()=>c.eval(`(()=>{
-      const summary=document.getElementById('pending-summary');
-      if(!summary?.checkVisibility()||!summary.textContent)return false;
-      const style=getComputedStyle(summary);
-      return document.fonts.check(style.fontSize+' '+style.fontFamily,summary.textContent);
-    })()`),'rendered pending return before participant navigation');
-  }
   const origin=local.origin,folder=path.join(root,'participant-cli');await mkdir(folder,{mode:0o700});
   const seed=await owner.eval(`(async()=>{
     const first=await api('/api/drafts',{}),base='/api/work/'+first.work_id;
@@ -207,10 +208,120 @@ export async function browserParticipation({owner,participant,local,root,click,s
   await owner.eval("[...document.querySelectorAll('#work-list button')].find(b=>b.textContent==='Community workshop notice').click()");await settled(owner);
   await owner.eval("[...document.querySelectorAll('#exchange-list summary')].find(e=>e.textContent==='Participant access for this request').click()");await settled(owner);
   async function grantField(label,value){await owner.eval(`(()=>{const l=[...document.querySelectorAll('#exchange-list label')].find(e=>e.textContent.startsWith(${JSON.stringify(label)})),el=l.querySelector('input,textarea');el.value=${JSON.stringify(value)};el.dispatchEvent(new Event('input',{bubbles:true}));})()`);}
-  await grantField('Recipient email',participantEmail);await grantField('Brief to disclose','Improve the attendee notice. Arrival is 18:00; the step-free entrance is the east ramp.');
-  await grantField('Return conditions to disclose','Return a corrected notice.');
-  await owner.eval("[...document.querySelectorAll('#exchange-list label')].find(e=>e.textContent.includes('budget-private.txt')).querySelector('input').checked=false");
-  await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(e=>e.textContent==='Create participant link').click()");await settled(owner);
+  const accessPath='/api/work/'+seed.work_id+'/participation';
+  const creates=[];
+  const observe=m=>{
+    if(m.method==='Network.requestWillBeSent'&&m.params.request.url===origin+accessPath+'/create')
+      creates.push(JSON.parse(m.params.request.postData));
+  };
+  const locked=()=>owner.eval("document.querySelector('#exchange-list fieldset').disabled");
+  async function pressWithoutWaiting(label){
+    await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.checkVisibility()&&b.textContent==="+JSON.stringify(label)+").click()");
+  }
+  async function press(label){await pressWithoutWaiting(label);await settled(owner);}
+  const grants=()=>owner.eval("api('/api/work/'+work+'/participation').then(r=>r.grants)");
+  await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'access controls');
+  const grantValues=()=>owner.eval("[...document.querySelectorAll('#exchange-list fieldset input,#exchange-list fieldset textarea')].map(el=>el.type==='checkbox'?el.checked:el.value)");
+  async function reopenGrant(failRead=false){
+    if(failRead)owner.beforeRequest={path:accessPath,method:'GET',unavailable:true};
+    await owner.eval("[...document.querySelectorAll('#exchange-list summary')].find(e=>e.textContent==='Participant access for this request').click()");
+    await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'reopened access controls');
+    if(failRead)assert.equal(owner.beforeRequest,null);
+  }
+  async function refreshGrant(failRead){
+    await click(owner,'refresh-work');await settled(owner);
+    await reopenGrant(failRead);
+    assert(await locked());
+    assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].some(b=>b.checkVisibility()&&b.textContent==='Retry same participant link')"));
+    const {recipient,brief,next_action,indices}=creates.at(-1);
+    assert.deepEqual(await grantValues(),[recipient,brief,next_action,'7',indices.includes(0),indices.includes(1)]);
+  }
+  owner.handlers.push(observe);
+  try{
+    await grantField('Recipient email',participantEmail);
+    await grantField('Brief to disclose','First draft that must never be shared.');
+    await grantField('Return conditions to disclose','Confirm the east ramp.');
+    await grantField('Access duration','17');
+    await owner.eval("document.querySelector('#exchange-list input[type=checkbox]').click()");
+    const unsent=[participantEmail,'First draft that must never be shared.','Confirm the east ramp.','17',false,true];
+    await owner.eval('readExchanges()');await reopenGrant();
+    assert.deepEqual(await grantValues(),unsent);
+    await click(owner,'refresh-work');await settled(owner);await reopenGrant();
+    assert.deepEqual(await grantValues(),unsent);
+    assert.equal(await locked(),false);assert.equal(creates.length,0);
+    checks.push('The list and work refreshes preserve every unsent access field and the excluded file without creating a link.');
+    await grantField('Access duration','7');
+    owner.beforeRequest={path:accessPath+'/create',method:'POST',unavailable:true};
+    await press('Create participant link');
+    assert(await locked());assert.deepEqual(await grants(),[]);
+    await owner.eval("document.querySelector('#exchange-list input[type=checkbox]').click()");
+    await press('Create participant link');
+    assert.equal(creates.length,1);assert.deepEqual(creates[0].indices,[1]);
+    owner.beforeRequest={path:accessPath,method:'GET',unavailable:true};
+    await press('Check link outcome');
+    assert(await locked());
+    assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Edit as a new link').hidden"));
+    await refreshGrant(false);
+    assert.equal(creates.length,1);
+    const cancel=m=>{if(m.method==='Page.javascriptDialogOpening')void owner.send('Page.handleJavaScriptDialog',{accept:false});};
+    owner.handlers.push(cancel);
+    try{await press('Edit as a new link');}finally{owner.handlers.splice(owner.handlers.indexOf(cancel),1);}
+    assert(await locked());
+    const confirm=m=>{if(m.method==='Page.javascriptDialogOpening')void owner.send('Page.handleJavaScriptDialog',{accept:true});};
+    owner.handlers.push(confirm);
+    try{await press('Edit as a new link');}finally{owner.handlers.splice(owner.handlers.indexOf(confirm),1);}
+    assert.equal(await locked(),false);
+    await owner.eval("document.querySelectorAll('#exchange-list input[type=checkbox]').forEach(box=>box.click())");
+    const brief='Improve the attendee notice. Arrival is 18:00; the step-free entrance is the east ramp.';
+    await grantField('Brief to disclose',brief);
+    await grantField('Return conditions to disclose','Return a corrected notice.');
+    // Exercise the direct acknowledgement in the public request journey and
+    // the ambiguous write and recovery in the ordinary private journey.
+    if(!publication)owner.beforeRequest={path:accessPath+'/create',method:'POST',unavailable:true};
+    await press('Create participant link');
+    assert.notEqual(creates[1].grant_id,creates[0].grant_id);
+    assert.deepEqual(creates[1].indices,[0]);assert.equal(creates[1].brief,brief);
+    if(!publication){
+      assert(await locked());
+      const held=await barrier(owner,'/participation/create');
+      await pressWithoutWaiting('Retry same participant link');
+      await held.wait();await held.release('disconnect');
+      assert(await locked());assert.deepEqual(creates[2],creates[1]);
+      await refreshGrant(true);
+      await press('Create participant link');assert.equal(creates.length,3);
+      assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].find(b=>b.textContent==='Edit as a new link').hidden"));
+      // A new document loses all in-memory input. Keep only a scoped
+      // operation ID and digest. Never replay a form reconstructed from defaults.
+      const original=creates[2],pageURL=await owner.eval('location.href');
+      const marker=()=>owner.eval(`Object.values(sessionStorage).find(value=>value.includes(${JSON.stringify(original.grant_id)}))??null`);
+      const raw=await marker();assert(raw);
+      assert.deepEqual(Object.keys(JSON.parse(raw)).sort(),['digest','grant_id']);
+      assert.equal(JSON.parse(raw).grant_id,original.grant_id);
+      assert.match(JSON.parse(raw).digest,/^sha256:[a-f0-9]{64}$/);
+      owner.handlers.push(confirm);
+      try{await navigate(owner,'about:blank');await navigate(owner,pageURL);}finally{owner.handlers.splice(owner.handlers.indexOf(confirm),1);}
+      await wait(()=>owner.eval("typeof saved!=='undefined'&&saved?.work_id==="+JSON.stringify(seed.work_id)+"&&!busy"),'owner reopened after losing the link response');
+      await owner.eval("[...document.querySelectorAll('#exchange-list summary')].find(e=>e.textContent==='Participant access for this request').click()");
+      await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'reopened access controls in a new document');
+      assert(await locked());assert.equal(await marker(),raw);
+      assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].every(b=>!b.checkVisibility()||b.matches(':disabled')||!['Retry same participant link','Create participant link','Edit as a new link'].includes(b.textContent))"));
+      owner.beforeRequest={path:accessPath,method:'GET',unavailable:true};
+      await press('Check link outcome');assert.equal(owner.beforeRequest,null);
+      assert(await locked());assert.equal(await marker(),raw);
+      await press('Check link outcome');
+      assert.equal(await marker(),null);assert.equal(creates.length,3);
+      assert.match(await owner.eval("document.querySelector('#exchange-list [role=status]').textContent"),/Participant link saved/);
+      checks.push('A full page reload keeps an unresolved participant link locked through a failed lookup. A matching record clears the ID and digest without sending another request to create a link.');
+    }else assert.equal(creates.length,2);
+    assert.equal(await locked(),false);
+    const rows=await grants();assert.equal(rows.length,1);
+    assert.equal(rows[0].id,creates[1].grant_id);assert.equal(rows[0].disclosure.brief,brief);
+    assert.deepEqual(rows[0].disclosure.files.map(f=>f.original.file.name),['notice.md']);
+    assert.equal(rows[0].expires,creates[1].expires);
+    checks.push('Refreshing the saved work retains one exact pending link through empty or failed record reads, including cancellation of a separate draft.');
+    checks.push('Unconfirmed access locks the original selection. A new draft changes the selection and ID. '+
+      (publication?'One matching link is acknowledged directly.':'An exact retry preserves the body and a lost response resolves to one matching link.'));
+  }finally{owner.handlers.splice(owner.handlers.indexOf(observe),1);}
   const link=await owner.eval("[...document.querySelectorAll('#exchange-list a')].find(e=>e.href.includes('/participate/'))?.href");assert(link);
   const id=link.split('/').at(-1),p=await participant();
   const checkPublishedReturn=publication?await publication({seed,grant:{id,link}}):null;
@@ -230,7 +341,7 @@ export async function browserParticipation({owner,participant,local,root,click,s
   await set(p,'replacement',returned);await set(p,'message','Corrected the arrival and accessible entrance.');await set(p,'next','Confirm the room and publish the notice.');
   const lost=await barrier(p,'/api/participation/'+id+'/save');await click(p,'send');await lost.wait();await lost.release('disconnect');
   assert.equal(await p.eval('!!pending'),true);assert.equal(await p.eval("$('recovery').checkVisibility()"),true);
-  await pendingSummaryReady(p);
+  await pendingSummaryReady(p,wait);
   // Reload the same participant context: IndexedDB supplies the exact prior
   // return, and only resolution is sent. No replacement answer is generated.
   await navigate(p,link);await wait(()=>p.eval("typeof state!=='undefined'&&!!state&&!busy&&!pending"),'participant reconciles saved return');
@@ -291,7 +402,7 @@ export async function browserParticipation({owner,participant,local,root,click,s
   await set(recovery,'message','Room confirmed.');await set(recovery,'review','The confirmed room is Room B.');await set(recovery,'next','Owner: check the booking.');
   const interrupted=await barrier(recovery,'/api/participation/'+recoveryGrant.id+'/save');await click(recovery,'send');await interrupted.wait();await interrupted.release('disconnect');
   await settled(recovery);const pendingCopy=await recovery.eval('pending');assert(pendingCopy);
-  await pendingSummaryReady(recovery);
+  await pendingSummaryReady(recovery,wait);
   await owner.eval(`api('/api/work/'+${JSON.stringify(seed.work_id)}+'/participation/revoke',{grant_id:${JSON.stringify(recoveryGrant.id)}})`);
   await navigate(recovery,recoveryGrant.link);await wait(()=>recovery.eval("document.getElementById('recover')?.hidden===false"),'ended access local recovery');
   assert.match(await recovery.eval('document.body.innerText'),/saved status is unknown/);

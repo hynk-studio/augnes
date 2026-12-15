@@ -107,7 +107,9 @@ export async function saveReassessment(a:Access,id:string,value:unknown,input:un
     // a concurrent commit may have won before that gate changed.
     const current=await headsCurrent(a,{work_id:id,...t.expected},t.source);
     if(!current){chain=await readWork(a,id);const late=found();if(late)return late;}
-    return {outcome:current?"unknown":"not_saved",saved:null,head:headBinding(chain.at(-1))};
+    return current
+      ? {outcome:"unknown",saved:null,head:headBinding(chain.at(-1)),ticket_expired:t.expires<Date.now()}
+      : {outcome:"not_saved",saved:null,head:headBinding(chain.at(-1))};
   }
   if(t.expires<Date.now())fail("save_ticket_expired",409);
   if(!sameBinding(headBinding(chain.at(-1)),t.expected))fail("refresh_required",409);

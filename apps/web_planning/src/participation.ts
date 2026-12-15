@@ -200,8 +200,22 @@ export async function participantWrite(s:Access,c:ParticipantContext,input:Recor
 }
 export async function participantFeedbackView(s:Access,c:ParticipantContext,cursor:string|null) {
   if(!c.answer)return {feedback:[],next:null};
+  // The query groups feedback by private work, then by committed revision.
+  // Carry only bounded per-file order state in the encrypted cursor. The
+  // participant gets no work identifier, revision number or grouping token.
+  const unseen=0,current=1,earlier=2,mixed=3;
+  let order:number[]=Array(8).fill(unseen);
   let work='',revision=0;
-  if(cursor){const value=decodeCursor(s,cursor);exact(value,'kind,grant,work,revision');
+  if(cursor){
+    const value=decodeCursor(s,cursor);
+    if(value?.order===undefined){
+      exact(value,'kind,grant,work,revision');
+      order.fill(mixed); // A legacy cursor cannot establish earlier page order.
+    }else{
+      exact(value,'kind,grant,work,revision,order');
+      if(!Array.isArray(value.order)||value.order.length!==8||value.order.some(v=>![unseen,current,earlier,mixed].includes(v)))fail('invalid_feedback_cursor');
+      order=value.order;
+    }
     if(value.kind!=='participant_feedback'||value.grant!==c.g.grant_id||!UUID.test(value.work)||!Number.isSafeInteger(value.revision))fail('invalid_feedback_cursor');
     work=value.work;revision=value.revision;}
   const ref=reference(c.answer);
@@ -217,10 +231,18 @@ export async function participantFeedbackView(s:Access,c:ParticipantContext,curs
     const use=returnUse(r.return_use,r,r.work_id),o=exactReturn(c.chain,ref,use.index);
     if(canonical(use.contributor)!==canonical(c.answer!.exchange!.contributor)||canonical(use.returned)!==canonical(ref)||canonical(use.request)!==canonical(c.d.request)||canonical(use.original)!==canonical(o.original)||
       canonical(use.request_basis)!==canonical(reference(o.basis))||c.chain[use.source_head.revision-1]?.fingerprint!==use.source_head.fingerprint)fail('invalid_return_origin',409);
+    if(work!==row.work_id){
+      order=order.map(v=>v===current?earlier:v);
+      work=row.work_id;
+    }
+    if(order[use.index]===earlier)order[use.index]=mixed;
+    else if(order[use.index]===unseen)order[use.index]=current;
     return {id:hash(c.g.grant_id+fingerprint),file_index:use.index,recorded_at:r.recorded_at,disposition:use.decision,
       explanation:use.participant_feedback!.explanation,next_action:use.participant_feedback!.next_action};
   });
   if(!await headsCurrent(s,reference(c.chain.at(-1)!),reference(c.chain.at(-1)!)))fail('refresh_required',409);
   const last=rows.at(-1);
-  return {feedback,next:results.length>10&&last?encodeCursor(s,{kind:'participant_feedback',grant:c.g.grant_id,work:last.work_id,revision:last.revision}):null};
+  if(results.length>10&&last)return {feedback,next:encodeCursor(s,{kind:'participant_feedback',grant:c.g.grant_id,work:last.work_id,revision:last.revision,order})};
+  const revision_ordered_files=order.flatMap((state,index)=>state===current||state===earlier?[index]:[]);
+  return {feedback,next:null,revision_ordered_files};
 }

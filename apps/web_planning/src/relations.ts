@@ -13,9 +13,16 @@ export function relationsOf(r:Revision):Relations {
 // draft rows). Do not follow its origins. A retained revision need not be its head.
 export async function selectionHistories(s:Store, id:string, edits:unknown) {
   const histories=new Map<string,Revision[]>(), snapshots=new Map<string,WorkRef>();
+  let restores=false;
   if(Array.isArray(edits) && edits.length<=8)for(const edit of edits){
     if(!edit || typeof edit!=="object" || !("historical" in edit))continue;
     const {source_ref,...ref}=materialRef(edit.historical);
+    if("mode" in edit && edit.mode==="restore"){
+      // A restoration can only name this work. The material validator
+      // reports an invalid locator without consulting any other history.
+      restores=true;
+      continue;
+    }
     if(ref.work_id===id)continue;
     snapshots.set(ref.fingerprint,ref);
     if(!histories.has(ref.work_id)){
@@ -23,7 +30,9 @@ export async function selectionHistories(s:Store, id:string, edits:unknown) {
       catch(error){if((error as {code?:string}).code==="work_erased")fail("historical_note_unavailable",409);throw error;}
     }
   }
-  return {histories,snapshots:[...snapshots.values()]};
+  // Distinct local occurrences can restore the same material. Seal the
+  // requested locator as well as the normalized payload in that case.
+  return {histories,snapshots:[...snapshots.values()],bindDraft:restores||histories.size>0};
 }
 // Ordinary edits use the existing normalizer. The client supplies dependency
 // positions, never canonical source entries or cross-work provenance claims.
@@ -51,13 +60,22 @@ export function inspectEditedPayload(scope:Scope,payload:Payload,notes:any[],edi
     if(historical) {
       if(!previous && edit.mode!=="reuse" && edit.mode!=="required")fail("historical_note_unavailable",409);
       const locator=materialRef(edit.historical);
+      if(edit.mode==="restore" && locator.work_id!==previous?.work_id)fail("historical_note_unavailable",409);
       const origin=previous && locator.work_id===previous.work_id?retainedNote(chain,previous.work_id,locator,previous.revision)
         :retainedNote(histories?.get(locator.work_id)??[],locator.work_id,locator);
       origins.push(origin);
       const {entry,dependencies}=origin;
       const candidate=payload.sources.find(s=>s.source_ref===ref)!;
-      if(dependencies.some(d=>!deps.includes(d)))fail("required_material_missing");
-      if(edit.mode==="reuse" || edit.mode==="required") {
+      if(edit.mode==="restore") {
+        // A different editor dropped this interpretation. Only the exact
+        // saved occurrence can supply its original link and conditions.
+        const recorded=origin.revision.relations?.materials.find(m=>m.source_ref===locator.source_ref);
+        if(recorded?.kind!=="adapted" || canonical(entry)!==canonical(candidate))fail("historical_note_mismatch");
+        if(retained)fail("historical_selection_conflict");
+        if(canonical(deps)!==canonical([...dependencies].sort()))fail("inherited_dependencies_changed");
+        material=recorded;
+      } else if(dependencies.some(d=>!deps.includes(d)))fail("required_material_missing");
+      else if(edit.mode==="reuse" || edit.mode==="required") {
         if(canonical(entry)!==canonical(candidate) || canonical(deps)!==canonical([...dependencies].sort()))fail("historical_note_mismatch");
         if(retained && (edit.mode==="required"?dependencies.some(d=>!retained.dependencies.includes(d)):canonical(retained.dependencies)!==canonical(deps)))
           fail("historical_selection_conflict");
@@ -258,7 +276,8 @@ export async function referenceAvailability(a:Store,r:Revision):Promise<{availab
   }
   // Check only the directly recorded occurrences for this explicit context
   // view. Opening the original uses the integrity-checked note reader.
-  const notes=r.relations?.materials.flatMap(m=>m.from && m.from.work_id!==r.work_id?[m.from]:[])??[];
+  // A revised interpretation can point back into this work as well.
+  const notes=r.relations?.materials.flatMap(m=>m.from?[m.from]:[])??[];
   if(notes.length){
     const rows=await a.DB.prepare(`SELECT p.key AS idx, EXISTS(SELECT 1 FROM web_planning_revision v
       WHERE v.workspace_id=? AND v.project_id=? AND v.work_id=json_extract(p.value,'$.work_id')

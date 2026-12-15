@@ -11,11 +11,62 @@ export async function browserStoryJourney({a,debug,origin,page,click,set,settled
  const choose=async c=>{await c.eval("[...$('work-list').querySelectorAll('button')].find(b=>b.textContent==='황제의 귀환').click()");await settled(c);};
  await ready(a);await click(a,'new-work');await set(a,'goal','Ordinary project remains ordinary');await set(a,'criteria','Save without a creative presentation');await click(a,'save');await saved(a,1);await settled(a);
  assert.equal(await a.eval("$('presentation').value"),'ordinary');assert.equal(await a.eval('saved.files?.length??0'),0);
+ await compareMultipleFiles();
+ async function compareMultipleFiles(){
+   const goal='Two working files',agenda='agenda.md',booking='booking.txt';
+   const remote='Open at 15:00 and reserve for twelve.',local='Open at noon and bring six chairs.';
+   const open=async(c,name)=>{
+     await set(c,'authored-file',name);await click(c,'open-authored');await settled(c);
+     assert.equal(await c.eval('authored.name'),name);
+   };
+   await click(a,'new-work');await settled(a);await set(a,'goal',goal);await set(a,'criteria','Check both originals.');
+   for(const [name,body] of [[agenda,'Agenda for the workshop'],[booking,'Open at noon']]){
+     await set(a,'authored-name',name);await click(a,'new-authored');await set(a,'authored-text',body);
+   }
+   await click(a,'save');await saved(a,1);await settled(a);
+   const b=await page(debug,origin);await ready(b);
+   await b.eval("[...$('work-list').querySelectorAll('button')].find(b=>b.textContent==='Two working files').click()");await settled(b);
+   await open(b,booking);await set(b,'authored-text',local);await open(b,agenda);
+   await set(b,'authored-text','Local agenda draft');
+   await open(a,booking);await set(a,'authored-text',remote);await click(a,'save');await saved(a,2);await settled(a);
+   const latest=await a.eval('saved'),idx=latest.files.findIndex(f=>f.name===booking);
+   await click(b,'save');await settled(b);
+   assert(await b.eval("$('review-latest').checkVisibility()"));
+   // Staying on the agenda still submits the edited booking. Its exact body
+   // must be included before the comparison can be selected.
+   b.beforeRequest={method:'GET',path:'/api/work/'+latest.work_id+'/files/2/'+latest.fingerprint.slice(7)+'/'+idx,unavailable:true};
+   const review=async()=>{await click(b,'review-latest');await settled(b);};
+   await review();assert.equal(b.beforeRequest,null);
+   assert(await b.eval("!reviewed && $('rebase-draft').hidden && !$('conflict-latest').childElementCount"));
+   await review();
+   assert(await b.eval("$('rebase-draft').checkVisibility()"));
+   const shown=await b.eval("$('conflict-latest').innerText");
+   assert(shown.includes(remote)&&shown.includes('Agenda for the workshop'));
+   await open(b,booking);assert.equal(await b.eval("$('authored-text').value"),local);
+   assert(await b.eval("!reviewed && $('rebase-draft').hidden && !$('conflict-latest').childElementCount"));
+   await click(b,'rebase-draft');await click(b,'save');await settled(b);
+   assert.equal(await b.eval('saved.revision'),1);
+   assert.deepEqual(await b.eval("api('/api/work/'+work).then(v=>v.saved)"),latest);
+   await review();assert((await b.eval("$('conflict-latest').innerText")).includes(remote));
+   await click(b,'rebase-draft');await set(b,'authored-text',remote+' Bring six chairs.');
+   await click(b,'save');await saved(b,3);await settled(b);
+   assert.equal(await b.eval('saved.predecessor'),latest.fingerprint);
+   await open(b,agenda);assert.equal(await b.eval("$('authored-text').value"),'Local agenda draft');
+   await open(b,booking);assert.equal(await b.eval("$('authored-text').value"),remote+' Bring six chairs.');
+   checks.push('Review includes other edited originals, fails closed on an unavailable body and survives neither a file switch nor an implicit save. Both drafts remain editable.');
+ }
  await click(a,'new-story');await settled(a);await set(a,'goal','황제의 귀환');await set(a,'authored-text',storyOriginal);await click(a,'save');await saved(a,1);await settled(a);
  assert.equal(await a.eval("$('authored-text').value"),storyOriginal);assert.equal(await a.eval('saved.sources.length'),0);const first=await a.eval('saved');
  const rival=await page(debug,origin);await ready(rival);await choose(rival);await set(rival,'authored-text',storyRevised+'\n\n별도 초안은 보존한다.');
  await set(a,'authored-text',storyRevised);await click(a,'save');await saved(a,2);await settled(a);
  await click(rival,'save');await settled(rival);assert.equal(await rival.eval("$('conflict').hidden"),false);assert.equal(await rival.eval("$('authored-text').value"),storyRevised+'\n\n별도 초안은 보존한다.');
+ const latest=await a.eval('saved');
+ const index=latest.files.findIndex(file=>file.name==='manuscript.txt');
+ rival.beforeRequest={method:'GET',path:'/api/work/'+latest.work_id+'/files/'+latest.revision+'/'+latest.fingerprint.slice(7)+'/'+index,unavailable:true};
+ await click(rival,'review-latest');await settled(rival);
+ assert.equal(rival.beforeRequest,null);
+ assert(await rival.eval("!reviewed && $('rebase-draft').hidden && !$('conflict-latest').childElementCount"));
+ assert.equal(await rival.eval('saved.fingerprint'),first.fingerprint);
  await click(rival,'review-latest');await settled(rival);assert.match(await rival.eval("$('conflict-latest').innerText"),/재등장 시점도 열어 둔다/);
  await click(rival,'rebase-draft');await click(rival,'save');await saved(rival,3);await settled(rival);const recoveredDraft=await rival.eval("$('authored-text').value");
  await set(rival,'presentation','ordinary');await rival.eval("$('presentation').dispatchEvent(new Event('change',{bubbles:true}))");await settled(rival);await click(rival,'save');await saved(rival,4);await settled(rival);

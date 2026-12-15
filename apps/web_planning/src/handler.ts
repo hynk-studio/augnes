@@ -57,7 +57,7 @@ import { inspectWorkMatch, searchQuery, searchWork } from "./work-search";
 import { LARGE_EXPORT, exchangeList, fileReturnStatus } from "./exchange";
 import { writeExchange } from "./exchange-write";
 import { notebookFrom } from "./scene-contract";
-import { directionComparison, validateDirectionReferences } from "./directions";
+import { directionComparison, requireDirectionOrigin, validateDirectionReferences } from "./directions";
 import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
@@ -162,6 +162,11 @@ function savedPlanning(r:Revision){
   return {definition:r.definition,sources:r.sources,relations:r.relations,...(r.files!==undefined?{files:r.files}:{})};
 }
 function sealedPlanning(r:Revision){return {...savedPlanning(r),...(r.return_use?{return_use:r.return_use}:{})};}
+// Expiry prevents a future write. It cannot prove an earlier attempt failed.
+function resolvedSave(ticket:{expires:number},saved:Revision|undefined,head?:Revision){
+  return saved?{outcome:"saved",saved,head:headBinding(head)}:
+    {outcome:"unknown",saved:null,head:headBinding(head),ticket_expired:ticket.expires<Date.now()};
+}
 function draftFingerprint(input:Record<string,unknown>){
   const {ticket,expected,workspace_id,project_id,...draft}=input;
   return hash(canonical(draft));
@@ -666,16 +671,20 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(action==="compare"||action==="direction-export") {
         exact(input,"workspace_id,project_id,expected,source");
         const result=await compare(access,id,input.expected,input.source);
-        const direction=hasSceneFile(result.branch)?await directionComparison(access,result.target,result.branch):undefined;
         if(action==="direction-export"){
           const chains=await Promise.all([readWork(access,result.target.work_id),readWork(access,result.branch.work_id)]);
           const works=[];for(const chain of chains)works.push(await completeExport(access,chain));
-          const recovery=directionExport(works);validateDirectionExport(access,recovery);
+          // Recovery validates every historical reference and body in the pair.
+          // Only a selective comparison needs to enumerate the review choices.
+          const recovery=directionExport(works);
+          const [,alternate]=validateDirectionExport(access,recovery);
+          if(hasSceneFile(result.branch))requireDirectionOrigin(result.target,notebookFrom(result.branch,alternate.bodies));
           if(!await headsCurrent(access,reference(result.target),reference(result.branch)))fail("refresh_required",409);
           return json({recovery,reading:works.map(w=>readableExport(w.revisions,w.files))});
         }
-        if(!await headsCurrent(access,reference(result.target),reference(result.branch)))fail("refresh_required",409);
         const {target,branch,baseline}=result;
+        const direction=hasSceneFile(branch)?await directionComparison(access,target,branch):undefined;
+        if(!await headsCurrent(access,reference(target),reference(branch)))fail("refresh_required",409);
         return json({target,branch,baseline,direction,html:renderComparison(target,branch,baseline)});
       }
       exact(input,"workspace_id,project_id,expected,intent");
@@ -696,13 +705,13 @@ export async function handle(request:Request,env:Environment,principal:Principal
         if(!await headsCurrent(access,reference(head),reference(head)))fail("refresh_required",409);
         return html(renderContext(head,chain.at(-2),refs.availability,refs.reviewSource,exchangeList(chain).decisions.flatMap(d=>"current" in d?[d.current!]:[]),chain[0].contribution_request));}
       if(action==="ticket") {
-        const {histories}=await selectionHistories(access,id,input.material_edits);
+        const {histories,bindDraft}=await selectionHistories(access,id,input.material_edits);
         const prepared=bound?await applyReturn(access,id,chain,await prepareSceneDraft(access,chain,selectedFiles(editedPayload(access,normalizePayload(access,input.definition,input.notes),input.notes,input.material_edits,chain,histories),input.files,head),input.scene),input.return_choice):undefined;
         if(prepared){
           validateRetainedIncorporations(head,prepared.payload);
           historyFiles([...chain,{files:prepared.payload.files} as typeof head],access.fileHistoryLimit);
         }
-        return json({ticket:ticket(access,id,expected,prepared?hash(canonical(prepared.payload)):undefined,histories.size||input.return_choice?draftFingerprint(input):undefined)});
+        return json({ticket:ticket(access,id,expected,prepared?hash(canonical(prepared.payload)):undefined,bindDraft||input.return_choice?draftFingerprint(input):undefined)});
       }
       if(input.confirm!=="erase-whole-work")fail("confirmation_required");
       await eraseWork(access,id,expected); return json({erased:true});
@@ -713,13 +722,13 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(!t.draft_fingerprint||!t.payload_fingerprint)fail("bound_selection_ticket_required",409);
       const chain=await readWork(access,id),saved=chain.find(r=>r.request_key===t.request_key);
       if(saved && (!saved.return_use||hash(canonical(sealedPlanning(saved)))!==t.payload_fingerprint||saved.predecessor!==t.expected.fingerprint||saved.revision!==t.expected.revision+1))fail("altered_replay",409);
-      return json({outcome:saved?"saved":"unknown",saved:saved??null,head:headBinding(chain.at(-1))});
+      return json(resolvedSave(t,saved,chain.at(-1)));
     }
     exact(input,"workspace_id,project_id,ticket,definition,notes"+("material_edits" in input?",material_edits":"")+("files" in input?",files":"")+("scene" in input?",scene":"")+("return_choice" in input?",return_choice":""));
     const t=readTicket(access,input.ticket,id,action==="resolve");
     const previous=await readWork(access,id); // Integrity validation, NOT the write gate.
-    // For foreign selections the ticket also seals the submitted draft. Once
-    // committed, its request and exact payload live in B; A may have been erased.
+    // Check the exact sealed draft first. A committed selection or restoration
+    // can be resolved in this work even after an external source was erased.
     if(t.draft_fingerprint){
       if(draftFingerprint(input)!==t.draft_fingerprint)fail("altered_replay",409);
       const saved=previous.find(r=>r.request_key===t.request_key);
@@ -735,11 +744,11 @@ export async function handle(request:Request,env:Environment,principal:Principal
           checkReplayedOccurrences(head,input.material_edits);
           return json({outcome:"saved",saved:head,head:headBinding(head),noop:true});
         }
-        return json({outcome:"unknown",saved:null,head:headBinding(head)});
+        return json(resolvedSave(t,undefined,head));
       }
     }
-    const {histories,snapshots}=await selectionHistories(access,id,input.material_edits);
-    if((histories.size || input.return_choice) && !t.draft_fingerprint)fail("bound_selection_ticket_required",409);
+    const {histories,snapshots,bindDraft}=await selectionHistories(access,id,input.material_edits);
+    if((bindDraft || input.return_choice) && !t.draft_fingerprint)fail("bound_selection_ticket_required",409);
     const base=previous.find(r=>r.revision===t.expected.revision);
     const prefix=previous.slice(0,t.expected.revision);
     const {payload,bodies}=await applyReturn(access,id,prefix,await prepareSceneDraft(access,prefix,selectedFiles(editedPayload(access,normalizePayload(access,input.definition,input.notes),input.notes,input.material_edits,prefix,histories),input.files,base),input.scene),input.return_choice);
@@ -756,7 +765,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     if(action==="resolve") {
       const observed=await readWork(access,id), resolved=observed.find(r=>r.request_key===t.request_key);
       if(resolved && resolved.request_fingerprint!==fingerprint)fail("altered_replay",409);
-      return json({outcome:resolved?"saved":"unknown",saved:resolved??null,head:headBinding(observed.at(-1))});
+      return json(resolvedSave(t,resolved,observed.at(-1)));
     }
     if(!previousRequest) {
       if(!sameBinding(headBinding(previous.at(-1)),t.expected))fail("conflict",409);

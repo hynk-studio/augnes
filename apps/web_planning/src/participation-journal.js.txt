@@ -1,9 +1,10 @@
 'use strict';
 // Keep the v1 store and legacy grant-keyed bodies readable. New records have
 // one compound key per exact operation; no tab owns another tab's recovery.
-async function participantJournal(grant,action,value){
+async function participantJournal(grant,action,value,canAdd=()=>true){
   const db=await new Promise((ok,no)=>{const q=indexedDB.open('augnes-participant-drafts',1);q.onupgradeneeded=()=>q.result.createObjectStore('drafts');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(Error('Recovery storage unavailable'));});
-  try{return await new Promise((ok,no)=>{
+  let rows,added=false;
+  try{rows=await new Promise((ok,no)=>{
     const tx=db.transaction('drafts',action==='get'?'readonly':'readwrite'),store=tx.objectStore('drafts');
     const records=[];let remaining=2,result,error;
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -16,9 +17,17 @@ async function participantJournal(grant,action,value){
           if(matching.some(r=>!same(r.body,value)))throw Error('This operation already has a different recovery body');
           if(action==='put'){
             // Comparison and creation happen in this same serialized transaction.
-            if(!matching.length){const key=[grant,value.request_key];store.add(value,key);records.push({key,body:value});}
-          }else if(action==='delete'){
-            for(const r of matching){store.delete(r.key);records.splice(records.indexOf(r),1);}
+            // Another tab may advance a decision while this transaction
+            // waits. Only gate a new add, never an existing recovery body.
+            if(!matching.length&&canAdd()){
+              const key=[grant,value.request_key];store.add(value,key);added=true;records.push({key,body:value});
+            }
+          }else if(action==='delete'||action==='withdraw'){
+            for(const r of matching){
+              // A new put only ever creates the compound key.
+              if(action==='withdraw'&&r.key===grant)continue;
+              store.delete(r.key);records.splice(records.indexOf(r),1);
+            }
           }else throw Error('Unknown recovery operation');
         }
         const unique=new Map();
@@ -31,6 +40,14 @@ async function participantJournal(grant,action,value){
     cursor.onsuccess=()=>{const c=cursor.result;if(!c)return complete();records.push({key:c.key,body:c.value});c.continue();};
     tx.oncomplete=()=>ok(result);tx.onerror=tx.onabort=()=>no(error??Error('Recovery storage unavailable; existing copies were not changed'));
   });}finally{db.close();}
+  // A read can invalidate the decision between add and commit. Only this
+  // call's new, still-unsent entry can be withdrawn. Recheck its exact
+  // body in a fresh transaction, leaving any pre-existing recovery alone.
+  if(added&&!canAdd()){
+    try{return await participantJournal(grant,'withdraw',value);}
+    catch{return rows;} // Keep the confirmed local copy visible if cleanup failed.
+  }
+  return rows;
 }
 // A tab preference selects a body; it never owns or deletes recovery bytes.
 function participantPreferred(grant,value){

@@ -8,6 +8,12 @@ const status=text=>{$('status').textContent=text;};
 function text(parent,value){const p=document.createElement('p');p.textContent=value;parent.append(p);}
 function button(parent,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);parent.append(b);return b;}
 const journal=(action,value)=>participantJournal(grant,action,value);
+// Older clients could journal an empty destination. The server rejects it
+// before either operation can write, including on an outcome read. Keep
+// this one local copy available for explicit correction without a 403 loop.
+function missingDestination(body){
+  return (body?.operation==='project-return'||body?.operation==='retain')&&body.destination_project_id==='';
+}
 function choosePending(rows,key){
   if(accessLost)return;
   pendingChoices=rows;pending=rows.find(v=>v.request_key===key)??null;participantPreferred(grant,pending?.request_key??null);
@@ -15,13 +21,14 @@ function choosePending(rows,key){
   for(const row of rows)$('pending-choice').append(new Option((row.message??row.title)+' · '+row.request_key,row.request_key));
   $('pending-choice').value=pending?.request_key??'';
   $('pending-summary').textContent=pending?(pending.message??pending.title)+'\nNext: '+pending.next_action+'\nRequest key: '+pending.request_key:'Choose the exact return to inspect, check or download.';
-  $('retry').hidden=$('release').hidden=$('correct').hidden=true;
+  $('retry').hidden=$('release').hidden=true;
+  $('correct').hidden=!missingDestination(pending);
 }
 function controls(){
   const locked=busy||accessLost||!state||!!pendingChoices.length;
-  $('own-project').disabled=$('own-work').disabled=locked;
-  $('retain-fields').disabled=locked||!$('own-project').value;
-  $('project-return-fields').disabled=locked||!state?.can_submit||!$('own-work').value;
+  $('own-project').disabled=locked;
+  $('own-work').disabled=$('retain-fields').disabled=locked||!$('own-project').value;
+  $('project-return-fields').disabled=locked||!state?.can_submit||!selectedOwnWork();
   $('fields').disabled=locked||!state?.can_submit;
   $('recovery').hidden=accessLost||!pendingChoices.length;
   $('pending-choice').disabled=busy||accessLost;
@@ -126,16 +133,16 @@ async function feedback(append=false){
   if(!$('feedback').children.length)text($('feedback'),'The request owner has not shared a decision with you.');
   cursor=result.next;$('more').hidden=!cursor;
   if(!cursor){
-    // Pages are ordered by work and revision. Compare the timestamps only
-    // after every shared entry has arrived, independently for each file.
-    const rows=$('feedback').querySelectorAll('article'),latest=new Map();
-    for(const row of rows){
-      const {fileIndex,recordedAt}=row.dataset;
-      if(!latest.has(fileIndex) || recordedAt>latest.get(fileIndex))latest.set(fileIndex,recordedAt);
+    // Only the last page can establish one revision sequence per file.
+    // Timestamps can tie or run backwards, even in the same work.
+    const latest=new Map();
+    for(const row of $('feedback').querySelectorAll('article')){
+      const index=Number(row.dataset.fileIndex);
+      if(result.revision_ordered_files?.includes(index))latest.set(index,row);
     }
-    for(const row of rows)if(row.dataset.recordedAt===latest.get(row.dataset.fileIndex)){
+    for(const row of latest.values()){
       row.dataset.latestSharedFeedback='true';
-      const label=document.createElement('strong');label.textContent='Most recently recorded feedback shared with you for this file';row.prepend(label);
+      const label=document.createElement('strong');label.textContent='Latest feedback shared with you for this file by saved revision';row.prepend(label);
     }
   }
 }
@@ -236,6 +243,10 @@ async function finishSaved(body){
 }
 async function send(resolve, retry=false){
   const body=pending;if(!body)return;
+  if(missingDestination(body)){
+    $('correct').hidden=false;
+    return status('This local draft has no destination project. Download and edit the rejected draft, then select your project and files again.');
+  }
   if(!resolve)await journal('put',body);
   const {operation,...input}=body;
   const route=operation==='retain'?(resolve?'/retain-resolve':'/retain'):operation==='project-return'?(resolve?'/project-return-resolve':'/project-return'):(resolve?'/resolve':'/save');
@@ -321,8 +332,8 @@ $('correct').onclick=()=>run(async()=>{
   validateText($(first));validateText($(next));
   status(body.operation?'Check the destination, select the files again and correct your input.':'Check the restored files and correct your input before sending.');
 });
-$('release').onclick=()=>run(async()=>{const body=pending;if(!body)return;const {operation,...input}=body;const result=await json(operation==='retain'?'/retain-resolve':operation==='project-return'?'/project-return-resolve':'/resolve',input);if(result.outcome==='saved')return send(true);if ((operation ? result.retry_allowed : exchangeRetryAllowed(result, {...state, grant_id:grant}, input)) !== false) throw Error('Keep the pending return until its original outcome can be confirmed');recoveryCopy();choosePending(await journal('delete',body),null);await refresh();});
-$('pending-choice').onchange=()=>run(async()=>{choosePending(await journal('get'),$('pending-choice').value);status('Selected the local recovery copy. Check its outcome before retrying or releasing it.');});
+$('release').onclick=()=>run(async()=>{const body=pending;if(!body||$('release').hidden)return;const {operation,...input}=body;const result=await json(operation==='retain'?'/retain-resolve':operation==='project-return'?'/project-return-resolve':'/resolve',input);if(result.outcome==='saved')return send(true);if ((operation ? result.retry_allowed : exchangeRetryAllowed(result, {...state, grant_id:grant}, input)) !== false) throw Error('Keep the pending return until its original outcome can be confirmed');recoveryCopy();choosePending(await journal('delete',body),null);await refresh();});
+$('pending-choice').onchange=()=>run(async()=>{choosePending(await journal('get'),$('pending-choice').value);if(missingDestination(pending))return send(true);status('Selected the local recovery copy. Check its outcome before retrying or releasing it.');});
 $('refresh').onclick=()=>accessLost?location.reload():!state?initializeParticipant():run(refresh);
 $('more').onclick=()=>run(()=>feedback(true));
 // Initialization follows cooperation bindings below.
@@ -332,7 +343,18 @@ $('signout').addEventListener('click',loseAccess);
 addEventListener('pagehide',loseAccess);
 addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 
-let projectCursor=null,workCursor=null,ownWorks=[];
+let projectCursor=null,workCursor=null,ownWorks=[],worksProject=null;
+function selectedOwnWork(){
+  if(!worksProject||worksProject!==$('own-project').value)return;
+  return ownWorks.find(w=>w.ref.work_id===$('own-work').value);
+}
+function clearOwnWorks(){
+  worksProject=workCursor=null;ownWorks=[];
+  $('own-works').replaceChildren();
+  $('own-work').replaceChildren(new Option('Select a saved work',''));
+  $('more-own-works').hidden=true;
+  drawResultFiles();
+}
 function drawRetainFiles(){
   const kept=new Set([...$('retain-files').querySelectorAll('input:checked')].map(e=>e.value));
   const had=$('retain-files').children.length;$('retain-files').replaceChildren();
@@ -346,28 +368,35 @@ function drawRetainFiles(){
   }
 }
 async function loadProjects(append=false){
+  if(!append){
+    projectCursor=null;$('more-projects').hidden=true;
+    $('own-project').replaceChildren(new Option('Select a project you own',''));
+    clearOwnWorks();
+  }
   const result=await json('/projects'+(append&&projectCursor?'?cursor='+encodeURIComponent(projectCursor):''));
-  if(!append)$('own-project').replaceChildren(new Option('Select a project you own',''));
   for(const p of result.projects)if(p.project_id!==state.project_id)$('own-project').append(new Option(p.name,p.project_id));
   projectCursor=result.next;$('more-projects').hidden=!projectCursor;
 }
 function drawResultFiles(){
-  $('result-files').replaceChildren();const w=ownWorks.find(w=>w.ref.work_id===$('own-work').value);if(!w)return;
+  $('result-files').replaceChildren();$('share-project-source').checked=false;
+  const w=selectedOwnWork();if(!w)return;
   for(const [index,f] of w.files.entries()){const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=index;label.append(check,document.createTextNode(f.name+' · '+f.bytes+' bytes · '+f.digest));$('result-files').append(label);}
-  $('share-project-source').checked=false;
 }
 async function loadOwnWorks(append=false){
-  const project=$('own-project').value;if(!project)return;
+  if(!append)clearOwnWorks();
+  const project=$('own-project').value;
+  if(!project||(append&&worksProject!==project))return;
   const result=await json('/project-works',{destination_project_id:project,cursor:append?workCursor??'':''});
-  if(!append){ownWorks=[];$('own-works').replaceChildren();$('own-work').replaceChildren(new Option('Select a saved work',''));}
+  if(project!==$('own-project').value)return;
+  worksProject=project;
   for(const w of result.works){ownWorks.push(w);const a=document.createElement('a');a.href='/?project='+project+'#work='+w.ref.work_id;a.textContent='Open '+w.title+' · revision '+w.ref.revision;a.target='_blank';a.rel='noopener';const p=document.createElement('p');p.append(a);$('own-works').append(p);$('own-work').append(new Option(w.title+' · revision '+w.ref.revision,w.ref.work_id));}
-  workCursor=result.next;$('more-own-works').hidden=!workCursor;drawResultFiles();
+  workCursor=result.next;$('more-own-works').hidden=!workCursor;
 }
 $('load-projects').onclick=()=>run(()=>loadProjects());$('more-projects').onclick=()=>run(()=>loadProjects(true));
 $('own-project').onchange=()=>run(()=>loadOwnWorks());$('load-own-works').onclick=()=>run(()=>loadOwnWorks());$('more-own-works').onclick=()=>run(()=>loadOwnWorks(true));
 $('own-work').onchange=()=>{drawResultFiles();controls();};
 $('retain-form').onsubmit=e=>{e.preventDefault();run(async()=>{
-  if(pendingChoices.length)return;
+  if(pendingChoices.length||!state?.independent_projects||!$('own-project').value)return;
   const body={operation:'retain',destination_project_id:$('own-project').value,request_key:crypto.randomUUID(),request:state.items[0].ref,
     indices:[...$('retain-files').querySelectorAll('input:checked')].map(e=>Number(e.value)),title:$('own-title').value,next_action:$('own-next').value,confirm:'retain-selected-request'};
   const selected=state.items[0].files.filter(f=>body.indices.includes(Number(f.download.split('/').at(-1))));
@@ -376,7 +405,7 @@ $('retain-form').onsubmit=e=>{e.preventDefault();run(async()=>{
 });};
 $('project-return-form').onsubmit=e=>{e.preventDefault();run(async()=>{
   if(pendingChoices.length||!state.can_submit||!$('share-project-source').checked)return;
-  const w=ownWorks.find(w=>w.ref.work_id===$('own-work').value);if(!w)throw Error('Choose and read your saved contribution work');
+  const w=selectedOwnWork();if(!w)throw Error('Choose and read your saved contribution work');
   const body={operation:'project-return',destination_project_id:$('own-project').value,request_key:crypto.randomUUID(),request:state.items[0].ref,expected:state.head,source:w.ref,
     indices:[...$('result-files').querySelectorAll('input:checked')].map(e=>Number(e.value)),message:$('project-message').value,next_action:$('project-next').value,confirm:'share-selected-results-and-attribution'};
   if(!body.indices.length||!validText(body.message)||!validText(body.next_action))throw Error('Choose saved files and describe the contribution and next action');

@@ -28,6 +28,25 @@ export async function checkDirections({start,client,newWork,save,passed}){
  const book=async r=>{const i=r.files.findIndex(f=>f.name===SCENE_FILE);return JSON.parse((await ok(c.request(`/api/work/${r.work_id}/files/${r.revision}/${r.fingerprint.slice(7)}/${i}`))));};
  assert.deepEqual((await book(alternate)).inheritance.scenes[0].review.dispositions,sceneChoices);
  assert.equal((await book(alternate)).scenes.length,0);assert.deepEqual(await ok(c.request(route(primary,'export'))),originalExport);
+ // A stale editor may send the read-only inherited scene as a new local
+ // draft. Reject it before both ticket preparation and the legacy write.
+ {
+   const pair=()=>ok(c.request(route(primary,'direction-export'),{expected:headBinding(primary),source:reference(alternate)}));
+   const before=await pair(),expected=headBinding(alternate);
+   const duplicate={definition:alternate.definition,notes:[],files:alternate.files,scene:{...oldScene,draft:'This must never be saved locally.'}};
+   const bound=await c.request(route(alternate,'ticket'),{expected,...duplicate});
+   const loose=await ok(c.request(route(alternate,'ticket'),{expected}));
+   const attempted=await c.request(route(alternate,'save'),{ticket:loose.ticket,...duplicate});
+   for(const response of [attempted,bound]){
+     assert.equal(response.status,422);assert.equal(response.data.error,'invalid_scene_identity');
+   }
+   assert.deepEqual(await pair(),before);
+   const target=await client(await start('direction-rejected-save'));
+   await ok(target.request('/api/reconstruct-files',{export:before.recovery,confirm:'reconstruct-empty-store'}));
+   const restored=await ok(target.request(route(primary,'direction-export'),{expected:headBinding(primary),source:reference(alternate)}));
+   assert.deepEqual(restored,before);
+   passed('directions: inherited IDs refuse before any write, preserving both histories and file bytes for empty-store recovery');
+ }
  const altScene={id:randomUUID(),...alternateScene(primary.work_id,oldScene.id)};alternate=await ordinary(alternate,{definition:{...alternate.definition,goal:'황제의 대안'},scene:altScene});alternate=await review(alternate,altScene,['adopted','adopted','undecided'],alternateReason);
  const parameters={title:'새벽의 다음 장면',viewpoint:'하린',event_time:3,reveal_order:2,source_names:['manuscript.txt']};
  const context=async(r,p=parameters)=>ok(c.request(route(r,'scene-context'),{expected:headBinding(r),intent:p}));
@@ -95,10 +114,48 @@ export async function checkDirections({start,client,newWork,save,passed}){
  alternate=await ordinary(alternate,{scene:dependent});alternate=await review(alternate,dependent,['adopted'],'명시된 전제와 함께 채택');
  const selection={dispositions:['undecided','undecided','undecided','adopted'],reason:'전제 없는 선택은 거절되어야 한다.'};
  assert.equal((await c.request(route(primary,'incorporation-preview'),{expected:headBinding(primary),intent:{source:reference(alternate),selection}})).data.error,'scene_prerequisite_missing');
+ // Four proposals have been reviewed. Rejected proposals also count in the
+ // comparison, but all saved versions must survive a complete round trip.
+ for(const [count,added] of [[16,12],[17,1]]){
+   const proposals=Array.from({length:added},(_,i)=>({
+     kind:'fact',subject:'Clock',text:'Chime '+count+'-'+i,event_time:3,reveal_order:2
+   }));
+   const extra={id:randomUUID(),...parameters,draft:'Review the chimes',proposals};
+   alternate=await ordinary(alternate,{scene:extra});
+   const prior=reference(alternate);
+   alternate=await review(alternate,extra,proposals.map(()=>'rejected'),'Keep the existing bell.');
+   const input={expected:headBinding(primary),source:reference(alternate)};
+   const comparison=await c.request(route(primary,'compare'),input);
+   if(count===16){
+     assert.equal(comparison.status,200);assert.equal(comparison.data.direction.units.length,16);
+   }else{
+     assert.equal(comparison.status,422);assert.equal(comparison.data.error,'direction_selection_capacity');
+     const clipped={source:input.source,selection:{dispositions:Array(16).fill('undecided'),reason:'Review only part'}};
+     assert.equal((await c.request(route(primary,'incorporation-preview'),{expected:input.expected,intent:clipped})).data.error,'direction_selection_capacity');
+   }
+   const exportPair=(reader,body=input)=>reader.request(route(primary,'direction-export'),body);
+   assert.equal((await exportPair(c,{...input,source:prior})).data.error,'refresh_required');
+   assert.equal((await exportPair(c,{...input,expected:headBinding(origin)})).data.error,'refresh_required');
+   for(const r of [primary,alternate])assert.equal((await c.request(route(r,'export'))).data.error,'direction_closure_required');
+   const recoveryPair=await ok(exportPair(c));
+   assert.equal(recoveryPair.reading.length,2);
+   for(const [i,r] of [primary,alternate].entries()){
+     assert.deepEqual(recoveryPair.recovery.works[i].revisions,(await ok(c.request(route(r,'history')))).revisions);
+   }
+   const restored=await client(await start('direction-boundary-'+count));
+   await ok(restored.request('/api/reconstruct-files',{export:recoveryPair.recovery,confirm:'reconstruct-empty-store'}));
+   assert.deepEqual(await ok(exportPair(restored)),recoveryPair);
+   passed('directions: '+count+' reviewed proposals preserve both histories and files through empty D1 recovery with exact current heads');
+ }
  const growing={id:randomUUID(),...parameters,draft:'容量のある範囲の下書き',proposals:[]};
  for(let i=0;i<17;i++)alternate=await ordinary(alternate,{scene:{...growing,draft:growing.draft+i}});
  assert.equal((await ok(c.request(`/api/work/${alternate.work_id}`))).saved.fingerprint,alternate.fingerprint);
- await ok(c.request(route(alternate,'erase'),{expected:headBinding(alternate),confirm:'erase-whole-work'}));assert.notEqual((await c.request(route(primary,'scene-context'),{expected:headBinding(primary),intent:parameters})).status,200);
+ await ok(c.request(route(alternate,'erase'),{expected:headBinding(alternate),confirm:'erase-whole-work'}));
+ const unavailable=async request=>{
+   const response=await request;
+   assert.equal(response.status,409);assert.equal(response.data.error,'direction_source_unavailable');
+ };
+ await unavailable(c.request(route(primary,'scene-context'),{expected:headBinding(primary),intent:parameters}));
  passed('directions: missing explicitly linked prerequisite refuses, and missing external source cannot masquerade as complete context');
  // An ordinary file comparison can precede the existing creative workflow.
  // Keep its v0.4 review meaning and copied-file attribution through the C branch.
@@ -120,4 +177,19 @@ export async function checkDirections({start,client,newWork,save,passed}){
  await ok(c.request(route(upgraded,'compare'),{expected:headBinding(upgraded),source:reference(creative)}));
  assert.deepEqual(await ok(c.request(route(upgraded,'export'))),upgradedExport);
  passed('directions: ordinary v0.4 file review remains compatible with later creative branch, inherited files and reserved notebook validation');
+ // A direction may outlive its original. Test both fresh reads and a
+ // review that was prepared before the original disappeared.
+ const local={...growing,id:randomUUID()},live=await ordinary(creative,{scene:local});
+ const expected=headBinding(live),intentReview={scene_id:local.id,dispositions:[],reason:'Review the alternate ending.'};
+ const previewReview=()=>c.request(route(live,'scene-review-preview'),{expected,intent:intentReview});
+ const prepared=await ok(previewReview());
+ await ok(c.request(route(upgraded,'erase'),{expected:headBinding(upgraded),confirm:'erase-whole-work'}));
+ await unavailable(c.request(route(live,'scene-context'),{expected,intent:parameters}));
+ await unavailable(previewReview());
+ await unavailable(c.request(route(live,'scene-review-save'),{ticket:prepared.ticket,intent:prepared.intent}));
+ assert.deepEqual((await ok(c.request('/api/work/'+live.work_id))).saved,live);
+ await ok(c.request(route(live,'erase'),{expected,confirm:'erase-whole-work'}));
+ const erased=await previewReview();
+ assert.equal(erased.status,410);assert.equal(erased.data.error,'work_erased');
+ passed('directions: an erased original blocks dependent context and review while only direct erasure marks the alternate gone');
 }
