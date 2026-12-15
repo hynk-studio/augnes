@@ -198,7 +198,7 @@ export const publicStyle = sharedStyle + `
 .public-page .context-note > p:last-child { margin-bottom: 0; }
 .notice, .request-state { margin: 1rem 0; border-inline-start: 3px solid var(--selected); padding: .8rem 1.1rem; background: var(--soft); }
 .notice strong, .notice a { display: block; }
-.notice.warning, #review-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
+.notice.warning { background: var(--warning); border-color: var(--warning-line); }
 .public-directory > section, .public-directory .search-tools { max-width: 56rem; }
 
 /* Study navigation uses the outer margin only when it can fit the whole index. */
@@ -422,6 +422,7 @@ export const publicStyle = sharedStyle + `
 #review-status:empty, #review-receipt:empty, #draft-status:empty { margin: 0; }
 #review-status:not(:empty), #draft-status:not(:empty) { padding: .7rem 1rem; border-inline-start: 3px solid var(--line); margin-top: .85rem; }
 #review-status[data-state=verified] { background: var(--desk); color: var(--confirmed); border-color: currentColor; }
+#review-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
 #review-jump { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 #review-status[data-state=verified]::before, #review-receipt[data-state=saved]::before { content: '✓ ' / ''; }
 #review-receipt { color: var(--muted); margin-block: .75rem; }

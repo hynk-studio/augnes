@@ -240,6 +240,20 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.equal(await reviewState(other),'unsaved');
   assert.match(await readText(other,'#change-pooled-trend'),/Added/);
   assert.match(await readText(other,'#review-download-scope'),/version 2/);
+  // A failed recheck hides the comparison, but a recipient could still
+  // receive the saved file. Keep its scope visible until the edits match.
+  await other.send('Network.setBlockedURLs',{urls:['*/agentic/penguins.csv']});
+  try {
+    await click(other,'#review-check');
+    await ready(other,'document.querySelector("#review-status").dataset.state === "warning"','CSV unavailable');
+    assert(!await other.eval('document.querySelector("#review-results").checkVisibility()'));
+    assert(await other.eval('document.querySelector("#review-download").checkVisibility()'));
+    assert(await other.eval('document.querySelector("#review-download-scope").checkVisibility()'));
+  } finally {
+    await other.send('Network.setBlockedURLs',{urls:[]});
+  }
+  await run(other,'#review-check');
+  assert.deepEqual(await checked(other),['pooled-trend','within-group-trend']);
   assert.equal(await other.eval('document.querySelectorAll("#review-proposals [data-restored]").length'),0);
   await click(other,'#review-save');
   await ready(other,'document.querySelector("#review-receipt").textContent.includes("version 3")','new review saved in the second tab');

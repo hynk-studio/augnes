@@ -545,7 +545,6 @@ async function read(event, resume, returning) {
   } catch (error) {
     packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
-    el('review-download-scope').hidden = true;
     el('review-model-option').hidden = true;
     el('review-run').hidden = true;
     mustChooseLocal = false;

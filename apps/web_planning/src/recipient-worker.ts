@@ -127,8 +127,8 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
         ${entry.open_requests ? `<div><a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a>
           <span id="request-status">${entry.open_requests.message}</span></div>` : ''}
         <div class="entry-return">
-          <a href="${entry.evidence_review.study}#review-study">Find a saved penguin review</a>
           <a href="${entry.private_work.url}">Return to private work</a>
+          <a href="${entry.evidence_review.study}#review-study">Find a saved penguin review</a>
         </div>
       </div></div>
     </div>
