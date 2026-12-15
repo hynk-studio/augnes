@@ -54,6 +54,8 @@ export function isDocumentRequest(request: Request) {
 export function publicErrorPage(status: number, recipient: boolean) {
   const [title, help] = status === 400
     ? ['This search link is invalid', 'Start a new search or remove the filters. A saved page of results may no longer match your search.']
+    : status === 409
+    ? ['The request changed during this visit', 'Reload to check the latest public revision before acting.']
     : status === 503
     ? ['This page could not be loaded', 'Try reloading the page. A failed check leaves the result unknown.']
     : status === 404
@@ -67,7 +69,7 @@ export function publicErrorPage(status: number, recipient: boolean) {
       <p class="record-context">HTTP ${status}</p><h1>${title}</h1><p>${help}</p>
       <div class="public-actions"><a class="action-link" href="/explore">Explore public work</a>
       ${status === 401 && recipient ? '<a href="/#private-work">Sign in to your workspace</a>' : ''}
-      ${status === 503 ? '<a href="">Try again</a>' : ''}
+      ${status === 503 || status === 409 ? '<a href="">Try again</a>' : ''}
       <a href="/">Return home</a></div>
     </main>${publicFooter()}</body></html>`;
 }

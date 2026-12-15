@@ -278,7 +278,10 @@ export const publicStyle = sharedStyle + `
   #edition { display: none; }
   .edition-layout { display: block; max-width: 46rem; }
 }
+.request-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.2rem; }
+.request-state a { display: inline-flex; align-items: center; min-height: 44px; }
 .public-request .record-handoff { max-width: 76ch; }
+.public-request .record-handoff h2:not(:first-child) { margin-top: 1.5rem; }
 
 @media (max-width: 62rem) {
   .public-page .public-header { gap: .4rem 1.65rem; }

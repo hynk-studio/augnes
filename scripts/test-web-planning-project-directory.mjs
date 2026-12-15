@@ -596,6 +596,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const briefHtml = await brief.text();
     const applyUrl = requestOrigin + '/apply/' + linked.id;
     assert(briefHtml.includes('Replay the recipe') && briefHtml.includes(applyUrl));
+    assert(briefHtml.includes('Accepting offers') && briefHtml.includes('The invited participant can reply'),
+      'public intake and the invited return are available at the same time');
+    assert(briefHtml.includes('href="#request-apply"') && briefHtml.includes('id="request-apply"'));
     const legacyOrigin = 'https://former-recipient.example.test';
     await usePublic({...publicBindings, PUBLIC_RECIPIENT_ORIGIN: publicOrigin, PUBLIC_RECIPIENT_LEGACY_ORIGIN: legacyOrigin});
     const legacyBrief = await server.mf.dispatchFetch(legacyOrigin + discovered.request_url + '.json');
@@ -633,6 +636,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await search(publicOrigin, 'OpenRefine')).projects[0].result_url, publicA.result_url);
     await usePrivate();
     await projectOk(a.session, linked.intake, { operation_id: randomUUID(), expected_version: 1, enabled: false });
+    const closedBrief = await (await server.mf.dispatchFetch(server.origin + discovered.request_url)).text();
+    assert(closedBrief.includes('Applications closed') && closedBrief.includes('The invited participant can reply'));
+    assert(!closedBrief.includes('href="#request-apply"') && !closedBrief.includes('Apply or check my application'));
     assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
     assert.deepEqual(names(await open(server.origin)), []);
     await usePublic(publicBindings);
