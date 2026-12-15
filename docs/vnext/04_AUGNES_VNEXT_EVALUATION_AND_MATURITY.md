@@ -1321,6 +1321,81 @@ claim. Human curation, labels/corrections and hidden assistance must be attribut
 ChatGPT manually supplying each best strategy does not demonstrate autonomous
 task-improvement continuity, nor does replacing the worker with a stronger model.
 
+### Designing an experiment around a decision
+
+Start with the decision, the deliverable and the result that would change
+the decision. Identify a plausible alternative explanation and the smallest
+observation that could distinguish it. Use the existing task, PR or research
+record. A focused repair can close with the original failure, its recovery
+and the relevant regression check. No additional form or study is required.
+
+Describe the conditions actually reached: a working operation, a completed
+task, a change of circumstances, a dependent later task or repeated use in
+real work. A task may need only one of these conditions.
+An absent opportunity to exercise a capability leaves that capability untested.
+
+| Decision | Evidence that can change it |
+| --- | --- |
+| Does the task require the proposed capability? | On development cases, try the strongest plausible shortcut. Pair a change that should alter the decision with one that should preserve it. Include a justified stop or deferral where relevant. Check that the available evidence and accepted answers can distinguish the cases. |
+| Did the proposed mechanism help? | Vary the suspected cause while matching the relevant facts and resources. Distinguish extra information, a better index, executable help and an updated representation. When actions earn observations, match initial access and response rules and let the resulting histories diverge. |
+| Does Augnes add value? | Compare with a [capable ordinary alternative](#strong-comparisons-and-independence). Count preparation, maintenance, retrieval, failed attempts, recovery and human repair. Separate the whole workflow's benefit from attribution to a component. |
+| Does the benefit carry forward? | Observe a successor's actual choice and checked output. For user benefit, include acceptance, rejection, rework, time across roles and newly achievable work as applicable. |
+
+Before a deciding comparison, specify the relevant population, independent
+source units, sampling and exclusions, exposure, outcome, meaningful gain or
+harm, missing-data rule and resource stop. Count branches and repeated reads
+within their source unit. Preserve the intended weights when excluding related
+cases or narrow the population claim. Keep deliberately difficult diagnostics
+separate from estimates of routine use. Report assignment and missing outcomes
+under [the existing denominator guidance](#next-decisions-and-concise-reporting).
+
+For a confirmatory comparison, check whether the funded design can resolve the
+decision under plausible baseline rates, dependence and differences across
+domains. Report uncertainty and material subgroup harm. A tie can justify
+retaining the simpler path. Practical equivalence requires the uncertainty
+interval to lie inside the prespecified tolerance. If missing results could
+reverse the decision, leave that claim open. Study-specific sample sizes,
+loss scales and margins stay with the study.
+
+Separate observation, interpretation and disposition. Attribute changes to
+the product, instructions or evaluator as applicable. For a repair, verify
+the original failure and a relevant unaffected case. For revised guidance, check whether
+the ordinary entry path supplies it when needed. Preserve earlier results
+when rescoring. Distinguish proposal, adoption, delivery and actual use.
+For unfinished work, name the owner, missing evidence and next decision.
+
+#### Review prompt pilot
+
+The [proposed pilot](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#research-pilot-for-experiment-review)
+would test the added value of presenting these questions at review time:
+**Which decision could change? What else could explain the result? Which
+observation would distinguish the explanations? What should happen next?**
+Both groups retain the same rules. The comparison covers the reminder alone.
+
+| Planning example | What the design should distinguish |
+| --- | --- |
+| Decision-preserving compression (LT02) | Contrast a report correction that leaves independent support for the plan with loss of the last valid basis. Separate inaccessible evidence from evidence read and misapplied. Reopen both outputs and count one source task. |
+| Purpose-adaptive world models | Compare the best feasible policy with and without the relevant relationship, optimizing each over its available observations. Vary the author's goal on a common history before discretionary actions. Cross the artifacts with recipient goals, include a current factual index and test unseen interventions and unchanged decisions. |
+| Continuity regression checks | Preserve the original baseline. Verify case, evaluator and environment comparability. A historical report or a new cohort needs its own label. A bounded regression question can close without an efficacy study. |
+
+Use fresh designs with unresolved choices. Exclude the examples above and
+known answers from scoring. For each design, freeze the sources, decision
+criteria, equal review limits and acceptable added burden. Randomly show
+one of two reviewers the reminder.
+Record their recommendations separately before discussion. Disclose prior
+exposure and role overlap. An author or reviewer who knows the answer cannot
+provide independent evidence. Have an assessor unaware of assignment verify
+material differences against the sources. Count a gain only if the prompted
+review alone prevents a wrong decision or identifies a necessary comparison.
+Count each design once. Record losses, needless reruns and time spent on
+preparation, review and additional checks. Report observed savings separately.
+
+For this feasibility pilot, consider wider use only with verified gains in
+at least two distinct settings within the agreed limits and no new material
+error or needless rerun. Keep a local gain local. Retain ordinary review if
+it suffices. Defer unresolved claims. The pilot creates no general reviewer
+requirement, release gate or authority to execute a study.
+
 ### Current-understanding-guided work evidence
 
 For the [L1 candidate](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#next-p3p4--current-understanding-guided-work-and-result-informed-re-entry),
