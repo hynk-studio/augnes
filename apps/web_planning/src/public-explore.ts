@@ -55,7 +55,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     <span class="record-context">${study.subject}</span>
     <a href="${study.url}">${study.question}</a>
     <p>${study.finding}</p>
-    ${study.url===studyPath?`<p><a href="${study.url}#review-study">Reopen a saved review or review JSON</a></p>`:''}</li>`).join('')}</ul>`
+    ${study.url===studyPath?`<p><a href="${study.url}#review-study">Find a saved review or open a JSON file</a></p>`:''}</li>`).join('')}</ul>`
     :'<p>No published studies match this search.</p>';
   const projects=directory?.projects??[];
   const emptyProjects=open?'No matching projects have an open contribution request.':query.trim()?'No listed projects match this search.':'No projects are listed yet.';

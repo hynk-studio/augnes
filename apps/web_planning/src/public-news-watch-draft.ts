@@ -39,7 +39,7 @@ const draftPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <fieldset disabled aria-label="Edition draft">
     ${fields.map(({name, label, prompt}) => `<label for="${name}">${label}</label>
       <p class="hint" id="${name}-hint">${escape(prompt)}</p>
-      <textarea id="${name}" name="${name}" aria-describedby="${name}-hint" rows="2" required></textarea>`).join('\n')}
+      <textarea id="${name}" name="${name}" aria-describedby="${name}-hint" rows="4" required></textarea>`).join('\n')}
     <p class="hint">All three fields are required. Download your draft before leaving this page.</p>
     <div class="public-actions"><button class="primary" type="submit">Download my draft</button>
       <code>${newsWatchDraft.filename}</code></div>

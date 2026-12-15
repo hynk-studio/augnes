@@ -41,61 +41,69 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
         <button type="button" id="review-local" hidden>Continue with the local comparison</button>
       </div>
     </div>
-    <div id="review-interactive" hidden>
-      <div id="review-results" hidden>
-        <details open class="review-table"><summary>Recalculated measurements</summary>
-          <a class="skip" href="#review-selection">Skip to claim selection</a>
-          <table id="review-fits" class="measurements"><caption>Body mass change per additional millimetre of bill depth</caption>
-            <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead><tbody></tbody></table>
-        </details>
-        <div>
-          <div id="review-current" role="group" aria-label="Current review" aria-describedby="review-counts review-guidance" tabindex="-1">
-            <strong>Current review</strong><span id="review-state"></span>
-            <p id="review-counts" role="status" aria-atomic="true"></p>
-            <p id="review-guidance"></p>
-          </div>
-          <fieldset id="review-selection" tabindex="-1"><legend>Choose at least one claim to save</legend><div id="review-proposals"></div></fieldset>
-          <p id="review-save-help" class="hint"></p>
-          <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save reviewed comparison</button>
+    <div id="review-results" hidden>
+      <details open class="review-table"><summary>Recalculated measurements</summary>
+        <a class="skip" href="#review-selection">Skip to claim selection</a>
+        <table id="review-fits" class="measurements"><caption>Body mass change per additional millimetre of bill depth</caption>
+          <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead><tbody></tbody></table>
+      </details>
+      <div>
+        <div id="review-current" role="group" aria-label="Current review" aria-describedby="review-counts review-guidance" tabindex="-1">
+          <strong>Current review</strong><span id="review-state"></span>
+          <p id="review-counts" role="status" aria-atomic="true"></p>
+          <p id="review-guidance"></p>
         </div>
+        <fieldset id="review-selection" tabindex="-1" aria-label="Claims to save"><div id="review-proposals"></div></fieldset>
+        <p id="review-save-help" class="hint"></p>
+        <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save reviewed comparison</button>
       </div>
-      <h3 id="resume-review" class="handoff-title" tabindex="-1">Saved review and files</h3>
-      <p id="review-receipt" role="status" tabindex="-1"></p>
-      <div id="review-saved" hidden><details><summary id="review-saved-title">View saved review</summary><p id="review-saved-source"></p><div id="review-saved-evidence"></div><ul id="review-saved-claims"></ul><p id="review-saved-next"></p></details>
-        <button id="review-download" type="button">Download review JSON</button>
-        <p>Send the saved JSON and this <a href="${studyPath}#review-file-input">link to open the file</a>.
-          Unsaved changes stay out of the download.</p>
-        <p role="status" id="review-download-status"></p></div>
-      <details id="review-file"><summary>Open a review file</summary>
-        <p>Read only. Opening a file leaves your own selection and saved review unchanged.
-          The check covers measurements. The file supplies the wording and reviewer.</p>
-        <label for="review-file-input">Review JSON from a previous session</label>
-        <input type="file" id="review-file-input" accept="application/json,.json">
-        <p id="review-file-status" role="status" tabindex="-1"></p>
-        <p id="review-file-guidance" hidden></p>
-        <button id="review-file-retry" type="button" hidden>Retry measurement check</button>
-        <div id="review-file-record" hidden><p id="review-file-source" tabindex="-1"></p><p id="review-file-reviewer"></p>
-        <div id="review-file-evidence"></div><ul id="review-file-claims" tabindex="-1"></ul><p id="review-file-next"></p>
-        <a href="#review-study">Make your own comparison</a></div></details>
-      <dialog id="review-consent" aria-labelledby="review-consent-title"><h3 id="review-consent-title">Allow this external contact?</h3>
-        <p id="review-consent-purpose"></p><p id="review-consent-destination"></p>
-        <p>Only the public draft and recalculated measurements are used for the review.</p>
-        <div class="actions"><button id="review-deny" type="button">Decline</button>
-        <button id="review-allow" type="button">Allow once</button><button id="review-allow-run" type="button">Allow for this review</button></div></dialog>
     </div>
-    <dl id="review-followup"><dt>Next question</dt><dd id="review-next">${escape(nextQuestion)}</dd>
-      <dt>Recheck when</dt><dd id="review-recheck">${escape(recheckWhen)}</dd></dl>
-    ${recipient?`<p>Working on a new question? <a href="${newsWatchPath}">Start a News Watch draft</a> with your source and next check. Keep the Markdown file on your device.</p>`:''}
-    ${projectEntryEnabled(env)?`<details id="review-project"><summary>Take a review into an existing project</summary>
-      <p>You need permission to edit the saved work. Reviews don’t sync to your account.</p>
-      <ol><li>Download the review JSON or use the file you received.</li>
-        <li>Open the saved work in your <a href="/projects">workspace</a>. Under Files for the next saved revision,
-          choose <strong>Attach a research review</strong> and select the file.</li>
-        <li>Check the preview, choose <strong>Add review to this draft</strong>, then save the next revision.
-          This adds source material. The project owner decides what to adopt.</li></ol>
-      <p>To request a new comparison, use <strong>Review Palmer with your own agent</strong> in the same section.</p>
-    </details>`:''}
-    <p><a href="/agentic/agent-manifest.json" type="application/json">Agent network definition</a></p>
+    <div class="review-handoff">
+      <div id="review-interactive" hidden>
+        <h3 id="resume-review" tabindex="-1">Saved review and files</h3>
+        <p id="review-receipt" role="status" tabindex="-1"></p>
+        <div id="review-saved" hidden><details><summary id="review-saved-title">View saved review</summary><p id="review-saved-source"></p><div id="review-saved-evidence"></div><ul id="review-saved-claims"></ul><p id="review-saved-next"></p></details>
+          <button id="review-download" type="button" aria-describedby="review-download-scope">Download review JSON</button>
+          <p id="review-download-scope" class="hint" hidden></p>
+          <p>Send the saved JSON with this <a href="${studyPath}#review-file-input">link to open the file</a>.</p>
+          <p role="status" id="review-download-status"></p></div>
+        <details id="review-file"><summary>Open a review file</summary>
+          <p id="review-file-scope">Read only. Your choices and saved review stay intact. The check covers measurements.
+            The wording and reviewer’s identity remain unverified.</p>
+          <label for="review-file-input">Review JSON from a previous session</label>
+          <input type="file" id="review-file-input" accept="application/json,.json" aria-describedby="review-file-scope">
+          <p id="review-file-status" role="status" tabindex="-1"></p>
+          <p id="review-file-guidance" hidden></p>
+          <button id="review-file-retry" type="button" hidden>Retry measurement check</button>
+          <div id="review-file-record" hidden>
+            <details id="review-file-meta"><summary>Source, method and reviewer</summary>
+              <p id="review-file-source" tabindex="-1"></p><p id="review-file-method"></p><p id="review-file-reviewer"></p>
+            </details>
+            <div id="review-file-evidence"></div><ul id="review-file-claims" tabindex="-1" aria-label="Claims in the file"></ul><p id="review-file-next"></p>
+            <a href="#review-study">Make your own comparison</a></div></details>
+        <dialog id="review-consent" aria-labelledby="review-consent-title"><h3 id="review-consent-title">Allow this external contact?</h3>
+          <p id="review-consent-purpose"></p><p id="review-consent-destination"></p>
+          <p>Only the public draft and recalculated measurements are used for the review.</p>
+          <div class="actions"><button id="review-deny" type="button">Decline</button>
+          <button id="review-allow" type="button">Allow once</button><button id="review-allow-run" type="button">Allow for this review</button></div></dialog>
+      </div>
+      <div class="review-continue">
+        <h3>Continue the work</h3>
+        <dl id="review-followup"><dt>Next question</dt><dd id="review-next">${escape(nextQuestion)}</dd>
+          <dt>Recheck when</dt><dd id="review-recheck">${escape(recheckWhen)}</dd></dl>
+        ${projectEntryEnabled(env)?`<details id="review-project"><summary>Take a review into an existing project</summary>
+          <p>You need permission to edit the saved work. Reviews don’t sync to your account.</p>
+          <ol><li>Download the review JSON or use the file you received.</li>
+            <li>Open the saved work in your <a href="/projects">workspace</a>. Under Files for the next saved revision,
+              choose <strong>Attach a research review</strong> and select the file.</li>
+            <li>Check the preview, choose <strong>Add review to this draft</strong>, then save the next revision.
+              This adds source material. The project owner decides what to adopt.</li></ol>
+          <p>To request a new comparison, use <strong>Review Palmer with your own agent</strong> in the same section.</p>
+        </details>`:''}
+        ${recipient?`<p><a href="${newsWatchPath}">Start a News Watch draft</a> with a question, a source and the next check. Save it as Markdown on your device.</p>`:''}
+        <p><a href="/agentic/agent-manifest.json" type="application/json">Agent network definition</a></p>
+      </div>
+    </div>
     <script type="module" src="/agentic/review-ui.js"></script>
   </section>`;
 }

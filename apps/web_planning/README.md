@@ -56,7 +56,7 @@ is also available independently of a Web deployment. The
 [public participation design](../../docs/PUBLIC_PARTICIPATION_DESIGN.md) maps the
 separate routes for contributing, starting a project and continuing work.
 
-Use **Reopen a penguin review** on the public home or the Palmer entry in
+Use **Find a saved penguin review** on the public home or the Palmer entry in
 Explore. The study checks this browser for a saved review. Resume rechecks the
 CSV before restoring a selection. A new review starts with both claims. When
 you return with Back or Forward, the tab may also offer to recheck unsaved
@@ -65,6 +65,11 @@ reviewer attribution. Save to keep your work and download the JSON to share it.
 Opening someone else’s file compares its measurements without replacing yours.
 The short suggestions alongside the selection and file comparison use the
 displayed results. Following one moves to the relevant evidence or control.
+Checked claims are the ones you will save. Moving between citations and
+measurements highlights their connection without changing the selection.
+In an opened file, follow a difference to its row or expand **Source, method
+and reviewer** for the full revision and hash. A measurement check leaves
+the file's wording and the reviewer's identity unverified.
 
 On a deployment with a [public project directory](#public-project-directory)
 the same home also offers **Browse public projects** before sign-in. From an

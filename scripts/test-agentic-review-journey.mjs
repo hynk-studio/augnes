@@ -127,6 +127,10 @@ async function checkEvidenceLinks(page) {
   }
   await page.eval('document.querySelector("#fit-adelie-female a").focus()');
   assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals a[data-related]"),a=>a.hash)'),['#fit-adelie-female']);
+  await page.eval(`document.querySelector('#fit-all-birds').dispatchEvent(new PointerEvent('pointermove', {bubbles:true,pointerType:'mouse'}))`);
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals a[data-related]"),a=>a.hash)'),['#fit-all-birds']);
+  await page.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Shift'}))`);
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals a[data-related]"),a=>a.hash)'),['#fit-adelie-female']);
   assert.equal(await page.eval('document.querySelectorAll("#review-proposals input:checked").length'),2);
 }
 
@@ -213,8 +217,10 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.match(await readText(page,'#review-counts'),/8 fits checked.*0 of 2 claims selected.*0 proposed revisions/);
   assert.equal(await suggestion(page),'#review-selection');
   assert(await page.eval('document.querySelector("#review-save").disabled'));
+  assert(await page.eval('document.querySelector("#review-download-scope").checkVisibility()'));
   await click(page,'#review-proposals input[value="within-group-trend"]');
   assert.equal(await reviewState(page),'unchanged');
+  assert(!await page.eval('document.querySelector("#review-download-scope").checkVisibility()'));
   assert.equal(await suggestion(page),'#resume-review');
   await activate('review-save');
   await ready(page,'document.activeElement.id==="resume-review"','keyboard focus on the saved review');
@@ -233,6 +239,7 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.deepEqual(await checked(other),['pooled-trend','within-group-trend']);
   assert.equal(await reviewState(other),'unsaved');
   assert.match(await readText(other,'#change-pooled-trend'),/Added/);
+  assert.match(await readText(other,'#review-download-scope'),/version 2/);
   assert.equal(await other.eval('document.querySelectorAll("#review-proposals [data-restored]").length'),0);
   await click(other,'#review-save');
   await ready(other,'document.querySelector("#review-receipt").textContent.includes("version 3")','new review saved in the second tab');
@@ -313,9 +320,21 @@ test('public evidence and peer review travel into an authorized project revision
     await checkPlotAccess(page,true);
     await click(page,'a[href="#published-fits"]');
     await ready(page, 'document.querySelector("#published-fits")?.checkVisibility()', 'published table opens via the fragment');
+    await ready(page,`document.querySelector('.published-fits summary').getBoundingClientRect().top >=
+      document.querySelector('.study-nav').getBoundingClientRect().bottom - 1`, 'the table disclosure clears the page index');
     assert(await page.eval(`document.querySelector('#study-links a[href="#review-current"]').hidden`));
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll("#published-fits tbody tr"),
       r => Array.from(r.cells).slice(-2).map(c => Number(c.textContent.trim().replace("−","-"))))`),expectedFits);
+    await click(page,'#resume-link');
+    await ready(page,`document.activeElement.id==='review-file-input' &&
+      document.querySelector('#review-file-scope').getBoundingClientRect().top >=
+        document.querySelector('.study-nav').getBoundingClientRect().bottom - 1 &&
+      document.activeElement.getBoundingClientRect().bottom <= innerHeight`,
+      'same-page file link shows the read-only scope and picker');
+    await click(page,'#review-file > summary');
+    assert(!await page.eval('document.querySelector("#review-file").open'));
+    await click(page,'#review-file > summary');
+    assert(await page.eval('document.querySelector("#review-file").open'));
     await click(page,'#review-check');
     await ready(page,'document.querySelectorAll("#review-fits tbody tr").length===8','eight measurements');
     const fits=await page.eval('Array.from(document.querySelectorAll("#review-fits tbody tr"),r=>Array.from(r.cells).slice(-2).map(c=>Number(c.textContent.trim().replace("−","-"))))');
@@ -411,16 +430,23 @@ test('public evidence and peer review travel into an authorized project revision
     assert.deepEqual(review.evidence.map(row=>[row.n,row.slope]),expectedFits);
     assert.deepEqual(review.claims.map(claim=>({id:claim.id,assessment:claim.disposition,evidence:claim.evidence_ids})),comparison.claims);
     assert(!original.includes(canary));
-    await click(page, '#review-file summary');
+    await ready(page, 'document.querySelector("#review-file-input").checkVisibility()',
+      'reloading at the file link reopens the picker alongside the saved review');
     await pick(page, '#review-file-input', file);
     await ready(page, 'document.querySelector("#review-file-status").dataset.state === "match"', 'recorded measurements checked');
     assert.equal(await suggestion(page,'review-file-guidance'),'#review-file-claims');
     assert(!await page.eval('document.querySelector("#review-followup").checkVisibility()'),
       'the open file already displays this study’s follow-up');
     assert.equal(await page.eval('document.querySelectorAll("#review-file-evidence tbody tr").length'), expectedFits.length);
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#review-file-claims a'),
+      link => document.querySelector(link.hash).dataset.evidenceId)`),review.claims.flatMap(claim=>claim.evidence_ids));
+    assert(!await page.eval('document.querySelector("#review-file-meta").open'));
+    await click(page,'#review-file-meta summary');
     for (const term of [digest, review.source.revision, review.method_revision, review.next_question, review.recheck_when]) {
       assert((await readText(page, '#review-file-record')).includes(term));
     }
+    await click(page,'#review-file-meta summary');
+    assert(!await page.eval('document.querySelector("#review-file-meta").open'));
     assert.equal(await readText(page,'#review-receipt'), receipt, 'opening a file does not replace the browser selection');
     const fileRows = () => page.eval(`Array.from(document.querySelectorAll('#review-file-evidence tbody tr'),
       tr => ({outcome:tr.dataset.comparison, cells:Array.from(tr.cells,c=>c.innerText)}))`);
@@ -434,6 +460,8 @@ test('public evidence and peer review travel into an authorized project revision
       ['mixed', {evidence:[descriptions[0], ...review.evidence.slice(1)]},
         '7 of 8 fits checked. 1 other evidence row remains unverified', ['unverified', ...matches.slice(1)]],
       ['different', {evidence:different}, 'measurements differ', ['mismatch', ...matches.slice(1)]],
+      ['slope', {evidence:review.evidence.map((row,i)=>i===3 ? {...row,slope:-row.slope} : row)},
+        'measurements differ', [...matches.slice(0,3),'mismatch',...matches.slice(4)]],
       ['two', {evidence:[different[0], {...different[1],slope:0}, ...different.slice(2)]},
         'differ in 2 rows', ['mismatch','mismatch', ...matches.slice(2)]],
       ['subset', {evidence:review.evidence.slice(0,2), claims:review.claims.slice(0,1)},
@@ -448,7 +476,7 @@ test('public evidence and peer review travel into an authorized project revision
         'review evidence status for ' + name);
       assert.equal(await page.eval('document.querySelector("#review-file-status").dataset.state'), name==='subset'?'partial':'warning');
       assert.equal(await suggestion(page,'review-file-guidance'), {
-        descriptions:'#repeat',mixed:'#repeat',different:'#file-fit-all-birds',two:'#file-fit-all-birds',
+        descriptions:'#repeat',mixed:'#repeat',different:'#file-fit-all-birds',two:'#file-fit-all-birds',slope:'#file-fit-adelie-male',
         subset:'#repeat',edition:'#published-fits',invalid:null,
       }[name]);
       if (name==='edition' || name==='invalid') {
@@ -457,6 +485,17 @@ test('public evidence and peer review travel into an authorized project revision
       }
       const rows=await fileRows();
       assert.deepEqual(rows.map(row=>row.outcome), outcomes);
+      if (name==='edition') assert(await page.eval('document.querySelector("#review-file-meta").open'));
+      const guidance=await readText(page,'#review-file-guidance');
+      if (name==='different' || name==='two') {
+        assert.match(guidance,/n = 1\b/);
+        assert.match(guidance,/n = 342\b/);
+      }
+      if (name==='slope') {
+        assert.match(guidance,/−54\.31 g\/mm/);
+        assert.match(guidance,/\+54\.31 g\/mm/);
+      }
+      if (!outcomes.includes('mismatch')) assert(!guidance.includes('−54.31 g/mm'));
       for (const {outcome,cells} of rows) assert(cells[0].toLowerCase().includes(outcome));
       if (name==='different') {
         assert.match(rows[0].cells[0],/all-birds/);

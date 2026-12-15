@@ -222,15 +222,22 @@ function publishedFits() {
   const rows = (fits: typeof palmerRows) => fits.map(row=>`<tr data-evidence-id="${row.id}"><th scope="row">${row.label}</th><td>${row.n}</td>
     <td>${row.slope > 0 ? '+' : ''}${row.slope.toFixed(2).replace('-', '−')}</td></tr>`).join('');
   return `<details class="published-fits"><summary>Published fits and source revision</summary>
-    <table class="measurements" id="published-fits" tabindex="-1">
-      <caption>Published change in body mass per additional millimetre of bill depth</caption>
-      <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead>
-      <tbody>${rows(palmerRows.slice(0,2))}</tbody>
-      ${palmerSpecies.map(({id,label})=>`<tbody id="published-${id}" tabindex="-1" aria-label="${label}">
-        ${rows(palmerRows.filter(row=>row.id.startsWith(id+'-')))}</tbody>`).join('')}
-    </table>
-    <p>The chart uses the 333 birds with recorded sex. Each line uses the published slope rounded to two decimal places and passes through the mean of its sample.</p>
-    <p>CSV revision <code>${penguinEdition}</code><br>SHA-256 <code>${sourceHash}</code></p>
+    <div class="published-values">
+      <table class="measurements" id="published-fits" tabindex="-1">
+        <caption>Published change in body mass per additional millimetre of bill depth</caption>
+        <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead>
+        <tbody>${rows(palmerRows.slice(0,2))}</tbody>
+        ${palmerSpecies.map(({id,label})=>`<tbody id="published-${id}" tabindex="-1" aria-label="${label}">
+          ${rows(palmerRows.filter(row=>row.id.startsWith(id+'-')))}</tbody>`).join('')}
+      </table>
+      <div class="published-source">
+        <h3>Source and method</h3>
+        <p>The chart uses the 333 birds with recorded sex. Each line uses the published slope rounded to two decimal places and passes through the mean of its sample.</p>
+        <p><a href="#repeat">How to repeat the calculation</a></p>
+        <p>CSV revision <code>${penguinEdition}</code></p>
+        <p>SHA-256 <code>${sourceHash}</code></p>
+      </div>
+    </div>
   </details>`;
 }
 
