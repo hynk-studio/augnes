@@ -1,8 +1,9 @@
 import { penguinReviewSection } from './agentic-review-ui';
-import { modelOriginsMeta, modelSettingsPath } from './model-connection-policy';
-import { brandLogo } from './workspace-brand';
-import { projectEntryEnabled, type Environment } from './access';
-import {sourceRevision as penguinEdition} from './palmer-review-basis.mjs';
+import { modelOriginsMeta } from './model-connection-policy';
+import { publicFooter, publicHeader, publicMeta } from './public-shell';
+import type { Environment } from './access';
+import { palmerRows } from './palmer-plot';
+import {sourceRevision as penguinEdition, sourceHash, study as penguinPath} from './palmer-review-basis.mjs';
 
 const penguinQuestion = 'Do penguins with deeper bills tend to be heavier?';
 const penguinData = 'https://raw.githubusercontent.com/allisonhorst/palmerpenguins/' + penguinEdition + '/inst/extdata/penguins.csv';
@@ -46,7 +47,7 @@ const cases:ResearchCase[] = [
     question: penguinQuestion,
     finding: 'Across 333 birds, those with deeper bills tended to weigh less. Within each of the six groups defined by species and sex, those with deeper bills tended to weigh more.',
     evidenceLabel: 'See the penguin results and source data',
-    introduction:`${penguinQuestion} The field measurements come from Kristen Gorman and the Palmer Station Long Term Ecological Research team.`,
+    introduction:`Field measurements from Kristen Gorman and the Palmer Station Long Term Ecological Research team, 2007–2009.`,
     caption:'Change in fitted body mass per additional millimetre of bill depth', columns:['Birds compared','Slope (g/mm)'],
     observations:[
       {id:'all-birds',label:'All 342 measured birds together',result:'−191.64',
@@ -56,8 +57,8 @@ const cases:ResearchCase[] = [
       {id:'six-groups',label:'The same 333, grouped by species and sex',result:'+54.31 to +193.82 across six groups',
         note:'With the same birds, grouping by species and sex reversed the direction in every group.'},
     ],
-    initialObservation:'six-groups', source:`<a href="${penguinData}">Versioned measurements (CSV)</a> · commit <code>${penguinEdition.slice(0,8)}</code>`,
-    decision:`<h2>What changed in the published result?</h2>
+    initialObservation:'six-groups', source:`<a href="${penguinData}">Original CSV</a> · revision <code>${penguinEdition.slice(0,8)}</code>`,
+    decision:`<h2 id="editorial-review" tabindex="-1">What changed in the published result?</h2>
   <p>In a controlled Augnes study, the editors expanded the analysis from three species
   to six species-by-sex groups. Birch, the editor chosen for publication, also reran
   a contributor’s check of the nine missing sex labels. All six slopes stayed positive
@@ -116,18 +117,11 @@ export function findPublicStudies(query:string) {
   }).map(study=>({url:study.path,subject:study.label,question:study.title,finding:study.finding}));
 }
 
-export function publicHeader(env?:Environment,canExplore=true,onExplore=false):string {
-  const workspace=env && !projectEntryEnabled(env)?'/':'/projects';
-  return `<header><a class="wordmark" href="/">${brandLogo}</a><nav class="participant-nav" aria-label="Main navigation">
-    <a href="${workspace}">Workspace</a>${canExplore?' <a href="/explore"'+(onExplore?' aria-current="page"':'')+'>Explore</a>':''} <a href="${modelSettingsPath}">Model settings</a></nav></header>`;
-}
-export const publicBrowseHeader = publicHeader();
-
-function researchSection(heading: string, otherExamples: typeof publicResearchExamples, lead = '') {
-  return `<section aria-labelledby="public-research">
-    <h2 id="public-research" tabindex="-1">${heading}</h2>
-    ${lead}
-    <ul aria-label="Other public research questions">${otherExamples.map(item => `<li><a href="${item.url}">${item.question}</a> · ${item.subject}</li>`).join('')}</ul>
+function researchSection(heading: string, otherExamples: typeof publicResearchExamples, anchor = 'public-research') {
+  return `<section aria-labelledby="${anchor}">
+    <h2 id="${anchor}" tabindex="-1">${heading}</h2>
+    <ul class="study-list" aria-label="Other public research questions">${otherExamples.map(item =>
+      `<li><span class="record-context">${item.subject}</span><a href="${item.url}">${item.question}</a></li>`).join('')}</ul>
     <p><a href="https://github.com/hynk-studio/augnes/issues/1632">Browse the research portfolio</a></p>
   </section>`;
 }
@@ -149,7 +143,7 @@ export function studySpecimen(path:string) {
 
 export function renderSpecimen(sample:ReturnType<typeof studySpecimen>):string {
   return `<figure class="public-specimen"><figcaption>${sample.subject}</figcaption>
-    <table><caption>${sample.caption}</caption><thead><tr>${sample.columns.map(label=>'<th scope="col">'+label+'</th>').join('')}</tr></thead>
+    <table${sample.source_url.startsWith(penguinPath+'#') ? ' class="measurements"' : ''}><caption>${sample.caption}</caption><thead><tr>${sample.columns.map(label=>'<th scope="col">'+label+'</th>').join('')}</tr></thead>
     <tbody>${sample.observations.map(row=>'<tr><th scope="row">'+row.label+'</th><td>'+row.result+'</td></tr>').join('')}</tbody></table>
     <a href="${sample.source_url}">Read the cited observation</a></figure>`;
 }
@@ -159,61 +153,102 @@ export function renderPublicResearch(featuredPath: string) {
   const featuredResearchExample = { url: selected.path, question: selected.question ?? selected.title, finding: selected.finding };
   const otherExamples = publicResearchExamples.filter(item => item.url !== selected.path);
   const featuredEvidenceLink = `<a href="${selected.path}">${selected.evidenceLabel}</a>`;
-  const specimen=renderSpecimen(studySpecimen(featuredPath));
-  const publicResearchHome = researchSection('Public research examples', otherExamples, `
-  <p class="record-context">${selected.label}</p><h3>${selected.title}</h3>
-  <p>${selected.question && selected.question!==selected.title?selected.question+' ':''}${featuredResearchExample.finding}</p>
-  <p>${featuredEvidenceLink}</p>`);
+  const sample = studySpecimen(featuredPath);
+  const specimen = renderSpecimen(sample);
+  const featured = `<div class="feature-copy">
+    <p class="record-context">${selected.label}</p>
+    <h2 id="feature-question">${featuredResearchExample.question}</h2>
+    <p>${featuredResearchExample.finding}</p>
+    <p class="feature-action">${featuredEvidenceLink}</p>
+  </div>`;
   const morePublicResearch = researchSection('More public research examples', otherExamples);
-  return { featuredResearchExample, featuredEvidenceLink, publicResearchHome, morePublicResearch, specimen };
+  const otherStudies = researchSection('More research', otherExamples, 'more-research');
+  return { featuredResearchExample, featuredEvidenceLink, otherStudies, morePublicResearch, specimen,
+    workbench(plot: string) {
+      const evidence = plot && selected.path === penguinPath
+        ? `<figure class="public-specimen">${plot}
+            <figcaption><span>${selected.title}</span>
+              <a href="${sample.source_url}">Read the cited observation</a></figcaption>
+          </figure>` : specimen;
+      return `<section class="feature-bench" id="public-research" tabindex="-1" aria-labelledby="feature-question">${featured}${evidence}</section>`;
+    } };
 }
 
-export const { featuredResearchExample, featuredEvidenceLink, publicResearchHome, morePublicResearch, specimen:publicSpecimen } =
-  renderPublicResearch('/research/palmer-penguins');
+export const { featuredResearchExample, featuredEvidenceLink, otherStudies, morePublicResearch, workbench } =
+  renderPublicResearch(penguinPath);
 
-function researchPage(study:ResearchCase,env:Environment) {
+function comparisonBench(plot: string) {
+  if (!plot) return '<p class="notice warning">The plot is unavailable. Use the published observations and source below.</p>';
+  const [, pooled, ...groups] = palmerRows;
+  return `<section class="comparison-bench" aria-label="Published comparison">
+    <fieldset class="plot-mode">
+      <legend>Compare the same ${pooled.n} birds</legend>
+      <div>
+        <label><input type="radio" name="trend" value="pooled">All together</label>
+        <label><input type="radio" name="trend" value="groups" checked>By species and sex</label>
+      </div>
+    </fieldset>
+    ${plot}
+    <div class="plot-reading">
+      <div class="group-reading"><span class="measure">${groups.filter(row=>row.slope>0).length} / ${groups.length}</span>
+        <strong> groups slope up</strong>
+        <p>Within each group, birds with deeper bills tended to weigh more. Pooling the same birds reverses the trend.</p></div>
+      <div class="pooled-reading"><span class="measure">${pooled.slope.toFixed(2).replace('-', '−')}</span> <strong>g/mm</strong>
+        <p>Across all ${pooled.n} birds, the fitted body mass falls as bill depth increases. This compares different birds.</p></div>
+      <a href="#published-fits">See all eight published fits</a>
+    </div>
+  </section>`;
+}
+
+function publishedFits() {
+  const rows = palmerRows.map(row=>`<tr><th scope="row">${row.label}</th><td>${row.n}</td>
+    <td>${row.slope > 0 ? '+' : ''}${row.slope.toFixed(2).replace('-', '−')}</td></tr>`).join('');
+  return `<details class="published-fits"><summary>Published fits and source revision</summary>
+    <table class="measurements" id="published-fits" tabindex="-1">
+      <caption>Published change in body mass per additional millimetre of bill depth</caption>
+      <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p>The chart uses the 333 birds with recorded sex. Each line uses the published slope rounded to two decimal places and passes through the mean of its sample.</p>
+    <p>CSV revision <code>${penguinEdition}</code><br>SHA-256 <code>${sourceHash}</code></p>
+  </details>`;
+}
+
+function researchPage(study:ResearchCase, env:Environment, recipient:boolean, plot:string) {
+  const palmer = study.path === penguinPath;
   const rows = study.observations.map(item => `<tr><th scope="row"><a id="observation-${item.id}" href="#note-${item.id}">${item.label}</a></th><td>${item.result}</td></tr>`).join('');
   const notes = study.observations.map(item => `<details name="observation"${item.id===study.initialObservation?' open':''}>
     <summary>${item.label}</summary><p id="note-${item.id}" tabindex="-1">${item.note}</p>
     <a href="#observation-${item.id}">Return to this observation</a></details>`).join('');
   return `<!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-${study.path==='/research/palmer-penguins' ? modelOriginsMeta(env) : ''}
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${publicMeta}
+${palmer ? modelOriginsMeta(env) : ''}
 <title>${study.title} · Augnes</title>
 <link rel="stylesheet" href="/auth/style.css">
-</head><body>
-${publicHeader(env)}
-<main class="research-case public-record"><p class="record-context">${study.label} · Published research</p>
-<h1>${study.title}</h1><p>${study.introduction}</p>
+</head><body class="public-page">
+${publicHeader({env,recipient})}
+<main id="main" tabindex="-1" class="research-case public-record">
+<p class="record-context"><a href="/explore">Explore</a> / Published research / ${study.label}</p>
+<div class="public-title"><h1>${study.question ?? study.title}</h1>
+${palmer?'<a href="#review-study" class="action-link">Review the draft ↓</a>':''}</div>
+<p class="public-lead">${study.introduction}</p>
+${palmer ? `<p class="study-source">${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
+${palmer ? comparisonBench(plot) : `<p class="study-finding">${study.finding}</p>`}
 <div class="record-spread">
-  <section class="record-evidence" aria-label="Published evidence"><table><caption>${study.caption}</caption>
+  <section class="record-evidence" aria-label="Published evidence"><table${palmer ? ' class="measurements"' : ''}><caption>${study.caption}</caption>
     <thead><tr><th scope="col">${study.columns[0]}</th><th scope="col">${study.columns[1]}</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="record-binding">${study.source}</p></section>
+    ${palmer ? '' : `<p class="record-binding">${study.source}</p>`}</section>
   <aside class="record-annotation" aria-label="Interpretation"><h2>Interpretation</h2>${notes}</aside>
 </div>
-${study.path==='/research/palmer-penguins'?penguinReviewSection(env,penguinEdition):''}
-<section class="record-handoff"><h2>${study.nextTitle}</h2>${study.next}</section>
-${study.decision?'<section>'+study.decision+'</section>':''}
-</main></body></html>`;
+${palmer ? publishedFits() + penguinReviewSection(env,penguinEdition) : ''}
+<div class="study-method">
+  <section class="record-handoff" id="repeat" tabindex="-1"><h2>${study.nextTitle}</h2>${study.next}</section>
+  ${study.decision?'<section>'+study.decision+'</section>':''}
+</div>
+<p><a href="/explore">Explore more studies</a></p>
+</main>${publicFooter()}</body></html>`;
 }
 
-export const publicResearchPages = new Map(cases.map(study => [study.path,(env:Environment)=>researchPage(study,env)]));
-
-export const publicResearchStyle = `
-.research-case table{width:100%;border-collapse:collapse}
-.research-case caption{text-align:start;margin-bottom:.65rem}
-.research-case th,.research-case td{text-align:start;vertical-align:top;padding:.45rem .35rem;overflow-wrap:anywhere}
-.research-case tbody th{font-weight:400}
-.research-case .record-annotation details{margin:.4rem 0;padding:.25rem 0}
-.research-case .record-annotation details p{margin:.25rem 0}
-.research-case :target{outline:2px solid currentColor;outline-offset:2px}
-.research-case ol{padding-inline-start:1.5rem}
-.research-case li+li{margin-top:.5rem}
-#review-study{margin-block:1.5rem;padding-block:1rem;border-block:1px solid var(--line)}
-#review-proposals>div+div{margin-top:.75rem}
-#review-selection{margin-block:1rem}
-#review-selection legend,#review-followup dt{font-weight:600}
-#review-followup dd{margin:0 0 .5rem}
-#review-consent{max-width:min(32rem,calc(100% - 2rem));overflow-wrap:anywhere;background:var(--surface);color:var(--ink);border:1px solid var(--line)}
-#review-study [hidden]{display:none}`;
+export const publicResearchPages = new Map(cases.map(study =>
+  [study.path, (env:Environment, recipient = false, plot = '') => researchPage(study,env,recipient,plot)]));

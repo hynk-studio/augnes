@@ -1,14 +1,17 @@
 import { emailApplicantMode, requestOrigin, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
-import { style } from './page';
+import { isDocumentRequest, publicEntryPath, publicErrorPage } from './public-shell';
+import csv from './agentic-review-data.csv.txt?raw';
+import { renderPalmerPlot } from './palmer-plot';
+import { publicStyle } from './public-style';
 import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirectory } from './project-directory';
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { publicExplore, publicExplorePage } from './public-explore';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
 import { readPublicRequest } from './public-requests';
-import { featuredResearchExample, publicResearchExamples, publicResearchPages, publicResearchStyle } from './public-research';
+import { featuredResearchExample, publicResearchExamples, publicResearchPages } from './public-research';
 import { boundedDatabase } from './store';
 import { reviewConfiguration, reviewDiscovery, studyPath } from './agentic-review-site';
 import { modelPageSources } from './model-connection-policy';
@@ -18,10 +21,12 @@ import { accountMcpPolicy } from './account-mcp-policy';
 import { participantMcpPolicy } from './participant-mcp-auth';
 import { agentOfferPolicy } from './agent-offer-policy';
 
-export const publicEntryPath = '/public-entry.json';
+// Reuse this fixed figure across reads without adding a client request.
+export const palmerPlot = renderPalmerPlot(csv);
 const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
-const participation = 'Each public request lists what to return, who will check it and how to participate. An offer uses no requester place. Private files require a separate grant.';
+const participation = 'Each request explains what to return and who will review it. You can make an offer without starting a project. Access to private files requires a separate grant.';
 export const browseDirectoryLink = `<section aria-label="Public projects">
+  <h2>Contribute to a project</h2>
   <p><a href="${directoryLinks.html}">Browse public projects</a>
   · <a href="${directoryLinks.json}" type="application/json">Project directory (JSON)</a></p>
   <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide for people and agents</a></p></section>`;
@@ -35,7 +40,8 @@ export async function publicEntry(env: Environment) {
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
     assistant_connections: { url: connectionCatalogPath },
-    title: 'What would you like to do?', description: 'Augnes keeps project decisions, evidence and next steps together. You can explore evidence or draft a story without an account.',
+    title: 'Trace decisions to their evidence.',
+    description: 'Augnes is a workspace for people and agents to record decisions and resume work. You can check a study or draft a story without signing in.',
     news_watch: newsWatchDraft,
     featured_example: featuredResearchExample, examples: publicResearchExamples, directory, evidence_review:reviewDiscovery,
     open_requests: status ? { status, message: intakeMessages[status],
@@ -80,6 +86,10 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
     response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
     return response;
   } catch(error) {
+    if(url.pathname === '/explore' && isDocumentRequest(request)) {
+      const status = error instanceof Refusal ? error.status : 503;
+      return readResponse(request, publicErrorPage(status, recipient), 'text/html; charset=utf-8', status);
+    }
     return readResponse(request,JSON.stringify({error:error instanceof Refusal?error.code:'storage_unavailable'}),
       'application/json; charset=utf-8',error instanceof Refusal?error.status:503);
   }
@@ -126,11 +136,11 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     if (draft) return draft;
   }
   if(url.pathname==='/auth/style.css' && request.method==='GET')
-    return readResponse(request,style+publicResearchStyle+modelConnectionStyle,'text/css; charset=utf-8');
+    return readResponse(request,publicStyle+modelConnectionStyle,'text/css; charset=utf-8');
   const page=publicResearchPages.get(url.pathname);
   if(page) {
     if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
-    const response=readResponse(request,page(env),'text/html; charset=utf-8');
+    const response=readResponse(request,page(env,recipient,palmerPlot),'text/html; charset=utf-8');
     if(url.pathname===studyPath) {
       const peer=reviewConfiguration(env).peerUrl;
       response.headers.set('Content-Security-Policy',headers['Content-Security-Policy']+modelPageSources(env,peer));
@@ -157,7 +167,7 @@ export async function directoryResponse(
     if(explorePath(path))return exploreResponse(request,url,env,false);
     if(!list && !css && !brief) return researchResponse(request,url,env);
     if(request.method!=='GET' && request.method!=='HEAD') return readOnly();
-    if(css && !url.search) return readResponse(request,style+publicResearchStyle,'text/css; charset=utf-8');
+    if(css && !url.search) return readResponse(request,publicStyle,'text/css; charset=utf-8');
     const responseOrigin=recipient ? requestOrigin(env) : env.APP_ORIGIN;
     if(list) {
       const json = path.endsWith('.json');
@@ -167,7 +177,7 @@ export async function directoryResponse(
       if(json)return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
       const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(params)
         && await recipient.canStartProject();
-      return readResponse(request,directoryPage(result,params,canStartProject,env),'text/html; charset=utf-8');
+      return readResponse(request,directoryPage(result,params,canStartProject,env,!!recipient),'text/html; charset=utf-8');
     }
     if(brief && !url.search && responseOrigin && UUID.test(brief[1])) {
       const dbEnv={...env,DB:boundedDatabase(env.DB)};
@@ -184,7 +194,9 @@ export async function directoryResponse(
   } catch(e) {
     const status=e instanceof Refusal ? e.status : 503;
     if(path==='/public-projects' && status===503)
-      return readResponse(request,directoryPage(null,url.searchParams,false,env),'text/html; charset=utf-8',status);
+      return readResponse(request,directoryPage(null,publicHtmlQuery(url.searchParams),false,env,!!recipient),'text/html; charset=utf-8',status);
+    if ((path === '/public-projects' || (brief && !brief[2])) && status !== 403 && isDocumentRequest(request))
+      return readResponse(request, publicErrorPage(status, !!recipient), 'text/html; charset=utf-8', status);
     return new Response(request.method==='HEAD' ? null : JSON.stringify({error:e instanceof Refusal ? e.code : 'storage_unavailable'}),
       {status,headers:{...headers,'Content-Type':'application/json'}});
   }

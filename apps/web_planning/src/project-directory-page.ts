@@ -1,7 +1,8 @@
 import type { Access, Environment } from './access';
 import { escape } from './page';
 import type { ownerListing, readDirectory } from './project-directory';
-import { featuredEvidenceLink, morePublicResearch, publicHeader } from './public-research';
+import { publicFooter, publicHeader, publicMeta } from './public-shell';
+import { featuredEvidenceLink, morePublicResearch } from './public-research';
 
 type Directory = Awaited<ReturnType<typeof readDirectory>>;
 type OwnerListing = Awaited<ReturnType<typeof ownerListing>>;
@@ -25,13 +26,21 @@ export function hasDirectorySelection(params: URLSearchParams): boolean {
   return Boolean(params.get('q')?.trim() || params.has('open') || params.has('cursor'));
 }
 
-export function directorySearch(query = '', open = false):string {
-  return `<form action="/public-projects" method="get" role="search" aria-label="Search public projects" class="explore-search">
-    <label for="directory-query">Project name, purpose or keywords</label>
-    <input type="search" id="directory-query" name="q" value="${escape(query)}" maxlength="120">
-    <label><input type="checkbox" name="open" value="1"${open ? ' checked' : ''}>Only projects with an open contribution request</label>
-    <div class="actions"><button class="primary" type="submit">Search projects</button></div>
+export function publicSearch(destination: '/explore' | '/public-projects', label: string, query: string, open: boolean, hasDirectory: boolean) {
+  const explore = destination === '/explore';
+  const id = explore ? 'explore-query' : 'directory-query';
+  return `<form action="${destination}" method="get" role="search" aria-label="${explore ? 'Search public work' : 'Search public projects'}" class="explore-search">
+    <label for="${id}">${label}</label>
+    <div class="search-line">
+      <input id="${id}" type="search" name="q" value="${escape(query)}" maxlength="120">
+      <button class="primary" type="submit">Search</button>
+    </div>
+    ${hasDirectory ? `<label class="search-filter"><input type="checkbox" name="open" value="1"${open ? ' checked' : ''}>Only projects with an open contribution request</label>` : ''}
   </form>`;
+}
+
+export function directorySearch(query = '', open = false):string {
+  return publicSearch('/public-projects', 'Project name, purpose or keywords', query, open, true);
 }
 
 export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3'='h2'): string {
@@ -47,7 +56,7 @@ export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3
   </article>`).join('');
 }
 
-export function directoryPage(data: Directory|null, params: URLSearchParams, canStartProject: boolean,env:Environment): string {
+export function directoryPage(data: Directory|null, params: URLSearchParams, canStartProject: boolean, env: Environment, recipient = false): string {
   const query = params.get('q') ?? '';
   const open = params.get('open') === '1';
   const filtered = hasDirectorySelection(params);
@@ -64,24 +73,28 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   const entries = directoryItems(data?.projects ?? []);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title} · Augnes</title><link rel="stylesheet" href="/public-projects/style.css">
+  ${publicMeta}<title>${title} · Augnes</title><link rel="stylesheet" href="/public-projects/style.css">
   <link rel="alternate" type="application/json" href="${jsonUrl}"></head>
-  <body>${publicHeader(env)}
-  <main class="recipient-work public-directory"><h1>${title}</h1>
+  <body class="public-page">${publicHeader({env, recipient})}
+  <main id="main" tabindex="-1" class="public-directory">
+  <p class="record-context"><a href="/explore">Explore</a> / Project directory</p>
+  <div class="public-title"><h1>${title}</h1><a href="${jsonUrl}" type="application/json">Read these results as JSON</a></div>
+  <p class="public-lead">Read the brief before you apply. A project owner decides which private files to share.</p>
   ${firstRequest?.request_url ? `<p>${intakeMessages.open}</p>
     <p><a href="${escape(firstRequest.request_url)}">Read the open request for ${escape(firstRequest.name)}</a></p>` : ''}
-  ${!entries ? `<p>${emptyMessage}</p>` : ''}
+  ${!entries ? `<div class="notice${data ? '' : ' warning'}"><strong>${emptyMessage}</strong>
+    ${!data ? `<a href="${resultsUrl('/public-projects',params)}">Try loading the directory again</a>` : ''}</div>` : ''}
   ${showResearch ? `<p>${featuredEvidenceLink}</p>` : ''}
-  ${directorySearch(query,open)}
+  <div class="search-tools">${directorySearch(query,open)}
   ${filtered ? '<p><a href="/public-projects">Show all projects</a></p>' : ''}
-  ${entries ? `<section aria-label="Listed projects">
-    <p>${query.trim() ? 'Name matches first, then matches in the purpose or keywords.' : 'Newest listings first.'}</p>${entries}
-    ${data?.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
+  </div>
+  ${entries && data ? `<section aria-label="Listed projects">
+    <p class="record-context">${data.next || params.has('cursor') ? 'Showing ' + data.projects.length + ' on this page. ' : ''}${query.trim() ? 'Name matches first, then matches in the purpose or keywords.' : 'Newest listings first.'}</p>${entries}
+    ${data.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
   </section>` : ''}
   ${showResearch ? morePublicResearch : ''}
   ${canStartProject ? '<p><a href="/projects">Sign in with email to start your own private project</a></p>' : ''}
-  <p><a href="${jsonUrl}">Read these results as JSON</a></p>
-  </main></body></html>`;
+  </main>${publicFooter()}</body></html>`;
 }
 
 export function listingPage(access: Access, csrf: string, state: OwnerListing, feedback?: ListingFeedback, selectedRequest?:string): string {

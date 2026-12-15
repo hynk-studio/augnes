@@ -1,7 +1,7 @@
 import { applicationMode, directoryEnabled, editorIdentity, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import type { PublicRequestView } from './public-requests';
 import { escape } from './page';
-import { publicHeader } from './public-research';
+import { publicHeader, publicFooter, publicMeta } from './public-shell';
 
 const publicHeaders = {
   'Cache-Control':'no-store', 'Content-Type':'text/html; charset=utf-8',
@@ -14,23 +14,39 @@ const summaryLabels = {
   reason:'Why this is needed', evidence:'Selected evidence and uncertainty',
   expected_return:'Expected return / permitted contribution', checking_use:'Who checks the return and decides its use',
 };
-function publicPage(value:PublicRequestView,env:Environment|undefined,canExplore:boolean):string {
+function requestState(value: PublicRequestView): string {
+  if (!value.available) return {
+    expired: 'Publication expired', withdrawn: 'Publication withdrawn',
+    source_unavailable: 'Source unavailable', response_unavailable: 'Response route unavailable',
+  }[value.status];
+  if (value.status === 'stale') return 'Earlier revision · the work has changed';
+  if (value.status === 'answered') return 'Answer received';
+  if (value.reply) return 'For the invited participant';
+  if (value.intake_at_capacity) return 'Application limit reached';
+  return value.intake ? 'Accepting offers' : 'Applications closed';
+}
+
+function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:boolean):string {
+  const canExplore = recipient || !!env && directoryEnabled(env);
   const details=value.available?value:null;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
+  ${publicMeta}<title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
   <link rel="stylesheet" href="/assets/augnes/workspace.css">
-  </head><body>${publicHeader(env,canExplore)}<main class="public-record public-request">
+  </head><body class="public-page">${publicHeader({env,canExplore,recipient})}<main id="main" tabindex="-1" class="public-record public-request">
+  ${canExplore ? '<p><a href="/explore">Explore</a> / Request</p>' : ''}
   ${details?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
   <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
-  <p><strong>Status: ${escape(value.status)}</strong></p>
+  <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
+    ${details ? ` · <a href="#request-terms">${details.intake ? 'How to apply' : 'Return terms'}</a>` : ''}</p>
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
   <h2 id="public-evidence">${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
+  <p class="record-context">The project owner selected this summary. Check its source before relying on it.</p>
   <p class="record-binding"><a href="#request-source">Inspect source revision ${details.source.request.revision}</a></p></section>
   <aside class="record-annotation" aria-labelledby="request-need"><h2 id="request-need">${summaryLabels.need}</h2>
   <p class="note-text">${escape(details.summary.need)}</p><h3>${summaryLabels.reason}</h3><p class="note-text">${escape(details.summary.reason)}</p></aside></div>
-  <section class="record-handoff"><h2>${summaryLabels.expected_return}</h2><p class="note-text">${escape(details.summary.expected_return)}</p>
+  <section class="record-handoff" id="request-terms" tabindex="-1"><h2>${summaryLabels.expected_return}</h2><p class="note-text">${escape(details.summary.expected_return)}</p>
   <h3>${summaryLabels.checking_use}</h3><p class="note-text">${escape(details.summary.checking_use)}</p>
   <p>Publication ends <time>${escape(new Date(details.expires).toISOString())}</time>.</p>
   ${details.reply ? `<h2>Where to return it</h2><p>${escape(details.reply.requirements)}</p>
@@ -52,11 +68,12 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,canExplore
   <p>Status observed <time>${escape(details.observed_at)}</time>.</p></details>
   <aside>${escape(details.boundary)}</aside>`:
   '<p>The publication has ended or its source or response authority is unavailable. No selected material is served here. Contact the project through an independently known route; possession of this URL grants no access.</p>'}
-  </main><footer><a href="/public-requests/${escape(value.id)}.json">Read the same public record as JSON</a>
-  <p>Withdrawal stops this service from serving selected material. It cannot recall copies already shared.</p></footer></body></html>`;
+  <p><a href="/public-requests/${escape(value.id)}.json">Read the same public record as JSON</a></p>
+  <p class="hint">Withdrawal stops this service from serving selected material. It cannot recall copies already shared.</p>
+  </main>${publicFooter()}</body></html>`;
 }
-export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200,env?:Environment,canExplore=env?directoryEnabled(env):false):Response {
-  return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value,env,canExplore),{
+export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200,env?:Environment,recipient=false):Response {
+  return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value,env,recipient),{
     status,headers:{...publicHeaders,...(machine||'error' in value?{'Content-Type':'application/json; charset=utf-8'}:
       {Link:`</public-requests/${value.id}.json>; rel="alternate"; type="application/json"`})},
   });
