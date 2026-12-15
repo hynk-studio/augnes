@@ -1454,7 +1454,10 @@ Your edits and any still-listed selection remain. If the evidence work
 was erased, choose another source.
 Use **Read selected basis together**, review the comparison and preview again.
 Rereading the exact same basis preserves a valid preview. Before a new save
-enters recovery storage, the browser rechecks both works. A pending decision
+enters recovery storage, the browser rechecks both works. If a change is
+confirmed while the browser is recording a new decision locally, the browser
+withdraws that unsent entry. In browsers with Web Locks, another tab opening
+the same work waits for this step to finish. A decision already submitted
 keeps its original recovery record even when the comparison expires.
 
 **Preview current decision** is read-only. **Save current decision** appends one

@@ -167,7 +167,17 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     ['release-wait-note',{package_name:'hall-planning',after_version:'1.0',decision:'Check capacity.',next_check:'Review the next release.'},false],
     ['host-review',{action:'prepare',host:'codex'},true],
   ])await check('newer basis '+(afterAdd?'after':'before')+' journal add via '+route,async()=>{
+    let reader;
     const {prepared,revision,start}=await duringJournalWrite(async()=>{
+      if(afterAdd){
+        // Another tab starts restoring the same work while the unsent row
+        // has been added but is not yet committed. It must never adopt it.
+        const origin=await c.eval('location.origin');
+        reader=await newPage(origin);await navigate(reader,origin+'/');await settled(reader);
+        const id=JSON.stringify(seed.recovery.work_id);
+        await reader.eval(`void run(()=>openWork(${id}))`);
+        await wait(()=>reader.eval(`saved?.work_id===${id}&&busy`),'overlapping journal read');
+      }
       await advanceConsumer();
       if(!input)await c.eval("api('/api/work/'+work+'/exchanges')");
       else{
@@ -176,6 +186,12 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
       }
       assert.equal(await c.eval('journalGate.completed'),0);
     },afterAdd);
+    if(reader){
+      await settled(reader);
+      assert.equal(await reader.eval('saved.revision'),revision);
+      assert(await reader.eval("!reassessmentRows.length&&!reassessmentPending&&$('reassessment-recovery').hidden&&mayLeave()"));
+      await navigate(reader,'about:blank');await c.send('Page.bringToFront');
+    }
     const writes=requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save'));
     assert.equal(writes.length,1);assert.notEqual(JSON.parse(writes[0].body).ticket,prepared.ticket);
     if(!input)assert.equal(await c.eval('consumerHead.revision'),revision+1);
@@ -187,7 +203,7 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     c.handlers.push(accept);
     try{await click(c,'reassessment-close');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(accept),1);}
     const observation=input?{refused_revision:revision}:{observed_revision:revision+1};
-    return {before_revision:revision,...observation,stale_writes:0,stale_journal_entries:0};
+    return {before_revision:revision,...observation,stale_writes:0,stale_journal_entries:0,...(reader?{overlapping_reader_clear:true}:{})};
   });
 
   await check('refused basis before access loss during journal transaction',async()=>{

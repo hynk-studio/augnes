@@ -3,7 +3,13 @@
 let reassessmentView=null,reassessmentPrepared=null,reassessmentEdited=false,reassessmentRows=[],reassessmentPending=null,reassessmentCursor=null;
 let reassessmentEpoch=0,reassessmentJournalActive=false;
 const reassessmentKey=id=>'consumer:'+scope.workspace_id+':'+scope.project_id+':'+id;
-const reassessmentJournal=(id,action,value,canAdd)=>participantJournal(reassessmentKey(id),action,value,canAdd);
+function reassessmentJournal(id,action,value,canAdd){
+  const key=reassessmentKey(id),apply=()=>participantJournal(key,action,value,canAdd);
+  // A new, unsent row can be withdrawn immediately after its transaction
+  // commits. Keep another tab from restoring that intermediate state.
+  // Only serialize the local journal for this work, never a server request.
+  return navigator.locks?.request?navigator.locks.request('augnes:'+key,apply):apply();
+}
 function reassessmentBlocks(){return reassessmentRows.length>0||reassessmentEdited||!!reassessmentPrepared;}
 // Editor replacement and unknown ordinary saves cannot accept a new consumer
 // draft. Reset/journal readback must preserve this lock until exact settlement.
