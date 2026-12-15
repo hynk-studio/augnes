@@ -1452,6 +1452,40 @@ proposed feedback-use change starts from current Augnes under the
 the baseline's ordinary judgment. These are decision-relevant observations, not
 mandatory new arms, a separate study or additional acceptance gates.
 
+##### Corrections across dependent outputs
+
+For [L1 re-entry](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#next-p3p4--current-understanding-guided-work-and-result-informed-re-entry),
+score a decision separately from the facts each output uses. In the
+[selective report fixture](../../scripts/fixtures/experience-use/selective-expectations.json),
+correcting one duration raises the intermediate total from 7,500 to 8,500 ms
+and the three-batch projection from 22,500 to 25,500 ms. The independent
+reservation fee stays at 12,000 cents.
+
+In a proposed paired exercise, ask for a current report and a planning note
+that quotes the projection and says whether it fits a given limit. At 30,000 ms
+the decision holds. At 24,000 ms it reverses. Both notes need the new figure.
+The limits apply only to this exercise. A display annotation alone should
+preserve the calculation. If the original has been superseded and the new
+duration is unavailable, leave the projection and decision open unless other
+evidence resolves them. Preserve the independently supported fee.
+
+Fix the goal, permitted effects and expected final state before each run.
+Expose the change through ordinary sources after the initial outputs exist.
+Keep the affected fields and expected actions with the evaluator. Distinguish
+discovery, reading the right revision, assessing applicability and updating
+each output. At the executor's stop, reopen the saved results and check them
+against the original obligations. Preserve earlier revisions as history.
+
+Report whole cases meeting all requirements alongside missed corrections,
+unnecessary edits, errors carried forward and premature completion claims.
+Credit deferral only where the task allows it. Keep unobserved effects unknown
+and record any human or checker intervention separately. For added value,
+compare with current Augnes and a capable source-linked note under matched
+access and total budgets. A corrected starting state can help diagnose
+upstream errors. [HandsOffBench](https://arxiv.org/abs/2612.01122v1) (Appendices H–J)
+motivates these contrasts. Its history comparison covered three projects
+with one model and gives no estimate of Augnes benefit.
+
 ### Question-specific model evidence
 
 For [Anticipate](./01_AUGNES_VNEXT_MASTERPLAN.md#anticipate), assess whether a
