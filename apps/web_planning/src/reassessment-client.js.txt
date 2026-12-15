@@ -56,8 +56,11 @@ function invalidateCurrentUse(record){
   if(saved?.revision<record.revision){
     $('context-view').replaceChildren();
     openedResume=null;
-    $('work-record').querySelector('.record-resume')?.replaceWith(recordElement('p',
-      'A decision was saved at revision '+record.revision+'. Finish your draft and refresh the saved version to see the latest next action.'));
+    const panel=$('work-record');
+    panel.querySelector('.record-resume')?.remove();
+    panel.querySelector('.resume-stale')?.remove();
+    panel.prepend(recordElement('p','The editor is based on revision '+saved.revision+
+      '. A decision was saved at revision '+record.revision+'. Finish your draft and refresh the saved version to see the latest next action.','resume-stale'));
   }
   if(!exchangeState||exchangeState.head.revision>=record.revision)return;
   const {use,decision}=record.return_reassessment;

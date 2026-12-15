@@ -227,8 +227,13 @@ function openResumeFile(row,link,file,kind){
   addOriginalFileReader(row,file,null,{runRead:read,label:kind+' '+file.name});
 }
 async function showOwnerRecord(head,citation=null){
-  const resume=head && openedResume && openedResume.head.work_id===head.work_id && openedResume.head.fingerprint===head.fingerprint ? openedResume : null;
-  const options={workingSource:showWorkingSource,resume,openFile:openResumeFile};
+  // An unavailable citation can open the editor record later. Look up its
+  // Resume data then, since a decision may have retired the old selection.
+  const options={workingSource:showWorkingSource,openFile:openResumeFile,
+    get resume(){
+      return head && openedResume?.head.work_id===head.work_id && openedResume.head.fingerprint===head.fingerprint ? openedResume : null;
+    }
+  };
   const panel=$('work-record');
   panel.replaceChildren();
   panel.hidden=!head;

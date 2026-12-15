@@ -366,6 +366,13 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   const second=await c.eval('reassessmentPrepared.payload.return_reassessment');
   assert.equal(second.use.fingerprint,plan.fingerprint);assert.equal(second.decision,'retained');
   assert.equal(second.rationale,'The ratio matches the catering list.');assert.equal(second.limits,'');assert.equal(second.reported_check,'');
+  // A failed read of an older citation leaves a button that can reopen
+  // the editor record. It must not bring back superseded Resume links.
+  const citation={work_id:before.work,...before.base,source_ref:before.notes[0].source_ref};
+  c.beforeRequest={path:'/api/work/'+before.work+'/history',method:'GET',unavailable:true};
+  await c.eval(`location.hash=recordNoteHash(${JSON.stringify(citation)})`);
+  await wait(()=>c.eval("$('work-record').innerText.includes('Read current revision')"),'citation fallback available');
+  await settled(c);assert.equal(c.beforeRequest,null);
   // Editing during the acknowledged read must keep the old editing base.
   // The separate read-only exchange refresh can still check the new decision.
   const hold=await barrier(c,'/api/work/'+before.work);
@@ -375,6 +382,8 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert(await c.eval("$('exchange-refresh').checkVisibility()"));
   await click(c,'exchange-refresh');await settled(c);
   assert.match(await c.eval(current(plan.revision)+'.innerText'),/The ratio matches the catering list/);
+  await inPanel(c,'work-record','Read current revision '+ended.revision);
+  assert(await c.eval("!!$('work-record').querySelector('.record-handoff')&&!!$('work-record').querySelector('.resume-stale')"));
   assert(await c.eval("!openedResume&&!$('work-record').querySelector('.record-resume')"));
   assert.equal(await c.eval("$('release-wait-package').value"),packageDraft);
   assert.equal(await c.eval("$('goal').value"),'Still drafting the catering plan.');
