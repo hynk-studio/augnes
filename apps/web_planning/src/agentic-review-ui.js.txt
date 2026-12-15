@@ -807,17 +807,19 @@ restore().catch(() => {
   el('review-receipt').dataset.state = 'warning';
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
 }).finally(() => {
+  // Capture the reader's position before revealing controls. A layout read
+  // after reveal can itself scroll to the fragment while leaving it closed.
+  const hash = location.hash;
+  const follow = ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current']
+    .includes(hash) && scrollY === 0 && document.activeElement === document.body;
   el('review-actions').hidden = false;
   el('review-agent').hidden = false;
   el('review-interactive').hidden = false;
   el('resume-link').hidden = false;
   el('review-fallback').hidden = true;
-  // A fragment in the initially hidden controls may have missed native scrolling.
-  // Respect an intervening navigation, scroll or focus change during restore.
-  if (scrollY === 0 && document.activeElement === document.body &&
-      ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current'].includes(location.hash)) {
+  if (follow) {
     // A fresh visit to a prior selection must not start a comparison.
-    const target = location.hash === '#review-current' ? section : el(location.hash.slice(1));
+    const target = hash === '#review-current' ? section : el(hash.slice(1));
     const destination = target.closest('details') ?? target;
     if (destination instanceof HTMLDetailsElement) destination.open = true;
     const control = target instanceof HTMLDetailsElement ? target.querySelector('summary') : target;

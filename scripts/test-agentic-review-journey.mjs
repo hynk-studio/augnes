@@ -291,7 +291,9 @@ test('public evidence and peer review travel into an authorized project revision
     const methodDigest=await graphDigest(page,homeGraph);
     const peerDigest=await graphDigest(page,peerRequests[1].id);
     stale=await publicTab(owner);
-    await stale.send('Page.navigate',{url:a+study});
+    await stale.send('Page.navigate',{url:a+study+'#review-file'});
+    await ready(stale,'document.querySelector("#review-file-input")?.checkVisibility()', 'direct link opens the review file controls');
+    assert.equal(await stale.eval('document.querySelectorAll("#review-proposals input").length'),0);
     await click(stale,'#review-check');
     await click(stale,'#review-proposals input[value="pooled-trend"]');
     assert.equal(await stale.eval('document.querySelectorAll("#review-proposals input:checked").length'),1);

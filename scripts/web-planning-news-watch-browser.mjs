@@ -40,6 +40,8 @@ async function checkPublicDraft(browser, server, origin) {
     assert(publicLinks.includes(new URL(url, origin).href), 'public editor and agent discovery share the continuation links');
   }
   await fill(page, {'#question': html.question, '#source': html.source, '#trigger': html.trigger});
+  await page.send('Page.bringToFront');
+  await ready(page, 'document.hasFocus()', 'public draft tab receives keyboard focus');
   for (const name of ['question','source','trigger']) {
     await page.eval(`document.getElementById('${name}').focus()`);
     assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#edition-preview .editing"),s=>s.dataset.field)'),[name]);
