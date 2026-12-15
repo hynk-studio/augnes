@@ -85,6 +85,7 @@ async function checkSavedSelection(page, other, root, filename) {
   await click(page,'#review-save');
   await ready(page,'!document.querySelector("#review-save").disabled','resaved the same selection');
   assert.match(await readText(page,'#review-receipt'),/version 2/);
+  assert.doesNotMatch(await readText(page,'#review-status'),/No changes saved/i, 'the earlier resume message must not contradict a save');
   const dir=path.join(root,'resumed');
   await mkdir(dir);
   await downloadBrowserFiles(page,dir,[filename],waitFor,()=>click(page,'#review-download'),'resumed review JSON');

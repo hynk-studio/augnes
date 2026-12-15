@@ -5,6 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
+import { draftClaims } from '../apps/web_planning/src/palmer-review-basis.mjs';
+import { escape } from '../apps/web_planning/src/page.ts';
 import { renderPublicResearch } from '../apps/web_planning/src/public-research.ts';
 import { buildCloudflarePlanning, bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { accessSimulation, dispatchNavigation, startLocal } from './web-planning-local-runtime.mjs';
@@ -319,6 +321,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await across(review.manifest, {method:'OPTIONS', headers:{'Access-Control-Request-Headers':'Authorization'}})).status, 403);
     const firstHome = await (await visit('/')).text();
     const studyHtmlWithPlot = await study.text();
+    for (const claim of draftClaims) assert(studyHtmlWithPlot.includes(escape(claim.text)), 'the initial HTML includes each claim without running the client');
     const csv = await (await visit('/agentic/penguins.csv')).text();
     const plot = renderPalmerPlot(csv);
     assert(plot && studyHtmlWithPlot.includes(plot) && firstHome.includes(plot));

@@ -280,7 +280,7 @@ async function restore() {
   try { store = await openStore(); }
   catch {
     el('review-save').textContent = 'Download this comparison';
-    el('review-save-help').textContent = 'Browser storage is unavailable. Keep the downloaded JSON file to resume your review.';
+    el('review-save-help').textContent = 'Browser storage is unavailable. Download the JSON to read and check your review later.';
     el('review-receipt').textContent = 'Browser storage is unavailable. You can still check the measurements and download a review.';
     return;
   }
@@ -315,7 +315,7 @@ async function read(resume) {
     el('review-run').hidden = true;
     showComparison(resume ? resume.review.claims.map(claim => claim.id) : prior);
     status('CSV verified · Eight fits calculated in this browser. ' + (resume
-      ? 'Selection restored from version ' + resume.revision + '. No changes saved.'
+      ? 'Restored the selection from version ' + resume.revision + '.'
       : 'Choose which claims to keep in your review.'), 'verified');
   } catch (error) {
     packet = comparisons = null; reviewer = null; inference = null;
@@ -571,7 +571,6 @@ async function openReviewFile() {
 
 el('review-file-input').addEventListener('change',openReviewFile);
 el('review-file-retry').addEventListener('click',openReviewFile);
-el('review-draft').replaceChildren(...draftClaims.map(claim => node('li', claim.text)));
 el('review-check').addEventListener('click', () => read());
 el('review-resume').addEventListener('click', () => read(latest));
 el('review-ask').addEventListener('click', ask);
@@ -608,6 +607,8 @@ restore().catch(() => {
   needsReload = true;
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
 }).finally(() => {
+  el('review-actions').hidden = false;
+  el('review-agent').hidden = false;
   el('review-interactive').hidden = false;
   el('resume-link').hidden = false;
   el('review-fallback').hidden = true;

@@ -2,6 +2,7 @@ import {projectEntryEnabled, type Environment} from './access';
 import { reviewConfiguration, studyPath } from './agentic-review-site';
 import { modelConnectionSettings } from './model-connection-settings';
 import { escape } from './page';
+import { draftClaims } from './palmer-review-basis.mjs';
 
 export function penguinReviewSection(env:Environment, sourceRevision:string) {
   const {model,peerUrl}=reviewConfiguration(env);
@@ -13,10 +14,10 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
       <p><strong>In this browser</strong> Check two draft claims against the original CSV. This calculates two pooled fits and six group fits without a model.</p>
       <p><strong>In the published study</strong> Editors also tried all 512 ways of assigning the nine missing sex labels. <a href="#editorial-review">Read that separate check</a>.</p>
     </div>
-    <p id="review-fallback">If the review controls don’t load, <a href="#repeat">repeat the comparison from the CSV</a>.</p>
-    <div id="review-interactive" hidden>
-      <div class="review-intro">
-        <div><h3>Example draft to check</h3><ol id="review-draft"></ol>
+    <div class="review-intro">
+      <div><h3>Example draft to check</h3>
+        <ol id="review-draft">${draftClaims.map(claim => '<li>' + escape(claim.text) + '</li>').join('')}</ol>
+        <div id="review-actions" hidden>
           <p id="review-choice" hidden></p>
           <div class="public-actions">
             <button id="review-resume" class="primary" type="button" aria-describedby="review-choice" hidden>Resume saved selection</button>
@@ -24,16 +25,19 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
           </div>
           <p id="review-status" role="status" aria-live="polite"></p>
         </div>
-        <div>
-          <h3>Optional agent review</h3>
-          ${modelConnectionSettings()}
-          <div id="review-model-option" hidden><p id="review-route" aria-live="polite"></p>
-            ${peerUrl?'<p>The browser asks before contacting the reviewing site.</p>':''}
-            <button id="review-ask" type="button" aria-describedby="review-route" disabled>Ask an agent to review</button></div>
-          <details id="review-run" hidden><summary>Agent activity</summary><ol id="review-events"></ol></details>
-          <button type="button" id="review-local" hidden>Continue with the local comparison</button>
-        </div>
       </div>
+      <p id="review-fallback">If the review controls don’t load, <a href="#repeat">repeat the comparison from the CSV</a>.</p>
+      <div id="review-agent" hidden>
+        <h3>Optional agent review</h3>
+        ${modelConnectionSettings()}
+        <div id="review-model-option" hidden><p id="review-route" aria-live="polite"></p>
+          ${peerUrl?'<p>The browser asks before contacting the reviewing site.</p>':''}
+          <button id="review-ask" type="button" aria-describedby="review-route" disabled>Ask an agent to review</button></div>
+        <details id="review-run" hidden><summary>Agent activity</summary><ol id="review-events"></ol></details>
+        <button type="button" id="review-local" hidden>Continue with the local comparison</button>
+      </div>
+    </div>
+    <div id="review-interactive" hidden>
       <div id="review-results" hidden>
         <details open class="review-table"><summary>Recalculated measurements</summary>
           <table id="review-fits" class="measurements"><caption>Body mass change per additional millimetre of bill depth</caption>
@@ -42,7 +46,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
         <div>
           <fieldset id="review-selection"><legend>Choose at least one claim to save</legend><div id="review-proposals"></div></fieldset>
           <dl id="review-followup"><dt>Next question</dt><dd id="review-next"></dd><dt>Recheck when</dt><dd id="review-recheck"></dd></dl>
-          <p id="review-save-help" class="hint">Only selected claims go into the saved review. Saving updates the latest version in this browser. The published study and project records stay unchanged.</p>
+          <p id="review-save-help" class="hint">Saving keeps all eight fits and only the claims you select. It updates the latest review in this browser. The published study and project records stay unchanged.</p>
           <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save reviewed comparison</button>
         </div>
       </div>
@@ -53,7 +57,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
         <p role="status" id="review-download-status"></p>
         <p>The file contains the saved selection shown above. To hand it over, send the JSON and this <a href="${studyPath}#review-file-input">link to open the file</a>.</p></div>
       <details id="review-file"><summary>Open a review file</summary>
-        <p>Read a file without replacing your saved review. Measurements can be checked here. Wording and authorship are reported by the file.</p>
+        <p>Opening a file leaves your saved review unchanged. Even a review of one claim can include all eight fits. Only measurements are checked here. The file reports wording and authorship.</p>
         <label for="review-file-input">Review JSON from a previous session</label>
         <input type="file" id="review-file-input" accept="application/json,.json">
         <p id="review-file-status" role="status"></p>
