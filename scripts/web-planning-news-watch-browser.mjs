@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
@@ -51,7 +51,16 @@ async function checkPublicDraft(browser, server, origin) {
     assert.equal(values.length, 0);
     return markdown;
   }
-  assert.equal(await readFile(path.join(root, html.filename), 'utf8'), completedMarkdown(html));
+  const completed = await readFile(path.join(root, html.filename), 'utf8');
+  assert.equal(completed, completedMarkdown(html));
+  assert.equal(await page.eval('document.querySelector("#edition-preview").textContent'), completed);
+  assert(await page.eval('document.querySelector("#draft-status").textContent.includes(document.querySelector("#edition").dataset.filename)'));
+  await fill(page, {'#source': '   '});
+  assert.equal(await readText(page, '#draft-status'), '');
+  await click(page, '#edition button[type=submit]');
+  assert(await page.eval('document.querySelector("#source").validity.customError'));
+  await fill(page, {'#source': html.source});
+  assert(await page.eval('document.querySelector("#edition").checkValidity()'));
   await writeFile(path.join(root, json.filename), completedMarkdown(json).replaceAll('\n', '\r\n'), {flag: 'wx'});
   return {html, json, blank: draft.markdown, page};
 }
@@ -172,7 +181,16 @@ async function openRuleCitation(page, href) {
   const debug = 'http://' + new URL(page.ws.url).host;
   const targets = () => fetch(debug + '/json/list').then(response => response.json());
   const before = new Set((await targets()).map(target => target.id));
-  await click(page, '#news-watch-context a', 'Open editorial rules · revision 1');
+  // A script-only click can be blocked on a new-tab link. Use the keyboard
+  // on the rendered citation and still require its exact historical address.
+  await page.send('Page.bringToFront');
+  await ready(page, '!busy && document.querySelector("#news-watch-context a")?.checkVisibility()', 'visible rules citation');
+  assert.equal(await readText(page, '#news-watch-context a'), 'Open editorial rules · revision 1');
+  await page.eval('document.querySelector("#news-watch-context a").focus()');
+  assert(await page.eval('document.activeElement.matches("#news-watch-context a")'));
+  for (const type of ['keyDown', 'keyUp']) {
+    await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+  }
   for (let attempt = 0; attempt < 150; attempt++) {
     if (await page.eval('location.href') === href) return page;
     const opened = (await targets()).find(target => !before.has(target.id) && target.url === href);
@@ -287,9 +305,13 @@ async function checkFirstFileRoles(page, story, originalText) {
 
 async function checkReattribution(page, story, originalText, projectAuthor) {
   await openNewsWatch(page);
+  // Keep the original basename even on hosts where article.md already
+  // occupies the same case-insensitive path in the fallback preview.
+  await mkdir(path.join(root, 'reattribution'));
   const pickedName = 'Article.MD', archiveName = 'article-original.md';
-  await writeFile(path.join(root, pickedName), originalText, {flag: 'wx'});
-  await chooseDraftFile(page, pickedName);
+  const relativePath = path.join('reattribution', pickedName);
+  await writeFile(path.join(root, relativePath), originalText, {flag: 'wx'});
+  await chooseDraftFile(page, relativePath);
   await ready(page, 'document.querySelector("#news-watch-draft-source").value === ' + JSON.stringify(story.source), 'second draft preview');
   await fill(page, {'#news-watch-title': 'Attribution for a renamed original'});
   await click(page, '#news-watch-story button[type=submit]', 'Create article');
