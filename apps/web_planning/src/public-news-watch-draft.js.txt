@@ -1,6 +1,24 @@
 const form = document.getElementById('edition');
-const template = document.getElementById('article');
+const preview = document.getElementById('edition-preview');
+const fields = Array.from(preview.querySelectorAll('[data-field]'), slot => ({
+  slot, prompt: slot.textContent, field: form.elements.namedItem(slot.dataset.field),
+}));
+
+function updatePreview() {
+  for (const {slot, prompt, field} of fields) {
+    const answer = field.value.trim();
+    slot.textContent = answer || prompt;
+    slot.classList.toggle('prompt', !answer);
+  }
+}
 const downloadStatus = document.getElementById('draft-status');
+
+// Leave the Markdown text (including its line breaks) untouched.
+function highlightField(active) {
+  for (const {slot, field} of fields) slot.classList.toggle('editing', field === active);
+}
+form.addEventListener('focusin', event => highlightField(event.target));
+form.addEventListener('focusout', event => highlightField(event.relatedTarget));
 
 document.getElementById('continue-in-project').addEventListener('click', event => {
   const target = event.currentTarget.target;
@@ -13,22 +31,20 @@ document.getElementById('continue-in-project').addEventListener('click', event =
 form.addEventListener('input', event => {
   event.target.setCustomValidity('');
   downloadStatus.textContent = '';
+  updatePreview();
 });
 
 form.addEventListener('submit', event => {
   event.preventDefault();
-  const article = template.content.cloneNode(true);
-  for (const slot of article.querySelectorAll('[data-field]')) {
-    const field = form.elements.namedItem(slot.dataset.field);
-    const answer = field.value.trim();
-    if (!answer) {
+  for (const {field} of fields) {
+    if (!field.value.trim()) {
       field.setCustomValidity('Enter an answer before downloading your draft.');
       field.reportValidity();
       return;
     }
-    slot.textContent = answer;
   }
-  const file = new Blob([article.textContent], {type: 'text/markdown;charset=utf-8'});
+  updatePreview();
+  const file = new Blob([preview.textContent], {type: 'text/markdown;charset=utf-8'});
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
@@ -37,7 +53,11 @@ form.addEventListener('submit', event => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  downloadStatus.textContent = 'Open the Markdown in your editor or choose Continue in a project below.';
+  downloadStatus.textContent = 'Download requested. Check your downloads for ' + form.dataset.filename +
+    '. Open it in your editor or choose Continue in a project.';
 });
 
-form.hidden = false;
+document.getElementById('preview-title').textContent = 'Markdown preview';
+window.addEventListener('pageshow', updatePreview);
+updatePreview();
+form.querySelector('fieldset').disabled = false;

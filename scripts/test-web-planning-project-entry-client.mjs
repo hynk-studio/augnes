@@ -232,10 +232,24 @@ export async function checkProjectEntryClient(){
     removeItem:key=>tab.delete(key),
   };
   function publicLink(sessionStorage) {
-    const link={target:'',addEventListener(type,handler){this['on'+type]=handler;}};
-    new vm.Script(draftClient).runInNewContext({sessionStorage,document:{
-      getElementById:id=>id==='continue-in-project'?link:{addEventListener(){}},
-    }});
+    const target=()=>({addEventListener(type,handler){this['on'+type]=handler;}});
+    const link={...target(),target:''}, window=target();
+    const fields={disabled:true}, question={value:'',setCustomValidity(){}};
+    const slot={dataset:{field:'question'},textContent:'[Question]',classList:{toggle(){}}};
+    const form={...target(),querySelector:name=>name==='fieldset'?fields:null,
+      elements:{namedItem:name=>name==='question'?question:null}};
+    const elements={
+      'continue-in-project':link,edition:form,'draft-status':{},'preview-title':{},
+      'edition-preview':{querySelectorAll:name=>name==='[data-field]'?[slot]:[]},
+    };
+    new vm.Script(draftClient).runInNewContext({sessionStorage,window,document:{getElementById:id=>elements[id]}});
+    assert.equal(fields.disabled,false);
+    question.value='What changed?';
+    form.oninput({target:question});
+    assert.equal(slot.textContent,question.value);
+    question.value='';
+    window.onpageshow();
+    assert.equal(slot.textContent,'[Question]','a history restore refreshes the preview without saving a draft');
     return event=>link.onclick({button:0,currentTarget:link,...event});
   }
   const click=publicLink(storage);

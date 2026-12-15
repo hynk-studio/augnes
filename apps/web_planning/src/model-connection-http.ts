@@ -1,8 +1,8 @@
 import type {Environment} from './access';
 import {modelOriginsMeta, modelSettingsPath} from './model-connection-policy';
 import {modelConnectionSettings} from './model-connection-settings';
-import {publicHeader} from './public-research';
-import {style} from './page';
+import {publicFooter, publicHeader, publicMeta} from './public-shell';
+import {publicStyle} from './public-style';
 import session from './model-connection-session.js.txt?raw';
 import otari from './model-connection-otari.js.txt?raw';
 import settings from './model-connection-settings.js.txt?raw';
@@ -23,7 +23,7 @@ const secureHeaders = {
   'X-Frame-Options': 'DENY', 'X-Web-Planning-Response': '1',
 };
 
-export function modelConnectionResponse(request: Request, url: URL, env: Environment, hasStudy: boolean): Response | undefined {
+export function modelConnectionResponse(request: Request, url: URL, env: Environment, hasStudy: boolean, {recipient = false} = {}): Response | undefined {
   if (url.pathname !== modelSettingsPath && !url.pathname.startsWith(base)) return;
   if (url.origin !== env.APP_ORIGIN) return new Response(null, {status: 403, headers: secureHeaders});
   if (!['GET', 'HEAD'].includes(request.method))
@@ -41,17 +41,18 @@ export function modelConnectionResponse(request: Request, url: URL, env: Environ
       body = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Connect Otari · Augnes</title><p>Returning to your model connection…</p><script type="module" src="/model-connections/otari.js"></script></html>';
     } else {
       body = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        + modelOriginsMeta(env) + '<title>Model connections · Augnes</title><link rel="stylesheet" href="/model-connections/style.css"></head><body>'
-        + publicHeader(env, hasStudy) + '<main class="public-record model-settings-page"><h1>Model connections</h1>'
+        + publicMeta + modelOriginsMeta(env) + '<title>Model connections · Augnes</title><link rel="stylesheet" href="/model-connections/style.css"></head><body class="public-page">'
+        + publicHeader({env, canExplore:hasStudy, active:'settings', recipient}) + '<main id="main" tabindex="-1" class="public-record model-settings-page"><h1>Model connections</h1>'
+        + '<p class="public-lead">Choose a preference for this tab. Authorize any external connection on the page where you use it.</p>'
         + modelConnectionSettings('preferences')
         + (hasStudy ? '<p><a href="/research/palmer-penguins#model-connections">Use a model in the Palmer research review</a></p>' : '')
-        + '<script type="module" src="/model-connections/settings.js"></script></main></body></html>';
+        + '<script type="module" src="/model-connections/settings.js"></script></main>' + publicFooter() + '</body></html>';
     }
   } else {
     if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin)
       return new Response(null, {status: 403, headers});
     if (url.pathname === base + 'style.css') {
-      body = style + panelStyle;
+      body = publicStyle + panelStyle;
       headers.set('Content-Type', 'text/css; charset=utf-8');
     } else {
       body = scripts.get(url.pathname.slice(base.length));

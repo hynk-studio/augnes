@@ -10,9 +10,10 @@ import { requestText } from './request-json';
 import { rememberWorkspaceVisit, workspaceVisitCookie } from './workspace-home';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
-import { browseDirectoryLink, directoryResponse, publicEntry, publicEntryPath, researchResponse } from './project-directory-http';
+import { browseDirectoryLink, directoryResponse, palmerPlot, publicEntry, researchResponse } from './project-directory-http';
 import { exploreSearch } from './public-explore';
-import { publicBrowseHeader, publicResearchHome, publicSpecimen } from './public-research';
+import { otherStudies, workbench } from './public-research';
+import { isDocumentRequest, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
@@ -112,25 +113,52 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       if(${pattern}.test(location.hash))event.formData.set('location',location.hash);
     });
   </script>`:'';
-  const loginForm='<form method="post" action="'+action+'"><button>'+button+'</button></form>'+capture;
+  const loginForm='<form method="post" action="'+action+'"><button class="primary">'+button+'</button></form>'+capture;
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
-  const body=entry ? `<div class="entry-feature"><div><h1>${entry.title}</h1><p>${entry.description}</p>
-    <ul class="entry-routes" aria-label="Ways to use Augnes">
-      <li><a href="#public-research">Explore public evidence</a></li>
-      <li><a href="${entry.news_watch.html}">${entry.news_watch.goal}</a></li>
-      ${entry.open_requests ? `<li><a href="${entry.open_requests.html}" aria-describedby="request-status">Find work to contribute to</a>
-        <div id="request-status">${entry.open_requests.message}</div></li>` : ''}
-      <li><a href="${entry.private_work.url}">Sign in to return to your work</a></li>
-    </ul>
-    ${exploreSearch(!!entry.directory)}</div>${publicSpecimen}</div>
-    ${publicResearchHome}${entry.directory ? browseDirectoryLink : ''}
-    <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
-    <p>Use the email for your project or invitation.</p>${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}${loginForm}</section>
-    <p><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a></p>`
-    : '<h1>'+title+'</h1>'+homeLink+loginForm;
-  return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
-    (entry?.title??title)+' · Augnes</title>'+alternate+'<link rel="stylesheet" href="/auth/style.css"></head><body>'+publicBrowseHeader+'<main class="public-entry">'+
-    body+signInHelp+'</main></body></html>',
+  const body = entry ? `
+    <div class="entry-intro">
+      <div><h1>${entry.title}</h1><p>${entry.description}</p></div>
+      <div><p class="entry-prompt">Start with public work</p>
+      <ul class="entry-routes" aria-label="Public activities">
+        <li><a class="action-link" href="${entry.featured_example.url}">Review a study</a></li>
+        <li><a href="${entry.news_watch.html}">${entry.news_watch.goal}</a></li>
+      </ul>
+      <div class="entry-access">
+        ${entry.open_requests ? `<div><a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a>
+          <span id="request-status">${entry.open_requests.message}</span></div>` : ''}
+        <a href="${entry.private_work.url}">Return to private work</a>
+      </div></div>
+    </div>
+    ${workbench(palmerPlot)}
+    <div class="public-split">
+      ${otherStudies}
+      <section><h2>Find public work</h2>${exploreSearch(!!entry.directory)}</section>
+    </div>
+    <div class="public-split">
+      ${entry.directory ? browseDirectoryLink : ''}
+      <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
+        <p>Use the email for your project or invitation.</p>
+        ${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}
+        ${loginForm}${signInHelp}
+      </section>
+    </div>
+    <section class="agent-entry" aria-labelledby="agents">
+      <h2 id="agents" tabindex="-1">For agents</h2>
+      <div><p>Start with the public index. Follow a study to its sources or a request to its terms. Keep the source revision and the next question with any review you pass on.</p>
+      <div class="public-actions"><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
+        <a href="/explore.json" type="application/json">Explore results (JSON)</a>
+        <a href="${entry.assistant_connections.url}" type="application/json">Assistant connections (JSON)</a></div></div>
+    </section>`
+    : `<p class="record-context">Private workspace</p><h1>${title}</h1>
+      ${failureStatus ? '<p>Try again with the same email. If you followed a private link, reopen it after signing in.</p>'
+        : action.startsWith('/auth/login') ? '<p>Use the email for your project or invitation. The project owner controls access to private files.</p>' : ''}
+      ${homeLink}${loginForm}${signInHelp}`;
+  const mast = publicHeader({recipient:true, active:entry ? 'home' : 'workspace'});
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry?.title ?? title} · Augnes</title>
+    ${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
+    ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
+    ${publicFooter()}</body></html>`,
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
       ...(nonce ? {'Content-Security-Policy':headers['Content-Security-Policy']+`; script-src 'nonce-${nonce}'`} : {}),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
@@ -138,7 +166,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
 async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
   if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
-    betaEnabled(env)?'Sign in to Augnes':'Sign in to see shared work';
+    betaEnabled(env)?'Sign in to your workspace':'Sign in to see shared work';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
     undefined,path==='/'?await publicEntry(env):undefined,locationPattern(path));
 }
@@ -164,7 +192,7 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   const env=recipientEnvironmentForOrigin(bindings,url.origin);
   if(!env)return denied(403);
   if(!sharedHomeEnabled(env))return denied(503);
-  const modelSettings=modelConnectionResponse(request,url,env,true);
+  const modelSettings=modelConnectionResponse(request,url,env,true,{recipient:true});
   if(modelSettings)return modelSettings;
   const researchAgent=await agenticReviewResponse(request,url,env);
   if(researchAgent)return researchAgent;
@@ -241,6 +269,10 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
     auth.claims.iss!==env.WORKOS_ISSUER){
     const requestedEntry=path+url.search;
     if(request.method==='GET' && entryPath(requestedEntry,env))return signin(requestedEntry,env);
+    // Keep the same refusal and avoid suggesting whether a private resource exists.
+    if (isDocumentRequest(request) && !path.endsWith('.json') &&
+        !/^\/(api|mcp|auth|\.well-known|assets)(\/|$)/.test(path))
+      return new Response(publicErrorPage(401, true), {status:401, headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
     return denied(401);
   }
   const result=path===mcpConnectionsPath

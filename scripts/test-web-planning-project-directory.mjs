@@ -4,9 +4,12 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
+import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
+import { draftClaims } from '../apps/web_planning/src/palmer-review-basis.mjs';
+import { escape } from '../apps/web_planning/src/page.ts';
 import { renderPublicResearch } from '../apps/web_planning/src/public-research.ts';
 import { buildCloudflarePlanning, bundleWebPlanning, webRoot } from './build-web-planning.mjs';
-import { accessSimulation, startLocal } from './web-planning-local-runtime.mjs';
+import { accessSimulation, dispatchNavigation, startLocal } from './web-planning-local-runtime.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { checkFirstContributor } from './web-planning-first-contributor-checks.mjs';
@@ -213,7 +216,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(page.includes(intake.message));
       const main = page.split(/<main\b[^>]*>/)[1];
       const targets = [...main.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].slice(0,4).map(match => match[1]);
-      assert.deepEqual(targets, ['#public-research', entry.news_watch.html, intake.html, entry.private_work.url]);
+      assert.deepEqual(targets, [entry.featured_example.url, entry.news_watch.html, intake.html, entry.private_work.url]);
+      assert(page.includes(entry.description), 'the human and machine entry points describe the same public work');
       assert.equal(entry.private_work.sign_in, 'verified_email');
       assert(page.includes('id="' + new URL(entry.private_work.url, publicOrigin).hash.slice(1) + '"'));
       const listing = await visit(intake.json);
@@ -316,6 +320,13 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await across(review.manifest, {headers:{Cookie:'synthetic=1'}})).status, 403);
     assert.equal((await across(review.manifest, {method:'OPTIONS', headers:{'Access-Control-Request-Headers':'Authorization'}})).status, 403);
     const firstHome = await (await visit('/')).text();
+    const studyHtmlWithPlot = await study.text();
+    for (const claim of draftClaims) assert(studyHtmlWithPlot.includes(escape(claim.text)), 'the initial HTML includes each claim without running the client');
+    const csv = await (await visit('/agentic/penguins.csv')).text();
+    const plot = renderPalmerPlot(csv);
+    assert(plot && studyHtmlWithPlot.includes(plot) && firstHome.includes(plot));
+    assert.equal(renderPalmerPlot(csv.replace('Adelie', 'Gentoo')), '', 'changed measurements cannot inherit the published plot');
+    assert(studyHtmlWithPlot.includes('href="/agentic/penguins.csv"'));
     const directoryLink = firstHome.match(/<a href="([^"]+)">Browse public projects<\/a>/)?.[1];
     assert(directoryLink, 'the ordinary signed-out home offers the directory');
     const exploreResponse=await server.mf.dispatchFetch(publicOrigin+'/explore',{redirect:'manual'});
@@ -360,6 +371,25 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       '/explore?open=0&utm_medium=email', '/explore?utm_unknown=x']) {
       assert.deepEqual(await success(await visit(route), 400), {error:'invalid_directory_query'});
     }
+    // Only a document navigation gets recovery links. A programmatic read
+    // of the same address still returns its original error and HTTP status.
+    const navigate = route => dispatchNavigation(server, publicOrigin + route, {
+      headers: {'Sec-Fetch-Mode':'navigate', Accept:'text/html'},
+    });
+    for (const [route, status] of [['/explore?open=0',400], ['/public-projects?q=a&q=b',400],
+        ['/research/unknown',401], ['/public-requests/'+randomUUID(),404]]) {
+      const doc = await navigate(route);
+      assert.equal(doc.status, status);
+      assert.equal(doc.headers.get('set-cookie'), null);
+      assert.match(doc.headers.get('content-type'), /^text\/html/, route);
+      const recovery = await doc.text();
+      assert(recovery.includes('href="/explore"') && recovery.includes('href="/"'));
+      const service = await visit(route);
+      assert.equal(service.status, status);
+      assert.match(service.headers.get('content-type'), /^application\/json/);
+      assert((await service.json()).error);
+    }
+    assert.match((await navigate('/explore.json?open=0')).headers.get('content-type'), /^application\/json/);
     const catalogue=async suffix=>success(await visit('/explore.json'+suffix));
     const studySearch=await catalogue('?q=bills');
     assert.deepEqual(studySearch.studies.map(study=>study.url),['/research/palmer-penguins']);
@@ -401,13 +431,16 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       const selected = view.featuredResearchExample;
       assert.equal(selected.url, link);
       assert.match(selected.finding, result);
-      assert(view.publicResearchHome.includes(selected.question) && view.publicResearchHome.includes(selected.finding));
+      const home = view.workbench('') + view.otherStudies;
+      assert(home.includes(selected.question) && home.includes(selected.finding));
       const linkLabel = view.featuredEvidenceLink.match(/>([^<]+)<\/a>/)?.[1];
       assert.match(linkLabel, subject);
-      assert(view.publicResearchHome.includes(view.featuredEvidenceLink));
+      assert(home.includes(view.featuredEvidenceLink));
       assert(view.specimen.includes(selected.url+'#observation-') && view.specimen.includes('<th scope="row">'));
       const orderedUrls = [link, ...publishedUrls.filter(url => url !== link)];
-      assert.deepEqual(researchLinks(view.publicResearchHome), orderedUrls);
+      const links = researchLinks(home);
+      assert.deepEqual(links.filter(url => !url.includes('#')), orderedUrls);
+      assert.deepEqual(links.filter(url => url.includes('#')), researchLinks(view.specimen));
       assert.deepEqual(researchLinks(view.featuredEvidenceLink + view.morePublicResearch), orderedUrls);
       const research = await visit(link);
       assert.equal(research.status, 200);
@@ -448,6 +481,15 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     }
     await enterOwnerHost({ ...openEmailBeta, WORKSPACE_ID: 'unconfigured' });
     await checkEntryStatus('unavailable');
+    const partial = await catalogue('?q=bills');
+    assert.equal(partial.directory.status, 'unavailable');
+    assert.equal(partial.studies.length, 1);
+    const partialPage = await (await visit('/explore?q=bills')).text();
+    assert(partialPage.includes('href="' + partial.studies[0].url + '"'));
+    assert(partialPage.includes('href="/explore?q=bills"'), 'retry keeps the current query');
+    assert(!partialPage.includes('id="empty-heading"'));
+    assert(!partialPage.match(/<h2 id="project-results">[^<]*<span class="result-count">/));
+
     await enterOwnerHost(openEmailBeta);
     const betaIndex = await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_project'").first();
     await server.db.prepare('DROP INDEX web_planning_beta_project').run();
@@ -558,6 +600,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const briefHtml = await brief.text();
     const applyUrl = requestOrigin + '/apply/' + linked.id;
     assert(briefHtml.includes('Replay the recipe') && briefHtml.includes(applyUrl));
+    assert(briefHtml.includes('Accepting offers') && briefHtml.includes('The invited participant can reply'),
+      'public intake and the invited return are available at the same time');
+    assert(briefHtml.includes('href="#request-apply"') && briefHtml.includes('id="request-apply"'));
     const legacyOrigin = 'https://former-recipient.example.test';
     await usePublic({...publicBindings, PUBLIC_RECIPIENT_ORIGIN: publicOrigin, PUBLIC_RECIPIENT_LEGACY_ORIGIN: legacyOrigin});
     const legacyBrief = await server.mf.dispatchFetch(legacyOrigin + discovered.request_url + '.json');
@@ -595,6 +640,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await search(publicOrigin, 'OpenRefine')).projects[0].result_url, publicA.result_url);
     await usePrivate();
     await projectOk(a.session, linked.intake, { operation_id: randomUUID(), expected_version: 1, enabled: false });
+    const closedBrief = await (await server.mf.dispatchFetch(server.origin + discovered.request_url)).text();
+    assert(closedBrief.includes('Applications closed') && closedBrief.includes('The invited participant can reply'));
+    assert(!closedBrief.includes('href="#request-apply"') && !closedBrief.includes('Apply or check my application'));
     assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
     assert.deepEqual(names(await open(server.origin)), []);
     await usePublic(publicBindings);
@@ -773,6 +821,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(!disabledHome.includes('href="/public-projects?open=1"'));
     assert(!disabledHome.includes('href="/public-projects"'));
     assert(!disabledHome.includes('href="/public-projects.json"'));
+    const disabledResults = await (await visit('/explore?open=1')).text();
+    assert.equal((await catalogue('?open=1')).directory,null);
+    assert(disabledResults.includes('Request listings are not available here'));
+    assert(!disabledResults.includes('No open requests') && !disabledResults.includes('name="open"'));
+    assert(disabledResults.includes('href="/explore">Clear search'));
     assert([401, 403, 404].includes((await visit('/public-projects')).status));
     assert([401, 403, 404].includes((await visit('/public-projects.json')).status));
     assert.equal(server.externalRequests(), 0);

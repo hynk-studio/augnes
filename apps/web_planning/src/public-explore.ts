@@ -1,9 +1,10 @@
+import { publicFooter, publicHeader, publicMeta } from './public-shell';
 import { directoryEnabled, requestOrigin, type Environment } from './access';
 import { fail, Refusal } from './contract';
 import { escape } from './page';
 import { directoryQuery, readDirectory } from './project-directory';
-import { directoryItems } from './project-directory-page';
-import { featuredResearchExample, findPublicStudies, publicHeader, renderSpecimen, studySpecimen } from './public-research';
+import { directoryItems, publicSearch } from './project-directory-page';
+import { featuredResearchExample, findPublicStudies, renderSpecimen, studySpecimen } from './public-research';
 
 function querySuffix(params:URLSearchParams):string {
   return params.size?'?'+params.toString():'';
@@ -43,35 +44,54 @@ type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
 
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
   const label=hasDirectory?'Search published studies or listed projects':'Search published studies';
-  return `<form action="/explore" method="get" role="search" aria-label="Search public work" class="explore-search">
-    <label for="explore-query">${label}</label>
-    <input id="explore-query" type="search" name="q" value="${escape(query)}" maxlength="120">
-    ${hasDirectory?'<label><input type="checkbox" name="open" value="1"'+(open?' checked':'')+'>Only projects with an open contribution request</label>':''}
-    <div class="actions"><button class="primary" type="submit">Search public work</button></div>
-  </form>`;
+  return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
 export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string):string {
   const {studies,directory,query,open_requests_only:open}=data;
-  const machine='/explore.json'+querySuffix(params);
-  const studyList=studies.length?`<ul>${studies.map(study=>`<li><a href="${study.url}">${study.question}</a>
-    <span class="record-context">${study.subject}</span><p>${study.finding}</p></li>`).join('')}</ul>`
+  const machine=escape('/explore.json'+querySuffix(params));
+  const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
+    <span class="record-context">${study.subject}</span>
+    <a href="${study.url}">${study.question}</a>
+    <p>${study.finding}</p></li>`).join('')}</ul>`
     :'<p>No published studies match this search.</p>';
   const projects=directory?.projects??[];
   const emptyProjects=open?'No matching projects have an open contribution request.':query.trim()?'No listed projects match this search.':'No projects are listed yet.';
   const projectResults=!directory?'<p>This site has no public project directory.</p>':
-    directory.status==='unavailable'?'<p>The public project directory could not be loaded.</p>':
+    directory.status==='unavailable'?`<div class="notice warning"><strong>The public project directory could not be loaded.</strong>
+      <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
     projects.length?directoryItems(projects,'h3'):'<p>'+emptyProjects+'</p>';
+  const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
+  const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
+    : 'No results for this search';
+  const title = query.trim() ? `Search results for “${escape(query)}”` : open ? 'Open contribution requests' : 'Explore public work';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Explore public work · Augnes</title><link rel="stylesheet" href="/auth/style.css">
-  <link rel="alternate" type="application/json" href="${escape(machine)}"></head><body>${publicHeader(env,true,true)}
-  <main class="public-entry"><h1>Explore public work</h1>
-  ${exploreSearch(!!directory,query,open)}${query||open?'<p><a href="/explore">Clear search</a></p>':''}
-  <div class="explore-catalog">${open?'':'<section aria-labelledby="study-results"><h2 id="study-results">Published studies</h2>'+studyList+'</section>'}
-  <section aria-labelledby="project-results"><h2 id="project-results">${open?'Projects with open requests':'Listed projects'}</h2>
-  ${projectResults}${directory?.next?'<p><a rel="next" href="'+escape(directory.next.html)+'">Next projects</a></p>':''}
-  ${directory?'<p><a href="'+escape(directory.html)+'">Browse the project directory</a></p>':''}</section></div>
-  <p><a href="${escape(machine)}" type="application/json">Read these results as JSON</a>${entryPath?' · <a href="'+entryPath+'" type="application/json">Public entry (JSON)</a>':''}</p>
-  ${data.specimen?renderSpecimen(data.specimen):''}
-  </main></body></html>`;
+  ${publicMeta}<title>${title} · Augnes</title><link rel="stylesheet" href="/auth/style.css">
+  <link rel="alternate" type="application/json" href="${machine}"></head>
+  <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
+  <main class="public-entry" id="main" tabindex="-1">
+  <div class="public-title"><h1>Explore public work</h1>
+    <a href="${machine}" type="application/json">Read these results as JSON</a></div>
+  <div class="search-tools">${exploreSearch(!!directory,query,open)}
+    ${query||open?'<a href="/explore">Clear search</a>':''}</div>
+  ${empty ? `<section class="notice" aria-labelledby="empty-heading">
+    <h2 id="empty-heading">${emptyHeading}</h2>
+    ${open ? '' : studyList}${projectResults}
+    <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
+    <a href="/explore?q=bills">Find the penguin study</a></section>` : `
+  <div class="explore-catalog">
+    ${open?'':`<section aria-labelledby="study-results">
+      <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>${studyList}
+    </section>`}
+    <section aria-labelledby="project-results">
+      <h2 id="project-results">${open?'Projects with open requests':'Listed projects'}${directory?.status === 'available'
+        ? ` <span class="result-count">${projects.length}${directory.next ? ' on this page' : ''}</span>` : ''}</h2>
+      ${projectResults}
+      ${directory?.next?'<p><a rel="next" href="'+escape(directory.next.html)+'">Next projects</a></p>':''}
+      ${directory?'<p><a href="'+escape(directory.html)+'">Browse the project directory</a></p>':''}
+    </section>
+    ${data.specimen?renderSpecimen(data.specimen):''}
+  </div>`}
+  ${entryPath?'<p><a href="'+entryPath+'" type="application/json">Public entry (JSON)</a></p>':''}
+  </main>${publicFooter()}</body></html>`;
 }

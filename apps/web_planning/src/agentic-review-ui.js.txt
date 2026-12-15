@@ -1,5 +1,6 @@
 import {compareClaims, draftClaims, localMethodRevision, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
   recheckWhen, sameMeasurements, sha256, sourceHash, study} from '/agentic/review-data.js';
+import {matchesPalmerRecord, publishedPalmerRows} from '/agentic/palmer-review-basis.mjs';
 import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, PERSONAL_EVIDENCE_REVIEW_FORMAT,
   personalReviewInference, validateEvidenceReview} from '/agentic/evidence-review-contract.mjs';
 
@@ -23,7 +24,19 @@ function node(tag, text) {
   return item;
 }
 
-function status(text) { el('review-status').textContent = text; }
+function status(text, state = '') {
+  el('review-status').dataset.state = state;
+  el('review-status').textContent = text;
+}
+
+// Disabling a keyboard-activated button can drop focus on the document.
+// Leave the user alone if they moved on while the operation was pending.
+function keyboardFocus(button) {
+  const active = button.matches(':focus-visible');
+  return target => {
+    if (active && (document.activeElement === button || document.activeElement === document.body)) target.focus();
+  };
+}
 
 function describePersonalModel(connection) {
   const route = connection.kind === 'otari' ? 'Otari relay' : 'direct provider';
@@ -52,48 +65,156 @@ function showRoute() {
   el('review-route').textContent = message + ' The agent reviews this public draft and its measurements.';
 }
 
+function summarize(selected) {
+  const revisions = comparisons.filter(c => selected.includes(c.id) && c.disposition === 'revise').length;
+  const counts = el('review-counts');
+  const text = packet.rows.length + ' fits checked · ' + selected.length + ' of ' + comparisons.length +
+    ' claims selected · ' + revisions + ' proposed revision' + (revisions === 1 ? '' : 's');
+  if (counts.textContent !== text) counts.textContent = text;
+
+  // Compare with the verified receipt in this tab. A selection can be the
+  // same even when the reviewing method or attribution has changed.
+  const compatible = latest && !needsReload && canResume(latest.review, packet);
+  const saved = compatible ? latest.review.claims.map(claim => claim.id) : null;
+  let selectionChanged = false;
+  for (const input of el('review-proposals').querySelectorAll('input')) {
+    const changed = saved && input.checked !== saved.includes(input.value);
+    if (changed) selectionChanged = true;
+    el('change-' + input.value).textContent = changed ? (input.checked ? 'Added' : 'Omitted') : '';
+  }
+  const label = el('review-state');
+  let state = 'unsaved', message = latest ? 'New review · not saved' : 'Not saved';
+  if (needsReload) {
+    state = 'unknown'; message = 'Reload to check the saved version';
+  } else if (mustChooseLocal) {
+    state = 'incomplete'; message = 'Agent review incomplete';
+  } else if (!store) {
+    state = 'download'; message = 'Download only';
+  } else if (compatible && matchesPalmerRecord(draftReview(selected), latest.review)) {
+    state = 'unchanged'; message = 'Matches version ' + latest.revision;
+  } else if (compatible) {
+    message = (selectionChanged ? 'Unsaved changes since version ' : 'Not saved · same claims as version ') + latest.revision;
+  }
+  label.dataset.state = state;
+  label.textContent = message;
+}
+
 function controls() {
+  const selected = selectedIds();
   el('review-check').disabled = running;
+  el('review-resume').disabled = running || needsReload;
   el('review-ask').disabled = running || !canAsk(settings?.current());
   el('review-local').hidden = !mustChooseLocal;
   el('review-selection').disabled = running;
-  el('review-save').disabled = running || mustChooseLocal || needsReload || !selectedIds().length;
+  el('review-save').disabled = running || mustChooseLocal || needsReload || !selected.length;
+  if (packet && !running) summarize(selected);
 }
 
-function showComparison() {
+function setBusy(button, busy) {
+  running = busy;
+  if (busy) button.setAttribute('aria-busy', 'true');
+  else button.removeAttribute('aria-busy');
+  controls();
+}
+
+function slopeText(value) {
+  const rounded = value.toFixed(2);
+  const exact = Number(rounded) === value ? rounded : String(value);
+  return (value > 0 ? '+' : '') + exact.replace(/^-/, '−');
+}
+
+// A claim points to several fits. A citation or a fit narrows the trace
+// to one pair. Following a link never changes the checkbox selection.
+let traced = null;
+function traceEvidence(target) {
+  const origin = target?.closest?.('[data-evidence-id], [data-claim-id]') ?? null;
+  if (origin === traced) return;
+  traced = origin;
+  const claim = origin?.closest('[data-claim-id]')?.dataset.claimId;
+  const id = origin?.dataset.evidenceId;
+  for (const item of el('review-results').querySelectorAll('[data-claim-id], [data-evidence-id]')) {
+    const related = claim && item.closest('[data-claim-id]').dataset.claimId === claim &&
+      (!id || !item.dataset.evidenceId || item.dataset.evidenceId === id);
+    if (related) item.dataset.related = id ? 'fit' : 'claim';
+    else delete item.dataset.related;
+  }
+}
+
+const results = el('review-results');
+results.addEventListener('focusin', event => traceEvidence(event.target));
+results.addEventListener('focusout', event => traceEvidence(event.relatedTarget));
+// Scrolling a new row under a stationary pointer fires pointerover, even
+// when a keyboard user is following a different citation.
+results.addEventListener('pointermove', event => {
+  if (event.pointerType !== 'touch') traceEvidence(event.target);
+});
+results.addEventListener('pointerleave', () => traceEvidence(results.querySelector(':focus-visible')));
+
+function showComparison(selection, resumed) {
+  traced = null;
   const body = el('review-fits').tBodies[0];
+  const rows = new Map();
   body.replaceChildren();
   for (const row of packet.rows) {
     const tr = node('tr');
     tr.id = 'fit-' + row.id;
-    const label = node('th', row.label);
+    tr.dataset.evidenceId = row.id;
+    tr.tabIndex = -1;
+    const label = node('th'), back = node('a', row.label);
     label.scope = 'row';
-    tr.append(label, node('td', String(row.n)), node('td', (row.slope > 0 ? '+' : '') + row.slope.toFixed(2)));
+    back.href = '#cite-' + row.id;
+    back.setAttribute('aria-label', row.label + ' · Find the linked claim');
+    label.append(back);
+    rows.set(row.id, {tr, back});
+    tr.append(label, node('td', String(row.n)), node('td', slopeText(row.slope)));
     body.append(tr);
   }
   const container = el('review-proposals');
   container.replaceChildren();
   for (const claim of comparisons) {
     const item = node('div'), label = node('label'), check = node('input');
-    check.type = 'checkbox'; check.value = claim.id; check.checked = true;
+    item.dataset.claimId = claim.id;
+    label.id = 'claim-' + claim.id;
+    check.type = 'checkbox'; check.value = claim.id;
+    check.checked = selection === null || selection.includes(claim.id);
+    if (resumed && check.checked) item.dataset.restored = '';
     check.addEventListener('change', controls);
     label.append(check, document.createTextNode(claim.disposition === 'retain' ? 'Keep the pooled claim' : 'Revise the group claim'));
-    item.append(label, node('p', claim.before));
-    if (claim.disposition === 'revise') item.append(node('p', 'Proposed wording — ' + claim.after));
-    const refs = node('p');
-    refs.className = 'record-context';
-    refs.append('Evidence: ');
-    claim.evidence_ids.forEach((id, index) => {
-      const link = node('a', packet.rows.find(row => row.id === id).label);
+    const heading = node('div'), change = node('span');
+    change.id = 'change-' + claim.id;
+    check.setAttribute('aria-describedby', change.id);
+    heading.append(label, change);
+    const before = node('p', claim.before);
+    item.append(heading, before);
+    if (claim.disposition === 'revise') {
+      before.prepend(node('strong', 'Draft'), ' — ');
+      const after = node('p', claim.after);
+      after.prepend(node('strong', 'Proposed wording'), ' — ');
+      item.append(after);
+    }
+    const refs = node('div');
+    refs.className = 'claim-evidence';
+    for (const id of claim.evidence_ids) {
+      const {tr, back} = rows.get(id);
+      tr.dataset.claimId = claim.id;
+      back.setAttribute('aria-describedby', label.id);
+      const link = node('a', back.textContent);
+      link.id = 'cite-' + id;
+      link.dataset.evidenceId = id;
+      link.setAttribute('aria-label', back.textContent + ' · See the recalculated fit');
       link.href = '#fit-' + id;
-      if (index) refs.append(', ');
       refs.append(link);
-    });
+    }
     item.append(refs); container.append(item);
   }
   el('review-next').textContent = nextQuestion;
   el('review-recheck').textContent = recheckWhen;
   el('review-results').hidden = false;
+  el('review-model-option').hidden = false;
+  el('review-resume').hidden = true;
+  el('review-choice').hidden = true;
+  el('review-check').textContent = 'Recheck the claims';
+  el('review-check').classList.add('primary');
 }
 
 function openStore() {
@@ -157,10 +278,76 @@ async function verifyRecord(record) {
   }
 }
 
+function measurementCell(row, unit) {
+  if ('result' in row) return node('td', row.result);
+  const cell = node('td', 'n = ' + row.n);
+  cell.append(node('span', ' ' + slopeText(row.slope) + ' ' + unit));
+  return cell;
+}
+
+// A receipt is a record of the saved values. A file also shows the outcome of
+// this read, including rows for which no comparison was possible.
+function showEvidence(container, review, checks) {
+  const table = node('table');
+  table.className = 'record-values';
+  table.createCaption().textContent = 'Recorded evidence · ' + review.method +
+    (review.method_revision ? ' · ' + review.method_revision : '');
+  const labels = table.createTHead().insertRow();
+  const headings = checks ? ['Evidence ID', 'Recorded', 'Recalculated'] : ['Evidence ID', 'Recorded value'];
+  for (const title of headings) {
+    const heading = node('th', title);
+    heading.scope = 'col';
+    labels.append(heading);
+  }
+  const body = table.createTBody();
+  for (const row of review.evidence) {
+    const label = node('th', row.id);
+    label.scope = 'row';
+    const tr = body.insertRow();
+    tr.append(label, measurementCell(row, review.unit));
+    if (checks) {
+      const check = checks.get(row.id);
+      const outcome = !check ? 'Unverified' : check.match ? 'Match' : 'Mismatch';
+      tr.dataset.comparison = outcome.toLowerCase();
+      label.append(node('span', ' ' + outcome));
+      tr.append(check ? measurementCell(check.fit, check.fit.unit) : node('td', 'Not checked'));
+    }
+  }
+  container.replaceChildren(table);
+}
+
+function sameEdition(review) {
+  return review.study === study && review.source.revision === section.dataset.revision && review.source.sha256 === sourceHash;
+}
+
+// Only a verified browser receipt can supply a selection. Check the published
+// basis before offering it and the fresh CSV results before applying it.
+function canResume(review, fits) {
+  if (!sameEdition(review) || review.method !== 'augnes_review' ||
+      (review.reviewer ? !isDigest(review.method_revision) : review.method_revision !== localMethodRevision) ||
+      review.evidence.length !== fits.rows.length || !sameMeasurements(review, fits)) return false;
+  const current = compareClaims(fits);
+  return review.claims.every(saved => matchesPalmerRecord(saved, current.find(claim => claim.id === saved.id)));
+}
+
+function offerSelection({review, revision}) {
+  const compatible = canResume(review, {rows:publishedPalmerRows()});
+  const choice = el('review-choice');
+  choice.hidden = false;
+  const basis = sameEdition(review) ? 'a different comparison' : 'another data edition';
+  const detail = compatible
+    ? 'includes ' + review.claims.length + ' of ' + draftClaims.length + ' claims. Resume to recheck the data and restore that selection.'
+    : 'uses ' + basis + '. You can still read or download it below.';
+  choice.textContent = 'Version ' + revision + ' in this browser ' + detail + ' A new review starts with both claims selected.';
+  el('review-resume').hidden = !compatible;
+  el('review-check').classList.toggle('primary', !compatible);
+  el('review-check').textContent = 'Start a new review';
+}
+
 function showSaved(record) {
+  el('review-download-status').textContent = '';
   latest = record;
   baseRevision = record.revision;
-  const sameSource = record.review.source.sha256 === sourceHash && record.review.source.revision === section.dataset.revision;
   const reviewedBy = record.review.reviewer;
   const host = record.review.inference?.kind === 'host' && record.review.inference.host;
   let attribution = host ? 'reported host review · ' + host : 'local comparison';
@@ -168,12 +355,19 @@ function showSaved(record) {
     if (reviewedBy.network === networkUrl) attribution = record.review.inference ? 'personal model review' : 'site model review';
     else attribution = new URL(reviewedBy.network).origin === location.origin ? 'same-site peer review' : 'external peer review';
   }
-  el('review-receipt').textContent = 'Saved on this device · version ' + record.revision + ' · ' +
-    attribution + (sameSource ? '.' : '. This review uses an earlier data edition.');
+  el('review-receipt').dataset.state = needsReload ? 'warning' : 'saved';
+  el('review-receipt').textContent = 'Saved in this browser · version ' + record.revision + ' · ' +
+    attribution + (sameEdition(record.review) ? '.' : '. This review uses a different data edition.');
+  el('review-saved-title').textContent = 'View saved review · version ' + record.revision;
+  el('resume-link').textContent = 'Saved review and files ↓';
   el('review-saved-source').textContent = host ? 'Reported review host · ' + host : reviewedBy
     ? 'Reviewing network: ' + reviewedBy.network + (record.review.inference ? '. Personal model: ' + describePersonalModel(record.review.inference) : '')
-    : 'The comparison was verified from the measurements in this browser.';
-  el('review-saved-claims').replaceChildren(...record.review.claims.map(claim => node('li', claim.after)));
+    : 'Saved as a local comparison.';
+  el('review-saved-source').append(' Source revision ', node('code', record.review.source.revision),
+    ' · SHA-256 ', node('code', record.review.source.sha256));
+  showEvidence(el('review-saved-evidence'), record.review);
+  el('review-saved-claims').replaceChildren(...record.review.claims.map(claim =>
+    node('li', (claim.disposition === 'retain' ? 'Retained — ' : 'Revised — ') + claim.after)));
   el('review-saved-next').textContent = record.review.next_question + ' ' + record.review.recheck_when;
   el('review-saved').hidden = false;
 }
@@ -188,39 +382,60 @@ function pending(value) {
 
 async function restore() {
   try { store = await openStore(); }
-  catch { el('review-receipt').textContent = 'Device storage is unavailable. You can still check the measurements and download a review.'; return; }
+  catch {
+    el('review-save').textContent = 'Download this comparison';
+    el('review-save-help').textContent = 'Browser storage is unavailable. Download the JSON to read and check your review later.';
+    el('review-receipt').textContent = 'Browser storage is unavailable. You can still check the measurements and download a review.';
+    return;
+  }
   const id = pending();
   const current = await readRecord(currentKey);
-  if (current) { await verifyRecord(current); showSaved(current); }
+  if (current) { await verifyRecord(current); showSaved(current); offerSelection(current); }
   if (id) {
     const receipt = await readRecord(id);
     if (receipt) {
       await verifyRecord(receipt);
       el('review-receipt').textContent += ' Recovered the receipt for version ' + receipt.revision + '.';
     } else {
+      el('review-receipt').dataset.state = 'warning';
       el('review-receipt').textContent += ' The interrupted save has no confirmed receipt. Review the current state before choosing to save again.';
     }
     pending(null);
   }
 }
 
-async function read() {
+async function read(resume) {
   if (running) return;
-  running = true; controls();
+  const button = el(resume ? 'review-resume' : 'review-check');
+  const focus = keyboardFocus(button);
+  const prior = el('review-proposals').childElementCount ? selectedIds() : null;
+  setBusy(button, true);
   status('Checking the original measurement file…');
   try {
     const result = await readPublicFits();
+    if (resume && !canResume(resume.review, result)) {
+      throw new Error('The saved selection no longer matches these claims. Start a new review.');
+    }
     comparisons = compareClaims(result);
     packet = result;
     reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false;
     el('review-run').hidden = true;
-    showComparison();
-    status('Eight fits verified against the published data. Choose which claims to keep in your review.');
+    showComparison(resume ? resume.review.claims.map(claim => claim.id) : prior, resume);
+    status('CSV verified · Eight fits calculated in this browser. ' + (resume
+      ? 'Restored the selection from version ' + resume.revision + '.'
+      : 'Choose which claims to keep in your review.'), 'verified');
   } catch (error) {
     packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
-    status(error.message || 'The measurement file could not be verified.');
-  } finally { running = false; controls(); }
+    el('review-model-option').hidden = true;
+    el('review-run').hidden = true;
+    mustChooseLocal = false;
+    status('Check incomplete. ' + (error.message || 'The measurement file could not be verified.') +
+      ' Try again or compare the CSV manually.', 'warning');
+  } finally {
+    setBusy(button, false);
+    focus(packet ? el('review-results').querySelector('summary') : button);
+  }
 }
 
 function askConsent(info, signal) {
@@ -259,7 +474,8 @@ async function ask() {
   if (!packet || running || !canAsk(connection)) return;
   const controller = new AbortController();
   activeReview = controller;
-  running = true; reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
+  reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false;
+  setBusy(el('review-ask'), true);
   el('review-events').replaceChildren();
   el('review-run').hidden = false;
   status('Running the review in this tab…');
@@ -317,21 +533,19 @@ async function ask() {
   } catch (error) {
     reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = true;
     const detail = controller.signal.aborted ? 'The selected model connection changed.' : (error.message || 'The review was interrupted.');
-    status('Agent review incomplete. ' + detail + ' The local comparison is still available.');
+    status('Agent review incomplete. ' + detail + ' The local comparison is still available.', 'warning');
   } finally {
     if (el('review-consent').open) el('review-consent').close();
-    activeReview = null; running = false; controls();
+    activeReview = null; setBusy(el('review-ask'), false);
   }
 }
 
-function makeReview() {
-  const selected = selectedIds();
-  const review = {format:inference ? PERSONAL_EVIDENCE_REVIEW_FORMAT : EVIDENCE_REVIEW_FORMAT,study,method:'augnes_review',method_revision:methodRevision,
+function draftReview(selected) {
+  return {format:inference ? PERSONAL_EVIDENCE_REVIEW_FORMAT : EVIDENCE_REVIEW_FORMAT,study,method:'augnes_review',method_revision:methodRevision,
     source:{revision:section.dataset.revision,sha256:sourceHash}, unit:'g/mm',
     evidence:packet.rows.map(({id,n,slope}) => ({id,n,slope})),
     claims:comparisons.filter(claim => selected.includes(claim.id)),reviewer,...(inference ? {inference} : {}),
     next_question:nextQuestion,recheck_when:recheckWhen};
-  return validateEvidenceReview(review);
 }
 
 function download(review) {
@@ -344,12 +558,13 @@ function download(review) {
 
 async function save() {
   if (!packet || running || mustChooseLocal || needsReload || !selectedIds().length) return;
-  running = true; controls();
+  const focus = keyboardFocus(el('review-save'));
+  setBusy(el('review-save'), true);
   try {
-    const review = makeReview();
+    const review = validateEvidenceReview(draftReview(selectedIds()));
     if (!store) {
       download(review);
-      el('review-receipt').textContent = 'Review download requested. Device storage is unavailable.';
+      el('review-receipt').textContent = 'Review download requested. Browser storage is unavailable.';
       return;
     }
     const digest = await sha256(encoder.encode(JSON.stringify(review)));
@@ -365,14 +580,47 @@ async function save() {
     if (current.request === receipt.request) showSaved(receipt);
     else {
       await verifyRecord(current);
+      // An idempotent replay can return an older receipt. Its open selection
+      // must not silently acquire the newer version as its next write basis.
+      needsReload = true;
       showSaved(current);
-      el('review-receipt').textContent += ' Your earlier receipt was version ' + receipt.revision + '.';
+      el('review-receipt').textContent += ' Another tab saved a review. Your receipt was version ' + receipt.revision +
+        '. Reload before saving again.';
     }
   } catch (error) {
     needsReload = true;
     if (error.name === 'ReviewConflict') pending(null);
+    el('review-receipt').dataset.state = 'warning';
     el('review-receipt').textContent = (error.message || 'The save outcome is unknown.') + ' Reopen the page to check the saved version.';
-  } finally { running = false; controls(); }
+  } finally {
+    setBusy(el('review-save'), false);
+    focus(el('resume-review'));
+  }
+}
+
+function compareFileRows(review, verified) {
+  const checks = new Map();
+  let differences = 0;
+  for (const row of review.evidence) {
+    if ('result' in row) continue;
+    const fit = verified.rows.find(item => item.id === row.id);
+    if (!fit) continue;
+    const match = sameMeasurements({unit:review.unit, evidence:[row]}, verified);
+    if (!match) differences++;
+    checks.set(row.id, {fit, match});
+  }
+  if (!checks.size) return {checks, state:'warning',
+    message:'No numeric fit in this file has a recognized identifier. No measurements were checked.'};
+  const unchecked = review.evidence.length - checks.size;
+  const partial = checks.size < verified.rows.length;
+  let message = differences
+    ? 'The recorded measurements differ in ' + differences + (differences === 1 ? ' row. ' : ' rows. ')
+    : 'The compared measurements match the published data. ';
+  message += checks.size + ' of ' + verified.rows.length + ' fits checked.';
+  if (unchecked) message += ' ' + unchecked + (unchecked === 1 ? ' other evidence row remains' : ' other evidence rows remain') +
+    ' unverified. Only named numeric fits can be compared.';
+  return {checks, state:differences || unchecked ? 'warning' : partial ? 'partial' : 'match',
+    message:partial ? 'Partial comparison. ' + message : message};
 }
 
 let fileSelection = 0;
@@ -380,25 +628,40 @@ async function openReviewFile() {
   const selection = ++fileSelection;
   const file = el('review-file-input').files[0];
   const report = el('review-file-status');
+  const retry = el('review-file-retry');
+  retry.hidden = true;
   el('review-file-record').hidden = true;
-  report.textContent = '';
+  for (const id of ['source','reviewer','evidence','claims','next']) el('review-file-' + id).replaceChildren();
+  report.dataset.state = '';
+  report.textContent = file ? 'Opening the review and checking its evidence…' : '';
   if (!file) return;
   try {
     if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
     const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
     const review = validateEvidenceReview(JSON.parse(raw));
-    let message;
+    let message, state = 'warning', checks = new Map(), unavailable = false;
     if (review.study !== study) message = 'This retained review is for a different study. Its results have not been checked here.';
-    else if (review.source.revision !== section.dataset.revision || review.source.sha256 !== sourceHash) {
+    else if (!sameEdition(review)) {
       message = 'This retained review uses another data edition. Its results have not been checked against this edition.';
+    } else if (review.evidence.every(row => 'result' in row)) {
+      message = 'This file contains descriptions only. No measurements were checked.';
+    } else if (review.unit !== 'g/mm') {
+      message = 'This comparison requires values in g/mm. No measurements were checked.';
     } else {
-      const verified = packet ?? await readPublicFits();
-      message = sameMeasurements(review,verified)
-        ? 'Opened the recorded review. Its listed measurements match the current published data.'
-        : 'The file names this edition, but its listed measurements differ from the recalculated rows.';
+      let verified;
+      try { verified = packet ?? await readPublicFits(); }
+      catch {
+        unavailable = true;
+        message = 'Opened the file. The CSV could not be verified, so the measurements are unconfirmed.';
+      }
+      if (verified) ({message, state, checks} = compareFileRows(review, verified));
     }
     if (selection !== fileSelection) return;
-    el('review-file-source').textContent = review.study + ' · source revision ' + review.source.revision + ' · SHA-256 ' + review.source.sha256;
+    retry.hidden = !unavailable;
+    report.dataset.state = state;
+    showEvidence(el('review-file-evidence'), review, checks);
+    el('review-file-source').replaceChildren(review.study + ' · source revision ', node('code', review.source.revision),
+      ' · SHA-256 ', node('code', review.source.sha256));
     el('review-file-reviewer').textContent = review.inference?.kind === 'host' ? 'Reported review host · ' + review.inference.host : review.reviewer
       ? 'Reviewer recorded in file: ' + review.reviewer.network + (review.inference ? '. Personal model: ' + describePersonalModel(review.inference) : '')
       : 'The file records a local comparison.';
@@ -413,22 +676,117 @@ async function openReviewFile() {
     el('review-file-record').hidden = false;
     report.textContent = message;
   } catch (error) {
-    if (selection === fileSelection) report.textContent =
+    if (selection !== fileSelection) return;
+    report.dataset.state = 'warning';
+    report.textContent =
       error.message.startsWith('Invalid research review:') || file.size > MAX_EVIDENCE_REVIEW_BYTES
         ? error.message : 'This file could not be opened and checked as an Augnes research review.';
   }
 }
 
 el('review-file-input').addEventListener('change',openReviewFile);
-el('review-draft').replaceChildren(...draftClaims.map(claim => node('li', claim.text)));
-el('review-check').addEventListener('click', read);
+el('review-file-retry').addEventListener('click',openReviewFile);
+el('review-check').addEventListener('click', () => read());
+el('review-resume').addEventListener('click', () => read(latest));
 el('review-ask').addEventListener('click', ask);
 el('review-local').addEventListener('click', () => {
   reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
   status('Using the locally verified comparison.');
 });
 el('review-save').addEventListener('click', save);
-el('review-download').addEventListener('click', () => { if (latest) download(latest.review); });
+el('review-download').addEventListener('click', () => {
+  if (!latest) return;
+  download(latest.review);
+  el('review-download-status').textContent = 'Download requested for version ' + latest.revision +
+    '. Look for augnes-palmer-penguins-review.json in your downloads.';
+});
+
+// Follow the reader, never the selection. Keep the real fragment links and
+// browser history in charge of navigation, even when the controls are absent.
+function bindStudyNavigation() {
+  const nav = document.querySelector('.study-nav');
+  if (!nav) return;
+  const button = nav.querySelector('button');
+  const links = [...nav.querySelectorAll('a')].map(link => ({link, target:el(link.hash.slice(1))}));
+  let current, frame;
+  const expanded = () => button.getAttribute('aria-expanded') === 'true';
+  const close = () => {
+    if (expanded()) button.setAttribute('aria-expanded', 'false');
+  };
+  button.hidden = false;
+  button.addEventListener('click', () => button.setAttribute('aria-expanded', String(!expanded())));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && expanded()) {
+      close();
+      button.focus({preventScroll:true});
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!button.contains(event.target)) close();
+  });
+
+  function locate() {
+    frame = null;
+    const root = document.documentElement;
+    const inset = getComputedStyle(nav).top === '0px' ? nav.offsetHeight : 0;
+    if (inset && expanded() && button.offsetWidth && current && !current.hidden) return;
+    const line = inset + Math.min(140, innerHeight * .2);
+    const end = scrollY + innerHeight >= root.scrollHeight - 1;
+    const focus = document.activeElement || document.body;
+    const y = focus.getBoundingClientRect().top;
+    // History traversal can leave focus on the previous fragment.
+    const followFocus = !nav.contains(focus) && y >= inset - 1 && y < innerHeight &&
+      ((focus.matches(':target') && (y <= innerHeight / 2 || end)) ||
+       (focus.tabIndex >= 0 && focus.matches(':focus-visible')));
+    let active = links[0].link;
+    for (const {link, target} of links) {
+      if (link.hidden) continue;
+      const reached = followFocus
+        ? target === focus || (target.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING)
+        : end || target.getBoundingClientRect().top <= line;
+      if (reached) active = link;
+    }
+    if (active === current) return;
+    current?.removeAttribute('aria-current');
+    current = active;
+    current.setAttribute('aria-current', 'location');
+    el('study-location').textContent = current.textContent;
+  }
+  const schedule = () => { frame ??= requestAnimationFrame(locate); };
+  const update = () => {
+    for (const {link, target} of links) link.hidden = Boolean(target.closest('[hidden]'));
+    schedule();
+  };
+  document.addEventListener('focusin', event => {
+    const target = event.target;
+    if (!nav.contains(target) && target.matches(':focus-visible')) {
+      close();
+      // Reverse Tab can leave the top of a control behind the sticky index.
+      const bar = nav.getBoundingClientRect();
+      const top = target.getBoundingClientRect().top;
+      if (bar.top === 0 && top >= 0 && top < bar.bottom + 6) {
+        window.scrollBy(0, top - bar.bottom - 8);
+      }
+    }
+    schedule();
+  });
+  window.addEventListener('scroll', schedule, {passive:true});
+  window.addEventListener('hashchange', schedule);
+  window.addEventListener('resize', schedule);
+  // Availability follows actual review state, even in a background tab
+  // where the browser may suspend rendering and layout observers.
+  const availability = new MutationObserver(update);
+  for (const panel of [el('review-interactive'), results]) {
+    availability.observe(panel, {attributeFilter:['hidden']});
+  }
+  if ('ResizeObserver' in window) new ResizeObserver(schedule).observe(el('main'));
+  update();
+}
+
+// A reader can already be using the script-free chart while this module
+// loads. Native fragment handling may clear that focus before restore ends.
+const entryHash = document.activeElement === document.body && scrollY === 0 ? location.hash : '';
+bindStudyNavigation();
 // Checking measurements and opening saved work do not need model settings.
 async function loadSettings() {
   try {
@@ -449,5 +807,27 @@ async function loadSettings() {
 loadSettings();
 restore().catch(() => {
   needsReload = true;
+  el('review-receipt').dataset.state = 'warning';
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
-}).finally(() => { el('review-interactive').hidden = false; });
+}).finally(() => {
+  // Capture the reader's position before revealing controls. A layout read
+  // after reveal can itself scroll to the fragment while leaving it closed.
+  const hash = location.hash;
+  const follow = entryHash === hash &&
+    ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current'].includes(hash) &&
+    scrollY === 0 && document.activeElement === document.body;
+  el('review-actions').hidden = false;
+  el('review-agent').hidden = false;
+  el('review-interactive').hidden = false;
+  el('resume-link').hidden = false;
+  el('review-fallback').hidden = true;
+  if (follow) {
+    // A fresh visit to a prior selection must not start a comparison.
+    const target = hash === '#review-current' ? section : el(hash.slice(1));
+    const destination = target.closest('details') ?? target;
+    if (destination instanceof HTMLDetailsElement) destination.open = true;
+    const control = target instanceof HTMLDetailsElement ? target.querySelector('summary') : target;
+    control.focus({preventScroll:true});
+    destination.scrollIntoView({block:'start'});
+  }
+});

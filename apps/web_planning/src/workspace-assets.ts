@@ -4,7 +4,7 @@ import sora from '../assets/fonts/sora.woff2?inline' with { type: 'bytes' };
 import geist from '../assets/fonts/geist.woff2?inline' with { type: 'bytes' };
 import plexMono from '../assets/fonts/ibm-plex-mono.woff2?inline' with { type: 'bytes' };
 import { workspaceAssetRoot } from './workspace-brand';
-import { style } from './workspace-style';
+import { publicStyle } from './public-style';
 
 // Vite inlines these files as data URLs. The recipient bundle imports their bytes.
 const assets = new Map([
@@ -31,6 +31,6 @@ export function workspaceAssetResponse(request: Request, url: URL, origin: strin
   if (request.method === 'HEAD') return new Response(null, {headers: publicHeaders});
   const body = typeof data === 'string'
     ? Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), ch => ch.charCodeAt(0))
-    : data ?? style;
+    : data ?? publicStyle;
   return new Response(body, {headers: publicHeaders});
 }
