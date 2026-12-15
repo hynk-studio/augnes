@@ -249,6 +249,10 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
  await click(a,'save');await saved(a,retained.revision+2);await settled(a);
  assert.deepEqual(await a.eval('saved.definition.non_goals'),[changed]);
  console.log(JSON.stringify({conflict_source_browser:{locator,source_head:trace.latest.revision,inspected_revision:view.revision,stale_base:view.base,reviewed_latest:latest,draft_unchanged:true,saved_follow_up:await a.eval('binding(saved)')}}));
+ const setField=(key,value,index=0)=>a.eval(`(()=>{
+   const f=$('notes').children[${index}].querySelector('[data-field='+${JSON.stringify(key)}+']');
+   f.value=${JSON.stringify(value)};f.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
  await restoreRemovedContext();
  await reviseRemovedInterpretation('before');
  await reviseRemovedInterpretation('after');
@@ -300,7 +304,7 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    assert(i>=0);
    const source={work_id:base.work_id,revision:base.revision,fingerprint:base.fingerprint,source_ref:base.sources[i].source_ref};
    const revised='Reserve '+(when==='before'?'three':'four')+' batches and verify the stock.';
-   const revise=()=>a.eval(`(()=>{const f=$('notes').children[${i}].querySelector('[data-field=text]');f.value=${JSON.stringify(revised)};f.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+   const revise=()=>setField('text',revised,i);
    await click(b,'refresh-work');await saved(b,base.revision);await settled(b);
    await set(a,'goal','Adjust the dispatch card '+when+' review.');
    if(when==='before')await revise();
@@ -346,7 +350,7 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    })()`);
    const field=releaseCondition?'text':'label';
    const value=releaseCondition?'Use the reserved stock regardless of press timing.':'Open question';
-   await a.eval(`(()=>{const f=$('notes').children[${i}].querySelector('[data-field=${field}]');f.value=${JSON.stringify(value)};f.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+   await setField(field,value,i);
    if(releaseCondition)await requireOnly(i,null);
    await click(a,'save');await saved(a,before.revision+1);await settled(a);
    const base=await a.eval('saved'),at=base.relations.materials.findIndex(m=>m.kind==='adapted');
@@ -363,7 +367,16 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
      await requireOnly(at,null);await click(a,'save');await settled(a);
      assert.match(await a.eval("$('status').textContent"),/required notes changed/i);
      assert.equal(await a.eval('saved.revision'),base.revision+1);
-     await requireOnly(at,exact.material_edits[at].dependencies[0]);
+     const required=exact.material_edits[at].dependencies[0];
+     await requireOnly(at,required);
+     assert.deepEqual(await a.eval('draft()'),exact);
+     // An edit can also change the required note's identity without
+     // deselecting it. Reverting the text must make it usable again.
+     await setField('text','A different condition',required);
+     await click(a,'save');await settled(a);
+     assert.match(await a.eval("$('status').textContent"),/required notes changed/i);
+     assert.equal(await a.eval('saved.revision'),base.revision+1);
+     await setField('text',exact.notes[required].text,required);
      assert.deepEqual(await a.eval('draft()'),exact);
    }
    await click(a,'save');await saved(a,base.revision+2);await settled(a);
@@ -381,7 +394,18 @@ export async function browserConflictSource({a,b,click,set,settled,saved,wait,ch
    await a.eval(`openWork(${JSON.stringify(first.work_id)})`);await saved(a,1);await settled(a);
    assert.deepEqual(await a.eval('draft().notes'),data.notes);
    assert.deepEqual(await a.eval('draft().definition'),first.definition);
+   await setField('text','Changed observation');await setField('source','Other log');
+   await setField('text',note.text);
+   assert.equal(await a.eval('draft().notes[0].provenance'),'derived_interpretation');
+   await setField('source',note.source);
+   assert.deepEqual(await a.eval('draft().notes'),data.notes);
+   await setField('provenance','derived_interpretation');
+   await setField('text','Changed again');await setField('text',note.text);
+   assert.equal(await a.eval('draft().notes[0].provenance'),'derived_interpretation');
+   await setField('provenance',note.provenance);
+   assert.deepEqual(await a.eval('draft().notes'),data.notes);
    await click(a,'save');await settled(a);assert.deepEqual(await a.eval('saved'),first);
+   checks.push('Undoing all edits restores the original provenance and line endings. A deliberate provenance edit survives undoing a text edit.');
    assert.match(await a.eval("$('status').textContent"),/Saved revision 1/);
    await set(a,'goal','Only the goal changed');
    await click(a,'save');await saved(a,2);await settled(a);

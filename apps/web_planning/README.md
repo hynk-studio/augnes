@@ -3701,9 +3701,12 @@ uses one item per line. After a conflict, restoring an unchanged note keeps
 its recorded origin and required context. The restored interpretation uses
 the conditions in the version you read, including any earlier removal of a
 condition. To change the requirements, first restore the interpretation with
-its recorded conditions. Then revise it in a new edit. You can also select
-a matching version from history. If another editor removed an
-interpretation and you revise it before or after choosing the new base,
+its recorded conditions. Reverting the last field edit on a required note
+also undoes the automatic change to its provenance. Undo any explicit
+provenance change separately. Once the restoration is saved, revise the
+interpretation in a new edit. You can also select a matching version from
+history. If another editor removed an interpretation and you revise it
+before or after choosing the new base,
 **Inspect recorded source note** opens the interpretation you edited. Its
 earlier source remains available through that revision’s own history. An
 unchanged interpretation with a field attribution or observation time is
