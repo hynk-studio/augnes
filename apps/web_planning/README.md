@@ -1451,8 +1451,12 @@ context and next action. Choose evidence and supply a reason for that use.
 A saved decision keeps any unfinished package condition in the same work.
 If another edit delays the refresh, choose **Read latest file requests** to
 check current use without resubmitting the decision or discarding your edit.
-The previous **Resume this work** suggestions stay hidden until you reopen
-the saved version.
+When a newer revision is seen, earlier current-use controls are retired
+together. Opening a current or adopted file checks its exact revision against
+the latest file requests first. If the work has advanced, review the new
+selection before downloading. **Download saved output** still retrieves the
+historical file. The previous **Resume this work** suggestions stay hidden
+until you reopen the saved version.
 
 An untouched reconsideration panel is temporarily read-only while an ordinary
 work change replaces the editor. If that save is unknown, use **Check save outcome** to
@@ -1810,6 +1814,11 @@ choose a finite duration (1–90 days). **Create participant link** saves the ex
 selection; it does not contact anyone. The link is not a bearer credential.
 The recipient signs in through the configured verified ingress using their own
 identity. The owner can revisit these records and choose **End access**.
+
+While this page stays open, refreshing the work or file requests keeps an
+unsent form for that exact request. Reopen the panel to review the recipient,
+brief, return conditions, duration and selected files. Refreshing the list
+does not create a link. Reloading or closing the page clears unsent forms.
 
 If the response is lost, keep the tab open. **Refresh saved version** and
 reopening the request in this page retain its locked selection and original

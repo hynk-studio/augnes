@@ -394,9 +394,44 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   const finalUse=await c.eval('saved');
   assert.deepEqual(finalUse.return_reassessment,second);assert.equal(finalUse.predecessor,ended.fingerprint);
   checks.push('Reconsidering a different file starts fresh. A late reread preserves concurrent edits and checks the saved choice without a second write.');
+  // A different tab replaces a file under the same name. The editor inspects
+  // another use at that newer revision, then types during the post-save read.
+  const replacement=await fresh.eval(`(async()=>{
+    const path='/api/work/'+${JSON.stringify(plan.work_id)};
+    const {selection}=await api(path+'/inspect-use',{use:${JSON.stringify({work_id:plan.work_id,revision:plan.revision,fingerprint:plan.fingerprint})},evidence:${evidence}});
+    const intent={selection,decision:'updated',rationale:'Use the confirmed count.',context:'Fewer guests.',
+      limits:'',reported_check:'',next_action:'Count six kits.',name:'seat-plan.md',text:'Set 24 guest places.'};
+    const {ticket}=await api(path+'/reassessment-preview',{intent});
+    return (await api(path+'/reassessment-save',{ticket,intent})).saved;
+  })()`);
+  assert.equal(replacement.predecessor,finalUse.fingerprint);
+  const priorPlan=current(plan.revision);
+  async function historicalOnly(){
+    assert.doesNotMatch(await c.eval(priorPlan+'.innerText'),/Current use: selected|Download current output/);
+    assert(await c.eval(priorPlan+".parentElement.innerText.includes('Download saved output')"));
+    assert(await c.eval("!openedResume&&!$('work-record').querySelector('.record-resume')"));
+  }
+  await reviewUse(retained);await readEvidence();
+  assert.equal(await c.eval('reassessmentView.consumer.ref.fingerprint'),replacement.fingerprint);
+  await historicalOnly();
+  await set(c,'reassessment-decision','ended');await set(c,'reassessment-reason','The aisle remains closed.');
+  await click(c,'reassessment-preview-button');await settled(c);
+  const lateRead=await barrier(c,'/api/work/'+before.work);
+  await click(c,'reassessment-save');await lateRead.wait();
+  try{await set(c,'goal','Drafting a transport update.');}finally{await lateRead.release();}
+  await historicalOnly();
+  await click(c,'exchange-refresh');await settled(c);
+  assert.equal(await c.eval('saved.fingerprint'),finalUse.fingerprint);
+  assert.equal(await c.eval("$('goal').value"),'Drafting a transport update.');
+  assert.match(await c.eval(priorPlan+'.innerText'),/Current use: selected · updated/);
+  await c.eval(`[...${priorPlan}.querySelectorAll('button')].find(b=>b.textContent==='Read text').click()`);await settled(c);
+  assert.equal(await c.eval(priorPlan+".querySelector('pre').textContent"),'Set 24 guest places.');
+  const latest=await c.eval('exchangeState.head');
+  assert.equal(latest.revision,finalUse.revision+2);
+  checks.push('An intervening replacement retires the stale plan during a different decision. The independent list refresh reads only the new plan and preserves edits.');
   // A later owner erases the source. The visible pane must not show stale
   // source bytes, and neither the saved follow-on nor its local draft changes.
-  await c.eval("api('/api/work/'+work+'/erase',{expected:"+JSON.stringify({revision:finalUse.revision,fingerprint:finalUse.fingerprint})+",confirm:'erase-whole-work'})");
+  await c.eval("api('/api/work/'+work+'/erase',{expected:"+JSON.stringify(latest)+",confirm:'erase-whole-work'})");
   await inPanel(fresh,'exchange-list','Inspect recorded return');
   assert.equal(await fresh.eval("!$('return-inspector').checkVisibility() && !$('return-basis').children.length && document.activeElement===$('return-status')"),true);
   assert.match(await fresh.eval("$('return-status').innerText"),new RegExp(late.ref.fingerprint));

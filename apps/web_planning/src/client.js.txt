@@ -36,7 +36,7 @@ function deny(){
   clearNewsDraft();
   newsOriginal=null;
   preparedResearchReview=null;stagedResearchReviews.clear();
-  reviewedWriting=null;pendingGrants.clear();clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
+  reviewedWriting=null;pendingGrants.clear();grantDrafts.clear();clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
 // Use the normal authenticated project entry. Never navigate, insert its HTML,
 // submit a draft, or use a new account's token in the old editor.
 async function recheckEditor(){
@@ -231,8 +231,9 @@ function openResumeFile(row,link,file,kind){
     catch(error){if(!accessLost && row.isConnected)reportError(messages[error.message]??'This exact file could not be opened.');}
     finally {reading=false;}
   }
-  link.onclick=event=>{event.preventDefault();read(()=>downloadExchangeFile(file));};
-  addOriginalFileReader(row,file,null,{runRead:read,label:kind+' '+file.name});
+  const currentWork=kind==='adopted file'?file.ref.work_id:null;
+  link.onclick=event=>{event.preventDefault();read(()=>downloadExchangeFile(file,currentWork));};
+  addOriginalFileReader(row,file,null,{runRead:read,label:kind+' '+file.name,currentWork});
 }
 async function showOwnerRecord(head,citation=null){
   // An unavailable citation can open the editor record later. Look up its

@@ -51,7 +51,8 @@ function beginExchange(source, textEdit = null) {
   exchangeControls();
   $(textEdit ? 'exchange-find' : 'exchange-message').focus();
 }
-async function readExchangeBytes(file) {
+async function readExchangeBytes(file,currentWork=null) {
+  if(currentWork&&!await confirmCurrentFile(currentWork,file))return;
   const response = await request(file.download);
   const bytes = await verifiedOriginalBytes(file, await readPrivate(response,'arrayBuffer'));
   if (!bytes) {
@@ -59,28 +60,32 @@ async function readExchangeBytes(file) {
   }
   if (!accessLost) return bytes;
 }
-async function downloadExchangeFile(file) {
-  const bytes = await readExchangeBytes(file);
+async function downloadExchangeFile(file,currentWork=null) {
+  const bytes = await readExchangeBytes(file,currentWork);
   if (!bytes) return;
   const url = URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
   const link = document.createElement('a'); link.href = url; link.download = file.name; link.click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
-function addOriginalFileReader(container, file, source = null, {runRead=run,label=file.name}={}) {
+function addOriginalFileReader(container, file, source = null, {runRead=run,label=file.name,currentWork=null}={}) {
   if (!file.download) return;
   const shownWork = work;
-  addOriginalPngView(container, file, () => readExchangeBytes(file), () => !accessLost && work === shownWork);
+  const readFile = () => readExchangeBytes(file,currentWork);
+  addOriginalPngView(container, file, readFile, () => !accessLost && work === shownWork);
+  const pageRead = currentWork ? action => runRead(async()=>{
+    if(await confirmCurrentFile(currentWork,file))await action();
+  }) : runRead;
   if (!textFile(file.name)) {
-    if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file,runRead,label);
+    if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file,pageRead,label);
     return;
   }
-  if (file.bytes > 32768) { addPagedReader(container,file,runRead,label); return; }
+  if (file.bytes > 32768) { addPagedReader(container,file,pageRead,label); return; }
   const read = document.createElement('button');
   read.type = 'button'; read.textContent = 'Read text';
   read.setAttribute('aria-label', 'Read ' + label + ' as text');
   container.append(read);
   read.onclick = () => runRead(async () => {
-    const bytes = await readExchangeBytes(file);
+    const bytes = await readFile();
     if (!bytes) return;
     const { decodeExchangeText, replaceExchangePassage } = await import('/exchange-text.mjs');
     if (accessLost || !container.isConnected) return;
@@ -199,6 +204,7 @@ async function readExchanges() {
   const target = work;
   const data = await api('/api/work/' + target + '/exchanges');
   if (target !== work || accessLost) return;
+  observeConsumerHead(target,data.head);
   drawExchanges(data);
   $('exchange-new').disabled = false;
   $('exchange-refresh').hidden = true;
@@ -657,6 +663,7 @@ async function refreshAfterDecision(record,field,notice){
         if(accessLost||['work_not_found','work_erased'].includes(e.message))throw e;
         failed=true;
       }
+      if(latest)observeConsumerHead(id,latest.saved);
       if(work===id&&!returnInputsChanged(edits)&&canReplace()){
         if(latest)await show(latest.saved,latest.exchanges,latest.release_wait_count,null,latest.resume);
         else if(saved.revision<record.revision)await show(record);
@@ -759,7 +766,7 @@ $('editor').addEventListener('click', event => {
 
 // Private form input lives only in this document. A tab can compare a saved
 // record after a reload using just the operation ID and a digest of its terms.
-const pendingGrants=new Map();
+const pendingGrants=new Map(),grantDrafts=new Map();
 const grantPrefix=id=>exchangeStoragePrefix+'grant.'+id+'.';
 const grantMarker=({grant_id,digest})=>JSON.stringify({grant_id,digest});
 function grantDigest({grant_id,request,expected,recipient,brief,next_action,indices,expires}){
@@ -769,7 +776,7 @@ function grantDigest({grant_id,request,expected,recipient,brief,next_action,indi
 }
 function forgetWorkGrants(id){
   const prefix=grantPrefix(id);
-  for(const key of pendingGrants.keys())if(key.startsWith(prefix))pendingGrants.delete(key);
+  for(const drafts of [pendingGrants,grantDrafts])for(const key of drafts.keys())if(key.startsWith(prefix))drafts.delete(key);
   try{
     for(const key of Object.keys(sessionStorage))if(key.startsWith(prefix))sessionStorage.removeItem(key);
   }catch{}
@@ -802,8 +809,21 @@ function addGrantControls(article,item){
         }
       }catch{storageBlocked=true;}
     }
-    if(pendingGrant?.input){
-      const {input,days:duration}=pendingGrant;
+    // A redraw can replace the form even while the editor stays on its
+    // old base. Indices belong to this immutable request, never its position.
+    function grantInput(){
+      return {recipient:recipient.value,brief:brief.value,next_action:next.value,
+        indices:selections.filter(v=>v.el.checked).map(v=>v.index)};
+    }
+    function rememberDraft(){
+      if(!accessLost&&panel.isConnected&&!fields.disabled&&!pendingGrant)
+        grantDrafts.set(key,{input:grantInput(),days:days.value});
+    }
+    fields.addEventListener('input',rememberDraft);
+    fields.addEventListener('change',rememberDraft);
+    const form=pendingGrant??grantDrafts.get(key);
+    if(form?.input){
+      const {input,days:duration}=form;
       recipient.value=input.recipient;
       brief.value=input.brief;
       next.value=input.next_action;
@@ -837,6 +857,7 @@ function addGrantControls(article,item){
       if(!confirm('The original link could still be saved. A new link cannot replace or end that access. Start a separate draft?'))return;
       if(!release())return;
       controls('New draft. Review the files and recipient before creating a separate link. Check access records for any late result.');
+      rememberDraft();
     });
     function controls(message,allowNew=false){
       fields.disabled=storageBlocked||!!pendingGrant;
@@ -870,6 +891,7 @@ function addGrantControls(article,item){
         return;
       }
       if(!release())return;
+      grantDrafts.delete(key);
       controls(g.revoked_at?'This participant link was saved and its access has ended.':'Participant link saved. No invitation was sent.');
       status(notice.textContent);
     }
@@ -926,12 +948,13 @@ function addGrantControls(article,item){
     fields.append(returnButton('Create participant link',async()=>{
       if(storageBlocked||pendingGrant)return;
       if(!recipient.checkValidity()||!recipient.value||!days.value||!days.checkValidity()||!brief.value.trim()||!selections.some(v=>v.el.checked))throw Error('Choose a recipient, expiry, brief and at least one original');
-      await submitGrant({grant_id:crypto.randomUUID(),request:item.ref,expected:exchangeState.head,recipient:recipient.value,brief:brief.value,next_action:next.value,
-        indices:selections.filter(v=>v.el.checked).map(v=>v.index),expires:Date.now()+Number(days.value)*86400000});
+      await submitGrant({grant_id:crypto.randomUUID(),request:item.ref,expected:exchangeState.head,...grantInput(),
+        expires:Date.now()+Number(days.value)*86400000});
     }));
     const reopened=pendingGrant&&!pendingGrant.input;
     controls(reopened?'An earlier link has no confirmed outcome. Check link outcome before creating another link.':
-      pendingGrant?'Link outcome unknown. Check access records or retry the original request.':'');
+      pendingGrant?'Link outcome unknown. Check access records or retry the original request.':
+      form?'Unsent draft restored for this request. Review the recipient, terms and files before creating a link.':'');
     panel.append(fields,notice,refresh,retry,edit,records);
     if(!reopened)run(show);
   };

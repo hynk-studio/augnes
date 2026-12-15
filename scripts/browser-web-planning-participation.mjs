@@ -221,23 +221,36 @@ export async function browserParticipation({owner,participant,local,root,click,s
   async function press(label){await pressWithoutWaiting(label);await settled(owner);}
   const grants=()=>owner.eval("api('/api/work/'+work+'/participation').then(r=>r.grants)");
   await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'access controls');
-  async function refreshGrant(failRead){
-    await click(owner,'refresh-work');await settled(owner);
+  const grantValues=()=>owner.eval("[...document.querySelectorAll('#exchange-list fieldset input,#exchange-list fieldset textarea')].map(el=>el.type==='checkbox'?el.checked:el.value)");
+  async function reopenGrant(failRead=false){
     if(failRead)owner.beforeRequest={path:accessPath,method:'GET',unavailable:true};
     await owner.eval("[...document.querySelectorAll('#exchange-list summary')].find(e=>e.textContent==='Participant access for this request').click()");
     await wait(()=>owner.eval("!!document.querySelector('#exchange-list fieldset')&&!busy"),'reopened access controls');
     if(failRead)assert.equal(owner.beforeRequest,null);
+  }
+  async function refreshGrant(failRead){
+    await click(owner,'refresh-work');await settled(owner);
+    await reopenGrant(failRead);
     assert(await locked());
     assert(await owner.eval("[...document.querySelectorAll('#exchange-list button')].some(b=>b.checkVisibility()&&b.textContent==='Retry same participant link')"));
     const {recipient,brief,next_action,indices}=creates.at(-1);
-    assert.deepEqual(await owner.eval("[...document.querySelectorAll('#exchange-list fieldset input,#exchange-list fieldset textarea')].map(el=>el.type==='checkbox'?el.checked:el.value)"),
-      [recipient,brief,next_action,'7',indices.includes(0),indices.includes(1)]);
+    assert.deepEqual(await grantValues(),[recipient,brief,next_action,'7',indices.includes(0),indices.includes(1)]);
   }
   owner.handlers.push(observe);
   try{
     await grantField('Recipient email',participantEmail);
     await grantField('Brief to disclose','First draft that must never be shared.');
+    await grantField('Return conditions to disclose','Confirm the east ramp.');
+    await grantField('Access duration','17');
     await owner.eval("document.querySelector('#exchange-list input[type=checkbox]').click()");
+    const unsent=[participantEmail,'First draft that must never be shared.','Confirm the east ramp.','17',false,true];
+    await owner.eval('readExchanges()');await reopenGrant();
+    assert.deepEqual(await grantValues(),unsent);
+    await click(owner,'refresh-work');await settled(owner);await reopenGrant();
+    assert.deepEqual(await grantValues(),unsent);
+    assert.equal(await locked(),false);assert.equal(creates.length,0);
+    checks.push('The list and work refreshes preserve every unsent access field and the excluded file without creating a link.');
+    await grantField('Access duration','7');
     owner.beforeRequest={path:accessPath+'/create',method:'POST',unavailable:true};
     await press('Create participant link');
     assert(await locked());assert.deepEqual(await grants(),[]);

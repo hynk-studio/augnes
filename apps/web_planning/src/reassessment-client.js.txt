@@ -46,27 +46,47 @@ function showCurrentUse(parent,d){
   const section=document.createElement('div');section.dataset.currentUse=d.destination.revision;
   returnText(section,'Current use: '+c.status.replaceAll('_',' ')+(c.judgment?' · '+c.judgment.decision+' · '+c.judgment.recorded_at:' · original decision'));
   if(c.judgment)returnText(section,c.judgment.context+' · Reason: '+c.judgment.rationale+' · Limits: '+(c.judgment.limits||'none reported')+' · Next: '+c.judgment.next_action);
-  if(c.output){const f={...c.output,download:c.download};returnText(section,'Current output: '+f.name+' · '+f.digest);section.append(returnButton('Download current output',()=>downloadExchangeFile(f)));addOriginalFileReader(section,f);}
+  if(c.output){
+    const file={...c.output,download:c.download},id=c.use.work_id;
+    returnText(section,'Current output: '+file.name+' · '+file.digest);
+    section.append(returnButton('Download current output',()=>downloadExchangeFile(file,id)));
+    addOriginalFileReader(section,file,null,{currentWork:id});
+  }
   parent.append(section);
 }
-// A delayed editor refresh or a failed journal cleanup must never leave the
-// old current output actionable. The exchange list belongs to this work, so
-// its use revision identifies one decision. Keep historical downloads intact.
-function invalidateCurrentUse(record){
-  if(saved?.revision<record.revision){
+// An inspector, a save receipt (including a replay) or a later read can see
+// intervening changes to *other* files. Retire the whole older projection.
+// Do not advance the editor base, discard inputs or remove historical reads.
+function observeConsumerHead(id,head){
+  if(accessLost||work!==id)return;
+  if(saved?.revision<head.revision){
     $('context-view').replaceChildren();
     openedResume=null;
     const panel=$('work-record');
     panel.querySelector('.record-resume')?.remove();
     panel.querySelector('.resume-stale')?.remove();
     panel.prepend(recordElement('p','The editor is based on revision '+saved.revision+
-      '. A decision was saved at revision '+record.revision+'. Finish your draft and refresh the saved version to see the latest next action.','resume-stale'));
+      '. Revision '+head.revision+' is available. Finish your draft and refresh the saved version to see the latest next action.','resume-stale'));
   }
-  if(!exchangeState||exchangeState.head.revision>=record.revision)return;
-  const {use,decision}=record.return_reassessment;
-  const section=$('exchange-list').querySelector('[data-current-use="'+use.revision+'"]');
-  if(section)section.textContent='Saved '+decision+' at revision '+record.revision+'. Choose Read latest file requests to check current use.';
-  $('exchange-refresh').hidden=false;
+  if(exchangeState&&exchangeState.head.revision<head.revision){
+    for(const section of $('exchange-list').querySelectorAll('[data-current-use]'))
+      section.textContent='Current use may have changed. Choose Read latest file requests to check it.';
+    $('exchange-refresh').hidden=false;
+  }
+  if(reassessmentView&&reassessmentView.consumer.ref.revision<head.revision){
+    const section=$('reassessment-basis').querySelector('[data-current-use]');
+    if(section)section.textContent='Current use may have changed. Read the selected evidence again.';
+  }
+}
+// Current and adopted file URLs bind a revision, fingerprint and file index.
+// A different tab can advance the work before this tab sees a new head.
+async function confirmCurrentFile(id,file){
+  const latest=await api('/api/work/'+id+'/exchanges');
+  if(accessLost||work!==id||latest.work_id!==id)return false;
+  observeConsumerHead(id,latest.head);
+  if(latest.decisions.some(d=>d.current?.download===file.download&&d.current.output?.digest===file.digest))return true;
+  status('This file needs to be checked again. Read the latest file requests or refresh the saved version.');
+  return false;
 }
 function drawReassessmentBasis(view){
   const box=$('reassessment-basis');box.replaceChildren();
@@ -87,6 +107,7 @@ async function beginReassessment(ref){
   }
   if(returnDraftBusy()){status('Finish the consumer draft first. Your edits remain unchanged.');return;}
   const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+ref.work_id+'/inspect-use',{use:ref,evidence:null});
+  observeConsumerHead(ref.work_id,view.consumer.ref);
   if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||work!==ref.work_id||returnDecisionBlocksWork())return;
   if(returnView)resetReturnPanel();
   // Only replace a pristine inspector after the new inspection succeeded
@@ -113,6 +134,7 @@ $('reassessment-inspect').onclick=()=>run(async()=>{
   const evidence = $('reassessment-evidence').value, sourceWork = $('reassessment-work').value;
   if(!reassessmentView||!evidence)return;
   const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+work+'/inspect-use',{use:reassessmentView.original_use.destination,evidence:JSON.parse(evidence)});
+  observeConsumerHead(view.consumer.ref.work_id,view.consumer.ref);
   if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||sourceWork!==$('reassessment-work').value||evidence!==$('reassessment-evidence').value)return;
   reassessmentView=view;reassessmentPrepared=null;$('reassessment-save').hidden=true;drawReassessmentBasis(view);
   const box=$('reassessment-selected');box.replaceChildren();
@@ -163,7 +185,7 @@ async function finishReassessment(p,result){
     // journal available for a read-only check if local removal fails.
     if(!accessLost&&work===id){
       if(reassessmentPrepared?.request_key===p.request_key)clearReassessmentForm();
-      invalidateCurrentUse(d);
+      observeConsumerHead(id,result.head);
       const evidence=d.return_reassessment.evidence;
       if(evidence?.kind==='return')invalidateReturnReferences({returned:evidence.ref,index:evidence.index});
     }
@@ -181,6 +203,7 @@ async function finishReassessment(p,result){
     chooseReassessment(rows,null);
     await refreshAfterDecision(d,'reassessment-status',notice);
   }else if(!accessLost&&work===id&&reassessmentPending?.request_key===p.request_key){
+    if(result.head)observeConsumerHead(id,result.head);
     if(result.outcome==='unknown'&&result.ticket_expired)return expiredReassessment();
     $('reassessment-retry').hidden=result.outcome!=='unknown';$('reassessment-release').hidden=result.outcome!=='not_saved';
     $('reassessment-status').textContent=result.outcome==='not_saved'?'This operation was not saved and its exact basis is no longer current. Preserve a download before releasing it.':'Save remains unknown. Preserve the pending bytes; only retry this exact operation.';
