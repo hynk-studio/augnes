@@ -66,6 +66,12 @@ async function checkSavedSelection(page, other, root, filename) {
     await click(tab,action);
     await ready(tab,'document.querySelector("#review-results").checkVisibility() && !document.querySelector("#review-check").disabled','local comparison');
   };
+  const activate=async id=>{
+    await page.eval(`document.getElementById("${id}").focus()`);
+    for (const type of ['keyDown','keyUp']) {
+      await page.send('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32});
+    }
+  };
   const restore=async tab=>{
     const prior=await tab.eval('performance.timeOrigin');
     await tab.send('Page.reload',{ignoreCache:true});
@@ -80,9 +86,12 @@ async function checkSavedSelection(page, other, root, filename) {
   await click(page,'#review-save');
   await ready(page,'document.querySelector("#review-receipt").textContent.includes("version 2")','one claim saved');
   await restore(page);
-  await run(page,'#review-resume');
+  await page.send('Page.bringToFront');
+  await activate('review-resume');
+  await ready(page,'document.activeElement.matches("#review-results summary")','keyboard focus on recalculated measurements');
   assert.deepEqual(await checked(page),['within-group-trend']);
-  await click(page,'#review-save');
+  await activate('review-save');
+  await ready(page,'document.activeElement.id==="resume-review"','keyboard focus on the saved review');
   await ready(page,'!document.querySelector("#review-save").disabled','resaved the same selection');
   assert.match(await readText(page,'#review-receipt'),/version 2/);
   assert.doesNotMatch(await readText(page,'#review-status'),/No changes saved/i, 'the earlier resume message must not contradict a save');

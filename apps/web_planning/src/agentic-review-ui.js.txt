@@ -29,6 +29,15 @@ function status(text, state = '') {
   el('review-status').textContent = text;
 }
 
+// Disabling a keyboard-activated button can drop focus on the document.
+// Leave the user alone if they moved on while the operation was pending.
+function keyboardFocus(button) {
+  const active = button.matches(':focus-visible');
+  return target => {
+    if (active && (document.activeElement === button || document.activeElement === document.body)) target.focus();
+  };
+}
+
 function describePersonalModel(connection) {
   const route = connection.kind === 'otari' ? 'Otari relay' : 'direct provider';
   return connection.model + ' via ' + route + ' at ' + connection.origin;
@@ -301,6 +310,8 @@ async function restore() {
 
 async function read(resume) {
   if (running) return;
+  const button = el(resume ? 'review-resume' : 'review-check');
+  const focus = keyboardFocus(button);
   const prior = el('review-proposals').childElementCount ? selectedIds() : null;
   running = true; controls();
   status('Checking the original measurement file…');
@@ -325,7 +336,10 @@ async function read(resume) {
     mustChooseLocal = false;
     status('Check incomplete. ' + (error.message || 'The measurement file could not be verified.') +
       ' Try again or compare the CSV manually.', 'warning');
-  } finally { running = false; controls(); }
+  } finally {
+    running = false; controls();
+    focus(packet ? el('review-results').querySelector('summary') : button);
+  }
 }
 
 function askConsent(info, signal) {
@@ -449,6 +463,7 @@ function download(review) {
 
 async function save() {
   if (!packet || running || mustChooseLocal || needsReload || !selectedIds().length) return;
+  const focus = keyboardFocus(el('review-save'));
   running = true; controls();
   try {
     const review = makeReview();
@@ -481,7 +496,10 @@ async function save() {
     needsReload = true;
     if (error.name === 'ReviewConflict') pending(null);
     el('review-receipt').textContent = (error.message || 'The save outcome is unknown.') + ' Reopen the page to check the saved version.';
-  } finally { running = false; controls(); }
+  } finally {
+    running = false; controls();
+    focus(el('resume-review'));
+  }
 }
 
 function compareFileRows(review, verified) {
