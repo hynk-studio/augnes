@@ -472,24 +472,45 @@ function rememberChoices() {
 }
 window.addEventListener('hashchange', rememberChoices);
 
-function offerReturn() {
-  if (performance.getEntriesByType('navigation')[0]?.type !== 'back_forward' || !store || needsReload) return;
-  let draft;
-  try { draft = history.state?.augnesSelection; } catch { return; }
-  if (!draft) return;
-  const notice = el('review-return');
-  notice.hidden = false;
-  if (draft.edition !== section.dataset.revision || draft.sourceHash !== sourceHash || draft.method !== localMethodRevision ||
-      draft.revision !== baseRevision || draft.digest !== latest?.digest ||
-      !Array.isArray(draft.ids) || draft.ids.length > draftClaims.length || new Set(draft.ids).size !== draft.ids.length ||
-      !draft.ids.every(id => draftClaims.some(claim => claim.id === id))) {
-    notice.textContent = 'The data or saved review changed while you were away. Check the current version before choosing again.';
-    return;
-  }
-  notice.textContent = 'This tab has unsaved choices. Recover them with a fresh local check. No reviewer is carried over.';
-  el('review-recover').hidden = false;
-  el('review-recover').onclick = event => read(event, null, draft.ids);
+function entrySelection() {
+  try { return history.state?.augnesSelection; } catch { /* History is optional. */ }
 }
+
+function offerReturn() {
+  if (packet || el('review-proposals').childElementCount || !store || needsReload ||
+      performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') return;
+  const notice = el('review-return'), recover = el('review-recover');
+  const draft = entrySelection();
+  notice.hidden = !draft;
+  const compatible = draft && draft.edition === section.dataset.revision && draft.sourceHash === sourceHash &&
+    draft.method === localMethodRevision && draft.revision === baseRevision && draft.digest === latest?.digest &&
+    Array.isArray(draft.ids) && draft.ids.length <= draftClaims.length && new Set(draft.ids).size === draft.ids.length &&
+    draft.ids.every(id => draftClaims.some(claim => claim.id === id));
+  recover.hidden = !compatible;
+  notice.textContent = !draft ? '' : compatible
+    ? 'This tab has unsaved choices. Recover them with a fresh local check. No reviewer is carried over.'
+    : 'The data or saved review changed while you were away. Check the current version before choosing again.';
+  return compatible ? draft.ids : null;
+}
+
+// Back and Forward can change the entry again before the reader chooses to
+// recover. An ordinary link to a section creates a new entry with no state.
+// Carry the offer along that link only, never into an older, empty entry.
+window.addEventListener('popstate', offerReturn);
+document.addEventListener('click', event => {
+  if (el('review-recover').hidden || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest('a[href^="#"]');
+  if (!link || link.href === location.href) return;
+  const from = location.href, to = link.href, draft = entrySelection();
+  window.addEventListener('hashchange', change => {
+    if (change.oldURL !== from || change.newURL !== to || location.href !== to || packet || !draft) return;
+    try {
+      if (!history.state?.augnesSelection) history.replaceState({...history.state, augnesSelection:draft}, '');
+    } catch { return; }
+    offerReturn();
+  }, {once:true});
+});
 
 async function read(event, resume, returning) {
   if (running) return;
@@ -500,6 +521,9 @@ async function read(event, resume, returning) {
   status('Checking the original measurement file…');
   try {
     const result = await readPublicFits();
+    if (returning && !matchesPalmerRecord(returning, offerReturn())) {
+      throw new Error('The history entry changed. Check the current choices before recovering.');
+    }
     if (resume && !canResume(resume.review, result)) {
       throw new Error('The saved selection no longer matches these claims. Start a new review.');
     }
@@ -802,6 +826,10 @@ el('review-file-input').addEventListener('change',openReviewFile);
 el('review-file-retry').addEventListener('click',openReviewFile);
 el('review-check').addEventListener('click', event => read(event));
 el('review-resume').addEventListener('click', event => read(event, latest));
+el('review-recover').addEventListener('click', event => {
+  const ids = offerReturn();
+  if (ids) read(event, null, ids);
+});
 el('review-ask').addEventListener('click', ask);
 el('review-local').addEventListener('click', () => {
   reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
@@ -928,7 +956,8 @@ restore().catch(() => {
   // Capture the reader's position before revealing controls. A layout read
   // after reveal can itself scroll to the fragment while leaving it closed.
   const hash = location.hash;
-  const deferred = ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current'].includes(hash);
+  const selection = ['#review-current', '#review-selection', '#review-save'].includes(hash);
+  const deferred = selection || ['#model-connections', '#resume-review', '#review-file', '#review-file-input'].includes(hash);
   const follow = deferred && entryHash === hash && scrollY === 0 && document.activeElement === document.body;
   // After early input, let initial fragment positioning finish before its
   // hidden target enters layout. Never force focus back onto the chart.
@@ -940,7 +969,7 @@ restore().catch(() => {
   el('review-fallback').hidden = true;
   if (follow) {
     // A fresh visit to a prior selection must not start a comparison.
-    const target = hash === '#review-current' ? section : el(hash.slice(1));
+    const target = selection ? (el('review-recover').hidden ? section : el('review-recover')) : el(hash.slice(1));
     const destination = target.closest('details') ?? target;
     if (destination instanceof HTMLDetailsElement) destination.open = true;
     const control = target instanceof HTMLDetailsElement ? target.querySelector('summary') : target;

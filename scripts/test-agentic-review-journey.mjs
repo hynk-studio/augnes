@@ -138,15 +138,27 @@ async function checkSavedSelection(page, other, root, filename) {
   }
   await run(page,'#review-check');
   assert.deepEqual(await checked(page),['within-group-trend']);
+  const first=await page.send('Page.getNavigationHistory');
+  await click(page,'#review-guidance a');
+  await ready(page,'location.hash==="#review-save"', 'a separate visit to the save button');
+  await click(page,'#choose-pooled-trend');
+  await click(page,'#choose-within-group-trend');
+  assert.deepEqual(await checked(page),['pooled-trend']);
   const {entries,currentIndex}=await page.send('Page.getNavigationHistory');
   await page.send('Page.navigate',{url:new URL('/explore',entries[currentIndex].url).href});
   await ready(page,'location.pathname==="/explore" && document.readyState==="complete"','another public page');
   await page.send('Page.navigateToHistoryEntry',{entryId:entries[currentIndex].id});
   await ready(page,'document.querySelector("#review-recover")?.checkVisibility() || document.querySelector("#review-results")?.checkVisibility()', 'return to tentative selection');
-  // A retained document still has the checkboxes. A recreated one requires an explicit local check.
+  // Recover the earlier entry after a second Back. A live document keeps its current checkboxes.
+  await page.send('Page.navigateToHistoryEntry',{entryId:first.entries[first.currentIndex].id});
+  await ready(page,'location.hash==="#review-current"', 'earlier selection entry');
   if (await page.eval('document.querySelector("#review-recover").checkVisibility()')) {
     assert.deepEqual(await checked(page),[]);
     await run(page,'#review-recover');
+  } else {
+    assert.deepEqual(await checked(page),['pooled-trend']);
+    await click(page,'#choose-pooled-trend');
+    await click(page,'#choose-within-group-trend');
   }
   assert.deepEqual(await checked(page),['within-group-trend']);
   assert.equal(await readText(page,'#review-receipt'),receipt);

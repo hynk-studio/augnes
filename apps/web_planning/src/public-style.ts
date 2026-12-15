@@ -581,6 +581,16 @@ export const publicStyle = sharedStyle + `
   #study-links, .claim-evidence { grid-template-columns: 1fr; }
   #review-results .review-table, .published-fits { overflow-x: auto; }
 }
+/* At high text zoom, keep the row link and both numbers in view together. */
+@container study (max-width: 14rem) {
+  .public-page .research-case { --gutter: .25rem; }
+  #review-results .review-table { padding-inline: .25rem; }
+  :is(#review-fits,#published-fits) tr > :not(:first-child) { padding-inline-start: .125rem; }
+  :is(#review-fits,#published-fits) tr > :not(:last-child) { padding-inline-end: .125rem; }
+  :is(#review-fits,#published-fits) th:last-child { min-width: auto; }
+  #review-fits a { text-decoration: underline; }
+  #review-fits a::after { content: none; }
+}
 @media (forced-colors: active) {
   .public-page :is(.feature-bench,.comparison-bench,.review-intro,.edition-layout .record-evidence,.explore-catalog .public-specimen)::after,
   .public-page :is(.primary,.action-link)::before { display: none; }
