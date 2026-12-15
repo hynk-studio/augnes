@@ -64,7 +64,8 @@ export function renderPalmerPlot(csv: string) {
       <div class="plot-axis">Bill depth (mm)</div>
     </div>
     <div class="plot-key">
-      <span><i class="line-key"></i>Group trends</span><span><i class="line-key pooled"></i>Pooled trend</span>
+      <span class="trend-key"><span class="group-key"><i class="line-key"></i>Group trends</span>
+        <span><i class="line-key pooled"></i>Pooled trend</span></span>
       ${palmerSpecies.map(({id,label,symbol,shape}) =>
         `<a href="${study}#published-${id}" data-species="${id}" aria-label="${label}, ${shape} markers. See both published fits">${symbol} ${label}</a>`).join('')}
       <span>Open = female · Filled = male</span>

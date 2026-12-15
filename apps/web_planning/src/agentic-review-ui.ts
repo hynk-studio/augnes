@@ -40,11 +40,16 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
     <div id="review-interactive" hidden>
       <div id="review-results" hidden>
         <details open class="review-table"><summary>Recalculated measurements</summary>
+          <a class="skip" href="#review-selection">Skip to claim selection</a>
           <table id="review-fits" class="measurements"><caption>Body mass change per additional millimetre of bill depth</caption>
             <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead><tbody></tbody></table>
         </details>
         <div>
-          <fieldset id="review-selection"><legend>Choose at least one claim to save</legend><div id="review-proposals"></div></fieldset>
+          <div id="review-current">
+            <strong>Current review</strong><span id="review-state"></span>
+            <p id="review-counts" role="status" aria-atomic="true"></p>
+          </div>
+          <fieldset id="review-selection" tabindex="-1"><legend>Choose at least one claim to save</legend><div id="review-proposals"></div></fieldset>
           <dl id="review-followup"><dt>Next question</dt><dd id="review-next"></dd><dt>Recheck when</dt><dd id="review-recheck"></dd></dl>
           <p id="review-save-help" class="hint">Saving keeps all eight fits and only the claims you select. It updates the latest review in this browser. The published study and project records stay unchanged.</p>
           <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save reviewed comparison</button>

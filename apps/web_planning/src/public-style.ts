@@ -15,6 +15,7 @@ export const publicStyle = sharedStyle + `
   --desk: #282938; --desk-ink: #f1f1f4; --desk-muted: #c5c8db;
   --desk-line: #535568; --desk-link: #b4bef4;
   --accent: #e6aec7; --selected: #824060; --observation: #83dce8;
+  --inspected: #33384b;
   --confirmed: #c6dfa1; --success: #405e25;
   --warning: #f8eedc; --warning-line: #8d611f;
   --fold-face: #626785;
@@ -224,6 +225,7 @@ export const publicStyle = sharedStyle + `
 .plot-axis { color: var(--muted); }
 .plot-key { justify-content: flex-start; padding-top: .8rem; margin-top: .85rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
 .plot-key span { display: inline-flex; align-items: center; gap: .45rem; }
+.plot-key .trend-key { gap: .45rem 1rem; flex-wrap: wrap; }
 .plot-key a { display: inline-flex; align-items: center; min-height: 2rem; }
 .plot-key a:is(:hover,:focus-visible) { color: var(--observation); }
 /* The six fixed paths keep their original coordinates in every reading. */
@@ -252,7 +254,7 @@ export const publicStyle = sharedStyle + `
 .plot-reading .measure { display: block; font: 400 clamp(2rem, 3.2vw, 3rem)/1.3 var(--mono); color: var(--selected); }
 .plot-reading p { margin-block: .7rem 1rem; }
 .comparison-bench:has([value=groups]:checked) .pooled-reading,
-.comparison-bench:has([value=pooled]:checked) :is(.group-reading,.group-fits,.plot-group-label,.plot-key span:first-child) { display: none; }
+.comparison-bench:has([value=pooled]:checked) :is(.group-reading,.group-fits,.plot-group-label,.group-key) { display: none; }
 .comparison-bench:has([value=pooled]:checked) .pooled-fit { stroke: var(--selected); stroke-width: 3; }
 .comparison-bench:has([value=pooled]:checked) .line-key.pooled { border-color: var(--selected); }
 @media (prefers-reduced-motion: no-preference) {
@@ -300,6 +302,10 @@ export const publicStyle = sharedStyle + `
 .research-case li + li { margin-top: .5rem; }
 #review-study { border-top: 1px solid var(--line); padding-block: 1.5rem .6rem; margin-top: .75rem; }
 #review-study [hidden] { display: none; }
+/* Account for the controls and handoff while the local receipt is read. */
+@media (scripting: enabled) and (min-width: 50rem) {
+  #review-study:has(#review-interactive[hidden]) .review-intro { min-block-size: 17rem; margin-block-end: 16rem; }
+}
 .review-scope p { margin-block: 0 1rem; }
 .review-scope strong { display: block; margin-bottom: .25rem; }
 .review-intro { padding: var(--inset); background: var(--surface); }
@@ -307,17 +313,62 @@ export const publicStyle = sharedStyle + `
 #review-status:empty, #review-receipt:empty, #draft-status:empty { margin: 0; }
 #review-status:not(:empty), #review-receipt:not(:empty), #draft-status:not(:empty) { padding: .7rem 1rem; border-inline-start: 3px solid var(--selected); margin-top: .85rem; }
 #review-status[data-state=verified] { background: var(--desk); color: var(--confirmed); border-color: currentColor; }
-#review-status[data-state=verified]::before { content: '✓ '; }
+#review-status[data-state=verified]::before, #review-receipt[data-state=saved]::before { content: '✓ ' / ''; }
+#review-receipt[data-state=saved] { color: var(--success); border-color: currentColor; }
+#review-receipt[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
 #review-results { align-items: start; margin-block: 1.4rem; }
-#review-results .review-table { padding: .5rem var(--inset); margin: 0; border: none; }
+#review-results .review-table { position: relative; padding: .5rem var(--inset); margin: 0; border: none; }
 #review-results .review-table[open] { padding-bottom: var(--inset); }
-.review-table summary { font-size: 1.05rem; }
-#review-selection legend, #review-followup dt { font-weight: 600; }
-#review-proposals label { margin-block: .4rem 0; }
-#review-proposals > div + div { border-top: 1px solid var(--line); margin-top: .9rem; }
-#review-proposals p { margin-block: .3rem; }
-#review-followup { padding-block: 1rem; border-block: 1px solid var(--line); }
+.review-table summary { font-size: 1.05rem; margin-bottom: .5rem; }
+.review-table .skip:not(:focus) { clip-path: inset(50%); top: auto; }
+.review-table .skip:focus { inset: .8rem var(--inset) auto auto; color: var(--link); background: var(--desk); }
+#review-current, #review-proposals > div > div:first-child {
+  display: flex; flex-wrap: wrap; gap: .15rem .75rem; align-items: baseline; justify-content: space-between;
+}
+#review-current { padding-block: .5rem .85rem; border-bottom: 1px solid var(--line); }
+#review-current strong { font: 600 1.05rem/1.4 var(--heading); color: var(--title); }
+#review-counts { margin: 0; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; text-wrap: balance; }
+#review-state, #review-proposals [id^=change-] { font-weight: 500; font-size: .875rem; color: var(--selected); }
+#review-state[data-state=unchanged] { color: var(--success); }
+#review-state:is([data-state=incomplete],[data-state=unknown]) { color: var(--warning-line); }
+#review-selection { margin-top: .75rem; }
+#review-selection legend { padding: 0; font-size: .9rem; color: var(--muted); }
+#review-proposals > div { margin-block: .6rem; padding: .15rem .8rem .55rem; border-inline-start: 3px solid var(--line); }
+#review-proposals > div:has(:checked) { border-color: var(--selected); }
+#review-proposals label { margin: 0; font-weight: 600; }
+#review-proposals p { margin: 0 0 .45rem; }
+#review-proposals [id^=change-]:empty { display: none; }
+.claim-evidence { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .15rem .7rem; }
+.claim-evidence a, #review-fits a {
+  display: inline-flex; align-items: center; gap: .35rem;
+  min-height: 2rem; text-decoration: none; font-weight: 500;
+}
+.claim-evidence a { font-size: .9rem; scroll-margin-block-start: min(24rem,55vh); }
+.claim-evidence a::before { content: '↖' / ''; }
+#review-fits a::after { content: '↘' / ''; }
+#review-fits tbody th { padding-block: .45rem; }
+#review-fits tbody tr[data-related] { background: var(--inspected); }
+#review-fits tr[data-related] th { position: relative; }
+#review-fits tr[data-related] th::before {
+  content: ''; position: absolute; inset: 0 auto 0 -.65rem; width: 3px; background: var(--observation);
+}
+#review-fits tr[data-related] a { color: var(--observation); }
+#review-proposals > [data-related] { background: var(--soft); }
+#review-fits a:is(:hover,:focus-visible), .claim-evidence a:is(:hover,:focus-visible,[data-related=fit]) {
+  text-decoration: underline;
+}
+#review-results:has([data-related]) :is(a,tr):target:not(:focus,[data-related]) { outline: none; }
+#review-followup { padding-block: 1rem; border-block: 1px solid var(--line); grid-template-columns: minmax(0,7.5rem) 1fr; gap: .6rem 1rem; }
+#review-followup dt { color: var(--title); font-weight: 600; }
 #review-followup dd { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  #review-proposals > div, #review-fits tbody tr { transition: background-color 150ms; }
+  #review-proposals > [data-restored] { animation: restored-claim 950ms ease-out; }
+}
+@keyframes restored-claim {
+  from { background-color: var(--soft); box-shadow: inset 0 0 0 2px var(--observation); }
+  to { box-shadow: inset 0 0 0 2px transparent; }
+}
 #review-consent { max-width: min(32rem,calc(100% - 2rem)); max-height: 90dvh; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 #review-consent::backdrop { background: rgb(18 20 35 / .65); }
 #review-study .handoff-title { margin-top: 2rem; }
@@ -333,8 +384,9 @@ export const publicStyle = sharedStyle + `
 .record-values span { display: block; }
 #review-file-evidence table { table-layout: fixed; }
 #review-file-evidence th span { font-size: .875rem; color: var(--muted); }
+#review-file-evidence [data-comparison=match] th span { color: var(--success); }
 #review-file-evidence [data-comparison=mismatch] { background: var(--warning); }
-#review-file-evidence [data-comparison=mismatch] th span { color: var(--ink); font-weight: 600; }
+#review-file-evidence [data-comparison=mismatch] th span { color: var(--warning-line); font-weight: 600; }
 #review-file-evidence [data-comparison=unverified] td:last-child { font: .875rem/1.5 Geist, system-ui, sans-serif; color: var(--muted); }
 #review-file-input::file-selector-button { padding: .5rem .7rem; margin-inline-end: .7rem; }
 #review-study :is(#review-file, #review-saved) { max-width: 50rem; }
@@ -342,6 +394,14 @@ export const publicStyle = sharedStyle + `
 .public-page [data-model-connections] > summary { font-weight: 500; }
 #edition-preview { font: .9rem/1.5 var(--mono); white-space: pre-wrap; margin: 1.25rem 0; }
 #edition-preview .prompt { color: var(--muted); }
+#edition-preview .editing {
+  color: var(--observation); background: var(--inspected);
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  box-shadow: -.35rem 0 var(--inspected), -.55rem 0 var(--observation);
+}
+#edition label:has(+ .hint + textarea:focus) { color: var(--link); }
+#draft-status:not(:empty) { background: var(--soft); border-color: var(--link); }
+#draft-status:not(:empty)::before { content: '↓ ' / ''; }
 #edition-preview + p { font-size: .94rem; border-top: 1px solid var(--line); margin-bottom: 0; padding-top: 1rem; }
 #edition label { margin-block: 1rem 0; font-weight: 600; }
 #edition label:first-child { margin: 0; }
@@ -378,6 +438,7 @@ export const publicStyle = sharedStyle + `
   .feature-bench { display: flex; flex-direction: column; }
   .feature-bench .public-specimen { border-inline-end: 0; padding-top: .25rem; }
   .comparison-bench { grid-template-columns: minmax(0,1fr); grid-template-areas: "modes" "chart" "reading"; }
+  .comparison-bench .trend-key, .comparison-bench .plot-key > span:last-child { flex-basis: 100%; }
   .plot-reading { border-top: 1px solid var(--line); }
   .plot-reading .measure { display: inline; }
   .plot-mode label { font-size: .94rem; }
@@ -403,11 +464,23 @@ export const publicStyle = sharedStyle + `
   .public-page :is(td,th) { font-size: .875rem; padding: .55rem .25rem; }
   .public-page .measurements td { font-size: .84rem; }
   .public-page .measurements th { line-height: 1.35; }
+  .public-page .measurements th:nth-child(2) { white-space: nowrap; }
   .public-page .measurements th:last-child { min-width: 4.25rem; }
+  #review-fits a { min-height: 2.5rem; }
+  #review-fits td { vertical-align: middle; }
+  #review-proposals > div { padding-inline: .65rem .2rem; }
+  .claim-evidence { gap: .15rem .5rem; }
+  .claim-evidence a { min-height: 2.5rem; }
+  #review-followup { grid-template-columns: 1fr; gap: .3rem; }
+  #review-followup dt + dd:not(:last-child) { margin-bottom: .5rem; }
   .public-page .record-values td { font-size: .8125rem; }
   #review-file-evidence thead th { font-size: .8125rem; }
   .public-footer nav { gap: .25rem 1rem; }
   .public-page dl { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 23rem) {
+  .claim-evidence { grid-template-columns: 1fr; }
+  #review-state { width: 100%; }
 }
 @media (forced-colors: active) {
   .public-page :is(.feature-bench,.comparison-bench,.review-intro,.edition-layout .record-evidence,.explore-catalog .public-specimen)::after,
@@ -421,6 +494,7 @@ export const publicStyle = sharedStyle + `
   .public-page .plot-mode input { appearance: auto; }
   .plot-grid .plot-marks path, .grid-lines, .pooled-fit, .group-fits { stroke: CanvasText; }
   .plot-grid .plot-marks .filled { fill: CanvasText; }
+  #review-fits tr[data-related] th, #review-proposals > div[data-related], #edition-preview .editing { outline: 2px dashed Highlight; }
   .public-header nav a[aria-current], .plot-mode label:has(:checked) { text-decoration: underline; }
 }
 `;

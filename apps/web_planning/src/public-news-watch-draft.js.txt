@@ -13,6 +13,13 @@ function updatePreview() {
 }
 const downloadStatus = document.getElementById('draft-status');
 
+// Leave the Markdown text (including its line breaks) untouched.
+function highlightField(active) {
+  for (const {slot, field} of fields) slot.classList.toggle('editing', field === active);
+}
+form.addEventListener('focusin', event => highlightField(event.target));
+form.addEventListener('focusout', event => highlightField(event.relatedTarget));
+
 document.getElementById('continue-in-project').addEventListener('click', event => {
   const target = event.currentTarget.target;
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||

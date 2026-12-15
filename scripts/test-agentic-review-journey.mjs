@@ -50,6 +50,14 @@ async function graphDigest(page,id) {
 }
 
 async function checkPlotAccess(page, grouped) {
+  // Chromium can report checkVisibility() on a display:none SVG group.
+  // Inspect its display and the rendered bounds of all six paths instead.
+  const lines=await page.eval(`(() => {
+    const fits=document.querySelector('.group-fits');
+    return [getComputedStyle(fits).display!=='none', ...Array.from(fits.querySelectorAll('path'),
+      path=>path.getBoundingClientRect().width>0)];
+  })()`);
+  assert.deepEqual(lines,Array(7).fill(grouped));
   const {nodes}=await page.send('Accessibility.getFullAXTree');
   const plot=nodes.find(n=>!n.ignored && n.role?.value==='image' && /bill depth/i.test(n.name?.value));
   assert.match(plot?.name.value,/333 birds.*pooled trend slopes down/i);
@@ -58,6 +66,28 @@ async function checkPlotAccess(page, grouped) {
     n.properties.some(p=>p.name==='checked' && p.value.value==='true'));
   assert.equal(active.length,1);
   assert.equal(active[0].description?.value,await readText(page,grouped?'#group-trends':'#pooled-trend'));
+}
+
+const reviewState=tab=>tab.eval('document.querySelector("#review-state").dataset.state');
+
+async function checkEvidenceLinks(page) {
+  await page.send('Page.bringToFront');
+  await ready(page,'document.hasFocus()', 'public tab receives keyboard events');
+  assert.equal(await reviewState(page),'unsaved');
+  assert.match(await readText(page,'#review-counts'),/8 fits checked.*2 of 2 claims selected.*1 proposed revision/);
+  for (const {id,evidence} of comparison.claims) {
+    const active=await page.eval(`(() => {
+      document.querySelector('#review-proposals input[value="${id}"]').focus();
+      return Array.from(document.querySelectorAll('#review-fits tr[data-related]'), row => {
+        const ref=document.querySelector(row.querySelector('a').hash);
+        return [row.dataset.evidenceId,ref.hash,ref.closest('[data-claim-id]').dataset.claimId];
+      });
+    })()`);
+    assert.deepEqual(active,evidence.map(key=>[key,'#fit-'+key,id]));
+  }
+  await page.eval('document.querySelector("#fit-adelie-female a").focus()');
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals a[data-related]"),a=>a.hash)'),['#fit-adelie-female']);
+  assert.equal(await page.eval('document.querySelectorAll("#review-proposals input:checked").length'),2);
 }
 
 async function checkSavedSelection(page, other, root, filename) {
@@ -80,7 +110,10 @@ async function checkSavedSelection(page, other, root, filename) {
     assert.equal(await tab.eval('document.querySelectorAll("#review-saved-claims li").length'),1);
   };
   await run(page,'#review-resume');
+  assert.equal(await reviewState(page),'unsaved','matching the peer selection does not restore its attribution');
   await click(page,'#review-proposals input[value="pooled-trend"]');
+  assert.match(await readText(page,'#review-counts'),/1 of 2 claims selected/);
+  assert.match(await readText(page,'#change-pooled-trend'),/Omitted/);
   await run(page,'#review-check');
   assert.deepEqual(await checked(page),['within-group-trend']);
   await click(page,'#review-save');
@@ -90,6 +123,13 @@ async function checkSavedSelection(page, other, root, filename) {
   await activate('review-resume');
   await ready(page,'document.activeElement.matches("#review-results summary")','keyboard focus on recalculated measurements');
   assert.deepEqual(await checked(page),['within-group-trend']);
+  assert.equal(await reviewState(page),'unchanged');
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals [data-restored]"),c=>c.dataset.claimId)'),['within-group-trend']);
+  await click(page,'#review-proposals input[value="within-group-trend"]');
+  assert.match(await readText(page,'#review-counts'),/8 fits checked.*0 of 2 claims selected.*0 proposed revisions/);
+  assert(await page.eval('document.querySelector("#review-save").disabled'));
+  await click(page,'#review-proposals input[value="within-group-trend"]');
+  assert.equal(await reviewState(page),'unchanged');
   await activate('review-save');
   await ready(page,'document.activeElement.id==="resume-review"','keyboard focus on the saved review');
   await ready(page,'!document.querySelector("#review-save").disabled','resaved the same selection');
@@ -105,10 +145,14 @@ async function checkSavedSelection(page, other, root, filename) {
   await restore(other);
   await run(other,'#review-check');
   assert.deepEqual(await checked(other),['pooled-trend','within-group-trend']);
+  assert.equal(await reviewState(other),'unsaved');
+  assert.match(await readText(other,'#change-pooled-trend'),/Added/);
+  assert.equal(await other.eval('document.querySelectorAll("#review-proposals [data-restored]").length'),0);
   await click(other,'#review-save');
   await ready(other,'document.querySelector("#review-receipt").textContent.includes("version 3")','new review saved in the second tab');
   await click(page,'#review-save');
   await ready(page,'document.querySelector("#review-receipt").textContent.includes("Another tab")','old receipt replayed');
+  assert.equal(await reviewState(page),'unknown');
   assert(await page.eval('document.querySelector("#review-save").disabled'),'replaying the earlier receipt cannot authorize a later write');
 }
 
@@ -175,8 +219,7 @@ test('public evidence and peer review travel into an authorized project revision
     })`),['adelie','chinstrap','gentoo'].map(id=>['#published-'+id,2,id+'-female',id+'-male']));
     await checkPlotAccess(page,true);
     await click(page,'input[name="trend"][value="pooled"]');
-    assert(await page.eval(`document.querySelector(".pooled-reading").checkVisibility() &&
-      !document.querySelector(".group-fits").checkVisibility()`));
+    assert(await page.eval('document.querySelector(".pooled-reading").checkVisibility()'));
     await checkPlotAccess(page,false);
     await click(page,'input[name="trend"][value="groups"]');
     await checkPlotAccess(page,true);
@@ -188,12 +231,14 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(page,'document.querySelectorAll("#review-fits tbody tr").length===8','eight measurements');
     const fits=await page.eval('Array.from(document.querySelectorAll("#review-fits tbody tr"),r=>Array.from(r.cells).slice(-2).map(c=>Number(c.textContent.trim().replace("−","-"))))');
     assert.deepEqual(fits,expectedFits);
+    await checkEvidenceLinks(page);
     assert.equal(model.calls.length,0);
     assert.equal(peerRequests.length,0);
 
     model.failOnce();
     await click(page,'#review-ask');
     await ready(page,'document.querySelector("#review-local").checkVisibility()','visible model failure with local comparison available');
+    assert.equal(await reviewState(page),'incomplete');
     assert.deepEqual(model.failures,[]);
     const reservations=await budget.prepare('SELECT count(*) AS n FROM agentic_review_reservations').first('n');
     assert.equal(model.calls.length,1,(await readText(page,'#review-status'))+' / '+reservations+' reserved');

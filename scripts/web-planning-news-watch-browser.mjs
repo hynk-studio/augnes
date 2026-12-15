@@ -40,6 +40,12 @@ async function checkPublicDraft(browser, server, origin) {
     assert(publicLinks.includes(new URL(url, origin).href), 'public editor and agent discovery share the continuation links');
   }
   await fill(page, {'#question': html.question, '#source': html.source, '#trigger': html.trigger});
+  for (const name of ['question','source','trigger']) {
+    await page.eval(`document.getElementById('${name}').focus()`);
+    assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#edition-preview .editing"),s=>s.dataset.field)'),[name]);
+  }
+  await page.eval('document.querySelector("#edition button").focus()');
+  assert.equal(await page.eval('document.querySelectorAll("#edition-preview .editing").length'),0);
   await downloadBrowserFiles(page, root, [draft.filename], wait,
     () => click(page, '#edition button[type=submit]'), 'first edition downloaded');
   function completedMarkdown(story) {
