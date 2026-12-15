@@ -10,14 +10,23 @@ function reassessmentBlocks(){return reassessmentRows.length>0||reassessmentEdit
 function lockReassessmentFields(){
   $('reassessment-fields').disabled=!!(accessLost||workChangeActive||reassessmentJournalActive||pending||relationPending||sceneReviewPending||exchangePending||reassessmentRows.length);
 }
-function resetReassessment(){
-  reassessmentEpoch++;reassessmentView=reassessmentPrepared=reassessmentPending=null;reassessmentRows=[];reassessmentEdited=false;reassessmentCursor=null;
+// The editable fields belong to one use. Journal entries belong to the
+// work and must survive closing a confirmed preview or a failed deletion.
+function clearReassessmentForm(){
+  reassessmentEpoch++;reassessmentView=reassessmentPrepared=null;reassessmentEdited=false;reassessmentCursor=null;
   if(!$('reassessment-panel'))return;
-  $('reassessment-panel').hidden=$('reassessment-recovery').hidden=$('reassessment-save').hidden=true;
-  $('reassessment-basis').replaceChildren();$('reassessment-selected').replaceChildren();$('reassessment-preview').textContent=$('reassessment-status').textContent='';
+  $('reassessment-panel').hidden=$('reassessment-save').hidden=$('reassessment-output').hidden=true;
+  $('reassessment-decision').value='retained';
+  $('reassessment-basis').replaceChildren();$('reassessment-selected').replaceChildren();$('reassessment-preview').textContent='';
   $('reassessment-work').replaceChildren(new Option('Choose saved work',''));$('reassessment-evidence').replaceChildren(new Option('Choose a saved file',''));
   for(const id of ['context','reason','limits','checks','next','name','text'])$('reassessment-'+id).value='';
-  lockReassessmentFields();$('reassessment-list').hidden=false;
+  $('reassessment-list').hidden=false;
+}
+function resetReassessment(){
+  clearReassessmentForm();reassessmentPending=null;reassessmentRows=[];
+  if(!$('reassessment-panel'))return;
+  $('reassessment-recovery').hidden=true;$('reassessment-status').textContent='';
+  lockReassessmentFields();
 }
 function chooseReassessment(rows,key){
   reassessmentRows=rows;reassessmentPending=rows.find(r=>r.request_key===key)??null;
@@ -40,6 +49,17 @@ function showCurrentUse(parent,d){
   if(c.output){const f={...c.output,download:c.download};returnText(section,'Current output: '+f.name+' · '+f.digest);section.append(returnButton('Download current output',()=>downloadExchangeFile(f)));addOriginalFileReader(section,f);}
   parent.append(section);
 }
+// A delayed editor refresh or a failed journal cleanup must never leave the
+// old current output actionable. The exchange list belongs to this work, so
+// its use revision identifies one decision. Keep historical downloads intact.
+function invalidateCurrentUse(record){
+  if(saved?.revision<record.revision)$('context-view').replaceChildren();
+  if(!exchangeState||exchangeState.head.revision>=record.revision)return;
+  const {use,decision}=record.return_reassessment;
+  const section=$('exchange-list').querySelector('[data-current-use="'+use.revision+'"]');
+  if(section)section.textContent='Saved '+decision+' at revision '+record.revision+'. Choose Read latest file requests to check current use.';
+  $('exchange-refresh').hidden=false;
+}
 function drawReassessmentBasis(view){
   const box=$('reassessment-basis');box.replaceChildren();
   returnText(box,'Consumer now: '+view.consumer.definition.goal+' · '+returnRef(view.consumer.ref)+' · '+[...view.consumer.definition.success_criteria,...view.consumer.definition.non_goals,...view.consumer.notes].join(' / '));
@@ -61,6 +81,9 @@ async function beginReassessment(ref){
   const edits=inputEpoch,epoch=reassessmentEpoch,view=await api('/api/work/'+ref.work_id+'/inspect-use',{use:ref,evidence:null});
   if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||work!==ref.work_id||returnDecisionBlocksWork())return;
   if(returnView)resetReturnPanel();
+  // Only replace a pristine inspector after the new inspection succeeded
+  // and the edit, work and recovery guards still agree.
+  clearReassessmentForm();$('reassessment-status').textContent='';
   reassessmentView=view;drawReassessmentBasis(view);$('reassessment-panel').hidden=false;$('reassessment-heading').focus();$('reassessment-heading').scrollIntoView({block:'nearest'});
   $('reassessment-context').value=view.current.judgment?.context??'';$('reassessment-next').value=view.current.judgment?.next_action??view.original_use.next_action;
 }
@@ -131,10 +154,8 @@ async function finishReassessment(p,result){
     // A verified acknowledgement retires only its own preview. Keep the
     // journal available for a read-only check if local removal fails.
     if(!accessLost&&work===id){
-      if(reassessmentPrepared?.request_key===p.request_key){
-        reassessmentPrepared=null;reassessmentEdited=false;
-        $('reassessment-preview').replaceChildren();$('reassessment-save').hidden=true;
-      }
+      if(reassessmentPrepared?.request_key===p.request_key)clearReassessmentForm();
+      invalidateCurrentUse(d);
       const evidence=d.return_reassessment.evidence;
       if(evidence?.kind==='return')invalidateReturnReferences({returned:evidence.ref,index:evidence.index});
     }

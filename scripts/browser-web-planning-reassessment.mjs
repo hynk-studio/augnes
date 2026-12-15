@@ -113,6 +113,11 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
     assert.equal(await c.eval("$('reassessment-preview').textContent"),'');
     assert(await c.eval("$('reassessment-save').hidden&&$('reassessment-retry').hidden&&$('reassessment-check').checkVisibility()"));
     assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[p]);
+    assert(await c.eval("$('reassessment-panel').hidden&&$('exchange-refresh').checkVisibility()"));
+    assert.doesNotMatch(await c.eval("$('exchange-list').innerText"),/Download current output|Current use: selected/);
+    await click(c,'exchange-refresh');await settled(c);
+    assert.match(await c.eval("$('exchange-list').innerText"),/Current use: selected · updated/);
+    assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[p]);
   }finally{await c.eval('restoreRemoval();delete window.restoreRemoval');}
   // The genuine dropdown keystrokes activate Chrome's leave warning for this
   // unresolved save. Accept only that warning during the deliberate re-entry.

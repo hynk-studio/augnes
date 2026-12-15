@@ -316,9 +316,76 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert.deepEqual(await fresh.eval("({work,base:binding(saved),goal:$('goal').value,dirty})"),draftBefore);
   checks.push('Fresh authenticated owner processes discover, compare, adapt, create, decline and recover exact origins; a fresh Chrome tab reopens both byte sets without disturbing a draft');
   const count=(await cli('final-catalogue',['tasks'])).items.filter(w=>w.goal===later).length;assert.equal(count,1);
+  // Two uses in one work. End just the aisle while a package form is open.
+  await click(c,'refresh-work');await settled(c);
+  assert.equal(await c.eval('saved.fingerprint'),declined.fingerprint);
+  await inspectFile(c,'seat-plan.md');await set(c,'return-reason','Keep only the packing instructions.');
+  await set(c,'return-next','Count the kits.');await click(c,'return-prepare');await settled(c);
+  await click(c,'return-commit');await settled(c);
+  const plan=await c.eval('saved');assert.equal(plan.return_use.output.name,'seat-plan.md');
+  await c.eval("$('release-wait-compose').open=true");
+  const packageDraft='hall-packaging';await set(c,'release-wait-package',packageDraft);
+  const current=revision=>`document.querySelector('#exchange-list [data-current-use="${revision}"]')`;
+  async function reviewUse(use){
+    await c.eval(`[...${current(use.revision)}.parentElement.querySelectorAll('button')].find(b=>b.textContent==='Reconsider current use').click()`);
+    await settled(c);
+    assert.equal(await c.eval('reassessmentView.original_use.destination.fingerprint'),use.fingerprint);
+  }
+  async function readEvidence(){
+    await click(c,'reassessment-list');await settled(c);await set(c,'reassessment-work',retained.work_id);
+    await click(c,'reassessment-files');await settled(c);await set(c,'reassessment-evidence',evidence);
+    await click(c,'reassessment-inspect');await settled(c);
+    assert(await c.eval('!!reassessmentView.selection'));
+  }
+  const startReview=requests.length;
+  await reviewUse(retained);await readEvidence();
+  for(const [field,value] of [['decision','updated'],['name','closed.txt'],['text','Aisle closed.'],['decision','ended'],
+    ['context','The aisle is closed.'],['reason','A storage cart blocks the aisle.'],['limits','West aisle only.'],['checks','Read the notice.'],['next','Move the cart.']])
+    await set(c,'reassessment-'+field,value);
+  await click(c,'reassessment-preview-button');await settled(c);
+  await click(c,'reassessment-save');await settled(c);
+  const ended=await c.eval('saved');
+  assert.equal(ended.return_reassessment.decision,'ended');assert.equal(ended.return_reassessment.use.fingerprint,retained.fingerprint);
+  assert.equal(await c.eval("$('release-wait-package').value"),packageDraft);
+  assert.match(await c.eval(current(retained.revision)+'.innerText'),/Current use: ended/);
+  assert.match(await c.eval(current(plan.revision)+'.innerText'),/Current use: selected/);
+  assert.equal(await c.eval("[...document.querySelectorAll('button')].filter(b=>b.checkVisibility()&&b.textContent==='Download current output').length"),1);
+  assert(await c.eval(current(retained.revision)+".parentElement.innerText.includes('Download saved output')"));
+  checks.push('Ending one use preserves the package form, its historical download and the other current output.');
+  await reviewUse(plan);
+  const fields=['decision','context','reason','limits','checks','next','name','text','work','evidence'];
+  assert.deepEqual(await c.eval(`${JSON.stringify(fields)}.map(k=>$('reassessment-'+k).value)`),
+    ['retained','','','','','Count the kits.','','','','']);
+  assert(await c.eval("!reassessmentView.selection&&!reassessmentPrepared&&!reassessmentEdited&&$('reassessment-output').hidden&&!$('reassessment-status').textContent&&!$('reassessment-selected').childElementCount"));
+  await set(c,'reassessment-context','Only the kit ratio applies.');await readEvidence();
+  await click(c,'reassessment-preview-button');await settled(c);
+  assert(await c.eval("!reassessmentPrepared&&$('reassessment-save').hidden"),'the first reason must not enable a second preview');
+  await set(c,'reassessment-reason','The ratio matches the catering list.');
+  await click(c,'reassessment-preview-button');await settled(c);
+  const second=await c.eval('reassessmentPrepared.payload.return_reassessment');
+  assert.equal(second.use.fingerprint,plan.fingerprint);assert.equal(second.decision,'retained');
+  assert.equal(second.rationale,'The ratio matches the catering list.');assert.equal(second.limits,'');assert.equal(second.reported_check,'');
+  // Editing during the acknowledged read must keep the old editing base.
+  // The separate read-only exchange refresh can still check the new decision.
+  const hold=await barrier(c,'/api/work/'+before.work);
+  await click(c,'reassessment-save');await hold.wait();
+  try{await set(c,'goal','Still drafting the catering plan.');}finally{await hold.release();}
+  assert.doesNotMatch(await c.eval(current(plan.revision)+'.innerText'),/Current use: selected|Download current output/);
+  assert(await c.eval("$('exchange-refresh').checkVisibility()"));
+  await click(c,'exchange-refresh');await settled(c);
+  assert.match(await c.eval(current(plan.revision)+'.innerText'),/The ratio matches the catering list/);
+  assert.equal(await c.eval("$('release-wait-package').value"),packageDraft);
+  assert.equal(await c.eval("$('goal').value"),'Still drafting the catering plan.');
+  assert.equal(await c.eval('saved.fingerprint'),ended.fingerprint);
+  assert.equal(requests.slice(startReview).filter(r=>r.path.endsWith('/reassessment-save')).length,2);
+  await set(c,'release-wait-package','');
+  c.handlers.push(onDialog);try{await click(c,'refresh-work');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(onDialog),1);}
+  const finalUse=await c.eval('saved');
+  assert.deepEqual(finalUse.return_reassessment,second);assert.equal(finalUse.predecessor,ended.fingerprint);
+  checks.push('Reconsidering a different file starts fresh. A late reread preserves concurrent edits and checks the saved choice without a second write.');
   // A later owner erases the source. The visible pane must not show stale
   // source bytes, and neither the saved follow-on nor its local draft changes.
-  await c.eval("api('/api/work/'+work+'/erase',{expected:"+JSON.stringify({revision:declined.revision,fingerprint:declined.fingerprint})+",confirm:'erase-whole-work'})");
+  await c.eval("api('/api/work/'+work+'/erase',{expected:"+JSON.stringify({revision:finalUse.revision,fingerprint:finalUse.fingerprint})+",confirm:'erase-whole-work'})");
   await inPanel(fresh,'exchange-list','Inspect recorded return');
   assert.equal(await fresh.eval("!$('return-inspector').checkVisibility() && !$('return-basis').children.length && document.activeElement===$('return-status')"),true);
   assert.match(await fresh.eval("$('return-status').innerText"),new RegExp(late.ref.fingerprint));

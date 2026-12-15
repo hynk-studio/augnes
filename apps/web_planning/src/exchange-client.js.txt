@@ -644,7 +644,10 @@ $('return-prepare').onclick=()=>run(async()=>{
 // recovery or replace edits made while it was in flight.
 async function refreshAfterDecision(record,field,notice){
   const id=work,edits=inputEpoch;
-  const canReplace=()=>!returnDraftBusy()&&!returnDecisionActive()&&!reassessmentBlocks()&&!releaseWaitFormHasInput();
+  // showReleaseWaitEditor preserves an unfinished package form for the same
+  // work. A reassessment may refresh that work without discarding the form.
+  const canReplace=()=>!returnDraftBusy()&&!returnDecisionActive()&&!reassessmentBlocks()&&
+    (!releaseWaitFormHasInput()||(record.return_reassessment&&releaseWaitWork===id));
   let failed=false,inspecting=false;
   try{
     if(id===record.work_id&&canReplace()){
