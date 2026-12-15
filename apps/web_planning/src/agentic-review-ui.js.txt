@@ -783,6 +783,9 @@ function bindStudyNavigation() {
   update();
 }
 
+// A reader can already be using the script-free chart while this module
+// loads. Native fragment handling may clear that focus before restore ends.
+const entryHash = document.activeElement === document.body && scrollY === 0 ? location.hash : '';
 bindStudyNavigation();
 // Checking measurements and opening saved work do not need model settings.
 async function loadSettings() {
@@ -810,8 +813,9 @@ restore().catch(() => {
   // Capture the reader's position before revealing controls. A layout read
   // after reveal can itself scroll to the fragment while leaving it closed.
   const hash = location.hash;
-  const follow = ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current']
-    .includes(hash) && scrollY === 0 && document.activeElement === document.body;
+  const follow = entryHash === hash &&
+    ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current'].includes(hash) &&
+    scrollY === 0 && document.activeElement === document.body;
   el('review-actions').hidden = false;
   el('review-agent').hidden = false;
   el('review-interactive').hidden = false;
