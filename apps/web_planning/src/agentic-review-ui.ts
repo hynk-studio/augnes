@@ -8,7 +8,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
   return `<section id="review-study" tabindex="-1" aria-labelledby="review-heading" data-revision="${escape(sourceRevision)}"
     data-model="${escape(model??'')}" data-peer="${escape(peerUrl??'')}">
     <div class="public-title"><h2 id="review-heading">Review the claims against the measurements</h2>
-      <a href="#resume-review" id="resume-link" hidden>Resume a review ↓</a></div>
+      <a href="#resume-review" id="resume-link" hidden>Review files ↓</a></div>
     <div class="review-scope">
       <p><strong>In this browser</strong> Check two draft claims against the original CSV. This calculates two pooled fits and six group fits without a model.</p>
       <p><strong>In the published study</strong> Editors also tried all 512 ways of assigning the nine missing sex labels. <a href="#editorial-review">Read that separate check</a>.</p>
@@ -17,7 +17,11 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
     <div id="review-interactive" hidden>
       <div class="review-intro">
         <div><h3>Example draft to check</h3><ol id="review-draft"></ol>
-          <button id="review-check" class="primary" type="button">Check the claims</button>
+          <p id="review-choice" hidden></p>
+          <div class="public-actions">
+            <button id="review-resume" class="primary" type="button" aria-describedby="review-choice" hidden>Resume saved selection</button>
+            <button id="review-check" class="primary" type="button">Check the claims</button>
+          </div>
           <p id="review-status" role="status" aria-live="polite"></p>
         </div>
         <div>
@@ -38,16 +42,16 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
         <div>
           <fieldset id="review-selection"><legend>Choose at least one claim to save</legend><div id="review-proposals"></div></fieldset>
           <dl id="review-followup"><dt>Next question</dt><dd id="review-next"></dd><dt>Recheck when</dt><dd id="review-recheck"></dd></dl>
-          <p id="review-save-help" class="hint">Saves your selection in this browser. The published study and project records stay unchanged.</p>
+          <p id="review-save-help" class="hint">Only selected claims go into the saved review. Saving updates the latest version in this browser. The published study and project records stay unchanged.</p>
           <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save reviewed comparison</button>
         </div>
       </div>
-      <h3 id="resume-review" class="handoff-title" tabindex="-1">Resume or share a review</h3>
+      <h3 id="resume-review" class="handoff-title" tabindex="-1">View or share a review</h3>
       <p id="review-receipt" role="status"></p>
-      <div id="review-saved" hidden><details><summary>Last saved review</summary><p id="review-saved-source"></p><div id="review-saved-evidence"></div><ul id="review-saved-claims"></ul><p id="review-saved-next"></p></details>
+      <div id="review-saved" hidden><details><summary id="review-saved-title">View saved review</summary><p id="review-saved-source"></p><div id="review-saved-evidence"></div><ul id="review-saved-claims"></ul><p id="review-saved-next"></p></details>
         <button id="review-download" type="button">Download review JSON</button>
         <p role="status" id="review-download-status"></p>
-        <p>The file contains your last saved selection. To hand it over, send the JSON and this <a href="${studyPath}#review-file-input">link to open the file</a>.</p></div>
+        <p>The file contains the saved selection shown above. To hand it over, send the JSON and this <a href="${studyPath}#review-file-input">link to open the file</a>.</p></div>
       <details id="review-file"><summary>Open a review file</summary>
         <p>Read a file without replacing your saved review. Measurements can be checked here. Wording and authorship are reported by the file.</p>
         <label for="review-file-input">Review JSON from a previous session</label>

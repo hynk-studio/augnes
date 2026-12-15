@@ -60,6 +60,48 @@ async function checkPlotAccess(page, grouped) {
   assert.equal(active[0].description?.value,await readText(page,grouped?'#group-trends':'#pooled-trend'));
 }
 
+async function checkSavedSelection(page, other, root, filename) {
+  const checked=tab=>tab.eval('Array.from(document.querySelectorAll("#review-proposals input:checked"),i=>i.value)');
+  const run=async (tab,action)=>{
+    await click(tab,action);
+    await ready(tab,'document.querySelector("#review-results").checkVisibility() && !document.querySelector("#review-check").disabled','local comparison');
+  };
+  const restore=async tab=>{
+    const prior=await tab.eval('performance.timeOrigin');
+    await tab.send('Page.reload',{ignoreCache:true});
+    await ready(tab,`performance.timeOrigin!==${prior} && document.querySelector("#review-resume")?.checkVisibility()`,'compatible browser receipt');
+    assert.deepEqual(await checked(tab),[],'viewing a receipt does not start a review');
+    assert.equal(await tab.eval('document.querySelectorAll("#review-saved-claims li").length'),1);
+  };
+  await run(page,'#review-resume');
+  await click(page,'#review-proposals input[value="pooled-trend"]');
+  await run(page,'#review-check');
+  assert.deepEqual(await checked(page),['within-group-trend']);
+  await click(page,'#review-save');
+  await ready(page,'document.querySelector("#review-receipt").textContent.includes("version 2")','one claim saved');
+  await restore(page);
+  await run(page,'#review-resume');
+  assert.deepEqual(await checked(page),['within-group-trend']);
+  await click(page,'#review-save');
+  await ready(page,'!document.querySelector("#review-save").disabled','resaved the same selection');
+  assert.match(await readText(page,'#review-receipt'),/version 2/);
+  const dir=path.join(root,'resumed');
+  await mkdir(dir);
+  await downloadBrowserFiles(page,dir,[filename],waitFor,()=>click(page,'#review-download'),'resumed review JSON');
+  const review=JSON.parse(await readFile(path.join(dir,filename),'utf8'));
+  assert.deepEqual(review.claims.map(c=>c.id),['within-group-trend']);
+  assert.equal(review.reviewer,null,'resuming a selection cannot carry forward peer attribution');
+
+  await restore(other);
+  await run(other,'#review-check');
+  assert.deepEqual(await checked(other),['pooled-trend','within-group-trend']);
+  await click(other,'#review-save');
+  await ready(other,'document.querySelector("#review-receipt").textContent.includes("version 3")','new review saved in the second tab');
+  await click(page,'#review-save');
+  await ready(page,'document.querySelector("#review-receipt").textContent.includes("Another tab")','old receipt replayed');
+  assert(await page.eval('document.querySelector("#review-save").disabled'),'replaying the earlier receipt cannot authorize a later write');
+}
+
 test('public evidence and peer review travel into an authorized project revision', {timeout:120000}, async() => {
   const root=await mkdtemp(path.join(tmpdir(),'augnes-review-journey-'));
   const provider=fixtureProvider(), model=modelFixture({privateValues:[canary,email,'Review desk']});
@@ -241,6 +283,8 @@ test('public evidence and peer review travel into an authorized project revision
       assert.equal(await readText(page,'#review-receipt'), receipt);
     }
     assert.equal(model.calls.length, callsAtSave, 'reading the file needs no inference');
+    await checkSavedSelection(page,stale,root,filename);
+    assert.equal(model.calls.length,callsAtSave,'resuming and starting a new review require no model');
 
     await click(owner,'#research-review-import summary');
     await pick(owner,'#research-review-file',file);
@@ -271,7 +315,7 @@ test('public evidence and peer review travel into an authorized project revision
     assert(reading.includes(exported.revisions[0].fingerprint));
     assert.equal(exported.revisions.length,2);
     console.log(JSON.stringify({browser:browser.version,sourceRows:fits.length,peerBeforeConsent:0,peerRequests:peerRequests.length,
-      modelCalls:model.calls.length,successfulCalls,localVersion:1,restoredProjectRevision:2,hostedModel:false}));
+      modelCalls:model.calls.length,successfulCalls,localVersion:3,restoredProjectRevision:2,hostedModel:false}));
   } finally {
     try { await stale?.close(); await page?.close(); } finally {
       try { await browser?.close(); } finally {
