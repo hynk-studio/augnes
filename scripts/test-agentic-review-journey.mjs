@@ -212,6 +212,20 @@ test('public evidence and peer review travel into an authorized project revision
       assert((await readText(page, '#review-file-record')).includes(term));
     }
     assert.equal(await readText(page,'#review-receipt'), receipt, 'opening a file does not replace the browser selection');
+    const descriptions = review.evidence.map(({id}) => ({id, result:'Reported only as text.'}));
+    for (const [name, evidence, status] of [
+      ['descriptions', descriptions, 'No measurements were checked'],
+      ['mixed', [descriptions[0], ...review.evidence.slice(1)], '7 of 8 fits checked. 1 other evidence row remains unverified'],
+      ['different', [{...review.evidence[0], n:1}, ...review.evidence.slice(1)], 'measurements differ'],
+    ]) {
+      const pathToReview = path.join(root, name + '.json');
+      await writeFile(pathToReview, JSON.stringify({...review, evidence}));
+      await pick(page, '#review-file-input', pathToReview);
+      await ready(page, 'document.querySelector("#review-file-status").textContent.includes(' + JSON.stringify(status) + ')',
+        'review evidence status for ' + name);
+      assert.equal(await page.eval('document.querySelector("#review-file-status").dataset.state'), 'warning');
+      assert.equal(await readText(page,'#review-receipt'), receipt);
+    }
     assert.equal(model.calls.length, callsAtSave, 'reading the file needs no inference');
 
     await click(owner,'#research-review-import summary');

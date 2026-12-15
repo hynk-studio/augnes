@@ -444,14 +444,26 @@ async function openReviewFile() {
     if (review.study !== study) message = 'This retained review is for a different study. Its results have not been checked here.';
     else if (review.source.revision !== section.dataset.revision || review.source.sha256 !== sourceHash) {
       message = 'This retained review uses another data edition. Its results have not been checked against this edition.';
+    } else if (review.evidence.every(row => 'result' in row)) {
+      message = 'This file contains descriptions only. No measurements were checked.';
+    } else if (review.unit !== 'g/mm') {
+      message = 'This comparison requires values in g/mm. No measurements were checked.';
     } else {
       try {
         const verified = packet ?? await readPublicFits();
-        matched = sameMeasurements(review,verified);
-        message = matched
-          ? 'Opened the recorded review. Its listed measurements match the current published data. ' +
-            review.evidence.length + ' of ' + verified.rows.length + ' fits checked.'
-          : 'The file names this edition, but its listed measurements differ from the recalculated rows.';
+        const evidence = review.evidence.filter(row => 'slope' in row && verified.rows.some(fit => fit.id === row.id));
+        const unchecked = review.evidence.length - evidence.length;
+        if (!evidence.length) {
+          message = 'No numeric fit in this file has a recognized identifier. No measurements were checked.';
+        } else {
+          const agree = sameMeasurements({...review, evidence}, verified);
+          matched = agree && unchecked === 0;
+          message = (agree ? 'The compared measurements match the published data. '
+            : 'Some compared measurements differ from the recalculated rows. ') +
+            evidence.length + ' of ' + verified.rows.length + ' fits checked.';
+          if (unchecked) message += ' ' + unchecked + (unchecked === 1 ? ' other evidence row remains' : ' other evidence rows remain') +
+            ' unverified. Only named numeric fits can be compared.';
+        }
       } catch {
         unavailable = true;
         message = 'Opened the file. The CSV could not be verified, so the measurements are unconfirmed.';
