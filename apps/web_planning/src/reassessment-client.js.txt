@@ -65,8 +65,10 @@ const decisionHeads=new Map();
 function superseded(ref){
   if(!ref)return false;
   const head=decisionHeads.get(ref.work_id);
-  return head===null||!!head&&(head.revision>ref.revision||
-    (head.revision===ref.revision&&head.fingerprint!==ref.fingerprint));
+  if(head===null)return true;
+  if(!head)return false;
+  return head.revision>ref.revision||
+    (head.revision===ref.revision&&(head.refused||head.fingerprint!==ref.fingerprint));
 }
 function observeWorkHead(ref){
   if(!ref?.work_id||!ref.fingerprint||!Number.isSafeInteger(ref.revision)||accessLost||!work)return;
@@ -74,11 +76,13 @@ function observeWorkHead(ref){
     if(ref.revision>saved?.revision)observeConsumerHead(work,ref);
   }else if(returnView||reassessmentView)rememberDecisionHead(ref.work_id,ref);
 }
-function rememberDecisionHead(id,head){
-  // Null is a confirmed erasure. A late snapshot cannot undo it.
+function rememberDecisionHead(id,head,refused=false){
+  // Null is a confirmed erasure. Late reads cannot undo it or make
+  // an explicitly refused version current again.
   const seen=decisionHeads.get(id);
-  if(seen===null||(head&&seen?.revision>=head.revision))return;
-  decisionHeads.set(id,head?binding(head):null);
+  if(seen===null||(head&&seen?.revision>head.revision))return;
+  if(head&&seen?.revision===head.revision&&(!refused||seen.refused||seen.fingerprint!==head.fingerprint))return;
+  decisionHeads.set(id,head&&{...binding(head),refused});
   if(reassessmentView&&(superseded(reassessmentView.consumer.ref)||superseded(reassessmentView.selection?.evidence.source_head)))
     retireReassessment();
   if(returnView&&(superseded(returnView.current.ref)||superseded(returnDestination())))
@@ -126,7 +130,7 @@ function observeConsumerHead(id,head){
       section.textContent='Current use may have changed. Choose Read latest file requests to check it.';
     $('exchange-refresh').hidden=false;
   }
-  return !older;
+  return !older&&!superseded({work_id:id,...head});
 }
 // Resume reads can overlap an inspection or editor refresh. Check the
 // originating view again after each read, including after byte verification.
@@ -244,6 +248,9 @@ $('reassessment-work').onchange=()=>{
   clearSelectedEvidence();
   $('reassessment-evidence').replaceChildren(new Option('Choose a saved file',''));
 };
+function staleReassessment(error){
+  return ['refresh_required','evidence_conditions_changed','selected_evidence_unavailable','work_erased','work_not_found'].includes(error.message);
+}
 $('reassessment-preview-button').onclick=()=>run(async()=>{
   if(!reassessmentView?.selection||reassessmentRows.length||returnDecisionActive()||returnDraftBusy()){status('Read the selected evidence and finish other drafts before previewing.');return;}
   clearReassessmentPreview();
@@ -254,7 +261,7 @@ $('reassessment-preview-button').onclick=()=>run(async()=>{
   let p;
   try{p=await api('/api/work/'+work+'/reassessment-preview',{intent});}
   catch(error){
-    if(!accessLost&&epoch===reassessmentEpoch&&['refresh_required','evidence_conditions_changed','selected_evidence_unavailable','work_erased','work_not_found'].includes(error.message)){
+    if(!accessLost&&epoch===reassessmentEpoch&&staleReassessment(error)){
       retireReassessment();return;
     }
     throw error;
@@ -291,6 +298,8 @@ async function finishReassessment(p,result){
     await refreshAfterDecision(d,'reassessment-status',notice);
   }else if(!accessLost&&work===id&&reassessmentPending?.request_key===p.request_key){
     if(result.head)observeConsumerHead(id,result.head);
+    // A separate evidence source can change without moving this consumer.
+    if(result.outcome==='not_saved'&&reassessmentPrepared?.request_key===p.request_key)retireReassessment();
     if(result.outcome==='unknown'&&result.ticket_expired)return expiredReassessment();
     $('reassessment-retry').hidden=result.outcome!=='unknown';$('reassessment-release').hidden=result.outcome!=='not_saved';
     $('reassessment-status').textContent=result.outcome==='not_saved'?'This operation was not saved and its exact basis is no longer current. Preserve a download before releasing it.':'Save remains unknown. Preserve the pending bytes; only retry this exact operation.';
@@ -306,6 +315,7 @@ async function submitReassessment(p){
   catch(e){
     if(accessLost||work!==p.work_id||reassessmentPending?.request_key!==p.request_key)return;
     if(e.message==='save_ticket_expired')return expiredReassessment();
+    if(staleReassessment(e)&&reassessmentPrepared?.request_key===p.request_key)retireReassessment();
     $('reassessment-status').textContent='Decision save not confirmed. Exact pending bytes are retained; check before replacing.';
     throw e;
   }
@@ -317,11 +327,12 @@ $('reassessment-save').onclick=()=>run(async()=>{
   const current=await decisionStillCurrent([consumer,evidence.source_head]);
   if(returnInputsChanged(edits)||epoch!==reassessmentEpoch||reassessmentPrepared!==p)return;
   if(!current){retireReassessment();return;}
+  const view=reassessmentView;
   reassessmentJournalActive=true;lockReassessmentFields();
   try{
-    // A known newer version cancels a queued add. Losing the view by
-    // itself is not proof of a stale version or permission to lose a draft.
-    const rows=await reassessmentJournal(p.work_id,'put',p,()=>!superseded(consumer)&&!superseded(evidence.source_head));
+    // Retirement clears the selection on this particular view. Disposal
+    // alone drops the global view but must preserve the queued draft.
+    const rows=await reassessmentJournal(p.work_id,'put',p,()=>!!view.selection);
     // The durable exact body remains available to authenticated recovery even
     // when this view was disposed while its journal transaction was pending.
     if(accessLost||work!==p.work_id||epoch!==reassessmentEpoch)return;
@@ -334,9 +345,16 @@ $('reassessment-save').onclick=()=>run(async()=>{
 $('reassessment-pending').onchange=()=>chooseReassessment(reassessmentRows,$('reassessment-pending').value);
 $('reassessment-check').onclick=()=>run(async()=>{const p=reassessmentPending;if(p)await finishReassessment(p,await api('/api/work/'+p.work_id+'/reassessment-resolve',{ticket:p.ticket}));});
 $('reassessment-retry').onclick=()=>run(async()=>{const p=reassessmentPending;if(p&&!$('reassessment-retry').hidden)await submitReassessment(p);});
-$('reassessment-release').onclick=()=>run(async()=>{const p=reassessmentPending;if(!p||$('reassessment-release').hidden)return;
-  const r=await api('/api/work/'+p.work_id+'/reassessment-resolve',{ticket:p.ticket});if(r.outcome!=='not_saved'){await finishReassessment(p,r);return;}
-  const rows=await reassessmentJournal(p.work_id,'delete',p);if(!accessLost&&work===p.work_id&&reassessmentPending?.request_key===p.request_key){chooseReassessment(rows,null);reassessmentPrepared=null;reassessmentEdited=false;$('reassessment-status').textContent='Unrecorded operation released. Inspect current evidence before another decision.';}
+$('reassessment-release').onclick=()=>run(async()=>{
+  const p=reassessmentPending;if(!p||$('reassessment-release').hidden)return;
+  const result=await api('/api/work/'+p.work_id+'/reassessment-resolve',{ticket:p.ticket});
+  if(result.outcome!=='not_saved')return finishReassessment(p,result);
+  const rows=await reassessmentJournal(p.work_id,'delete',p);
+  if(accessLost||work!==p.work_id||reassessmentPending?.request_key!==p.request_key)return;
+  chooseReassessment(rows,null);
+  // Releasing the operation does not discard the text still in the form.
+  if(reassessmentPrepared?.request_key===p.request_key)reassessmentPrepared=null;
+  $('reassessment-status').textContent='Unrecorded operation released. Inspect current evidence before another decision.';
 });
 $('reassessment-download').onclick=()=>{const p=reassessmentPending;if(!p)return;const u=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='pending-consumer-decision-'+p.request_key+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('reassessment-close').onclick=()=>{if(!busy&&!reassessmentRows.length&&(!reassessmentBlocks()||confirm('Discard the unsaved consumer decision?')))resetReassessment();};

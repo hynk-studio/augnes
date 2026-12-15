@@ -75,13 +75,19 @@ async function request(path,body){
       code=failure.error;
       if(code==='invalid_news_watch_edition' && typeof failure.message==='string') detail=failure.message;
     }catch{}
-    if(saved && ['work_erased','work_not_found'].includes(code)){
-      // A tombstone belongs to the work we read. A rejected write
-      // could instead refer to a different dependency of that request.
+    // A refused context or capacity read rules out only the version it
+    // checked. A newer decision may already be open over an older editor.
+    if(work&&(code==='refresh_required'||code==='work_erased')){
+      const check=path.match(/^\/api\/work\/([a-f0-9-]+)\/(?:context|capacity)$/);
+      if(check&&body?.expected)rememberDecisionHead(check[1],code==='work_erased'?null:body.expected,true);
+      // A rejected write could refer to another dependency. Only a direct
+      // read of one work identifies its tombstone unambiguously.
       if(body===undefined&&code==='work_erased'){
         const erased=path.split('?')[0].match(/^\/api\/work\/([a-f0-9-]+)(?:\/(?:history|exchanges))?$/);
         if(erased)rememberDecisionHead(erased[1],null);
       }
+    }
+    if(saved && ['work_erased','work_not_found'].includes(code)){
       const own='/api/work/'+saved.work_id;
       if([own,own+'/history',own+'/history?view=notes',own+'/context',own+'/save'].includes(path)){
         openedResume=null;const panel=$('work-record');panel.dataset.unavailable=saved.work_id;

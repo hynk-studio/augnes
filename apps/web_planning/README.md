@@ -1332,8 +1332,9 @@ Ordinary file limits still apply: eight names, 256 KiB per output, 512 KiB
 together and the existing per-work history quotas. A larger return can still be
 read/downloaded intact, or used as the basis of a smaller authored adaptation.
 
-If the original work or chosen destination changes, the browser withdraws
-the old preview and keeps your inputs. Choose **Read updated conditions**,
+When the browser learns that the original work or chosen destination has
+changed, it withdraws the old preview and keeps your inputs.
+Choose **Read updated conditions**,
 review the source and destination, then **Preview saved effect** again.
 A refused preview also removes the previous Save action. The browser checks
 the saved versions again before recording a pending operation. A change
@@ -1440,8 +1441,9 @@ notes, definitions, dependencies, original decisions and historical bytes remain
 The original request owner's defer/decline still belongs to the original work.
 A consumer judgment neither changes other consumers nor publishes new feedback.
 
-If the consuming work or the evidence work advances, the comparison and
-prepared decision expire together. The selected file and your edits remain.
+When a read shows that the consuming work or evidence work has advanced,
+the comparison and prepared decision expire together. The selected file
+and your edits remain.
 Use **Read selected basis together**, review the comparison and preview again.
 Rereading the exact same basis preserves a valid preview. Before a new save
 enters recovery storage, the browser rechecks both works. A pending decision

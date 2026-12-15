@@ -504,6 +504,8 @@ function invalidateReturnReferences({returned, index}) {
   }
 }
 function addReferenceRow(rows, item) {
+  // A citation can show a later destination even without a list refresh.
+  observeWorkHead(item.destination);
   const row = rows.insertRow();
   row.insertCell().textContent = item.goal + ' · revision ' + item.destination.revision;
   row.insertCell().textContent = item.kind === 'return_use' ? 'Original choice' : 'Reassessment evidence';
@@ -644,7 +646,11 @@ async function inspectReturned(ref,index,refresh=false){
   $('return-inspector').hidden=false;returnOptions();showReturnDecisions(view);$('return-heading').focus();$('return-heading').scrollIntoView({block:'nearest'});
 }
 function showReturnDecisions(view){
-  const box=$('return-decisions');for(const d of view.decisions)drawReturnDecision(box,d);
+  const box=$('return-decisions');
+  for(const d of view.decisions){
+    observeWorkHead(d.destination);
+    drawReturnDecision(box,d);
+  }
   $('return-more').hidden=!view.next;
   if(!box.children.length&&!view.next)returnText(box,'No original return choice recorded for this file.');
   if(!view.next && document.querySelector('meta[name="beta-author"]')){

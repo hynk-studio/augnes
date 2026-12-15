@@ -130,16 +130,25 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     return {prepared,revision,origin,start};
   }
 
+  async function advanceConsumer(){
+    // A separate writer advances the work after the preflight read.
+    // Observe it while the original transaction is still queued.
+    await c.eval(`(async()=>{
+      const path='/api/work/'+work, intent={...reassessmentPrepared.intent,context:'Other review completed.'};
+      const {ticket}=await api(path+'/reassessment-preview',{intent});
+      await api(path+'/reassessment-save',{ticket,intent});
+    })()`);
+  }
+  async function loseAccess(){
+    await c.send('Network.clearBrowserCookies');
+    assert.equal(await c.eval("request('/api/works').then(()=>null,e=>e.message)"),'access_denied');
+    assert.equal(await c.eval('accessLost&&work===null&&reassessmentPrepared===null&&reassessmentPending===null&&reassessmentRows.length===0'),true);
+  }
+
   await check('newer basis during real journal transaction',async()=>{
     const {prepared,revision,start}=await duringJournalWrite(async()=>{
-      // A separate writer advances the work after the preflight read.
-      // Observe it while the original transaction is still queued.
-      await c.eval(`(async()=>{
-        const path='/api/work/'+work, intent={...reassessmentPrepared.intent,context:'Other review completed.'};
-        const {ticket}=await api(path+'/reassessment-preview',{intent});
-        await api(path+'/reassessment-save',{ticket,intent});
-        await api(path+'/exchanges');
-      })()`);
+      await advanceConsumer();
+      await c.eval("api('/api/work/'+work+'/exchanges')");
     });
     const writes=requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save'));
     assert.equal(writes.length,1);assert.notEqual(JSON.parse(writes[0].body).ticket,prepared.ticket);
@@ -153,12 +162,25 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     return {before_revision:revision,observed_revision:revision+1,stale_writes:0,stale_journal_entries:0};
   });
 
-  await check('access loss during real journal transaction',async()=>{
+  await check('refused basis before access loss during journal transaction',async()=>{
     const {prepared,revision,origin,start}=await duringJournalWrite(async()=>{
-      await c.send('Network.clearBrowserCookies');
-      assert.equal(await c.eval("request('/api/works').then(()=>null,e=>e.message)"),'access_denied');
-      assert.equal(await c.eval('accessLost&&work===null&&reassessmentPrepared===null&&reassessmentPending===null&&reassessmentRows.length===0'),true);
+      await advanceConsumer();
+      const refusal=await c.eval("request('/api/work/'+work+'/context',{expected:binding(saved)}).then(()=>null,e=>e.message)");
+      assert.equal(refusal,'refresh_required');
+      assert(await c.eval('!reassessmentView.selection&&!reassessmentPrepared'));
+      await loseAccess();
     });
+    const writes=requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save'));
+    assert.equal(writes.length,1);assert.notEqual(JSON.parse(writes[0].body).ticket,prepared.ticket);
+    await login(c,origin);await c.eval(`openWork(${JSON.stringify(prepared.work_id)})`);await settled(c);
+    assert.equal(await c.eval('saved.revision'),revision+1);
+    assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[]);
+    assert(await c.eval("!reassessmentPending&&!$('reassessment-fields').disabled"));
+    return {stale_writes:0,stale_journal_entries:0};
+  });
+
+  await check('access loss during real journal transaction',async()=>{
+    const {prepared,revision,origin,start}=await duringJournalWrite(loseAccess);
     assert.equal(await c.eval('!busy&&!workChangeActive&&!reassessmentJournalActive&&accessLost&&work===null&&reassessmentView===null&&reassessmentPrepared===null&&reassessmentPending===null&&reassessmentRows.length===0&&!$("reassessment-fields")'),true);
     assert.match(await c.eval("$('status').textContent"),/Access is unavailable/);
     assert.equal(requests.slice(start).filter(r=>r.path.endsWith('/reassessment-save')).length,0,'late journal completion cannot dispatch a save');

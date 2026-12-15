@@ -483,6 +483,12 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert(!requests.slice(checkStart).some(r=>r.path===oldPath),'a retired Resume link must not fetch the old bytes');
   await set(c,'reassessment-decision','ended');await set(c,'reassessment-reason','The aisle remains closed.');
   await click(c,'reassessment-preview-button');await settled(c);
+  // This editor still requests the old base. The refusal does not apply to
+  // a decision already reviewed against the replacement.
+  const newKey=await c.eval('reassessmentPrepared.request_key');
+  await click(c,'saved-context');await settled(c);
+  assert.equal(await c.eval('reassessmentPrepared.request_key'),newKey);
+  assert(await c.eval("!$('reassessment-save').hidden&&!$('conflict').hidden"));
   const lateRead=await barrier(c,'/api/work/'+before.work);
   await click(c,'reassessment-save');await lateRead.wait();
   try{await set(c,'goal','Drafting a transport update.');}finally{await lateRead.release();}
