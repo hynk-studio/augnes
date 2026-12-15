@@ -711,6 +711,11 @@ no learning mode, dashboard, approval ritual or new phase. The prospective
 candidate below gives that direction a bounded next implementation outcome;
 documentation does not authorize its runtime or research execution.
 
+In Augnes's own research, start with a technical obstacle that blocks
+important work. As verified methods, counterexamples and corrections
+accumulate, [what can a successor reliably solve](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#growth-in-the-range-of-solvable-problems)
+that was previously beyond reach under the same resource limits?
+
 The product question is whether valid project understanding and corrections
 help later work more than strong practical alternatives, without unjustified
 burden or historical rigidity. Assume those alternatives can offer frontier

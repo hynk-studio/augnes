@@ -2702,6 +2702,22 @@ case. Cost reduction on the same task, quality/reliability improvement and
 expansion of the reliable problem range achievable at a relevant cost are
 separate claims. Unobserved costs remain unknown.
 
+### Growth in the range of solvable problems
+
+For a claim of sustained growth, identify the technical obstacle, the work
+it blocked and an independent check for success. Compare earlier and later
+versions of the project's accumulated methods and evidence. Give fresh
+workers the same held-out problems, model, tools, source access and total
+budget in each comparison. If the model also changes, compare both versions
+within each model or leave the contribution of experience unresolved.
+
+A single successful transfer shows that the method worked on that task.
+Look for gains across successive updates on new problems beyond the earlier
+reliable range. Trace which prior findings changed the successor's approach,
+report failures and regressions, and identify what the verified result made
+possible in practice. Assess any advantage over a
+[strong alternative](#strong-comparisons-and-independence) separately.
+
 ### Next decisions and concise reporting
 
 Return enough to connect the target opportunity/loss, working hypothesis and
