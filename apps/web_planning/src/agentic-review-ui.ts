@@ -45,7 +45,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string) {
             <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead><tbody></tbody></table>
         </details>
         <div>
-          <div id="review-current">
+          <div id="review-current" role="group" aria-label="Current review" tabindex="-1">
             <strong>Current review</strong><span id="review-state"></span>
             <p id="review-counts" role="status" aria-atomic="true"></p>
           </div>

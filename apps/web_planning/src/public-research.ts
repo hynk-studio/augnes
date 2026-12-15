@@ -177,10 +177,26 @@ export function renderPublicResearch(featuredPath: string) {
 export const { featuredResearchExample, featuredEvidenceLink, otherStudies, morePublicResearch, workbench } =
   renderPublicResearch(penguinPath);
 
+function studyNavigation(hasPlot: boolean) {
+  return `<nav class="study-nav" aria-label="Study sections">
+    <span>On this page</span>
+    <button type="button" aria-controls="study-links" aria-expanded="false" hidden><span>On this page</span> <span id="study-location"></span></button>
+    <div id="study-links">
+      <a href="#top" aria-label="Overview, back to top">Overview</a>
+      ${hasPlot ? '<a href="#compare">Compare</a>' : ''}
+      <a href="#evidence">Evidence</a>
+      <a href="#review-study">Review</a>
+      <a href="#review-current" hidden>Your selection</a>
+      <a href="#resume-review" hidden>Review files</a>
+      <a href="#repeat">Sources</a>
+    </div>
+  </nav>`;
+}
+
 function comparisonBench(plot: string) {
   if (!plot) return '<p class="notice warning">The plot is unavailable. Use the published observations and source below.</p>';
   const [, pooled, ...groups] = palmerRows;
-  return `<section class="comparison-bench" aria-label="Published comparison">
+  return `<section id="compare" class="comparison-bench" tabindex="-1" aria-label="Published comparison">
     <fieldset class="plot-mode">
       <legend>Compare the same ${pooled.n} birds</legend>
       <div>
@@ -231,6 +247,7 @@ ${palmer ? modelOriginsMeta(env) : ''}
 </head><body class="public-page">
 ${publicHeader({env,recipient})}
 <main id="main" tabindex="-1" class="research-case public-record">
+${palmer ? studyNavigation(Boolean(plot)) : ''}
 <p class="record-context"><a href="/explore">Explore</a> / Published research / ${study.label}</p>
 <div class="public-title"><h1>${study.question ?? study.title}</h1>
 ${palmer?'<a href="#review-study" class="action-link">See the two claims ↓</a>':''}</div>
@@ -238,7 +255,7 @@ ${palmer?'<a href="#review-study" class="action-link">See the two claims ↓</a>
 ${palmer ? `<p class="study-source">${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
 ${palmer ? comparisonBench(plot) : `<p class="study-finding">${study.finding}</p>`}
 <div class="record-spread">
-  <section class="record-evidence" aria-label="Published evidence"><table${palmer ? ' class="measurements"' : ''}><caption>${study.caption}</caption>
+  <section class="record-evidence" aria-label="Published evidence"${palmer ? ' id="evidence" tabindex="-1"' : ''}><table${palmer ? ' class="measurements"' : ''}><caption>${study.caption}</caption>
     <thead><tr><th scope="col">${study.columns[0]}</th><th scope="col">${study.columns[1]}</th></tr></thead><tbody>${rows}</tbody></table>
     ${palmer ? '' : `<p class="record-binding">${study.source}</p>`}</section>
   <aside class="record-annotation" aria-label="Interpretation"><h2>Interpretation</h2>${notes}</aside>

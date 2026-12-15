@@ -109,11 +109,27 @@ async function checkSavedSelection(page, other, root, filename) {
     assert.deepEqual(await checked(tab),[],'viewing a receipt does not start a review');
     assert.equal(await tab.eval('document.querySelectorAll("#review-saved-claims li").length'),1);
   };
+  await page.send('Page.bringToFront');
+  await ready(page,'document.hasFocus()', 'review tab receives focus and animation frames');
   await run(page,'#review-resume');
   assert.equal(await reviewState(page),'unsaved','matching the peer selection does not restore its attribution');
   await click(page,'#review-proposals input[value="pooled-trend"]');
   assert.match(await readText(page,'#review-counts'),/1 of 2 claims selected/);
   assert.match(await readText(page,'#change-pooled-trend'),/Omitted/);
+  // Native section links change the reading position, never the draft or receipt.
+  const receipt=await readText(page,'#review-receipt');
+  for (const id of ['evidence','review-current']) {
+    await ready(page,`!document.querySelector('#study-links a[href="#${id}"]').hidden`, 'section available');
+    if (await page.eval('document.querySelector(".study-nav button").checkVisibility()')) {
+      await click(page,'.study-nav button');
+    }
+    await click(page,`#study-links a[href="#${id}"]`);
+    await ready(page,`location.hash==='#${id}' && document.activeElement.id==='${id}' &&
+      document.querySelector('#study-links a[aria-current="location"]')?.hash===location.hash`, 'reading location '+id);
+    assert.deepEqual(await checked(page),['within-group-trend']);
+    assert.equal(await reviewState(page),'unsaved');
+    assert.equal(await readText(page,'#review-receipt'),receipt);
+  }
   await run(page,'#review-check');
   assert.deepEqual(await checked(page),['within-group-trend']);
   await click(page,'#review-save');
@@ -225,6 +241,7 @@ test('public evidence and peer review travel into an authorized project revision
     await checkPlotAccess(page,true);
     await click(page,'a[href="#published-fits"]');
     await ready(page, 'document.querySelector("#published-fits")?.checkVisibility()', 'published table opens via the fragment');
+    assert(await page.eval(`document.querySelector('#study-links a[href="#review-current"]').hidden`));
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll("#published-fits tbody tr"),
       r => Array.from(r.cells).slice(-2).map(c => Number(c.textContent.trim().replace("−","-"))))`),expectedFits);
     await click(page,'#review-check');

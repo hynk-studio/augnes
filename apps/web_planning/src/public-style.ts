@@ -171,6 +171,78 @@ export const publicStyle = sharedStyle + `
 .notice.warning, #review-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
 .public-directory > section, .public-directory .search-tools { max-width: 56rem; }
 
+/* Study navigation uses the outer margin only when it can fit the whole index. */
+.public-page:has(.study-nav) { container: study / inline-size; }
+.public-page main:has(.study-nav) { padding-block-start: 0; }
+.study-nav {
+  display: flex; align-items: baseline; gap: 0 1.8rem; flex-wrap: wrap;
+  margin-bottom: 1.5rem; background: var(--paper); border-block-end: 1px solid var(--line);
+}
+.study-nav > span, .study-nav button { font-size: .875rem; font-weight: 500; color: var(--muted); }
+.study-nav button { display: none; }
+#study-links { display: flex; flex-wrap: wrap; gap: 0 1.35rem; }
+#study-links a {
+  position: relative; display: inline-flex; align-items: center; gap: .35rem;
+  min-height: 3rem; font-size: .925rem; font-weight: 500; text-decoration: none; color: var(--title);
+}
+#study-links a:first-child::before { content: '↑' / ''; }
+#study-links a:focus-visible { outline-offset: -3px; }
+#study-links a:is(:hover,:focus-visible) { text-decoration: underline; color: var(--link); }
+#study-links a[aria-current] { color: var(--link); }
+#study-links a[aria-current]::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 3px; background: currentColor;
+  clip-path: polygon(0 0,100% 0,calc(100% - .35rem) 100%,0 100%);
+}
+@media (min-height: 25rem) {
+  .study-nav:has(button:not([hidden])) ~ * { --study-inset: 3.5rem; }
+  .research-case :is(a,button,summary,input,textarea,select,[tabindex],[id]):not(.study-nav *) {
+    scroll-margin-block-start: calc(1rem + var(--study-inset, 0px));
+  }
+  .public-page .study-nav :is(a,button) { scroll-margin: 0; }
+  .study-nav:has(button:not([hidden])) { position: sticky; top: 0; z-index: 2; }
+}
+@media (min-height: 32rem) {
+  @container study (min-width: 108rem) {
+    .study-nav:has(button:not([hidden])) ~ * { --study-inset: 0px; }
+    .study-nav:has(button:not([hidden])) { top: 2rem; }
+    .study-nav {
+      float: left; display: block; width: 10.75rem; margin: 3rem 0 0 -12rem;
+      border: 0; border-inline-start: 1px solid var(--line);
+    }
+    .study-nav > span { display: block; padding: 0 0 .65rem 1rem; }
+    #study-links { display: grid; }
+    #study-links a { min-height: 2.75rem; padding-inline: 1rem .25rem; }
+    #study-links a[aria-current] { background: var(--soft); }
+    #study-links a[aria-current]::after {
+      inset: 0 auto 0 0; width: 5px; height: auto; clip-path: polygon(0 0,100% 0,100% 80%,0 100%);
+    }
+    .study-nav + .record-context { padding-block-start: 3rem; }
+  }
+}
+@container study (max-width: 58rem) {
+  /* Let the disclosure push content below its last link. Scroll anchoring
+     would otherwise keep that content behind the expanded index. */
+  .research-case:has(.study-nav button:not([hidden])) { overflow-anchor: none; }
+  .study-nav { margin-block-end: 1rem; }
+  .study-nav > span { display: none; }
+  .public-page .study-nav button {
+    display: flex; align-items: center; gap: .65rem; text-align: start;
+    width: 100%; min-height: 3rem; padding: .45rem .25rem; background: var(--paper); border: 0;
+  }
+  .study-nav button:focus-visible { outline-offset: -3px; }
+  #study-location { margin-inline-start: auto; font-weight: 600; color: var(--link); }
+  .study-nav button::after {
+    content: ''; flex: none; margin: -.25rem .25rem 0 0; width: .55rem; height: .55rem;
+    border: solid var(--link); border-width: 0 2px 2px 0; transform: rotate(45deg);
+  }
+  .study-nav button[aria-expanded=true]::after { transform: rotate(225deg); margin-top: .2rem; }
+  .study-nav button:not([hidden])[aria-expanded=false] + #study-links { display: none; }
+  #study-links { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 .8rem; padding-bottom: .5rem; }
+  .study-nav button:not([hidden]) + #study-links { max-block-size: 55dvh; overflow-y: auto; }
+  #study-links a { min-height: 2.75rem; padding-inline: .25rem; }
+  #study-links a[aria-current] { background: var(--soft); }
+}
+
 /* Published evidence. The two readings use the same observations and axes. */
 .feature-bench, .comparison-bench, .public-specimen, .review-table, .public-page .record-evidence {
   --title: var(--desk-ink); --ink: var(--desk-ink); --muted: var(--desk-muted); --line: var(--desk-line);
@@ -343,7 +415,7 @@ export const publicStyle = sharedStyle + `
   display: inline-flex; align-items: center; gap: .35rem;
   min-height: 2rem; text-decoration: none; font-weight: 500;
 }
-.claim-evidence a { font-size: .9rem; scroll-margin-block-start: min(24rem,55vh); }
+#review-proposals .claim-evidence a { font-size: .9rem; scroll-margin-block-start: min(24rem,55vh); }
 .claim-evidence a::before { content: '↖' / ''; }
 #review-fits a::after { content: '↘' / ''; }
 #review-fits tbody th { padding-block: .45rem; }
@@ -482,6 +554,15 @@ export const publicStyle = sharedStyle + `
   .claim-evidence { grid-template-columns: 1fr; }
   #review-state { width: 100%; }
 }
+/* Text-only zoom can leave less than one column even on a phone. */
+@container study (max-width: 18rem) {
+  .public-page .public-header { display: flex; flex-direction: column; align-items: flex-start; }
+  .public-header nav:last-child { margin-inline-start: 0; justify-content: flex-start; }
+  .study-nav button span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #study-location { margin-inline: 0 auto; }
+  #study-links, .claim-evidence { grid-template-columns: 1fr; }
+  #review-results .review-table, .published-fits { overflow-x: auto; }
+}
 @media (forced-colors: active) {
   .public-page :is(.feature-bench,.comparison-bench,.review-intro,.edition-layout .record-evidence,.explore-catalog .public-specimen)::after,
   .public-page :is(.primary,.action-link)::before { display: none; }
@@ -495,6 +576,6 @@ export const publicStyle = sharedStyle + `
   .plot-grid .plot-marks path, .grid-lines, .pooled-fit, .group-fits { stroke: CanvasText; }
   .plot-grid .plot-marks .filled { fill: CanvasText; }
   #review-fits tr[data-related] th, #review-proposals > div[data-related], #edition-preview .editing { outline: 2px dashed Highlight; }
-  .public-header nav a[aria-current], .plot-mode label:has(:checked) { text-decoration: underline; }
+  .public-header nav a[aria-current], .plot-mode label:has(:checked), #study-links a[aria-current] { text-decoration: underline; }
 }
 `;

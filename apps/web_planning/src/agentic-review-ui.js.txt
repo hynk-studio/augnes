@@ -700,6 +700,90 @@ el('review-download').addEventListener('click', () => {
   el('review-download-status').textContent = 'Download requested for version ' + latest.revision +
     '. Look for augnes-palmer-penguins-review.json in your downloads.';
 });
+
+// Follow the reader, never the selection. Keep the real fragment links and
+// browser history in charge of navigation, even when the controls are absent.
+function bindStudyNavigation() {
+  const nav = document.querySelector('.study-nav');
+  if (!nav) return;
+  const button = nav.querySelector('button');
+  const links = [...nav.querySelectorAll('a')].map(link => ({link, target:el(link.hash.slice(1))}));
+  let current, frame;
+  const expanded = () => button.getAttribute('aria-expanded') === 'true';
+  const close = () => {
+    if (expanded()) button.setAttribute('aria-expanded', 'false');
+  };
+  button.hidden = false;
+  button.addEventListener('click', () => button.setAttribute('aria-expanded', String(!expanded())));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && expanded()) {
+      close();
+      button.focus({preventScroll:true});
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!button.contains(event.target)) close();
+  });
+
+  function locate() {
+    frame = null;
+    const root = document.documentElement;
+    const inset = getComputedStyle(nav).top === '0px' ? nav.offsetHeight : 0;
+    if (inset && expanded() && button.offsetWidth && current && !current.hidden) return;
+    const line = inset + Math.min(140, innerHeight * .2);
+    const end = scrollY + innerHeight >= root.scrollHeight - 1;
+    const focus = document.activeElement || document.body;
+    const y = focus.getBoundingClientRect().top;
+    // History traversal can leave focus on the previous fragment.
+    const followFocus = !nav.contains(focus) && y >= inset - 1 && y < innerHeight &&
+      ((focus.matches(':target') && (y <= innerHeight / 2 || end)) ||
+       (focus.tabIndex >= 0 && focus.matches(':focus-visible')));
+    let active = links[0].link;
+    for (const {link, target} of links) {
+      if (link.hidden) continue;
+      const reached = followFocus
+        ? target === focus || (target.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING)
+        : end || target.getBoundingClientRect().top <= line;
+      if (reached) active = link;
+    }
+    if (active === current) return;
+    current?.removeAttribute('aria-current');
+    current = active;
+    current.setAttribute('aria-current', 'location');
+    el('study-location').textContent = current.textContent;
+  }
+  const schedule = () => { frame ??= requestAnimationFrame(locate); };
+  const update = () => {
+    for (const {link, target} of links) link.hidden = Boolean(target.closest('[hidden]'));
+    schedule();
+  };
+  document.addEventListener('focusin', event => {
+    const target = event.target;
+    if (!nav.contains(target) && target.matches(':focus-visible')) {
+      close();
+      // Reverse Tab can leave the top of a control behind the sticky index.
+      const bar = nav.getBoundingClientRect();
+      const top = target.getBoundingClientRect().top;
+      if (bar.top === 0 && top >= 0 && top < bar.bottom + 6) {
+        window.scrollBy(0, top - bar.bottom - 8);
+      }
+    }
+    schedule();
+  });
+  window.addEventListener('scroll', schedule, {passive:true});
+  window.addEventListener('hashchange', schedule);
+  window.addEventListener('resize', schedule);
+  // Availability follows actual review state, even in a background tab
+  // where the browser may suspend rendering and layout observers.
+  const availability = new MutationObserver(update);
+  for (const panel of [el('review-interactive'), results]) {
+    availability.observe(panel, {attributeFilter:['hidden']});
+  }
+  if ('ResizeObserver' in window) new ResizeObserver(schedule).observe(el('main'));
+  update();
+}
+
+bindStudyNavigation();
 // Checking measurements and opening saved work do not need model settings.
 async function loadSettings() {
   try {
@@ -731,11 +815,13 @@ restore().catch(() => {
   // A fragment in the initially hidden controls may have missed native scrolling.
   // Respect an intervening navigation, scroll or focus change during restore.
   if (scrollY === 0 && document.activeElement === document.body &&
-      ['#model-connections', '#resume-review', '#review-file', '#review-file-input'].includes(location.hash)) {
-    const target = el(location.hash.slice(1));
+      ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current'].includes(location.hash)) {
+    // A fresh visit to a prior selection must not start a comparison.
+    const target = location.hash === '#review-current' ? section : el(location.hash.slice(1));
     const destination = target.closest('details') ?? target;
     if (destination instanceof HTMLDetailsElement) destination.open = true;
-    (destination.querySelector('summary') ?? destination).focus({preventScroll:true});
+    const control = target instanceof HTMLDetailsElement ? target.querySelector('summary') : target;
+    control.focus({preventScroll:true});
     destination.scrollIntoView({block:'start'});
   }
 });
