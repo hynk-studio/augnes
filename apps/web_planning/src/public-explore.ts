@@ -1,4 +1,5 @@
-import { publicFooter, publicHeader, publicMeta } from './public-shell';
+import { newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
+import { studyPath } from './agentic-review-site';
 import { directoryEnabled, requestOrigin, type Environment } from './access';
 import { fail, Refusal } from './contract';
 import { escape } from './page';
@@ -53,7 +54,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
     <span class="record-context">${study.subject}</span>
     <a href="${study.url}">${study.question}</a>
-    <p>${study.finding}</p></li>`).join('')}</ul>`
+    <p>${study.finding}</p>
+    ${study.url===studyPath?`<p><a href="${study.url}#review-study">Reopen a saved review or review JSON</a></p>`:''}</li>`).join('')}</ul>`
     :'<p>No published studies match this search.</p>';
   const projects=directory?.projects??[];
   const emptyProjects=open?'No matching projects have an open contribution request.':query.trim()?'No listed projects match this search.':'No projects are listed yet.';
@@ -78,7 +80,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     <h2 id="empty-heading">${emptyHeading}</h2>
     ${open ? '' : studyList}${projectResults}
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
-    <a href="/explore?q=bills">Find the penguin study</a></section>` : `
+    <div class="public-actions"><a href="/explore?q=bills">Find the penguin study</a>
+      ${entryPath?`<a href="${newsWatchPath}">Start your own question in News Watch</a>`:''}</div></section>` : `
   <div class="explore-catalog">
     ${open?'':`<section aria-labelledby="study-results">
       <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>${studyList}

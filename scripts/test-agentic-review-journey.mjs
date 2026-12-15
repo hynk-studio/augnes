@@ -69,11 +69,13 @@ async function checkPlotAccess(page, grouped) {
 }
 
 const reviewState=tab=>tab.eval('document.querySelector("#review-state").dataset.state');
+const suggestion=(tab,container='review-guidance')=>tab.eval(`document.querySelector('#${container} a')?.hash || null`);
 
 async function checkEvidenceLinks(page) {
   await page.send('Page.bringToFront');
   await ready(page,'document.hasFocus()', 'public tab receives keyboard events');
   assert.equal(await reviewState(page),'unsaved');
+  assert.equal(await suggestion(page),'#choose-within-group-trend');
   assert.match(await readText(page,'#review-counts'),/8 fits checked.*2 of 2 claims selected.*1 proposed revision/);
   for (const {id,evidence} of comparison.claims) {
     const active=await page.eval(`(() => {
@@ -118,6 +120,10 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.match(await readText(page,'#change-pooled-trend'),/Omitted/);
   // Native section links change the reading position, never the draft or receipt.
   const receipt=await readText(page,'#review-receipt');
+  assert.equal(await suggestion(page),'#review-save');
+  await click(page,'#review-guidance a');
+  assert.deepEqual(await checked(page),['within-group-trend']);
+  assert.equal(await readText(page,'#review-receipt'),receipt);
   for (const id of ['evidence','review-current']) {
     await ready(page,`!document.querySelector('#study-links a[href="#${id}"]').hidden`, 'section available');
     if (await page.eval('document.querySelector(".study-nav button").checkVisibility()')) {
@@ -132,6 +138,18 @@ async function checkSavedSelection(page, other, root, filename) {
   }
   await run(page,'#review-check');
   assert.deepEqual(await checked(page),['within-group-trend']);
+  const {entries,currentIndex}=await page.send('Page.getNavigationHistory');
+  await page.send('Page.navigate',{url:new URL('/explore',entries[currentIndex].url).href});
+  await ready(page,'location.pathname==="/explore" && document.readyState==="complete"','another public page');
+  await page.send('Page.navigateToHistoryEntry',{entryId:entries[currentIndex].id});
+  await ready(page,'document.querySelector("#review-recover")?.checkVisibility() || document.querySelector("#review-results")?.checkVisibility()', 'return to tentative selection');
+  // A retained document still has the checkboxes. A recreated one requires an explicit local check.
+  if (await page.eval('document.querySelector("#review-recover").checkVisibility()')) {
+    assert.deepEqual(await checked(page),[]);
+    await run(page,'#review-recover');
+  }
+  assert.deepEqual(await checked(page),['within-group-trend']);
+  assert.equal(await readText(page,'#review-receipt'),receipt);
   await click(page,'#review-save');
   await ready(page,'document.querySelector("#review-receipt").textContent.includes("version 2")','one claim saved');
   await restore(page);
@@ -143,9 +161,11 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals [data-restored]"),c=>c.dataset.claimId)'),['within-group-trend']);
   await click(page,'#review-proposals input[value="within-group-trend"]');
   assert.match(await readText(page,'#review-counts'),/8 fits checked.*0 of 2 claims selected.*0 proposed revisions/);
+  assert.equal(await suggestion(page),'#review-selection');
   assert(await page.eval('document.querySelector("#review-save").disabled'));
   await click(page,'#review-proposals input[value="within-group-trend"]');
   assert.equal(await reviewState(page),'unchanged');
+  assert.equal(await suggestion(page),'#resume-review');
   await activate('review-save');
   await ready(page,'document.activeElement.id==="resume-review"','keyboard focus on the saved review');
   await ready(page,'!document.querySelector("#review-save").disabled','resaved the same selection');
@@ -169,6 +189,7 @@ async function checkSavedSelection(page, other, root, filename) {
   await click(page,'#review-save');
   await ready(page,'document.querySelector("#review-receipt").textContent.includes("Another tab")','old receipt replayed');
   assert.equal(await reviewState(page),'unknown');
+  assert.equal(await suggestion(page),'#review-receipt');
   assert(await page.eval('document.querySelector("#review-save").disabled'),'replaying the earlier receipt cannot authorize a later write');
 }
 
@@ -342,6 +363,9 @@ test('public evidence and peer review travel into an authorized project revision
     await click(page, '#review-file summary');
     await pick(page, '#review-file-input', file);
     await ready(page, 'document.querySelector("#review-file-status").dataset.state === "match"', 'recorded measurements checked');
+    assert.equal(await suggestion(page,'review-file-guidance'),'#review-file-claims');
+    assert(!await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+      'the open file already displays this study’s follow-up');
     assert.equal(await page.eval('document.querySelectorAll("#review-file-evidence tbody tr").length'), expectedFits.length);
     for (const term of [digest, review.source.revision, review.method_revision, review.next_question, review.recheck_when]) {
       assert((await readText(page, '#review-file-record')).includes(term));
@@ -372,6 +396,14 @@ test('public evidence and peer review travel into an authorized project revision
       await ready(page, 'document.querySelector("#review-file-status").textContent.includes(' + JSON.stringify(status) + ')',
         'review evidence status for ' + name);
       assert.equal(await page.eval('document.querySelector("#review-file-status").dataset.state'), name==='subset'?'partial':'warning');
+      assert.equal(await suggestion(page,'review-file-guidance'), {
+        descriptions:'#repeat',mixed:'#repeat',different:'#file-fit-all-birds',two:'#file-fit-all-birds',
+        subset:'#repeat',edition:'#published-fits',invalid:null,
+      }[name]);
+      if (name==='edition' || name==='invalid') {
+        assert(await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+          'a file from another edition or an unreadable file cannot stand in for the current study');
+      }
       const rows=await fileRows();
       assert.deepEqual(rows.map(row=>row.outcome), outcomes);
       for (const {outcome,cells} of rows) assert(cells[0].toLowerCase().includes(outcome));

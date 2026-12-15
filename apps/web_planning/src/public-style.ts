@@ -49,7 +49,8 @@ export const publicStyle = sharedStyle + `
 .public-page a:is(:hover,:focus-visible) { text-decoration-thickness: 2px; }
 .public-page :is(a,summary):active { text-underline-offset: .1em; }
 .public-page :is(a,button,summary,input,textarea,select,[tabindex]) { scroll-margin-block: 1rem; }
-.public-page :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.public-page :focus-visible, #resume-review:focus, #review-file-status:focus,
+#review-save:target:focus { outline: 3px solid var(--focus); outline-offset: 3px; }
 .public-page :is(main, section)[tabindex="-1"]:focus-visible { outline-offset: -.25rem; }
 .public-page :is(a,h2,h3,p,tr,table):target { outline: 2px solid var(--focus); outline-offset: .2rem; }
 .public-page :is(button,input,textarea,select,[data-model-connections]), .action-link { border-radius: 0; }
@@ -134,6 +135,7 @@ export const publicStyle = sharedStyle + `
 .entry-routes li:nth-child(2) a:is(:hover,:focus-visible), .feature-action a:is(:hover,:focus-visible) { text-decoration: underline; }
 .entry-access { display: flex; gap: .2rem 1.5rem; flex-wrap: wrap; align-items: start; border-top: 1px solid var(--line); margin-top: 1rem; }
 .entry-access div { flex: 1 1 14rem; }
+.entry-access .entry-return { display: grid; justify-items: end; }
 .entry-access #request-status { font-size: .9rem; display: block; color: var(--muted); }
 .public-split, .agent-entry { padding-block: var(--gap); }
 .public-split + .public-split, .agent-entry, .study-method { border-top: 1px solid var(--line); }
@@ -314,6 +316,7 @@ export const publicStyle = sharedStyle + `
 .plot-mode { grid-area: modes; margin: var(--inset); margin-bottom: 0; border-bottom: 1px solid var(--line); }
 .plot-mode legend { padding: 0; color: var(--muted); }
 .plot-mode div { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.plot-mode a { display: inline-flex; align-items: center; min-height: 44px; }
 .plot-mode label { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; position: relative; cursor: pointer; padding-block: .55rem; margin: 0; font-weight: 600; }
 .public-page .plot-mode input {
   min-height: 0; width: 1.1rem; height: 1.1rem; padding: 0; margin: 0; flex-shrink: 0;
@@ -363,7 +366,7 @@ export const publicStyle = sharedStyle + `
 .published-fits tbody:target { background: var(--soft); outline: 2px solid var(--focus); outline-offset: 2px; }
 .published-fits[open] { padding-bottom: 1rem; }
 .public-page .record-handoff { margin-top: 1.5rem; padding-top: 1.5rem; }
-.public-page .record-handoff h2:first-child::before, .handoff-title::before {
+.public-page .record-handoff h2:first-child::before {
   content: ''; display: inline-block; width: .9rem; height: .8rem; margin-inline-end: .55rem;
   background: var(--selected); clip-path: polygon(0 0,100% 50%,0 100%,24% 50%);
 }
@@ -385,6 +388,7 @@ export const publicStyle = sharedStyle + `
 #review-status:empty, #review-receipt:empty, #draft-status:empty { margin: 0; }
 #review-status:not(:empty), #review-receipt:not(:empty), #draft-status:not(:empty) { padding: .7rem 1rem; border-inline-start: 3px solid var(--selected); margin-top: .85rem; }
 #review-status[data-state=verified] { background: var(--desk); color: var(--confirmed); border-color: currentColor; }
+#review-jump { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 #review-status[data-state=verified]::before, #review-receipt[data-state=saved]::before { content: '✓ ' / ''; }
 #review-receipt[data-state=saved] { color: var(--success); border-color: currentColor; }
 #review-receipt[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
@@ -400,6 +404,13 @@ export const publicStyle = sharedStyle + `
 #review-current { padding-block: .5rem .85rem; border-bottom: 1px solid var(--line); }
 #review-current strong { font: 600 1.05rem/1.4 var(--heading); color: var(--title); }
 #review-counts { margin: 0; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; text-wrap: balance; }
+#review-guidance, #review-file-guidance {
+  width: 100%; margin: .5rem 0 0; padding: .75rem 1rem;
+  border-inline-start: 3px solid var(--link); background: var(--soft); font-size: .95rem;
+}
+#review-guidance a, #review-file-guidance a { font-weight: 600; }
+#review-guidance[inert] { visibility: hidden; }
+#review-return { border-inline-start: 3px solid var(--selected); padding-left: .8rem; }
 #review-state, #review-proposals [id^=change-] { font-weight: 500; font-size: .875rem; color: var(--selected); }
 #review-state[data-state=unchanged] { color: var(--success); }
 #review-state:is([data-state=incomplete],[data-state=unknown]) { color: var(--warning-line); }
@@ -430,9 +441,12 @@ export const publicStyle = sharedStyle + `
   text-decoration: underline;
 }
 #review-results:has([data-related]) :is(a,tr):target:not(:focus,[data-related]) { outline: none; }
-#review-followup { padding-block: 1rem; border-block: 1px solid var(--line); grid-template-columns: minmax(0,7.5rem) 1fr; gap: .6rem 1rem; }
+#review-followup { max-width: 50rem; padding-block: 1rem; border-block: 1px solid var(--line); grid-template-columns: minmax(0,7.5rem) 1fr; gap: .6rem 1rem; }
 #review-followup dt { color: var(--title); font-weight: 600; }
 #review-followup dd { margin: 0; }
+/* Keep a differing follow-up alongside the published one. */
+#review-interactive:has(#review-file[open] #review-file-record:not([hidden]) [data-study-followup],
+  #review-saved:not([hidden]) details[open] [data-study-followup]) + #review-followup { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   #review-proposals > div, #review-fits tbody tr { transition: background-color 150ms; }
   #review-proposals > [data-restored] { animation: restored-claim 950ms ease-out; }
@@ -444,6 +458,9 @@ export const publicStyle = sharedStyle + `
 #review-consent { max-width: min(32rem,calc(100% - 2rem)); max-height: 90dvh; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 #review-consent::backdrop { background: rgb(18 20 35 / .65); }
 #review-study .handoff-title { margin-top: 2rem; }
+#review-project { max-width: 50rem; }
+#review-project summary { font-weight: 600; }
+#review-current:has([data-state=unchanged]) ~ #review-save-help { color: var(--success); font-weight: 500; }
 #review-study .public-title h2 { margin: 0; }
 #review-study .public-title { margin-bottom: 1rem; }
 #review-study .public-title a { min-height: 44px; }
@@ -529,6 +546,7 @@ export const publicStyle = sharedStyle + `
   .entry-intro h1 { font-size: clamp(1.875rem, 8vw, 2.5rem); }
   .entry-routes { display: block; }
   .entry-access { margin-top: .15rem; }
+  .entry-access .entry-return { justify-items: start; }
   .plot-mode div { gap: 0 .6rem; }
   .plot-grid { gap: .3rem .4rem; }
   .plot-key { gap: .25rem .8rem; }
