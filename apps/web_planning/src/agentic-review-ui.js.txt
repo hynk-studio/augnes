@@ -23,7 +23,10 @@ function node(tag, text) {
   return item;
 }
 
-function status(text) { el('review-status').textContent = text; }
+function status(text, state = '') {
+  el('review-status').dataset.state = state;
+  el('review-status').textContent = text;
+}
 
 function describePersonalModel(connection) {
   const route = connection.kind === 'otari' ? 'Otari relay' : 'direct provider';
@@ -60,15 +63,22 @@ function controls() {
   el('review-save').disabled = running || mustChooseLocal || needsReload || !selectedIds().length;
 }
 
+function slopeText(value) {
+  const rounded = value.toFixed(2);
+  const exact = Number(rounded) === value ? rounded : String(value);
+  return (value > 0 ? '+' : '') + exact.replace(/^-/, '−');
+}
+
 function showComparison() {
   const body = el('review-fits').tBodies[0];
   body.replaceChildren();
   for (const row of packet.rows) {
     const tr = node('tr');
     tr.id = 'fit-' + row.id;
+    tr.tabIndex = -1;
     const label = node('th', row.label);
     label.scope = 'row';
-    tr.append(label, node('td', String(row.n)), node('td', (row.slope > 0 ? '+' : '') + row.slope.toFixed(2)));
+    tr.append(label, node('td', String(row.n)), node('td', slopeText(row.slope)));
     body.append(tr);
   }
   const container = el('review-proposals');
@@ -94,6 +104,7 @@ function showComparison() {
   el('review-next').textContent = nextQuestion;
   el('review-recheck').textContent = recheckWhen;
   el('review-results').hidden = false;
+  el('review-model-option').hidden = false;
 }
 
 function openStore() {
@@ -157,7 +168,31 @@ async function verifyRecord(record) {
   }
 }
 
+// The file contract allows a subset of rows, text evidence and earlier editions.
+// Display the supplied values even if the published CSV cannot be rechecked.
+function showEvidence(container, review) {
+  const table = node('table');
+  table.className = 'record-values';
+  table.createCaption().textContent = 'Recorded evidence · ' + review.method +
+    (review.method_revision ? ' · ' + review.method_revision : '');
+  const labels = table.createTHead().insertRow();
+  for (const title of ['Evidence ID', 'Recorded value']) {
+    const heading = node('th', title);
+    heading.scope = 'col';
+    labels.append(heading);
+  }
+  const body = table.createTBody();
+  for (const row of review.evidence) {
+    const label = node('th', row.id);
+    label.scope = 'row';
+    const value = row.result ?? ('n = ' + row.n + ' · ' + slopeText(row.slope) + ' ' + review.unit);
+    body.insertRow().append(label, node('td', value));
+  }
+  container.replaceChildren(table);
+}
+
 function showSaved(record) {
+  el('review-download-status').textContent = '';
   latest = record;
   baseRevision = record.revision;
   const sameSource = record.review.source.sha256 === sourceHash && record.review.source.revision === section.dataset.revision;
@@ -168,12 +203,16 @@ function showSaved(record) {
     if (reviewedBy.network === networkUrl) attribution = record.review.inference ? 'personal model review' : 'site model review';
     else attribution = new URL(reviewedBy.network).origin === location.origin ? 'same-site peer review' : 'external peer review';
   }
-  el('review-receipt').textContent = 'Saved on this device · version ' + record.revision + ' · ' +
+  el('review-receipt').textContent = 'Saved in this browser · version ' + record.revision + ' · ' +
     attribution + (sameSource ? '.' : '. This review uses an earlier data edition.');
   el('review-saved-source').textContent = host ? 'Reported review host · ' + host : reviewedBy
     ? 'Reviewing network: ' + reviewedBy.network + (record.review.inference ? '. Personal model: ' + describePersonalModel(record.review.inference) : '')
     : 'The comparison was verified from the measurements in this browser.';
-  el('review-saved-claims').replaceChildren(...record.review.claims.map(claim => node('li', claim.after)));
+  el('review-saved-source').append(' Source revision ', node('code', record.review.source.revision),
+    ' · SHA-256 ', node('code', record.review.source.sha256));
+  showEvidence(el('review-saved-evidence'), record.review);
+  el('review-saved-claims').replaceChildren(...record.review.claims.map(claim =>
+    node('li', (claim.disposition === 'retain' ? 'Retained — ' : 'Revised — ') + claim.after)));
   el('review-saved-next').textContent = record.review.next_question + ' ' + record.review.recheck_when;
   el('review-saved').hidden = false;
 }
@@ -188,7 +227,12 @@ function pending(value) {
 
 async function restore() {
   try { store = await openStore(); }
-  catch { el('review-receipt').textContent = 'Device storage is unavailable. You can still check the measurements and download a review.'; return; }
+  catch {
+    el('review-save').textContent = 'Download this comparison';
+    el('review-save-help').textContent = 'Browser storage is unavailable. Keep the downloaded JSON file to resume your review.';
+    el('review-receipt').textContent = 'Browser storage is unavailable. You can still check the measurements and download a review.';
+    return;
+  }
   const id = pending();
   const current = await readRecord(currentKey);
   if (current) { await verifyRecord(current); showSaved(current); }
@@ -215,11 +259,15 @@ async function read() {
     reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false;
     el('review-run').hidden = true;
     showComparison();
-    status('Eight fits verified against the published data. Choose which claims to keep in your review.');
+    status('CSV verified · Eight fits calculated in this browser. Choose which claims to keep in your review.', 'verified');
   } catch (error) {
     packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
-    status(error.message || 'The measurement file could not be verified.');
+    el('review-model-option').hidden = true;
+    el('review-run').hidden = true;
+    mustChooseLocal = false;
+    status('Check incomplete. ' + (error.message || 'The measurement file could not be verified.') +
+      ' Use Check the claims to retry or compare the CSV manually.', 'warning');
   } finally { running = false; controls(); }
 }
 
@@ -317,7 +365,7 @@ async function ask() {
   } catch (error) {
     reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = true;
     const detail = controller.signal.aborted ? 'The selected model connection changed.' : (error.message || 'The review was interrupted.');
-    status('Agent review incomplete. ' + detail + ' The local comparison is still available.');
+    status('Agent review incomplete. ' + detail + ' The local comparison is still available.', 'warning');
   } finally {
     if (el('review-consent').open) el('review-consent').close();
     activeReview = null; running = false; controls();
@@ -349,7 +397,7 @@ async function save() {
     const review = makeReview();
     if (!store) {
       download(review);
-      el('review-receipt').textContent = 'Review download requested. Device storage is unavailable.';
+      el('review-receipt').textContent = 'Review download requested. Browser storage is unavailable.';
       return;
     }
     const digest = await sha256(encoder.encode(JSON.stringify(review)));
@@ -380,24 +428,37 @@ async function openReviewFile() {
   const selection = ++fileSelection;
   const file = el('review-file-input').files[0];
   const report = el('review-file-status');
+  const retry = el('review-file-retry');
+  retry.hidden = true;
   el('review-file-record').hidden = true;
-  report.textContent = '';
+  report.dataset.state = '';
+  report.textContent = file ? 'Opening the review and checking its evidence…' : '';
   if (!file) return;
   try {
     if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
     const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
     const review = validateEvidenceReview(JSON.parse(raw));
-    let message;
+    let message, matched = false, unavailable = false;
     if (review.study !== study) message = 'This retained review is for a different study. Its results have not been checked here.';
     else if (review.source.revision !== section.dataset.revision || review.source.sha256 !== sourceHash) {
       message = 'This retained review uses another data edition. Its results have not been checked against this edition.';
     } else {
-      const verified = packet ?? await readPublicFits();
-      message = sameMeasurements(review,verified)
-        ? 'Opened the recorded review. Its listed measurements match the current published data.'
-        : 'The file names this edition, but its listed measurements differ from the recalculated rows.';
+      try {
+        const verified = packet ?? await readPublicFits();
+        matched = sameMeasurements(review,verified);
+        message = matched
+          ? 'Opened the recorded review. Its listed measurements match the current published data. ' +
+            review.evidence.length + ' of ' + verified.rows.length + ' fits checked.'
+          : 'The file names this edition, but its listed measurements differ from the recalculated rows.';
+      } catch {
+        unavailable = true;
+        message = 'Opened the file. The CSV could not be verified, so the measurements are unconfirmed.';
+      }
     }
     if (selection !== fileSelection) return;
+    retry.hidden = !unavailable;
+    report.dataset.state = matched ? 'match' : 'warning';
+    showEvidence(el('review-file-evidence'), review);
     el('review-file-source').textContent = review.study + ' · source revision ' + review.source.revision + ' · SHA-256 ' + review.source.sha256;
     el('review-file-reviewer').textContent = review.inference?.kind === 'host' ? 'Reported review host · ' + review.inference.host : review.reviewer
       ? 'Reviewer recorded in file: ' + review.reviewer.network + (review.inference ? '. Personal model: ' + describePersonalModel(review.inference) : '')
@@ -413,13 +474,16 @@ async function openReviewFile() {
     el('review-file-record').hidden = false;
     report.textContent = message;
   } catch (error) {
-    if (selection === fileSelection) report.textContent =
+    if (selection !== fileSelection) return;
+    report.dataset.state = 'warning';
+    report.textContent =
       error.message.startsWith('Invalid research review:') || file.size > MAX_EVIDENCE_REVIEW_BYTES
         ? error.message : 'This file could not be opened and checked as an Augnes research review.';
   }
 }
 
 el('review-file-input').addEventListener('change',openReviewFile);
+el('review-file-retry').addEventListener('click',openReviewFile);
 el('review-draft').replaceChildren(...draftClaims.map(claim => node('li', claim.text)));
 el('review-check').addEventListener('click', read);
 el('review-ask').addEventListener('click', ask);
@@ -428,7 +492,12 @@ el('review-local').addEventListener('click', () => {
   status('Using the locally verified comparison.');
 });
 el('review-save').addEventListener('click', save);
-el('review-download').addEventListener('click', () => { if (latest) download(latest.review); });
+el('review-download').addEventListener('click', () => {
+  if (!latest) return;
+  download(latest.review);
+  el('review-download-status').textContent = 'Download requested for version ' + latest.revision +
+    '. Look for augnes-palmer-penguins-review.json in your downloads.';
+});
 // Checking measurements and opening saved work do not need model settings.
 async function loadSettings() {
   try {
@@ -450,4 +519,18 @@ loadSettings();
 restore().catch(() => {
   needsReload = true;
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
-}).finally(() => { el('review-interactive').hidden = false; });
+}).finally(() => {
+  el('review-interactive').hidden = false;
+  el('resume-link').hidden = false;
+  el('review-fallback').hidden = true;
+  // A fragment in the initially hidden controls may have missed native scrolling.
+  // Respect an intervening navigation, scroll or focus change during restore.
+  if (scrollY === 0 && document.activeElement === document.body &&
+      ['#model-connections', '#resume-review', '#review-file', '#review-file-input'].includes(location.hash)) {
+    const target = el(location.hash.slice(1));
+    const destination = target.closest('details') ?? target;
+    if (destination instanceof HTMLDetailsElement) destination.open = true;
+    (destination.querySelector('summary') ?? destination).focus({preventScroll:true});
+    destination.scrollIntoView({block:'start'});
+  }
+});

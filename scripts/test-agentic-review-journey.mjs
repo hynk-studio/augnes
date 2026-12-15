@@ -102,6 +102,17 @@ test('public evidence and peer review travel into an authorized project revision
       if(method==='Network.requestWillBeSentExtraInfo')wireHeaders.set(params.requestId,new Headers(params.headers));
     });
     await page.send('Page.navigate',{url:a+study});
+    await ready(page, 'document.querySelector(".group-fits")?.checkVisibility()', 'published group fits');
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.plot-marks path'),
+      path => path.getAttribute('d').split('M').length - 1)`), expectedFits.slice(2).map(([n]) => n));
+    await click(page,'input[name="trend"][value="pooled"]');
+    assert(await page.eval(`document.querySelector(".pooled-reading").checkVisibility() &&
+      !document.querySelector(".group-fits").checkVisibility()`));
+    await click(page,'input[name="trend"][value="groups"]');
+    await click(page,'a[href="#published-fits"]');
+    await ready(page, 'document.querySelector("#published-fits")?.checkVisibility()', 'published table opens via the fragment');
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll("#published-fits tbody tr"),
+      r => Array.from(r.cells).slice(-2).map(c => Number(c.textContent.trim().replace("−","-"))))`),expectedFits);
     await click(page,'#review-check');
     await ready(page,'document.querySelectorAll("#review-fits tbody tr").length===8','eight measurements');
     const fits=await page.eval('Array.from(document.querySelectorAll("#review-fits tbody tr"),r=>Array.from(r.cells).slice(-2).map(c=>Number(c.textContent.trim().replace("−","-"))))');
@@ -189,6 +200,15 @@ test('public evidence and peer review travel into an authorized project revision
     assert.deepEqual(review.evidence.map(row=>[row.n,row.slope]),expectedFits);
     assert.deepEqual(review.claims.map(claim=>({id:claim.id,assessment:claim.disposition,evidence:claim.evidence_ids})),comparison.claims);
     assert(!original.includes(canary));
+    await click(page, '#review-file summary');
+    await pick(page, '#review-file-input', file);
+    await ready(page, 'document.querySelector("#review-file-status").dataset.state === "match"', 'recorded measurements checked');
+    assert.equal(await page.eval('document.querySelectorAll("#review-file-evidence tbody tr").length'), expectedFits.length);
+    for (const term of [digest, review.source.revision, review.method_revision, review.next_question, review.recheck_when]) {
+      assert((await readText(page, '#review-file-record')).includes(term));
+    }
+    assert.equal(await readText(page,'#review-receipt'), receipt, 'opening a file does not replace the browser selection');
+    assert.equal(model.calls.length, callsAtSave, 'reading the file needs no inference');
 
     await click(owner,'#research-review-import summary');
     await pick(owner,'#research-review-file',file);
