@@ -587,6 +587,11 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   assert.deepEqual(await c.eval("reassessmentJournal(work,'get')"),[]);
   assert(await c.eval("!reassessmentPending&&!$('reassessment-fields').disabled"));
   assert.equal(await c.eval("$('reassessment-reason').value"),keepReason);
+  // Real typing enables Chrome's unload prompt. After proving the draft
+  // survived, close it explicitly before the harness leaves this work.
+  c.handlers.push(onDialog);
+  try{await click(c,'reassessment-close');await settled(c);}finally{c.handlers.splice(c.handlers.indexOf(onDialog),1);}
+  assert(await c.eval("$('reassessment-panel').hidden&&!reassessmentBlocks()"));
   await inPanel(fresh,'return-basis','Download original return');await noOldReturn();
   assert.equal(await fresh.eval("api('/api/work/'+work).then(r=>r.saved.fingerprint)"),cited.fingerprint);
   fresh.handlers.push(closeDraft);
