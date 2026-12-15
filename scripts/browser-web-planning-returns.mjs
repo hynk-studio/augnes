@@ -423,6 +423,8 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
     assert(await c.eval("!openedResume&&!$('work-record').querySelector('.record-resume')"));
   }
   try{
+    await click(c,'refresh-list');await settled(c);
+    await historicalOnly();
     await reviewUse(retained);await readEvidence();
     assert.equal(await c.eval('reassessmentView.consumer.ref.fingerprint'),replacement.fingerprint);
     await historicalOnly();

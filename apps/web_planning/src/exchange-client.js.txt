@@ -51,14 +51,23 @@ function beginExchange(source, textEdit = null) {
   exchangeControls();
   $(textEdit ? 'exchange-find' : 'exchange-message').focus();
 }
-async function readExchangeBytes(file,stillCurrent=null) {
+// Historical reads are bound to their own revision. For current reads
+// check before fetching, then again before delivery in case another tab
+// replaced the file while its bytes were in transit.
+async function readFileVersion(file,stillCurrent,read) {
   if(stillCurrent&&!await confirmCurrentFile(file,stillCurrent))return;
-  const response = await request(file.download);
-  const bytes = await verifiedOriginalBytes(file, await readPrivate(response,'arrayBuffer'));
-  if (!bytes) {
-    status('Downloaded bytes do not match this version. Reopen the task before trying again.'); return;
-  }
-  if (!accessLost && (!stillCurrent || stillCurrent())) return bytes;
+  const value=await read();
+  if(!value||accessLost)return;
+  if(stillCurrent&&!await confirmCurrentFile(file,stillCurrent))return;
+  return value;
+}
+function readExchangeBytes(file,stillCurrent=null) {
+  return readFileVersion(file,stillCurrent,async()=>{
+    const response = await request(file.download);
+    const bytes = await verifiedOriginalBytes(file, await readPrivate(response,'arrayBuffer'));
+    if (!bytes) status('Downloaded bytes do not match this version. Reopen the task before trying again.');
+    return bytes;
+  });
 }
 async function downloadExchangeFile(file,stillCurrent=null) {
   const bytes = await readExchangeBytes(file,stillCurrent);
@@ -72,14 +81,11 @@ function addOriginalFileReader(container, file, source = null, {runRead=run,labe
   const shownWork = work;
   const readFile = () => readExchangeBytes(file,stillCurrent);
   addOriginalPngView(container, file, readFile, () => !accessLost && work === shownWork);
-  const pageRead = stillCurrent ? action => runRead(async()=>{
-    if(await confirmCurrentFile(file,stillCurrent))await action();
-  }) : runRead;
   if (!textFile(file.name)) {
-    if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file,pageRead,label);
+    if (/\.(?:log|json|jsonl|ndjson|patch|mjs)$/i.test(file.name)) addPagedReader(container,file,runRead,label,stillCurrent);
     return;
   }
-  if (file.bytes > 32768) { addPagedReader(container,file,pageRead,label); return; }
+  if (file.bytes > 32768) { addPagedReader(container,file,runRead,label,stillCurrent); return; }
   const read = document.createElement('button');
   read.type = 'button'; read.textContent = 'Read text';
   read.setAttribute('aria-label', 'Read ' + label + ' as text');
@@ -105,7 +111,7 @@ function addOriginalFileReader(container, file, source = null, {runRead=run,labe
 }
 // Each page is a fresh authorized read of the exact listed file; no private
 // text is cached in tab storage. Byte positions include BOMs and line endings.
-function addPagedReader(container,file,runRead,labelText) {
+function addPagedReader(container,file,runRead,labelText,stillCurrent) {
   const button=(label)=>{const el=document.createElement('button');el.type='button';el.textContent=label;return el;};
   const open=button('Read text');open.setAttribute('aria-label','Read '+labelText+' as text');container.append(open);
   open.onclick=()=>{
@@ -120,8 +126,8 @@ function addPagedReader(container,file,runRead,labelText) {
     panel.append(label('Start byte',position),label('Find in this version',find),read,search,next,info,text);open.replaceWith(panel);
     let continuation=null;
     const page=(at,needle)=>runRead(async()=>{
-      const result=await api(file.download+'/text',{offset:at,find:needle});
-      if(accessLost || !panel.isConnected)return;
+      const result=await readFileVersion(file,stillCurrent,()=>api(file.download+'/text',{offset:at,find:needle}));
+      if(!result || accessLost || !panel.isConnected)return;
       if(result.file.digest!==file.digest || result.file.name!==file.name || result.total!==file.bytes ||
           !['files','exchange-files'].some(kind=>file.download.startsWith('/api/work/'+result.ref.work_id+'/'+kind+'/'+result.ref.revision+'/'+result.ref.fingerprint.slice(7)+'/')))throw Error('file_revision_unavailable');
       position.value=String(result.start);continuation=result.next;next.disabled=continuation===null;

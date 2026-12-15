@@ -89,12 +89,15 @@ async function request(path,body){
 async function readPrivate(response,format){const data=await response[format]();if(accessLost)throw new Error('access_denied');return data;}
 async function api(path,body){
   const data=await readPrivate(await request(path,body),'json');
-  // A conflict review or history read can establish a newer version even
-  // when an editor replacement is declined. Keep the editing base separate.
+  // A read may establish a newer version even if the editor must keep
+  // its old base. List and search results carry a head for each work.
   if(work&&body===undefined){
-    const own='/api/work/'+work;
-    const head=path===own?data.saved:
-      (path===own+'/history'||path===own+'/history?view=notes')?data.revisions?.at(-1):null;
+    const own='/api/work/'+work,route=path.split('?')[0];
+    let head;
+    if(route===own)head=data.saved;
+    else if(route===own+'/history')head=data.revisions?.at(-1);
+    else if((route==='/api/works'||route==='/api/works/search')&&Array.isArray(data.items))
+      head=data.items.find(item=>item?.work_id===work);
     if(head?.work_id===work&&head.revision>saved?.revision)observeConsumerHead(work,head);
   }
   return data;
@@ -634,7 +637,10 @@ $('work-form').onsubmit=e=>{e.preventDefault();runWorkChange(async()=>{if(exchan
 $('new-work').onclick=()=>run(async()=>{if(!mayLeave()){status('Resolve the pending save or retain your unsaved edits.');return;}work=null;await show();status('New draft. Nothing is stored until Save.');$('goal').focus();});
 $('add-note').onclick=()=>{if($('notes').children.length>=8){status('Eight whole notes are already selected. Explicitly remove one before adding another.');return;}noteRow();syncDependencies();changed();$('notes').lastElementChild.querySelector('textarea').focus();};
 $('saved-context').onclick=()=>run(async()=>{ $('context-view').replaceChildren();
-  const html=await readPrivate(await request('/api/work/'+work+'/context',{expected:binding(saved)}),'text');
+  const base=saved;
+  const html=await readPrivate(await request('/api/work/'+work+'/context',{expected:binding(base)}),'text');
+  if(saved!==base||accessLost)return;
+  if(olderConsumerHead(work,base))throw Error('refresh_required');
   // Only server-authored escaped HTML is admitted here; note text is never HTML.
   showSavedContext($('context-view'),html);status(`Fresh server read of saved revision ${saved.revision}. Unsaved edits are excluded.`);
   $('context-view').focus({preventScroll:true});$('context-view').scrollIntoView({block:'start'});});
@@ -682,6 +688,7 @@ $('review-latest').onclick=()=>run(async()=>{
   const writing=writingForReview(revision);
   const notebook=await compareAuthored(revision,view,writing);
   if(accessLost||work!==id||saved!==base)return;
+  if(olderConsumerHead(id,revision))throw Error('refresh_required');
   if(inputEpoch!==edits||JSON.stringify(writing)!==JSON.stringify(writingForReview(revision))){status('Your draft changed during the comparison. Review the latest saved version again.');return;}
   $('conflict-latest').replaceChildren(...view.childNodes);
   reviewed=revision;reviewedWriting={selection:JSON.stringify(writing),notebook};reviewedReleaseWaitCount=result.release_wait_count??0;

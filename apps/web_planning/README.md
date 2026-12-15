@@ -1451,14 +1451,13 @@ context and next action. Choose evidence and supply a reason for that use.
 A saved decision keeps any unfinished package condition in the same work.
 If another edit delays the refresh, choose **Read latest file requests** to
 check current use without resubmitting the decision or discarding your edit.
-When a newer revision is seen, earlier current-use controls are retired
-together. Opening a current or adopted file checks its exact revision against
-the latest file requests first. A late response cannot restore earlier
-current-use links or finish a download after this page has seen a newer
-version. If the work has advanced, review the new selection before
-downloading. **Download saved output** still retrieves the
-historical file. The previous **Resume this work** suggestions stay hidden
-until you reopen the saved version.
+A newer version in the work list, search or review retires the older
+current-use controls together. Opening a current or adopted file checks
+its exact revision against the latest file requests before reading and
+again before showing or downloading the result. This is a point-in-time
+check. If the work has advanced, review the new selection before downloading.
+**Download saved output** still retrieves the historical file. The previous
+**Resume this work** suggestions stay hidden until you reopen the saved version.
 
 An untouched reconsideration panel is temporarily read-only while an ordinary
 work change replaces the editor. If that save is unknown, use **Check save outcome** to

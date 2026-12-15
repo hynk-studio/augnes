@@ -67,6 +67,7 @@ function observeConsumerHead(id,head){
   const older=olderConsumerHead(id,head);
   if(!older)consumerHead={work_id:id,...binding(head)};
   const revision=consumerHead.revision;
+  if(reviewed?.work_id===id&&reviewed.revision<revision)clearConflictReview();
   if(saved?.revision<revision){
     $('context-view').replaceChildren();
     openedResume=null;
