@@ -2,7 +2,7 @@ import { penguinReviewSection } from './agentic-review-ui';
 import { modelOriginsMeta } from './model-connection-policy';
 import { publicFooter, publicHeader, publicMeta } from './public-shell';
 import type { Environment } from './access';
-import { palmerRows } from './palmer-plot';
+import { palmerRows, palmerSpecies } from './palmer-plot';
 import {sourceRevision as penguinEdition, sourceHash, study as penguinPath} from './palmer-review-basis.mjs';
 
 const penguinQuestion = 'Do penguins with deeper bills tend to be heavier?';
@@ -201,13 +201,15 @@ function comparisonBench(plot: string) {
 }
 
 function publishedFits() {
-  const rows = palmerRows.map(row=>`<tr><th scope="row">${row.label}</th><td>${row.n}</td>
+  const rows = (fits: typeof palmerRows) => fits.map(row=>`<tr><th scope="row">${row.label}</th><td>${row.n}</td>
     <td>${row.slope > 0 ? '+' : ''}${row.slope.toFixed(2).replace('-', '−')}</td></tr>`).join('');
   return `<details class="published-fits"><summary>Published fits and source revision</summary>
     <table class="measurements" id="published-fits" tabindex="-1">
       <caption>Published change in body mass per additional millimetre of bill depth</caption>
       <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead>
-      <tbody>${rows}</tbody>
+      <tbody>${rows(palmerRows.slice(0,2))}</tbody>
+      ${palmerSpecies.map(({id,label})=>`<tbody id="published-${id}" tabindex="-1" aria-label="${label}">
+        ${rows(palmerRows.filter(row=>row.id.startsWith(id+'-')))}</tbody>`).join('')}
     </table>
     <p>The chart uses the 333 birds with recorded sex. Each line uses the published slope rounded to two decimal places and passes through the mean of its sample.</p>
     <p>CSV revision <code>${penguinEdition}</code><br>SHA-256 <code>${sourceHash}</code></p>

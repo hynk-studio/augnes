@@ -216,7 +216,7 @@ export const publicStyle = sharedStyle + `
 .plot-marks path { stroke: var(--desk-muted); stroke-width: 1; fill-opacity: .8; }
 .plot-marks .filled { fill: var(--desk-muted); }
 .pooled-fit { stroke: var(--desk-ink); stroke-width: 2; stroke-dasharray: 6 5; }
-.group-fits { stroke: var(--accent); stroke-width: 2.6; }
+.group-fits { stroke: var(--accent); stroke-width: 2.6; --inspect-width: 3.6; }
 .plot-y, .plot-x { display: flex; align-items: center; justify-content: space-around; }
 .plot-y { flex-direction: column; background: var(--desk); }
 .plot-x, .plot-axis { grid-column: 2; text-align: center; }
@@ -224,6 +224,15 @@ export const publicStyle = sharedStyle + `
 .plot-axis { color: var(--muted); }
 .plot-key { justify-content: flex-start; padding-top: .8rem; margin-top: .85rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
 .plot-key span { display: inline-flex; align-items: center; gap: .45rem; }
+.plot-key a { display: inline-flex; align-items: center; min-height: 2rem; }
+.plot-key a:is(:hover,:focus-visible) { color: var(--observation); }
+/* The six fixed paths keep their original coordinates in every reading. */
+.palmer-chart:has(.plot-key a:is(:hover,:focus-visible)) path[data-species] { opacity: .6; }
+.palmer-chart:has(a[data-species=adelie]:is(:hover,:focus-visible)) path[data-species=adelie],
+.palmer-chart:has(a[data-species=chinstrap]:is(:hover,:focus-visible)) path[data-species=chinstrap],
+.palmer-chart:has(a[data-species=gentoo]:is(:hover,:focus-visible)) path[data-species=gentoo] {
+  opacity: 1; stroke: var(--observation); stroke-width: var(--inspect-width, 1.9);
+}
 .line-key { width: 1.65rem; border-top: 3px solid var(--accent); }
 .line-key.pooled { border-top: 2px dashed var(--desk-ink); }
 .comparison-bench { grid-template-areas: "chart modes" "chart reading"; grid-template-rows: auto 1fr; }
@@ -231,13 +240,13 @@ export const publicStyle = sharedStyle + `
 .plot-mode { grid-area: modes; margin: var(--inset); margin-bottom: 0; border-bottom: 1px solid var(--line); }
 .plot-mode legend { padding: 0; color: var(--muted); }
 .plot-mode div { display: flex; flex-wrap: wrap; gap: 0 1rem; }
-.plot-mode label { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; position: relative; cursor: pointer; padding-block: .55rem; margin: 0; }
+.plot-mode label { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; position: relative; cursor: pointer; padding-block: .55rem; margin: 0; font-weight: 600; }
 .public-page .plot-mode input {
   min-height: 0; width: 1.1rem; height: 1.1rem; padding: 0; margin: 0; flex-shrink: 0;
   border: 1px solid var(--desk-muted); border-radius: 50%; background: transparent; appearance: none;
 }
 .public-page .plot-mode input:checked { background: var(--selected); border-color: var(--selected); box-shadow: inset 0 0 0 3px var(--desk); }
-.plot-mode label:has(:checked) { color: var(--selected); font-weight: 600; }
+.plot-mode label:has(:checked) { color: var(--selected); }
 .plot-mode label:hover { text-decoration: underline; text-underline-offset: .25em; }
 .plot-reading { grid-area: reading; padding: var(--inset); }
 .plot-reading .measure { display: block; font: 400 clamp(2rem, 3.2vw, 3rem)/1.3 var(--mono); color: var(--selected); }
@@ -246,6 +255,11 @@ export const publicStyle = sharedStyle + `
 .comparison-bench:has([value=pooled]:checked) :is(.group-reading,.group-fits,.plot-group-label,.plot-key span:first-child) { display: none; }
 .comparison-bench:has([value=pooled]:checked) .pooled-fit { stroke: var(--selected); stroke-width: 3; }
 .comparison-bench:has([value=pooled]:checked) .line-key.pooled { border-color: var(--selected); }
+@media (prefers-reduced-motion: no-preference) {
+  .palmer-chart path[data-species], .pooled-fit { transition: stroke 140ms, stroke-width 140ms, opacity 140ms; }
+  .comparison-bench .measure { animation: read-fit 160ms ease-out; }
+}
+@keyframes read-fit { from { color: var(--desk-ink); } }
 
 /* Tables, source annotations and the local review */
 .public-page :is(.record-spread, .study-method, .edition-layout) { margin-top: 1.6rem; }
@@ -272,6 +286,7 @@ export const publicStyle = sharedStyle + `
 .public-page .record-annotation details[open] > summary { color: var(--selected); }
 .public-page .record-annotation summary { width: 100%; padding-block: .8rem; font-size: 1rem; }
 .published-fits table { max-width: 48rem; }
+.published-fits tbody:target { background: var(--soft); outline: 2px solid var(--focus); outline-offset: 2px; }
 .published-fits[open] { padding-bottom: 1rem; }
 .public-page .record-handoff { margin-top: 1.5rem; padding-top: 1.5rem; }
 .public-page .record-handoff h2:first-child::before, .handoff-title::before {

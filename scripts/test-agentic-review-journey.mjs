@@ -168,6 +168,11 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(page, 'document.querySelector(".group-fits")?.checkVisibility()', 'published group fits');
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.plot-marks path'),
       path => path.getAttribute('d').split('M').length - 1)`), expectedFits.slice(2).map(([n]) => n));
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.plot-key a'), link => {
+      const species = link.dataset.species;
+      const lines = document.querySelectorAll('.group-fits path[data-species="' + species + '"]');
+      return [link.hash, document.querySelector(link.hash).rows.length, ...Array.from(lines, line=>line.dataset.fit)];
+    })`),['adelie','chinstrap','gentoo'].map(id=>['#published-'+id,2,id+'-female',id+'-male']));
     await checkPlotAccess(page,true);
     await click(page,'input[name="trend"][value="pooled"]');
     assert(await page.eval(`document.querySelector(".pooled-reading").checkVisibility() &&
