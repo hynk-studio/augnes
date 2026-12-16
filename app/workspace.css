@@ -1,0 +1,356 @@
+/* Same licensed, bundled faces and marks as the web reader. No font service. */
+@font-face {
+  font-family: Geist; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("../apps/web_planning/assets/fonts/geist.woff2") format("woff2");
+}
+@font-face {
+  font-family: Sora; font-style: normal; font-weight: 100 800; font-display: swap;
+  src: url("../apps/web_planning/assets/fonts/sora.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("../apps/web_planning/assets/fonts/ibm-plex-mono.woff2") format("woff2");
+}
+
+.utility-appearance {
+  display: flex;
+  justify-content: flex-end;
+  width: min(var(--content-width), 100% - 2rem);
+  margin: auto;
+}
+body:has(.product-shell) > .utility-appearance { display: none; }
+
+:where(h1, h2, h3, h4) { font-family: var(--heading); line-height: 1.3; letter-spacing: -.025em; }
+:where(code, pre, kbd, samp) { font-family: var(--mono); overflow-wrap: anywhere; }
+:where(input, select, textarea) { accent-color: var(--selected); }
+:where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+:where(label, summary, button, a, th, td, dt, dd, h1, h2, h3, p) { overflow-wrap: anywhere; }
+:where(button, select, summary) { cursor: pointer; }
+:where(input:not([type=radio], [type=checkbox]), textarea, select) {
+  max-width: 100%;
+  min-height: 44px;
+  padding: .55rem .7rem;
+  color: var(--ink);
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+}
+:where(dialog) { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+:root .product-shell :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.product-shell :is(button, a, input, textarea, select, summary, [tabindex]) { scroll-margin-block: .6rem; }
+.product-shell :is(button, input, textarea, select) { max-width: 100%; }
+.product-shell :is(button:disabled, input:disabled, textarea:disabled, select:disabled) {
+  cursor: not-allowed; color: var(--muted); background: var(--soft); border-color: var(--line); opacity: 1;
+}
+
+.product-shell .product-brand {
+  display: flex;
+  width: min(8rem, 100%);
+  min-height: 44px;
+  background: url("../docs/brand/augnes-indigo.png") left center / contain no-repeat;
+}
+:root:is([data-skin="ink"], [data-skin="blue"]) .product-brand {
+  background-image: url("../docs/brand/augnes-white.png");
+}
+.product-brand > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.product-appearance { min-width: 0; }
+.product-shell .product-navigation a { color: var(--ink); }
+.product-shell .product-navigation a:hover { background: var(--soft); }
+.product-shell[data-primary-product-zone] .product-navigation a small { color: var(--muted); font-size: .8125rem; }
+.product-shell .product-navigation a strong { font-size: .975rem; font-weight: 600; }
+.product-shell[data-primary-product-zone] .product-navigation a[aria-current="page"] {
+  background: var(--chosen); color: var(--selected);
+  box-shadow: inset 3px 0 var(--selected); border-radius: var(--radius-small);
+}
+.product-shell[data-primary-product-zone] .product-navigation a[aria-current="page"] .product-navigation-node {
+  border-color: var(--surface); background: var(--selected); box-shadow: 0 0 0 1px var(--selected);
+}
+.product-shell[data-primary-product-zone] .product-navigation a[aria-current="page"] small { color: inherit; }
+.product-shell[data-primary-product-zone] .product-navigation-node { border-color: var(--paper); background: var(--control-line); }
+.product-shell .product-project-context strong { font-size: .94rem; font-weight: 600; }
+.product-shell .product-project-context span { font-size: .8125rem; }
+.product-shell [data-project-bound-work-link] {
+  display: block;
+  color: var(--link); font-size: .9rem; line-height: 1.4;
+  padding: .65rem .5rem; text-underline-offset: .23em;
+}
+
+/* Keep the local reading order and the rail across project, review and utility routes. */
+@media (min-width: 1121px) {
+  html:has(.product-shell) { scroll-padding-top: max(76px, 4.75rem); }
+  .product-shell[data-primary-product-zone] {
+    --bar-height: max(68px, 4.25rem);
+    display: grid; grid-template-columns: 244px minmax(0, 1fr);
+    grid-template-rows: var(--bar-height) minmax(calc(100vh - var(--bar-height)), auto);
+    background: var(--canvas) fixed;
+  }
+  .product-shell[data-primary-product-zone] .product-shell-header { display: contents; }
+  .product-shell[data-primary-product-zone] .product-shell-bar {
+    position: sticky; z-index: 100; top: 0; grid-area: 1 / 1 / auto / -1;
+    display: flex; align-items: center; justify-content: space-between; gap: 1.5rem;
+    min-height: var(--bar-height); width: 100%; margin: 0; padding: 0 26px;
+    border-bottom: 1px solid var(--line); background: var(--rail); box-shadow: var(--rise);
+  }
+  .product-shell .product-appearance { margin-inline-start: auto; }
+  .product-shell[data-primary-product-zone] .product-project-context {
+    display: flex; width: auto; min-width: 0; max-width: 54%; align-items: center;
+    margin: 0; padding: .5rem .85rem; min-height: 44px; gap: .75rem;
+    border: 1px solid var(--line); border-radius: var(--radius-small);
+    background: var(--surface); color: var(--ink);
+  }
+  .product-shell .product-project-context::before { display: none; }
+  .product-shell .product-project-context span { flex: none; color: var(--muted); }
+  .product-shell .product-project-context strong {
+    margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .product-shell[data-primary-product-zone] .product-navigation-rail {
+    position: sticky; top: var(--bar-height); align-self: start; grid-area: 2 / 1;
+    display: flex; flex-direction: column; gap: 1rem; padding: 26px 18px; margin: 0;
+    width: 100%; height: calc(100dvh - var(--bar-height)); overflow: auto;
+    border-inline-end: 1px solid var(--line); background: var(--rail);
+  }
+  .product-shell .product-navigation { margin: 0; }
+  .product-shell .product-navigation-rail > a { display: inline-block; align-self: flex-start; }
+  .product-shell .product-navigation-rail a { text-underline-offset: .18em; }
+  .product-shell .product-navigation-rail .product-navigation a { text-decoration: none; }
+  .product-shell .product-navigation a:focus-visible { outline-offset: 1px; }
+  .product-shell .product-shell-content { grid-area: 2 / 2; min-width: 0; }
+  .product-shell .blank-state-shell { max-width: 94rem; margin-inline: auto; }
+  .product-shell .continuities-temporal-context { top: calc(var(--bar-height) + 1.5rem); }
+  :root[data-skin="blue"] .product-shell[data-primary-product-zone] .product-project-context { background: var(--well); box-shadow: var(--recess); }
+}
+
+@media (max-width: 1120px) {
+  .product-shell[data-primary-product-zone] { display: block; }
+  .product-shell[data-primary-product-zone] .product-shell-header {
+    position: relative; display: block; padding: 0; height: auto; background: var(--rail);
+  }
+  .product-shell[data-primary-product-zone] .product-shell-bar {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; gap: .45rem 1rem; width: 100%; margin: 0;
+    padding: .55rem clamp(1rem, 3vw, 1.5rem); min-height: 0;
+  }
+  .product-shell .product-brand { width: min(7rem, 100%); }
+  .product-shell[data-primary-product-zone] .product-project-context {
+    display: flex; flex-wrap: wrap; grid-column: 1 / -1; min-width: 0; max-width: 100%;
+    align-items: center; gap: .25rem .75rem; padding: .4rem .75rem; margin: 0;
+    width: 100%; min-height: 44px; border: 1px solid var(--line); background: var(--surface);
+  }
+  .product-shell[data-primary-product-zone] .product-project-context strong {
+    margin: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere;
+  }
+  .product-shell .product-project-context::before { display: none; }
+  .product-shell [data-project-bound-work-link] {
+    display: inline-flex; align-items: center; min-height: 44px;
+    margin-inline: .75rem; padding: .5rem .25rem;
+  }
+  .product-shell:not([data-primary-product-zone="blank-state"]) .product-navigation-rail { padding: 0 1rem .6rem; }
+  .product-shell .product-navigation::before { content: none; }
+  .product-shell[data-primary-product-zone] .product-navigation a small, .product-shell .product-navigation-node { display: none; }
+  .product-shell:not([data-primary-product-zone="blank-state"]) .product-navigation {
+    margin: 0; width: 100%; display: flex; flex-wrap: wrap; gap: .35rem; padding: .3rem 0;
+  }
+  .product-shell .product-navigation a { justify-content: center; }
+  :root .product-shell .product-navigation a:focus-visible { outline-offset: -5px; }
+}
+@media (min-width: 901px) and (max-width: 1120px) {
+  .product-shell[data-primary-product-zone="blank-state"] .product-navigation-rail {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .25rem 1.5rem 1rem;
+  }
+  .product-shell .product-navigation-rail .product-navigation { display: flex; width: auto; margin: 0; gap: .5rem; }
+  .product-shell .product-navigation-rail .product-navigation a { padding-inline: .75rem; }
+  .product-shell .continuities-guide-launcher { margin: 0 0 0 auto; }
+}
+@media (max-width: 900px) {
+  .product-shell-header { container: navigation / inline-size; }
+  html:has(.continuities-guide-launcher) {
+    --dock-height: max(68px, 3.6rem);
+    scroll-padding-bottom: calc(var(--dock-height) + .5rem);
+  }
+  .product-shell[data-primary-product-zone="blank-state"] {
+    padding-bottom: calc(var(--dock-height, 68px) + .5rem);
+  }
+  .product-shell[data-primary-product-zone="blank-state"] :is(.product-navigation, .continuities-guide-launcher) {
+    height: var(--dock-height, 68px); box-sizing: border-box;
+  }
+  .product-shell[data-primary-product-zone="blank-state"] .product-navigation {
+    display: grid; gap: 0;
+  }
+  .product-shell[data-primary-product-zone="blank-state"] :is(.product-navigation a, .continuities-guide-launcher button) {
+    min-width: 0; min-height: 0; height: 100%; padding: .25rem 6px;
+    line-height: 1.22; text-align: center;
+  }
+  .product-shell[data-primary-product-zone="blank-state"] :is(.product-navigation strong, .continuities-guide-launcher button) {
+    font-size: .875rem;
+  }
+  :root .product-shell .continuities-guide-launcher button:focus-visible { outline-offset: -5px; }
+  /* With enlarged text the three labels no longer fit side by side. Keep
+     them in normal flow, above the work, and give the wordmark its own row. */
+  @container navigation (width < 19rem) {
+    .product-shell .product-shell-bar > :is(.product-brand, .product-appearance) { grid-column: 1 / -1; }
+    .product-shell[data-primary-product-zone="blank-state"] :is(.product-navigation, .continuities-guide-launcher) {
+      position: static; width: auto; height: auto; margin: .5rem 1rem; padding: 0;
+    }
+    .product-shell[data-primary-product-zone="blank-state"] .product-navigation {
+      grid-template-columns: 1fr; box-shadow: none;
+    }
+    .product-shell[data-primary-product-zone="blank-state"] :is(.product-navigation a, .continuities-guide-launcher button) {
+      height: auto; min-height: 44px;
+    }
+  }
+
+}
+
+/* Continuities uses the same structure in each skin. Only Blue uses reflected
+   edges, directional light and the existing layered slate materials. */
+:root:not([data-skin="blue"]) .product-shell[data-primary-product-zone="blank-state"] {
+  --continuities-blue: var(--link);
+  --continuities-blue-strong: var(--link);
+  --continuities-violet: var(--selected);
+  --continuities-amber: var(--warning-line);
+  --continuities-selected-edge: var(--selected);
+  --continuities-border: var(--line);
+  --continuities-border-soft: var(--line);
+  --continuities-border-hierarchy: var(--control-line);
+  --continuities-header-edge: var(--line);
+  --continuities-panel: var(--surface);
+  --continuities-material-control: var(--surface);
+  --continuities-material-control-high: var(--surface);
+  --continuities-material-header: var(--paper);
+  --continuities-material-canvas-low: var(--paper);
+  --continuities-material-search: var(--surface);
+  --continuities-material-card: var(--surface);
+  --continuities-material-card-high: var(--surface);
+  --continuities-material-card-highlight: var(--soft);
+  --continuities-inset-depth: none;
+  --continuities-shadow-modal: var(--shadow-strong);
+  --continuities-shadow-card: none;
+  --continuities-shadow-temporal: none;
+  --continuities-shadow-onboarding: none;
+  --panel-subtle: var(--paper);
+  --info-border: var(--line);
+  --radius-small: 2px;
+  --radius-medium: 4px;
+  background: var(--paper);
+}
+:root:not([data-skin="blue"]) .product-shell[data-primary-product-zone="blank-state"]::before { content: none; }
+:root:not([data-skin="blue"]) .product-shell :is(
+  .continuities-temporal-context, .continuities-current-situation, .blank-state-continuity-item,
+  .blank-state-project-settings, .continuities-guide-dialog, .continuities-guide-launcher,
+  .continuity-pins-mobile, .continuity-pins-list > li, .continuity-pin-feedback
+),
+:root:not([data-skin="blue"]) .product-shell[data-primary-product-zone] #project-management.blank-state-project-management--focused {
+  color: var(--ink); background: var(--surface);
+  border-color: var(--line); border-radius: var(--radius-medium); box-shadow: none;
+}
+:root:not([data-skin="blue"]) .product-shell .continuities-current-situation { border-inline-start-color: var(--action); }
+@media (min-width: 1121px) {
+  :root:not([data-skin="blue"]) .product-shell[data-primary-product-zone] .continuities-temporal-context {
+    background: transparent; border: 0; border-inline-start: 1px solid var(--line); clip-path: none;
+  }
+}
+:root:not([data-skin="blue"]) .product-shell .continuities-temporal-track::before { background: var(--line); }
+:root:not([data-skin="blue"]) .product-shell .continuities-temporal-group li > span {
+  border-color: var(--control-line); background: var(--paper); box-shadow: none;
+}
+:root:not([data-skin="blue"]) .product-shell .continuities-temporal-now > span {
+  border-color: var(--selected); background: var(--selected); box-shadow: none;
+}
+.product-shell[data-primary-product-zone] .continuities-temporal-now::before { content: none; }
+.product-shell[data-primary-product-zone] .continuities-temporal-track { padding-left: 0; }
+.product-shell[data-primary-product-zone] .continuities-temporal-track::before { left: 4px; top: 2.25rem; bottom: 1.25rem; }
+.product-shell[data-primary-product-zone] .continuities-temporal-group :is(.continuities-temporal-label, .continuities-temporal-empty) {
+  margin-inline-start: 22px;
+}
+:root:not([data-skin="blue"]) .product-shell .blank-state-continuity-item[data-blank-state-human-attention="true"] {
+  border-inline-start-color: var(--warning-line);
+}
+:root:not([data-skin="blue"]) .product-shell .product-navigation { background: var(--paper); }
+.product-shell[data-primary-product-zone] .continuities-current-situation h2 { font: 600 1.15rem/1.3 var(--heading); }
+.product-shell .continuities-current-situation-copy { gap: .35rem; }
+.product-shell[data-primary-product-zone] .continuities-temporal-context :is(p, time),
+.product-shell[data-primary-product-zone] .continuities-temporal-group li p,
+.product-shell[data-primary-product-zone] .continuities-temporal-now p {
+  font-size: .9375rem; line-height: 1.48; color: var(--muted);
+}
+.product-shell[data-primary-product-zone] .continuities-temporal-group a { font-size: 1rem; color: var(--link); }
+.product-shell[data-primary-product-zone] .continuities-temporal-context .blank-state-region-label,
+.product-shell[data-primary-product-zone] .continuities-temporal-context p.continuities-temporal-label {
+  font-size: .8125rem; font-weight: 600;
+}
+.product-shell[data-primary-product-zone] .blank-state-situation { font-size: 1rem; }
+.product-shell[data-primary-product-zone] .continuities-temporal-context p.continuities-temporal-empty { font-size: .9375rem; }
+.product-shell[data-primary-product-zone] .blank-state-project-management--focused .blank-state-region-heading h2 {
+  font-size: clamp(1.25rem, 1.65vw, 1.55rem);
+}
+.product-shell .project-recovery button { margin: .15rem; }
+.product-shell .project-recovery :is(button, input) { overflow-wrap: anywhere; }
+.product-shell .blank-state-project-direction { padding-block: .9rem 0; }
+.product-shell .blank-state-project-direction > p { margin: .35rem 0 .65rem; }
+.product-shell .blank-state-project-direction :is(textarea, label, input:not([type="checkbox"],[type="radio"])) {
+  display: block; width: 100%; margin-block: .4rem .75rem;
+}
+.product-shell .blank-state-project-direction textarea { min-height: 6rem; }
+.product-shell .blank-state-project-direction summary { width: fit-content; padding-block: .6rem; color: var(--link); }
+.product-shell :is(.blank-state-project-direction, .blank-state-shell) button:where(:not([class])) {
+  padding: .5rem .8rem; font: 550 .95rem/1.4 var(--body);
+}
+.product-shell[data-primary-product-zone] :is(
+  .blank-state-secondary-button, .blank-state-secondary-link, .continuities-filter input,
+  .continuities-filter-chips button, .continuities-guide-launcher button, .continuities-guide-dialog button,
+  .blank-state-project-direction > button, .continuity-pin-controls button
+) {
+  color: var(--ink); background: var(--continuities-material-control);
+  border: 1px solid var(--control-line); box-shadow: var(--recess);
+  font-size: .9375rem; font-weight: 500; border-radius: var(--radius-small);
+}
+#registered-projects > div[aria-label] {
+  display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .75rem;
+}
+.product-shell .continuities-filter input::placeholder { color: var(--muted); }
+.product-shell[data-primary-product-zone] :is(
+  .blank-state-secondary-button, .blank-state-secondary-link, .continuities-guide-launcher button,
+  .continuities-guide-dialog button, .blank-state-project-direction > button, .continuity-pin-controls button
+):hover:not(:disabled) { color: var(--title); background: var(--soft); }
+.product-shell[data-primary-product-zone] :is(
+  .continuities-filter-chips button, .blank-state-project-management button
+)[aria-pressed="true"] {
+  border-color: var(--selected); color: var(--selected); background: var(--chosen);
+  box-shadow: inset 0 -2px var(--selected); font-weight: 600;
+}
+.product-shell[data-primary-product-zone] :is(.blank-state-primary-action, [data-augnes-primary-action]:is(button,a)):not(:disabled) {
+  position: relative;
+  color: var(--action-ink); background: var(--press);
+  border: 1px solid var(--action); border-radius: var(--radius-small);
+  box-shadow: var(--rise); min-height: 44px; padding: .6rem 1rem;
+  font-weight: 600; text-decoration: none;
+}
+.product-shell[data-primary-product-zone] :is(.blank-state-primary-action, [data-augnes-primary-action]:is(button,a)):hover:not(:disabled) {
+  color: var(--action-ink); background: var(--action-hover);
+}
+.product-shell :is(.blank-state-primary-action, [data-augnes-primary-action]:is(button,a)):not(:disabled)::after {
+  content: ""; position: absolute; top: -1px; right: -1px;
+  border: 3px solid; border-color: var(--surface) var(--surface) var(--fold) var(--fold);
+  pointer-events: none;
+}
+:root[data-skin="blue"] .product-shell:not([data-primary-product-zone="blank-state"]) {
+  --panel: var(--surface);
+  --panel-subtle: #25343d;
+  --panel-inset: var(--desk);
+}
+:root[data-skin="blue"] .product-shell :is(input:not([type="checkbox"],[type="radio"]), textarea, select) {
+  background: var(--desk); color: var(--ink); border-color: var(--control-line); box-shadow: var(--recess);
+}
+@media (forced-colors: active) {
+  :root[data-skin] .product-shell .product-brand { background: none; }
+  .product-brand > span { width: auto; height: auto; clip-path: none; position: static; }
+  .product-shell[data-primary-product-zone] .product-navigation a[aria-current="page"] { text-decoration: underline; }
+  .product-shell [aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
+  .product-shell :is(.blank-state-primary-action, [data-augnes-primary-action])::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .product-skip-link { transition: none; }
+}

@@ -11,6 +11,9 @@ const recoveryResponseHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The supervised source UI also runs in development mode. Keep its bottom
+  // navigation and GuideBrief button clear. Direct Next development keeps the badge.
+  ...(process.env.AUGNES_RUNTIME_CHILD_ROLE === "ui" ? { devIndicators: false as const } : {}),
   // Runtime database and host paths can make Turbopack trace the checkout.
   // Exclude compiled source inputs and development material from file copies.
   // Keep runtime scripts, schemas and file-backed Codex fixtures traceable.

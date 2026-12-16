@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { appearanceButton } from "@/design/appearance";
 import { ProjectSettingsLink } from "@/components/project-settings-link";
 import { projectClientHref } from "@/lib/vnext/project-client-href";
 
@@ -71,6 +72,7 @@ export function ProductShell({
               <small>Workspace home</small>
             </span>
           </a>
+          <div className="product-appearance" dangerouslySetInnerHTML={{ __html: appearanceButton }} />
           {projectContext ? (
             projectContext.label === "Current project" &&
             projectContext.managementHref ? (

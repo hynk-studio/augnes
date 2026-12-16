@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { appearanceButton, appearanceScript } from "@/design/appearance";
+import { skinStyle } from "@/design/skins";
 import "./globals.css";
 import "./continuities.css";
+import "./workspace.css";
 
 const interLatin = localFont({
   src: "./fonts/inter-latin-wght-normal.woff2",
@@ -18,7 +21,7 @@ const interLatin = localFont({
     "sans-serif",
   ],
   adjustFontFallback: false,
-  preload: true,
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -32,8 +35,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={interLatin.variable}>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: appearanceScript("local") }} />
+        <style>{skinStyle}</style>
+      </head>
+      <body className={interLatin.variable}>
+        {/* Standalone tools outside ProductShell still share this browser preference. */}
+        <div className="utility-appearance" dangerouslySetInnerHTML={{ __html: appearanceButton }} />
+        {children}
+      </body>
     </html>
   );
 }

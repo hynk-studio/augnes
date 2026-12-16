@@ -23,7 +23,7 @@
 
 .hero h1 {
   margin: 5px 0 10px;
-  font-size: clamp(2rem, 5vw, 3.15rem);
+  font-size: clamp(1.5rem, 2.2vw, 2.125rem);
   line-height: 1.04;
   letter-spacing: -.035em;
 }
@@ -96,10 +96,10 @@
 .warning,
 .notice {
   padding: 12px 15px;
-  border: 1px solid #ead4a8;
+  border: 1px solid var(--line);
   border-left: 4px solid var(--amber);
   border-radius: 0 var(--radius-small) var(--radius-small) 0;
-  background: #fff7e7;
+  background: var(--risk-surface);
   line-height: 1.5;
 }
 
@@ -114,7 +114,7 @@
   padding: 14px;
   border: 1px solid var(--panel-border);
   border-radius: var(--radius-medium);
-  background: #fff;
+  background: var(--surface);
   line-height: 1.45;
 }
 
@@ -135,8 +135,8 @@
   padding: 10px 17px;
   border: 1px solid var(--accent-strong);
   border-radius: var(--radius-small);
-  color: #fff;
-  background: var(--accent-strong);
+  color: var(--action-ink);
+  background: var(--action);
   font: inherit;
   font-weight: 760;
   text-decoration: none;
@@ -185,7 +185,7 @@
 .list {
   columns: 2;
   padding-left: 20px;
-  color: #4e5c56;
+  color: var(--success);
   font-size: .84rem;
   line-height: 1.65;
 }
@@ -217,10 +217,10 @@
   width: 100%;
   max-width: 100%;
   padding: 9px;
-  border: 1px dashed #aeb9b1;
+  border: 1px dashed var(--success);
   border-radius: var(--radius-medium);
   color: var(--muted);
-  background: #fff;
+  background: var(--surface);
   font-weight: 500;
 }
 
@@ -245,12 +245,12 @@
   gap: 5px;
   padding: 15px;
   border-left: 4px solid var(--complete);
-  background: #f1f8f3;
+  background: var(--success-surface);
 }
 
 .resultRefused {
   border-left-color: var(--danger);
-  background: #fff3f3;
+  background: var(--danger-surface);
 }
 
 .result p {

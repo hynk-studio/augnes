@@ -10,14 +10,14 @@ const boundaryStyle: CSSProperties = {
   gap: "8px",
   minWidth: 0,
   padding: "12px",
-  border: "1px solid rgba(127, 29, 29, 0.18)",
+  border: "1px solid var(--warning-line)",
   borderRadius: "8px",
-  background: "rgba(255, 251, 235, 0.72)",
+  background: "var(--warning)",
 };
 
 const headingStyle: CSSProperties = {
   margin: 0,
-  color: "#0f172a",
+  color: "var(--title)",
   fontSize: "0.9rem",
   lineHeight: 1.25,
 };
@@ -27,8 +27,8 @@ const listStyle: CSSProperties = {
   gap: "5px",
   margin: 0,
   paddingInlineStart: "18px",
-  color: "#334155",
-  fontSize: "0.77rem",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   lineHeight: 1.35,
 };
 
@@ -45,10 +45,10 @@ const flagStyle: CSSProperties = {
   maxWidth: "100%",
   padding: "4px 7px",
   borderRadius: "999px",
-  border: "1px solid rgba(15, 23, 42, 0.12)",
-  background: "#ffffff",
-  color: "#334155",
-  fontSize: "0.68rem",
+  border: "1px solid var(--line)",
+  background: "var(--surface)",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   fontWeight: 760,
   overflowWrap: "anywhere",
 };

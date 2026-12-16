@@ -1,8 +1,8 @@
 .shell {
   box-sizing: border-box;
   min-height: 100vh;
-  background: #f6f7f9;
-  color: #1d252c;
+  background: var(--panel-subtle);
+  color: var(--ink);
   overflow-x: hidden;
   padding: 24px;
 }
@@ -32,7 +32,7 @@
 
 .eyebrow {
   margin: 0 0 8px;
-  color: #4d6472;
+  color: var(--trace);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0;
@@ -50,7 +50,7 @@
 .header p {
   max-width: 760px;
   margin: 16px 0 0;
-  color: #40505a;
+  color: var(--trace);
   font-size: 1rem;
   line-height: 1.55;
 }
@@ -65,10 +65,10 @@
 .boundaryPills span {
   max-width: 100%;
   min-width: 0;
-  border: 1px solid #c9d2d8;
-  background: #ffffff;
+  border: 1px solid var(--line);
+  background: var(--surface);
   border-radius: 999px;
-  color: #29414f;
+  color: var(--trace);
   font-size: 0.78rem;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -85,10 +85,10 @@
 .button,
 .linkButton {
   min-height: 40px;
-  border: 1px solid #b9c5cd;
+  border: 1px solid var(--trace);
   border-radius: 8px;
-  background: #ffffff;
-  color: #20323c;
+  background: var(--surface);
+  color: var(--trace);
   cursor: pointer;
   font: inherit;
   font-size: 0.9rem;
@@ -98,14 +98,14 @@
 
 .button:hover,
 .linkButton:hover {
-  border-color: #607783;
-  background: #f5f8fa;
+  border-color: var(--trace);
+  background: var(--soft);
 }
 
 .activeButton {
-  border-color: #2f6f5e;
-  background: #eef8f4;
-  color: #144d3f;
+  border-color: var(--success);
+  background: var(--surface);
+  color: var(--success);
 }
 
 .linkButton {
@@ -123,8 +123,8 @@
 
 .statusStrip div {
   min-width: 0;
-  background: #ffffff;
-  border: 1px solid #d7dee3;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 12px;
 }
@@ -132,7 +132,7 @@
 .statusStrip span,
 .detailRow dt {
   display: block;
-  color: #60727d;
+  color: var(--trace);
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0;
@@ -155,8 +155,8 @@
 
 .panel {
   min-width: 0;
-  background: #ffffff;
-  border: 1px solid #d7dee3;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 16px;
   box-shadow: 0 12px 30px rgba(35, 48, 58, 0.08);
@@ -177,7 +177,7 @@
 .panelHeader span {
   display: inline-block;
   margin-top: 4px;
-  color: #566975;
+  color: var(--trace);
   font-size: 0.86rem;
   overflow-wrap: anywhere;
 }
@@ -202,9 +202,9 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
   align-items: start;
-  border: 1px solid #d7dee3;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fbfcfd;
+  background: var(--panel-subtle);
   padding: 10px;
 }
 
@@ -214,7 +214,7 @@
 
 .gateItem span {
   min-width: 0;
-  color: #1f2f38;
+  color: var(--trace);
   font-size: 0.9rem;
   line-height: 1.42;
   overflow-wrap: anywhere;
@@ -222,7 +222,7 @@
 
 .boundaryText {
   margin: 10px 0 0;
-  color: #40505a;
+  color: var(--trace);
   font-size: 0.92rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -236,15 +236,15 @@
 
 .itemListEntry {
   min-width: 0;
-  border: 1px solid #d7dee3;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fbfcfd;
+  background: var(--panel-subtle);
   padding: 12px;
 }
 
 .selectedItem {
-  border-color: #2f6f5e;
-  background: #f1faf6;
+  border-color: var(--success);
+  background: var(--surface);
 }
 
 .itemHeader {
@@ -258,7 +258,7 @@
 
 .itemHeader strong {
   min-width: 0;
-  color: #263842;
+  color: var(--trace);
   font-size: 0.84rem;
   overflow-wrap: anywhere;
 }
@@ -275,7 +275,7 @@
   grid-template-columns: minmax(140px, 0.34fr) minmax(0, 1fr);
   gap: 10px;
   align-items: baseline;
-  border-top: 1px solid #edf0f2;
+  border-top: 1px solid var(--line);
   padding-top: 9px;
 }
 
@@ -286,7 +286,7 @@
 
 .detailRow dd {
   margin: 0;
-  color: #1f2f38;
+  color: var(--trace);
   font-size: 0.9rem;
   line-height: 1.42;
   overflow-wrap: anywhere;
@@ -300,7 +300,7 @@
 .policyBox,
 .preview {
   min-width: 0;
-  border-top: 1px solid #edf0f2;
+  border-top: 1px solid var(--line);
   margin-top: 16px;
   padding-top: 16px;
 }
@@ -312,7 +312,7 @@
 
 .policyBox p {
   margin: 0;
-  color: #40505a;
+  color: var(--trace);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -324,7 +324,7 @@
 
 .resultList h3 {
   margin: 0 0 6px;
-  color: #334956;
+  color: var(--trace);
   font-size: 0.92rem;
   letter-spacing: 0;
 }
@@ -338,7 +338,7 @@
 
 .resultList li,
 .resultList p {
-  color: #1f2f38;
+  color: var(--trace);
   font-size: 0.9rem;
   line-height: 1.42;
   overflow-wrap: anywhere;

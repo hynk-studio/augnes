@@ -27,10 +27,10 @@ const panelStyle: CSSProperties = {
   gap: "12px",
   minWidth: 0,
   padding: "14px",
-  border: "1px solid rgba(15, 23, 42, 0.14)",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "rgba(255, 255, 255, 0.94)",
-  boxShadow: "0 10px 28px rgba(15, 23, 42, 0.07)",
+  background: "var(--sheet)",
+  boxShadow: "var(--rise)",
   overflowX: "hidden",
 };
 
@@ -42,23 +42,23 @@ const headerStyle: CSSProperties = {
 
 const kickerStyle: CSSProperties = {
   margin: 0,
-  color: "#64748b",
-  fontSize: "0.68rem",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 840,
   textTransform: "uppercase",
 };
 
 const titleStyle: CSSProperties = {
   margin: 0,
-  color: "#0f172a",
+  color: "var(--title)",
   fontSize: "1rem",
   lineHeight: 1.2,
 };
 
 const copyStyle: CSSProperties = {
   margin: 0,
-  color: "#475569",
-  fontSize: "0.8rem",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   lineHeight: 1.42,
   overflowWrap: "anywhere",
 };
@@ -77,32 +77,32 @@ const itemStyle: CSSProperties = {
   gap: "5px",
   minWidth: 0,
   padding: "9px",
-  border: "1px solid rgba(15, 23, 42, 0.1)",
+  border: "1px solid var(--line)",
   borderRadius: "7px",
-  background: "rgba(248, 250, 252, 0.86)",
+  background: "var(--panel-subtle)",
   overflowWrap: "anywhere",
 };
 
 const itemTitleStyle: CSSProperties = {
   margin: 0,
-  color: "#0f172a",
-  fontSize: "0.79rem",
+  color: "var(--title)",
+  fontSize: ".8125rem",
   lineHeight: 1.3,
   fontWeight: 760,
 };
 
 const itemCopyStyle: CSSProperties = {
   margin: 0,
-  color: "#334155",
-  fontSize: "0.76rem",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   lineHeight: 1.38,
   overflowWrap: "anywhere",
 };
 
 const metaStyle: CSSProperties = {
   margin: 0,
-  color: "#64748b",
-  fontSize: "0.68rem",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   lineHeight: 1.35,
   overflowWrap: "anywhere",
 };
@@ -120,10 +120,10 @@ const sourcePillStyle: CSSProperties = {
   maxWidth: "100%",
   padding: "4px 7px",
   borderRadius: "999px",
-  background: "#f1f5f9",
-  border: "1px solid rgba(15, 23, 42, 0.08)",
-  color: "#334155",
-  fontSize: "0.67rem",
+  background: "var(--soft)",
+  border: "1px solid var(--line)",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   lineHeight: 1.25,
   overflowWrap: "anywhere",
 };

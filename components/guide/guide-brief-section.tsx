@@ -13,28 +13,28 @@ const sectionStyle: CSSProperties = {
   gap: "8px",
   minWidth: 0,
   paddingTop: "10px",
-  borderTop: "1px solid rgba(15, 23, 42, 0.1)",
+  borderTop: "1px solid var(--line)",
 };
 
 const headingStyle: CSSProperties = {
   margin: 0,
-  color: "#0f172a",
+  color: "var(--title)",
   fontSize: "0.9rem",
   lineHeight: 1.25,
 };
 
 const descriptionStyle: CSSProperties = {
   margin: 0,
-  color: "#475569",
-  fontSize: "0.78rem",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   lineHeight: 1.4,
   overflowWrap: "anywhere",
 };
 
 const emptyStyle: CSSProperties = {
   margin: 0,
-  color: "#64748b",
-  fontSize: "0.78rem",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   lineHeight: 1.4,
 };
 

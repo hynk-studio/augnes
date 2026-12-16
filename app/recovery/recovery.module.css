@@ -22,7 +22,7 @@
 
 .hero h1 {
   margin: 4px 0 8px;
-  font-size: clamp(2rem, 5vw, 3.25rem);
+  font-size: clamp(1.5rem, 2.2vw, 2.125rem);
   line-height: 1.04;
   letter-spacing: -.035em;
 }
@@ -73,8 +73,8 @@
   padding: 9px 15px;
   border: 1px solid var(--accent);
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--action);
+  color: var(--action-ink);
   font: inherit;
   font-weight: 750;
   text-decoration: none;
@@ -84,14 +84,14 @@
 .actions .secondaryButton,
 .secondaryButton {
   border-color: var(--panel-border);
-  background: #fff;
+  background: var(--surface);
   color: var(--foreground);
 }
 
 .shell a:focus-visible,
 .shell button:focus-visible,
 .shell input:focus-visible {
-  outline: 3px solid #8ccbb8;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -174,7 +174,7 @@
 .primaryButton {
   width: fit-content;
   border-color: var(--accent-strong);
-  background: var(--accent-strong);
+  background: var(--action);
 }
 
 .primaryButton:disabled {
@@ -201,7 +201,7 @@
 
 .safetyFacts div {
   padding: 12px;
-  background: rgba(255, 255, 255, .07);
+  background: var(--soft);
 }
 
 .safetyFacts dt {
@@ -294,15 +294,15 @@
 }
 
 .attention {
-  border-color: rgba(165, 102, 24, 0.28);
-  background: #fffaf0;
+  border-color: var(--line);
+  background: var(--panel-subtle);
 }
 
 .notice {
   margin: 0;
-  border-color: rgba(40, 93, 159, 0.24);
+  border-color: var(--line);
   background: var(--info-bg);
-  color: #234d7d;
+  color: var(--link);
   line-height: 1.5;
 }
 
@@ -401,13 +401,13 @@
   padding: 14px;
   border: 1px solid var(--panel-border);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
 }
 
 .backupOption:has(input:checked) {
-  border-color: rgba(19, 121, 91, 0.55);
-  background: #f1faf6;
+  border-color: var(--success);
+  background: var(--surface);
 }
 
 .backupOption[data-verified="false"] {
@@ -440,7 +440,7 @@
 .actions .restoreAction {
   border-color: var(--danger);
   color: var(--danger);
-  background: #fff;
+  background: var(--surface);
 }
 
 .boundary {

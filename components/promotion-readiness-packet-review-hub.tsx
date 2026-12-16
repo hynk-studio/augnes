@@ -236,23 +236,23 @@ export const promotionReadinessPacketReviewHubMetadata = {
 const hubStyle = {
   maxWidth: "1180px",
   margin: "0 auto",
-  border: "1px solid #cfd6df",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "#ffffff",
-  boxShadow: "0 12px 30px rgba(30, 42, 58, 0.08)",
+  background: "var(--surface)",
+  boxShadow: "var(--rise)",
   overflow: "hidden",
 } as const;
 
 const headerStyle = {
   padding: "24px",
-  borderBottom: "1px solid #d9e0e8",
-  background: "#eef4f8",
+  borderBottom: "1px solid var(--line)",
+  background: "var(--soft)",
 } as const;
 
 const eyebrowStyle = {
   margin: "0 0 8px",
-  color: "#516171",
-  fontSize: "13px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   letterSpacing: "0",
   textTransform: "uppercase",
@@ -260,7 +260,7 @@ const eyebrowStyle = {
 
 const titleStyle = {
   margin: "0 0 16px",
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "28px",
   lineHeight: 1.18,
   letterSpacing: "0",
@@ -275,10 +275,10 @@ const warningGridStyle = {
 const warningStyle = {
   display: "block",
   padding: "12px",
-  border: "1px solid #c6a15b",
+  border: "1px solid var(--warning-line)",
   borderRadius: "8px",
-  background: "#fff7e3",
-  color: "#44320d",
+  background: "var(--warning)",
+  color: "var(--warning-line)",
   fontSize: "14px",
   lineHeight: 1.35,
 } as const;
@@ -287,22 +287,22 @@ const firstJudgmentGridStyle = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
   gap: "1px",
-  background: "#d9e0e8",
-  borderBottom: "1px solid #d9e0e8",
+  background: "var(--line)",
+  borderBottom: "1px solid var(--line)",
 } as const;
 
 const firstJudgmentItemStyle = {
   display: "grid",
   gap: "6px",
   padding: "14px 16px",
-  background: "#ffffff",
-  color: "#263344",
+  background: "var(--surface)",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.4,
 } as const;
 
 const firstJudgmentLabelStyle = {
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.25,
 } as const;
@@ -311,26 +311,26 @@ const statusGridStyle = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
   gap: "1px",
-  background: "#d9e0e8",
-  borderBottom: "1px solid #d9e0e8",
+  background: "var(--line)",
+  borderBottom: "1px solid var(--line)",
 } as const;
 
 const statusItemStyle = {
   padding: "14px 16px",
-  background: "#f8fafc",
+  background: "var(--panel-subtle)",
   minWidth: 0,
 } as const;
 
 const statusLabelStyle = {
-  color: "#596879",
-  fontSize: "13px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   overflowWrap: "anywhere",
 } as const;
 
 const statusValueStyle = {
-  color: "#17212f",
-  fontSize: "13px",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   background: "transparent",
   overflowWrap: "anywhere",
@@ -340,18 +340,18 @@ const contentGridStyle = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
   gap: "1px",
-  background: "#d9e0e8",
+  background: "var(--line)",
 } as const;
 
 const sectionStyle = {
   padding: "20px",
-  background: "#ffffff",
+  background: "var(--surface)",
   minWidth: 0,
 } as const;
 
 const sectionTitleStyle = {
   margin: "0 0 12px",
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "17px",
   lineHeight: 1.25,
   letterSpacing: "0",
@@ -359,7 +359,7 @@ const sectionTitleStyle = {
 
 const bodyTextStyle = {
   margin: "0 0 12px",
-  color: "#2d3b4a",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.55,
   overflowWrap: "anywhere",
@@ -367,7 +367,7 @@ const bodyTextStyle = {
 
 const calloutTextStyle = {
   margin: "0 0 12px",
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "14px",
   fontWeight: 700,
   lineHeight: 1.45,
@@ -377,7 +377,7 @@ const calloutTextStyle = {
 const navigationLinkStyle = {
   display: "inline-block",
   margin: "0 0 16px",
-  color: "#0f5d7a",
+  color: "var(--link)",
   fontSize: "14px",
   fontWeight: 700,
   textDecoration: "underline",
@@ -387,7 +387,7 @@ const navigationLinkStyle = {
 const listStyle = {
   margin: 0,
   paddingLeft: "18px",
-  color: "#2d3b4a",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.55,
   overflowWrap: "anywhere",
@@ -401,24 +401,24 @@ const definitionGridStyle = {
 
 const definitionItemStyle = {
   padding: "12px",
-  border: "1px solid #d9e0e8",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "#f8fafc",
+  background: "var(--panel-subtle)",
   minWidth: 0,
 } as const;
 
 const definitionLabelStyle = {
   margin: "0 0 4px",
-  color: "#596879",
-  fontSize: "12px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   overflowWrap: "anywhere",
 } as const;
 
 const definitionValueStyle = {
   margin: 0,
-  color: "#17212f",
-  fontSize: "13px",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   lineHeight: 1.45,
   overflowWrap: "anywhere",
 } as const;
@@ -427,9 +427,9 @@ const footerStyle = {
   display: "grid",
   gap: "6px",
   padding: "18px 24px",
-  borderTop: "1px solid #d9e0e8",
-  background: "#f8fafc",
-  color: "#2d3b4a",
+  borderTop: "1px solid var(--line)",
+  background: "var(--panel-subtle)",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.45,
 } as const;

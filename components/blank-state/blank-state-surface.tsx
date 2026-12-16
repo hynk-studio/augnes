@@ -51,7 +51,19 @@ export function BlankStateSurface({
                 : undefined,
             }
             : null}
-          secondaryNavigation={<PinnedContinuitiesNavigation />}
+          secondaryNavigation={(
+            <>
+              <PinnedContinuitiesNavigation />
+              {source.projection ? (
+                <a
+                  data-project-bound-work-link
+                  href={`/workbench/semantic-review?project_id=${encodeURIComponent(source.projection.project_summary.project.project_id)}`}
+                >
+                  Open protected work for this project
+                </a>
+              ) : null}
+            </>
+          )}
           railSupport={(
             <div
               className="product-shell-rail-support"
@@ -59,7 +71,6 @@ export function BlankStateSurface({
             />
           )}
         >
-          {source.projection ? <p><a data-project-bound-work-link href={`/workbench/semantic-review?project_id=${encodeURIComponent(source.projection.project_summary.project.project_id)}`}>Open protected work for this project</a></p> : null}
           <BlankStateClient
             source={source}
             view={view}
