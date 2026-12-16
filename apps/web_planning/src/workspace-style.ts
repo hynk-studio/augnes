@@ -159,6 +159,8 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 .hint, #saved-label, .eyebrow { font-size: .9rem; }
 :is(h1,h2,h3,h4)[tabindex="-1"]:is(:focus,:target) { outline: 0; border-inline-start: 3px solid var(--focus); padding-inline-start: .55rem; }
 :is(#context-view,.record-workspace,main)[tabindex="-1"]:focus-visible { outline: 0; box-shadow: inset 0 3px var(--focus); }
+/* A fresh read starts at the viewport edge. Keep the focus line clear of the source surface. */
+#context-view:not(:empty) { scroll-margin-block-start: 0; padding-block-start: 3px; }
 .project-heading, .project-line, .edit-heading, #work-sections {
   display: flex; align-items: center; flex-wrap: wrap; gap: .25rem 1rem;
 }
@@ -222,6 +224,7 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #editor:has(#exchange-panel[hidden]) [data-jump="exchange-title"], #editor:has(#history-tools[hidden]) [data-jump="history-tools"] { display: none; }
 #editor-title { font-size: clamp(1.375rem,2.1vw,1.875rem); line-height: 1.24; letter-spacing: -.035em; margin-block: .95rem .45rem; }
 #save-state { align-self: center; font-size: .9rem; color: var(--success); }
+#work-form > .actions { scroll-margin-block: 1rem; }
 :is(#save-state,#saved-label).draft { color: var(--selected); font-weight: 600; }
 #editor:has(#uncertain:not([hidden])) :is(#save-state,#saved-label) { color: var(--warning-line); }
 #status.read-error { border-inline-start: 3px solid var(--warning-line); background: var(--warning); padding-inline: .8rem; color: var(--ink); }
