@@ -31,8 +31,8 @@ async function scopedResponse(path,body){
     lost=true;current=null;questionRecipients.clear();$('work-context').replaceChildren();
     if(!manage && !readOnly){showCitationChoices([]);clearHandoff();}
     if(manage){questionTarget=null;for(const key of ['previous','revision','source'])$('question-'+key).replaceChildren();}
-    for(const input of document.querySelectorAll('textarea,input'))input.value='';
-    for(const button of document.querySelectorAll('button'))button.disabled=true;
+    for(const input of document.querySelectorAll('textarea,input:not(.appearance-dialog *)'))input.value='';
+    for(const button of document.querySelectorAll('button:not(.appearance-button,.appearance-dialog *)'))button.disabled=true;
     if($('grants'))$('grants').replaceChildren();if($('limits'))$('limits').textContent='';
     throw Error('Access ended. Private content was cleared; a pending operation remains unresolved.');
   }

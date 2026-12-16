@@ -1,3 +1,4 @@
+import { appearanceHead } from './web-appearance';
 import { login, requireSharedHomeSchema, type SharedHomeAccess } from './access';
 import { fail, hash, UUID } from './contract';
 import { escape } from './page';
@@ -53,7 +54,7 @@ export function sharedSection(page:SharedPage,continued:boolean) {
 
 export function sharedHomePage(section:string,signout:string,entry:WorkspaceEntry) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Your workspace · Augnes</title><link rel="stylesheet" href="/style.css"></head><body>
+    <title>Your workspace · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"></head><body>
     ${workspaceHeader(signout,entry)}
     <main id="project-entry">${workspaceHeading(entry)}${section}</main></body></html>`;
 }

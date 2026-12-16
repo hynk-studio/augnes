@@ -11,9 +11,9 @@ const cardStyle: CSSProperties = {
   gap: "10px",
   minWidth: 0,
   padding: "12px",
-  border: "1px solid rgba(15, 23, 42, 0.12)",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "rgba(248, 250, 252, 0.92)",
+  background: "var(--panel-subtle)",
 };
 
 const gridStyle: CSSProperties = {
@@ -29,19 +29,19 @@ const metricStyle: CSSProperties = {
   minWidth: 0,
   padding: "8px",
   borderRadius: "7px",
-  background: "#ffffff",
-  border: "1px solid rgba(15, 23, 42, 0.08)",
+  background: "var(--surface)",
+  border: "1px solid var(--line)",
 };
 
 const labelStyle: CSSProperties = {
-  color: "#64748b",
-  fontSize: "0.66rem",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 820,
   textTransform: "uppercase",
 };
 
 const valueStyle: CSSProperties = {
-  color: "#0f172a",
+  color: "var(--title)",
   fontSize: "0.86rem",
   lineHeight: 1.24,
   overflowWrap: "anywhere",
@@ -49,8 +49,8 @@ const valueStyle: CSSProperties = {
 
 const copyStyle: CSSProperties = {
   margin: 0,
-  color: "#334155",
-  fontSize: "0.78rem",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   lineHeight: 1.4,
   overflowWrap: "anywhere",
 };

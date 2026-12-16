@@ -1,3 +1,4 @@
+import { appearanceButton } from './web-appearance';
 import { createHmac } from 'node:crypto';
 import type { Environment } from './access';
 import { escape } from './page';
@@ -34,7 +35,7 @@ export function workspaceHeader(signout:string,entry:WorkspaceEntry,projects=fal
     <nav class="workspace-nav" aria-label="Main navigation"><a href="/"${workspaceCurrent===true?' aria-current="page"':''}>Workspace</a>
     ${entry.accountOverview?`<a href="/account/overview"${workspaceCurrent==='account-overview'?' aria-current="page"':''}>Account overview</a>`:''}
     ${entry.explore?'<a href="/explore">Explore</a>':''} <a href="${modelSettingsPath}">Model settings</a></nav>
-    ${projects?'<a href="#workspace-projects">Your projects</a>':''}<a href="${escape(signout)}">Sign out</a></header>`;
+    ${projects?'<a href="#workspace-projects">Your projects</a>':''}${appearanceButton}<a href="${escape(signout)}">Sign out</a></header>`;
 }
 
 export function workspaceHeading(entry:WorkspaceEntry):string {

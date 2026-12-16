@@ -20,8 +20,8 @@ const pageShellStyle = {
   minHeight: "100vh",
   overflowWrap: "anywhere",
   padding: "clamp(16px, 4vw, 32px)",
-  background: "#f7f8fa",
-  color: "#18212f",
+  background: "var(--canvas)",
+  color: "var(--ink)",
 } as const;
 
 const pageHeaderStyle = {
@@ -31,8 +31,8 @@ const pageHeaderStyle = {
 
 const eyebrowStyle = {
   margin: "0 0 8px",
-  color: "#526073",
-  fontSize: "13px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   letterSpacing: "0",
   textTransform: "uppercase",
@@ -40,7 +40,7 @@ const eyebrowStyle = {
 
 const headingStyle = {
   margin: 0,
-  fontSize: "32px",
+  fontSize: "clamp(1.5rem, 3vw, 2rem)",
   lineHeight: 1.16,
   letterSpacing: "0",
 } as const;

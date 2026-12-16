@@ -1,3 +1,4 @@
+import { readerPolicy } from './web-appearance';
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
@@ -175,7 +176,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
     ${publicFooter()}</body></html>`,
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
-      ...(nonce ? {'Content-Security-Policy':headers['Content-Security-Policy']+`; script-src 'nonce-${nonce}'`} : {}),
+      'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy+(nonce ? ` 'nonce-${nonce}'` : ''),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
 async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
@@ -287,7 +288,8 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
     // Keep the same refusal and avoid suggesting whether a private resource exists.
     if (isDocumentRequest(request) && !path.endsWith('.json') &&
         !/^\/(api|mcp|auth|\.well-known|assets)(\/|$)/.test(path))
-      return new Response(publicErrorPage(401, true), {status:401, headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+      return new Response(publicErrorPage(401, true), {status:401, headers:{...headers,'Content-Type':'text/html; charset=utf-8',
+        'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy}});
     return denied(401);
   }
   const result=path===mcpConnectionsPath

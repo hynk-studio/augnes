@@ -35,10 +35,10 @@ function controls(){
 function deny(){
   lost=true;current=null;requests=[];grants=[];dirty=false;reviewed=null;
   if(applicationsEnabled){applicationDrafts.clear();closeApprovalCheck();}
-  for(const input of document.querySelectorAll('textarea,input')){input.value='';input.checked=false;}
+  for(const input of document.querySelectorAll('textarea,input:not(.appearance-dialog *)')){input.value='';input.checked=false;}
   for(const id of ['source-context','grant-context','public-preview','publications'])$(id).replaceChildren();
   $('grant').replaceChildren();
-  for(const button of document.querySelectorAll('button'))button.disabled=true;
+  for(const button of document.querySelectorAll('button:not(.appearance-button,.appearance-dialog *)'))button.disabled=true;
   $('publication-fields').disabled=true;
 }
 function accessEnded(){

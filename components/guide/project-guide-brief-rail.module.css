@@ -21,7 +21,7 @@
 .context p, .context dl { color: var(--foreground); font-size: .84rem; line-height: 1.45; }
 .context p > span, .context dt { display: block; margin-bottom: 2px; color: var(--muted); font-size: .69rem; font-weight: 800; letter-spacing: .045em; text-transform: uppercase; }
 .context a { width: fit-content; font-size: .8rem; }
-.note { padding-left: var(--space-2); border-left: 2px solid var(--risk); color: #704b19 !important; }
+.note { padding-left: var(--space-2); border-left: 2px solid var(--risk); color: var(--warning-line) !important; }
 .focus { font-weight: 700; }
 .boundary { grid-column: 1 / -1; color: var(--muted); font-size: .74rem; }
 

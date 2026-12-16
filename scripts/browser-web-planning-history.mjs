@@ -69,12 +69,49 @@ export async function browserRetainedNotes({a,click,set,settled,saved,wait,navig
  await settled(a);
  assert.deepEqual(await binding(),savedQuote);
  assert.equal(await a.eval('saved.revision'),4,'the editor keeps the current saved head while the reader opens its historical citation');
+ await set(a,'non-goals','This is a newer unsaved draft.');
+ const entries=await a.eval('history.length');
+ for (const skin of ['ink','blue']) {
+   await a.eval(`(() => {
+     document.querySelector('.appearance-button').click();
+     const panel = document.querySelector('dialog.appearance-dialog[open]');
+     panel.querySelector('input[value=${skin}]').click();
+     panel.querySelector('button').click();
+   })()`);
+   await wait(()=>a.eval("!document.querySelector('.appearance-dialog')"),'close appearance');
+   assert.equal(await a.eval('document.documentElement.dataset.skin'),skin);
+   assert.equal(await a.eval('location.href'),pinned);
+   assert.equal(await a.eval('history.length'),entries);
+   assert.equal(await a.eval("$('non-goals').value"),'This is a newer unsaved draft.');
+   assert.equal(await a.eval('saved.fingerprint'),after.fingerprint);
+   assert.deepEqual(await binding(),savedQuote);
+ }
  await a.eval("document.querySelector('a.skip').focus()");
  for(const type of ['keyDown','keyUp'])await a.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
  assert.equal(await a.eval('document.activeElement.id'),'main','the skip link moves keyboard focus into the workspace');
  const afterSkip=await a.eval('location.href');
  assert.equal(afterSkip,pinned,'skipping navigation keeps the complete citation');
- await navigate(a,'about:blank');await navigate(a,afterSkip);await saved(a,4);
+ // Leaving the edited document requires a real choice. Retyping the old
+ // value still leaves the draft dirty. Only discard this test's draft here.
+ assert.equal(await a.eval("$('non-goals').value"),'This is a newer unsaved draft.');
+ let discard;
+ const onUnload=event=>{
+   if(event.method==='Page.javascriptDialogOpening' && event.params.type==='beforeunload' && !discard)
+     discard=a.send('Page.handleJavaScriptDialog',{accept:true});
+ };
+ a.handlers.push(onUnload);
+ try {
+   await navigate(a,'about:blank');
+   assert(discard,'leaving the edited citation warns about unsaved work');
+   await discard;
+ } finally {
+   a.handlers.splice(a.handlers.indexOf(onUnload),1);
+ }
+ await navigate(a,afterSkip);await saved(a,4);
+ assert.equal(await a.eval("$('non-goals').value"),after.definition.non_goals[0]);
+ assert.equal(await a.eval('saved.fingerprint'),after.fingerprint);
+ assert.equal(await a.eval('document.documentElement.dataset.skin'),'blue');
+ checks.push('Appearance preserves the cited revision and unsaved draft without adding history. The chosen skin survives reopening.');
  assert.deepEqual(await binding(),savedQuote,'reopening after a skip keeps the historical note and current editor separate');
  assert.equal(await a.eval("$('work-navigation').open"),false,'a reopened record leaves room for the source on mobile');
  await a.eval("document.querySelector('#work-navigation > summary').focus()");

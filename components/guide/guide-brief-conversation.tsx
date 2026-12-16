@@ -592,6 +592,7 @@ export function GuideBriefConversation({
       {supportPlan.suggested_questions.length > 0 ? (
         <div
           className={styles.suggestions}
+          role="group"
           aria-label="Questions supported by current sources"
         >
           <span>Available questions</span>
@@ -617,6 +618,7 @@ export function GuideBriefConversation({
       ) ? (
         <div
           className={styles.suggestions}
+          role="group"
           aria-label="Interactions supported by current owners"
         >
           <span>Available interactions</span>

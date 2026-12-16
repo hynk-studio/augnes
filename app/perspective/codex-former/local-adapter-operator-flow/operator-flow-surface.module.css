@@ -1,7 +1,7 @@
 .shell {
   min-height: 100vh;
-  background: #f6f7f9;
-  color: #1d252c;
+  background: var(--panel-subtle);
+  color: var(--ink);
   padding: 24px;
 }
 
@@ -24,7 +24,7 @@
 
 .eyebrow {
   margin: 0 0 8px;
-  color: #4d6472;
+  color: var(--trace);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0;
@@ -42,7 +42,7 @@
 .header p {
   max-width: 760px;
   margin: 16px 0 0;
-  color: #40505a;
+  color: var(--trace);
   font-size: 1rem;
   line-height: 1.55;
 }
@@ -58,10 +58,10 @@
 .tagList li {
   max-width: 100%;
   min-width: 0;
-  border: 1px solid #c9d2d8;
-  background: #ffffff;
+  border: 1px solid var(--line);
+  background: var(--surface);
   border-radius: 999px;
-  color: #29414f;
+  color: var(--trace);
   font-size: 0.78rem;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -69,8 +69,8 @@
 }
 
 .alert {
-  border: 1px solid #d29b92;
-  background: #fff7f5;
+  border: 1px solid var(--warning-line);
+  background: var(--panel-subtle);
   border-radius: 8px;
   padding: 16px;
   margin-bottom: 16px;
@@ -90,8 +90,8 @@
 
 .statusStrip div {
   min-width: 0;
-  background: #ffffff;
-  border: 1px solid #d7dee3;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 12px;
 }
@@ -99,7 +99,7 @@
 .statusStrip span,
 .detailRow dt {
   display: block;
-  color: #60727d;
+  color: var(--trace);
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0;
@@ -122,8 +122,8 @@
 
 .panel {
   min-width: 0;
-  background: #ffffff;
-  border: 1px solid #d7dee3;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 16px;
   box-shadow: 0 12px 30px rgba(35, 48, 58, 0.08);
@@ -145,7 +145,7 @@
 .panelHeader span {
   display: inline-block;
   margin-top: 4px;
-  color: #566975;
+  color: var(--trace);
   font-size: 0.86rem;
   overflow-wrap: anywhere;
 }
@@ -168,15 +168,15 @@
 
 .draftListItem {
   min-width: 0;
-  border: 1px solid #d7dee3;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fbfcfd;
+  background: var(--panel-subtle);
   padding: 12px;
 }
 
 .selectedDraftListItem {
-  border-color: #2f6f5e;
-  background: #f1faf6;
+  border-color: var(--selected);
+  background: var(--chosen);
 }
 
 .draftListItemHeader {
@@ -190,14 +190,14 @@
 .draftListItemHeader strong,
 .draftListItemHeader span {
   min-width: 0;
-  color: #263842;
+  color: var(--trace);
   font-size: 0.84rem;
   overflow-wrap: anywhere;
 }
 
 .queuePanel {
   min-width: 0;
-  border-top: 1px solid #edf0f2;
+  border-top: 1px solid var(--line);
   margin-top: 16px;
   padding-top: 16px;
 }
@@ -208,7 +208,7 @@
   grid-template-columns: minmax(120px, 0.34fr) minmax(0, 1fr);
   gap: 10px;
   align-items: baseline;
-  border-top: 1px solid #edf0f2;
+  border-top: 1px solid var(--line);
   padding-top: 9px;
 }
 
@@ -219,7 +219,7 @@
 
 .detailRow dd {
   margin: 0;
-  color: #1f2f38;
+  color: var(--trace);
   font-size: 0.9rem;
   line-height: 1.42;
   overflow-wrap: anywhere;
@@ -229,10 +229,10 @@
 .envelopeArea {
   width: 100%;
   min-width: 0;
-  border: 1px solid #c8d1d8;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fbfcfd;
-  color: #19252d;
+  background: var(--panel-subtle);
+  color: var(--trace);
   font: 0.82rem/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
   padding: 12px;
@@ -250,7 +250,7 @@
 
 .boundaryText {
   margin: 12px 0 0;
-  color: #485c68;
+  color: var(--trace);
   font-size: 0.88rem;
   line-height: 1.48;
   overflow-wrap: anywhere;
@@ -259,7 +259,7 @@
 .cleanList {
   margin: 0;
   padding-left: 20px;
-  color: #263842;
+  color: var(--trace);
   line-height: 1.52;
 }
 
@@ -279,10 +279,10 @@
 .actionButton,
 .linkButton {
   min-height: 40px;
-  border: 1px solid #b9c5cd;
+  border: 1px solid var(--trace);
   border-radius: 8px;
-  background: #ffffff;
-  color: #20323c;
+  background: var(--surface);
+  color: var(--trace);
   cursor: pointer;
   font: inherit;
   font-size: 0.9rem;
@@ -294,8 +294,8 @@
 .primaryButton:hover,
 .actionButton:hover,
 .linkButton:hover {
-  border-color: #607783;
-  background: #f5f8fa;
+  border-color: var(--trace);
+  background: var(--soft);
 }
 
 .button:disabled,
@@ -309,22 +309,22 @@
 
 .activeButton,
 .activeAction {
-  border-color: #2f6f5e;
-  background: #eef8f4;
-  color: #144d3f;
+  border-color: var(--selected);
+  background: var(--chosen);
+  color: var(--selected);
 }
 
 .primaryButton {
   width: 100%;
-  border-color: #294c7a;
-  background: #294c7a;
-  color: #ffffff;
+  border-color: var(--control-line);
+  background: var(--action);
+  color: var(--action-ink);
   margin-bottom: 12px;
 }
 
 .primaryButton:hover {
-  background: #203f67;
-  color: #ffffff;
+  background: var(--action);
+  color: var(--action-ink);
 }
 
 .linkButton {
@@ -335,14 +335,14 @@
 
 .errorText {
   margin: 0 0 12px;
-  color: #9a3f31;
+  color: var(--error);
   font-size: 0.88rem;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
 .resultBox {
-  border: 1px solid #cbd5dc;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 12px;
   margin-bottom: 12px;
@@ -355,41 +355,41 @@
 }
 
 .pass {
-  background: #f0fbf6;
-  border-color: #9ccdb9;
+  background: var(--success-surface);
+  border-color: var(--success);
 }
 
 .followUp {
-  background: #fff9ec;
-  border-color: #e2bd72;
+  background: var(--risk-surface);
+  border-color: var(--warning-line);
 }
 
 .blocked {
-  background: #fff5f3;
-  border-color: #d89a8f;
+  background: var(--danger-surface);
+  border-color: var(--warning-line);
 }
 
 .resultList {
-  border-top: 1px solid #edf0f2;
+  border-top: 1px solid var(--line);
   padding-top: 10px;
   margin-top: 10px;
 }
 
 .resultList strong {
-  color: #2b3d47;
+  color: var(--trace);
   font-size: 0.82rem;
 }
 
 .resultList ul {
   margin: 8px 0 0;
   padding-left: 20px;
-  color: #344650;
+  color: var(--trace);
   overflow-wrap: anywhere;
 }
 
 .resultList p {
   margin: 6px 0 0;
-  color: #667782;
+  color: var(--trace);
 }
 
 .actionGrid {
@@ -412,7 +412,7 @@
 }
 
 .actionButton code {
-  color: #536775;
+  color: var(--trace);
   font-size: 0.72rem;
 }
 
@@ -420,14 +420,14 @@
   display: grid;
   gap: 6px;
   margin-top: 12px;
-  color: #344650;
+  color: var(--trace);
   font-size: 0.86rem;
   font-weight: 700;
 }
 
 .textInput {
   min-height: 40px;
-  border: 1px solid #c8d1d8;
+  border: 1px solid var(--control-line);
   border-radius: 8px;
   font: inherit;
   padding: 8px 10px;
@@ -437,10 +437,10 @@
   min-height: 40px;
   min-width: 0;
   width: 100%;
-  border: 1px solid #c8d1d8;
+  border: 1px solid var(--control-line);
   border-radius: 8px;
-  background: #ffffff;
-  color: #20323c;
+  background: var(--surface);
+  color: var(--trace);
   font: inherit;
   padding: 8px 10px;
 }

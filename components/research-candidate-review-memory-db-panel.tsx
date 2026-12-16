@@ -512,7 +512,7 @@ export function ResearchCandidateReviewMemoryDbPanel() {
             <StatusItem label="error_code" value={lastResponse?.error_code ?? "none"} />
             <StatusItem label="store_status" value={lastResponse?.result?.status ?? "not_loaded"} />
           </dl>
-          <div style={codeListStyle} aria-label="Bounded route error codes">
+          <div style={codeListStyle} role="group" aria-label="Bounded route error codes">
             {boundedRouteErrorCodes.map((code) => (
               <code key={code} style={codePillStyle}>
                 {code}
@@ -1067,17 +1067,17 @@ const boundaryBandStyle: CSSProperties = {
   flexWrap: "wrap",
   gap: "8px",
   padding: "12px",
-  border: "1px solid #d7dde6",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "#ffffff",
+  background: "var(--surface)",
 };
 
 const boundaryPillStyle: CSSProperties = {
   padding: "6px 8px",
   borderRadius: "6px",
-  background: "#eef3f8",
-  color: "#24364f",
-  fontSize: "12px",
+  background: "var(--soft)",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
   fontWeight: 700,
 };
 
@@ -1092,9 +1092,9 @@ const panelStyle: CSSProperties = {
   gap: "10px",
   alignContent: "start",
   padding: "16px",
-  border: "1px solid #d7dde6",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "#ffffff",
+  background: "var(--surface)",
   minWidth: 0,
 };
 
@@ -1107,10 +1107,10 @@ const sectionHeadingStyle: CSSProperties = {
 
 const minorHeadingStyle: CSSProperties = {
   margin: "0 0 6px",
-  fontSize: "13px",
+  fontSize: ".8125rem",
   lineHeight: 1.3,
   letterSpacing: "0",
-  color: "#40516a",
+  color: "var(--muted)",
 };
 
 const formGridStyle: CSSProperties = {
@@ -1125,20 +1125,20 @@ const labelStackStyle: CSSProperties = {
 };
 
 const labelStyle: CSSProperties = {
-  fontSize: "12px",
+  fontSize: ".8125rem",
   fontWeight: 700,
-  color: "#45566e",
+  color: "var(--muted)",
 };
 
 const inputStyle: CSSProperties = {
   width: "100%",
   boxSizing: "border-box",
-  border: "1px solid #c8d1dc",
+  border: "1px solid var(--control-line)",
   borderRadius: "6px",
   padding: "9px 10px",
   fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-  fontSize: "13px",
-  color: "#18212f",
+  fontSize: ".8125rem",
+  color: "var(--ink)",
 };
 
 const smallTextareaStyle: CSSProperties = {
@@ -1149,8 +1149,8 @@ const smallTextareaStyle: CSSProperties = {
 
 const hintStyle: CSSProperties = {
   margin: 0,
-  color: "#56667c",
-  fontSize: "13px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   lineHeight: 1.5,
 };
 
@@ -1162,25 +1162,25 @@ const buttonRowStyle: CSSProperties = {
 
 const buttonStyle: CSSProperties = {
   minHeight: "36px",
-  border: "1px solid #274568",
+  border: "1px solid var(--action)",
   borderRadius: "6px",
   padding: "8px 12px",
-  background: "#274568",
-  color: "#ffffff",
+  background: "var(--press)",
+  color: "var(--action-ink)",
   fontWeight: 700,
   cursor: "pointer",
 };
 
 const secondaryButtonStyle: CSSProperties = {
   ...buttonStyle,
-  background: "#ffffff",
-  color: "#274568",
+  background: "var(--surface)",
+  color: "var(--link)",
 };
 
 const dangerButtonStyle: CSSProperties = {
   ...buttonStyle,
-  borderColor: "#9a3412",
-  background: "#9a3412",
+  borderColor: "var(--error)",
+  background: "var(--error)",
 };
 
 const statusGridStyle: CSSProperties = {
@@ -1193,14 +1193,14 @@ const statusGridStyle: CSSProperties = {
 const statusItemStyle: CSSProperties = {
   minWidth: 0,
   padding: "8px",
-  border: "1px solid #e0e5ec",
+  border: "1px solid var(--line)",
   borderRadius: "6px",
-  background: "#f9fbfd",
+  background: "var(--panel-subtle)",
 };
 
 const statusLabelStyle: CSSProperties = {
   margin: "0 0 4px",
-  color: "#627086",
+  color: "var(--muted)",
   fontSize: "11px",
   fontWeight: 700,
 };
@@ -1209,7 +1209,7 @@ const statusValueStyle: CSSProperties = {
   margin: 0,
   overflowWrap: "anywhere",
   fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-  fontSize: "12px",
+  fontSize: ".8125rem",
 };
 
 const codeListStyle: CSSProperties = {
@@ -1221,8 +1221,8 @@ const codeListStyle: CSSProperties = {
 const codePillStyle: CSSProperties = {
   padding: "4px 6px",
   borderRadius: "6px",
-  background: "#f1f5f9",
-  color: "#31445f",
+  background: "var(--soft)",
+  color: "var(--ink)",
   fontSize: "11px",
 };
 
@@ -1230,8 +1230,8 @@ const checkboxStyle: CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: "8px",
-  color: "#45566e",
-  fontSize: "13px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
 };
 
@@ -1249,11 +1249,11 @@ const recordButtonStyle: CSSProperties = {
   alignItems: "center",
   width: "100%",
   textAlign: "left",
-  border: "1px solid #d7dde6",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
   padding: "10px",
-  background: "#ffffff",
-  color: "#26384f",
+  background: "var(--surface)",
+  color: "var(--ink)",
   cursor: "pointer",
 };
 
@@ -1281,17 +1281,17 @@ const wideDetailStyle: CSSProperties = {
   gridColumn: "1 / -1",
   minWidth: 0,
   padding: "8px",
-  border: "1px solid #e0e5ec",
+  border: "1px solid var(--line)",
   borderRadius: "6px",
-  background: "#f9fbfd",
+  background: "var(--panel-subtle)",
 };
 
 const compactListStyle: CSSProperties = {
   margin: 0,
   paddingLeft: "18px",
-  color: "#334155",
+  color: "var(--ink)",
   overflowWrap: "anywhere",
-  fontSize: "12px",
+  fontSize: ".8125rem",
 };
 
 const activityListStyle: CSSProperties = {
@@ -1305,14 +1305,14 @@ const activityItemStyle: CSSProperties = {
   display: "grid",
   gap: "4px",
   overflowWrap: "anywhere",
-  color: "#334155",
-  fontSize: "13px",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
 };
 
 const inlineCodeStyle: CSSProperties = {
   fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
   fontSize: "11px",
-  color: "#56667c",
+  color: "var(--muted)",
 };
 
 const boundaryMapStyle: CSSProperties = {
@@ -1328,9 +1328,9 @@ const boundaryFlagGridStyle: CSSProperties = {
 
 const boundaryFlagStyle: CSSProperties = {
   padding: "5px 7px",
-  border: "1px solid #d7dde6",
+  border: "1px solid var(--line)",
   borderRadius: "6px",
-  color: "#31445f",
+  color: "var(--ink)",
   fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
   fontSize: "11px",
 };
@@ -1338,16 +1338,16 @@ const boundaryFlagStyle: CSSProperties = {
 const listStyle: CSSProperties = {
   margin: 0,
   paddingLeft: "18px",
-  color: "#334155",
+  color: "var(--ink)",
   lineHeight: 1.55,
 };
 
 const packetStyle: CSSProperties = {
   margin: 0,
   padding: "10px",
-  border: "1px solid #d7dde6",
+  border: "1px solid var(--line)",
   borderRadius: "6px",
-  background: "#f9fbfd",
+  background: "var(--panel-subtle)",
   overflow: "auto",
-  fontSize: "12px",
+  fontSize: ".8125rem",
 };

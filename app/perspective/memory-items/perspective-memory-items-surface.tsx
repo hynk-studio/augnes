@@ -159,7 +159,7 @@ export function PerspectiveMemoryItemsSurface() {
               created from reviewed product persistence boundary records.
             </p>
           </div>
-          <div className={styles.boundaryPills} aria-label="Item boundary">
+          <div className={styles.boundaryPills} role="group" aria-label="Item boundary">
             <span>product-level durable memory items</span>
             <span>not Core memory</span>
             <span>not Core decision</span>
@@ -244,7 +244,7 @@ export function PerspectiveMemoryItemsSurface() {
               title="Perspective-Memory Items"
               detail={itemList.item_list_version}
             />
-            <div className={styles.filterRow} aria-label="Perspective-memory item filters">
+            <div className={styles.filterRow} role="group" aria-label="Perspective-memory item filters">
               {itemFilters.map((filter) => (
                 <button
                   key={filter}
@@ -395,7 +395,7 @@ function PerspectiveMemoryItemDetail({
         decision, Auto inject into runtime, Auto promote, Provider/model enrich,
         GitHub mutation, Commit state entry, and Deploy are unavailable here.
       </p>
-      <div className={styles.buttonRow} aria-label="Perspective-memory item status controls">
+      <div className={styles.buttonRow} role="group" aria-label="Perspective-memory item status controls">
         <button
           type="button"
           className={styles.button}

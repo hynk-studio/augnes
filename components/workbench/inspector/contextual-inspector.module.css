@@ -12,7 +12,7 @@
 
 .returnLink {
   width: fit-content;
-  color: var(--color-link, #315f85);
+  color: var(--color-link, var(--link));
   font-weight: 700;
   text-underline-offset: 0.2em;
 }
@@ -38,7 +38,7 @@
 .eyebrow,
 .sectionLabel {
   margin: 0;
-  color: var(--color-muted, #526273);
+  color: var(--color-muted, var(--muted));
   font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -75,7 +75,7 @@
 }
 
 .observed {
-  color: var(--color-muted, #526273);
+  color: var(--color-muted, var(--muted));
   font-size: 0.9rem;
 }
 
@@ -122,7 +122,7 @@
 .inspectorSection summary small,
 .additionalRecords summary span,
 .statusLabel {
-  color: var(--color-muted, #526273);
+  color: var(--color-muted, var(--muted));
   line-height: 1.4;
 }
 
@@ -151,7 +151,7 @@
 }
 
 .factList dt {
-  color: var(--color-muted, #526273);
+  color: var(--color-muted, var(--muted));
 }
 
 .factList dd {
@@ -188,7 +188,7 @@
 }
 
 .itemHeader span {
-  color: var(--color-muted, #526273);
+  color: var(--color-muted, var(--muted));
   font-size: 0.82rem;
 }
 
@@ -214,7 +214,7 @@
 }
 
 .emptySection {
-  color: var(--color-muted, #526273);
+  color: var(--color-muted, var(--muted));
 }
 
 .statePage {

@@ -1,3 +1,4 @@
+import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import type { PublicRequestView } from './public-requests';
 import { escape } from './page';
@@ -33,7 +34,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   ${publicMeta}<title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
-  <link rel="stylesheet" href="/assets/augnes/workspace.css">
+  <link rel="stylesheet" href="/assets/augnes/workspace-v2.css">
   </head><body class="public-page">${publicHeader({env,canExplore,recipient})}<main id="main" tabindex="-1" class="public-record public-request">
   ${canExplore ? '<p><a href="/explore">Explore</a> / Request</p>' : ''}
   ${details?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
@@ -77,7 +78,8 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
 export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200,env?:Environment,recipient=false):Response {
   return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value,env,recipient),{
     status,headers:{...publicHeaders,...(machine||'error' in value?{'Content-Type':'application/json; charset=utf-8'}:
-      {Link:`</public-requests/${value.id}.json>; rel="alternate"; type="application/json"`})},
+      {'Content-Security-Policy':publicHeaders['Content-Security-Policy']+readerPolicy,
+       Link:`</public-requests/${value.id}.json>; rel="alternate"; type="application/json"`})},
   });
 }
 
@@ -87,12 +89,12 @@ export function publicationPage(s:Access,csrf:string,workId:string):string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" content="${escape(csrf)}"><meta name="workspace" content="${s.workspace_id}"><meta name="project" content="${s.project_id}">
   <meta name="editor-identity" content="${editorIdentity(s)}">
-  <meta name="publication-work" content="${workId}"><title>Publish a selected request · Augnes</title><link rel="stylesheet" href="/style.css"><script src="/publications.js" defer></script>
+  <meta name="publication-work" content="${workId}"><title>Publish a selected request · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><script src="/publications.js" defer></script>
   <meta name="public-response-enabled" content="${canPublish?'true':'false'}">
   <meta name="applications-enabled" content="${applicationMode(s.env)?'true':'false'}">
   <meta name="open-requests-enabled" content="${openRequests?'true':'false'}">
   <meta name="directory-enabled" content="${directoryEnabled(s.env)?'true':'false'}">
-  </head><body><header><a href="/?project=${s.project_id}">Private project</a><a href="${escape(s.signout)}">Sign out</a></header>
+  </head><body><header><a href="/?project=${s.project_id}">Private project</a>${appearanceButton}<a href="${escape(s.signout)}">Sign out</a></header>
   <main id="publication-view"><h1>Manage public requests</h1>
   <p>This deliberately publishes only the text you write below and the exact request reference. Project history, files and recipient identity are not automatically copied.
   Anyone with the public URL can read that selected material. Each recipient needs their own grant to contribute.</p>
@@ -120,8 +122,8 @@ export function applicationPage(publicationId:string,csrf:string,signout:string,
   const root='/api/applications/'+escape(publicationId);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" content="${escape(csrf)}"><meta name="publication" content="${escape(publicationId)}"><meta name="applicant" content="${escape(principalHash)}">
-  <title>My participation application · Augnes</title><link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head>
-  <body><header><a href="/public-requests/${escape(publicationId)}">Public request</a><a href="${escape(signout)}">Sign out</a></header>
+  <title>My participation application · Augnes</title>${appearanceHead}<link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head>
+  <body><header><a href="/public-requests/${escape(publicationId)}">Public request</a>${appearanceButton}<a href="${escape(signout)}">Sign out</a></header>
   <main><h1>My participation application</h1><p id="status" role="status" aria-live="polite">Checking your application…</p>
   <form id="offer-form" hidden><fieldset id="offer-fields"><label for="offer">What can you contribute?</label>
   <textarea id="offer" required maxlength="500" rows="4"></textarea>

@@ -1,3 +1,4 @@
+import { readerPolicy } from './web-appearance';
 import { emailApplicantMode, requestOrigin, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
@@ -58,7 +59,8 @@ const headers = {
 };
 
 function readResponse(request:Request, value:string, type:string, status=200) {
-  return new Response(request.method==='HEAD' ? null : value, {status,headers:{...headers,'Content-Type':type}});
+  return new Response(request.method==='HEAD' ? null : value, {status,headers:{...headers,'Content-Type':type,
+    ...(type.startsWith('text/html') ? {'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy} : {})}});
 }
 function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});

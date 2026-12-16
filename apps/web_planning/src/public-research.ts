@@ -1,3 +1,4 @@
+import { appearanceHead } from './web-appearance';
 import { penguinReviewSection } from './agentic-review-ui';
 import { modelOriginsMeta } from './model-connection-policy';
 import { publicFooter, publicHeader, publicMeta } from './public-shell';
@@ -249,7 +250,7 @@ function researchPage(study:ResearchCase, env:Environment, recipient:boolean, pl
     <a href="#observation-${item.id}">Return to this observation</a></details>`).join('');
   return `<!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${publicMeta}
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${palmer ? appearanceHead : publicMeta}
 ${palmer ? modelOriginsMeta(env) : ''}
 <title>${study.title} · Augnes</title>
 <link rel="stylesheet" href="/auth/style.css">

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { appearanceScript } from '../design/appearance.ts';
 import { canonical, hash } from '../apps/web_planning/src/contract.ts';
 import { browserApplications } from './browser-web-planning-applications.mjs';
 
@@ -60,7 +62,23 @@ export async function browserPublicRequest({publisher,visitor,newContext,local,r
   assert.deepEqual(visibleSummary,{context:summary.project+' · Public request',title:summary.title,purpose:summary.purpose,
     evidence:summary.evidence,needs:[summary.need,summary.reason],handoff:[summary.expected_return,summary.checking_use]});
   assert.equal(await visitor.eval('globalThis.publicRequestInjected'),undefined);
-  assert.equal(await visitor.eval('document.scripts.length'),0);
+  // The shared picker is the only executable content on either public view.
+  // Published text stays inert and the application form requires a separate page.
+  async function assertPublicReader() {
+    const script = appearanceScript('web');
+    const digest = createHash('sha256').update(script).digest('base64');
+    const page = await local.mf.dispatchFetch(link);
+    const policy = page.headers.get('content-security-policy').split(';').map(value => value.trim());
+    assert.equal(page.status, 200);
+    assert((await page.text()).includes(summary.title));
+    assert(policy.includes("default-src 'none'") && policy.includes("form-action 'none'"));
+    assert.deepEqual(policy.filter(value => value.startsWith('script-src')), [`script-src 'sha256-${digest}'`]);
+    assert.deepEqual(await visitor.eval('[...document.scripts].map(tag => [tag.getAttributeNames(), tag.textContent])'),
+      [[["data-appearance"], script]]);
+    assert.equal(await visitor.eval('document.forms.length'), 0);
+    assert.equal(await visitor.eval('document.documentElement.dataset.skin'), 'light');
+  }
+  await assertPublicReader();
   assert.equal(await visitor.eval("document.body.innerText.includes('PRIVATE_')||document.body.innerText.includes('budget-private.txt')"),false);
   for(const width of [390,768,1200]){
     await visitor.send('Emulation.setDeviceMetricsOverride',{width,height:860,deviceScaleFactor:1,mobile:width===390});
@@ -84,7 +102,7 @@ export async function browserPublicRequest({publisher,visitor,newContext,local,r
   assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_public_request WHERE publication_id=?').bind(unknown.publication_id).first()).n,1);
   checks.push('Unknown publication outcome in Chrome: failed create and absent read retain the operation ID; explicit exact retry commits one row without allocating another ID');
 
-  const checkApplicantAfterAnswer=await browserApplications({publisher,visitor,newContext,local,management,link,grant,click,set,settled,wait,navigate,barrier,checks});
+  const checkApplicantAfterAnswer=await browserApplications({publisher,visitor,assertPublicReader,newContext,local,management,link,grant,click,set,settled,wait,navigate,barrier,checks});
   return async()=>{
     const answered=await publicJson(link);assert.equal(answered.status,'answered');assert.equal(answered.reply.can_submit,false);
     await checkApplicantAfterAnswer();

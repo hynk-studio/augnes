@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ProductShell } from "@/components/product-shell";
 import {
@@ -24,14 +24,29 @@ interface ImportResultV01 {
 
 type PreviewStateV01 = "checking" | "available" | "unavailable";
 
-function unavailableNotice(error: unknown): string {
+function backupNotice(reason: string) {
+  return (
+    <>
+      {reason} To preserve the full history, use <a href="/recovery">Backups and recovery</a>.
+      You can still import a package.
+    </>
+  );
+}
+
+function unavailableNotice(error: unknown): ReactNode {
   switch (error instanceof Error ? error.message : "") {
     case "portable_project_active_project_unavailable":
       return "No current project is available to export. Import is still available.";
     case "portable_project_session_limit_exceeded_use_recovery_backup":
-      return `This project's history exceeds the export limit of ${MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01} operator sessions. Use Backups and recovery to preserve the full history. Import is still available.`;
+      return backupNotice(`This project exceeds the package limit of ${MAX_PORTABLE_PROJECT_PROVENANCE_SESSIONS_V01} operator sessions.`);
     case "portable_project_direction_not_supported_use_recovery_backup":
-      return "Project packages cannot include saved project direction. Use Backups and recovery to preserve the full history. Import is still available.";
+      return backupNotice("Project packages cannot include a saved project direction.");
+    case "portable_external_response_not_supported_use_recovery_backup":
+      return backupNotice("This project contains external records or materials that project packages cannot include.");
+    case "portable_imported_work_handoff_not_supported_use_recovery_backup":
+      return backupNotice("Project packages cannot include an imported work handoff.");
+    case "portable_stateless_review_not_supported_use_recovery_backup":
+      return backupNotice("Project packages cannot include a stateless source review grant.");
     default:
       return "Project transfer details could not be read. Import is still available.";
   }
@@ -46,7 +61,7 @@ export default function PortabilityPage() {
     ? { ...snapshot, ...snapshot.with_personal_perspective }
     : snapshot;
   const [busy, setBusy] = useState<"export" | "import" | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ReactNode>(null);
   const [importResult, setImportResult] = useState<ImportResultV01 | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -345,7 +360,7 @@ export default function PortabilityPage() {
             <p className={styles.intro}>
               {previewState === "checking"
                 ? "Augnes is checking whether a current project can be exported. Import remains available."
-                : "No current project is available to export. Choose a local package to import instead."}
+                : "Choose an existing local package to import."}
             </p>
             <ImportControl
               fileInput={fileInput}

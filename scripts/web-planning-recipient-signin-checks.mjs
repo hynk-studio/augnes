@@ -99,6 +99,27 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const before=await countWorkspaces();
   const home=await get('/'),homeHtml=await home.text();
   assert.match(homeHtml,/Sign in with email/);
+  // Static readers allow one constant, storage-only appearance initializer.
+  // The interactive study must serve those same bytes under its original 'self' policy.
+  const [initializer, source] = homeHtml.match(/<script data-appearance>([^]*?)<\/script>/);
+  const digest = createHash('sha256').update(source).digest();
+  const assetPath = '/assets/augnes/appearance-' + digest.toString('hex').slice(0,16) + '.js';
+  const appearance = `<script src="${assetPath}"></script>`;
+  const onlyInitializer = (response, html) => {
+    const policy = response.headers.get('content-security-policy').split(';').map(d => d.trim());
+    assert(policy.includes("default-src 'none'"));
+    assert.deepEqual(policy.filter(d => d.startsWith('script-src')), [`script-src 'sha256-${digest.toString('base64')}'`]);
+    assert(html.includes(initializer));
+    assert.doesNotMatch(html.replace(initializer,''), /<script\b/i);
+  };
+  onlyInitializer(home, homeHtml);
+  const asset = await get(assetPath);
+  assert.equal(asset.status,200);
+  assert.match(asset.headers.get('content-type'), /^text\/javascript/);
+  assert.equal(asset.headers.get('set-cookie'),null);
+  assert.equal(await asset.text(),source);
+  assert.equal((await get(assetPath+'?skin=ink')).status,404);
+  assert.equal((await post(assetPath)).status,405);
   const alternate=home.headers.get('link')?.match(/^<([^>]+)>; rel="alternate"; type="application\/json"$/)?.[1];
   assert(alternate && homeHtml.includes(`rel="alternate" type="application/json" href="${alternate}"`));
   const index=await get(alternate);
@@ -129,12 +150,16 @@ export async function checkRecipientSignIn({server,root,passed}) {
     assert.equal(await head.text(), '');
     assert.equal((await post(route)).status, 405);
   }
-  const cases=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
+  // The first action opens the featured study. Each study then has exactly
+  // one link in the evidence shelf, in the order advertised by public-entry.
+  const [primary,...cases]=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
   assert(cases.length>1 && new Set(cases).size===cases.length);
   const featured=publicEntry.featured_example.url;
+  assert.equal(primary,featured);
   assert.deepEqual([featured,...publicEntry.examples.map(item=>item.url).filter(path=>path!==featured)],cases);
   for(const item of publicEntry.examples)assert(homeHtml.includes(item.question) && homeHtml.includes(item.subject));
   const explore=await get('/explore'),exploreHtml=await explore.text();
+  onlyInitializer(explore,exploreHtml);
   assert.equal(explore.status,200);assert.equal(explore.headers.get('set-cookie'),null);
   assert.equal(explore.headers.get('link'),'</explore.json>; rel="alternate"; type="application/json"');
   assert.equal((await get('/explore','',{method:'HEAD'})).status,200);
@@ -156,10 +181,10 @@ export async function checkRecipientSignIn({server,root,passed}) {
     const reviewModule = '<script type="module" src="/agentic/review-ui.js"></script>';
     const interactive = path === publicEntry.evidence_review.study;
     if (interactive) {
-      assert(caseHtml.includes(reviewModule));
+      assert(caseHtml.includes(reviewModule) && caseHtml.includes(appearance));
       assert.match(publicCase.headers.get('content-security-policy'), /(?:^|;\s*)script-src 'self'(?:;|$)/);
-    }
-    const rest = interactive ? caseHtml.replace(reviewModule, '') : caseHtml;
+    } else onlyInitializer(publicCase,caseHtml);
+    const rest = interactive ? caseHtml.replace(reviewModule, '').replace(appearance, '') : caseHtml.replace(initializer, '');
     assert(!/<script\b|<form\b|csrf-token/i.test(rest));
     assert.equal(await (await get(path,sessionName+'=invalid')).text(),caseHtml);
     const head=await get(path,'',{method:'HEAD'});

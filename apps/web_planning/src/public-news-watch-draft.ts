@@ -1,5 +1,6 @@
+import { appearanceHead } from './web-appearance';
 import { escape } from './page';
-import { newsWatchPath as path, publicFooter, publicHeader, publicMeta } from './public-shell';
+import { newsWatchPath as path, publicFooter, publicHeader } from './public-shell';
 import { newsWatchHeading as heading, newsWatchFields as fields } from './news-watch-format';
 import client from './public-news-watch-draft.js.txt?raw';
 
@@ -28,7 +29,7 @@ export const newsWatchDraft = {
 const scriptPath = path + '.js';
 const draftPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>Draft your first News Watch edition · Augnes</title>
-  ${publicMeta}<link rel="stylesheet" href="/auth/style.css"><link rel="alternate" type="text/markdown" href="${newsWatchDraft.template_url}">
+  ${appearanceHead}<link rel="stylesheet" href="/auth/style.css"><link rel="alternate" type="text/markdown" href="${newsWatchDraft.template_url}">
   <script defer src="${scriptPath}"></script></head><body class="public-page">${publicHeader({recipient:true,active:'news'})}
   <main id="main" tabindex="-1" class="news-watch-draft">
   <p class="record-context">News Watch / Edition 1</p>

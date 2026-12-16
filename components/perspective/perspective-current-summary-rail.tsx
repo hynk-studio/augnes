@@ -41,7 +41,7 @@ export function PerspectiveCurrentSummaryRail({
         <p>{perspective.current_thesis.summary}</p>
       </article>
 
-      <div className="perspective-human-metrics" aria-label="Current perspective metrics">
+      <div className="perspective-human-metrics" role="group" aria-label="Current perspective metrics">
         <Metric label="Active goals" value={perspective.active_goals.length} />
         <Metric label="Open questions" value={perspective.open_questions.length} />
         <Metric label="Active risks" value={perspective.active_risks.length} />

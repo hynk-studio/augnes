@@ -2,6 +2,8 @@ import { selectBrowserPath, strictNetworkSandboxLaunch } from "./local-canonical
 // One disposable workspace, one ordinary browser profile, two independently
 // authenticated tabs. Production components and route handlers own all writes.
 import assert from "node:assert/strict";
+import { appearanceScript, skins } from "../design/appearance";
+import { skinStyle } from "../design/skins";
 import { checkControlBoundaryContrast } from "./browser-control-contrast.mjs";
 import { nativePreparationBrowser, checkPreparationPreviewResponse, checkPreparationSaveResponse } from "./native-work-preparation-browser-checks.mjs";
 import { beginBrowserUse } from "./local-canonical-browser-identity.mjs";
@@ -89,7 +91,17 @@ async function main(semanticOnly = false) {
     try {
       if (req.url === "/app.js") { res.setHeader("Content-Type", "application/javascript"); res.end(script); return; }
       if (req.url === "/app.css") { res.setHeader("Content-Type", "text/css"); res.end(css); return; }
-      if (!req.url?.startsWith("/api/")) { res.setHeader("Content-Type", "text/html"); res.end('<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>'); return; }
+      if (!req.url?.startsWith("/api/")) {
+        // This component fixture bypasses app/layout.tsx. Use its real palette,
+        // initializer and stylesheet order before measuring the rendered controls.
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(`<!doctype html><html lang="en"><head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <script>${appearanceScript("local")}</script><style>${skinStyle}</style>
+          <link rel="stylesheet" href="/app.css">
+          </head><body><div id="root"></div><script src="/app.js"></script></body></html>`);
+        return;
+      }
       const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk)); const body = Buffer.concat(chunks).toString();
       const request = new Request(origin + req.url, { method: req.method, headers: req.headers as Record<string, string>, ...(body ? { body } : {}) });
       const action = body ? JSON.parse(body).action ?? "" : "", project = request.headers.get("Augnes-Project-Id");
@@ -143,7 +155,8 @@ async function main(semanticOnly = false) {
         project_id: registration.project.project_id, operator_id: "operator:local-review" };
     }) as [VNextLocalOperatorPilotConfigV01, VNextLocalOperatorPilotConfigV01];
     selectActiveProjectV01(db, { ...a, expected_project_id: null, expected_revision: null, now: clock.now() });
-    const bundled = await build({ stdin: { contents: `import './app/globals.css';import React from 'react';import{createRoot}from'react-dom/client';import{SemanticReviewSurface}from'./components/workbench/semantic-review/semantic-review-surface';createRoot(document.getElementById('root')).render(React.createElement(SemanticReviewSurface,{projectId:new URL(location.href).searchParams.get('project_id'),proposalId:location.pathname.split('/semantic-review/')[1]?.replaceAll('~',':')}));`, resolveDir: process.cwd(), loader: "tsx" }, outfile: path.join(root, "app.js"), bundle: true, write: false, platform: "browser", define: { "process.env.NODE_ENV": '"production"' },
+    const bundled = await build({ stdin: { contents: `import './app/globals.css';import './app/continuities.css';import './app/workspace.css';import React from 'react';import{createRoot}from'react-dom/client';import{SemanticReviewSurface}from'./components/workbench/semantic-review/semantic-review-surface';createRoot(document.getElementById('root')).render(React.createElement(SemanticReviewSurface,{projectId:new URL(location.href).searchParams.get('project_id'),proposalId:location.pathname.split('/semantic-review/')[1]?.replaceAll('~',':')}));`, resolveDir: process.cwd(), loader: "tsx" }, outfile: path.join(root, "app.js"), bundle: true, write: false, platform: "browser", define: { "process.env.NODE_ENV": '"production"' },
+      loader: { ".woff2": "dataurl", ".png": "dataurl" },
       plugins: [{ name: "fixture-navigation", setup(builder) { builder.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "fixture-navigation", namespace: "fixture" })); builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export const useRouter=()=>({refresh(){}});export const useSearchParams=()=>new URLSearchParams(location.search);", loader: "js" })); } }] });
     script = bundled.outputFiles.find(file => file.path.endsWith(".js"))!.text; css = bundled.outputFiles.find(file => file.path.endsWith(".css"))?.text ?? "";
     await new Promise<void>(ok => server.listen(0, "127.0.0.1", ok)); origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -310,7 +323,26 @@ async function main(semanticOnly = false) {
       const priorB = current(b)!.packet_id;
       await clickText(tabB, "Prepare a different task");
       await set(tabB, "#new-work-goal", "B different new work"); await set(tabB, "#new-work-success-criteria", "A history remains separate");
-      await checkControlBoundaryContrast((expression: string) => tabB.eval(expression), '#new-work-goal');
+      const workAddress = await tabB.eval("location.href");
+      assert.equal(await tabB.eval("document.documentElement.dataset.skin"), "light");
+      await tabB.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      for (const [skin] of [...skins.slice(1), skins[0]]) {
+        await click(tabB, "button.appearance-button");
+        // Inspect the switch in the same frame. Even a sub-millisecond transition
+        // on inherited text can leave it on the previous palette for several paints.
+        const delayedText = await tabB.eval(`(() => {
+          document.querySelector('dialog.appearance-dialog input[value="${skin}"]').click();
+          return document.getAnimations().some(animation => animation.transitionProperty === 'color');
+        })()`);
+        assert.equal(delayedText, false, "Reduced motion should switch text colors immediately");
+        await click(tabB, "dialog.appearance-dialog button");
+        await until(() => tabB.eval("!document.querySelector('dialog.appearance-dialog')"), "appearance closed");
+        assert.equal(await tabB.eval("document.documentElement.dataset.skin"), skin);
+        assert.equal(await tabB.eval("document.querySelector('#new-work-goal').value"), "B different new work");
+        assert.equal(await tabB.eval("location.href"), workAddress);
+        await checkControlBoundaryContrast((expression: string) => tabB.eval(expression), "#new-work-goal");
+      }
+      await tabB.send("Emulation.setEmulatedMedia", { features: [] });
       await tabB.eval("document.querySelector('[data-selected-work-sources]').open=true");
       await set(tabB, 'input[maxlength="500"]', 'B prior note does not support the different task');
       // Keep the genuine comparison response pending. A real user cannot

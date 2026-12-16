@@ -8,7 +8,7 @@ export const publicStyle = sharedStyle + `
   --gutter: clamp(1rem, 4.5vw, 4.5rem);
   --gap: clamp(1.5rem, 4vw, 4rem);
   --inset: clamp(1rem, 2.3vw, 2rem);
-  font-family: Geist, "IBM Plex Sans KR", system-ui, sans-serif;
+  font-family: var(--body);
   font-size: 1rem;
   font-synthesis: none;
   min-height: 100vh;
@@ -238,7 +238,7 @@ export const publicStyle = sharedStyle + `
 .feature-bench, .comparison-bench, .public-specimen, .review-table, .public-page .record-evidence {
   --title: var(--desk-ink); --ink: var(--desk-ink); --muted: var(--desk-muted); --line: var(--desk-line);
   --link: var(--desk-link); --focus: var(--desk-link); --selected: var(--accent);
-  background: var(--desk); color: var(--ink); border-radius: 0;
+  background: var(--well); color: var(--ink); box-shadow: var(--rise); border-radius: 0;
 }
 .feature-bench, .comparison-bench {
   display: grid; position: relative; grid-template-columns: minmax(0,1.65fr) minmax(18rem,1fr);
@@ -277,7 +277,7 @@ export const publicStyle = sharedStyle + `
 .pooled-fit { stroke: var(--desk-ink); stroke-width: 2; stroke-dasharray: 6 5; }
 .group-fits { stroke: var(--accent); stroke-width: 2.6; --inspect-width: 3.6; }
 .plot-y, .plot-x { display: flex; align-items: center; justify-content: space-around; }
-.plot-y { flex-direction: column; background: var(--desk); }
+.plot-y { flex-direction: column; }
 .plot-x, .plot-axis { grid-column: 2; text-align: center; }
 .plot-x > span { flex: 1; }
 .plot-axis { color: var(--muted); }
@@ -371,7 +371,7 @@ export const publicStyle = sharedStyle + `
 }
 .review-scope p { margin-block: 0 1rem; }
 .review-scope strong { display: block; margin-bottom: .25rem; }
-.review-intro { padding: var(--inset); background: var(--surface); }
+.review-intro { padding: var(--inset); background: var(--sheet); box-shadow: var(--rise); }
 .review-intro h3 { margin-top: 0; }
 #review-status:empty, #review-receipt:empty, #draft-status:empty { margin: 0; }
 #review-status:not(:empty), #draft-status:not(:empty) { padding: .7rem 1rem; border-inline-start: 3px solid var(--line); margin-top: .85rem; }
@@ -592,6 +592,9 @@ export const publicStyle = sharedStyle + `
   .public-header nav, .public-header nav:last-child { gap: .1rem .65rem; font-size: .875rem; }
   .public-header nav:first-of-type:not(:last-child) { justify-content: space-between; }
   .public-page .public-header { padding-block: .55rem .25rem; }
+  .public-header nav:last-child { display: contents; }
+  .public-header .appearance-button { grid-area: 1 / 2; justify-self: end; }
+  .public-header nav:last-child a:last-child { justify-self: end; }
   .public-title { gap: .6rem; }
   .public-title .action-link { margin-top: .35rem; }
   .entry-intro h1 { font-size: clamp(1.875rem, 8vw, 2.5rem); }
@@ -626,7 +629,7 @@ export const publicStyle = sharedStyle + `
 /* Text-only zoom can leave less than one column even on a phone. */
 @container study (max-width: 18rem) {
   .public-page .public-header { display: flex; flex-direction: column; align-items: flex-start; }
-  .public-header nav:last-child { margin-inline-start: 0; justify-content: flex-start; }
+  .public-header nav:last-child { display: flex; margin-inline-start: 0; justify-content: flex-start; }
   .study-nav button span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #study-location { margin-inline: 0 auto; }
   #study-links, .claim-evidence { grid-template-columns: 1fr; }

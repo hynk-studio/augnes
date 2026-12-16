@@ -99,13 +99,13 @@ export function PromotionReadinessPacketPanel() {
         <h2 id="promotion-readiness-packet-title" style={titleStyle}>
           Promotion Readiness Packet Read/Display Binding
         </h2>
-        <div style={warningGridStyle} aria-label="Read/display authority warnings">
+        <div style={warningGridStyle} role="group" aria-label="Read/display authority warnings">
           <strong style={warningStyle}>Readiness is not promotion</strong>
           <strong style={warningStyle}>
             Validation pass is not truth/proof/approval/product readiness
           </strong>
         </div>
-        <div aria-label="Readiness packet static symbolic preview clarity" style={previewGridStyle}>
+        <div role="group" aria-label="Readiness packet static symbolic preview clarity" style={previewGridStyle}>
           {previewClarityItems.map(([label, value]) => (
             <div key={label} style={previewItemStyle}>
               <strong style={previewLabelStyle}>{label}</strong>
@@ -115,7 +115,7 @@ export function PromotionReadinessPacketPanel() {
         </div>
       </div>
 
-      <div style={statusGridStyle} aria-label="Read/display status flags">
+      <div style={statusGridStyle} role="group" aria-label="Read/display status flags">
         {authorityFlags.map(([label, value]) => (
           <div key={label} style={statusItemStyle}>
             <span style={statusLabelStyle}>{label}</span>
@@ -235,23 +235,23 @@ export const promotionReadinessPacketPanelMetadata = {
 const panelStyle = {
   maxWidth: "1180px",
   margin: "0 auto",
-  border: "1px solid #cfd6df",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "#ffffff",
-  boxShadow: "0 12px 30px rgba(30, 42, 58, 0.08)",
+  background: "var(--surface)",
+  boxShadow: "var(--rise)",
   overflow: "hidden",
 } as const;
 
 const headerStyle = {
   padding: "24px",
-  borderBottom: "1px solid #d9e0e8",
-  background: "#eef4f8",
+  borderBottom: "1px solid var(--line)",
+  background: "var(--soft)",
 } as const;
 
 const eyebrowStyle = {
   margin: "0 0 8px",
-  color: "#516171",
-  fontSize: "13px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   letterSpacing: "0",
   textTransform: "uppercase",
@@ -259,7 +259,7 @@ const eyebrowStyle = {
 
 const titleStyle = {
   margin: "0 0 16px",
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "28px",
   lineHeight: 1.18,
   letterSpacing: "0",
@@ -274,10 +274,10 @@ const warningGridStyle = {
 const warningStyle = {
   display: "block",
   padding: "12px",
-  border: "1px solid #c6a15b",
+  border: "1px solid var(--warning-line)",
   borderRadius: "8px",
-  background: "#fff7e3",
-  color: "#4d3712",
+  background: "var(--warning)",
+  color: "var(--warning-line)",
   fontSize: "14px",
   lineHeight: 1.35,
 } as const;
@@ -293,16 +293,16 @@ const previewItemStyle = {
   display: "grid",
   gap: "5px",
   padding: "12px",
-  border: "1px solid #cfd6df",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "#ffffff",
-  color: "#263344",
+  background: "var(--surface)",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.38,
 } as const;
 
 const previewLabelStyle = {
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.25,
 } as const;
@@ -311,21 +311,21 @@ const statusGridStyle = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
   gap: "1px",
-  background: "#d9e0e8",
-  borderBottom: "1px solid #d9e0e8",
+  background: "var(--line)",
+  borderBottom: "1px solid var(--line)",
 } as const;
 
 const statusItemStyle = {
   minHeight: "82px",
   padding: "14px",
-  background: "#f8fafc",
+  background: "var(--panel-subtle)",
 } as const;
 
 const statusLabelStyle = {
   display: "block",
   marginBottom: "8px",
-  color: "#526073",
-  fontSize: "12px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   lineHeight: 1.3,
   overflowWrap: "anywhere",
@@ -335,9 +335,9 @@ const statusValueStyle = {
   display: "inline-block",
   padding: "4px 7px",
   borderRadius: "6px",
-  background: "#e8edf2",
-  color: "#16202d",
-  fontSize: "13px",
+  background: "var(--soft)",
+  color: "var(--ink)",
+  fontSize: ".8125rem",
 } as const;
 
 const contentGridStyle = {
@@ -350,14 +350,14 @@ const contentGridStyle = {
 const sectionStyle = {
   minHeight: "180px",
   padding: "16px",
-  border: "1px solid #d9e0e8",
+  border: "1px solid var(--line)",
   borderRadius: "8px",
-  background: "#ffffff",
+  background: "var(--surface)",
 } as const;
 
 const sectionTitleStyle = {
   margin: "0 0 12px",
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "17px",
   lineHeight: 1.25,
   letterSpacing: "0",
@@ -375,18 +375,18 @@ const definitionItemStyle = {
 } as const;
 
 const definitionLabelStyle = {
-  color: "#526073",
-  fontSize: "12px",
+  color: "var(--muted)",
+  fontSize: ".8125rem",
   fontWeight: 700,
   overflowWrap: "anywhere",
 } as const;
 
 const definitionValueStyle = {
   margin: 0,
-  color: "#17212f",
+  color: "var(--ink)",
   fontFamily:
     "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace",
-  fontSize: "13px",
+  fontSize: ".8125rem",
   lineHeight: 1.4,
   overflowWrap: "anywhere",
 } as const;
@@ -396,14 +396,14 @@ const listStyle = {
   gap: "8px",
   margin: 0,
   paddingLeft: "18px",
-  color: "#263344",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.45,
 } as const;
 
 const calloutTextStyle = {
   margin: "0 0 12px",
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "14px",
   fontWeight: 700,
   lineHeight: 1.45,
@@ -412,7 +412,7 @@ const calloutTextStyle = {
 
 const plainLanguageTextStyle = {
   margin: "0 0 10px",
-  color: "#17212f",
+  color: "var(--ink)",
   fontSize: "14px",
   fontWeight: 700,
   lineHeight: 1.45,
@@ -420,7 +420,7 @@ const plainLanguageTextStyle = {
 
 const bodyTextStyle = {
   margin: 0,
-  color: "#263344",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.5,
 } as const;
@@ -429,9 +429,9 @@ const footerStyle = {
   display: "grid",
   gap: "8px",
   padding: "18px 20px",
-  borderTop: "1px solid #d9e0e8",
-  background: "#f8fafc",
-  color: "#263344",
+  borderTop: "1px solid var(--line)",
+  background: "var(--panel-subtle)",
+  color: "var(--ink)",
   fontSize: "14px",
   lineHeight: 1.45,
 } as const;
