@@ -1,9 +1,9 @@
 // Shared by the server-rendered local shell and the two web bundles.
 // Everything interpolated here is a build-time constant, never a URL or project value.
 export const skins = [
-  ['light', 'Augnes Light', 'Silver paper and indigo'],
-  ['ink', 'Augnes Ink', 'Deep indigo for reading'],
-  ['blue', 'Augnes Blue', 'Layered slate and sky blue'],
+  ['light', 'Light', 'Silver paper and indigo'],
+  ['ink', 'Ink', 'Deep indigo for reading'],
+  ['blue', 'Blue', 'Layered slate and sky blue'],
 ] as const;
 
 export const appearanceButton = `<button class="appearance-button" type="button" aria-haspopup="dialog">

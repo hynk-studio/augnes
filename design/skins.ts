@@ -60,7 +60,7 @@ button.appearance-button, .appearance-button .appearance-current { display: none
   color: var(--title); font: 500 .925rem/1.35 var(--body); cursor: pointer;
   overflow-wrap: anywhere;
 }
-:root[data-skin] button.appearance-button:hover { color: var(--link); text-decoration: underline; text-underline-offset: .23em; }
+:root[data-skin] button.appearance-button:hover { color: var(--link); background: var(--soft); }
 ${skins.map(([value]) => `:root[data-skin="${value}"] .appearance-button [data-current="${value}"]`).join(', ')} {
   display: block; position: absolute; width: 1px; height: 1px;
   clip-path: inset(50%); overflow: hidden; white-space: nowrap;
@@ -83,10 +83,10 @@ dialog.appearance-dialog fieldset { display: grid; gap: .3rem; margin: 0; paddin
 dialog.appearance-dialog label {
   display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
   column-gap: .85rem; min-height: 44px; padding: .8rem; margin: 0;
-  font: inherit; color: inherit; cursor: pointer; border-inline-start: 3px solid transparent;
+  font: inherit; color: inherit; cursor: pointer;
 }
 dialog.appearance-dialog label:hover { background: var(--soft); }
-dialog.appearance-dialog label:has(:checked) { background: var(--chosen); border-inline-start-color: var(--selected); }
+dialog.appearance-dialog label:has(:checked) { background: var(--chosen); }
 dialog.appearance-dialog label:has(:focus-visible),
 :root button.appearance-button:focus-visible, dialog.appearance-dialog button:focus-visible {
   outline: 3px solid var(--focus); outline-offset: 2px;
@@ -109,7 +109,6 @@ dialog.appearance-dialog button:hover { background: var(--soft); }
   dialog.appearance-dialog .appearance-swatch { width: 1rem; height: 1rem; }
 }
 @media (forced-colors: active) {
-  dialog.appearance-dialog label:has(:checked) { border-color: Highlight; }
   dialog.appearance-dialog, :root[data-skin] button.appearance-button { border: 1px solid ButtonText; }
   .appearance-swatch { display: none; }
   dialog.appearance-dialog label { grid-template-columns: minmax(0,1fr) auto; }

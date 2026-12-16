@@ -19,11 +19,11 @@ An agent arriving at the public recipient home can follow its HTTP `Link`
 header or HTML `rel="alternate"` link to `/public-entry.json`. This public
 read lists the same research questions and example URLs as the home page.
 Its `featured_example` gives the question, finding and case URL shown on the home.
-The **Start a question in News Watch** link opens a News Watch form that
-downloads an editable first edition to the visitor's device. The `news_watch`
-entry includes the same Markdown in `markdown`, its download URL in
-`template_url`, the filename and instructions. Both paths work without an
-account, including when private enrollment is paused.
+**Start your own question** opens a public News Watch draft. Fill in the three
+fields and check your device for the dated Markdown download. The `news_watch`
+entry supplies the blank template in `markdown`, its stable download URL in
+`template_url`, the template filename and instructions. Both paths work
+without an account, including when private enrollment is paused.
 `news_watch.continue_in_project` gives the private sign-in destination,
 required access and guide for bringing a completed local file into a project.
 The public link remembers the News Watch choice for the next project list in
@@ -43,11 +43,14 @@ any supported offer route separately from access to private files.
 
 Follow `assistant_connections.url` for the machine-readable connection catalogue. It identifies the routes this recipient site offers and the native or file-based routes that need separate setup. A client can request a transport and any number of required operations. [Host connection criteria](../../docs/HOST_INTEGRATIONS.md#connect-an-assistant-to-augnes)
 
-The signed-out home leads with public evidence, current contribution requests
-when the directory is enabled, and a sign-in link for returning to your work.
-**Public research examples** opens with one published question, its finding
-and a link to the evidence. Each case keeps its own address when another
-example is featured. The contribution list shows its current intake and links
+The signed-out home offers **Review a study** for a two-claim comparison and
+**Start your own question** for a News Watch draft. **Resume** separates a
+browser review from a private workspace. Read the full study from the
+featured result. Each case keeps its own address when another example is
+featured. Open a study from Explore in the same tab to return with **Back to
+results**. The query and position travel through tab and history state when
+available. Direct visits offer **Explore all studies**. A published observation
+and its interpretation have paired links that also work without scripting. The contribution list shows its current intake and links
 to the first accepting request or a public research example before its search controls.
 Choose any example to inspect the result and try its method. Reading these
 published examples works while beta enrollment is paused. The
@@ -56,13 +59,20 @@ is also available independently of a Web deployment. The
 [public participation design](../../docs/PUBLIC_PARTICIPATION_DESIGN.md) maps the
 separate routes for contributing, starting a project and continuing work.
 
-Use **Find a saved penguin review** on the public home or the Palmer entry in
+Use **Saved review** on the public home or the Palmer entry in
 Explore. The study checks this browser for a saved review. Resume rechecks the
 CSV before restoring a selection. A new review starts with both claims. When
 you return with Back or Forward, the tab may also offer to recheck unsaved
 choices from that history entry. Those choices are temporary and carry no
 reviewer attribution. Save to keep your work and download the JSON to share it.
+An identical comparison shows **Saved**. **Check saved version** verifies its
+receipt and the current browser version without another write. A version
+in a downloaded filename refers to the browser save. The source revision
+and digest in the file identify the CSV. If browser storage is unavailable,
+download the unversioned comparison directly.
 Opening someone else’s file compares its measurements without replacing yours.
+To [draft a follow-up](../../docs/NEWS_WATCH.md), use the action beside the
+intended review. A fully matched file has its own question and action.
 The short suggestions alongside the selection and file comparison use the
 displayed results. Following one moves to the relevant evidence or control.
 Checked claims are the ones you will save. Moving between citations and
@@ -244,11 +254,17 @@ and revision contracts.
 
 #### Connect a personal model
 
-Open **Model settings** from the Augnes navigation. Choose the site default,
-your own OpenAI-compatible API, or Otari. The preference follows this tab on
-the same Augnes origin. Open the Palmer study, choose **Model connection**,
-and authorize the model on that page. A new page or reload needs a new
-credential. **Disconnect and use Augnes default** clears the personal selection.
+**Model settings** shows whether this installation offers the Palmer
+reviewer a site model. Browser checks and saves work without one. Where
+available the site default uses Augnes funding subject to the configured
+limits. Personal requests use your API account or Otari workspace.
+
+Choose a preference for this tab on the same origin. For a personal model,
+open the Palmer study, choose **Model connection** and authorize it on that
+page. A reload or new page needs a new credential. Apply or cancel a pending
+change before asking for review. **Disconnect** or **Clear preference** clears
+the personal selection. Where available the button also identifies the site
+default it will select.
 
 For a direct or self-hosted Otari endpoint, supply its HTTPS API base, model
 identifier and a scoped key. The endpoint must allow browser requests from

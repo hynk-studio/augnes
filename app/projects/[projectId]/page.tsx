@@ -4,6 +4,7 @@ import { BlankStateSurface } from "@/components/blank-state/blank-state-surface"
 import { loadProjectGuideBriefV02 } from "@/lib/vnext/guide-brief/project-guide-brief-source";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Local project · Augnes" };
 
 export default async function ProjectPage({
   params,

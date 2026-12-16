@@ -3,7 +3,7 @@ import type { Access } from './access';
 import { brandLogo } from './workspace-brand';
 export function participantPage(csrf:string,id:string,a:Access,toolSession:string|null) {
   const root='/api/participation/'+id;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>Augnes · File request</title>${appearanceHead}<link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>File request · Augnes</title>${appearanceHead}<link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
 <header>${a.publicParticipant?`<a class="wordmark" href="/">${brandLogo}</a><nav class="workspace-nav" aria-label="Main navigation"><a href="/">Workspace</a><a href="/explore">Explore</a></nav>`:`<span class="wordmark">${brandLogo}</span>`}${appearanceButton}<a id="signout" href="${a.signout}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Disposable local fixture · simulated separate email principal</p>':''}
 <main id="main" class="participant-work"><h1>Contribute to this request</h1><p id="status" role="status">Reading the permitted request…</p>
@@ -34,7 +34,7 @@ ${a.publicParticipant?'':`<details><summary>Use a local or agent client</summary
 // No server material or save action: only this recipient's existing local draft.
 export function participantRecoveryPage(id:string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="participation" content="${id}"><title>Augnes · Recover your pending return</title>
+<meta name="participation" content="${id}"><title>Recover pending return · Augnes</title>
 ${appearanceHead}<link rel="stylesheet" href="/assets/augnes/workspace-v2.css"><script src="/api/participation/${id}/recovery.js" defer></script></head>
 <body class="public-page"><header class="public-header">${brandLogo}${appearanceButton}</header>
 <main class="public-message"><h1>Request access is unavailable</h1>

@@ -1,12 +1,15 @@
-export function modelConnectionSettings(mode: 'review' | 'preferences' = 'review'): string {
+import {escape} from './page';
+
+export function modelConnectionSettings(siteModel: string | null, mode: 'review' | 'preferences' = 'review'): string {
   const preferences = mode === 'preferences';
-  return `<details id="model-connections" data-model-connections="${mode}"${preferences ? ' open' : ''}>
-    <summary>Model connection</summary>
+  return `<details id="model-connections" data-model-connections="${mode}"
+    data-site-model="${escape(siteModel)}"${preferences ? ' open' : ''}>
+    <summary>${preferences ? 'Preference for this tab' : 'Model connection'}</summary>
     <fieldset id="model-connection-fields" hidden disabled>
-      <legend>Model for this tab</legend>
-      <label for="model-connection-kind">Connection</label>
+      <legend class="sr-only">Model for this tab</legend>
+      <label for="model-connection-kind">${preferences ? 'Connection' : 'Connection for this page'}</label>
       <select id="model-connection-kind">
-        <option value="site">Augnes default</option>
+        <option value="site">${siteModel ? 'Site default' : 'No model · browser only'}</option>
         <option value="direct">My model API</option>
         <option value="otari">Otari</option>
       </select>
@@ -29,7 +32,7 @@ export function modelConnectionSettings(mode: 'review' | 'preferences' = 'review
         <input id="model-connection-model" type="text" autocomplete="off" autocapitalize="none"
           spellcheck="false" maxlength="128" aria-describedby="model-connection-model-help">
         <p id="model-connection-model-help" class="hint">Choose a model that supports streaming tool calls.</p>
-        ${preferences ? '<p>Your model preference follows this tab. Authorize the connection on the page where you use it.</p>' : `
+        ${preferences ? '' : `
           <div id="model-connection-oauth" hidden>
             <button type="button" id="model-connection-connect-otari">Connect with Otari</button>
             <button type="button" id="model-connection-cancel" hidden>Cancel authorization</button>
@@ -39,15 +42,15 @@ export function modelConnectionSettings(mode: 'review' | 'preferences' = 'review
           <label id="model-connection-key-label" for="model-connection-key">Connection key</label>
           <input id="model-connection-key" type="password" autocomplete="off" autocapitalize="none"
             spellcheck="false" disabled aria-describedby="model-connection-key-help">
-          <p id="model-connection-key-help" class="hint">Use a key with a spending limit. It is held in memory for this page.</p>`}
+          <p id="model-connection-key-help" class="hint">Use a key with a spending limit. It stays in memory for this page. This tab can remember the model and gateway.</p>`}
       </div>
-      <p id="model-connection-destination"></p>
-      <div class="actions">
-        <button type="button" id="model-connection-apply">${preferences ? 'Save preference' : 'Use this connection'}</button>
-        <button type="button" id="model-connection-disconnect" hidden>${preferences ? 'Clear preference' : 'Disconnect and use Augnes default'}</button>
+      <p id="model-connection-destination" class="hint"></p>
+      <div class="actions" hidden>
+        <button type="button" id="model-connection-apply" aria-describedby="model-connection-destination">${preferences ? 'Save preference' : 'Use this connection'}</button>
+        <button type="button" id="model-connection-revert" hidden>Cancel changes</button>
+        <button type="button" id="model-connection-disconnect" hidden>Disconnect</button>
       </div>
     </fieldset>
-    <p id="model-connection-status" role="status" aria-live="polite"></p>
-    <noscript>Enable JavaScript to choose a model connection.</noscript>
+    <p id="model-connection-status" role="status">Enable JavaScript or reload for model settings and browser checks.</p>
   </details>`;
 }

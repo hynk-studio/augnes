@@ -1,7 +1,9 @@
 import { appearanceHead } from './web-appearance';
 import type {Environment} from './access';
+import {reviewConfiguration, studyPath} from './agentic-review-site';
 import {modelOriginsMeta, modelSettingsPath} from './model-connection-policy';
 import {modelConnectionSettings} from './model-connection-settings';
+import {escape} from './page';
 import {publicFooter, publicHeader} from './public-shell';
 import {publicStyle} from './public-style';
 import session from './model-connection-session.js.txt?raw';
@@ -41,12 +43,19 @@ export function modelConnectionResponse(request: Request, url: URL, env: Environ
       // Only the initiating tab can exchange the authorization code with its PKCE verifier.
       body = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Connect Otari · Augnes</title><p>Returning to your model connection…</p><script type="module" src="/model-connections/otari.js"></script></html>';
     } else {
+      const model = hasStudy ? reviewConfiguration(env).model : null;
       body = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        + appearanceHead + modelOriginsMeta(env) + '<title>Model connections · Augnes</title><link rel="stylesheet" href="/model-connections/style.css"></head><body class="public-page">'
-        + publicHeader({env, canExplore:hasStudy, active:'settings', recipient}) + '<main id="main" tabindex="-1" class="public-record model-settings-page"><h1>Model connections</h1>'
-        + '<p class="public-lead">Choose a preference for this tab. Authorize any external connection on the page where you use it.</p>'
-        + modelConnectionSettings('preferences')
-        + (hasStudy ? '<p><a href="/research/palmer-penguins#model-connections">Use a model in the Palmer research review</a></p>' : '')
+        + appearanceHead + modelOriginsMeta(env) + '<title>Model settings · Augnes</title><link rel="stylesheet" href="/model-connections/style.css"></head><body class="public-page">'
+        + publicHeader({env, canExplore:hasStudy, active:'settings', recipient}) + '<main id="main" tabindex="-1" class="public-record model-settings-page"><h1>Model settings</h1>'
+        + (hasStudy
+          ? '<p class="public-lead">You can <a href="' + studyPath + '#review-study">check the Palmer claims</a> and save a review in your browser without a model.</p>'
+          : '<p class="public-lead">This site does not offer the Palmer review. You can still set a preference for this tab.</p>')
+        + '<div class="model-options"><section><h2>Agent review</h2>'
+        + '<dl><dt>Site default</dt><dd id="model-connection-site">'
+        + (model ? escape(model) + '. Augnes pays, subject to usage limits.' : 'Unavailable here.')
+        + '</dd><dt>Personal model</dt><dd id="model-connection-current" aria-live="polite" aria-atomic="true">No key is held on this page.</dd></dl>'
+        + (hasStudy ? '<a id="model-connection-study" hidden href="' + studyPath + '#model-connections">Set up agent review on the study page</a>' : '')
+        + '</section>' + modelConnectionSettings(model, 'preferences') + '</div>'
         + '<script type="module" src="/model-connections/settings.js"></script></main>' + publicFooter() + '</body></html>';
     }
   } else {

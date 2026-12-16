@@ -19,7 +19,7 @@ const otariOrigin='https://api.otari.ai';
 const model='alibaba/qwen3.8-flash';
 const sequence=['evidence_reader','website_read_fits','scope_review','peer-review','editor-return'];
 const publicSettings='[data-model-connections]';
-const filename='augnes-palmer-penguins-review.json';
+const reviewFilename=revision=>'palmer-review-v'+revision+'.json';
 const publicEntry={PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_SUCCESSION_MODE:'verified-email-home-v1'};
 
 async function wait(check,label) {
@@ -219,9 +219,11 @@ async function approveFixtureWorkspace(page,app,providers,router) {
   } finally { await popup.close(); }
 }
 
-async function reviewedFile(page,directory) {
+async function reviewedFile(page,directory,revision) {
+  const filename=reviewFilename(revision);
   await click(page,'#review-save');
-  await ready(page,'!document.querySelector("#review-save").disabled && document.querySelector("#review-download").checkVisibility()','received local review');
+  await ready(page,'document.querySelector("#review-receipt").dataset.state==="saved" && !document.querySelector("#review-save").hasAttribute("aria-busy") && document.querySelector("#review-download").checkVisibility()','received local review');
+  assert(await page.eval('document.querySelector("#review-save").disabled'));
   await mkdir(directory);
   await downloadBrowserFiles(page,directory,[filename],wait,()=>click(page,'#review-download'),'saved comparison file');
   return JSON.parse(await readFile(path.join(directory,filename),'utf8'));
@@ -266,7 +268,10 @@ test('ordinary model settings route the same grounded review through direct and 
   const budget=await owner.mf.getD1Database('AGENTIC_REVIEW_BUDGET');
   const schema=await readFile(new URL('../apps/web_planning/agentic-review-budget/0001_reservations.sql',import.meta.url),'utf8');
   for(const statement of schema.split(';').filter(part=>part.trim()))await budget.prepare(statement).run();
-  const method=await startLocal({root:path.join(root,'peer'),port:peerPort,code,initialize:false,bindings:{...publicEntry,APP_ORIGIN:peer,PUBLIC_RECIPIENT_ORIGIN:peer}});
+  // A model name without a gateway and budget must never advertise a site-funded call.
+  const method=await startLocal({root:path.join(root,'peer'),port:peerPort,code,initialize:false,bindings:{
+    ...publicEntry,APP_ORIGIN:peer,PUBLIC_RECIPIENT_ORIGIN:peer,AGENTIC_REVIEW_MODEL:'unfunded-fixture',
+  }});
   cleanup.push(()=>method.close());
   await method.setOptions({https:true});
   const browser=await startBetaBrowser(root,app,null);
@@ -280,17 +285,36 @@ test('ordinary model settings route the same grounded review through direct and 
   });
   await page.send('Page.navigate',{url:app+'/settings/models'});
   await openSettings(page);
+  assert.match(await readText(page,'#model-connection-site'),/fixture-model/);
+  assert.match(await readText(page,'#model-connection-site'),/Augnes pays/);
+  assert(await page.eval('!document.querySelector("#model-connection-apply").checkVisibility()'));
   await fill(page,{'#model-connection-kind':'direct','#model-connection-url':directOrigin+'/v1','#model-connection-model':model});
   await click(page,'#model-connection-apply');
+  assert((await readText(page,'#model-connection-current')).includes(directOrigin));
+  assert(await page.eval('document.querySelector("#model-connection-apply").disabled'));
   await click(page,'a[href="/research/palmer-penguins#model-connections"]');
   await ready(page,'location.pathname==="/research/palmer-penguins" && document.readyState==="complete"','Palmer settings destination');
   await openSettings(page);
   assert.equal(await page.eval('document.querySelector("#model-connection-url").value'),directOrigin+'/v1');
   assert.equal(await page.eval('document.querySelector("#model-connection-key").value'),'');
+  await checkFits(page);
+  assert(await page.eval('document.querySelector("#review-ask").disabled'),'a preference must not fall back to the site model');
+  assert.match(await readText(page,'#review-route'),/Reconnect/);
   await fill(page,{'#model-connection-key':providers.directKey});
   await click(page,'#model-connection-apply');
-  await checkFits(page);
   assert((await readText(page,'#review-route')).includes(directOrigin));
+  assert.match(await readText(page,'#review-route'),/your API account/);
+  await fill(page,{'#model-connection-kind':'site'});
+  assert(await page.eval('document.querySelector("#review-ask").disabled'),'do not run with a different pending payer');
+  await click(page,'#model-connection-revert');
+  assert(await page.eval('!document.querySelector("#review-ask").disabled'));
+  assert((await readText(page,'#review-route')).includes(directOrigin));
+  await fill(page,{'#model-connection-key':'invalid replacement'});
+  await click(page,'#model-connection-apply');
+  assert.equal(await page.eval('document.querySelector("#model-connection-key").value'),'');
+  assert(await page.eval('document.querySelector("#review-ask").disabled'),'a rejected replacement must not select the previous key');
+  await click(page,'#model-connection-revert');
+  assert(await page.eval('!document.querySelector("#review-ask").disabled'));
   assert.equal(providers.direct.calls.length+providers.otari.calls.length+providers.publisher.calls.length,0);
   let directMetrics;
   try { directMetrics=await review(page,peer,providers.direct); }
@@ -299,7 +323,7 @@ test('ordinary model settings route the same grounded review through direct and 
     assert.deepEqual(providers.direct.failures,[]);
     throw new Error(error.message+' / provider requests '+JSON.stringify(providers.destinations),{cause:error});
   }
-  const directFile=await reviewedFile(page,path.join(root,'direct'));
+  const directFile=await reviewedFile(page,path.join(root,'direct'),1);
   assert.equal(directFile.format,'augnes_evidence_review.v2');
   assert.deepEqual(directFile.inference,{kind:'direct',model,origin:directOrigin});
 
@@ -308,8 +332,9 @@ test('ordinary model settings route the same grounded review through direct and 
   await approveFixtureWorkspace(page,app,providers,router);
   assert.deepEqual(providers.oauth,{authorized:1,exchanged:1});
   assert((await readText(page,'#review-route')).includes(model));
+  assert.match(await readText(page,'#review-route'),/your Otari workspace/);
   const otariMetrics=await review(page,peer,providers.otari);
-  const otariFile=await reviewedFile(page,path.join(root,'otari'));
+  const otariFile=await reviewedFile(page,path.join(root,'otari'),2);
   assert.deepEqual(otariFile.inference,{kind:'otari',model,origin:otariOrigin});
   const {inference:directRoute,...directReview}=directFile;
   const {inference:otariRoute,...otariReview}=otariFile;
@@ -320,7 +345,7 @@ test('ordinary model settings route the same grounded review through direct and 
   await click(page,'#review-file > summary');
   const doc=await page.send('DOM.getDocument');
   const picker=await page.send('DOM.querySelector',{nodeId:doc.root.nodeId,selector:'#review-file-input'});
-  await page.send('DOM.setFileInputFiles',{nodeId:picker.nodeId,files:[path.join(root,'direct',filename)]});
+  await page.send('DOM.setFileInputFiles',{nodeId:picker.nodeId,files:[path.join(root,'direct',reviewFilename(1))]});
   await ready(page,'document.querySelector("#review-file-reviewer").textContent.includes("'+directOrigin+'")','reopened direct provider evidence');
   assert((await page.eval('document.querySelector("#review-saved-source").textContent')).includes(otariOrigin));
   for(const value of [providers.directKey,providers.otariKey]) {
@@ -361,9 +386,17 @@ test('ordinary model settings route the same grounded review through direct and 
   // it so its initial navigation cannot wait on the mock router's debugger.
   await router.close();
   const local=await browser.publicPage();
-  await local.send('Page.navigate',{url:peer+study});
+  await local.send('Page.navigate',{url:peer+'/settings/models'});
+  await openSettings(local);
+  assert.doesNotMatch(await readText(local,'#model-connection-site'),/Augnes pays|unfunded-fixture/);
+  assert.match(await readText(local,'#model-connection-site'),/unavailable/i);
+  assert(await local.eval('!document.querySelector("#model-connection-apply").checkVisibility()'));
+  await click(local,'a[href="/research/palmer-penguins#model-connections"]');
+  await ready(local,'location.pathname==="/research/palmer-penguins"','unfunded study');
+  await openSettings(local);
+  assert.match(await readText(local,'#review-route'),/No site default/);
   await checkFits(local);
-  assert(await local.eval('!document.querySelector("#review-ask").checkVisibility() || document.querySelector("#review-ask").disabled'));
+  assert(await local.eval('document.querySelector("#review-ask").disabled && !document.querySelector("#review-save").disabled'));
   console.log(JSON.stringify({browser:browser.version,model,fixture:true,pinnedEvidence:digest,rows:8,
     direct:directMetrics,otari:otariMetrics,oauth:providers.oauth,appToken:router.appToken,peerRequests:peers.length,
     afterProviderFailure:{selectedCalls:1,automaticFallbackCalls:0},publisherCallsAfterDisconnect:publisherRequests.length}));
@@ -435,7 +468,7 @@ if(process.env.PALMER_LOCAL_DIRECT_BASE) test('measure paired self-hosted Palmer
         const status=await readText(page,'#review-status');
         const grounded=/External review verified against all eight fits/.test(status);
         if(grounded) {
-          const exported=await reviewedFile(page,path.join(root,variant.kind));
+          const exported=await reviewedFile(page,path.join(root,variant.kind),1+metrics.filter(row=>row.grounded).length);
           assert.deepEqual(exported.inference,{kind:variant.kind,model:localModel,origin:variant.base.origin});
           assert.equal(exported.source.sha256,digest);
           assert.deepEqual(exported.evidence.map(r=>[r.n,r.slope]),expectedFits);

@@ -61,7 +61,7 @@ body:has(.product-shell) > .utility-appearance { display: none; }
 .product-shell .product-navigation a strong { font-size: .975rem; font-weight: 600; }
 .product-shell[data-primary-product-zone] .product-navigation a[aria-current="page"] {
   background: var(--chosen); color: var(--selected);
-  box-shadow: inset 3px 0 var(--selected); border-radius: var(--radius-small);
+  box-shadow: none; border-radius: var(--radius-small);
 }
 .product-shell[data-primary-product-zone] .product-navigation a[aria-current="page"] .product-navigation-node {
   border-color: var(--surface); background: var(--selected); box-shadow: 0 0 0 1px var(--selected);
@@ -319,7 +319,7 @@ body:has(.product-shell) > .utility-appearance { display: none; }
   .continuities-filter-chips button, .blank-state-project-management button
 )[aria-pressed="true"] {
   border-color: var(--selected); color: var(--selected); background: var(--chosen);
-  box-shadow: inset 0 -2px var(--selected); font-weight: 600;
+  box-shadow: none; font-weight: 650;
 }
 .product-shell[data-primary-product-zone] :is(.blank-state-primary-action, [data-augnes-primary-action]:is(button,a)):not(:disabled) {
   position: relative;

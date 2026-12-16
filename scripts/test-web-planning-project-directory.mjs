@@ -217,9 +217,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(intake.json, '/public-projects.json?open=1');
       assert(page.includes(intake.message));
       const main = page.split(/<main\b[^>]*>/)[1];
-      const targets = [...main.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].slice(0,6).map(match => match[1]);
-      assert.deepEqual(targets, ['#your-work', entry.featured_example.url, entry.news_watch.html,
-        intake.html, entry.private_work.url, entry.evidence_review.study + '#review-study']);
+      const targets = html => [...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match => match[1]);
+      const activities = main.match(/<ul class="entry-routes"[^>]*>([^]*?)<\/ul>/)[1];
+      assert.deepEqual(targets(activities), [entry.evidence_review.study + '#review-study', entry.news_watch.html]);
+      for (const url of [entry.evidence_review.study + '#resume-review', entry.private_work.url, entry.featured_example.url,
+        intake.html]) assert(targets(main).includes(url), 'the entry still reaches ' + url);
       assert(main.includes('id="your-work"'));
       assert(page.includes(entry.description), 'the human and machine entry points describe the same public work');
       assert.equal(entry.private_work.sign_in, 'verified_email');
@@ -424,6 +426,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(entry.directory.html, directoryLink);
     assert.deepEqual(await (await visit(entry.directory.json)).json(), { projects: [], next: null });
     assert.equal(entry.requester_enrollment.status, 'check_after_sign_in');
+    assert((await (await visit(entry.news_watch.html)).text()).includes(entry.requester_enrollment.message),
+      'the public draft uses the current owner enrollment notice');
     const firstVisit = await visit(directoryLink);
     assert.equal(firstVisit.status, 200);
     assert.equal(firstVisit.headers.get('set-cookie'), null);
@@ -462,6 +466,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(article.includes('<a href="/projects">Workspace</a>'));
       const targets = [...article.matchAll(/id="observation-([^"]+)" href="#note-([^"]+)"/g)];
       assert(targets.length > 1, link + ' exposes its comparisons as navigable observations');
+      const visibleNotes = [...article.matchAll(/<details\b[^>]*\bopen\b[^>]*>\s*<summary>[^<]+<\/summary>\s*<p id="note-([^"]+)"/g)];
+      assert.deepEqual(visibleNotes.map(match => match[1]), targets.map(match => match[2]),
+        'every fragment has a readable, separately labelled note before scripts load');
       for (const [,observation,note] of targets) {
         assert.equal(observation,note);
         assert(article.includes('id="note-'+note+'"') && article.includes('href="#observation-'+observation+'"'));
@@ -489,6 +496,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
         const paused = await (await visit(entryLink)).json();
         assert.equal(paused.requester_enrollment.status, 'paused');
         assert((await (await visit('/')).text()).includes(paused.requester_enrollment.message));
+        assert((await (await visit(paused.news_watch.html)).text()).includes(paused.requester_enrollment.message),
+          'the public draft and home explain the same paused owner enrollment');
       }
     }
     await enterOwnerHost({ ...openEmailBeta, WORKSPACE_ID: 'unconfigured' });

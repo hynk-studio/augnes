@@ -230,6 +230,8 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
   await click(c,'exchange-new');await set(c,'exchange-message','필요한 테이블 수를 계산해 계획에 적어 주세요.');await pick(path.join(originalDir,name));
   const unsentWarning = await wouldWarn();
   assert.equal(await c.eval('sessionStorage.getItem(exchangeStoragePrefix+work)'), null);
+  const exchangeWork = await c.eval('work');
+  const saveStart = requests.length;
   await watchSaveResponse(true);
   await click(c,'exchange-submit');await settled(c);assert.equal(await c.eval("$('exchange-uncertain').hidden"),false);
   assert.equal(await c.eval("Object.keys(JSON.parse(sessionStorage.getItem(exchangeStoragePrefix+work)).files[0]).includes('data')"),false);
@@ -240,14 +242,21 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
   assert.equal(await c.eval('accessLost'),false);
   assert.deepEqual({unsent:unsentWarning, pending:await wouldWarn()}, {unsent:true, pending:true},
     'File exchange alone must protect both the unsent draft and its uncertain save.');
-  await watchSaveResponse(false); await reloadWithWarning(true);
-  // Wait for the saved URL to reopen. Selecting during startup would be
-  // ignored by the busy gate and would miss a second render of this head.
-  await wait(()=>c.eval("!!document.getElementById('exchange-list') && typeof busy!=='undefined' && !busy && saved?.revision===2"),
-    'automatic recovery from the saved address');
+  await watchSaveResponse(false);
+  const restoreStart = requests.length;
+  await reloadWithWarning(true);
+  // Check the automatic reopen before an explicit selection triggers a second read.
+  await wait(() => c.eval(`typeof busy !== 'undefined' && !busy &&
+    work === ${JSON.stringify(exchangeWork)} && location.hash === '#work=' + work &&
+    saved?.work_id === work && saved.revision === 2`), 'restore the pending exchange by work URL');
+  const workPath = '/api/work/' + exchangeWork;
+  assert.equal(requests.slice(restoreStart).filter(r => r.method === 'GET' && r.path === workPath).length, 1);
+  assert.equal(requests.slice(saveStart).filter(r => r.method === 'POST' && r.path === workPath + '/exchanges/save').length, 1);
+  assert.equal(await c.eval('sessionStorage.getItem(exchangeStoragePrefix+work)'), null);
   assert.match(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed at version 2/);
-  assert.equal(await c.eval('sessionStorage.getItem(exchangeStoragePrefix+work)'),null);
   await selectTask();
+  assert.equal(requests.slice(restoreStart).filter(r => r.method === 'GET' && r.path === workPath).length, 2);
+  assert.equal(requests.slice(saveStart).filter(r => r.method === 'POST' && r.path === workPath + '/exchanges/save').length, 1);
   assert.match(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed at version 2/);
   assert.equal(await wouldWarn(), false, 'Confirmed request clears the warning.');
   assert.match(await c.eval("$('exchange-list').textContent"),/Awaiting a return/);
