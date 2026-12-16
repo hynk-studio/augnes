@@ -1,6 +1,6 @@
 // Shared by the server-rendered local shell and the two web bundles.
 // Everything interpolated here is a build-time constant, never a URL or project value.
-const skins = [
+export const skins = [
   ['light', 'Augnes Light', 'Silver paper and indigo'],
   ['ink', 'Augnes Ink', 'Deep indigo for reading'],
   ['blue', 'Augnes Blue', 'Layered slate and sky blue'],
@@ -27,12 +27,13 @@ export function appearanceScript(surface: 'web' | 'local') {
     <button type="button">Done</button>`;
   return `(() => {
     const key = "augnes.${surface}.appearance.v1";
+    const choices = ${JSON.stringify(skins.map(([value]) => value))};
     const root = document.documentElement;
     const help = "Applies only in this browser at this ${surface === 'web' ? 'site' : 'local address'}.";
     let panel, temporary = false;
 
     function apply(value) {
-      const skin = value === 'ink' || value === 'blue' ? value : 'light';
+      const skin = choices.includes(value) ? value : 'light';
       root.dataset.skin = skin;
       if (!panel) return;
       for (const input of panel.querySelectorAll('input')) input.checked = input.value === skin;

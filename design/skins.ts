@@ -1,7 +1,9 @@
+import { skins } from './appearance';
+
 // A single stylesheet, embedded by the local layout and the web CSS endpoints.
 // Default and no-script rendering are always Light, independent of the OS palette.
 export const skinStyle = `
-:root {
+:root, [data-sample="light"] .appearance-swatch {
   color-scheme: light;
   --paper: #f1f1f4; --surface: #fcfcfe; --ink: #313249; --muted: #595c72;
   --title: #464760; --link: #535ba6; --focus: #5455b0; --soft: #e7e9f6;
@@ -19,7 +21,7 @@ export const skinStyle = `
   --body: Geist, "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
 }
-:root[data-skin="ink"], :root[data-skin="blue"] {
+:root[data-skin="ink"], :root[data-skin="blue"], [data-sample="ink"] .appearance-swatch {
   color-scheme: dark;
   --paper: #212330; --surface: #2d2f41; --ink: var(--desk-ink); --title: var(--ink);
   --muted: var(--desk-muted); --line: #51546b; --control-line: #969bb5;
@@ -28,7 +30,7 @@ export const skinStyle = `
   --success: var(--confirmed); --warning: #403629; --warning-line: #efca8d; --error: #ffadba;
   --action: #c2c7fa; --action-ink: #202238; --action-hover: #dadcff; --fold: #787fab;
 }
-:root[data-skin="blue"] {
+:root[data-skin="blue"], [data-sample="blue"] .appearance-swatch {
   --paper: #273239; --surface: #303d45; --ink: #eef4f7; --muted: #c1d1da;
   --link: #a7dbf8; --focus: #c6c7ff; --soft: #344d5e;
   --line: #526875; --control-line: #8ca9b9;
@@ -46,6 +48,9 @@ export const skinStyle = `
   --recess: inset 0 2px 5px #00050a4d, inset 0 -1px #e1f0f80e;
 }
 
+/* The browser default gray can disappear inside a dark field. */
+:where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
 /* The same compact trigger and native dialog on both surfaces. */
 button.appearance-button, .appearance-button .appearance-current { display: none; }
 :root[data-skin] button.appearance-button {
@@ -56,9 +61,7 @@ button.appearance-button, .appearance-button .appearance-current { display: none
   overflow-wrap: anywhere;
 }
 :root[data-skin] button.appearance-button:hover { color: var(--link); text-decoration: underline; text-underline-offset: .23em; }
-:root[data-skin="light"] [data-current="light"],
-:root[data-skin="ink"] [data-current="ink"],
-:root[data-skin="blue"] [data-current="blue"] {
+${skins.map(([value]) => `:root[data-skin="${value}"] .appearance-button [data-current="${value}"]`).join(', ')} {
   display: block; position: absolute; width: 1px; height: 1px;
   clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
@@ -93,9 +96,6 @@ dialog.appearance-dialog label:has(:focus-visible) input:focus-visible { outline
 dialog.appearance-dialog strong { font-weight: 620; }
 dialog.appearance-dialog small { display: block; font-size: .9rem; color: var(--muted); }
 dialog.appearance-dialog .appearance-swatch { width: 1.8rem; height: 1.8rem; }
-[data-sample="light"] .appearance-swatch { --paper: #f1f1f4; --action: #464760; --selected: #824060; }
-[data-sample="ink"] .appearance-swatch { --paper: #212330; --action: #c2c7fa; --selected: #e6aec7; }
-[data-sample="blue"] .appearance-swatch { --paper: #273239; --action: #a0d4ee; --selected: #ffc6dd; }
 dialog.appearance-dialog input { margin: 0; width: 1.15rem; height: 1.15rem; accent-color: var(--selected); }
 dialog.appearance-dialog p { margin: 1rem 0; font: 400 .9rem/1.5 var(--body); color: var(--muted); }
 dialog.appearance-dialog button {

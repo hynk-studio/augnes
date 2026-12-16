@@ -28,8 +28,12 @@ or Blue for a slate work surface with raised sheets and recessed tools.
   heading or cited row. Keep focus off the perimeter of long sections.
 - Use the indigo wordmark on Light and the white wordmark on Ink and Blue,
   with a text alternative. `--heading` uses Sora, `--body` Geist and `--mono`
-  IBM Plex Mono for numbers and technical IDs. The [bundled faces and their
-  licenses](../../apps/web_planning/assets/fonts) serve both apps. Korean
+  IBM Plex Mono for numbers and technical IDs. Both apps serve the same
+  unmodified local files. Keep each license with its font for distribution
+  ([Sora](../../apps/web_planning/assets/fonts/sora-OFL.txt),
+  [Geist](../../apps/web_planning/assets/fonts/geist-OFL.txt),
+  [IBM Plex Mono](../../apps/web_planning/assets/fonts/ibm-plex-mono-OFL.txt)
+  and local [Inter](../../app/fonts/Inter-OFL-1.1.txt)). Korean
   uses available system fonts including IBM Plex Sans KR where installed.
   Use relative sizes, allow labels and long identifiers to wrap, and keep
   the task and next action readable before optional detail.
@@ -51,8 +55,8 @@ or export field. If storage fails the choice lasts on the current page.
 
 On the web, use the [matching head and policy](../../apps/web_planning/src/web-appearance.ts).
 Static readers allow the exact inline initializer by hash. Interactive pages
-load the versioned same-origin file. Keep the existing route policy for other
-scripts and keep the trigger hidden when scripting is unavailable. Change the web
+load the versioned same-origin file. Keep the route policy for other scripts
+and hide the trigger when scripting is unavailable. Change the web
 stylesheet URL when a cached copy would be incompatible with new markup.
 
 Check all three choices with the same open draft and citation, on reload,

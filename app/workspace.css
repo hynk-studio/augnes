@@ -23,7 +23,6 @@ body:has(.product-shell) > .utility-appearance { display: none; }
 :where(h1, h2, h3, h4) { font-family: var(--heading); line-height: 1.3; letter-spacing: -.025em; }
 :where(code, pre, kbd, samp) { font-family: var(--mono); overflow-wrap: anywhere; }
 :where(input, select, textarea) { accent-color: var(--selected); }
-:where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
 :where(label, summary, button, a, th, td, dt, dd, h1, h2, h3, p) { overflow-wrap: anywhere; }
 :where(button, select, summary) { cursor: pointer; }
 :where(input:not([type=radio], [type=checkbox]), textarea, select) {
@@ -79,7 +78,7 @@ body:has(.product-shell) > .utility-appearance { display: none; }
 
 /* Keep the local reading order and the rail across project, review and utility routes. */
 @media (min-width: 1121px) {
-  html:has(.product-shell) { scroll-padding-top: max(76px, 4.75rem); }
+  html:has(.product-shell) { scroll-padding-top: max(76px, 4.75em); }
   .product-shell[data-primary-product-zone] {
     --bar-height: max(68px, 4.25rem);
     display: grid; grid-template-columns: 244px minmax(0, 1fr);
@@ -166,8 +165,10 @@ body:has(.product-shell) > .utility-appearance { display: none; }
 @media (max-width: 900px) {
   .product-shell-header { container: navigation / inline-size; }
   html:has(.continuities-guide-launcher) {
-    --dock-height: max(68px, 3.6rem);
-    scroll-padding-bottom: calc(var(--dock-height) + .5rem);
+    --dock-height: max(68px, 3rem);
+    /* Resolve against the enlarged root text. WebKit can otherwise retain
+       the initial rem size here while the dock grows with its contents. */
+    scroll-padding-bottom: max(84px, 5em);
   }
   .product-shell[data-primary-product-zone="blank-state"] {
     padding-bottom: calc(var(--dock-height, 68px) + .5rem);
