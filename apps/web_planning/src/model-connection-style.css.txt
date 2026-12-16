@@ -1,9 +1,29 @@
-.model-settings-page { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
-[data-model-connections] { margin-block: 1rem; padding: .8rem 1rem; border: 1px solid var(--line, #aeb1be); border-radius: .5rem; }
-[data-model-connections] > summary { font-weight: 650; cursor: pointer; }
+.public-page .model-settings-page { max-width: 68rem; }
+.model-options {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--gap); align-items: start;
+}
+.model-options section { container: model-status / inline-size; padding-block: var(--inset); }
+.model-options dl { grid-template-columns: 8rem minmax(0,1fr); gap: .75rem; font-size: 1rem; }
+.model-options section > a { display: inline-block; min-height: 44px; padding-block: .55rem; }
+.model-options [data-model-connections] {
+  background: var(--sheet); box-shadow: var(--rise); border: 0; margin: 0; padding: var(--inset);
+}
+.model-options [data-model-connections] > summary { font: 600 1.05rem/1.4 var(--heading); padding-inline: 0; }
+[data-model-connections] .actions { margin-block: .8rem 0; }
+[data-model-connections] p:empty { margin: 0; }
 [data-model-connections] label { display: block; margin-top: .8rem; }
 [data-model-connections] input, [data-model-connections] select { max-width: 100%; box-sizing: border-box; }
 [data-model-connections] input { width: min(32rem, 100%); }
 [data-model-connections] p, [data-model-connections] output { overflow-wrap: anywhere; }
 [data-model-connections] button { margin-block: .4rem; }
 [data-model-connections] [hidden] { display: none !important; }
+#review-agent #model-connections { scroll-margin-block-start: min(35vh, calc(4.5rem + var(--study-inset, 0px))); }
+@media (max-width: 52rem) {
+  .model-options { gap: 1rem; }
+  .model-options section { padding-block: 0; }
+}
+@container model-status (max-width: 21rem) {
+  .model-options dl { grid-template-columns: minmax(0,1fr); gap: .15rem; }
+  .model-options dt:not(:first-child) { margin-top: .65rem; }
+}

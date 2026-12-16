@@ -10,7 +10,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
   return `<section id="review-study" tabindex="-1" aria-labelledby="review-heading" data-revision="${escape(sourceRevision)}"
     data-model="${escape(model??'')}" data-peer="${escape(peerUrl??'')}">
     <div class="public-title"><h2 id="review-heading">Review the claims against the measurements</h2>
-      <a href="#review-file-input" id="resume-link" hidden>Open review JSON ↓</a></div>
+      <a href="#review-file-input" id="resume-link" hidden>Open review JSON ↓</a></div>
     <div class="review-scope">
       <p><strong>In this browser</strong> Check two draft claims against the original CSV. Compare two pooled slopes and six group slopes without a model.</p>
       <p><strong>In the published study</strong> A contributor proposed a separate test for the nine missing sex labels. <a href="#editorial-review">See how the editors used all 512 assignments</a>.</p>
@@ -23,8 +23,8 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           <p id="review-return" hidden></p>
           <div class="public-actions">
             <button id="review-recover" type="button" aria-describedby="review-return" hidden>Recover unsaved selection</button>
-            <button id="review-resume" class="primary" type="button" aria-describedby="review-choice" hidden>Resume saved selection</button>
             <button id="review-check" class="primary" type="button">Check the claims</button>
+            <button id="review-resume" type="button" aria-describedby="review-choice" hidden>Resume saved selection</button>
           </div>
           <p id="review-status" role="status" aria-live="polite"></p>
           <a id="review-jump" href="#review-current" hidden>Review your selection ↓</a>
@@ -33,8 +33,9 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
       <p id="review-fallback">If the review controls don’t load, <a href="#repeat">repeat the comparison from the CSV</a>.</p>
       <div id="review-agent" hidden>
         <h3>Optional agent review</h3>
-        ${modelConnectionSettings()}
-        <div id="review-model-option" hidden><p id="review-route" aria-live="polite"></p>
+        ${modelConnectionSettings(model)}
+        <p id="review-route" role="status">Loading model options. Browser checks need no model.</p>
+        <div id="review-model-option" hidden>
           ${peerUrl?'<p>The browser asks before contacting the reviewing site.</p>':''}
           <button id="review-ask" type="button" aria-describedby="review-route" disabled>Ask an agent to review</button></div>
         <details id="review-run" hidden><summary>Agent activity</summary><ol id="review-events"></ol></details>
@@ -55,13 +56,15 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
         </div>
         <fieldset id="review-selection" tabindex="-1" aria-label="Claims to save"><div id="review-proposals"></div></fieldset>
         <p id="review-save-help" class="hint"></p>
-        <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save reviewed comparison</button>
+        <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save review</button>
       </div>
     </div>
     <div class="review-handoff">
       <div id="review-interactive" hidden>
         <h3 id="resume-review" tabindex="-1">Saved review and files</h3>
         <p id="review-receipt" role="status" tabindex="-1"></p>
+        <button id="resume-here" class="primary" type="button" aria-describedby="review-receipt" hidden>Resume saved selection</button>
+        <a id="start-review" href="#review-study">Check the two claims</a>
         <div id="review-saved" hidden>
           <details>
             <summary id="review-saved-title">View saved review</summary>
@@ -77,7 +80,10 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
               <p id="review-saved-source"></p><p id="review-saved-method"></p>
             </details>
           </details>
-          <button id="review-download" type="button" aria-describedby="review-download-scope">Download review JSON</button>
+          <div class="public-actions">
+            <button id="review-download" type="button" aria-describedby="review-download-scope">Download review JSON</button>
+            <button id="review-confirm" type="button">Check saved version</button>
+          </div>
           <p id="review-download-scope" class="hint" hidden></p>
           <p>Send the saved JSON with this <a href="${studyPath}#review-file-input">link to open the file</a>.</p>
           <p role="status" id="review-download-status"></p></div>
@@ -94,6 +100,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
               <p id="review-file-source" tabindex="-1"></p><p id="review-file-method"></p><p id="review-file-reviewer"></p>
             </details>
             <div id="review-file-evidence"></div><ul id="review-file-claims" tabindex="-1" aria-label="Claims in the file"></ul><p id="review-file-next"></p>
+            ${recipient ? '<button type="button" id="review-file-continue" hidden>Draft from the file’s question in a new tab</button><p id="review-file-transfer" role="status"></p>' : ''}
             <a href="#review-study">Make your own comparison</a></div></details>
         <dialog id="review-consent" aria-labelledby="review-consent-title"><h3 id="review-consent-title">Allow this external contact?</h3>
           <p id="review-consent-purpose"></p><p id="review-consent-destination"></p>
@@ -102,9 +109,16 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           <button id="review-allow" type="button">Allow once</button><button id="review-allow-run" type="button">Allow for this review</button></div></dialog>
       </div>
       <div class="review-continue">
-        <h3>Continue the work</h3>
+        <h3>Follow the next question</h3>
+        ${recipient ? '<p id="review-origin" class="record-context">Published study</p>' : ''}
         <dl id="review-followup"><dt>Next question</dt><dd id="review-next">${escape(nextQuestion)}</dd>
           <dt>Recheck when</dt><dd id="review-recheck">${escape(recheckWhen)}</dd></dl>
+        ${recipient?`<p id="review-draft-info">Check the claims and select one to carry this question into News Watch, or start a blank Markdown draft in a new tab.</p>
+        <div class="public-actions">
+          <button id="review-continue" type="button" class="primary" aria-describedby="review-origin review-draft-info" hidden>Continue with this question</button>
+          <a id="review-blank" href="${newsWatchPath}" target="_blank" rel="noopener">Start a blank draft</a>
+        </div>
+        <p role="status" id="review-transfer"></p>`:''}
         ${projectEntryEnabled(env)?`<details id="review-project"><summary>Take a review into an existing project</summary>
           <p>You need permission to edit the saved work. Reviews don’t sync to your account.</p>
           <ol><li>Download the review JSON or use the file you received.</li>
@@ -117,7 +131,6 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
             The local importer accepts selected current text and Markdown attachments. The review JSON itself opens here in a browser.
             ${localTransfer}.</p>
         </details>`:''}
-        ${recipient?`<p><a href="${newsWatchPath}">Start a News Watch draft</a> with a question, a source and the next check. Save it as Markdown on your device.</p>`:''}
         <p><a href="/agentic/agent-manifest.json" type="application/json">Agent network definition</a></p>
       </div>
     </div>

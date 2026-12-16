@@ -7,15 +7,18 @@ import {OTARI_BASES, OTARI_MODEL} from '/model-connections/otari.js';
 const connections = Object.freeze({current, subscribe});
 const bound = new WeakSet();
 
-export function bindModelConnectionSettings(root = document) {
+export function bindModelConnectionSettings(root = document, onEdit = () => {}) {
   const panel = root.querySelector('[data-model-connections]');
   if (!panel || bound.has(panel)) return connections;
   bound.add(panel);
   const doc = panel.ownerDocument;
   const field = id => panel.querySelector('#model-connection-' + id);
   const preferences = panel.dataset.modelConnections === 'preferences';
+  const study = doc.getElementById('model-connection-study');
+  const siteModel = panel.dataset.siteModel;
   const kind = field('kind'), region = field('region'), url = field('url'), model = field('model');
   const key = field('key'), apply = field('apply'), forget = field('disconnect');
+  const revert = field('revert');
   const authorize = field('connect-otari'), cancel = field('cancel'), status = field('status');
   const permitted = new Set((doc.querySelector('meta[name="augnes-model-origins"]')?.content ?? '').split(/\s+/).filter(Boolean));
   for (const origin of permitted) {
@@ -24,10 +27,17 @@ export function bindModelConnectionSettings(root = document) {
     field('origins').append(item);
   }
   let pending = false;
+  let editing = false;
+  let unapplied = false;
   let attempt = 0;
 
   function hosted() { return kind.value === 'otari' && region.value !== 'custom'; }
   function clearKey() { if (key) key.value = ''; }
+
+  function clearFeedback() {
+    unapplied = false;
+    status.textContent = '';
+  }
 
   function destination() {
     if (hosted()) {
@@ -38,15 +48,28 @@ export function bindModelConnectionSettings(root = document) {
     catch { return ''; }
   }
 
+  function differsFrom(saved) {
+    if (!saved) return kind.value !== 'site';
+    if (kind.value !== saved.kind || model.value.trim() !== saved.model) return true;
+    if (saved.kind === 'otari' && region.value !== saved.region) return true;
+    return !hosted() && url.value.trim() !== saved.baseURL;
+  }
+
   function renderFields() {
     const personal = kind.value !== 'site';
+    const saved = profile();
+    // Until a change is applied, the previously authorized route still owns
+    // the call. Don't let a different destination or payer appear actionable.
+    const changed = pending || unapplied || differsFrom(saved) || Boolean(key?.value);
     const origin = personal ? destination() : '';
     const hasModel = Boolean(model.value.trim());
     const ready = Boolean(origin && hasModel);
     field('personal').hidden = !personal;
     field('otari-fields').hidden = kind.value !== 'otari';
     field('base-fields').hidden = hosted();
-    forget.hidden = !profile();
+    apply.parentElement.hidden = !personal && !saved;
+    forget.hidden = !saved || changed;
+    revert.hidden = !changed || pending;
     if (key) {
       key.disabled = !ready || pending;
       field('key-label').textContent = hosted() ? 'Or use an Otari API key' : 'Connection key';
@@ -54,18 +77,31 @@ export function bindModelConnectionSettings(root = document) {
       authorize.disabled = !ready || pending;
       cancel.hidden = !pending;
     }
-    apply.disabled = personal && (!ready || pending || (!preferences && !key.value.trim()));
-    if (!preferences) {
-      apply.textContent = personal ? 'Use this key' : 'Use Augnes default';
-    }
+    const choice = current();
+    const connected = choice && choice.kind !== 'unavailable';
+    const clear = connected ? 'Disconnect' : 'Clear preference';
+    forget.textContent = clear + (siteModel ? ' and use site default' : '');
+    apply.disabled = !changed || pending || personal && (!ready || (!preferences && !key.value.trim()));
+    if (!personal) apply.textContent = siteModel ? 'Use site default' : clear;
+    else if (preferences) apply.textContent = ready && !changed ? 'Saved' : 'Save preference';
+    else apply.textContent = 'Use this key';
     const preview = field('destination');
-    if (!personal) preview.textContent = 'Augnes pays for its configured default model.';
-    else if (!origin) {
+    if (!personal && saved) {
+      preview.textContent = siteModel
+        ? 'Clears your personal choice. Augnes pays for requests to ' + siteModel + ', subject to usage limits.'
+        : 'Clears your personal choice. Only browser checks will be available.';
+    } else if (!personal || (connected && !changed)) {
+      preview.textContent = preferences ? 'Only your preference is saved in this tab. Connect a key on the page where you use it.' : '';
+    } else if (!origin) {
       preview.textContent = hosted() ? 'This Otari region is unavailable on this site.'
         : 'Enter a public HTTPS API base URL or a configured API origin to continue.';
     } else {
       const payer = kind.value === 'otari' ? 'your Otari workspace' : 'your API account';
-      preview.textContent = 'With this selection, model requests go to ' + origin + ' and use ' + payer + '.';
+      preview.textContent = 'Requests to ' + origin + ' use ' + payer + '.';
+    }
+    if (editing !== changed) {
+      editing = changed;
+      onEdit(editing);
     }
   }
 
@@ -89,15 +125,17 @@ export function bindModelConnectionSettings(root = document) {
     renderFields();
   }
 
-  function showCurrent(choice) {
+  function showCurrent() {
     const saved = profile();
+    clearFeedback();
     loadFields(saved);
-    if (!saved) status.textContent = 'Augnes default selected.';
-    else if (!saved.model || !saved.origin) status.textContent = 'Choose a model connection again, or return to the Augnes default.';
-    else if (preferences) status.textContent = 'This tab will use ' + saved.model + ' at ' + saved.origin + ' after authorization.';
-    else if (!choice || choice.kind === 'unavailable') {
-      status.textContent = 'Reconnect ' + saved.model + ' at ' + saved.origin + ' to use it on this page.';
-    } else status.textContent = 'Selected ' + choice.model + ' at ' + choice.origin + ' for this page.';
+    if (!preferences) return;
+    const summary = doc.getElementById('model-connection-current');
+    if (!saved) summary.textContent = !study ? 'None connected.'
+      : siteModel ? 'None connected. Agent requests use the site default.' : 'None connected. Agent review requires a personal model.';
+    else if (!saved.model || !saved.origin) summary.textContent = 'Preference unavailable. Choose again or clear the preference.';
+    else summary.textContent = saved.model + ' at ' + saved.origin + ' is saved for this tab.'
+      + (study ? ' Authorize it on the study page before asking an agent.' : '');
   }
 
   function stopPending() {
@@ -110,12 +148,14 @@ export function bindModelConnectionSettings(root = document) {
 
   kind.addEventListener('change', () => {
     stopPending();
+    clearFeedback();
     const saved = profile();
     const next = kind.value;
     loadFields(saved?.kind === next ? saved : {kind:next, model:next === 'otari' ? OTARI_MODEL : ''});
   });
   region.addEventListener('change', () => {
     stopPending();
+    clearFeedback();
     const saved = profile();
     const next = region.value;
     loadFields(saved?.kind === 'otari' && saved.region === next ? saved :
@@ -124,17 +164,25 @@ export function bindModelConnectionSettings(root = document) {
   for (const input of [url, model]) {
     input.addEventListener('input', () => {
       stopPending();
+      clearFeedback();
       clearKey();
       renderFields();
     });
   }
-  key?.addEventListener('input', renderFields);
+  key?.addEventListener('input', () => {
+    clearFeedback();
+    renderFields();
+  });
+  revert.addEventListener('click', () => {
+    showCurrent();
+    kind.focus();
+  });
 
   apply.addEventListener('click', () => {
     if (apply.disabled) return;
     stopPending();
     try {
-      if (kind.value === 'site') { disconnect(); return; }
+      if (kind.value === 'site') { disconnect(); kind.focus(); return; }
       const settings = selectedProfile();
       if (preferences) rememberProfile(settings);
       else {
@@ -143,6 +191,8 @@ export function bindModelConnectionSettings(root = document) {
         else selectDirect({...selection, credential:key.value});
       }
     } catch (error) {
+      // Clearing an invalid replacement key must not silently re-enable the old one.
+      unapplied = true;
       status.textContent = error.message || 'Check the model, destination and connection key.';
     } finally {
       clearKey();
@@ -152,6 +202,7 @@ export function bindModelConnectionSettings(root = document) {
   forget.addEventListener('click', () => {
     stopPending();
     disconnect();
+    kind.focus();
   });
 
   authorize?.addEventListener('click', async () => {
@@ -164,7 +215,10 @@ export function bindModelConnectionSettings(root = document) {
     try {
       await connectOtari({region:region.value, model:model.value.trim()});
     } catch (error) {
-      if (attempt === id) status.textContent = error.message || 'Otari authorization did not finish.';
+      if (attempt === id) {
+        unapplied = true;
+        status.textContent = error.message || 'Otari authorization did not finish.';
+      }
     } finally {
       if (attempt === id) { pending = false; renderFields(); }
     }
@@ -183,6 +237,7 @@ export function bindModelConnectionSettings(root = document) {
   subscribe(showCurrent);
   field('fields').hidden = false;
   field('fields').disabled = false;
+  if (study) study.hidden = false;
   return connections;
 }
 

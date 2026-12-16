@@ -3,7 +3,7 @@ const newsRuleSource = 'News Watch editorial rules';
 const ordinaryWritingLabel = $('authored-text').labels[0].textContent;
 let newsDesk = null, newsDeskId = null, newsApplication = null;
 let editingNewsArticle = false;
-let newsDraft = null;
+let newsDraft = null, restoreNewsFocus = null;
 const newsFormat = JSON.parse(newsDialog.dataset.draftFormat);
 
 function setNewsWritingLabel() {
@@ -41,10 +41,11 @@ function displayNewsDesk(result) {
   $('news-watch-retry').hidden = true;
   if (!desk) return;
   const rules = newsRuleNotes(desk);
-  $('news-watch-revision').textContent = 'Editorial rules · revision '+desk.revision;
+  $('news-watch-revision').textContent = 'Saved editorial rules · revision '+desk.revision;
   $('news-watch-saved-rules').textContent = rules.length === 1 ? rules[0].bounded_summary :
     'To start an article, keep one context note with the attribution “'+newsRuleSource+'” in this work.';
   $('news-watch-story').hidden = rules.length !== 1;
+  showNewsArticleState();
 }
 
 async function readNewsDesk() {
@@ -71,7 +72,7 @@ async function readNewsDesk() {
     } else if (pendingApplication && !newsDesk) {
       newsStatus('The earlier rules were erased. Review the settings before applying a new copy.');
     } else {
-      newsStatus(newsDesk ? 'Project copy is saved.' : '');
+      newsStatus('');
     }
     if (!newsDesk && !newsApplication) $('news-watch-coverage').focus();
     else if (newsDesk && !$('news-watch-story').hidden) $('news-watch-title').focus();
@@ -190,7 +191,7 @@ async function applyNewsWatch() {
     if (!result.desk || result.desk_id !== newsApplication.desk_id) throw Error('news_watch_read_invalid');
     displayNewsDesk(result);
     newsApplication = null;
-    newsStatus('Editorial rules saved. Start your first article below.');
+    newsStatus('');
     if (newsDialog.open) $('news-watch-title').focus();
     await list();
   } catch (error) {
@@ -221,6 +222,9 @@ function newsArticleContext(locators) {
     context.append(recordNoteLink(label+' · revision '+locator.revision,locator));
   }
   const save = recordElement('button','Save article');
+  save.id = 'news-watch-save';
+  save.className = 'primary';
+  save.setAttribute('aria-describedby','saved-label');
   save.type = 'submit'; save.setAttribute('form','work-form');
   context.append(save);
   const entry = recordElement('button','Review statistical sentences');
@@ -235,6 +239,25 @@ function newsArticleContext(locators) {
   };
   context.append(entry);
   context.hidden = false;
+  showNewsSaveState();
+}
+
+function showNewsSaveState() {
+  const submit = $('news-watch-save'), bottom = $('save');
+  // The editor owns the bottom button's locks (e.g. erased work). Suppress
+  // its duplicate action when the saved article has no edits.
+  bottom.hidden = !!submit && !!saved && !dirty;
+  if (!submit) {
+    if (bottom.textContent !== 'Save') bottom.textContent = 'Save';
+    return;
+  }
+  const state = !$('uncertain').hidden ? 'Save unconfirmed' :
+    pending ? 'Saving…' : saved && !dirty ? 'Saved' : '';
+  const label = state || 'Save article';
+  for (const button of [submit, $('news-sentence-save'), bottom]) {
+    if (button !== bottom) button.disabled = !!state || bottom.disabled;
+    if (button.textContent !== label) button.textContent = label;
+  }
 }
 
 function newsRulesField(desk) {
@@ -300,9 +323,54 @@ function newsDraftSections(text) {
   return values;
 }
 
+// A file and its suggestions can be selected again. Only changes made here
+// need protecting. A manually entered title survives removing or replacing a file.
+function newsNotesEdited() {
+  return !!newsDraft && ($('news-watch-draft-quote').checked ||
+    ['source','judgment','trigger'].some(key =>
+      $('news-watch-draft-'+key).value.trim() !== (newsDraft.sections?.[key] ?? '')));
+}
+
+function newsArticleEdited() {
+  const title = $('news-watch-title');
+  return newsNotesEdited() || (!!title.value.trim() && title.value.trim() !== title.dataset.suggested);
+}
+
+function newsWatchUnsaved() {
+  if (newsApplication) return true;
+  if (!newsDialog.open && !restoreNewsFocus) return false;
+  return newsArticleEdited() || (!$('news-watch-setup').hidden &&
+    [...$('news-watch-settings').querySelectorAll('[required]')].some(input => input.value !== input.defaultValue));
+}
+
+function showNewsArticleState() {
+  const state = $('news-watch-article-status'), edited = newsArticleEdited();
+  const text = !newsDialog.open || $('news-watch-desk').hidden || $('news-watch-story').hidden ? '' :
+    edited ? 'Unsaved article edits' : newsDraft ? 'Local preview' : 'New article';
+  if (state.textContent !== text) state.textContent = text;
+  state.classList.toggle('edited',edited);
+}
+
+function confirmLeavingNewsWatch() {
+  if (newsApplication || !newsWatchUnsaved()) return true;
+  if (newsArticleEdited()) return confirm('Discard unsaved article edits?'+(newsDraft ? ' The original file stays on this device.' : ''));
+  if (!confirm('Discard your edits to the editorial rules?')) return false;
+  $('news-watch-setup').reset();
+  return true;
+}
+
+function clearNewsWatchAccess() {
+  clearNewsDraft();
+  $('news-watch-title').value = '';
+  newsDesk = newsDeskId = newsApplication = restoreNewsFocus = null;
+  editingNewsArticle = false;
+  if (newsDialog.open) newsDialog.close();
+  newsDialog.replaceChildren();
+}
+
 function clearNewsDraft(keepPicker = false) {
   const picker = $('news-watch-draft-file'), title = $('news-watch-title');
-  if (title.dataset.suggested === title.value) title.value = '';
+  if (title.dataset.suggested === title.value.trim()) title.value = '';
   delete title.dataset.suggested;
   if (!keepPicker) picker.value = '';
   picker.setCustomValidity('');
@@ -317,13 +385,30 @@ function clearNewsDraft(keepPicker = false) {
   $('news-watch-draft-clear').hidden = true;
   $('news-watch-draft-original').textContent = '';
   $('news-watch-draft-status').textContent = '';
+  if (!keepPicker) showNewsArticleState();
+}
+
+function removeNewsDraft() {
+  if (newsNotesEdited() && !confirm('Remove this file and discard your unsaved article notes?')) return false;
+  clearNewsDraft();
+  $('news-watch-draft-file').focus();
+  return true;
 }
 
 async function chooseNewsDraft() {
   const picker = $('news-watch-draft-file'), file = picker.files[0];
-  clearNewsDraft(true);
-  if (!file) return;
   const message = $('news-watch-draft-status');
+  // The browser has already changed the file input. Keep the reviewed bytes
+  // and restore their matching selection if the new file is rejected.
+  function keepPrevious(reason) {
+    picker.files = newsDraft.files;
+    picker.setCustomValidity('');
+    message.textContent = reason+' Still using '+newsDraft.name+'.';
+  }
+  if (!file) {
+    if (!removeNewsDraft()) keepPrevious('Notes retained.');
+    return;
+  }
   $('news-watch-draft-clear').hidden = false;
   picker.setCustomValidity('Wait for the local draft preview.');
   message.textContent = 'Reading the file on this device…';
@@ -339,20 +424,32 @@ async function chooseNewsDraft() {
     if (!readableWriting(text)) throw Error('Choose a UTF-8 Markdown text file.');
     const sections = newsDraftSections(text);
     if (source.name.toLowerCase() === 'article.md') source.name = 'article-original.md';
-    newsDraft = {name:file.name, source, text, sections};
+    if (newsNotesEdited() && !confirm('Replace this file and discard your unsaved article notes?'))
+      return keepPrevious('Notes retained.');
+    clearNewsDraft(true);
+    newsDraft = {name:file.name, files:picker.files, source, text, sections};
+    $('news-watch-draft-clear').hidden = false;
     $('news-watch-draft-original').textContent = text;
     const title = $('news-watch-title'), question = sections?.question?.replace(/\s+/g,' ') ?? '';
     if (!title.value && question.length <= title.maxLength) title.dataset.suggested = title.value = question;
-    for (const key of ['source','trigger']) $('news-watch-draft-'+key).value = sections?.[key] ?? '';
     $('news-watch-draft-review').disabled = $('news-watch-draft-review').hidden = false;
-    const guidance = sections && Object.values(sections).some(Boolean) ? 'Review the suggested fields below.' :
-      'Choose the relevant passages from the original or enter your own notes.';
-    message.textContent = guidance +
-      (file.name !== source.name ? ' The original will be attached as '+source.name+' so article.md can be edited.' : ' The original will be attached as '+source.name+'.');
+    for (const key of ['source','trigger']) {
+      const note = $('news-watch-draft-'+key);
+      note.value = sections?.[key] ?? '';
+      note.scrollTop = 0;
+    }
+    const oversized = ['source','trigger'].some(key => [...(sections?.[key] ?? '')].length > 2000);
+    const guidance = oversized ? 'Choose shorter excerpts for notes over 2,000 characters.' :
+      sections && Object.values(sections).some(Boolean) ? 'Review the suggested notes.' :
+      'Select passages from the original or enter your own notes.';
+    const titleHint = !title.value && question.length > title.maxLength ? ' Enter a title of up to '+title.maxLength+' characters.' : '';
+    message.textContent = guidance+titleHint+' The original will be saved as '+source.name+'.';
     picker.setCustomValidity('');
+    showNewsArticleState();
   } catch (error) {
     if (!current()) return;
     const detail = error instanceof TypeError ? 'Choose a readable UTF-8 Markdown file.' : error.message;
+    if (newsDraft) return keepPrevious(detail);
     picker.setCustomValidity(detail);
     message.textContent = detail;
   }
@@ -421,7 +518,8 @@ async function startNewsArticle() {
   }
   const title = $('news-watch-title').value.trim();
   if (!title) { $('news-watch-title').value = ''; $('news-watch-title').reportValidity(); return; }
-  if ($('news-watch-draft-file').files.length && !file) return;
+  const picker = $('news-watch-draft-file');
+  if (!picker.validity.valid || picker.files[0] !== file?.files[0]) return;
   const notes = file ? newsDraftNotes(file,title,desk.author_ref) : [];
   if (!notes) return;
   const hasDraftSource = file && !!$('news-watch-draft-source').value.trim();
@@ -433,7 +531,11 @@ async function startNewsArticle() {
     newsStatus('The rules and draft exceed the eight-note limit. Review the selected notes before creating this article.');
     return;
   }
-  if (!mayLeave()) return;
+  if (!mayLeave()) {
+    newsStatus('Your inputs are still here. Finish the open work before starting another article.');
+    focusWorkSection($('news-watch-status'));
+    return;
+  }
   newsDialog.close();
   work = null;
   const edits = inputEpoch;
@@ -460,28 +562,59 @@ async function startNewsArticle() {
     newsOriginal = file.source;
     selectedFiles.push({...newsOriginal});
   }
-  addAuthored('article.md','report',file?.source.data ?? '',file?.text ?? '');
+  addAuthored('article.md','report',file?.source.data ?? '',file?.text ?? '',
+    file ? 'Editable copy in this tab. Save article keeps the original too.' : 'Unsaved article in this tab.');
+  $('authored-text').setSelectionRange(0,0);
+  $('authored-text').scrollTop = 0;
   $('editor-title').textContent = title;
   $('news-watch-title').value = '';
-  status(file ? 'Article and original prepared. Review them and choose Save article.' : 'Article draft opened. Write your article and choose Save article.');
+  status(file ? 'Article and original ready in this tab. Choose Save article to store them in the project.' :
+    'Article ready in this tab. Write your article and choose Save article to store it in the project.');
 }
 
 $('news-watch-draft-file').onchange = chooseNewsDraft;
-$('news-watch-draft-clear').onclick = () => { clearNewsDraft(); $('news-watch-draft-file').focus(); };
+$('news-watch-draft-clear').onclick = removeNewsDraft;
+$('news-watch-story').oninput = showNewsArticleState;
 $('news-watch-draft-review').oninput = () => {
   for (const key of ['source','judgment','trigger']) $('news-watch-draft-'+key).setCustomValidity('');
 };
-newsDialog.addEventListener('close', () => { if (!accessLost && !newsDialog.open) clearNewsDraft(); });
+newsDialog.addEventListener('cancel', event => {
+  if (confirmLeavingNewsWatch()) return;
+  // Browsers can issue a non-cancelable close request. A declined discard
+  // still owns the preview, even if the dialog must close and reopen.
+  if (event.cancelable) event.preventDefault();
+  else restoreNewsFocus = document.activeElement;
+});
+newsDialog.addEventListener('close', () => {
+  if (accessLost || newsDialog.open) return;
+  if (restoreNewsFocus) {
+    newsDialog.showModal();
+    restoreNewsFocus.focus();
+    restoreNewsFocus = null;
+    return;
+  }
+  $('news-watch-title').value = '';
+  clearNewsDraft();
+});
 $('project-templates-open').onclick = () => run(() => openNewsWatchTemplate());
 $('choose-news-watch').onclick = $('news-watch-recheck').onclick = () => run(readNewsDesk);
-$('news-watch-close').onclick = () => newsDialog.close();
+$('news-watch-close').onclick = () => { if (confirmLeavingNewsWatch()) newsDialog.close(); };
 $('news-watch-setup').onsubmit = event => { event.preventDefault(); run(applyNewsWatch); };
 $('news-watch-retry').onclick = () => run(applyNewsWatch);
 $('news-watch-story').onsubmit = event => { event.preventDefault(); run(startNewsArticle); };
 $('news-watch-edit').onclick = () => run(async () => {
   const desk = newsDesk;
-  if (!desk) return;
-  newsDialog.close();
-  await openWork(desk.work_id);
-  if (saved?.work_id === desk.work_id) (newsRulesField(saved) ?? $('add-note')).focus();
+  if (!desk || !confirmLeavingNewsWatch()) return;
+  const before = inputEpoch;
+  try {
+    const opened = await openWork(desk.work_id);
+    if (!opened || accessLost || !newsDialog.open || before !== inputEpoch) return;
+    newsDialog.close();
+    if (saved?.work_id === desk.work_id) (newsRulesField(saved) ?? $('add-note')).focus();
+  } finally {
+    if (!accessLost && newsDialog.open && before === inputEpoch) {
+      newsStatus('The rules editor did not open. Your article inputs are still here.');
+      focusWorkSection($('news-watch-status'));
+    }
+  }
 });

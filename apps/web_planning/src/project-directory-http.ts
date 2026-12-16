@@ -1,3 +1,4 @@
+import { navigationPolicy } from './public-navigation';
 import { readerPolicy } from './web-appearance';
 import { emailApplicantMode, requestOrigin, sharedHomeEnabled, type Environment } from './access';
 import { betaEnabled } from './beta-enrollment';
@@ -32,17 +33,21 @@ export const browseDirectoryLink = `<section aria-label="Public projects">
   · <a href="${directoryLinks.json}" type="application/json">Project directory (JSON)</a></p>
   <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide on GitHub</a></p></section>`;
 
+function enrollmentNotice(env: Environment) {
+  return betaEnabled(env) ? (env.BETA_ENROLLMENT === 'open'
+    ? { status: 'check_after_sign_in', message: 'Sign in to check whether a place is available for a new private project.' }
+    : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
+}
+
 export async function publicEntry(env: Environment) {
   const directory = directoryEnabled(env) ? directoryLinks : null;
   const status = directory ? await listedRequestStatus(env) : null;
-  const enrollment = betaEnabled(env) ? (env.BETA_ENROLLMENT === 'open'
-    ? { status: 'check_after_sign_in', message: 'Sign in to check whether a place is available for a new private project.' }
-    : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
+  const enrollment = enrollmentNotice(env);
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
     assistant_connections: { url: connectionCatalogPath },
     title: 'Trace decisions to their evidence.',
-    description: 'Augnes helps people and agents record decisions and resume work. Without signing in, you can check claims, save a review in this browser and pass it on as a file.',
+    description: 'Check a claim against its source, record your judgment and leave a question for the next person or agent to follow.',
     news_watch: newsWatchDraft,
     featured_example: featuredResearchExample, examples: publicResearchExamples, directory, evidence_review:reviewDiscovery,
     open_requests: status ? { status, message: intakeMessages[status],
@@ -58,9 +63,9 @@ const headers = {
   'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-function readResponse(request:Request, value:string, type:string, status=200) {
+function readResponse(request:Request, value:string, type:string, status=200, navigation=false) {
   return new Response(request.method==='HEAD' ? null : value, {status,headers:{...headers,'Content-Type':type,
-    ...(type.startsWith('text/html') ? {'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy} : {})}});
+    ...(type.startsWith('text/html') ? {'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy + (navigation ? navigationPolicy : '')} : {})}});
 }
 function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
@@ -83,7 +88,7 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
     const catalogue=await publicExplore(env,params,recipient);
     if(json)return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
     const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined);
-    const response=readResponse(request,html,'text/html; charset=utf-8');
+    const response=readResponse(request,html,'text/html; charset=utf-8',200,true);
     const query=params.toString();
     response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
     return response;
@@ -134,7 +139,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     return entry;
   }
   if (recipient) {
-    const draft = newsWatchDraftResponse(request, url, headers);
+    const draft = newsWatchDraftResponse(request, url, headers, enrollmentNotice(env)?.message);
     if (draft) return draft;
   }
   if(url.pathname==='/auth/style.css' && request.method==='GET')
@@ -142,7 +147,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   const page=publicResearchPages.get(url.pathname);
   if(page) {
     if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
-    const response=readResponse(request,page(env,recipient,palmerPlot),'text/html; charset=utf-8');
+    const response=readResponse(request,page(env,recipient,palmerPlot),'text/html; charset=utf-8',200,true);
     if(url.pathname===studyPath) {
       const peer=reviewConfiguration(env).peerUrl;
       response.headers.set('Content-Security-Policy',headers['Content-Security-Policy']+modelPageSources(env,peer));

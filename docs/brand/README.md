@@ -38,6 +38,27 @@ or Blue for a slate work surface with raised sheets and recessed tools.
   Use relative sizes, allow labels and long identifiers to wrap, and keep
   the task and next action readable before optional detail.
 
+## Interaction and navigation
+
+- Group the task heading, prerequisites, action and result. Use a larger gap
+  between tasks than between a control and its help. Reserve recessed surfaces
+  for material being inspected and use an open layout for ordinary choices.
+- Underline links inside prose. Use weight, a quiet hover background and
+  a close arrow on standalone actions. Keep the last word and its arrow on
+  one line. Only put an indicator at the far edge when the entire row opens.
+  Preserve the full target and visible keyboard focus.
+- Use one persistent cue alongside color. A radio button identifies the
+  current **Light**, **Ink** or **Blue** choice. The focus ring follows the
+  keyboard. A cited row has a pointer and matching interpretation. Keep
+  inspection feedback distinct from a confirmed save.
+- Name the destination and the effect. A file download is a request.
+  Distinguish edits in the tab, a browser review, a prepared article and a
+  confirmed project revision. Offer a separate check for uncertain results.
+- Use **Augnes** for the home tab. Lead other titles with a short task or
+  study label. Avoid exposing private names, prompts or notes. Use the
+  [wedge icon](../../app/favicon.ico) at the site root and keep its 16px and
+  32px representations legible on both light and dark tab strips.
+
 ## Integration and checks
 
 The [web shell](../../apps/web_planning/src/workspace-style.ts) and
@@ -54,8 +75,10 @@ A different address or profile has its own choice. There is no account, project
 or export field. If storage fails the choice lasts on the current page.
 
 On the web, use the [matching head and policy](../../apps/web_planning/src/web-appearance.ts).
-Static readers allow the exact inline initializer by hash. Interactive pages
-load the versioned same-origin file. Keep the route policy for other scripts
+Static readers allow the exact inline initializer by hash. Explore and
+static studies also allow the exact [reading navigation](../../apps/web_planning/src/public-navigation.ts)
+hash. Interactive pages load the corresponding versioned same-origin files.
+Keep the route policy for other scripts
 and hide the trigger when scripting is unavailable. Change the web
 stylesheet URL when a cached copy would be incompatible with new markup.
 

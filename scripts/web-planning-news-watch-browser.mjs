@@ -25,7 +25,7 @@ async function checkPublicDraft(browser, server, origin) {
     question: '강변역은 언제 문을 여나?',
     source: 'Transit bulletin, 8 Dec, §2\nTable A & its footnote. https://bulletin.example.test/dec-8',
     trigger: 'Check the 18 Dec timetable for a change.',
-    filename: draft.filename,
+    filename: await page.eval('document.querySelector("#edition").dataset.filename'),
   };
   const json = {
     question: 'Which river gauges are reporting observations?',
@@ -39,7 +39,23 @@ async function checkPublicDraft(browser, server, origin) {
   for (const url of [draft.continue_in_project.url, draft.continue_in_project.guide_url]) {
     assert(publicLinks.includes(new URL(url, origin).href), 'public editor and agent discovery share the continuation links');
   }
+  const draftState = () => page.eval('document.getElementById("draft-state").dataset.state');
+  const wouldLeave = () => page.eval('window.dispatchEvent(new Event("beforeunload", {cancelable:true}))');
+  assert.equal(await draftState(),'blank');
+  assert(await wouldLeave());
   await fill(page, {'#question': html.question, '#source': html.source, '#trigger': html.trigger});
+  assert.equal(await draftState(),'unsaved');
+  assert(!await wouldLeave());
+  await click(page, '#continue-in-project');
+  assert(await page.eval('document.getElementById("draft-leave").open'));
+  await click(page, '#keep-draft');
+  assert.equal(await page.eval('document.getElementById("source").value'), html.source);
+  assert.equal(await page.eval('sessionStorage.getItem("augnes-project-template")'),null);
+  await fill(page, {'#source':'🎋'.repeat(2000)});
+  assert(await page.eval('document.getElementById("draft-capacity").hidden'));
+  await fill(page, {'#source':'🎋'.repeat(2001)});
+  assert.match(await readText(page,'#draft-capacity'),/2,000/);
+  await fill(page, {'#source': html.source});
   await page.send('Page.bringToFront');
   await ready(page, 'document.hasFocus()', 'public draft tab receives keyboard focus');
   for (const name of ['question','source','trigger']) {
@@ -48,7 +64,9 @@ async function checkPublicDraft(browser, server, origin) {
   }
   await page.eval('document.querySelector("#edition button").focus()');
   assert.equal(await page.eval('document.querySelectorAll("#edition-preview .editing").length'),0);
-  await downloadBrowserFiles(page, root, [draft.filename], wait,
+  assert.match(html.filename, /^news-watch-\d{4}-\d{2}-\d{2}\.md$/);
+  assert.notEqual(html.filename, draft.filename);
+  await downloadBrowserFiles(page, root, [html.filename], wait,
     () => click(page, '#edition button[type=submit]'), 'first edition downloaded');
   function completedMarkdown(story) {
     const values = [story.question, story.source, story.trigger];
@@ -61,6 +79,14 @@ async function checkPublicDraft(browser, server, origin) {
   }
   const completed = await readFile(path.join(root, html.filename), 'utf8');
   assert.equal(completed, completedMarkdown(html));
+  assert.equal(await draftState(),'requested');
+  assert(await wouldLeave());
+  await fill(page, {'#trigger': html.trigger + ' Updated.'});
+  assert.equal(await draftState(),'unsaved');
+  assert(!await wouldLeave());
+  await fill(page, {'#trigger': html.trigger});
+  assert.equal(await draftState(),'requested');
+  assert(await wouldLeave());
   assert.equal(await page.eval('document.querySelector("#edition-preview").textContent'), completed);
   assert(await page.eval('document.querySelector("#draft-status").textContent.includes(document.querySelector("#edition").dataset.filename)'));
   await fill(page, {'#source': '   '});
@@ -170,6 +196,11 @@ async function recoverCommittedSave(page, {urlPattern, submit, recover, confirme
       if (interrupt) page.handlers.splice(page.handlers.indexOf(interrupt), 1);
       await page.send('Fetch.disable');
     }
+    if (committedURL.endsWith('/save')) {
+      await ready(page, '!busy && !document.querySelector("#uncertain").hidden', 'the save needs verification');
+      assert(await page.eval('document.querySelector("#news-watch-save").disabled && document.querySelector("#save").disabled'),
+        'an unknown save outcome only permits the existing verification and retry controls');
+    }
     await click(page, recover);
     await ready(page, confirmed, 'committed data recovered from D1');
     const writes = posts.filter(request => request.url === committedURL);
@@ -230,6 +261,75 @@ async function chooseDraftFile(page, filename) {
   const {root: dom} = await page.send('DOM.getDocument');
   const {nodeId} = await page.send('DOM.querySelector', {nodeId: dom.nodeId, selector: '#news-watch-draft-file'});
   await page.send('DOM.setFileInputFiles', {nodeId, files: [path.join(root, filename)]});
+}
+
+async function checkDraftEdits(page, story) {
+  await page.send('Page.bringToFront');
+  await chooseDraftFile(page, story.filename);
+  await ready(page, 'document.querySelector("#news-watch-draft-trigger").value === '+JSON.stringify(story.trigger),
+    'the article is previewed locally');
+  const wouldWarn = () => page.eval('!window.dispatchEvent(new Event("beforeunload",{cancelable:true}))');
+  const preview = () => page.eval(`(() => {
+    const field = id => document.getElementById('news-watch-'+id);
+    return [field('dialog').open,field('draft-file').files[0]?.name,field('draft-original').textContent,
+      field('title').value,field('draft-source').value,field('draft-judgment').value,field('draft-trigger').value,
+      field('draft-quote').checked];
+  })()`);
+  const original = await preview();
+  assert.equal(await wouldWarn(),false,'untouched file suggestions can be reloaded from the original');
+  await fill(page, {'#news-watch-draft-source':'A separate source', '#news-watch-draft-judgment':'Working interpretation',
+    '#news-watch-draft-trigger':'Read the follow-up bulletin.'});
+  const edited = await preview();
+  assert(await wouldWarn(), 'personal article notes are protected even though the rules are saved');
+  let accept = false;
+  const prompts = [];
+  const answer = ({method,params}) => {
+    if (method === 'Page.javascriptDialogOpening') prompts.push({type:params.type,
+      response:page.send('Page.handleJavaScriptDialog',{accept})});
+  };
+  page.handlers.push(answer);
+  try {
+    await writeFile(path.join(root,'too-large.md'), Buffer.alloc(256*1024+1,65), {flag:'wx'});
+    await chooseDraftFile(page,'too-large.md');
+    assert.equal(prompts.length,0);
+    assert.deepEqual(await preview(),edited,'an invalid replacement keeps the previous file and notes');
+    const escape = async () => {
+      for (const type of ['keyDown','keyUp']) {
+        await page.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      }
+    };
+    for (const action of [() => click(page,'#news-watch-close'), escape,
+      () => click(page,'#news-watch-draft-clear'), () => chooseDraftFile(page,'blank-first-edition.md'),
+      () => click(page,'#news-watch-edit')]) {
+      const index = prompts.length;
+      await action();
+      await wait(() => prompts.length > index,'an explicit discard choice');
+      assert.equal(prompts[index].type,'confirm');
+      await prompts[index].response;
+      await ready(page,'!busy && document.querySelector("#news-watch-dialog").open && !document.querySelector("#news-watch-draft-file").validity.customError',
+        'the original picker has been restored');
+      assert.equal(prompts.length,index+1);
+      assert.deepEqual(await preview(),edited,'declining preserves the file, its source and all edits');
+    }
+    await fill(page, {'#news-watch-draft-source':story.source, '#news-watch-draft-judgment':'',
+      '#news-watch-draft-trigger':story.trigger});
+    assert.deepEqual(await preview(),original);
+    assert.equal(await wouldWarn(),false,'undo restores the clean preview');
+    await click(page,'#news-watch-draft-quote');
+    assert(await wouldWarn(),'the decision to quote a passage is also an edit');
+    await fill(page,{'#news-watch-title':'Independent title'});
+    const beforeRemove = prompts.length;
+    accept = true;
+    await click(page,'#news-watch-draft-clear');
+    assert.equal(prompts.length,beforeRemove+1);
+    await prompts.at(-1).response;
+    assert.deepEqual(await preview(),[true,null,'','Independent title','','','',false]);
+    assert(await wouldWarn(),'the author’s title remains protected after removing the file');
+    await fill(page,{'#news-watch-title':''});
+    assert.equal(await wouldWarn(),false);
+  } finally {
+    page.handlers.splice(page.handlers.indexOf(answer),1);
+  }
 }
 
 async function checkFallbackPreview(page, story, blank) {
@@ -383,7 +483,7 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   for (const value of Object.values(fields)) assert(original.includes(value));
   if (publicDraft) {
     const projectId = await page.eval('new URL(location.href).searchParams.get("project")');
-    await click(publicDraft.page, '#continue-in-project', 'Continue in a project');
+    await click(publicDraft.page, '#continue-in-project', 'Open project sign-in');
     await ready(publicDraft.page, 'location.hash === "#private-work" && location.pathname === "/"', 'public link reaches the ordinary sign-in');
     page = await browser.signIn(name + '@example.test', origin+'/', publicDraft.page);
     await click(page, '#projects a[href="/?project='+projectId+'#template=news-watch"]', 'Use draft in River news desk');
@@ -401,9 +501,14 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   assert(ordinaryLabel && ordinaryLabel !== 'Article text');
   const savedArticleBody = 'document.querySelector("#authored-text")?.value === ' + JSON.stringify(article) + ' && !busy';
   const workId = 'JSON.parse(document.querySelector("#work-record .record-binding pre").textContent).work_id';
-  if (publicDraft) await checkFallbackPreview(page, story, publicDraft.blank);
+  if (publicDraft) {
+    await checkFallbackPreview(page, story, publicDraft.blank);
+    await checkDraftEdits(page, story);
+  }
   await stageFirstEdition(page, story, originalBytes);
   await ready(page, 'document.querySelector("#authored-text")?.value === ' + JSON.stringify(originalText) + ' && !busy', 'article seeded from the chosen draft');
+  assert(await page.eval('!document.querySelector("#news-watch-save").disabled && !document.querySelector("#save").hidden && document.querySelector("#saved-label").classList.contains("draft")'),
+    'Create article only prepared an unsaved article');
   await checkFirstFileRoles(page, story, originalText);
   await fill(page, { '#authored-text': article });
   await assertFieldLabel(page, '#authored-text', 'Article text');
@@ -423,6 +528,8 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   });
   else await click(page, '#news-watch-context button', 'Save article');
   await ready(page, firstSave, 'saved first article');
+  assert(await page.eval('document.querySelector("#news-watch-save").disabled && document.querySelector("#save").hidden && !document.querySelector("#saved-label").classList.contains("draft")'),
+    'the unchanged saved article does not prompt a second save');
   const articleId = await page.eval(workId);
   const articleURL = await page.eval('location.href');
   assert.equal(new URL(articleURL).hash, '#work=' + articleId);

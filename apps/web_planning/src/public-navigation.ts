@@ -1,0 +1,110 @@
+import { createHash } from 'node:crypto';
+import { workspaceAssetRoot } from './workspace-brand';
+
+const navigation = `(() => {
+  const spread = document.querySelector('.record-spread[data-initial]');
+  const primary = event => !event.defaultPrevented && event.button === 0 &&
+    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+  if (spread) {
+    // Without this enhancement all the labelled notes are readable. Pair
+    // them by their real fragment links, independently of the review module.
+    const pairs = Array.from(spread.querySelectorAll('a[id^="observation-"]'), row => {
+      const note = document.getElementById(row.hash.slice(1));
+      return {row, note, panel:note.closest('details')};
+    });
+    const find = hash => pairs.find(({row,note}) => hash === '#' + row.id || hash === '#' + note.id);
+    function show(selected) {
+      if (!selected) return;
+      for (const pair of pairs) {
+        pair.panel.open = pair === selected;
+        if (pair === selected) pair.row.setAttribute('aria-current','location');
+        else pair.row.removeAttribute('aria-current');
+      }
+    }
+    const initial = find('#observation-' + spread.dataset.initial);
+    const restore = () => show(find(location.hash) || (!location.hash && initial));
+    show(find(location.hash) || initial);
+    spread.dataset.linked = '';
+    spread.addEventListener('click', event => {
+      if (!primary(event)) return;
+      const link = event.target.closest('a');
+      if (link) {
+        // Reveal the target before native focus and scrolling, even when
+        // the reader activates a link to the current fragment again.
+        show(find(link.hash));
+        return;
+      }
+      const summary = event.target.closest('summary');
+      if (!summary) return;
+      const pair = pairs.find(({panel}) => panel === summary.parentElement);
+      if (!pair || pair.panel.open) return;
+      event.preventDefault();
+      show(pair);
+      // A manual choice keeps focus on its disclosure. Preserve the
+      // reader's selection and Explore return information on the new entry.
+      try { history.pushState(history.state, '', '#' + pair.note.id); }
+      catch { /* The normal evidence links still work. */ }
+    });
+    window.addEventListener('hashchange', restore);
+    window.addEventListener('pageshow', event => { if (event.persisted) restore(); });
+  }
+
+  // Pass only an explicit same-tab visit. Do not put a search in a study
+  // URL, send it as a referrer, or make a later direct visit inherit it.
+  const key = 'augnes.explore.visit';
+  const catalogue = document.querySelector('.explore-catalog');
+  function remember(destination, results) {
+    try { sessionStorage.setItem(key, JSON.stringify({destination,results,at:Date.now()})); }
+    catch { /* Native Back remains available without tab storage. */ }
+  }
+  function arrival() {
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      sessionStorage.removeItem(key);
+      const {destination,results,at} = JSON.parse(raw);
+      if (destination === location.href && Date.now() - at < 60000) return results;
+    } catch { /* Unavailable or malformed tab state. */ }
+  }
+  if (catalogue) {
+    const returning = arrival();
+    if (Number.isFinite(returning?.y)) {
+      window.addEventListener('pageshow', () => scrollTo(0, returning.y), {once:true});
+    }
+    catalogue.addEventListener('click', event => {
+      const link = event.target.closest('a[href^="/research/"]');
+      if (!link || !primary(event)) return;
+      const params = new URLSearchParams(location.search);
+      remember(link.href, {q:params.get('q'), open:params.get('open') === '1', y:scrollY});
+    });
+  } else if (spread) {
+    const results = arrival() ?? history.state?.augnesResults;
+    if (!results || !Number.isFinite(results.y)) return;
+    const target = new URL('/explore', location.origin);
+    if (typeof results.q === 'string') target.searchParams.set('q', results.q);
+    if (results.open) target.searchParams.set('open','1');
+    const keep = () => {
+      try { history.replaceState({...history.state,augnesResults:results}, ''); }
+      catch { /* The link still works for this document. */ }
+    };
+    keep();
+    window.addEventListener('hashchange', keep);
+    for (const link of document.querySelectorAll('[data-back-to-results]')) {
+      link.href = target.href;
+      link.hidden = false;
+      link.addEventListener('click', event => {
+        if (primary(event)) remember(target.href, results);
+      });
+    }
+  }
+})();`;
+
+// Only Explore and the three study pages need fragment and return navigation.
+// Keep static readers hash-only and Palmer on its existing same-origin policy.
+const digest = createHash('sha256').update(navigation);
+export const navigationFile = 'reading-' + digest.copy().digest('hex').slice(0,16) + '.js';
+export const navigationPolicy = " 'sha256-" + digest.digest('base64') + "'";
+export const staticNavigation = `<script data-reading>${navigation}</script>`;
+export const interactiveNavigation = `<script src="${workspaceAssetRoot}${navigationFile}"></script>`;
+export { navigation };

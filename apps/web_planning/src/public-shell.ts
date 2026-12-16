@@ -46,7 +46,7 @@ export function publicFooter() {
       <a href="https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md" rel="noreferrer">Documentation</a>
       <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#beta-sign-in-help-and-feedback" rel="noreferrer">Sign-in help</a>
       ${localSetup}
-      <a href="#top">Back to top ↑</a>
+      <a href="#top">Back to top ↑</a>
     </nav>
   </footer>`;
 }

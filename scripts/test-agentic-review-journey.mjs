@@ -37,6 +37,87 @@ async function publicTab(owner) {
   return page;
 }
 
+async function checkReadingNavigation(page, origin) {
+  const selected = (id, target) => ready(page, `
+    location.hash === '#${target}-${id}' &&
+    document.querySelector('.record-evidence a[aria-current="location"]')?.id === 'observation-${id}' &&
+    document.querySelectorAll('.record-annotation details[open]').length === 1 &&
+    document.querySelector('.record-annotation details[open] p')?.id === 'note-${id}'`,
+    target + ' restores ' + id);
+  for (const [path, ids] of [
+    ['/research/openrefine-recipes', ['complete','missing-column','material-only']],
+    [study, ['all-birds','recorded-sex','six-groups']],
+    ['/research/stories260k', ['designated','last-word']],
+  ]) {
+    for (const id of ids) {
+      await page.send('Page.navigate',{url:origin+path+'#observation-'+id});
+      await selected(id,'observation');
+      await page.eval('window.beforeReload = true');
+      await page.send('Page.reload',{ignoreCache:true});
+      await ready(page,'!window.beforeReload && document.readyState === "complete"','reloaded citation');
+      await selected(id,'observation');
+      const row = await readText(page,'#observation-'+id);
+      assert.equal(await readText(page,'.record-annotation details[open] summary'), row);
+      const other = ids[(ids.indexOf(id)+1)%ids.length];
+      await click(page,'#observation-'+other);
+      await selected(other,'note');
+      await page.eval('history.back()');
+      await selected(id,'observation');
+      await page.eval('history.forward()');
+      await selected(other,'note');
+      await click(page,'.record-annotation details[open] a');
+      await selected(other,'observation');
+      await click(page,'.record-annotation details:has(#note-'+id+') summary');
+      await selected(id,'note');
+    }
+  }
+  await page.send('Page.navigate',{url:origin+'/explore?q=OpenRefine'});
+  await click(page,'.study-list a[href="/research/openrefine-recipes"]');
+  for (const id of ['complete','missing-column']) {
+    await click(page,'#observation-'+id);
+    await selected(id,'note');
+  }
+  await click(page,'[data-back-to-results]');
+  await ready(page,'document.querySelector("#explore-query")?.value === "OpenRefine" && location.search === "?q=OpenRefine"',
+    'search restored after multiple citations');
+  await page.send('Page.navigate',{url:origin+'/research/openrefine-recipes#observation-complete'});
+  await selected('complete','observation');
+  assert(!await page.eval('document.querySelector("[data-back-to-results]").checkVisibility()'));
+  await page.send('Page.navigate',{url:'about:blank'});
+  await ready(page,'location.href === "about:blank"', 'fresh chart test');
+}
+
+// Exercise the actual newly opened tab. A different review file can carry a
+// different question even when all of its measurements match the saved review.
+async function checkDraftTransfer(page, button, review) {
+  const endpoint='http://'+new URL(page.ws.url).host+'/json/list';
+  const url=await page.eval('document.getElementById("review-blank").href');
+  await page.send('Page.bringToFront');
+  await page.eval(`document.querySelector('${button}').focus()`);
+  for (const type of ['keyDown','keyUp']) {
+    await page.send('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32});
+  }
+  let target;
+  await waitFor(async () => {
+    const tabs=await fetch(endpoint).then(response=>response.json());
+    target=tabs.find(tab=>tab.type==='page' && tab.url.split('#')[0]===url);
+    return Boolean(target);
+  },'new tab with clean draft URL');
+  const draft=await new CDP(target.webSocketDebuggerUrl).open();
+  try {
+    await ready(draft,'document.getElementById("draft-state")?.dataset.state==="unsaved"', 'editable News Watch handoff');
+    assert.equal(await draft.eval('location.href'),url);
+    assert(await draft.eval('window.opener===null'));
+    assert.equal(await draft.eval('document.getElementById("question").value'),review.next_question);
+    assert.equal(await draft.eval('document.getElementById("trigger").value'),review.recheck_when);
+    assert((await draft.eval('document.getElementById("source").value')).includes(review.source.revision));
+  } finally {
+    await page.send('Target.closeTarget',{targetId:target.id});
+    await draft.close();
+    await page.send('Page.bringToFront');
+  }
+}
+
 // Hold the image past module startup. Releasing it allows the browser's
 // initial fragment scroll, even if the reader has already used the chart.
 async function checkEarlyChartInput(page, origin) {
@@ -255,9 +336,11 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.equal(await reviewState(page),'unchanged');
   assert(!await page.eval('document.querySelector("#review-download-scope").checkVisibility()'));
   assert.equal(await suggestion(page),'#resume-review');
-  await activate('review-save');
-  await ready(page,'document.activeElement.id==="resume-review"','keyboard focus on the saved review');
-  await ready(page,'!document.querySelector("#review-save").disabled','resaved the same selection');
+  assert(await page.eval('document.querySelector("#review-save").disabled'));
+  assert.equal(await readText(page,'#review-save'),'Saved');
+  await activate('review-confirm');
+  await ready(page,'document.activeElement.id==="review-receipt"','keyboard focus on the checked receipt');
+  assert.match(await readText(page,'#review-receipt'),/Receipt confirmed/);
   assert.match(await readText(page,'#review-receipt'),/version 2/);
   assert.doesNotMatch(await readText(page,'#review-status'),/No changes saved/i, 'the earlier resume message must not contradict a save');
   const dir=path.join(root,'resumed');
@@ -292,8 +375,8 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.equal(await other.eval('document.querySelectorAll("#review-proposals [data-restored]").length'),0);
   await click(other,'#review-save');
   await ready(other,'document.querySelector("#review-receipt").textContent.includes("version 3")','new review saved in the second tab');
-  await click(page,'#review-save');
-  await ready(page,'document.querySelector("#review-receipt").textContent.includes("Another tab")','old receipt replayed');
+  await click(page,'#review-confirm');
+  await ready(page,'document.querySelector("#review-receipt").textContent.includes("Another tab")','stale receipt detected');
   assert.equal(await reviewState(page),'unknown');
   assert.equal(await suggestion(page),'#review-receipt');
   assert(await page.eval('document.querySelector("#review-save").disabled'),'replaying the earlier receipt cannot authorize a later write');
@@ -337,6 +420,7 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(owner,'typeof saved !== "undefined" && saved?.revision === 1 && !busy','first project revision');
     const projectURL=await owner.eval('location.href');
     page=await publicTab(owner);
+    await checkReadingNavigation(page,a);
     await checkEarlyChartInput(page,a);
     assert.deepEqual((await page.send('Network.getCookies',{urls:[a,b]})).cookies,[]);
     await page.send('Network.setCookie',{url:b,name:canary,value:canary,path:'/agentic/methods/',secure:true,httpOnly:true});
@@ -446,8 +530,8 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(page,'document.querySelector("#review-download").checkVisibility()','confirmed saved review');
     const receipt=await readText(page,'#review-receipt');
     assert.match(receipt,/version 1.*external peer review/);
-    await click(page,'#review-save');
-    await ready(page,'!document.querySelector("#review-save").disabled','same review saved again');
+    assert(await page.eval('document.querySelector("#review-save").disabled'), 'identical peer review has no write action');
+    await page.eval('document.querySelector("#review-save").click()');
     assert.equal(await readText(page,'#review-receipt'),receipt);
     await click(stale,'#review-save');
     await ready(stale,'document.querySelector("#review-receipt").textContent.includes("Another tab saved a review")','stale tab refused');
@@ -469,7 +553,7 @@ test('public evidence and peer review travel into an authorized project revision
     assert.equal(model.calls.length,callsAtSave);
     const downloads=path.join(root,'downloads');
     await mkdir(downloads);
-    const filename='augnes-palmer-penguins-review.json';
+    const filename='palmer-review-v1.json';
     await downloadBrowserFiles(page,downloads,[filename],waitFor,()=>click(page,'#review-download'),'review file download');
     const file=path.join(downloads,filename), original=await readFile(file,'utf8'), review=JSON.parse(original);
     assert.equal(review.format,'augnes_evidence_review.v1');
@@ -503,6 +587,14 @@ test('public evidence and peer review travel into an authorized project revision
       tr => ({outcome:tr.dataset.comparison, cells:Array.from(tr.cells,c=>c.innerText)}))`);
     const matches = review.evidence.map(()=>'match');
     assert.deepEqual((await fileRows()).map(row=>row.outcome), matches);
+    await checkDraftTransfer(page,'#review-continue',review);
+    const otherQuestion = {...review, next_question:'What if the survey dates change?', recheck_when:'Inspect the next CSV.'};
+    const legacyFile = path.join(root,'augnes-palmer-penguins-review.json');
+    await writeFile(legacyFile,JSON.stringify(otherQuestion));
+    await pick(page,'#review-file-input',legacyFile);
+    await ready(page,'document.querySelector("#review-file-next").textContent.includes("survey dates")','legacy file question');
+    await checkDraftTransfer(page,'#review-file-continue',otherQuestion);
+    assert.equal(await readText(page,'#review-next'), review.next_question, 'opening a file leaves the saved review intact');
     const descriptions = review.evidence.map(({id}) => ({id, result:'Reported only as text.'}));
     const unverified = descriptions.map(()=>'unverified');
     const different = [{...review.evidence[0], n:1}, ...review.evidence.slice(1)];
@@ -526,6 +618,7 @@ test('public evidence and peer review travel into an authorized project revision
       await ready(page, 'document.querySelector("#review-file-status").textContent.includes(' + JSON.stringify(status) + ')',
         'review evidence status for ' + name);
       assert.equal(await page.eval('document.querySelector("#review-file-status").dataset.state'), name==='subset'?'partial':'warning');
+      assert(await page.eval('document.getElementById("review-file-continue").hidden'), 'no previous question survives a file change');
       assert.equal(await suggestion(page,'review-file-guidance'), {
         descriptions:'#repeat',mixed:'#repeat',different:'#file-fit-all-birds',two:'#file-fit-all-birds',slope:'#file-fit-adelie-male',
         subset:'#repeat',edition:'#published-fits',invalid:null,
@@ -556,7 +649,7 @@ test('public evidence and peer review travel into an authorized project revision
       assert.equal(await readText(page,'#review-receipt'), receipt);
     }
     assert.equal(model.calls.length, callsAtSave, 'reading the file needs no inference');
-    await checkSavedSelection(page,stale,root,filename);
+    await checkSavedSelection(page,stale,root,'palmer-review-v2.json');
     assert.equal(model.calls.length,callsAtSave,'resuming and starting a new review require no model');
 
     await click(owner,'#research-review-import summary');

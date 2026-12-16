@@ -21,7 +21,7 @@ import { participantMcpResponse } from './participant-mcp-http';
 import { connectionResponse } from './mcp-connection-page';
 import { accountMcpResponse } from './account-mcp-http';
 import { isAccountOverviewEntry } from './account-overview-query';
-import { workspaceAssetResponse } from './workspace-assets';
+import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
 import { agenticReviewResponse } from './agentic-review-http';
 import { modelConnectionResponse } from './model-connection-http';
 
@@ -118,45 +118,46 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body = entry ? `
     <div class="entry-intro">
-      <div><h1>${entry.title}</h1><p>${entry.description}</p>
-        <a href="#your-work">Use Augnes for your own work ↓</a></div>
-      <div><p class="entry-prompt">Start with public work</p>
-      <ul class="entry-routes" aria-label="Public activities">
-        <li><a class="action-link" href="${entry.featured_example.url}">Review a study</a></li>
-        <li><a href="${entry.news_watch.html}">Start a question in News Watch</a></li>
-      </ul>
-      <div class="entry-access">
-        ${entry.open_requests ? `<div><a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a>
-          <span id="request-status">${entry.open_requests.message}</span></div>` : ''}
-        <div class="entry-return">
-          <a href="${entry.private_work.url}">Return to private work</a>
-          <a href="${entry.evidence_review.study}#review-study">Find a saved penguin review</a>
-        </div>
-      </div></div>
+      <div><h1>${entry.title}</h1><p>${entry.description}</p></div>
+      <div>
+        <p class="entry-prompt">Start without an account or model</p>
+        <ul class="entry-routes" aria-label="Public activities">
+          <li><a class="action-link" href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">Review a study</a>
+            <p id="start-study">Check two claims against penguin measurements. Save your review in this browser.</p></li>
+          <li><a href="${entry.news_watch.html}" aria-describedby="start-question">Start your own question</a>
+            <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
+        </ul>
+        <nav class="entry-return" aria-label="Resume work"><span>Resume</span>
+          <a href="${entry.evidence_review.study}#resume-review">Saved review</a>
+          <a href="${entry.private_work.url}">Private workspace</a>
+        </nav>
+      </div>
     </div>
     ${workbench(palmerPlot)}
     <div class="public-split">
       ${otherStudies}
       <section><h2>Find public work</h2>${exploreSearch(!!entry.directory)}</section>
     </div>
-    <section class="entry-choice" aria-labelledby="your-work">
-      <h2 id="your-work" tabindex="-1">Work on your own question</h2>
-      <p>Plan a trip, revise a report or track a research question. You can work alone, without a model.</p>
-      <div class="public-split">
-        <div><h3>In this browser</h3><p>Start a <a href="${entry.news_watch.html}">Markdown draft</a> or check a study.
-          Download a copy to keep it outside this browser. A saved review stays in this browser profile.</p></div>
-        <div><h3>On your computer</h3><p>${localSetup} to work with your own files and revisit your sources.
-          The source checkout needs Node.js and npm. You choose which files to move. Local and web projects don’t sync.</p></div>
-      </div>
-    </section>
-    <div class="public-split">
-      ${entry.directory ? browseDirectoryLink : ''}
+    <div class="public-split entry-choice">
+      <section aria-labelledby="your-work">
+        <h2 id="your-work" tabindex="-1">Keep working with your files</h2>
+        <p>Download a review as JSON or a News Watch draft as Markdown. Keep the original and choose which file to bring into a project.</p>
+        <details><summary>Work on your computer</summary>
+          <p>The local app needs Node.js and npm. Local and web projects don’t sync.
+            Set up the app, then choose the files and text to transfer. ${localSetup}.</p>
+        </details>
+      </section>
       <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
-        <p>Use the email for your project or invitation. Project owners can save revisions online and, where sharing is enabled, invite someone to review selected files.</p>
-        ${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}
+        <p>Use the email for your project or invitation. Project owners can save revisions online.</p>
+        ${entry.requester_enrollment ? '<p class="hint">'+entry.requester_enrollment.message+'</p>' : ''}
         ${loginForm}${signInHelp}
       </section>
     </div>
+    ${entry.directory ? `<div class="public-split">
+      ${browseDirectoryLink}
+      ${entry.open_requests ? `<section><h2>Contribution requests</h2><p id="request-status">${entry.open_requests.message}</p>
+        <a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a></section>` : ''}
+    </div>` : ''}
     <section class="agent-entry" aria-labelledby="agents">
       <h2 id="agents" tabindex="-1">For agents</h2>
       <div><p>Start with the public index. Follow a study to its sources or a request to its terms. Keep the source revision and the next question with any review you pass on.</p>
@@ -171,7 +172,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       ${homeLink}${loginForm}${signInHelp}`;
   const mast = publicHeader({recipient:true, active:entry ? 'home' : 'workspace'});
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry?.title ?? title} · Augnes</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes' : title + ' · Augnes'}</title>
     ${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
     ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
     ${publicFooter()}</body></html>`,
@@ -214,6 +215,7 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if(researchAgent)return researchAgent;
   const origin=request.headers.get('Origin');
   if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
+  if(path==='/favicon.ico')return faviconResponse(request,url,env.APP_ORIGIN);
   const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
   if(asset)return asset;
   const participant = await participantMcpResponse(request, env, url);
