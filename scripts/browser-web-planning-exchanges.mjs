@@ -245,8 +245,7 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
   await watchSaveResponse(false);
   const restoreStart = requests.length;
   await reloadWithWarning(true);
-  // The saved #work URL reopens this task automatically. Clicking the list
-  // again can replace the confirmation after its journal has been consumed.
+  // Check the automatic reopen before an explicit selection triggers a second read.
   await wait(() => c.eval(`typeof busy !== 'undefined' && !busy &&
     work === ${JSON.stringify(exchangeWork)} && location.hash === '#work=' + work &&
     saved?.work_id === work && saved.revision === 2`), 'restore the pending exchange by work URL');
@@ -255,6 +254,10 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
   assert.equal(requests.slice(saveStart).filter(r => r.method === 'POST' && r.path === workPath + '/exchanges/save').length, 1);
   assert.equal(await c.eval('sessionStorage.getItem(exchangeStoragePrefix+work)'), null);
   assert.match(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed at version 2/);
+  await selectTask();
+  assert.equal(requests.slice(restoreStart).filter(r => r.method === 'GET' && r.path === workPath).length, 2);
+  assert.equal(requests.slice(saveStart).filter(r => r.method === 'POST' && r.path === workPath + '/exchanges/save').length, 1);
+  assert.match(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed at version 2/);
   assert.equal(await wouldWarn(), false, 'Confirmed request clears the warning.');
   assert.match(await c.eval("$('exchange-list').textContent"),/Awaiting a return/);
   const received = await download(0,downloads);assert.equal(received.toString(),original);
@@ -262,6 +265,7 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
   const edit = received.toString().replace('미정',String(Math.ceil(Number(people)/Number(seats)))+'개');
   await writeFile(path.join(returnDir,name),edit);
   await c.eval("[...$('exchange-list').querySelectorAll('button')].find(b=>b.textContent==='Return edited files').click()");await set(c,'exchange-message','참석자와 좌석 수로 계산했습니다.');await set(c,'exchange-next','입구에 배치도 게시');await pick(path.join(returnDir,name));
+  assert.doesNotMatch(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed/);
   await reloadWithWarning(false);
   assert.deepEqual(await c.eval("[$('exchange-message').value, $('exchange-next').value, $('exchange-upload').files[0].name]"),
     ['참석자와 좌석 수로 계산했습니다.', '입구에 배치도 게시', name]);

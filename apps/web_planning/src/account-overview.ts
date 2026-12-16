@@ -1,3 +1,4 @@
+import type { BetaUsage } from './beta-lifecycle';
 import { authorize, authorizeSharedHome, projectEntryEnabled, sharedHomeEnabled, type Access,
   type Environment, type Principal, type SharedHomeAccess } from './access';
 import { accountOverviewSections, overviewSelection, type AccountOverviewSection } from './account-overview-query';
@@ -21,15 +22,16 @@ export interface AccountOverviewItem {
   grant_id?:string;
   project_id?:string;
   goal?:string;
-  latest_activity?:{ref:WorkRef;goal:string;recorded_at:string;url:string};
-  activity_status?:'scan_limit';
+  archived?:boolean;
+  continuation_archived?:boolean;
+  latest_activity?:{ref:WorkRef;goal:string;recorded_at:string;url:string;archived?:boolean};
   obligation?:string;
   plan_step?:PlanStep;
   next_action?:string;
   remaining_updates?:number;
   expires?:number;
 }
-interface OverviewPage {available:boolean; items:AccountOverviewItem[]; next:string|null}
+interface OverviewPage {usage?:BetaUsage|null;available:boolean; items:AccountOverviewItem[]; next:string|null}
 export interface AccountOverview {
   schema:'augnes.account-overview.v1';
   sections:Partial<Record<AccountOverviewSection,OverviewPage>>;
@@ -44,6 +46,10 @@ async function ownedOverview(owner:Access,cursor:string):Promise<OverviewPage> {
     const work=project.continuation_work_id;
     const item:AccountOverviewItem={role:'owner',title:project.name,project_id:project.project_id,
       status:work?'continuing_work_unavailable':'no_continuing_work',url:projectUrl,actions:['open_project']};
+    if(project.archived!==undefined){
+      item.archived=project.archived;
+      item.continuation_archived=project.continuation_archived;
+    }
     if(work && project.ref && project.goal) {
       item.status='saved';
       item.goal=project.goal;
@@ -55,14 +61,14 @@ async function ownedOverview(owner:Access,cursor:string):Promise<OverviewPage> {
         if(step.kind==='next_check' || step.kind==='owner_decision')item.next_action=step.text;
       }
       item.url=projectUrl+'#work='+work;
-      item.actions.push('resume_work');
+      item.actions.push(project.archived||project.continuation_archived?'read_work':'resume_work');
     }
     if(project.latest_activity) {
       item.latest_activity={...project.latest_activity,url:projectUrl+'#work='+project.latest_activity.ref.work_id};
-    } else if(project.activity_status) item.activity_status=project.activity_status;
+    }
     return item;
   });
-  return {available:true,items,next:page.next};
+  return {available:true,items,next:page.next,...(page.usage!==undefined?{usage:page.usage}:{})};
 }
 
 async function sharedOverview(home:SharedHomeAccess,cursor:string):Promise<OverviewPage> {

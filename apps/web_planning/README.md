@@ -131,7 +131,7 @@ on one work retain their respective limits. An erased work disappears.
 On the private entry, project authors also see their project chooser. The
 public recipient entry shows work shared with the verified email. An explicitly
 enabled [capped browser beta](#capped-browser-beta) also supports named file
-requests and lets the user choose to start one private project.
+requests and lets enrolled owners manage multiple private projects.
 
 For local Codex, the same home works in the browser on either device. The
 command-line reader uses the recipient's own Access session and
@@ -154,7 +154,11 @@ For an owned project, `plan_step` identifies the step recorded on the current re
 
 Each section returns `available`, `items` and its own `next` cursor. A fresh assistant can follow `?section=shared&cursor=…` or the CLI equivalent `overview shared CURSOR` to continue that section. A section marked unavailable cannot establish that the account has zero work. The overview reports the account's actions in the ordinary workspace. The overview reader itself has read access. Private and public recipient ingress retain their respective project-access rules.
 
-An owner can see the latest saved work across up to 16 visible works in each project. Above that bound the overview returns `activity_status: "scan_limit"` and the project link. The designated plan remains available according to its own reference. Shared readers and invitees see only the work or request shared with them.
+For each owned project, the latest activity points to the most recently saved
+work head, including projects with more than sixteen works. Its link can
+differ from the designated plan. Archived material opens for reading. For a
+beta owner, the owned section also includes account usage and remaining
+capacity. Shared readers and invitees see only work disclosed to them.
 
 **Connect an account assistant over MCP.** On a selected public recipient installation, the operator may set `ACCOUNT_MCP_MODE=workos-overview-read-v1`, `WORKOS_ACCOUNT_MCP_ISSUER` and `WORKOS_ACCOUNT_MCP_CLIENT_ID`. Use a pre-registered public OAuth client distinct from the browser login client. Register the exact HTTPS resource `<recipient-origin>/mcp/account` and the single application permission `augnes:read-overview`. Use the verified user-bound WorkOS claim documented under the [participant resource](#remote-mcp-lookup-of-a-participants-file-return). The account resource has its own audience and independently selected client.
 
@@ -437,15 +441,64 @@ links. The ordinary request handler uses its own authenticated routes.
 
 ### Capped browser beta
 
-Sign in at the public address and choose **Start a private project**. Save your
-goal, current judgment, source, unfinished work and next action. Open that work
-to request a result, record a due date when applicable, select the file versions
-to share, and invite a recipient by email. Give the recipient the generated
-address. Their own sign-in opens just that request. They can also find the
-invitation under **File requests for you**. Receiving and answering an
-invitation uses no requester place. After a return, reopen the original and
-returned files, record the decision, and choose which feedback to share. Each
-person can reopen their own view after signing in again.
+If you already own a project, open **Your projects** to search for it or
+start another one. A new project saves its purpose, judgment, evidence,
+unfinished work and first next step together. If a reply is interrupted,
+check that same request before trying another one. Each project keeps its own
+collaborators and publication settings. An invitation to one project gives
+no access to your other projects.
+
+The current installation decides whether it accepts new project owners. If
+enrollment is paused, existing owners and invited participants can still
+sign in. When a place is available, choose **Start a private project**.
+You can read public research and browse listings without signing in.
+Applying to a call, accepting an invitation or returning a file uses no
+project-owner place.
+
+To ask for a review, open a saved work, select the exact file versions, give
+the recipient a next action and set an expiry. Send the generated link to
+the intended recipient. Their own sign-in opens the request under **File
+requests for you**. After a return, compare the original and returned
+files, record a judgment and choose which feedback to share. Both people
+can revisit their own view while they retain access.
+
+#### Keeping work over time
+
+The [account policy](../../docs/WEB_BETA_LIFECYCLE.md) applies across all
+of a member's beta projects, including changes made by authorized assistants.
+Check **Account overview** or **Your projects** for the applicable limits.
+The standard policy allows five active projects and 64 additional active
+works in total. The first work saved with each project is included in the
+project slot. To choose a different starting point, open a saved active
+work and choose **Set as continuing plan**. The newest save remains a
+separate link. Choosing a plan uses no additional slot. Existing
+work can accept new revisions when all active slots are occupied.
+
+- **Archive** finished work or an entire project to free active slots. Open
+  the archive to inspect saved versions, judgments and original files, or
+  download the complete export. Archiving keeps all stored bytes. Withdraw
+  public listings and resolve the obligations shown before archiving.
+- **Reactivate** when there is room. A project reopens with its previously
+  active work. Work archived separately stays archived. If either allowance
+  is short, the message gives the number of slots to free. No access is
+  granted by either action.
+- **Erase** permanently removes that work's history and files and keeps
+  its ID retired. Download and verify the complete export before deciding
+  to erase. An export cannot reopen an erased ID.
+- **Storage** includes past versions and archived material. The default
+  profiles allow 24 MiB on Free and 128 MiB on Paid. They keep 1 MiB inside
+  that total for eligible returns and owner decisions. Check room for a
+  large reply before inviting someone. If space is low, retain your draft,
+  attach a smaller selection or ask for a higher limit. Saving another
+  version that omits a file still keeps the earlier version.
+- **File sharing** allows 16 live invitations and 64 new ones in a rolling
+  30 days. Approval of an application that issues a new invitation counts.
+  Revocation or expiry frees a live slot only. Checking an existing result
+  spends no additional allowance.
+
+The [file exchange limits](#ask-for-work-on-files-and-collect-the-return)
+still apply. Existing authorized reads, export, revocation and outcome checks
+remain available when a limit is reached.
 
 To recruit a first contributor, save a file request, open **Manage public
 requests** and choose its unanswered request. Write and preview the public
@@ -457,66 +510,30 @@ This route requires the public directory and a configured applicant origin.
 Use the two-worker configuration above and the existing
 [direct release and migration procedure](#direct-cloudflare-adapter-1356).
 The checked-in bundles have no active beta bindings. The D1 migration owner
-applies `0013_beta_authors.sql` once to the shared database. It adds requester
-membership and the named-invitation index and enforces beta project limits.
-It preserves the existing schema-6 marker, projects, files and permissions.
+applies only the missing ledger suffix. Migration 0013 introduced membership.
+Migration 0022 requires the complete ledger through 0021 and moves both
+Workers to schema 7. Read the [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md)
+before changing either Worker or the shared database.
 
 | Configuration on the intended deployment | Effect |
 | --- | --- |
 | Both Workers use their own exact HTTPS `APP_ORIGIN`, the same D1, workspace and existing signing configuration, `PROJECT_ENTRY_MODE=admitted-private-v1`, `PUBLIC_SUCCESSION_MODE=verified-email-home-v1`, and `PARTICIPATION_MODE=verified-recipient-v1` | The public AuthKit Worker serves verified email sessions. The private Worker keeps its existing Cloudflare Access audience and owner bindings. |
 | `PUBLIC_BETA_MODE=capped-email-v1` and `PUBLIC_RECIPIENT_ORIGIN` set to the exact public HTTPS origin on both Workers | The public Worker can serve the beta home, beta-owned projects and their named requests. Opening those projects through the private Worker still yields the same public invitation address. Legacy private projects use their existing invitation origin. |
-| `BETA_ENROLLMENT=open` and `BETA_AUTHOR_LIMIT` set to a decimal integer from `1` to `100` on the public Worker | A verified user must choose to enroll. The seat count and insert are atomic per workspace. Each member starts with one beta project slot. Use the agreed cohort size. |
-| `BETA_ENROLLMENT=paused`, an invalid limit or a missing enrollment setting | New registration stops. Existing members retain access to their beta project and recipients retain access to their valid invitations. Lowering the limit below the current count retains existing memberships. |
+| `BETA_ENROLLMENT=open` and `BETA_AUTHOR_LIMIT` set to a decimal integer from `1` to `100` on the public Worker | A verified user must choose to enroll. The seat count and insert are atomic per workspace. The current cohort is ten owners, including existing members. |
+| `BETA_ENROLLMENT=paused`, an invalid limit or a missing enrollment setting | New registration stops. Existing members retain access to their beta projects and recipients retain access to their valid invitations. Lowering the limit below the current count retains existing memberships. |
 
-For the [first public beta](https://github.com/hynk-studio/augnes/issues/1814),
-use a total requester limit of **10** on the qualified deployment, including
-existing memberships. Reading public material, applying and answering an
-invitation each use zero places. Keep the free hosting and default authentication
-email as the starting plan. At the first real request, record the result or
-stopping point, delivery failures, operator assistance and storage growth.
-Use occupied places and observed costs to decide whether to raise the limit
-within 1–100. The [monthly planning ceiling](https://github.com/hynk-studio/augnes/issues/1710)
-is KRW 50,000. [Participation conditions for people and agents](../../docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta)
-describe who needs a login or a grant at each step.
+Keep the [first public beta](https://github.com/hynk-studio/augnes/issues/1814)
+at ten memberships. Keep enrollment paused until a separate release decision.
+The original [planning ceiling](https://github.com/hynk-studio/augnes/issues/1710)
+is KRW 50,000 per month. Review [measured capacity and cost](../../docs/WEB_BETA_CAPACITY.md)
+against the actual plan, physical usage, delivery and recovery requirements
+before expanding. [Participation conditions for people and agents](../../docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta)
+describe who needs a login or a grant.
 
-If the public Worker starts before migration 0013 or before verified file
-participation is enabled, its existing shared home and continuation links
-remain available. Once those prerequisites are in place, a missing or
-mismatched public invitation origin pauses new enrollment until it is corrected.
-
-Each beta membership has at most 16 distinct work IDs, including each project's first work
-and erased IDs, and 64 recipient file grants in total. Named invitations and
-approved applications use the same allowance, including revoked and expired
-grants. Publishing a brief and receiving an offer each use zero grants. The ordinary
-[file exchange limits](#ask-for-work-on-files-and-collect-the-return) still
-bound attachments and retained bytes. An uncertain return can be checked
-against its original request key before the recipient takes another action.
-
-After migration `0019_beta_second_project.sql`, the operator can allow a
-specified member with an existing primary project to create one more private
-project. This works while enrollment is paused. Both projects share the
-membership allowances above. Each has its own works, file grants and listing
-choice. Before issuing the slot, confirm the primary project's owner and that
-at least one work slot remains for the new project's initial revision.
-Bind the deployment workspace and the authorized primary project's ID to this
-idempotent D1 statement:
-
-```sql
-INSERT INTO web_planning_beta_second_project (workspace_id, principal_hash, primary_project_id)
-SELECT b.workspace_id, b.principal_hash, b.project_id
-FROM web_planning_beta_author b
-JOIN web_planning_workspace w ON w.workspace_id = b.workspace_id AND w.project_id = b.project_id
-  AND w.owner_login_hash = b.principal_hash AND w.singleton <> 1
-WHERE b.workspace_id = ?1 AND b.project_id = ?2
-ON CONFLICT (workspace_id, principal_hash) DO NOTHING;
-```
-
-Read the row back for that workspace and primary project. A null `project_id`
-means its owner may open **Your projects** and choose **Create your private
-project**. A filled `project_id` identifies the saved second project. For
-an unused permission, the operator may revoke the slot by deleting the
-specified row with `project_id IS NULL`. Retain filled rows when restoring
-the database or rolling back the Worker so the project can be reopened.
+A missing or mismatched invitation origin pauses new enrollment. The
+pre-0022 primary and optional second assignments remain historical bindings.
+No new second-project permission is needed on schema 7. Use **Your projects**
+and the account policy for every new project.
 
 The release operator monitors aggregate enrollment, delivery, Worker requests
 and errors, D1 usage, and attachment consumption against the cohort's budget.
@@ -531,42 +548,15 @@ The file owner handles a wrong invitation or a missing return through the
 grant and saved outcome. [Hosted AuthKit limits](https://workos.com/docs/reference/rate-limits#hosted-authkit) ·
 [WorkOS email delivery](https://workos.com/docs/email)
 
-Before taking traffic, rehearse rollback with the matching bundles and an
-isolated full D1 checkpoint. Include work history and bodies, the migration
-ledger, membership and project bindings, live and retired grants, erasures,
-publications, applications, and active and withdrawn directory revisions.
-A portable work export recovers work history.
-It carries no beta membership. A code rollback can remove the public entry
-while leaving all rows in D1. To stop intake while current work continues,
-leave beta mode enabled and pause enrollment.
+Before taking traffic, rehearse an isolated restore of the complete database
+with matching Workers. Follow the [ordered restore, reconciliation and rollback
+steps](../../docs/WEB_BETA_LIFECYCLE.md#backup-and-recovery). A portable work
+export contains no enrollment or access grant.
 
-For a SQL restore with the pinned Wrangler, keep writers quiescent throughout
-the export. Initialize an empty isolated target with the matching migrations,
-check its ordered ledger and sole schema marker, and restore application data
-in the groups below. Use `d1 export --no-schema --table` for each group and
-import its data with `d1 execute --file`. All table names carry the
-`web_planning_` prefix. The migration owner creates the schema and destination
-ledger. A full SQL dump may list child rows before their parent table exists.
-
-| Import order | Application tables |
-| --- | --- |
-| 1 | `workspace`, `mcp_connection` (from 0020) |
-| 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `beta_author`, `project_listing` (from 0015) |
-| 3 | `file`, `intake_event`, `request_application`, `return_publication` (from 0018) |
-| 4 | `file_part` |
-
-Compare migration names, application rows, binding and grant status, and the
-original and returned bytes. Run `PRAGMA quick_check` and
-`PRAGMA foreign_key_check`. Reconcile writes, expiry, grant revocations and
-directory withdrawals since the checkpoint before serving traffic. Keep remote
-MCP disabled until pauses and disconnects since the checkpoint are reconciled.
-Keep it disabled on a rollback to code that cannot enforce them. For delegated
-file releases, also reconcile mandate revocations, the recipient’s current read
-grant, and any delivery receipt committed after the checkpoint. An interrupted restore stays isolated until
-verified. Run the focused local checks from the repository root. Set
-`AUGNES_BROWSER_EXECUTABLE_PATH` to the installed Chrome executable for the
-browser journey. The command runs access, browser and recovery in order. Pass
-one of those names to run a single check.
+For the isolated local suite, set `AUGNES_BROWSER_EXECUTABLE_PATH` to the
+installed Chrome executable. Run the command below, optionally followed by
+`access`, `lifecycle`, `browser`, `news-watch` or `recovery` to select one
+check. The separate `participant-tools` check needs a browser with WebMCP.
 
 ```sh
 node scripts/test-web-planning-beta.mjs
@@ -1020,7 +1010,7 @@ Use that reference when reporting which source supported a judgment.
 Migration `0008_work_continuation.sql` advances schema 5 to 6 with writers
 quiesced and a full backup. It adds operational grants without modifying existing
 mapping, revision or file bytes. Old owner-only/schema-4 and admitted/schema-5
-paths remain supported by this worker; succession itself requires schema 6.
+paths remain supported by this worker; succession itself requires schema 6 or 7.
 A new attributed update uses revision/export v0.10 (`web-planning/10`). The stable
 project `author_ref` and every older envelope remain unchanged; the update's
 `continuation.principal_ref`, `issuer_ref`, `grant_id` and authentication class
@@ -1636,7 +1626,7 @@ work, anonymous signup, an agent identity registry, or a new execution grant.
 Production activation requires separately authorized migration, configuration,
 public ingress and deliberately selected material; the checked-in default is off.
 
-On a schema-6 installation with migration `0009_public_requests.sql`, set
+On a schema 6 or 7 installation with migration `0009_public_requests.sql`, set
 `PUBLIC_REQUEST_MODE=selected-public-request-v1` only under that activation
 authority. A publication with a named recipient uses the existing
 `PARTICIPATION_MODE=verified-recipient-v1` and that recipient's current grant.
@@ -3410,9 +3400,9 @@ from those retained records; do not create resources or repeat initial setup.
 1. **Bind the later approval.** Record the exact approved commit/tree, locked
    inputs, direct Worker artifact hash and compatible reader/writer/recovery
    versions. Current main and a historical receipt are not deployment approval.
-   Current ordinary readers accept schema 4, 5 or 6 and require file-part storage
+   Current ordinary readers accept schema 4, 5, 6 or 7 and require file-part storage
    and the positive revision constraint. Admitted project entry requires schema
-   5 or 6; scoped succession requires 6. Public requests additionally require
+   5, 6 or 7. Scoped succession requires 6 or 7. Public requests additionally require
    0009's table and explicit activation. Application intake requires 0010 and
    its own activation settings. The public requester beta requires 0013 and its
    [enrollment and invitation settings](#capped-browser-beta). Direct citation lookup
@@ -3420,7 +3410,7 @@ from those retained records; do not create resources or repeat initial setup.
    project directory requires 0015. Open calls without a named participant
    require 0016. Readers must also support every retained envelope/file/story
    format and complete history within current budgets:
-   contribution records require v0.11 support even though the schema remains 6.
+   contribution records require v0.11 support even on a schema-6 store.
    Accepting a marker alone does not prove compatibility. Retain the preceding
    artifact and its actual compatibility limits privately.
 2. **Bind the existing target and build separately.** Reconcile the retained
@@ -3467,7 +3457,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0021. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0022. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -3481,6 +3471,10 @@ from those retained records; do not create resources or repeat initial setup.
    0017 adds the owner-interest flag to offers. Existing rows default to zero.
    Migrations 0018–0020 add return publication, the second beta project and
    MCP connection state. Migration 0021 updates the file inventory and quota.
+   Migration 0022 builds the beta portfolio and meters from the actual stored
+   assignment and creation history, replaces legacy quota triggers and sets
+   marker 7. Retain the prior recovery point. The previous schema-6 Worker
+   cannot serve the updated database.
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -3545,10 +3539,11 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, then 6. Migrations 0005, 0006 and 0009–0017 keep the existing marker. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, 6, then 7. Migrations 0005, 0006 and 0009–0021 keep the existing marker. |
 | Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the mailbox-free offer pilot 0017. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0017. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0017 | Preserve existing history. Apply only the missing suffix through 0017. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0022. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0021 | Preserve existing history. Apply only the missing suffix through 0022. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 7 with a coherent ledger through 0022 | Verify owner mappings, lifecycle history, file inventory, effective policy and reconciled meters for both Workers before accepting writes. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence

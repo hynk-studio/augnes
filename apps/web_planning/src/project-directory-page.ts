@@ -98,10 +98,10 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   </main>${publicFooter()}</body></html>`;
 }
 
-export function listingPage(access: Access, csrf: string, state: OwnerListing, feedback?: ListingFeedback, selectedRequest?:string): string {
+export function listingPage(access: Access, csrf: string, state: OwnerListing, feedback?: ListingFeedback, selectedRequest?:string, archived=false): string {
   const { listing, revision } = state;
   const fields = feedback?.kind === 'validation' && feedback.draft ? feedback.draft : listing;
-  const unsaved = feedback?.kind === 'conflict' ? feedback.draft : null;
+  const unsaved = archived || feedback?.kind === 'conflict' ? feedback?.draft : null;
   const project = escape(access.project_id);
   const action = '/project-listing/' + project;
   const hidden = `<input type="hidden" name="csrf" value="${escape(csrf)}">
@@ -117,6 +117,7 @@ export function listingPage(access: Access, csrf: string, state: OwnerListing, f
     <dl><dt>Public name</dt><dd>${escape(unsaved.name)}</dd><dt>Purpose</dt><dd>${escape(unsaved.purpose)}</dd>
     <dt>Keywords</dt><dd>${escape(unsaved.keywords)}</dd><dt>Result link</dt><dd>${escape(unsaved.result_url)}</dd>
     <dt>Request link or ID</dt><dd>${escape(unsaved.publication_id)}</dd></dl></details>` : ''}
+  ${archived ? '<p class="callout">Archived projects are read-only. Reactivate the project in <a href="/projects">Your projects</a> before publishing. Reactivation keeps the project private.</p>' : `
   <form method="post" action="${action}">
     ${hidden}<input type="hidden" name="action" value="save">
     <label for="listing-name">Public project name</label>
@@ -135,7 +136,7 @@ export function listingPage(access: Access, csrf: string, state: OwnerListing, f
     <p id="request-hint" class="hint">Paste a public request link from this project on this site, or its ID. The directory links to the request while it accepts applications.</p>
     <p>Review the text and links above. Publishing makes these details searchable by anyone, including through the public JSON feed.</p>
     <button class="primary" type="submit">${listing ? 'Update public listing' : 'Publish listing'}</button>
-  </form>
+  </form>`}
   ${listing ? `<section><h2>Withdraw from the directory</h2>
     <p>Withdrawal removes this entry from the public list and search results.</p>
     <form method="post" action="${action}">${hidden}<input type="hidden" name="action" value="withdraw">

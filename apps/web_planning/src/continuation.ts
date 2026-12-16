@@ -14,7 +14,7 @@ interface Grant {
 const scope=(s:Access)=>[s.workspace_id,s.project_id];
 async function available(s:Access) {
   if(!projectEntryEnabled(s.env))fail('continuation_disabled',403);
-  if(!await s.DB.prepare("SELECT 1 FROM web_planning_schema WHERE version=6").first())fail('continuation_migration_required',503);
+  if(!await s.DB.prepare("SELECT 1 FROM web_planning_schema WHERE version IN (6,7)").first())fail('continuation_migration_required',503);
 }
 function owner(s:Access){if(s.recipientHash||s.projectEntry||s.principalHash!==s.ownerHash)fail('scope_denied',403);}
 function recipientOrigin(env:Access['env']) {

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
+import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
 import { draftClaims, nextQuestion, publishedPalmerRows, recheckWhen } from '../apps/web_planning/src/palmer-review-basis.mjs';
 import { escape } from '../apps/web_planning/src/page.ts';
@@ -14,7 +14,6 @@ import { projectBindings, projectInput, projectOk, projectSession } from './web-
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { checkFirstContributor } from './web-planning-first-contributor-checks.mjs';
 import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
-import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 
 const publicOrigin = 'https://recipient.example.test';
 const requestOrigin = 'https://requests.example.test';
@@ -172,7 +171,10 @@ async function createBetaOwner(server, provider, email = 'new-owner@example.test
       body: JSON.stringify(projectInput(name)) }));
     const editor = await send('/?project=' + created.project.project_id, session);
     assert.equal(editor.status, 200);
-    return { project: created.project, saved: created.saved, email, login, session: { html: await editor.text(), cookies: session } };
+    const archive = async (archived, expected_version) => success(await send('/api/projects/' + created.project.project_id + '/archive',
+      withCsrf(chooser), { method: 'POST', headers: { origin: publicOrigin, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+        body: JSON.stringify({ archived, expected_version }) }));
+    return { project: created.project, saved: created.saved, email, login, archive, session: { html: await editor.text(), cookies: session } };
   }
   return { ...await createProject('Beta owner'), createProject };
 }
@@ -424,6 +426,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(entry.directory.html, directoryLink);
     assert.deepEqual(await (await visit(entry.directory.json)).json(), { projects: [], next: null });
     assert.equal(entry.requester_enrollment.status, 'check_after_sign_in');
+    assert((await (await visit(entry.news_watch.html)).text()).includes(entry.requester_enrollment.message),
+      'the public draft uses the current owner enrollment notice');
     const firstVisit = await visit(directoryLink);
     assert.equal(firstVisit.status, 200);
     assert.equal(firstVisit.headers.get('set-cookie'), null);
@@ -492,6 +496,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
         const paused = await (await visit(entryLink)).json();
         assert.equal(paused.requester_enrollment.status, 'paused');
         assert((await (await visit('/')).text()).includes(paused.requester_enrollment.message));
+        assert((await (await visit(paused.news_watch.html)).text()).includes(paused.requester_enrollment.message),
+          'the public draft and home explain the same paused owner enrollment');
       }
     }
     await enterOwnerHost({ ...openEmailBeta, WORKSPACE_ID: 'unconfigured' });
@@ -781,6 +787,24 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.deepEqual(names(await search(publicOrigin, 'volunteering')), [betaListing.name]);
     assert.equal((await (await ownerForm(server, beta, 'withdraw', publicOrigin)).submit()).status, 303);
     assert.deepEqual(names(await search(publicOrigin, 'volunteering')), []);
+    const priorToArchive = await ownerForm(server, beta, 'save', publicOrigin);
+    const frozen = await beta.archive(true, beta.project.lifecycle_version);
+    const listingPath = publicOrigin + '/project-listing/' + beta.project.project_id;
+    const archivedPage = await server.mf.dispatchFetch(listingPath, { headers: { cookie: beta.session.cookies } });
+    const readOnly = await archivedPage.text();
+    assert.equal(archivedPage.status, 200);
+    assert.match(readOnly, /Archived projects are read-only/);
+    assert.doesNotMatch(readOnly, /Publish listing/);
+    const stalePublish = await priorToArchive.submit(betaListing);
+    const retained = await stalePublish.text();
+    assert.equal(stalePublish.status, 409, retained.slice(0, 128));
+    assert.match(retained, /Copy your unsaved entry/);
+    assert(retained.includes(betaListing.name) && retained.includes(betaListing.purpose));
+    assert.doesNotMatch(retained, /Publish listing/);
+    assert.equal((await beta.archive(false, frozen.lifecycle_version)).archived, false);
+    assert.deepEqual(names(await search(publicOrigin, 'volunteering')), []);
+    assert.equal((await ownerForm(server, beta, 'save', publicOrigin)).revision, priorToArchive.revision);
+    passed('directory: archived project hides publishing, preserves a stale form and remains private after reactivation');
     assert.equal(provider.codeExchangeCount, 1);
     passed('directory: a fresh verified beta fixture account enrolls and publishes and withdraws its own private project from the ordinary editor');
 
@@ -810,7 +834,6 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await enterEmailHost({ BETA_ENROLLMENT: 'open' });
     const emailOwner = await createBetaOwner(server, provider, 'email-owner@example.test');
     await enterEmailHost();
-    await authorizeFixtureSecondProject(server.db,emailOwner.project.workspace_id,hash(emailOwner.email),emailOwner.project.project_id);
     const secondProject = await emailOwner.createProject('Private orchard');
     assert.deepEqual((await search(publicOrigin,secondProject.project.name)).projects,[]);
     const owners = () => server.db.prepare(`SELECT

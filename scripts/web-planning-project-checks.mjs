@@ -3,7 +3,9 @@ import { randomUUID, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { headBinding } from '../apps/web_planning/src/contract.ts';
+import { enrollBetaAuthor } from '../apps/web_planning/src/beta-enrollment.ts';
+import { createProject } from '../apps/web_planning/src/projects.ts';
+import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
 import { planningDraft, prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
 import { openFileProjects, openFileProject, openFileTask } from '../apps/augnes_apps/scripts/web-file-client.mjs';
 import { fixtureScope, migrationPrefix } from './web-planning-local-runtime.mjs';
@@ -13,6 +15,14 @@ import { checkNewsWatchApplication } from './web-planning-news-watch-checks.mjs'
 
 const contributor = 'independent-principal-b@example.test';
 export { session as projectSession, ok as projectOk, agentSession as projectAgentSession, bindings as projectBindings, input as projectInput };
+// Seed previous admission through the same service as the verified-email
+// ingress. A private project with the same login must stay private.
+export async function fixtureBetaProject(worker, actor, email=worker.env.OWNER_EMAIL) {
+  const principalHash=hash(email), DB=worker.db;
+  const env={...worker.env,DB,PUBLIC_BETA_MODE:'capped-email-v1',BETA_ENROLLMENT:'open',BETA_AUTHOR_LIMIT:'10'};
+  assert.equal((await enrollBetaAuthor(env,DB,principalHash)).status,'enrolled');
+  return createProject({...fixtureScope,env,DB,principalHash,projectEntry:true,betaAuthor:true,lifecycle:true},input(actor));
+}
 const route = (r, suffix = '') => '/api/work/' + r.work_id + (suffix ? '/' + suffix : '');
 const upload = (name, text) => {
   const bytes = Buffer.from(text);
@@ -76,8 +86,9 @@ const input = (actor) => ({ request_key: randomUUID(), name: actor + ' independe
 
 export async function checkIndependentProjects({ start, root, passed }) {
   const s = await start('independent-projects', { bindings: bindings() });
-  await checkBetaAuthorLimits(s.db,s.env,input('A'));
-  passed('public beta: atomic last-seat and one-project limits, explicit admission, paused members, private creation-key isolation and transactional rollback');
+  const historical=await start('beta-through-0021',{bindings:bindings(),migrationsFolder:await migrationPrefix(root,21)});
+  await checkBetaAuthorLimits(historical.db,historical.env,input('A'));
+  passed('public beta through 0021: atomic last-seat and one-project limits, explicit admission, paused members, private creation-key isolation and transactional rollback');
   const entryA = await session(s, 'A'), entryB = await session(s, 'B');
   const ia = { ...input('A'), success_criterion: 'The corrected notice specifies an exact arrival time.' }, ib = input('B');
   const createdA = await ok(entryA, '/api/projects', ia);

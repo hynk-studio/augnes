@@ -4,7 +4,7 @@ import { blob, check, foreignKey, index, integer, primaryKey, sqliteTable, sqlit
 // Hosted planning schema only. No installed native Augnes database imports.
 export const schemaVersion=sqliteTable('web_planning_schema',{
   version:integer('version').primaryKey(),
-},t=>[check('web_planning_schema_version',sql`${t.version} = 6`)]);
+},t=>[check('web_planning_schema_version',sql`${t.version} = 7`)]);
 
 export const workspace=sqliteTable('web_planning_workspace',{
   singleton:integer('singleton').primaryKey(),
@@ -101,6 +101,7 @@ export const participation=sqliteTable('web_planning_participation',{
 },t=>[
   primaryKey({columns:[t.workspace_id,t.project_id,t.grant_id]}),
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+  index('web_planning_live_invitations').on(t.workspace_id,t.project_id,t.expires,t.work_id).where(sql`${t.revoked_at} IS NULL`),
   index('web_planning_participation_request').on(t.workspace_id,t.project_id,t.work_id),
   index('web_planning_participation_recipient').on(t.workspace_id,t.recipient_hash,t.grant_id),
   unique('web_planning_participation_identity').on(t.grant_id),
@@ -257,4 +258,85 @@ export const mcpConnection = sqliteTable('web_planning_mcp_connection', {
   primaryKey({columns: [t.workspace_id, t.user_hash, t.connection_id]}),
   check('web_planning_mcp_state', sql`${t.state} IN ('active','paused','disconnected')`),
   check('web_planning_mcp_version', sql`${t.version} BETWEEN 1 AND 9007199254740991`),
+]);
+
+// The deployment selects one finite default. Overrides are opt-in, tied to an
+// enrolled principal and a named, validated policy in this same database.
+export const betaPolicy=sqliteTable('web_planning_beta_policy',{
+  profile:text('profile').primaryKey(),
+  projects:integer('projects').notNull(), works:integer('works').notNull(),
+  storage_bytes:integer('storage_bytes').notNull(), reserve_bytes:integer('reserve_bytes').notNull(),
+  active_grants:integer('active_grants').notNull(), issued_grants:integer('issued_grants').notNull(),
+  daily_projects:integer('daily_projects').notNull(), daily_works:integer('daily_works').notNull(),
+},t=>[
+  check('web_planning_beta_policy_bounds',sql`
+    length(${t.profile}) BETWEEN 1 AND 64
+    AND typeof(${t.projects})='integer' AND ${t.projects} BETWEEN 1 AND 100
+    AND typeof(${t.works})='integer' AND ${t.works} BETWEEN 1 AND 4096
+    AND typeof(${t.storage_bytes})='integer' AND ${t.storage_bytes} BETWEEN 1 AND 1073741824
+    AND typeof(${t.reserve_bytes})='integer' AND ${t.reserve_bytes} BETWEEN 0 AND ${t.storage_bytes}-1
+    AND typeof(${t.active_grants})='integer' AND ${t.active_grants} BETWEEN 1 AND 1024
+    AND typeof(${t.issued_grants})='integer' AND ${t.issued_grants} BETWEEN 1 AND 16384
+    AND typeof(${t.daily_projects})='integer' AND ${t.daily_projects} BETWEEN 1 AND 1024
+    AND typeof(${t.daily_works})='integer' AND ${t.daily_works} BETWEEN 1 AND 16384`),
+]);
+
+export const betaDefault=sqliteTable('web_planning_beta_default',{
+  singleton:integer('singleton').primaryKey(),
+  profile:text('profile').notNull().references(()=>betaPolicy.profile),
+},t=>[check('web_planning_beta_one_default',sql`${t.singleton}=1`)]);
+
+export const betaOverride=sqliteTable('web_planning_beta_override',{
+  workspace_id:text('workspace_id').notNull(), principal_hash:text('principal_hash').notNull(),
+  profile:text('profile').notNull().references(()=>betaPolicy.profile),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.principal_hash]}),
+  foreignKey({columns:[t.workspace_id,t.principal_hash],foreignColumns:[betaAuthor.workspace_id,betaAuthor.principal_hash]}),
+]);
+
+// Historical first/second assignments remain intact. An ownership or membership
+// change must never silently transfer a portfolio or erase its archive flags.
+export const betaPortfolio=sqliteTable('web_planning_beta_portfolio',{
+  workspace_id:text('workspace_id').notNull(), project_id:text('project_id').notNull(),
+  principal_hash:text('principal_hash').notNull(), initial_work_id:text('initial_work_id'),
+  created_ms:integer('created_ms'), archived:integer('archived').notNull().default(0),
+  lifecycle_version:integer('lifecycle_version').notNull().default(1),
+  archive_epoch:integer('archive_epoch').notNull().default(0),
+  stored_bytes:integer('stored_bytes').notNull().default(0),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.project_id]}),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+  index('web_planning_portfolio_owner').on(t.workspace_id,t.principal_hash,t.project_id),
+  check('web_planning_portfolio_values',sql`${t.archived} IN (0,1) AND ${t.lifecycle_version}>0 AND ${t.archive_epoch}>=0
+    AND typeof(${t.stored_bytes})='integer' AND ${t.stored_bytes}>=0`),
+]);
+
+// A zero head retains the ID and creation clock after erasure. It carries no
+// envelope, title, file content or recoverable copy of the deleted work.
+export const betaWork=sqliteTable('web_planning_beta_work',{
+  workspace_id:text('workspace_id').notNull(), project_id:text('project_id').notNull(),
+  work_id:text('work_id').notNull(), created_ms:integer('created_ms'),
+  archived:integer('archived').notNull().default(0),
+  lifecycle_version:integer('lifecycle_version').notNull().default(1),
+  head_revision:integer('head_revision').notNull(), recorded_at:text('recorded_at'),
+  revision_bytes:integer('revision_bytes').notNull().default(0),
+  file_bytes:integer('file_bytes').notNull().default(0),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.project_id,t.work_id]}),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[betaPortfolio.workspace_id,betaPortfolio.project_id]}),
+  index('web_planning_beta_recent').on(t.workspace_id,t.project_id,sql`recorded_at DESC`,t.work_id)
+    .where(sql`${t.head_revision}>0`),
+  check('web_planning_beta_work_values',sql`${t.archived} IN (0,1) AND ${t.lifecycle_version}>0 AND ${t.head_revision}>=0
+    AND typeof(${t.revision_bytes})='integer' AND ${t.revision_bytes}>=0
+    AND typeof(${t.file_bytes})='integer' AND ${t.file_bytes}>=0`),
+]);
+
+export const betaIssuance=sqliteTable('web_planning_beta_issuance',{
+  grant_id:text('grant_id').primaryKey().references(()=>participation.grant_id),
+  workspace_id:text('workspace_id').notNull(), project_id:text('project_id').notNull(),
+  issued_ms:integer('issued_ms'), disclosure_bytes:integer('disclosure_bytes').notNull(),
+},t=>[
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[betaPortfolio.workspace_id,betaPortfolio.project_id]}),
+  index('web_planning_issuance_window').on(t.workspace_id,t.project_id,t.issued_ms),
+  check('web_planning_disclosure_size',sql`typeof(${t.disclosure_bytes})='integer' AND ${t.disclosure_bytes}>0`),
 ]);

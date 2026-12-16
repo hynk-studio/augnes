@@ -50,7 +50,7 @@ async function invitationOrigin(s:Access):Promise<string|null> {
   if(!betaEnabled(s.env))return s.betaAuthor?null:s.env.APP_ORIGIN;
   const ready=await betaSchemaReady(s.DB);
   const bindings=await betaProjectBindings(s.DB);
-  const hasSecond=bindings==='web_planning_beta_project_bindings' || !!await s.DB.prepare(betaSecondTable).first();
+  const hasSecond=bindings!=='web_planning_beta_author' || !!await s.DB.prepare(betaSecondTable).first();
   const hasPrimary=ready || !!await s.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_beta_author'").first();
   if(!hasPrimary && !hasSecond)return s.betaAuthor?null:s.env.APP_ORIGIN;
   const member=hasPrimary?`EXISTS(SELECT 1 FROM ${bindings} b JOIN web_planning_workspace w

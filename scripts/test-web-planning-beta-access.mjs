@@ -10,7 +10,6 @@ import { advancedClock } from './web-planning-history-checks.mjs';
 import { accessSimulation, migrationPrefix, startLocal } from './web-planning-local-runtime.mjs';
 import { projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
-import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 if (!root) throw new Error('owned_test_root_required');
@@ -291,7 +290,7 @@ try {
   const resumed = await projectOk(account, '/api/projects', input);
   assert.equal(resumed.replayed, true); assert.deepEqual(resumed.project, created.project);
   assert.equal(resumed.saved.fingerprint, created.saved.fingerprint);
-  assert.equal((await account.request('/api/projects', projectInput('Second project'))).status, 409);
+  assert.equal((await projectOk(account,'/api/projects')).can_create_project,true);
   assert.deepEqual((await projectOk(account, '/api/projects')).projects, [created.project]);
   const betaWork = await projectSessionFor(owner, created.project);
   const entry = '/?project=' + created.project.project_id;
@@ -378,10 +377,17 @@ try {
   assert(!afterRevocation.includes('/participate/' + current.grant.id));
   assert.match(afterRevocation, compactHeading, 'signing in to a specific invitation already consumed the general opening');
   assert.equal((await send('/api/continuation/' + continued.id, await login(admittedEmail))).status, 200);
+  // A larger test policy keeps the 21-grant pagination boundary reachable
+  // without relaxing the default or changing limits for another member.
+  await server.db.batch([
+    server.db.prepare(`INSERT INTO web_planning_beta_policy SELECT 'pagination',projects,works,storage_bytes,reserve_bytes,
+      32,issued_grants,daily_projects,daily_works FROM web_planning_beta_policy WHERE profile='free'`),
+    server.db.prepare("INSERT INTO web_planning_beta_override VALUES (?,?,'pagination')").bind(created.project.workspace_id,hash(ownerEmail)),
+  ]);
   await checkBetaFileRequestPages({author: freshAuthor, current, recipientEmail: outsideEmail,
     recipientSession: newRecipient, send, origin, privateGrant: legacy.grant});
-  await authorizeFixtureSecondProject(server.db,created.project.workspace_id,hash(ownerEmail),created.project.project_id);
-  const second = await projectOk(await projectSessionFor(newOwner), '/api/projects', projectInput('Approved second project'));
+
+  const second = await projectOk(await projectSessionFor(newOwner), '/api/projects', projectInput('Self-service second project'));
   const secondWork = await projectSessionFor(newOwner, second.project);
   const secondInvitation = await namedRequest(secondWork, second.saved, outsideEmail, 'Second project invitation');
   assert.equal(secondInvitation.grant.link,origin+'/participate/'+secondInvitation.grant.id);
@@ -391,7 +397,7 @@ try {
 
   // Lose each quota independently while one requester owns two beta projects
   // and an ordinary private one. Its private invitation still opens normally.
-  for (const trigger of ['web_planning_beta_second_grant_quota','web_planning_beta_grant_quota']) {
+  for (const trigger of ['web_planning_beta_grant_guard','web_planning_beta_grant_quota']) {
     const definition=await server.db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?").bind(trigger).first();
     await server.db.prepare('DROP TRIGGER '+trigger).run();
     try {
@@ -401,7 +407,7 @@ try {
       for (const [project, invitation] of [[created.project,current],[second.project,secondInvitation]]) {
         const betaAccount = await projectSession(server, 'A', project);
         const hidden = await projectOk(betaAccount, invitation.route + '/participation');
-        assert(hidden.grants.length > 0 && hidden.grants.every(g => g.link === null));
+        assert(hidden.grants.length > 0 && hidden.grants.every(g => g.link!==null));
         const grantId = randomUUID();
         const refused = await betaAccount.request(invitation.route + '/participation/create', { grant_id: grantId,
           request: invitation.request.item.ref, expected: invitation.request.head, recipient: outsideEmail, brief: 'Check the notice.',
@@ -410,19 +416,34 @@ try {
         assert.equal(await server.db.prepare('SELECT 1 FROM web_planning_participation WHERE grant_id=?').bind(grantId).first(), null);
       }
       await usePublic(controls);
-      if (trigger==='web_planning_beta_grant_quota') {
-        assert.equal(await betaSchemaReady(server.db), false);
-        await checkSharedHomeWithBetaUnavailable(send, await login(admittedEmail), continued, legacy.grant);
-      } else {
-        assert.equal((await send('/?project='+second.project.project_id,newOwner)).status,403);
-        assert.equal((await send('/participate/'+secondInvitation.grant.id,newRecipient)).status,403);
-        assert(!(await (await send('/file-requests',newRecipient)).text()).includes(secondInvitation.grant.id));
-      }
+      assert.equal(await betaSchemaReady(server.db), true);
+      assert.equal((await send('/?project='+second.project.project_id,newOwner)).status,200);
+      assert.equal((await send('/participate/'+secondInvitation.grant.id,newRecipient)).status,200);
+      const page=await (await send('/file-requests',newRecipient)).text();
+      const more=page.match(/href="(\/file-requests\?cursor=[a-f0-9-]{36})"/)?.[1];
+      assert(more);
+      const remaining=await (await send(more,newRecipient)).text();
+      assert((page+remaining).includes('/participate/'+secondInvitation.grant.id));
+      assert.equal((await projectOk(await projectSessionFor(newOwner),'/api/projects')).usage,null);
     } finally {
       await server.db.prepare(definition.sql).run();
     }
   }
-  console.log('beta access: incomplete quota migrations preserve ordinary private invitations and shared work; both bound beta projects withhold unusable grants');
+  console.log('beta access: incomplete quota migrations preserve ordinary private invitations and shared work; existing links survive while both bound beta projects refuse new grants');
+  // A lost or withdrawn membership keeps the underlying history. An old
+  // enrollment form cannot reattach that portfolio or its recipient links.
+  await server.db.batch(['beta_override','beta_author'].map(table=>
+    server.db.prepare('DELETE FROM web_planning_'+table+' WHERE workspace_id=? AND principal_hash=?')
+      .bind(created.project.workspace_id,hash(ownerEmail))));
+  assert.equal(await countMembers(),2);
+  assert.equal((await first()).status,409);
+  assert.equal(await countMembers(),2);
+  assert.equal((await send('/?project='+second.project.project_id,newOwner)).status,403);
+  assert.equal((await send('/participate/'+secondInvitation.grant.id,newRecipient)).status,403);
+  assert(!(await (await send('/',newOwner)).text()).includes('id="beta-enroll"'));
+  assert.equal(await server.db.prepare('SELECT count(*) AS n FROM web_planning_beta_portfolio WHERE principal_hash=?')
+    .bind(hash(ownerEmail)).first('n'),2);
+  console.log('A removed member cannot recover old public privileges or grants by resubmitting a registration');
 } finally {
   await server.close();
 }

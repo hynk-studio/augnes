@@ -6,7 +6,6 @@ import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
-import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 import { checkNativeParticipantTools } from './web-planning-participant-tools-checks.mjs';
 import { contextFieldObservations, extractContextDom, requireContextFields } from './web-planning-continuation-contract.mjs';
 
@@ -100,11 +99,120 @@ async function readParticipantFile(page, selector, expected) {
     ')).some(el => el.textContent === ' + JSON.stringify(expected) + ')', 'exact bytes in ' + selector);
 }
 
+async function archiveControl(page, selector) {
+  await click(page,selector);
+  await ready(page,'document.activeElement?.matches(".lifecycle-dialog button:first-of-type")','cancel focused first');
+  await click(page,'#archive-confirm');
+  await ready(page,'!busy && !document.querySelector(".lifecycle-dialog[open]")','archive outcome');
+}
+
+async function checkArchiveAndStorage(page, db, name) {
+  const openMenu=async()=>{
+    if (!await page.eval('document.querySelector("#work-navigation").open')) await click(page,'#work-navigation > summary');
+  };
+  await openMenu();
+  await click(page,'#new-work');
+  await fill(page,{'#goal':'Check a second source.','#criteria':'Keep an attributed copy.'});
+  await click(page,'#save');
+  await ready(page,'!busy && accountUsage.works.used===1 && saved.revision===1','one additional work across two projects');
+  const extraURL=await page.eval('location.href');
+  const initial=await page.eval('initialWork'), extra=await page.eval('saved.work_id');
+  // A reversible, explicit owner preference must leave both history and
+  // the original project's work allocation alone.
+  const selectPlan=async()=>{
+    await click(page,'#set-continuing-plan');
+    await ready(page,'!busy && document.querySelector("#continue-project[aria-current=true]") && '+
+      '!document.querySelector("#set-continuing-plan").checkVisibility()','continuing plan confirmed');
+    assert(await page.eval('accountUsage.works.used===1 && saved.revision===1'));
+    assert.equal(await page.eval('initialWork'),initial);
+  };
+  await selectPlan();
+  await click(page,'#change-project');
+  await click(page,'#projects li > a:first-child',name);
+  await ready(page,'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision") && '+
+    '!busy && saved.work_id==='+JSON.stringify(extra),'project opens on selected additional work');
+  await openMenu();
+  await click(page,'[data-work-id="'+initial+'"]');
+  await ready(page,'!busy && saved?.work_id===initialWork','exempt original work');
+  await selectPlan();
+  await openMenu();
+  await click(page,'[data-work-id="'+extra+'"]');
+  await ready(page,'!busy && saved?.work_id==='+JSON.stringify(extra),'return to additional work');
+  const goal='Keep the revised source and the original.';
+  await fill(page,{'#goal':goal});
+  const {root:doc}=await page.send('DOM.getDocument');
+  const {nodeId}=await page.send('DOM.querySelector',{nodeId:doc.nodeId,selector:'#work-files'});
+  const source=path.join(root,'source.txt');
+  await writeFile(source,'Time confirmation pending.');
+  await page.send('DOM.setFileInputFiles',{nodeId,files:[source]});
+  await ready(page,'!busy && selectedFiles.length===1','newly selected file');
+  const draft=await page.eval('selectedFiles');
+  await click(page,'#set-continuing-plan');
+  assert(await page.eval('dirty && document.querySelector("#status.read-error") && '+
+    'document.querySelector("meta[name=continuation-work]").content===initialWork'));
+  assert.deepEqual(await page.eval('selectedFiles'),draft);
+  // Change only the policy of this disposable, single-author fixture after
+  // the tab has started a save draft. Restore that exact policy afterwards.
+  const profile=await db.prepare('SELECT profile, storage_bytes, reserve_bytes, bytes_used FROM web_planning_beta_usage').first();
+  const setLimit=bytes=>db.prepare('UPDATE web_planning_beta_policy SET storage_bytes=? WHERE profile=?').bind(bytes,profile.profile).run();
+  await setLimit(profile.bytes_used+profile.reserve_bytes);
+  try {
+    await click(page,'#save');
+    await ready(page,'!busy && document.querySelector("#status.read-error") && accountUsage.storage.remaining===0','ordinary save refused');
+    assert(await page.eval('saved.revision===1 && !pending && dirty && !document.querySelector("#edit-fields").disabled'));
+    assert.equal(await page.eval('document.querySelector("#goal").value'),goal);
+    assert.deepEqual(await page.eval('selectedFiles'),draft);
+  } finally { await setLimit(profile.storage_bytes); }
+  await click(page,'#save');
+  await ready(page,'!busy && saved.revision===2 && accountUsage.storage.remaining>0','retained draft can be saved');
+  // A later authorized edit can change the server while the confirmation
+  // is open. Reading the newer listing must not silently retarget the dialog.
+  await click(page,'#work-archive');
+  const newer=await page.eval(`(async()=>{
+    const material=draft();material.definition.goal='The source needs another check.';
+    const {ticket}=await api('/api/work/'+work+'/ticket',{expected:binding(saved),...material});
+    return (await api('/api/work/'+work+'/save',{ticket,...material})).saved.fingerprint;
+  })()`);
+  await click(page,'#archive-confirm');
+  await ready(page,'!busy && document.querySelector("#status.read-error") && saved.revision===2','stale archive refused');
+  await openMenu();
+  await click(page,'#refresh-list');
+  await archiveControl(page,'#work-archive');
+  assert(await page.eval('saved.revision===2 && !readOnlyWork() && document.querySelector("#status.read-error")'));
+  await click(page,'#refresh-work');
+  await ready(page,'!busy && saved.revision===3','newer revision explicitly opened');
+  assert.equal(await page.eval('saved.fingerprint'),newer);
+  const before=await page.eval('({basis:saved.fingerprint,bytes:accountUsage.storage.used})');
+  await archiveControl(page,'#work-archive');
+  assert(await page.eval('accountUsage.works.used===0 && !document.querySelector("#save").checkVisibility()'));
+  assert.match(await readText(page,'[data-owner-resume]'),/owner/i);
+  await click(page,'#saved-context');
+  await ready(page,'!busy && document.querySelector("#context-view [data-file-url]")','archived file remains accessible');
+  assert.equal(await page.eval('document.querySelector("#context-view [data-fingerprint]").dataset.fingerprint'),before.basis);
+  await click(page,'[data-jump="history-tools"]');
+  assert(await page.eval('document.querySelector("#export").checkVisibility()'));
+  await click(page,'#change-project');
+  await fill(page,{'#project-query':name.toLowerCase()});
+  await click(page,'#find-projects');
+  await ready(page,'document.querySelectorAll("#projects > li").length===1','filter by project name');
+  await archiveControl(page,'#projects .archive-project');
+  await fill(page,{'#project-state':'archived'});
+  await ready(page,'document.querySelector("#projects .archive-label") && filter.state==="archived"','archived project available');
+  await archiveControl(page,'#projects .archive-project');
+  assert.equal(await page.eval('document.querySelectorAll("#projects > li").length'),0);
+  await page.send('Page.navigate',{url:extraURL});
+  await ready(page,'document.querySelector("#work-archive")?.checkVisibility() && !busy','deep link to individually archived work');
+  assert(await page.eval('accountUsage.projects.used===2 && accountUsage.works.used===0 && !document.querySelector("#save").checkVisibility()'));
+  await archiveControl(page,'#work-archive');
+  assert(await page.eval('accountUsage.works.used===1 && document.querySelector("#save").checkVisibility()'));
+  assert.deepEqual(await page.eval('({basis:saved.fingerprint,bytes:accountUsage.storage.used})'),before);
+  await click(page,'#continue-project');
+  await ready(page,'!busy && saved.work_id===initialWork','original plan independent of latest activity');
+  console.log('storage refusal preserved selected files and edits, independent archive states retained the exact revision');
+}
+
 async function checkSecondProject(owner, recipient, server, primaryURL) {
-  const primaryId = new URL(primaryURL).searchParams.get('project');
-  await authorizeFixtureSecondProject(server.db,server.env.WORKSPACE_ID,digest(author),primaryId);
-  await click(owner,'#projects-refresh');
-  await ready(owner,'document.querySelector("#project-creation summary")?.checkVisibility()','authorized second project creation');
+  await ready(owner,'document.querySelector("#project-creation summary")?.checkVisibility()','member can create another project');
   if (!await owner.eval('document.querySelector("#project-creation").open')) await click(owner,'#project-creation summary');
   const secondName = 'Research updates', secondGoal = 'Verify the research meeting time.';
   await fill(owner,{'#project-name':secondName,'#project-purpose':secondGoal,'#project-judgment':'The meeting time needs checking.',
@@ -114,9 +222,12 @@ async function checkSecondProject(owner, recipient, server, primaryURL) {
   const secondURL = await owner.eval('location.href');
   assert.notEqual(secondURL,primaryURL);
   assert.equal(await owner.eval('document.querySelector("#goal").value'),secondGoal);
+  await checkArchiveAndStorage(owner,server.db,secondName);
   const secondNotice = 'Research meeting at 13:00. Confirmation pending.\r\n';
   const secondBrief = 'Confirm the research meeting time.';
   const secondLink = await inviteToReviewNotice(owner,secondNotice,secondBrief);
+  await archiveControl(owner,'#work-archive');
+  assert(await owner.eval('document.querySelector("#status.read-error") && document.querySelector("#save").checkVisibility() && accountUsage.grants.used===2'));
   await recipient.send('Page.navigate',{url:secondLink});
   await ready(recipient,'document.querySelector("#main")?.innerText.includes(' + JSON.stringify(secondBrief) + ')','second-project invitation opens for its recipient');
   await readParticipantFile(recipient,'#files',secondNotice);
@@ -125,8 +236,8 @@ async function checkSecondProject(owner, recipient, server, primaryURL) {
   assert(!disclosed.includes(brief) && !disclosed.includes('private-costs.txt'));
 
   await click(owner,'#change-project');
-  await ready(owner,'document.querySelectorAll("#projects li").length === 2','both authorized private projects listed');
-  assert(await owner.eval('document.querySelector("#project-creation").hidden'),'creation unavailable after second project');
+  await ready(owner,'document.querySelectorAll("#projects li").length === 2','both member projects listed');
+  assert(!await owner.eval('document.querySelector("#project-creation").hidden'),'creation remains available after second project');
   const links = await owner.eval('Object.fromEntries(Array.from(document.querySelectorAll("#projects li > a:first-child"), a => [a.textContent,a.href]))');
   assert.deepEqual(links,{'Workshop desk':primaryURL,[secondName]:secondURL});
   await click(owner,'#projects a','Workshop desk');
@@ -285,7 +396,7 @@ try {
   await click(aFresh, '#change-project');
   await ready(aFresh,'Boolean(document.querySelector("#projects a"))','existing beta project at the requester home');
   assert.equal(await aFresh.eval('document.querySelector("#projects a").href'),projectURL);
-  assert(await aFresh.eval('document.querySelector("#project-creation").hidden'));
+  assert(!await aFresh.eval('document.querySelector("#project-creation").hidden'));
   const bFresh = await browser.signIn(contributor, origin + '/');
   const received = '#file-requests a[href=' + JSON.stringify(new URL(link).pathname) + ']';
   await click(bFresh, received, brief);

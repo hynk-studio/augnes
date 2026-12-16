@@ -79,3 +79,12 @@ export function projectWorkListItem(scope:Scope,id:string,rows:Revision[]) {
       awaiting:[...awaiting.values()].slice(0,previewLimit).map(preview),
       returns:returns.slice(-previewLimit).reverse().map(({request,returned})=>({request:preview(request),returned:preview(returned)}))}};
 }
+
+export function checkedWorkPage<T extends {work_id:string;n:number;count:number}>(results:T[],cursor:string) {
+  // The seed row is also the completeness witness, including on an empty page.
+  const [seed,...ids]=results;
+  if(!seed || seed.n!==0 || seed.work_id!==cursor || seed.count!==ids.length || ids.length>11 ||
+    ids.some((row,i)=>row.count!==seed.count || row.n!==i+1 || !UUID.test(row.work_id) || row.work_id<=(i?ids[i-1].work_id:cursor)))
+    fail("history_observation_incomplete",503);
+  return ids;
+}

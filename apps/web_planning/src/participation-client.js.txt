@@ -264,6 +264,17 @@ async function send(resolve, retry=false){
   }catch(e){
     // A save error is only a hint. Reconcile this exact journal entry without replaying it.
     if(!operation&&!checking&&e.http===422&&e.message==='file_history_bytes_exceeded')return send(true);
+    // Capacity can change between a save and reconciliation. Keep the
+    // exact recovery copy until its outcome is established.
+    if(e.message==='beta_storage_limit'||e.message==='beta_quota_unavailable'){
+      const reason=e.message==='beta_quota_unavailable'?'Usage could not be checked.':
+        operation==='retain'?'Your projects need more storage.':'The owner needs more storage for this return.';
+      return status(reason+' Keep the recovery copy. Check this save before trying again.');
+    }
+    if(e.message==='beta_work_limit'||e.message==='beta_creation_limit')
+      return status('This project cannot start more work right now. Keep the recovery copy and check this save before trying again.');
+    if(e.message==='beta_project_archived'||e.message==='beta_work_archived')
+      return status('The destination is archived. Keep the recovery copy and check this save before trying again.');
     if(!rejectedInput(e,body))throw e;
     $('correct').hidden=false;
     return status('This draft was rejected before saving. Download a copy and correct the input.');

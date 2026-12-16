@@ -175,6 +175,11 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   }
 
   await enterOwnerHost();
+  const displayed = await owner.request(work);
+  const pending = await owner.request(work + '/archive', { ...scope, archived: true,
+    expected: headBinding(displayed.saved), expected_version: displayed.lifecycle_version }, 409);
+  assert.equal(pending.error, 'beta_archive_blocked');
+  assert.deepEqual(pending.blockers.sort(), ['application', 'public_request']);
   const queue = await owner.request(management);
   assert.deepEqual(queue.applications.map(a => a.applicant).sort(), [approvedEmail, declinedEmail].sort());
   assert.deepEqual(await grants(), []);
@@ -189,7 +194,7 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   const approval = { ...scope, application_id: accepted.id, operation_id: randomUUID(), decision: 'approve',
     indices: [0], expires: Date.now() + 3_600_000, brief: 'Recount the selected rows.', next_action: 'Return the counted total.' };
   if (emailApplicantLogin) {
-    await checkEmailApprovalWithdrawal(server.db, emailBindings, beta, id, approval, secondProject);
+    await checkEmailApprovalWithdrawal(server.db, emailBindings, beta, id, approval);
     passed('first contributor: losing the enrolled owner immediately before approval leaves the offer undecided and issues no grant');
   }
   // The same project owner may also be admitted to the private ingress. An
@@ -212,8 +217,29 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     }
     await enterOwnerHost();
   }
+  const issued = () => server.db.prepare(`SELECT u.issued_count FROM web_planning_beta_usage u
+    JOIN web_planning_beta_portfolio p USING(workspace_id,principal_hash)
+    WHERE p.workspace_id=? AND p.project_id=?`).bind(scope.workspace_id, scope.project_id).first('issued_count');
+  const before = await issued();
+  if (secondProject) {
+    await server.db.prepare(`INSERT INTO web_planning_beta_policy
+      SELECT 'reduced',projects,works,1,0,active_grants,issued_grants,daily_projects,daily_works
+      FROM web_planning_beta_policy WHERE profile='free'`).run();
+    await server.db.prepare("UPDATE web_planning_beta_default SET profile='reduced'").run();
+    try {
+      const denied = await owner.request(management + '/decide', approval, 409);
+      assert.equal(denied.error, 'beta_storage_limit');
+      const { application_id, operation_id } = approval;
+      assert.equal((await owner.request(management + '/resolve', { ...scope, application_id, operation_id })).outcome, 'unknown');
+      assert.deepEqual(await grants(), []);
+      assert.equal(await issued(), before);
+    } finally {
+      await server.db.prepare("UPDATE web_planning_beta_default SET profile='free'").run();
+    }
+  }
   const decision = await owner.request(management + '/decide', approval);
   assert.equal((await owner.request(management + '/decide', approval)).grant_id, decision.grant_id);
+  assert.equal(await issued(), before + 1);
   assert.deepEqual((await grants()).map(g => [g.id, g.recipient, g.expires]), [[decision.grant_id, approvedEmail, approval.expires]]);
   await enterOwnerHost({ PUBLIC_PROJECT_DIRECTORY_MODE: '' });
   const directoryOff = await server.mf.dispatchFetch(publicOrigin + '/public-projects.json');

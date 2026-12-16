@@ -139,6 +139,7 @@ async function inspectNoteHistory(id,chosen,view=$('history-view')){
           selection.textContent=exact?'In the current draft selection.':index>=0?'Matching text is present. You can explicitly choose this source.':'Outside the current draft selection.';
           if(add){add.disabled=exact;add.textContent=exact?'Already selected':index>=0?'Use this source occurrence':deps.length?'Use note with required context':'Use unchanged note';}
         };
+        selection.dataset.workEdit='';
         article.append(selection);
         if(base && (other || revision.revision<base.revision)){
           add=element('button','');add.type='button';
@@ -146,6 +147,7 @@ async function inspectNoteHistory(id,chosen,view=$('history-view')){
           write.type='button';const field=element('label','Your interpretation');field.append(input);
           adapt.append(element('summary','Write an adaptation'),field,element('p','Attributed to the current workspace author. Required notes accompany it; the original stays in history.'),write);
           const apply=(interpretation)=>run(async()=>{
+            if(readOnlyWork()){status(projectArchived?betaMessages.beta_project_archived:betaMessages.beta_work_archived);return;}
             if(!current()||pending||relationPending||sceneReviewPending||exchangePending){status('Read the current saved base or resolve the pending save first.');return;}
             const before=draft(false),after=selectHistoricalNote(before,base,revision,s.source_ref,interpretation);
             const first=stageHistoricalNotes(before,after,revision,other);
@@ -155,6 +157,7 @@ async function inspectNoteHistory(id,chosen,view=$('history-view')){
             status(`Added to your draft on revision ${base.revision}. Review the selection and capacity, then Save.`);
           });
           add.onclick=()=>apply();write.onclick=()=>apply(input.value);
+          add.dataset.workEdit=adapt.dataset.workEdit='';
           article.append(add,adapt);
         }
         article.refreshSelection(draft(false));detail.append(article);

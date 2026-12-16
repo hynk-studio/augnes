@@ -3,10 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { hash } from '../apps/web_planning/src/contract.ts';
 import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { startLocal } from './web-planning-local-runtime.mjs';
-import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
+import { fixtureBetaProject, projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { authorizationServer, callInspector, fixtureTLS, inspectorVersion, listenTLS } from './web-planning-participant-oauth-fixture.mjs';
 
@@ -54,10 +53,8 @@ try {
     PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'paused', BETA_AUTHOR_LIMIT: '10',
   }});
   const owner = await projectSession(worker, 'A');
-  const {project} = await projectOk(owner, '/api/projects', projectInput('Visible'));
+  const {project} = await fixtureBetaProject(worker,'Visible');
   const {project: privateProject} = await projectOk(owner, '/api/projects', projectInput('Private ingress'));
-  await worker.db.prepare('INSERT INTO web_planning_beta_author(workspace_id,principal_hash,project_id) VALUES(?,?,?)')
-    .bind(project.workspace_id, hash(worker.env.OWNER_EMAIL), project.project_id).run();
   const {code} = await bundleWebPlanning(path.join(webRoot, 'src/recipient-worker.ts'), ['workerd']);
   const auth = fixtureProvider(), provider = authorizationServer(worker.env.OWNER_EMAIL);
   provider.configure({issuer, resource: url});
@@ -74,6 +71,9 @@ try {
   const expected = await browserOverview(worker, resource.origin, auth, worker.env.OWNER_EMAIL);
   assert.deepEqual(expected.sections.owned.items.map(row => row.title), [project.name]);
   assert(!JSON.stringify(expected).includes(privateProject.name));
+  const {projects,works,storage}=expected.sections.owned.usage;
+  assert.deepEqual([projects.used,projects.limit,works.used,works.limit],[1,5,0,64]);
+  assert(storage.used>0 && storage.remaining>0);
 
   const bearer = (overrides = {}) => provider.token({scope, client_id: clientId, ...overrides});
   const challenge = token => worker.mf.dispatchFetch(url, {method: 'POST', headers: token ? {Authorization: 'Bearer ' + token} : {}});

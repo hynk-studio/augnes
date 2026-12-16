@@ -7,7 +7,7 @@ const applicationsEnabled=meta('applications-enabled')==='true';
 const openRequestsEnabled=meta('open-requests-enabled')==='true';
 const directoryEnabled=meta('directory-enabled')==='true';
 const keys=['project','title','purpose','need','reason','evidence','expected_return','checking_use'];
-let current=null,requests=[],grants=[],grantCursor=null,cursor=null,busy=false,lost=false,pending=null,confirmedAbsent=false,dirty=false,reviewed=null;
+let archived=false,current=null,requests=[],grants=[],grantCursor=null,cursor=null,busy=false,lost=false,pending=null,confirmedAbsent=false,dirty=false,reviewed=null;
 const status=text=>{$('status').textContent=text;};
 function eligible(g){return responseEnabled&&!!g&&!g.revoked_at&&g.expires>Date.now()&&current&&g.disclosure.expected.revision===current.revision&&g.disclosure.expected.fingerprint===current.fingerprint;}
 function unansweredRequests(){
@@ -25,7 +25,9 @@ function selection(){
   return eligible(grant)?{request:grant.disclosure.request,grant_id:grant.id}:null;
 }
 function controls(){
-  const blocked=busy||lost||!current||!!pending&&!confirmedAbsent;
+  const blocked=archived||busy||lost||!current||!!pending&&!confirmedAbsent;
+  $('publication-form').hidden=archived&&!dirty;
+  $('publication-submit').hidden=archived;
   $('publication-fields').disabled=blocked||!responseEnabled;
   $('confirm-publication').disabled=blocked||!reviewed;
   $('publication-submit').disabled=blocked||!selection()||!reviewed||!$('confirm-publication').checked;
@@ -60,7 +62,11 @@ async function privateResponse(path,body,checkApproval=false){
 async function api(path,body,checkApproval){
   const r=await privateResponse(path,body,checkApproval);
   const value=await r.json();if(lost)throw Error('access_denied');
-  if(!r.ok)throw Object.assign(Error(value.error??'storage_unavailable'),{httpStatus:r.status});return value;
+  if(!r.ok){
+    if(value.error==='beta_work_archived'||value.error==='beta_project_archived')archived=true;
+    throw Object.assign(Error(value.error??'storage_unavailable'),{httpStatus:r.status});
+  }
+  return value;
 }
 function paragraph(parent,text){const p=document.createElement('p');p.textContent=text;parent.append(p);}
 function summary(){return Object.fromEntries(keys.map(k=>[k,$('summary-'+k).value.trim()]));}
@@ -109,7 +115,7 @@ async function publications(more=false){
     revoke.onclick=()=>run(async()=>{await api(root+'/revoke',{publication_id:p.id});await publications();status('Withdrawn from this service. Previously shared copies cannot be recalled.');});
     row.append(revoke);
     if(applicationsEnabled)manageApplications(row,p);
-    if(directoryEnabled && p.link && !p.revoked_at && p.expires>Date.now()){
+    if(!archived && directoryEnabled && p.link && !p.revoked_at && p.expires>Date.now()){
       const listing=document.createElement('a');
       listing.href='/project-listing/'+scope.project_id+'/request/'+work+'/'+p.id;
       listing.textContent='Select this request for the public project listing';row.append(listing);
@@ -122,7 +128,8 @@ async function read(){
   try{
     const value=await api('/api/work/'+work);current=value.saved;requests=value.exchanges?.items??[];$('source-context').replaceChildren();
     paragraph($('source-context'),'Private work: '+current.definition.goal+' · revision '+current.revision);
-    paragraph($('source-context'),'The public summary below starts blank. Private source content is not selected automatically.');
+    archived=!!(value.archived||value.project_archived);
+    paragraph($('source-context'),archived?'Archived · Read only. Reactivate this work before publishing.':'The public summary below starts blank. Private source content is not selected automatically.');
     await readGrants();
   }catch(error){resetPreview();throw error;}
   // An exact retry can reuse this tab's explicit review only while the
@@ -136,7 +143,18 @@ function locationMessage(link){return link?': '+link:'. The public request addre
 function remember(value){sessionStorage.setItem(pointer,JSON.stringify(value));pending=value;controls();}
 function clearPending(){sessionStorage.removeItem(pointer);pending=null;confirmedAbsent=false;controls();}
 function clearForm(){for(const k of keys)$('summary-'+k).value='';$('expires').value='';resetPreview();dirty=false;}
-async function run(fn){if(busy||lost)return;busy=true;controls();try{await fn();}catch(e){status(e.message);}finally{busy=false;if(!lost)controls();}}
+async function run(fn){
+  if(busy||lost)return;
+  busy=true;controls();
+  try{await fn();}
+  catch(e){
+    const reason=typeof betaUI==='undefined'?null:betaUI.messages[e.message];
+    if(!reason){status(e.message);return;}
+    status(reason+(dirty?' Your draft is retained in this tab.':'')+
+      (pending?' Check the pending publication before trying again.':''));
+    $('status').tabIndex=-1;$('status').focus();
+  }finally{busy=false;if(!lost)controls();}
+}
 $('publication-form').oninput=e=>{if(e.target===$('confirm-publication'))controls();else invalidatePreview();};
 $('grant').onchange=()=>{invalidatePreview();showGrant();};
 function draft(){
@@ -160,11 +178,20 @@ $('preview').onclick=()=>{
   controls();
 };
 $('publication-form').onsubmit=e=>{e.preventDefault();run(async()=>{
+  if(archived||pending&&!confirmedAbsent)return;
   const prepared=draft();
   if(reviewed!==JSON.stringify(prepared)||!$('confirm-publication').checked)throw Error('Preview the current request and explicitly confirm the public selection.');
   const input={...prepared,publication_id:pending?.publication_id??crypto.randomUUID(),confirm:'publish-selected-request'};
+  const retry=!!pending;
   confirmedAbsent=false;remember({publication_id:input.publication_id});
-  const saved=await api(root+'/create',input);clearPending();clearForm();
+  let saved;
+  try{saved=await api(root+'/create',input);}
+  catch(error){
+    if(!retry&&error.httpStatus===409&&typeof betaUI!=='undefined'&&Object.hasOwn(betaUI.messages,error.message))
+      clearPending();
+    throw error;
+  }
+  clearPending();clearForm();
   status('Publication saved'+locationMessage(saved.link)+(input.grant_id===null?'. Open applications below, then select this request for the public project listing.':''));
   try{await publications();}catch(e){if(lost)throw e;status('Publication saved'+locationMessage(saved.link)+'. The list refresh failed; read current publications. Do not publish it again.');}
 });};
@@ -188,4 +215,4 @@ catch{lost=true;status('The pending-publication locator is unavailable or invali
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 if(applicationsEnabled)window.addEventListener('pagehide',deny);
 window.addEventListener('beforeunload',e=>{if(dirty||applicationsEnabled&&applicationDrafts.size){e.preventDefault();e.returnValue='';}});
-if(lost)controls();else run(async()=>{await read();await publications();status(pending?'An earlier publication needs reconciliation.':'Choose a request and explicitly select what to publish.');});
+if(lost)controls();else run(async()=>{await read();await publications();status(pending?'An earlier publication needs reconciliation.':archived?'Archived. You can check prior publications.':'Choose a request and explicitly select what to publish.');});

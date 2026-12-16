@@ -1,3 +1,4 @@
+import type { BetaUsage } from './beta-lifecycle';
 import { appearanceHead } from './web-appearance';
 import type { AccountOverview, AccountOverviewItem } from './account-overview';
 import { accountOverviewSections, type AccountOverviewSection } from './account-overview-query';
@@ -27,23 +28,21 @@ const stepLabels: Record<NonNullable<AccountOverviewItem['plan_step']>['kind'], 
 
 function projectActivity(item: AccountOverviewItem): string {
   if (item.role !== 'owner') return '';
-  if (item.activity_status === 'scan_limit') {
-    return '<dt>Latest activity</dt><dd>Too many work items to identify the latest save in this overview.</dd>';
-  }
   const activity = item.latest_activity;
   if (!activity) return '';
   const samePlan = item.ref?.work_id === activity.ref.work_id && item.ref.revision === activity.ref.revision
     && item.ref.fingerprint === activity.ref.fingerprint;
   const work = samePlan ? 'Saved this plan' : `<a href="${escape(activity.url)}">${escape(activity.goal)}</a> · Revision ${escape(activity.ref.revision)}`;
   const time = `<time datetime="${escape(activity.recorded_at)}">${escape(new Date(activity.recorded_at).toUTCString())}</time>`;
-  return `<dt>Latest activity</dt><dd>${work} · ${time}</dd>`;
+  return `<dt>Latest activity</dt><dd>${work}${activity.archived ? ' · Archived' : ''} · ${time}</dd>`;
 }
 
 function overviewItem(item: AccountOverviewItem): string {
   const actions = item.actions.map(action => escape(action.charAt(0).toUpperCase() + action.slice(1).replaceAll('_', ' ')));
   const step = item.role === 'owner' ? item.plan_step : undefined;
+  const archived = item.archived ? ' · Project archived' : item.continuation_archived ? ' · Continuing plan archived' : '';
   return `<li class="context-note"><h3><a href="${escape(item.url)}">${escape(item.title)}</a></h3>
-    <p class="record-context">${roles[item.role]} · ${statuses[item.status]}${item.ref ? ` · Revision ${escape(item.ref.revision)}` : ''}</p>
+    <p class="record-context">${roles[item.role]}${archived} · ${statuses[item.status]}${item.ref ? ` · Revision ${escape(item.ref.revision)}` : ''}</p>
     <dl>${item.role === 'owner' && item.goal ? `<dt>Continuing plan goal</dt><dd>${escape(item.goal)}</dd>` : ''}
     ${item.obligation ? `<dt>Requested work</dt><dd>${escape(item.obligation)}</dd>` : ''}
     ${step ? `<dt>${stepLabels[step.kind]}</dt><dd>${escape(step.text)}</dd>` : ''}
@@ -53,6 +52,52 @@ function overviewItem(item: AccountOverviewItem): string {
     ${item.remaining_updates !== undefined ? `<dt>Updates left</dt><dd>${escape(item.remaining_updates)}</dd>` : ''}
     ${item.expires !== undefined ? `<dt>Access expires</dt><dd>${escape(new Date(item.expires).toUTCString())}</dd>` : ''}
     <dt>Available actions</dt><dd>${actions.join(' · ')}</dd></dl></li>`;
+}
+
+function accountUsage(view: AccountOverview): string {
+  const usage=view.sections.owned?.usage;
+  if(usage===undefined)return '';
+  if(!usage)return '<p id="account-usage" class="usage-notice">Usage is unavailable. You can still open and export saved work. Refresh this page before saving.</p>';
+  const {projects,works,storage,grants,issued,creations}=usage;
+  const reserve=Math.max(0,Math.min(storage.reserve,storage.limit-storage.used));
+  const number=(n:number)=>n.toLocaleString('en-US');
+  function bytes(value:number) {
+    const unit=value>=1048576?1048576:value>=1024?1024:1;
+    const sized=unit===1?number(value):number(Math.floor(value*100/unit)/100);
+    return sized+(unit===1048576?' MiB':unit===1024?' KiB':value===1?' byte':' bytes');
+  }
+  function measure(name:string,q:BetaUsage['projects'],action:string,space=false) {
+    const label=space?bytes:number;
+    const limit=q.severity==='full'?(space?'Ordinary save limit reached. ':'Limit reached. '):q.severity==='near'?'Almost full. ':q.severity==='notice'?'Running low. ':'';
+    const help=limit && q.severity!=='notice'?action:'';
+    return `<div data-level="${escape(q.severity)}"><dt>${name}</dt><dd>
+      <strong>${label(q.used)} / ${label(q.limit)}</strong><small>${label(q.remaining)} ${space?'for new saves':'left'}</small>
+      <meter aria-hidden="true" max="${q.limit}" value="${Math.min(q.used,q.limit)}"></meter>
+      ${limit?`<p>${limit}${help}${space&&storage.reserve?` <small>${bytes(reserve)} left in the reserve for returns and decisions.</small>`:''}</p>`:''}</dd></div>`;
+  }
+  return `<section id="account-usage" tabindex="-1" aria-labelledby="usage-title">
+    <div class="project-heading"><h2 id="usage-title">Usage across beta projects</h2><a href="/projects">Manage projects &amp; archives</a></div>
+    <dl class="usage-measures">
+      ${measure('Active projects',projects,'Archive a project before adding another.')}
+      ${measure('Additional active work',works,'Archive finished work or edit existing items.')}
+      ${measure('Storage',storage,'Export complete work before erasing, or ask the operator for more space. Archiving preserves stored bytes.',true)}
+      ${measure('Active file shares',grants,'Review access or wait for a share to expire.')}
+    </dl>
+    <p>Each beta project's first work is included. Additional active work counts across beta projects, including work saved by authorized assistants.</p>
+    <details class="usage-help"${[issued,creations.projects,creations.works].some(q=>q.severity!=='normal')?' open':''}>
+      <summary>Storage, sharing and recent starts</summary>
+      <p>${number(storage.used)} of ${number(storage.limit)} bytes used. ${number(storage.remaining)} bytes left for ordinary saves.
+        ${storage.reserve?`The total includes a ${bytes(storage.reserve)} reserve to help finish returns and decisions.`:''}</p>
+      <p>Archiving frees active slots and keeps revisions, files and decisions readable. Open saved work to download it.
+        Use History &amp; export before erasing. Erasure is permanent and frees only the data actually removed.</p>
+      <dl class="usage-measures">
+        ${measure('New shares in 30 days',issued,'Wait until an earlier share is over 30 days old.')}
+        ${measure('Projects started in 24 hours',creations.projects,'Wait for an earlier start to leave the 24-hour window.')}
+        ${measure('Work started in 24 hours',creations.works,'Wait for an earlier start to leave the 24-hour window.')}
+      </dl>
+      <p>Expired and revoked shares stop using active slots. A new share still counts for 30 days. Archiving or erasing does not reset recent starts.</p>
+    </details>
+  </section>`;
 }
 
 export function accountOverviewPage(view: AccountOverview, signout: string, entry: WorkspaceEntry, params: URLSearchParams, connections = false): string {
@@ -77,6 +122,7 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
     <body><a class="skip" href="#project-entry">Skip to account overview</a>${workspaceHeader(signout, entry, false, 'account-overview')}
     <main id="project-entry" class="account-overview" tabindex="-1"><h1>Account overview</h1>
     ${view.sections.owned?.items.length ? '<p>Open a project name for its continuing plan, when available. Latest activity links to a different work item if it was saved more recently. Open the plan to see checks carried over from earlier revisions.</p>' : ''}
+    ${accountUsage(view)}
     ${connections ? '<p><a href="/account/connections">Manage assistant connections</a></p>' : ''}
     ${current.has('section') ? '<p><a href="/account/overview">View all sections</a></p>' : ''}${content}
     <p><a href="${alternate}" type="application/json">Read this overview as JSON</a></p></main></body></html>`;

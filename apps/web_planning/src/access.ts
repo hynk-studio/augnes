@@ -29,7 +29,7 @@ export function participantToolSession(env:Environment, principal:Principal, gra
 }
 export type Access = Store & { env: Environment; local: boolean; signout: string; recipientHash?: string;
   principalHash: string; ownerHash?: string; projectEntry?: true; projectName?: string; continuationWork?: string | null; successorId?: string;
-  betaAuthor?: true; publicParticipant?: true };
+  betaAuthor?: true; betaPortfolio?: true; betaProject?: true; lifecycle?: true; publicParticipant?: true };
 export interface Ticket { kind: "save"; workspace_id: string; project_id: string; author_ref: string;
   work_id: string; request_key: string; expected: Binding; expires: number; payload_fingerprint?: string; draft_fingerprint?: string }
 const loginPattern = /^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/;
@@ -68,7 +68,7 @@ export function recipientListEntry(path:string,env:Environment) {
 }
 
 export async function requireSharedHomeSchema(db:Database) {
-  const ready=await db.prepare(`SELECT 1 FROM web_planning_schema WHERE version=6 AND EXISTS
+  const ready=await db.prepare(`SELECT 1 FROM web_planning_schema WHERE version IN (6,7) AND EXISTS
     (SELECT 1 FROM sqlite_master WHERE type='index' AND name='web_planning_continuation_recipient')`).first();
   if(!ready)fail('shared_home_migration_required',503);
 }
@@ -221,27 +221,38 @@ export async function authorize(request: Request, env: Environment, principal: P
   } else if (login(principal.login)!==login(env.OWNER_EMAIL)) refuse('owner_mismatch','access_denied',403);
   // The file migration is additive at schema 6. Observe the actual quota
   // owner with the existing schema read, including during a staged upgrade.
-  const schema=await env.DB.prepare(`SELECT version,
-    (SELECT sql FROM sqlite_master WHERE name='web_planning_revision' AND type='table') AS revision_sql,
-    EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_file_part'
-      AND instr(sql,'web_planning_part_ordinal')>0) AS parts,
-    (SELECT CASE WHEN count(*)=1 THEN max(name) END FROM sqlite_master
-      WHERE type='trigger' AND tbl_name='web_planning_file'
-        AND name IN ('web_planning_file_quota','web_planning_file_inventory_quota')) AS quota
-    FROM web_planning_schema`).all<{version:number;revision_sql:string;parts:number;quota:string|null}>();
-  if (schema.results.length!==1 || !schema.results[0].quota || ![4,5,6].includes(schema.results[0].version) ||
-      multi&&![5,6].includes(schema.results[0].version) || schema.results[0].parts!==1 ||
+  // Check all three capabilities in one catalog scan per request. Refuse
+  // both an absent history guard and two conflicting history guards.
+  const schema=await env.DB.prepare(`SELECT version,revision_sql,parts,
+      CASE WHEN quota_count=1 THEN quota END AS quota
+    FROM web_planning_schema CROSS JOIN (
+      SELECT max(sql) FILTER (WHERE type='table' AND name='web_planning_revision') AS revision_sql,
+        count(*) FILTER (WHERE type='table' AND name='web_planning_file_part'
+          AND instr(sql,'web_planning_part_ordinal')>0) AS parts,
+        count(*) FILTER (WHERE type='trigger') AS quota_count,
+        max(name) FILTER (WHERE type='trigger') AS quota
+      FROM sqlite_master WHERE (type='table' AND name IN ('web_planning_revision','web_planning_file_part'))
+        OR (type='trigger' AND tbl_name='web_planning_file'
+          AND name IN ('web_planning_file_quota','web_planning_file_inventory_quota')))`).all<{version:number;revision_sql:string;parts:number;quota:string|null}>();
+  if (schema.results.length!==1 || !schema.results[0].quota || ![4,5,6,7].includes(schema.results[0].version) ||
+      multi&&![5,6,7].includes(schema.results[0].version) || schema.results[0].parts!==1 ||
       !schema.results[0].revision_sql?.includes('web_planning_revision_positive')) refuse('schema','incompatible_schema',503);
   const fileHistoryLimit: typeof HISTORY_FILES | typeof LEGACY_HISTORY_FILES =
     schema.results[0].quota==="web_planning_file_inventory_quota" ? HISTORY_FILES : LEGACY_HISTORY_FILES;
-  const common={DB:env.DB,fileHistoryLimit,historyRead:{rows:0,bytes:0},env,local:principal.localFixture===true,principalHash:hash(login(principal.login)!),
+  const common={DB:env.DB,...(schema.results[0].version===7?{lifecycle:true as const}:{}),fileHistoryLimit,historyRead:{rows:0,bytes:0},env,local:principal.localFixture===true,principalHash:hash(login(principal.login)!),
     signout:signoutPath(principal),...(publicAuthor?{betaAuthor:true as const}:{})};
   if(projectEntry){
     if(!multi)refuse('entry_disabled','access_denied',403);
-    return {...common,workspace_id:env.WORKSPACE_ID,project_id:env.PROJECT_ID,author_ref:env.AUTHOR_REF,projectEntry:true};
+    // A private owner may also hold a public beta membership. This controls
+    // visibility of its meter only, never admission or the creation route.
+    const portfolio=common.lifecycle && !publicAuthor && await env.DB.prepare(
+      'SELECT 1 FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
+      .bind(env.WORKSPACE_ID,common.principalHash).first();
+    return {...common,workspace_id:env.WORKSPACE_ID,project_id:env.PROJECT_ID,author_ref:env.AUTHOR_REF,projectEntry:true,
+      ...(portfolio?{betaPortfolio:true as const}:{})};
   }
   if(successor){
-    if(!multi||schema.results[0].version!==6||!UUID.test(successor))fail('continuation_unavailable',403);
+    if(!multi||![6,7].includes(schema.results[0].version)||!UUID.test(successor))fail('continuation_unavailable',403);
     const row=await env.DB.prepare(`SELECT w.*,g.work_id FROM web_planning_workspace w JOIN web_planning_continuation g
       ON g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.issuer_hash=w.owner_login_hash
       WHERE g.grant_id=? AND g.recipient_hash=? AND g.workspace_id=?`).bind(successor,common.principalHash,env.WORKSPACE_ID).first<Record<string,any>>();
@@ -267,12 +278,15 @@ export async function authorize(request: Request, env: Environment, principal: P
       recipientHash:common.principalHash,...(publicGrant?{publicParticipant:true as const}:{})};
   }
   if(multi && selection && selection!==env.PROJECT_ID){
-    const row=await env.DB.prepare(`SELECT w.* FROM web_planning_workspace w
+    const row=await env.DB.prepare(`SELECT w.*${common.lifecycle ? `,EXISTS(
+        SELECT 1 FROM web_planning_beta_projects p WHERE p.workspace_id=w.workspace_id
+          AND p.project_id=w.project_id AND p.principal_hash=w.owner_login_hash) AS beta_project` : ''}
+      FROM web_planning_workspace w
       WHERE w.workspace_id=? AND w.project_id=? AND w.owner_login_hash=? ${betaWorkspace}`)
       .bind(env.WORKSPACE_ID,selection,common.principalHash).first<Record<string,any>>();
     if(!row)refuse('project_scope','access_denied',403);
     return {...common,workspace_id:row.workspace_id,project_id:row.project_id,author_ref:row.author_ref,ownerHash:row.owner_login_hash,
-      projectName:row.name,continuationWork:row.continuation_work_id};
+      projectName:row.name,continuationWork:row.continuation_work_id,...(row.beta_project?{betaProject:true as const}:{})};
   }
   if(!participant && (selection&&selection!==env.PROJECT_ID || login(principal.login)!==login(env.OWNER_EMAIL)))refuse('project_scope','access_denied',403);
   let owners=await env.DB.prepare("SELECT singleton,workspace_id,project_id,author_ref,owner_login_hash FROM web_planning_workspace WHERE singleton=1").all<Record<string,unknown>>();
@@ -289,7 +303,7 @@ export async function authorize(request: Request, env: Environment, principal: P
         AND NOT EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=?)
         AND NOT EXISTS(SELECT 1 FROM web_planning_erased WHERE workspace_id=? AND project_id=?)
         AND (SELECT count(*) FROM web_planning_schema)=1
-        AND EXISTS(SELECT 1 FROM web_planning_schema WHERE version IN (4,5,6))
+        AND EXISTS(SELECT 1 FROM web_planning_schema WHERE version IN (4,5,6,7))
         AND NOT EXISTS(SELECT 1 FROM web_planning_file WHERE workspace_id=? AND project_id=?)
       ON CONFLICT DO NOTHING`)
       .bind(expected.workspace_id,expected.project_id,expected.author_ref,expected.owner_login_hash,...Array(3).fill([expected.workspace_id,expected.project_id]).flat()).run();

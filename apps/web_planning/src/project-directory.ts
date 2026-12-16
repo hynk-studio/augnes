@@ -30,7 +30,7 @@ function requireOwner(access:Access) {
 async function requireSchema(db:Database) {
   const row=await db.prepare(`SELECT version, EXISTS(SELECT 1 FROM sqlite_master
     WHERE type='table' AND name='web_planning_project_listing') AS installed FROM web_planning_schema`).first<{version:number;installed:number}>();
-  if(row?.version!==6 || !row.installed)fail('directory_migration_required',503);
+  if(!row || ![6,7].includes(row.version) || !row.installed)fail('directory_migration_required',503);
 }
 
 function publicDatabase(env:Environment) {
