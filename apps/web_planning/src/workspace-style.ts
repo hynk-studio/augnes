@@ -220,6 +220,7 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #work-list { padding: .4rem; margin-inline: -.4rem; }
 #work-list time { margin-inline-start: .85rem; }
 #list-state { font-size: .875rem; color: var(--muted); margin-bottom: 0; }
+#search-results button + button { display: block; margin-block-start: .65rem; }
 #work-sections { column-gap: clamp(.75rem,2.5vw,2rem); border-bottom: 1px solid var(--line); margin-top: .25rem; }
 #editor:has(#exchange-panel[hidden]) [data-jump="exchange-title"], #editor:has(#history-tools[hidden]) [data-jump="history-tools"] { display: none; }
 #editor-title { font-size: clamp(1.375rem,2.1vw,1.875rem); line-height: 1.24; letter-spacing: -.035em; margin-block: .95rem .45rem; }

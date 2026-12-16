@@ -23,9 +23,11 @@ async function findWork(append){
         !Array.isArray(item.matches)||!item.matches.length||item.matches.length>9||
         item.matches.some(m=>!['goal','note'].includes(m.field)||typeof m.excerpt!=='string'||(m.field==='note'&&!m.source_ref)))throw Error('search_incomplete');
       const row=historyElement('li','');
-      row.append(historyElement('h3',item.goal),historyElement('p',`Revision ${item.revision} · ${item.recorded_at}`),
-        historyElement('small','Work '+item.work_id));
-      const identity=historyElement('details','');identity.append(historyElement('summary','Exact matched basis'),historyElement('p',item.fingerprint));row.append(identity);
+      const revision=historyElement('p',`Revision ${item.revision} · `);
+      revision.append(recordTime(item.recorded_at));
+      const identity=historyElement('details','');
+      identity.append(historyElement('summary','Exact matched basis'),historyElement('small','Work '+item.work_id),historyElement('p',item.fingerprint));
+      row.append(historyElement('h3',item.goal),revision,identity);
       for(const match of item.matches){
         row.append(historyElement('p',(match.field==='goal'?'Goal':'Note '+match.note)+' matched: '+match.excerpt));
         if(match.source_ref)identity.append(historyElement('p','Note '+match.note+' · '+match.source_ref));
@@ -39,9 +41,10 @@ async function findWork(append){
       const open=historyElement('button','Open current work');open.type='button';open.onclick=()=>run(()=>openWork(item.work_id,item));row.append(open);rows.append(row);
     }
     results.append(rows);searchCount+=data.items.length;searchNext=data.next;$('search-more').hidden=!searchNext;
-    state.textContent=`${data.scanned} saved works searched. `+(searchNext?
-      `${searchCount} matches so far. More work remains to search.`:
-      searchCount?`${searchCount} matches. Search complete for this traversal. Search again to include later changes.`:
+    const matches=searchCount===1?'1 match':searchCount+' matches';
+    state.textContent=`${data.scanned} saved ${data.scanned===1?'work':'works'} searched. `+(searchNext?
+      `${matches} so far. More work remains to search.`:
+      searchCount?`${matches}. Search again to include later changes.`:
       'No match in the completed search scope. Search again to include later changes.');
   }catch(e){
     if(accessLost||epoch!==searchEpoch)return;
