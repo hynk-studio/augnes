@@ -55,19 +55,21 @@ const cases:ResearchCase[] = [
       {id:'recorded-sex',label:'333 birds with recorded sex together',result:'−193.01',
         note:'Dropping the nine birds without a recorded sex barely moved the pooled slope. Its direction stayed negative.'},
       {id:'six-groups',label:'The same 333, grouped by species and sex',result:'+54.31 to +193.82 across six groups',
-        note:'With the same birds, grouping by species and sex reversed the direction in every group.'},
+        note:'Grouping the same birds by species and sex reversed the direction in every group. These fits combine 2007–2009. Check each year separately before drawing a conclusion about that year.'},
     ],
     initialObservation:'six-groups', source:`<a href="${penguinData}">Original CSV</a> · revision <code>${penguinEdition.slice(0,8)}</code>`,
     decision:`<h2 id="editorial-review" tabindex="-1">What changed in the published result?</h2>
-  <p>In a controlled Augnes study, the editors expanded the analysis from three species
-  to six species-by-sex groups. Birch, the editor chosen for publication, also reran
-  a contributor’s check of the nine missing sex labels. All six slopes stayed positive
-  in all 512 assignments. Both editors using ordinary files independently recovered that result.
+  <p><strong>Editorial decision.</strong> The editors broadened the finding from three species
+  to six groups by species and sex. Two internal agent contributors also asked a question
+  outside the brief. Could the nine missing sex labels reverse any group trend?</p>
+  <p>Birch, the editor chosen for publication, reran the contributed code and published the
+  ranges for all six slopes. They stayed positive in all 512 possible assignments.
+  The two comparison editors reached the same conclusion independently in this controlled study.
   <a href="https://github.com/hynk-studio/augnes/issues/1690#issuecomment-7014565131">Read the editorial decision</a>
   or <a href="https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724">inspect the published tables</a>.</p>
-  <p>A community contributor independently calculated the two pooled fits and six group
-  fits. Augnes reran the submitted code and matched all eight counts and slopes at the
-  published precision. The separate 512-assignment check was part of the editorial study.
+  <p><strong>Independent reproduction.</strong> A community contributor recalculated the two
+  pooled fits and six group fits. Augnes reran the submitted code and matched all eight
+  counts and slopes at the published precision. The 512 assignments were a separate editorial check.
   <a href="https://discuss.huggingface.co/t/can-your-data-agent-separate-the-effect-of-dropping-rows-from-the-effect-of-grouping-the-same-penguins-by-species-and-sex/192256">See the community submission and rerun</a>.</p>`,
     nextTitle:'Repeat the comparison',
     next:`<ol>
@@ -203,6 +205,7 @@ function comparisonBench(plot: string) {
         <label><input type="radio" name="trend" value="pooled" aria-describedby="pooled-trend">All together</label>
         <label><input type="radio" name="trend" value="groups" aria-describedby="group-trends" checked>By species and sex</label>
       </div>
+      <a href="#published-fits">See all eight published fits</a>
     </fieldset>
     ${plot}
     <div class="plot-reading">
@@ -211,24 +214,30 @@ function comparisonBench(plot: string) {
         <p id="group-trends">Within each group, birds with deeper bills tended to weigh more. Pooling the same birds reverses the trend.</p></div>
       <div class="pooled-reading"><span class="measure">${pooled.slope.toFixed(2).replace('-', '−')}</span> <strong>g/mm</strong>
         <p id="pooled-trend">Across all ${pooled.n} birds, the fitted body mass falls as bill depth increases. This compares different birds.</p></div>
-      <a href="#published-fits">See all eight published fits</a>
     </div>
   </section>`;
 }
 
 function publishedFits() {
-  const rows = (fits: typeof palmerRows) => fits.map(row=>`<tr><th scope="row">${row.label}</th><td>${row.n}</td>
+  const rows = (fits: typeof palmerRows) => fits.map(row=>`<tr data-evidence-id="${row.id}"><th scope="row">${row.label}</th><td>${row.n}</td>
     <td>${row.slope > 0 ? '+' : ''}${row.slope.toFixed(2).replace('-', '−')}</td></tr>`).join('');
   return `<details class="published-fits"><summary>Published fits and source revision</summary>
-    <table class="measurements" id="published-fits" tabindex="-1">
-      <caption>Published change in body mass per additional millimetre of bill depth</caption>
-      <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead>
-      <tbody>${rows(palmerRows.slice(0,2))}</tbody>
-      ${palmerSpecies.map(({id,label})=>`<tbody id="published-${id}" tabindex="-1" aria-label="${label}">
-        ${rows(palmerRows.filter(row=>row.id.startsWith(id+'-')))}</tbody>`).join('')}
-    </table>
-    <p>The chart uses the 333 birds with recorded sex. Each line uses the published slope rounded to two decimal places and passes through the mean of its sample.</p>
-    <p>CSV revision <code>${penguinEdition}</code><br>SHA-256 <code>${sourceHash}</code></p>
+    <div class="published-values">
+      <table class="measurements" id="published-fits" tabindex="-1">
+        <caption>Published change in body mass per additional millimetre of bill depth</caption>
+        <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead>
+        <tbody>${rows(palmerRows.slice(0,2))}</tbody>
+        ${palmerSpecies.map(({id,label})=>`<tbody id="published-${id}" tabindex="-1" aria-label="${label}">
+          ${rows(palmerRows.filter(row=>row.id.startsWith(id+'-')))}</tbody>`).join('')}
+      </table>
+      <div class="published-source">
+        <h3>Source and method</h3>
+        <p>The chart uses the 333 birds with recorded sex. Each line uses the published slope rounded to two decimal places and passes through the mean of its sample.</p>
+        <p><a href="#repeat">How to repeat the calculation</a></p>
+        <p>CSV revision <code>${penguinEdition}</code></p>
+        <p>SHA-256 <code>${sourceHash}</code></p>
+      </div>
+    </div>
   </details>`;
 }
 
@@ -260,7 +269,7 @@ ${palmer ? comparisonBench(plot) : `<p class="study-finding">${study.finding}</p
     ${palmer ? '' : `<p class="record-binding">${study.source}</p>`}</section>
   <aside class="record-annotation" aria-label="Interpretation"><h2>Interpretation</h2>${notes}</aside>
 </div>
-${palmer ? publishedFits() + penguinReviewSection(env,penguinEdition) : ''}
+${palmer ? publishedFits() + penguinReviewSection(env,penguinEdition,recipient) : ''}
 <div class="study-method">
   <section class="record-handoff" id="repeat" tabindex="-1"><h2>${study.nextTitle}</h2>${study.next}</section>
   ${study.decision?'<section>'+study.decision+'</section>':''}

@@ -4,7 +4,7 @@ Use this method when a new report, correction or release could change a story
 you have already covered. Keep the desk rules in one ordinary saved work and
 give each continuing question its own work in the same project.
 
-To try a first edition on your own, choose **Track a story across editions**
+To try a first edition on your own, choose **Start a question in News Watch**
 on the public home. Enter your reporting question, a dated source and the
 event that would prompt a follow-up. **Download my draft** saves an editable
 Markdown file on your device. You can also download the blank template or
@@ -25,6 +25,19 @@ The U.S. Drought Monitor reported moderate drought or worse (D1–D4) across
 cumulative thresholds with the sum of the corresponding mutually exclusive
 classes, allowing for rounding to hundredths. The denominator is total CONUS
 area. Resident exposure remains unmeasured. [Archived official tables and source URLs](../apps/web_planning/src/news-watch-drought-archive.json)
+
+A handoff for the next editor could read as follows.
+
+- **Revise** the sentence about current coverage to name the December 8 map
+  and its 34.06% share of contiguous U.S. area.
+- **Keep** 37.83% in the sentence about December 1. The weekly decline does
+  not invalidate the earlier observation.
+- **Hold** any estimate of the share of residents affected. That would require
+  population data for the affected areas.
+- **Next map** — Does D1 or worse still cover less area than on December 8?
+  Compare the same geography, area denominator and threshold. Check the four
+  exclusive classes against the cumulative D1 threshold again before updating
+  the sentence. A change in definition needs a fresh review.
 
 An authenticated agent with access to the project can follow the related link
 on `GET /api/project/news-watch`. A GET to `/api/project/news-watch/comparison`

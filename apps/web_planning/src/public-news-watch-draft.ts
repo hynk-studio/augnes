@@ -33,13 +33,13 @@ const draftPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <main id="main" tabindex="-1" class="news-watch-draft">
   <p class="record-context">News Watch / Edition 1</p>
   <h1>Draft your first News Watch edition</h1>
-  <p class="public-lead">Track a story from one source to the next. No account is needed. <a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download the blank Markdown template</a> to use your own editor.</p>
+  <p class="public-lead">Start with your own question and a dated source. No account is needed. <a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download the blank Markdown template</a> to use your own editor.</p>
   <div class="edition-layout">
   <form id="edition" method="dialog" data-filename="${newsWatchDraft.filename}">
     <fieldset disabled aria-label="Edition draft">
     ${fields.map(({name, label, prompt}) => `<label for="${name}">${label}</label>
       <p class="hint" id="${name}-hint">${escape(prompt)}</p>
-      <textarea id="${name}" name="${name}" aria-describedby="${name}-hint" rows="2" required></textarea>`).join('\n')}
+      <textarea id="${name}" name="${name}" aria-describedby="${name}-hint" rows="4" required></textarea>`).join('\n')}
     <p class="hint">All three fields are required. Download your draft before leaving this page.</p>
     <div class="public-actions"><button class="primary" type="submit">Download my draft</button>
       <code>${newsWatchDraft.filename}</code></div>
@@ -50,10 +50,12 @@ const draftPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <section class="record-evidence" aria-labelledby="preview-title">
     <h2 id="preview-title">Markdown template</h2>
     <pre id="edition-preview" translate="no">${article(field => `<span data-field="${field.name}">[${escape(field.prompt)}]</span>`)}</pre>
-    <p>A download stays on your device. Nothing is published or saved to a project here.</p>
+    <p>Keep the download and rename it for the story and date. The blank and completed files share a name.
+      This page won’t reopen your draft or send it to a project.</p>
   </section>
   <section class="record-handoff"><h2>Pick it up in Augnes</h2>
-  <p>Reopen the file when the source changes. Compare the new evidence with the passage you kept.</p>
+  <p>When the source changes, open the file in your editor and compare the two editions.
+    <a href="https://github.com/hynk-studio/augnes/blob/main/docs/NEWS_WATCH.md#compare-two-archived-drought-maps">See a drought map comparison on GitHub</a>.</p>
   <p id="project-instructions">${escape(continuation.instructions)}</p>
   <p><a id="continue-in-project" href="${continuation.url}" aria-describedby="project-instructions">Continue in a project</a> · <a href="${continuation.guide_url}">Read the steps for using your draft</a></p>
   </section></aside></div>

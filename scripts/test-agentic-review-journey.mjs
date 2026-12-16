@@ -37,6 +37,44 @@ async function publicTab(owner) {
   return page;
 }
 
+// Hold the image past module startup. Releasing it allows the browser's
+// initial fragment scroll, even if the reader has already used the chart.
+async function checkEarlyChartInput(page, origin) {
+  let image, script;
+  const paused = ({method,params}) => {
+    if (method !== 'Fetch.requestPaused') return;
+    if (params.resourceType === 'Image') image = params.requestId;
+    else script = params.requestId;
+  };
+  page.handlers.push(paused);
+  await page.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await page.send('Fetch.enable',{patterns:[{resourceType:'Image'},{urlPattern:origin+'/agentic/review-ui.js'}]});
+  try {
+    await page.send('Page.navigate',{url:origin+study+'#review-file'});
+    await waitFor(()=>image && script,'pending artwork and review module');
+    await ready(page,'document.readyState === "interactive"','script-free chart');
+    await page.eval(`(() => {
+      const pooled=document.querySelector('input[name="trend"][value="pooled"]');
+      pooled.focus(); pooled.click();
+    })()`);
+    await page.send('Fetch.continueRequest',{requestId:script});
+    await ready(page,'document.querySelector("#review-receipt").textContent','local review lookup');
+    await page.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))');
+  } finally {
+    await page.send('Fetch.disable');
+    await page.send('Network.setCacheDisabled',{cacheDisabled:false});
+    page.handlers.splice(page.handlers.indexOf(paused),1);
+  }
+  await ready(page,'document.readyState === "complete" && document.querySelector("#review-check").checkVisibility()', 'review ready');
+  assert(await page.eval(`(() => {
+    const plot = document.querySelector('#compare').getBoundingClientRect();
+    return plot.top < innerHeight && plot.bottom > 0 && document.querySelector('input[value="pooled"]').checked &&
+      !document.querySelector('#review-file').open;
+  })()`),'loading the file link must not move a reader away from their chosen chart');
+  await page.send('Page.navigate',{url:'about:blank'});
+  await ready(page,'location.href === "about:blank"', 'fresh study navigation');
+}
+
 async function pick(page, selector, file) {
   const {root}=await page.send('DOM.getDocument');
   const {nodeId}=await page.send('DOM.querySelector',{nodeId:root.nodeId,selector});
@@ -69,11 +107,13 @@ async function checkPlotAccess(page, grouped) {
 }
 
 const reviewState=tab=>tab.eval('document.querySelector("#review-state").dataset.state');
+const suggestion=(tab,container='review-guidance')=>tab.eval(`document.querySelector('#${container} a')?.hash || null`);
 
 async function checkEvidenceLinks(page) {
   await page.send('Page.bringToFront');
   await ready(page,'document.hasFocus()', 'public tab receives keyboard events');
   assert.equal(await reviewState(page),'unsaved');
+  assert.equal(await suggestion(page),'#choose-within-group-trend');
   assert.match(await readText(page,'#review-counts'),/8 fits checked.*2 of 2 claims selected.*1 proposed revision/);
   for (const {id,evidence} of comparison.claims) {
     const active=await page.eval(`(() => {
@@ -86,6 +126,10 @@ async function checkEvidenceLinks(page) {
     assert.deepEqual(active,evidence.map(key=>[key,'#fit-'+key,id]));
   }
   await page.eval('document.querySelector("#fit-adelie-female a").focus()');
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals a[data-related]"),a=>a.hash)'),['#fit-adelie-female']);
+  await page.eval(`document.querySelector('#fit-all-birds').dispatchEvent(new PointerEvent('pointermove', {bubbles:true,pointerType:'mouse'}))`);
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals a[data-related]"),a=>a.hash)'),['#fit-all-birds']);
+  await page.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Shift'}))`);
   assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals a[data-related]"),a=>a.hash)'),['#fit-adelie-female']);
   assert.equal(await page.eval('document.querySelectorAll("#review-proposals input:checked").length'),2);
 }
@@ -118,6 +162,10 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.match(await readText(page,'#change-pooled-trend'),/Omitted/);
   // Native section links change the reading position, never the draft or receipt.
   const receipt=await readText(page,'#review-receipt');
+  assert.equal(await suggestion(page),'#review-save');
+  await click(page,'#review-guidance a');
+  assert.deepEqual(await checked(page),['within-group-trend']);
+  assert.equal(await readText(page,'#review-receipt'),receipt);
   for (const id of ['evidence','review-current']) {
     await ready(page,`!document.querySelector('#study-links a[href="#${id}"]').hidden`, 'section available');
     if (await page.eval('document.querySelector(".study-nav button").checkVisibility()')) {
@@ -132,10 +180,67 @@ async function checkSavedSelection(page, other, root, filename) {
   }
   await run(page,'#review-check');
   assert.deepEqual(await checked(page),['within-group-trend']);
+  const first=await page.send('Page.getNavigationHistory');
+  await click(page,'#review-guidance a');
+  await ready(page,'location.hash==="#review-save"', 'a separate visit to the save button');
+  await click(page,'#choose-pooled-trend');
+  await click(page,'#choose-within-group-trend');
+  assert.deepEqual(await checked(page),['pooled-trend']);
+  const {entries,currentIndex}=await page.send('Page.getNavigationHistory');
+  await page.send('Page.navigate',{url:new URL('/explore',entries[currentIndex].url).href});
+  await ready(page,'location.pathname==="/explore" && document.readyState==="complete"','another public page');
+  await page.send('Page.navigateToHistoryEntry',{entryId:entries[currentIndex].id});
+  await ready(page,'document.querySelector("#review-recover")?.checkVisibility() || document.querySelector("#review-results")?.checkVisibility()', 'return to tentative selection');
+  // Recover the earlier entry after a second Back. A live document keeps its current checkboxes.
+  await page.send('Page.navigateToHistoryEntry',{entryId:first.entries[first.currentIndex].id});
+  await ready(page,'location.hash==="#review-current"', 'earlier selection entry');
+  if (await page.eval('document.querySelector("#review-recover").checkVisibility()')) {
+    assert.deepEqual(await checked(page),[]);
+    await run(page,'#review-recover');
+  } else {
+    assert.deepEqual(await checked(page),['pooled-trend']);
+    await click(page,'#choose-pooled-trend');
+    await click(page,'#choose-within-group-trend');
+  }
+  assert.deepEqual(await checked(page),['within-group-trend']);
+  assert.equal(await readText(page,'#review-receipt'),receipt);
   await click(page,'#review-save');
   await ready(page,'document.querySelector("#review-receipt").textContent.includes("version 2")','one claim saved');
   await restore(page);
   await page.send('Page.bringToFront');
+  // Inspecting the saved decision and its citations must not start a new comparison.
+  const savedReceipt=await readText(page,'#review-receipt');
+  await activate('review-saved-title');
+  await ready(page,'document.querySelector("#review-saved-claims").checkVisibility()', 'saved claims disclosed');
+  assert(!await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+    'the open saved review already shows this study’s follow-up');
+  assert(await page.eval(`(() => {
+    const nodes=['claims','next','links','values','meta'].map(id=>document.getElementById('review-saved-'+id));
+    return nodes.every((el,i)=>el.checkVisibility() && (!i ||
+      (nodes[i-1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) &&
+      !nodes[3].open && !nodes[4].open;
+  })()`),'judgment, follow-up and cited evidence precede the collapsed table and provenance');
+  const savedClaim=comparison.claims.find(claim=>claim.id==='within-group-trend');
+  assert.match(await readText(page,'#review-saved-claims'),/Revised.*same 333 birds/);
+  assert(!await page.eval('document.querySelector("#review-saved-claims details").open'));
+  await click(page,'#review-saved-claims summary');
+  assert.equal(await readText(page,'#review-saved-claims details p'),
+    await readText(page,'#review-draft [data-claim-id="within-group-trend"]'));
+  const followup=await readText(page,'#review-saved-next');
+  assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#review-saved-links a'),
+    link=>document.querySelector('#review-saved-evidence '+link.hash).dataset.evidenceId)`),savedClaim.evidence);
+  await click(page,'#review-saved-links a');
+  await ready(page,`document.querySelector('#review-saved-evidence tr:target')?.checkVisibility()`,
+    'a saved citation opens its recorded row');
+  assert.equal(await page.eval('document.querySelectorAll("#review-saved-evidence tbody tr").length'),expectedFits.length);
+  await click(page,'#review-saved-meta summary');
+  assert((await readText(page,'#review-saved-source')).includes(digest));
+  const savedMethod=await readText(page,'#review-saved-method');
+  assert.equal(await readText(page,'#review-receipt'),savedReceipt);
+  assert.deepEqual(await checked(page),[]);
+  await click(page,'#review-saved-title');
+  assert(await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+    'closing the saved review restores the study follow-up');
   await activate('review-resume');
   await ready(page,'document.activeElement.matches("#review-results summary")','keyboard focus on recalculated measurements');
   assert.deepEqual(await checked(page),['within-group-trend']);
@@ -143,9 +248,13 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals [data-restored]"),c=>c.dataset.claimId)'),['within-group-trend']);
   await click(page,'#review-proposals input[value="within-group-trend"]');
   assert.match(await readText(page,'#review-counts'),/8 fits checked.*0 of 2 claims selected.*0 proposed revisions/);
+  assert.equal(await suggestion(page),'#review-selection');
   assert(await page.eval('document.querySelector("#review-save").disabled'));
+  assert(await page.eval('document.querySelector("#review-download-scope").checkVisibility()'));
   await click(page,'#review-proposals input[value="within-group-trend"]');
   assert.equal(await reviewState(page),'unchanged');
+  assert(!await page.eval('document.querySelector("#review-download-scope").checkVisibility()'));
+  assert.equal(await suggestion(page),'#resume-review');
   await activate('review-save');
   await ready(page,'document.activeElement.id==="resume-review"','keyboard focus on the saved review');
   await ready(page,'!document.querySelector("#review-save").disabled','resaved the same selection');
@@ -156,6 +265,8 @@ async function checkSavedSelection(page, other, root, filename) {
   await downloadBrowserFiles(page,dir,[filename],waitFor,()=>click(page,'#review-download'),'resumed review JSON');
   const review=JSON.parse(await readFile(path.join(dir,filename),'utf8'));
   assert.deepEqual(review.claims.map(c=>c.id),['within-group-trend']);
+  assert(followup.includes(review.next_question) && followup.includes(review.recheck_when));
+  assert(savedMethod.includes(review.method_revision));
   assert.equal(review.reviewer,null,'resuming a selection cannot carry forward peer attribution');
 
   await restore(other);
@@ -163,12 +274,28 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.deepEqual(await checked(other),['pooled-trend','within-group-trend']);
   assert.equal(await reviewState(other),'unsaved');
   assert.match(await readText(other,'#change-pooled-trend'),/Added/);
+  assert.match(await readText(other,'#review-download-scope'),/version 2/);
+  // A failed recheck hides the comparison, but a recipient could still
+  // receive the saved file. Keep its scope visible until the edits match.
+  await other.send('Network.setBlockedURLs',{urls:['*/agentic/penguins.csv']});
+  try {
+    await click(other,'#review-check');
+    await ready(other,'document.querySelector("#review-status").dataset.state === "warning"','CSV unavailable');
+    assert(!await other.eval('document.querySelector("#review-results").checkVisibility()'));
+    assert(await other.eval('document.querySelector("#review-download").checkVisibility()'));
+    assert(await other.eval('document.querySelector("#review-download-scope").checkVisibility()'));
+  } finally {
+    await other.send('Network.setBlockedURLs',{urls:[]});
+  }
+  await run(other,'#review-check');
+  assert.deepEqual(await checked(other),['pooled-trend','within-group-trend']);
   assert.equal(await other.eval('document.querySelectorAll("#review-proposals [data-restored]").length'),0);
   await click(other,'#review-save');
   await ready(other,'document.querySelector("#review-receipt").textContent.includes("version 3")','new review saved in the second tab');
   await click(page,'#review-save');
   await ready(page,'document.querySelector("#review-receipt").textContent.includes("Another tab")','old receipt replayed');
   assert.equal(await reviewState(page),'unknown');
+  assert.equal(await suggestion(page),'#review-receipt');
   assert(await page.eval('document.querySelector("#review-save").disabled'),'replaying the earlier receipt cannot authorize a later write');
 }
 
@@ -210,6 +337,7 @@ test('public evidence and peer review travel into an authorized project revision
     await ready(owner,'typeof saved !== "undefined" && saved?.revision === 1 && !busy','first project revision');
     const projectURL=await owner.eval('location.href');
     page=await publicTab(owner);
+    await checkEarlyChartInput(page,a);
     assert.deepEqual((await page.send('Network.getCookies',{urls:[a,b]})).cookies,[]);
     await page.send('Network.setCookie',{url:b,name:canary,value:canary,path:'/agentic/methods/',secure:true,httpOnly:true});
     const peerCookies=await page.send('Network.getCookies',{urls:[b+'/agentic/methods/agent-manifest.json']});
@@ -241,9 +369,21 @@ test('public evidence and peer review travel into an authorized project revision
     await checkPlotAccess(page,true);
     await click(page,'a[href="#published-fits"]');
     await ready(page, 'document.querySelector("#published-fits")?.checkVisibility()', 'published table opens via the fragment');
+    await ready(page,`document.querySelector('.published-fits summary').getBoundingClientRect().top >=
+      document.querySelector('.study-nav').getBoundingClientRect().bottom - 1`, 'the table disclosure clears the page index');
     assert(await page.eval(`document.querySelector('#study-links a[href="#review-current"]').hidden`));
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll("#published-fits tbody tr"),
       r => Array.from(r.cells).slice(-2).map(c => Number(c.textContent.trim().replace("−","-"))))`),expectedFits);
+    await click(page,'#resume-link');
+    await ready(page,`document.activeElement.id==='review-file-input' &&
+      document.querySelector('#review-file-scope').getBoundingClientRect().top >=
+        document.querySelector('.study-nav').getBoundingClientRect().bottom - 1 &&
+      document.activeElement.getBoundingClientRect().bottom <= innerHeight`,
+      'same-page file link shows the read-only scope and picker');
+    await click(page,'#review-file > summary');
+    assert(!await page.eval('document.querySelector("#review-file").open'));
+    await click(page,'#review-file > summary');
+    assert(await page.eval('document.querySelector("#review-file").open'));
     await click(page,'#review-check');
     await ready(page,'document.querySelectorAll("#review-fits tbody tr").length===8','eight measurements');
     const fits=await page.eval('Array.from(document.querySelectorAll("#review-fits tbody tr"),r=>Array.from(r.cells).slice(-2).map(c=>Number(c.textContent.trim().replace("−","-"))))');
@@ -339,13 +479,25 @@ test('public evidence and peer review travel into an authorized project revision
     assert.deepEqual(review.evidence.map(row=>[row.n,row.slope]),expectedFits);
     assert.deepEqual(review.claims.map(claim=>({id:claim.id,assessment:claim.disposition,evidence:claim.evidence_ids})),comparison.claims);
     assert(!original.includes(canary));
-    await click(page, '#review-file summary');
+    await ready(page, 'document.querySelector("#review-file-input").checkVisibility()',
+      'reloading at the file link reopens the picker alongside the saved review');
     await pick(page, '#review-file-input', file);
     await ready(page, 'document.querySelector("#review-file-status").dataset.state === "match"', 'recorded measurements checked');
+    assert.equal(await suggestion(page,'review-file-guidance'),'#review-file-claims');
+    assert(!await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+      'the open file already displays this study’s follow-up');
     assert.equal(await page.eval('document.querySelectorAll("#review-file-evidence tbody tr").length'), expectedFits.length);
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#review-saved-links a'),
+      link=>document.querySelector('#review-saved-evidence '+link.hash).dataset.evidenceId)`),review.claims.flatMap(claim=>claim.evidence_ids));
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#review-file-claims a'),
+      link => document.querySelector(link.hash).dataset.evidenceId)`),review.claims.flatMap(claim=>claim.evidence_ids));
+    assert(!await page.eval('document.querySelector("#review-file-meta").open'));
+    await click(page,'#review-file-meta summary');
     for (const term of [digest, review.source.revision, review.method_revision, review.next_question, review.recheck_when]) {
       assert((await readText(page, '#review-file-record')).includes(term));
     }
+    await click(page,'#review-file-meta summary');
+    assert(!await page.eval('document.querySelector("#review-file-meta").open'));
     assert.equal(await readText(page,'#review-receipt'), receipt, 'opening a file does not replace the browser selection');
     const fileRows = () => page.eval(`Array.from(document.querySelectorAll('#review-file-evidence tbody tr'),
       tr => ({outcome:tr.dataset.comparison, cells:Array.from(tr.cells,c=>c.innerText)}))`);
@@ -359,6 +511,8 @@ test('public evidence and peer review travel into an authorized project revision
       ['mixed', {evidence:[descriptions[0], ...review.evidence.slice(1)]},
         '7 of 8 fits checked. 1 other evidence row remains unverified', ['unverified', ...matches.slice(1)]],
       ['different', {evidence:different}, 'measurements differ', ['mismatch', ...matches.slice(1)]],
+      ['slope', {evidence:review.evidence.map((row,i)=>i===3 ? {...row,slope:-row.slope} : row)},
+        'measurements differ', [...matches.slice(0,3),'mismatch',...matches.slice(4)]],
       ['two', {evidence:[different[0], {...different[1],slope:0}, ...different.slice(2)]},
         'differ in 2 rows', ['mismatch','mismatch', ...matches.slice(2)]],
       ['subset', {evidence:review.evidence.slice(0,2), claims:review.claims.slice(0,1)},
@@ -372,8 +526,27 @@ test('public evidence and peer review travel into an authorized project revision
       await ready(page, 'document.querySelector("#review-file-status").textContent.includes(' + JSON.stringify(status) + ')',
         'review evidence status for ' + name);
       assert.equal(await page.eval('document.querySelector("#review-file-status").dataset.state'), name==='subset'?'partial':'warning');
+      assert.equal(await suggestion(page,'review-file-guidance'), {
+        descriptions:'#repeat',mixed:'#repeat',different:'#file-fit-all-birds',two:'#file-fit-all-birds',slope:'#file-fit-adelie-male',
+        subset:'#repeat',edition:'#published-fits',invalid:null,
+      }[name]);
+      if (name==='edition' || name==='invalid') {
+        assert(await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+          'a file from another edition or an unreadable file cannot stand in for the current study');
+      }
       const rows=await fileRows();
       assert.deepEqual(rows.map(row=>row.outcome), outcomes);
+      if (name==='edition') assert(await page.eval('document.querySelector("#review-file-meta").open'));
+      const guidance=await readText(page,'#review-file-guidance');
+      if (name==='different' || name==='two') {
+        assert.match(guidance,/n = 1\b/);
+        assert.match(guidance,/n = 342\b/);
+      }
+      if (name==='slope') {
+        assert.match(guidance,/−54\.31 g\/mm/);
+        assert.match(guidance,/\+54\.31 g\/mm/);
+      }
+      if (!outcomes.includes('mismatch')) assert(!guidance.includes('−54.31 g/mm'));
       for (const {outcome,cells} of rows) assert(cells[0].toLowerCase().includes(outcome));
       if (name==='different') {
         assert.match(rows[0].cells[0],/all-birds/);

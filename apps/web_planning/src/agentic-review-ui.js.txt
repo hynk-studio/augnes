@@ -31,8 +31,10 @@ function status(text, state = '') {
 
 // Disabling a keyboard-activated button can drop focus on the document.
 // Leave the user alone if they moved on while the operation was pending.
-function keyboardFocus(button) {
-  const active = button.matches(':focus-visible');
+function keyboardFocus(button, activation) {
+  // Enter after a fragment jump can activate a focused button without
+  // :focus-visible. A keyboard click has no pointer click count.
+  const active = button.matches(':focus-visible') || (activation.detail === 0 && document.activeElement === button);
   return target => {
     if (active && (document.activeElement === button || document.activeElement === document.body)) target.focus();
   };
@@ -65,12 +67,44 @@ function showRoute() {
   el('review-route').textContent = message + ' The agent reviews this public draft and its measurements.';
 }
 
+// A small, read-only GuideBrief projection. The counts and receipt already
+// supply the facts. Suggest a single next step next to the relevant facts.
+function guide(target, reason, action, label) {
+  const brief = el(target);
+  const link = brief.querySelector('a');
+  if (brief.firstChild?.textContent === reason + ' ' && link?.hash === '#' + action && link.textContent === label) return;
+  const next = node('a', label);
+  next.href = '#' + action;
+  brief.replaceChildren(reason + ' ', next);
+  brief.hidden = false;
+}
+
+function guideSelection(state, selected, selectionChanged) {
+  const show = (...args) => guide('review-guidance', ...args);
+  if (state === 'unknown') return show('Saving is paused.', 'review-receipt', 'Check the latest receipt');
+  if (state === 'incomplete') return show('The browser calculation is available.', 'review-local', 'Find the local option');
+  if (!selected.length) return show('A review needs at least one claim.', 'review-selection', 'Choose a claim');
+  if (state === 'download') return show('Browser storage is unavailable.', 'review-save', 'Find the download');
+  if (state === 'unchanged') return show('Ready to pass on?', 'resume-review', 'Find the file and study link');
+  if (selectionChanged) return show('Save first to include your changes in the download.',
+    'review-save', 'Jump to Save ↓');
+  if (selected.length < comparisons.length) return show('All ' + packet.rows.length + ' measurements stay with the checked claim.',
+    'review-save', 'Jump to Save ↓');
+  const revision = comparisons.find(claim => claim.disposition === 'revise');
+  if (revision) return show('The trend reverses within groups.',
+    'choose-' + revision.id, 'Review the proposed wording');
+  show('Decide which statements the evidence supports.', 'review-selection', 'Check your choices');
+}
+
 function summarize(selected) {
   const revisions = comparisons.filter(c => selected.includes(c.id) && c.disposition === 'revise').length;
   const counts = el('review-counts');
-  const text = packet.rows.length + ' fits checked · ' + selected.length + ' of ' + comparisons.length +
-    ' claims selected · ' + revisions + ' proposed revision' + (revisions === 1 ? '' : 's');
-  if (counts.textContent !== text) counts.textContent = text;
+  const fits = packet.rows.length + ' fits checked';
+  const claims = selected.length + ' of ' + comparisons.length + ' claims selected';
+  const proposed = revisions + ' proposed revision' + (revisions === 1 ? '' : 's');
+  if (counts.textContent !== [fits, claims, proposed].join(' · ')) {
+    counts.replaceChildren(fits, ' · ', node('span', claims), ' · ', node('span', proposed));
+  }
 
   // Compare with the verified receipt in this tab. A selection can be the
   // same even when the reviewing method or attribution has changed.
@@ -97,16 +131,27 @@ function summarize(selected) {
   }
   label.dataset.state = state;
   label.textContent = message;
+  const scope = el('review-download-scope');
+  scope.hidden = !latest || state === 'unchanged';
+  scope.textContent = scope.hidden ? '' : 'Downloads version ' + latest.revision + ' only. Unsaved changes are excluded.';
+  guideSelection(state, selected, selectionChanged);
+  el('review-save-help').textContent = state === 'unknown' || state === 'incomplete' || !selected.length ? ''
+    : !store ? 'Keep the JSON to reopen your review.'
+    : state === 'unchanged' ? 'Already saved in this browser.'
+    : 'Saves the checked claims in this browser only.';
 }
 
 function controls() {
   const selected = selectedIds();
   el('review-check').disabled = running;
   el('review-resume').disabled = running || needsReload;
+  el('review-recover').disabled = running || needsReload;
   el('review-ask').disabled = running || !canAsk(settings?.current());
   el('review-local').hidden = !mustChooseLocal;
   el('review-selection').disabled = running;
   el('review-save').disabled = running || mustChooseLocal || needsReload || !selected.length;
+  el('review-guidance').inert = running;
+  el('review-jump').hidden = !packet;
   if (packet && !running) summarize(selected);
 }
 
@@ -143,6 +188,8 @@ function traceEvidence(target) {
 const results = el('review-results');
 results.addEventListener('focusin', event => traceEvidence(event.target));
 results.addEventListener('focusout', event => traceEvidence(event.relatedTarget));
+// The pointer can visit a different row while a checkbox still has focus.
+results.addEventListener('keydown', event => traceEvidence(event.target));
 // Scrolling a new row under a stationary pointer fires pointerover, even
 // when a keyboard user is following a different citation.
 results.addEventListener('pointermove', event => {
@@ -176,9 +223,10 @@ function showComparison(selection, resumed) {
     item.dataset.claimId = claim.id;
     label.id = 'claim-' + claim.id;
     check.type = 'checkbox'; check.value = claim.id;
+    check.id = 'choose-' + claim.id;
     check.checked = selection === null || selection.includes(claim.id);
     if (resumed && check.checked) item.dataset.restored = '';
-    check.addEventListener('change', controls);
+    check.addEventListener('change', () => { controls(); rememberChoices(); });
     label.append(check, document.createTextNode(claim.disposition === 'retain' ? 'Keep the pooled claim' : 'Revise the group claim'));
     const heading = node('div'), change = node('span');
     change.id = 'change-' + claim.id;
@@ -207,12 +255,12 @@ function showComparison(selection, resumed) {
     }
     item.append(refs); container.append(item);
   }
-  el('review-next').textContent = nextQuestion;
-  el('review-recheck').textContent = recheckWhen;
   el('review-results').hidden = false;
   el('review-model-option').hidden = false;
   el('review-resume').hidden = true;
   el('review-choice').hidden = true;
+  el('review-return').hidden = true;
+  el('review-recover').hidden = true;
   el('review-check').textContent = 'Recheck the claims';
   el('review-check').classList.add('primary');
 }
@@ -290,8 +338,7 @@ function measurementCell(row, unit) {
 function showEvidence(container, review, checks) {
   const table = node('table');
   table.className = 'record-values';
-  table.createCaption().textContent = 'Recorded evidence · ' + review.method +
-    (review.method_revision ? ' · ' + review.method_revision : '');
+  table.createCaption().textContent = checks ? 'Measurement comparison' : 'Recorded evidence';
   const labels = table.createTHead().insertRow();
   const headings = checks ? ['Evidence ID', 'Recorded', 'Recalculated'] : ['Evidence ID', 'Recorded value'];
   for (const title of headings) {
@@ -304,6 +351,9 @@ function showEvidence(container, review, checks) {
     const label = node('th', row.id);
     label.scope = 'row';
     const tr = body.insertRow();
+    tr.dataset.evidenceId = row.id;
+    tr.id = (checks ? 'file-fit-' : 'saved-fit-') + row.id;
+    tr.tabIndex = -1;
     tr.append(label, measurementCell(row, review.unit));
     if (checks) {
       const check = checks.get(row.id);
@@ -311,6 +361,8 @@ function showEvidence(container, review, checks) {
       tr.dataset.comparison = outcome.toLowerCase();
       label.append(node('span', ' ' + outcome));
       tr.append(check ? measurementCell(check.fit, check.fit.unit) : node('td', 'Not checked'));
+      tr.cells[1].dataset.column = headings[1];
+      tr.cells[2].dataset.column = headings[2];
     }
   }
   container.replaceChildren(table);
@@ -344,6 +396,45 @@ function offerSelection({review, revision}) {
   el('review-check').textContent = 'Start a new review';
 }
 
+// Reading a receipt never invokes the live comparison. Its references belong
+// to these saved rows, even when the visitor also has a file or a draft open.
+function showSavedClaims(review) {
+  const claims = el('review-saved-claims'), links = el('review-saved-links');
+  claims.replaceChildren();
+  links.replaceChildren();
+  const labels = new Map(sameEdition(review) ? publishedPalmerRows().map(row => [row.id, row.label]) : []);
+  for (const [index, claim] of review.claims.entries()) {
+    const item = node('li');
+    item.dataset.claimId = claim.id;
+    item.append(node('strong', claim.disposition === 'retain' ? 'Retained' : 'Revised'), ' — ' + claim.after);
+    if (claim.disposition === 'revise') {
+      const original = node('details');
+      original.append(node('summary', 'Original wording'), node('p', claim.before));
+      item.append(original);
+    }
+    claims.append(item);
+    const label = node('strong', review.claims.length === 1 ? 'Linked evidence' : 'Evidence for claim ' + (index + 1));
+    label.id = 'saved-references-' + index;
+    const refs = node('div');
+    refs.className = 'claim-evidence';
+    refs.setAttribute('role', 'group');
+    refs.setAttribute('aria-labelledby', label.id);
+    refs.dataset.claimId = claim.id;
+    for (const id of claim.evidence_ids) {
+      const link = node('a', labels.get(id) ?? id);
+      link.setAttribute('aria-label', link.textContent + ' · See the saved evidence');
+      link.href = '#saved-fit-' + id;
+      refs.append(link);
+    }
+    links.append(label, refs);
+  }
+}
+
+el('review-saved-links').addEventListener('click', event => {
+  if (event.target.closest('a') && !event.defaultPrevented && !event.metaKey && !event.ctrlKey &&
+      !event.shiftKey && !event.altKey) el('review-saved-values').open = true;
+});
+
 function showSaved(record) {
   el('review-download-status').textContent = '';
   latest = record;
@@ -355,20 +446,26 @@ function showSaved(record) {
     if (reviewedBy.network === networkUrl) attribution = record.review.inference ? 'personal model review' : 'site model review';
     else attribution = new URL(reviewedBy.network).origin === location.origin ? 'same-site peer review' : 'external peer review';
   }
-  el('review-receipt').dataset.state = needsReload ? 'warning' : 'saved';
+  el('review-receipt').dataset.state = needsReload || !sameEdition(record.review) ? 'warning' : 'saved';
   el('review-receipt').textContent = 'Saved in this browser · version ' + record.revision + ' · ' +
     attribution + (sameEdition(record.review) ? '.' : '. This review uses a different data edition.');
-  el('review-saved-title').textContent = 'View saved review · version ' + record.revision;
+  el('review-saved-title').textContent = 'View saved review · ' + record.review.claims.length +
+    (record.review.claims.length === 1 ? ' claim' : ' claims');
   el('resume-link').textContent = 'Saved review and files ↓';
+  el('resume-link').href = '#resume-review';
+  showSavedClaims(record.review);
+  showFollowup(el('review-saved-next'), record.review);
+  const rows = record.review.evidence;
+  el('review-saved-values').querySelector('summary').textContent = rows.some(row => 'result' in row)
+    ? 'All recorded evidence' : rows.length === 1 ? 'Recorded measurement' : 'All ' + rows.length + ' recorded measurements';
+  showEvidence(el('review-saved-evidence'), record.review);
   el('review-saved-source').textContent = host ? 'Reported review host · ' + host : reviewedBy
     ? 'Reviewing network: ' + reviewedBy.network + (record.review.inference ? '. Personal model: ' + describePersonalModel(record.review.inference) : '')
     : 'Saved as a local comparison.';
   el('review-saved-source').append(' Source revision ', node('code', record.review.source.revision),
     ' · SHA-256 ', node('code', record.review.source.sha256));
-  showEvidence(el('review-saved-evidence'), record.review);
-  el('review-saved-claims').replaceChildren(...record.review.claims.map(claim =>
-    node('li', (claim.disposition === 'retain' ? 'Retained — ' : 'Revised — ') + claim.after)));
-  el('review-saved-next').textContent = record.review.next_question + ' ' + record.review.recheck_when;
+  el('review-saved-method').textContent = 'Method · ' + record.review.method +
+    (record.review.method_revision ? ' · ' + record.review.method_revision : '');
   el('review-saved').hidden = false;
 }
 
@@ -384,6 +481,7 @@ async function restore() {
   try { store = await openStore(); }
   catch {
     el('review-save').textContent = 'Download this comparison';
+    el('review-receipt').dataset.state = 'warning';
     el('review-save-help').textContent = 'Browser storage is unavailable. Download the JSON to read and check your review later.';
     el('review-receipt').textContent = 'Browser storage is unavailable. You can still check the measurements and download a review.';
     return;
@@ -391,6 +489,7 @@ async function restore() {
   const id = pending();
   const current = await readRecord(currentKey);
   if (current) { await verifyRecord(current); showSaved(current); offerSelection(current); }
+  else if (!id) el('review-receipt').textContent = 'No review saved in this browser for this study.';
   if (id) {
     const receipt = await readRecord(id);
     if (receipt) {
@@ -404,15 +503,76 @@ async function restore() {
   }
 }
 
-async function read(resume) {
+// A history traversal can recreate the whole document. Retain only the
+// tentative checkboxes on that entry, never the file, reviewer or result.
+// Recovery requires a fresh check and cannot adopt a new write basis.
+function rememberChoices() {
+  if (!packet || running) return;
+  const ids = selectedIds();
+  try {
+    const state = {...history.state};
+    if (el('review-state').dataset.state === 'unsaved' && (latest || ids.length < draftClaims.length)) {
+      state.augnesSelection = {edition:section.dataset.revision, sourceHash, method:localMethodRevision,
+        revision:baseRevision, digest:latest?.digest, ids};
+    } else if (state.augnesSelection) delete state.augnesSelection;
+    else return;
+    history.replaceState(state, '');
+  } catch { /* Unavailable history never blocks reviewing or saving. */ }
+}
+window.addEventListener('hashchange', rememberChoices);
+
+function entrySelection() {
+  try { return history.state?.augnesSelection; } catch { /* History is optional. */ }
+}
+
+function offerReturn() {
+  if (packet || el('review-proposals').childElementCount || !store || needsReload ||
+      performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') return;
+  const notice = el('review-return'), recover = el('review-recover');
+  const draft = entrySelection();
+  notice.hidden = !draft;
+  const compatible = draft && draft.edition === section.dataset.revision && draft.sourceHash === sourceHash &&
+    draft.method === localMethodRevision && draft.revision === baseRevision && draft.digest === latest?.digest &&
+    Array.isArray(draft.ids) && draft.ids.length <= draftClaims.length && new Set(draft.ids).size === draft.ids.length &&
+    draft.ids.every(id => draftClaims.some(claim => claim.id === id));
+  recover.hidden = !compatible;
+  notice.textContent = !draft ? '' : compatible
+    ? 'This tab has unsaved choices. Recover them with a fresh local check. No reviewer is carried over.'
+    : 'The data or saved review changed while you were away. Check the current version before choosing again.';
+  return compatible ? draft.ids : null;
+}
+
+// Back and Forward can change the entry again before the reader chooses to
+// recover. An ordinary link to a section creates a new entry with no state.
+// Carry the offer along that link only, never into an older, empty entry.
+window.addEventListener('popstate', offerReturn);
+document.addEventListener('click', event => {
+  if (el('review-recover').hidden || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest('a[href^="#"]');
+  if (!link || link.href === location.href) return;
+  const from = location.href, to = link.href, draft = entrySelection();
+  window.addEventListener('hashchange', change => {
+    if (change.oldURL !== from || change.newURL !== to || location.href !== to || packet || !draft) return;
+    try {
+      if (!history.state?.augnesSelection) history.replaceState({...history.state, augnesSelection:draft}, '');
+    } catch { return; }
+    offerReturn();
+  }, {once:true});
+});
+
+async function read(event, resume, returning) {
   if (running) return;
-  const button = el(resume ? 'review-resume' : 'review-check');
-  const focus = keyboardFocus(button);
+  const button = el(returning ? 'review-recover' : resume ? 'review-resume' : 'review-check');
+  const focus = keyboardFocus(button, event);
   const prior = el('review-proposals').childElementCount ? selectedIds() : null;
   setBusy(button, true);
   status('Checking the original measurement file…');
   try {
     const result = await readPublicFits();
+    if (returning && !matchesPalmerRecord(returning, offerReturn())) {
+      throw new Error('The history entry changed. Check the current choices before recovering.');
+    }
     if (resume && !canResume(resume.review, result)) {
       throw new Error('The saved selection no longer matches these claims. Start a new review.');
     }
@@ -420,10 +580,10 @@ async function read(resume) {
     packet = result;
     reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false;
     el('review-run').hidden = true;
-    showComparison(resume ? resume.review.claims.map(claim => claim.id) : prior, resume);
-    status('CSV verified · Eight fits calculated in this browser. ' + (resume
-      ? 'Restored the selection from version ' + resume.revision + '.'
-      : 'Choose which claims to keep in your review.'), 'verified');
+    showComparison(resume ? resume.review.claims.map(claim => claim.id) : returning ?? prior, resume || returning);
+    status('CSV verified · Eight fits calculated in this browser.' + (resume
+      ? ' Restored the selection from version ' + resume.revision + '.'
+      : returning ? ' Recovered your unsaved choices.' : ''), 'verified');
   } catch (error) {
     packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
@@ -434,6 +594,7 @@ async function read(resume) {
       ' Try again or compare the CSV manually.', 'warning');
   } finally {
     setBusy(button, false);
+    rememberChoices();
     focus(packet ? el('review-results').querySelector('summary') : button);
   }
 }
@@ -556,9 +717,9 @@ function download(review) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function save() {
+async function save(event) {
   if (!packet || running || mustChooseLocal || needsReload || !selectedIds().length) return;
-  const focus = keyboardFocus(el('review-save'));
+  const focus = keyboardFocus(el('review-save'), event);
   setBusy(el('review-save'), true);
   try {
     const review = validateEvidenceReview(draftReview(selectedIds()));
@@ -594,8 +755,16 @@ async function save() {
     el('review-receipt').textContent = (error.message || 'The save outcome is unknown.') + ' Reopen the page to check the saved version.';
   } finally {
     setBusy(el('review-save'), false);
+    rememberChoices();
     focus(el('resume-review'));
   }
+}
+
+function showFollowup(target, review) {
+  target.toggleAttribute('data-study-followup', sameEdition(review) &&
+    review.next_question === nextQuestion && review.recheck_when === recheckWhen);
+  target.replaceChildren(node('strong',target.id === 'review-file-next' ? 'Next question in the file' : 'Saved next question'), ' ' + review.next_question,
+    node('br'), node('strong','Recheck when'), ' ' + review.recheck_when);
 }
 
 function compareFileRows(review, verified) {
@@ -610,7 +779,8 @@ function compareFileRows(review, verified) {
     checks.set(row.id, {fit, match});
   }
   if (!checks.size) return {checks, state:'warning',
-    message:'No numeric fit in this file has a recognized identifier. No measurements were checked.'};
+    message:'No numeric fit in this file has a recognized identifier. No measurements were checked.',
+    next:['Compare the file’s row names with this study.', 'published-fits', 'See the published fits']};
   const unchecked = review.evidence.length - checks.size;
   const partial = checks.size < verified.rows.length;
   let message = differences
@@ -619,19 +789,37 @@ function compareFileRows(review, verified) {
   message += checks.size + ' of ' + verified.rows.length + ' fits checked.';
   if (unchecked) message += ' ' + unchecked + (unchecked === 1 ? ' other evidence row remains' : ' other evidence rows remain') +
     ' unverified. Only named numeric fits can be compared.';
-  return {checks, state:differences || unchecked ? 'warning' : partial ? 'partial' : 'match',
+  const mismatch = review.evidence.find(row => checks.get(row.id)?.match === false);
+  const next = mismatch
+    ? [differenceSummary(mismatch, checks.get(mismatch.id).fit, review.unit), 'file-fit-' + mismatch.id,
+      differences > 1 ? 'Review the first difference before reuse' : 'Review the difference before reuse']
+    : partial || unchecked
+      ? ['The comparison leaves gaps. Verify the remaining evidence before using the wording.', 'repeat', 'Check the source and method']
+      : ['Decide whether the cited rows support the wording in this file.', 'review-file-claims', 'Read the recorded claims'];
+  return {checks, next, state:differences || unchecked ? 'warning' : partial ? 'partial' : 'match',
     message:partial ? 'Partial comparison. ' + message : message};
 }
 
+function differenceSummary(recorded, fit, unit) {
+  const value = (row, units) => [
+    recorded.n !== fit.n && 'n = ' + row.n,
+    recorded.slope !== fit.slope && slopeText(row.slope) + ' ' + units,
+  ].filter(Boolean).join(' · ');
+  return fit.label + '\nRecorded ' + value(recorded, unit) + '\nRecalculated ' + value(fit, fit.unit);
+}
+
 let fileSelection = 0;
-async function openReviewFile() {
+async function openReviewFile(event) {
   const selection = ++fileSelection;
   const file = el('review-file-input').files[0];
   const report = el('review-file-status');
   const retry = el('review-file-retry');
+  const focus = event.currentTarget === retry ? keyboardFocus(retry, event) : null;
   retry.hidden = true;
+  el('review-file-guidance').hidden = true;
+  el('review-file-guidance').replaceChildren();
   el('review-file-record').hidden = true;
-  for (const id of ['source','reviewer','evidence','claims','next']) el('review-file-' + id).replaceChildren();
+  for (const id of ['source','method','reviewer','evidence','claims','next']) el('review-file-' + id).replaceChildren();
   report.dataset.state = '';
   report.textContent = file ? 'Opening the review and checking its evidence…' : '';
   if (!file) return;
@@ -639,14 +827,19 @@ async function openReviewFile() {
     if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
     const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
     const review = validateEvidenceReview(JSON.parse(raw));
-    let message, state = 'warning', checks = new Map(), unavailable = false;
-    if (review.study !== study) message = 'This retained review is for a different study. Its results have not been checked here.';
-    else if (!sameEdition(review)) {
+    let message, state = 'warning', checks = new Map(), unavailable = false, next;
+    if (review.study !== study) {
+      message = 'This retained review is for a different study. Its results have not been checked here.';
+      next = ['Find the original study before using this record.', 'review-file-source', 'Read the source in the file'];
+    } else if (!sameEdition(review)) {
       message = 'This retained review uses another data edition. Its results have not been checked against this edition.';
+      next = ['Check the revision and SHA-256 before comparing the numbers.', 'published-fits', 'Inspect the published edition'];
     } else if (review.evidence.every(row => 'result' in row)) {
       message = 'This file contains descriptions only. No measurements were checked.';
+      next = ['Check the descriptions against the source.', 'repeat', 'See how to repeat the calculation'];
     } else if (review.unit !== 'g/mm') {
       message = 'This comparison requires values in g/mm. No measurements were checked.';
+      next = ['Check the units before interpreting these slopes.', 'published-fits', 'See the published fits'];
     } else {
       let verified;
       try { verified = packet ?? await readPublicFits(); }
@@ -654,14 +847,17 @@ async function openReviewFile() {
         unavailable = true;
         message = 'Opened the file. The CSV could not be verified, so the measurements are unconfirmed.';
       }
-      if (verified) ({message, state, checks} = compareFileRows(review, verified));
+      if (verified) ({message, state, checks, next} = compareFileRows(review, verified));
     }
     if (selection !== fileSelection) return;
     retry.hidden = !unavailable;
     report.dataset.state = state;
     showEvidence(el('review-file-evidence'), review, checks);
+    el('review-file-meta').open = !sameEdition(review);
     el('review-file-source').replaceChildren(review.study + ' · source revision ', node('code', review.source.revision),
       ' · SHA-256 ', node('code', review.source.sha256));
+    el('review-file-method').textContent = 'Method · ' + review.method +
+      (review.method_revision ? ' · ' + review.method_revision : '');
     el('review-file-reviewer').textContent = review.inference?.kind === 'host' ? 'Reported review host · ' + review.inference.host : review.reviewer
       ? 'Reviewer recorded in file: ' + review.reviewer.network + (review.inference ? '. Personal model: ' + describePersonalModel(review.inference) : '')
       : 'The file records a local comparison.';
@@ -669,11 +865,19 @@ async function openReviewFile() {
       const item = node('li');
       item.append(node('strong', claim.disposition === 'retain' ? 'Retained' : 'Revised'), node('p', claim.after));
       if (claim.disposition === 'revise') item.append(node('p','Previous wording — ' + claim.before));
-      item.append(node('p','Evidence in file: ' + claim.evidence_ids.join(', ')));
+      const sources = node('p', 'Evidence in file: ');
+      for (const id of claim.evidence_ids) {
+        if (sources.lastElementChild) sources.append(', ');
+        const link = node('a', checks.get(id)?.fit.label ?? id);
+        link.href = '#file-fit-' + id;
+        sources.append(link);
+      }
+      item.append(sources);
       return item;
     }));
-    el('review-file-next').textContent = review.next_question + ' ' + review.recheck_when;
+    showFollowup(el('review-file-next'), review);
     el('review-file-record').hidden = false;
+    if (next) guide('review-file-guidance', ...next);
     report.textContent = message;
   } catch (error) {
     if (selection !== fileSelection) return;
@@ -681,13 +885,19 @@ async function openReviewFile() {
     report.textContent =
       error.message.startsWith('Invalid research review:') || file.size > MAX_EVIDENCE_REVIEW_BYTES
         ? error.message : 'This file could not be opened and checked as an Augnes research review.';
+  } finally {
+    if (selection === fileSelection) focus?.(retry.hidden ? report : retry);
   }
 }
 
 el('review-file-input').addEventListener('change',openReviewFile);
 el('review-file-retry').addEventListener('click',openReviewFile);
-el('review-check').addEventListener('click', () => read());
-el('review-resume').addEventListener('click', () => read(latest));
+el('review-check').addEventListener('click', event => read(event));
+el('review-resume').addEventListener('click', event => read(event, latest));
+el('review-recover').addEventListener('click', event => {
+  const ids = offerReturn();
+  if (ids) read(event, null, ids);
+});
 el('review-ask').addEventListener('click', ask);
 el('review-local').addEventListener('click', () => {
   reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false; controls();
@@ -761,11 +971,17 @@ function bindStudyNavigation() {
     const target = event.target;
     if (!nav.contains(target) && target.matches(':focus-visible')) {
       close();
-      // Reverse Tab can leave the top of a control behind the sticky index.
+      // Native tabbing can leave a link partly behind a sticky heading,
+      // or just its lower edge beyond the viewport. Keep its ring in view.
       const bar = nav.getBoundingClientRect();
-      const top = target.getBoundingClientRect().top;
-      if (bar.top === 0 && top >= 0 && top < bar.bottom + 6) {
-        window.scrollBy(0, top - bar.bottom - 8);
+      const box = target.getBoundingClientRect();
+      const head = target.closest('#review-fits')?.tHead.getBoundingClientRect();
+      const inset = Math.max(bar.top === 0 ? bar.bottom : 0, head?.bottom ?? 0);
+      if (box.top >= 0 && box.top < inset + 6) {
+        window.scrollBy(0, box.top - inset - 8);
+      } else if (target.matches('#review-fits a, #review-file summary, #review-saved :is(summary, a, button)') &&
+        box.top < innerHeight && box.bottom > innerHeight - 6 && box.height + inset + 16 < innerHeight) {
+        window.scrollBy(0, box.bottom - innerHeight + 8);
       }
     }
     schedule();
@@ -809,13 +1025,23 @@ restore().catch(() => {
   needsReload = true;
   el('review-receipt').dataset.state = 'warning';
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
-}).finally(() => {
+}).finally(async () => {
+  offerReturn();
   // Capture the reader's position before revealing controls. A layout read
   // after reveal can itself scroll to the fragment while leaving it closed.
   const hash = location.hash;
-  const follow = entryHash === hash &&
-    ['#model-connections', '#resume-review', '#review-file', '#review-file-input', '#review-current'].includes(hash) &&
-    scrollY === 0 && document.activeElement === document.body;
+  const selection = ['#review-current', '#review-selection', '#review-save'].includes(hash);
+  const deferred = selection || ['#model-connections', '#resume-review', '#review-file', '#review-file-input'].includes(hash);
+  const follow = deferred && entryHash === hash && scrollY === 0 && document.activeElement === document.body;
+  // A late image can trigger initial fragment positioning after the first
+  // frame. If the reader moved on, keep the target out of layout until
+  // that pass finishes. Leave native focus and any later navigation alone.
+  if (deferred && !follow) {
+    if (document.readyState !== 'complete') {
+      await new Promise(resolve => window.addEventListener('load', resolve, {once:true}));
+    }
+    if (!document.hidden) await new Promise(requestAnimationFrame);
+  }
   el('review-actions').hidden = false;
   el('review-agent').hidden = false;
   el('review-interactive').hidden = false;
@@ -823,11 +1049,13 @@ restore().catch(() => {
   el('review-fallback').hidden = true;
   if (follow) {
     // A fresh visit to a prior selection must not start a comparison.
-    const target = hash === '#review-current' ? section : el(hash.slice(1));
+    const target = selection ? (el('review-recover').hidden ? section : el('review-recover')) : el(hash.slice(1));
     const destination = target.closest('details') ?? target;
     if (destination instanceof HTMLDetailsElement) destination.open = true;
     const control = target instanceof HTMLDetailsElement ? target.querySelector('summary') : target;
     control.focus({preventScroll:true});
-    destination.scrollIntoView({block:'start'});
+    // The file input allows room for the scope note above it, even when
+    // large text puts the control a full viewport below the disclosure.
+    (target === el('review-file-input') ? target : destination).scrollIntoView({block:'start'});
   }
 });

@@ -29,7 +29,7 @@ export const browseDirectoryLink = `<section aria-label="Public projects">
   <h2>Contribute to a project</h2>
   <p><a href="${directoryLinks.html}">Browse public projects</a>
   · <a href="${directoryLinks.json}" type="application/json">Project directory (JSON)</a></p>
-  <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide for people and agents</a></p></section>`;
+  <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide on GitHub</a></p></section>`;
 
 export async function publicEntry(env: Environment) {
   const directory = directoryEnabled(env) ? directoryLinks : null;

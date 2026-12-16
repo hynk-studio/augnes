@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
-import { draftClaims } from '../apps/web_planning/src/palmer-review-basis.mjs';
+import { draftClaims, nextQuestion, publishedPalmerRows, recheckWhen } from '../apps/web_planning/src/palmer-review-basis.mjs';
 import { escape } from '../apps/web_planning/src/page.ts';
 import { renderPublicResearch } from '../apps/web_planning/src/public-research.ts';
 import { buildCloudflarePlanning, bundleWebPlanning, webRoot } from './build-web-planning.mjs';
@@ -249,7 +249,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       bindings: { ...betaBindings, ...overrides } });
     const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
     await enterOwnerHost(openEmailBeta);
-    const {evidence_review: review, assistant_connections: connections} = await success(await visit('/public-entry.json'));
+    const {evidence_review: review, assistant_connections: connections, news_watch: news} = await success(await visit('/public-entry.json'));
     const profiles = async query => (await success(await visit(connections.url + query))).profiles;
     const accountQuery = '?need=account_overview&transport=mcp_http';
     const reviewQuery = '?transport=mcp_http&need=read_evidence&need=submit_result&need=read_result';
@@ -321,7 +321,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await across(review.manifest, {method:'OPTIONS', headers:{'Access-Control-Request-Headers':'Authorization'}})).status, 403);
     const firstHome = await (await visit('/')).text();
     const studyHtmlWithPlot = await study.text();
-    for (const claim of draftClaims) assert(studyHtmlWithPlot.includes(escape(claim.text)), 'the initial HTML includes each claim without running the client');
+    for (const claim of draftClaims) {
+      assert(studyHtmlWithPlot.includes(`data-claim-id="${claim.id}">${escape(claim.text)}`), 'initial claims carry their review IDs');
+    }
+    assert.deepEqual([...studyHtmlWithPlot.matchAll(/<tr data-evidence-id="([^"]+)"/g)].map(match => match[1]),
+      publishedPalmerRows().map(row => row.id), 'the published measurements use the file identifiers without JavaScript');
+    for (const text of [nextQuestion, recheckWhen]) assert(studyHtmlWithPlot.includes(escape(text)));
     const csv = await (await visit('/agentic/penguins.csv')).text();
     const plot = renderPalmerPlot(csv);
     assert(plot && studyHtmlWithPlot.includes(plot) && firstHome.includes(plot));
@@ -336,6 +341,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.match(firstHome,/<form action="\/explore" method="get" role="search"/);
     assert(firstHome.includes('class="public-specimen"'));
     const exploreHtml = await exploreResponse.text();
+    for (const html of [firstHome, exploreHtml]) assert(html.includes(`href="${review.study}#review-study"`));
+    const emptySearch = await (await visit('/explore?q=no-matching-research')).text();
+    assert(emptySearch.includes(`href="${news.html}"`));
     const studiesAt = exploreHtml.indexOf('id="study-results"');
     const projectsAt = exploreHtml.indexOf('id="project-results"');
     assert(studiesAt > 0 && projectsAt > studiesAt && exploreHtml.indexOf('class="public-specimen"') > projectsAt,

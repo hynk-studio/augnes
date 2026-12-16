@@ -15,7 +15,8 @@ export const publicStyle = sharedStyle + `
   --desk: #282938; --desk-ink: #f1f1f4; --desk-muted: #c5c8db;
   --desk-line: #535568; --desk-link: #b4bef4;
   --accent: #e6aec7; --selected: #824060; --observation: #83dce8;
-  --inspected: #33384b;
+  --inspected: #33384b; --trace: #176775;
+  --chosen: color-mix(in srgb, var(--accent) 20%, var(--paper));
   --confirmed: #c6dfa1; --success: #405e25;
   --warning: #f8eedc; --warning-line: #8d611f;
   --fold-face: #626785;
@@ -33,6 +34,7 @@ export const publicStyle = sharedStyle + `
     --paper: #212330; --surface: #2d2f41; --ink: var(--desk-ink); --title: var(--ink);
     --muted: var(--desk-muted); --line: #484b61; --control-line: #9298b0;
     --link: var(--desk-link); --soft: #373b58; --selected: var(--accent);
+    --trace: var(--observation); --chosen: color-mix(in srgb, var(--accent) 12%, var(--paper));
     --success: var(--confirmed); --warning: #403629; --warning-line: #e8c78f;
   }
 }
@@ -49,9 +51,34 @@ export const publicStyle = sharedStyle + `
 .public-page a:is(:hover,:focus-visible) { text-decoration-thickness: 2px; }
 .public-page :is(a,summary):active { text-underline-offset: .1em; }
 .public-page :is(a,button,summary,input,textarea,select,[tabindex]) { scroll-margin-block: 1rem; }
-.public-page :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
-.public-page :is(main, section)[tabindex="-1"]:focus-visible { outline-offset: -.25rem; }
-.public-page :is(a,h2,h3,p,tr,table):target { outline: 2px solid var(--focus); outline-offset: .2rem; }
+.public-page :focus-visible, #review-save:target:focus { outline: 3px solid var(--focus); outline-offset: 3px; }
+/* A fragment can focus a reading position as tall as the whole study. Mark
+   its title or row instead. Controls inside keep their own focus ring. */
+.public-page :is(main,section,h2,h3,p,table,tbody,tr,#review-current,#review-selection,#review-file-claims)[tabindex="-1"]:focus {
+  outline: none;
+}
+.public-page :is(
+  main:is(:focus,:target) h1,
+  section:is(:focus,:target) > h2:first-child,
+  .feature-bench:is(:focus,:target) .feature-copy h2,
+  #review-study:is(:focus,:target) #review-heading,
+  #compare:is(:focus,:target) legend, #evidence:is(:focus,:target) caption,
+  :is(h2,h3,p)[tabindex="-1"]:is(:focus,:target),
+  table:is(:focus,:target) caption,
+  #review-current:is(:focus,:target) > strong,
+  #review-selection:is(:focus,:target) #review-proposals > :first-child label,
+  #review-file-claims:is(:focus,:target) > :first-child
+) {
+  position: relative;
+  &::after {
+    content: ''; position: absolute; inset: .15em auto auto var(--arrival-offset, -.6rem);
+    height: 1.1em; border-inline-start: 3px solid var(--focus); pointer-events: none;
+  }
+}
+.public-page :is(tr,tbody):is(:target,:focus) th[scope=row] {
+  text-decoration: underline var(--focus) 2px; text-underline-offset: .2em;
+}
+.public-page a:target:not(:focus-visible) { text-decoration: underline 2px; }
 .public-page :is(button,input,textarea,select,[data-model-connections]), .action-link { border-radius: 0; }
 .public-page :is(button, .action-link) {
   font-size: .95rem; font-weight: 500; padding: .68rem 1rem; line-height: 1.35;
@@ -134,6 +161,9 @@ export const publicStyle = sharedStyle + `
 .entry-routes li:nth-child(2) a:is(:hover,:focus-visible), .feature-action a:is(:hover,:focus-visible) { text-decoration: underline; }
 .entry-access { display: flex; gap: .2rem 1.5rem; flex-wrap: wrap; align-items: start; border-top: 1px solid var(--line); margin-top: 1rem; }
 .entry-access div { flex: 1 1 14rem; }
+.entry-access .entry-return { display: grid; justify-items: start; }
+.entry-access a:not(:hover,:focus-visible) { text-decoration: none; }
+.entry-access .entry-return a::after { content: ' →' / ''; margin-inline-start: .45rem; }
 .entry-access #request-status { font-size: .9rem; display: block; color: var(--muted); }
 .public-split, .agent-entry { padding-block: var(--gap); }
 .public-split + .public-split, .agent-entry, .study-method { border-top: 1px solid var(--line); }
@@ -168,7 +198,7 @@ export const publicStyle = sharedStyle + `
 .public-page .context-note > p:last-child { margin-bottom: 0; }
 .notice, .request-state { margin: 1rem 0; border-inline-start: 3px solid var(--selected); padding: .8rem 1.1rem; background: var(--soft); }
 .notice strong, .notice a { display: block; }
-.notice.warning, #review-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
+.notice.warning { background: var(--warning); border-color: var(--warning-line); }
 .public-directory > section, .public-directory .search-tools { max-width: 56rem; }
 
 /* Study navigation uses the outer margin only when it can fit the whole index. */
@@ -194,10 +224,12 @@ export const publicStyle = sharedStyle + `
   clip-path: polygon(0 0,100% 0,calc(100% - .35rem) 100%,0 100%);
 }
 @media (min-height: 25rem) {
-  .study-nav:has(button:not([hidden])) ~ * { --study-inset: 3.5rem; }
+  .study-nav:has(button:not([hidden])) ~ * { --study-inset: calc(3rem + 1px); }
   .research-case :is(a,button,summary,input,textarea,select,[tabindex],[id]):not(.study-nav *) {
-    scroll-margin-block-start: calc(1rem + var(--study-inset, 0px));
+    scroll-margin-block-start: calc(1.45rem + var(--study-inset, 0px));
   }
+  /* Leave the disclosure control visible when the chart opens its table. */
+  #published-fits { scroll-margin-block-start: calc(4.5rem + var(--study-inset, 0px)); }
   .public-page .study-nav :is(a,button) { scroll-margin: 0; }
   .study-nav:has(button:not([hidden])) { position: sticky; top: 0; z-index: 2; }
 }
@@ -314,6 +346,7 @@ export const publicStyle = sharedStyle + `
 .plot-mode { grid-area: modes; margin: var(--inset); margin-bottom: 0; border-bottom: 1px solid var(--line); }
 .plot-mode legend { padding: 0; color: var(--muted); }
 .plot-mode div { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.plot-mode a { display: inline-flex; align-items: center; min-height: 44px; }
 .plot-mode label { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; position: relative; cursor: pointer; padding-block: .55rem; margin: 0; font-weight: 600; }
 .public-page .plot-mode input {
   min-height: 0; width: 1.1rem; height: 1.1rem; padding: 0; margin: 0; flex-shrink: 0;
@@ -359,11 +392,15 @@ export const publicStyle = sharedStyle + `
 .public-page .record-annotation details p { margin: .1rem 0 .5rem; }
 .public-page .record-annotation details[open] > summary { color: var(--selected); }
 .public-page .record-annotation summary { width: 100%; padding-block: .8rem; font-size: 1rem; }
-.published-fits table { max-width: 48rem; }
-.published-fits tbody:target { background: var(--soft); outline: 2px solid var(--focus); outline-offset: 2px; }
+.published-values { display: grid; gap: 1rem var(--gap); align-items: start; grid-template-columns: minmax(0, 1fr); }
+.published-values > * { min-width: 0; }
+.published-source h3 { margin-top: 0; }
+.published-source code { display: block; }
+.published-source p:has(code) { color: var(--muted); font-size: .9rem; }
+.published-fits tbody:target { background: var(--soft); }
 .published-fits[open] { padding-bottom: 1rem; }
 .public-page .record-handoff { margin-top: 1.5rem; padding-top: 1.5rem; }
-.public-page .record-handoff h2:first-child::before, .handoff-title::before {
+.public-page .record-handoff h2:first-child::before {
   content: ''; display: inline-block; width: .9rem; height: .8rem; margin-inline-end: .55rem;
   background: var(--selected); clip-path: polygon(0 0,100% 50%,0 100%,24% 50%);
 }
@@ -383,11 +420,16 @@ export const publicStyle = sharedStyle + `
 .review-intro { padding: var(--inset); background: var(--surface); }
 .review-intro h3 { margin-top: 0; }
 #review-status:empty, #review-receipt:empty, #draft-status:empty { margin: 0; }
-#review-status:not(:empty), #review-receipt:not(:empty), #draft-status:not(:empty) { padding: .7rem 1rem; border-inline-start: 3px solid var(--selected); margin-top: .85rem; }
+#review-status:not(:empty), #draft-status:not(:empty) { padding: .7rem 1rem; border-inline-start: 3px solid var(--line); margin-top: .85rem; }
 #review-status[data-state=verified] { background: var(--desk); color: var(--confirmed); border-color: currentColor; }
+#review-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
+#review-jump { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 #review-status[data-state=verified]::before, #review-receipt[data-state=saved]::before { content: '✓ ' / ''; }
-#review-receipt[data-state=saved] { color: var(--success); border-color: currentColor; }
-#review-receipt[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
+#review-receipt { color: var(--muted); margin-block: .75rem; }
+#review-receipt[data-state=saved], #review-file-status[data-state=match] { color: var(--success); font-weight: 500; }
+#review-receipt[data-state=warning] {
+  padding: .7rem 1rem; color: var(--ink); background: var(--warning); border-inline-start: 3px solid var(--warning-line);
+}
 #review-results { align-items: start; margin-block: 1.4rem; }
 #review-results .review-table { position: relative; padding: .5rem var(--inset); margin: 0; border: none; }
 #review-results .review-table[open] { padding-bottom: var(--inset); }
@@ -397,16 +439,25 @@ export const publicStyle = sharedStyle + `
 #review-current, #review-proposals > div > div:first-child {
   display: flex; flex-wrap: wrap; gap: .15rem .75rem; align-items: baseline; justify-content: space-between;
 }
-#review-current { padding-block: .5rem .85rem; border-bottom: 1px solid var(--line); }
+#review-current { padding-block: .5rem .35rem; }
 #review-current strong { font: 600 1.05rem/1.4 var(--heading); color: var(--title); }
-#review-counts { margin: 0; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; text-wrap: balance; }
-#review-state, #review-proposals [id^=change-] { font-weight: 500; font-size: .875rem; color: var(--selected); }
+#review-counts { margin: 0; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; }
+#review-counts span { display: inline-block; }
+#review-guidance, #review-file-guidance {
+  width: 100%; margin: .25rem 0 0; color: var(--muted); font-size: .94rem;
+}
+#review-guidance a, #review-file-guidance a { font-weight: 600; display: inline-block; padding-block: .25rem; }
+#review-guidance[inert] { visibility: hidden; }
+#review-return { border-inline-start: 3px solid var(--selected); padding-left: .8rem; }
+#review-state { font-weight: 500; font-size: .9rem; color: var(--muted); }
+#review-study:has(#review-saved:not([hidden])) #review-state[data-state=unsaved], #review-proposals [id^=change-] {
+  font-weight: 600; font-size: .9rem; color: var(--selected);
+}
 #review-state[data-state=unchanged] { color: var(--success); }
-#review-state:is([data-state=incomplete],[data-state=unknown]) { color: var(--warning-line); }
-#review-selection { margin-top: .75rem; }
-#review-selection legend { padding: 0; font-size: .9rem; color: var(--muted); }
-#review-proposals > div { margin-block: .6rem; padding: .15rem .8rem .55rem; border-inline-start: 3px solid var(--line); }
-#review-proposals > div:has(:checked) { border-color: var(--selected); }
+#review-state:is([data-state=incomplete],[data-state=unknown],[data-state=download]) { color: var(--warning-line); }
+#review-save-help:empty { display: none; }
+#review-proposals > div { margin-block: .55rem; padding: .18rem .9rem .55rem; border-inline-start: 3px solid var(--line); }
+#review-proposals > div:has(:checked) { border-color: var(--selected); background: var(--chosen); }
 #review-proposals label { margin: 0; font-weight: 600; }
 #review-proposals p { margin: 0 0 .45rem; }
 #review-proposals [id^=change-]:empty { display: none; }
@@ -425,44 +476,104 @@ export const publicStyle = sharedStyle + `
   content: ''; position: absolute; inset: 0 auto 0 -.65rem; width: 3px; background: var(--observation);
 }
 #review-fits tr[data-related] a { color: var(--observation); }
-#review-proposals > [data-related] { background: var(--soft); }
+#review-proposals .claim-evidence a[data-related] { color: var(--trace); }
+#review-proposals .claim-evidence a[data-related]::before { font-weight: 700; }
 #review-fits a:is(:hover,:focus-visible), .claim-evidence a:is(:hover,:focus-visible,[data-related=fit]) {
   text-decoration: underline;
 }
-#review-results:has([data-related]) :is(a,tr):target:not(:focus,[data-related]) { outline: none; }
-#review-followup { padding-block: 1rem; border-block: 1px solid var(--line); grid-template-columns: minmax(0,7.5rem) 1fr; gap: .6rem 1rem; }
+#review-results:has([data-related]) a:target:not(:focus,[data-related]),
+#review-fits tr:target:not(:focus) th { text-decoration: none; }
+#review-selection { scroll-margin-block-start: calc(4rem + var(--study-inset, 0px)); }
+#review-followup { margin-block: .75rem 1rem; grid-template-columns: max-content minmax(0,1fr); gap: .5rem 1rem; font-size: 1rem; }
 #review-followup dt { color: var(--title); font-weight: 600; }
 #review-followup dd { margin: 0; }
+/* Scope :has() to the common parent so WebKit updates the published
+   follow-up when a matching saved review or file opens and closes. */
+.review-handoff:has(#review-file[open] #review-file-record:not([hidden]) [data-study-followup],
+  #review-saved:not([hidden]) details[open] [data-study-followup]) #review-followup { display: none; }
+/* If both open copies repeat this edition, keep the one beside the file comparison. */
+#review-interactive:has(#review-file[open] #review-file-record:not([hidden]) [data-study-followup])
+  #review-saved-next[data-study-followup] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   #review-proposals > div, #review-fits tbody tr { transition: background-color 150ms; }
-  #review-proposals > [data-restored] { animation: restored-claim 950ms ease-out; }
+  #review-proposals > [data-restored]:has(:checked) { animation: restored-claim 800ms ease-out; }
 }
 @keyframes restored-claim {
-  from { background-color: var(--soft); box-shadow: inset 0 0 0 2px var(--observation); }
-  to { box-shadow: inset 0 0 0 2px transparent; }
+  from { background-color: color-mix(in srgb, var(--accent) 32%, var(--paper)); }
+  to { background-color: var(--chosen); }
 }
 #review-consent { max-width: min(32rem,calc(100% - 2rem)); max-height: 90dvh; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 #review-consent::backdrop { background: rgb(18 20 35 / .65); }
-#review-study .handoff-title { margin-top: 2rem; }
+.review-handoff { margin-top: 2rem; display: grid; gap: 1.75rem var(--gap); align-items: start; }
+.review-handoff > * { min-width: 0; }
+.review-handoff h3 { margin: 0; }
+@container study (min-width: 54rem) {
+  .published-values, .review-scope, .review-intro, #review-results, .study-method,
+  .review-handoff:has(#review-interactive:not([hidden])) { grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); }
+}
+.review-handoff details { margin-block: .55rem; border: 0; }
+.review-handoff summary { padding-inline: 0; font-weight: 600; }
+.review-handoff p { margin-block: .55rem; }
+.review-continue p:last-child, #review-download-status { font-size: .9rem; color: var(--muted); }
+#review-saved > p:empty { margin: 0; }
+#review-saved-claims { margin-block: .35rem 1rem; padding-inline-start: 1.35rem; }
+#review-saved-claims li + li { margin-top: .6rem; }
+#review-saved-next strong, #review-saved-links > strong { display: block; color: var(--title); }
+#review-saved-links > strong { margin-block: .85rem .25rem; }
+#review-saved-links a { font-size: .9rem; }
+#review-saved-links a::before { content: '↓' / ''; }
+#review-saved details details > summary { font-weight: 500; color: var(--link); }
+#review-saved-claims details { margin: 0; font-size: .9rem; }
+#review-saved-meta p { font-size: .93rem; }
+#review-file > summary, #review-project > summary { color: var(--link); }
+#review-file-input {
+  margin-block: .4rem 1.25rem;
+  scroll-margin-block-start: min(68vh, calc(15rem + var(--study-inset, 0px)));
+}
+#review-file-input:focus-visible { outline-offset: -3px; }
 #review-study .public-title h2 { margin: 0; }
 #review-study .public-title { margin-bottom: 1rem; }
 #review-study .public-title a { min-height: 44px; }
 #review-file-status:is([data-state=warning],[data-state=partial]) {
-  padding: .7rem 1rem; border-inline-start: 3px solid var(--warning-line); background: var(--warning);
+  padding: .55rem .8rem; border-inline-start: 3px solid var(--warning-line); background: var(--warning); font-weight: 500;
 }
-#review-study .record-values { margin-block: 1rem; }
+#review-file-guidance:has(a[href^="#file-fit-"]) {
+  white-space: pre-line; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+#review-file-guidance:has(a[href^="#file-fit-"])::first-line { font-weight: 600; }
+#review-file-guidance:has(a[href^="#file-fit-"]) a { display: block; width: fit-content; }
+#review-file-meta { margin-block: .25rem .5rem; }
+#review-file-meta summary { font-weight: 500; }
+#review-file-meta p { font-size: .93rem; }
+#review-study .record-values { margin-block: .5rem 1rem; }
+#review-file-evidence caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
 .record-values td { font: .9rem/1.5 var(--mono); font-variant-numeric: tabular-nums; }
 .record-values tr > :not(:first-child) { text-align: end; }
 .record-values span { display: block; }
-#review-file-evidence table { table-layout: fixed; }
+:is(#review-saved-evidence, #review-file-evidence) table { table-layout: fixed; }
+/* A citation can land on the last row, far from its column headings. */
+@container study (min-width: 18rem) {
+  :is(#review-fits, #review-saved-evidence, #review-file-evidence) thead {
+    position: sticky; top: var(--study-inset, 0px); z-index: 1;
+    background: var(--paper); box-shadow: 0 1px var(--line);
+  }
+  #review-fits thead { background: var(--desk); }
+  #review-fits a, #review-fits tr {
+    scroll-margin-block-start: calc(4.7rem + var(--study-inset, 0px));
+  }
+  #review-file-evidence tr { scroll-margin-block-start: calc(2.85rem + var(--study-inset, 0px)); }
+  #review-saved-evidence tr { scroll-margin-block-start: calc(4.5rem + var(--study-inset, 0px)); }
+}
 #review-file-evidence th span { font-size: .875rem; color: var(--muted); }
 #review-file-evidence [data-comparison=match] th span { color: var(--success); }
 #review-file-evidence [data-comparison=mismatch] { background: var(--warning); }
 #review-file-evidence [data-comparison=mismatch] th span { color: var(--warning-line); font-weight: 600; }
 #review-file-evidence [data-comparison=unverified] td:last-child { font: .875rem/1.5 Geist, system-ui, sans-serif; color: var(--muted); }
 #review-file-input::file-selector-button { padding: .5rem .7rem; margin-inline-end: .7rem; }
-#review-study :is(#review-file, #review-saved) { max-width: 50rem; }
+#review-file-claims { padding-inline-start: 1.25rem; }
+#review-file-claims a { display: inline-block; padding-block: .15rem; }
 .public-page [data-model-connections] { margin: .8rem 0; padding: .25rem .9rem; }
+#review-agent [data-model-connections] { margin: 0; padding: 0; border: 0; }
 .public-page [data-model-connections] > summary { font-weight: 500; }
 #edition-preview { font: .9rem/1.5 var(--mono); white-space: pre-wrap; margin: 1.25rem 0; }
 #edition-preview .prompt { color: var(--muted); }
@@ -478,7 +589,10 @@ export const publicStyle = sharedStyle + `
 #edition label { margin-block: 1rem 0; font-weight: 600; }
 #edition label:first-child { margin: 0; }
 #edition .hint { margin-block: .2rem .5rem; }
-#edition textarea { display: block; margin: .5rem 0 1rem; }
+#edition textarea {
+  display: block; margin: .5rem 0 1rem; field-sizing: content;
+  min-height: calc(3lh + 1.2rem); max-height: max(10lh, 50vh); overflow-wrap: anywhere;
+}
 @media (scripting: none) {
   #edition { display: none; }
   .edition-layout { display: block; max-width: 46rem; }
@@ -529,6 +643,7 @@ export const publicStyle = sharedStyle + `
   .entry-intro h1 { font-size: clamp(1.875rem, 8vw, 2.5rem); }
   .entry-routes { display: block; }
   .entry-access { margin-top: .15rem; }
+  .entry-access .entry-return { margin-top: .35rem; }
   .plot-mode div { gap: 0 .6rem; }
   .plot-grid { gap: .3rem .4rem; }
   .plot-key { gap: .25rem .8rem; }
@@ -540,7 +655,7 @@ export const publicStyle = sharedStyle + `
   .public-page .measurements th:last-child { min-width: 4.25rem; }
   #review-fits a { min-height: 2.5rem; }
   #review-fits td { vertical-align: middle; }
-  #review-proposals > div { padding-inline: .65rem .2rem; }
+  #review-proposals > div { padding-inline: .65rem .5rem; }
   .claim-evidence { gap: .15rem .5rem; }
   .claim-evidence a { min-height: 2.5rem; }
   #review-followup { grid-template-columns: 1fr; gap: .3rem; }
@@ -561,7 +676,29 @@ export const publicStyle = sharedStyle + `
   .study-nav button span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #study-location { margin-inline: 0 auto; }
   #study-links, .claim-evidence { grid-template-columns: 1fr; }
+  #review-followup { grid-template-columns: 1fr; }
   #review-results .review-table, .published-fits { overflow-x: auto; }
+  /* At high text zoom a single numeric value can be wider than one
+     third of the page. Repeat the column labels with each comparison. */
+  #review-file-evidence thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+  #review-file-evidence tbody tr { display: grid; border-bottom: 1px solid var(--line); padding-block: .4rem; }
+  #review-file-evidence tr > :is(th,td) { padding: .15rem .25rem; border: 0; text-align: start; }
+  #review-file-evidence th span { display: inline; }
+  #review-file-evidence td::before {
+    display: block; content: attr(data-column) / ''; font: 500 .8125rem/1.4 Geist, system-ui, sans-serif;
+    color: var(--muted);
+  }
+  #review-file-evidence td span { display: inline; }
+}
+/* At high text zoom, keep the row link and both numbers in view together. */
+@container study (max-width: 14rem) {
+  .public-page .research-case { --gutter: .25rem; --arrival-offset: -.22rem; }
+  #review-results .review-table { padding-inline: .25rem; }
+  :is(#review-fits,#published-fits) tr > :not(:first-child) { padding-inline-start: .125rem; }
+  :is(#review-fits,#published-fits) tr > :not(:last-child) { padding-inline-end: .125rem; }
+  :is(#review-fits,#published-fits) th:last-child { min-width: auto; }
+  #review-fits a { text-decoration: underline; }
+  #review-fits a::after { content: none; }
 }
 @media (forced-colors: active) {
   .public-page :is(.feature-bench,.comparison-bench,.review-intro,.edition-layout .record-evidence,.explore-catalog .public-specimen)::after,

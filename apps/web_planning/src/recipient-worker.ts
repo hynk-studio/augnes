@@ -121,12 +121,15 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       <div><p class="entry-prompt">Start with public work</p>
       <ul class="entry-routes" aria-label="Public activities">
         <li><a class="action-link" href="${entry.featured_example.url}">Review a study</a></li>
-        <li><a href="${entry.news_watch.html}">${entry.news_watch.goal}</a></li>
+        <li><a href="${entry.news_watch.html}">Start a question in News Watch</a></li>
       </ul>
       <div class="entry-access">
         ${entry.open_requests ? `<div><a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a>
           <span id="request-status">${entry.open_requests.message}</span></div>` : ''}
-        <a href="${entry.private_work.url}">Return to private work</a>
+        <div class="entry-return">
+          <a href="${entry.private_work.url}">Return to private work</a>
+          <a href="${entry.evidence_review.study}#review-study">Find a saved penguin review</a>
+        </div>
       </div></div>
     </div>
     ${workbench(palmerPlot)}
