@@ -1,4 +1,4 @@
-import { newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
+import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
 import { directoryEnabled, requestOrigin, type Environment } from './access';
 import { fail, Refusal } from './contract';
@@ -95,6 +95,9 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </section>
     ${data.specimen?renderSpecimen(data.specimen):''}
   </div>`}
-  ${entryPath?'<p><a href="'+entryPath+'" type="application/json">Public entry (JSON)</a></p>':''}
+  ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
+    <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
+      <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>
+    <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   </main>${publicFooter()}</body></html>`;
 }

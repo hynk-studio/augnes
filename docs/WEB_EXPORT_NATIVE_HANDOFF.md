@@ -12,6 +12,25 @@ candidate-specific qualification. See the [dated record below](#qualification-hi
 Source merge and qualification do not establish installed adoption or hosted
 deployment; neither was performed by this increment.
 
+## From a Web project
+
+1. In a work item you can export, choose **History & export** and **Download
+   complete work**. Save the JSON privately. It can contain earlier revisions
+   and other people's files. A readable history download and a public study
+   review JSON serve different purposes.
+2. Follow [local source setup](../README.md#local-source-setup) and the
+   [operator workflow](#operator-workflow) below. Choose the authorized local
+   project and eligible current text or Markdown files explicitly. A public
+   review JSON can be reopened on its study page. It is not a native input
+   file type.
+3. Check provenance and read back the material. Changes in the Web project
+   do not update the local copy. [Compare a newer export](#compare-a-later-export-before-importing-it)
+   to check whether the selected source has changed.
+4. To bring a result back, choose the edited file in the Web work and save a
+   revision, or use the return form on a request that permits it. Keep the
+   source edition, any limits and the next question with the result. The
+   owner decides whether to use a return.
+
 ## Source owners and gap
 
 At base `e7590453d4765f7b81a6df8c881dbc81bd9dab9d`, Web export validation served

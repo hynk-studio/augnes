@@ -2,6 +2,7 @@ import type { Environment } from './access';
 import type { BetaEnrollment } from './beta-enrollment';
 import { UUID } from './contract';
 import { escape } from './page';
+import { localSetup } from './public-shell';
 
 const projectRoutes = new Set([
   '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/planning-review.mjs', '/palmer-review-basis.mjs', '/favicon.ico',
@@ -43,9 +44,10 @@ export function betaFileRoute(match:RegExpMatchArray):boolean {
 
 export function betaStartSection(status:BetaEnrollment['status'],csrf?:string):string {
   if(status==='available' && csrf)return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Start your own work</h2>
-    <p>Join the browser beta to create one private project and invite someone to a file request.</p>
+    <p>Join the browser beta for one private project. Work on your own or invite someone to review a file.</p>
     <form id="beta-enroll" method="post" action="/beta/enroll"><input type="hidden" name="csrf" value="${escape(csrf)}">
-    <button id="beta-join" type="submit">Start a private project</button></form></section>`;
+    <button id="beta-join" class="primary" type="submit">Start a private project</button></form></section>`;
   const message=status==='full'?'All requester places are taken.':'New requester enrollment is paused.';
-  return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Requester beta</h2><p>${message} You can still open requests shared with you.</p></section>`;
+  return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Requester beta</h2><p>${message} You can still open requests shared with you.</p>
+    <p>${localSetup} to work independently on your computer. This does not create a web project.</p></section>`;
 }

@@ -22,6 +22,9 @@ function recordElement(tag,text,className) {
   if(className)node.className=className;
   return node;
 }
+function noteTypeLabel(value){
+  return value==='New candidate'?'Working idea':value;
+}
 function recordTime(instant) {
   const date=new Date(instant);
   const time=recordElement('time',date.toLocaleString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' UTC');
@@ -49,6 +52,7 @@ function resumeSection(view,openFile) {
   const labels={owner_decision:'Owner’s recorded next action',recipient_proposal:'Recipient’s proposed next step',
     request:'Next action in the request',return:'Next action proposed in the return',next_check:'Next check',
     open_question:'Open question',follow_up:'Follow-up question',comparison_question:'Next question from comparison'};
+  const steps=recordElement('div',null,'resume-steps');
   for(const step of view.next_steps){
     const group=recordElement('div');
     group.append(recordElement('h3',labels[step.kind]+' · revision '+step.basis.revision),recordElement('p',step.text));
@@ -62,14 +66,20 @@ function resumeSection(view,openFile) {
       if(q.source_ref)group.append(recordNoteLink('Read the cited note · revision '+q.basis.revision,{...q.basis,source_ref:q.source_ref}));
       else group.append(recordElement('p','Source work · revision '+q.basis.revision));
     }
-    section.append(group);
+    steps.append(group);
   }
+  if(view.next_steps.length)section.append(steps);
   if(!view.next_steps.length)section.append(recordElement('p','No next action is recorded.'));
   const access=view.permission;
-  const rights=access.can_record_owner_decision?'Work owner · You can record a decision on returned files.':
+  // Only a confirmed empty exchange is quiet. Unavailable originals, decisions
+  // without an output and separate active requests all need their own status.
+  const personal=!view.open_exchange&&!view.decision&&!view.other_adoptions.length&&
+    view.originals.status==='none'&&!view.originals.files.length&&view.adoption.status==='none'&&!view.adoption.file;
+  const rights=access.can_record_owner_decision?(personal?'Work owner':'Work owner · You can record a decision on returned files.'):
     access.can_submit_recipient_update?'Recipient · You can submit an update within this grant.':
     access.role==='continue-work-v1'?'Recipient · Read only. The update allowance has been used.':'Recipient · Read only.';
-  section.append(recordElement('p',rights));
+  section.append(recordElement('p',rights,'record-context'));
+  if(personal)return section;
   function fileGroup(title,files,empty,kind){
     const group=recordElement('div');group.append(recordElement('h3',title));
     for(const file of files){
@@ -152,6 +162,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
   if(historical){
     const loaded=revision.revision>head.revision?'The editor is based on revision ':'Current work is revision ';
     box.append(recordElement('p','Cited revision '+revision.revision+' · '+loaded+head.revision+'.'));
+    if(workingSource)box.append(recordElement('p','The editor below uses revision '+head.revision+'. Reading this citation leaves it unchanged.'));
   }
   const sources=revision.sources, materials=revision.relations?.materials??[], review=revision.relations?.review;
   if(sources.length){
@@ -166,7 +177,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
     const buttons=sources.map((note,index)=>{
       const item=recordElement('li'), pick=recordElement('button',null,'record-pick');
       pick.type='button';
-      pick.append(recordElement('strong',(index+1)+'. '+note.why_included),recordElement('span',note.bounded_summary,'note-text'));
+      const label=noteTypeLabel(note.why_included);
+      pick.append(recordElement('strong',(index+1)+'. '+label),recordElement('span',note.bounded_summary,'note-text'));
       pick.onclick=()=>select(index);
       item.append(pick);rows.append(item);
       return pick;
@@ -180,23 +192,18 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
         origin.fingerprint===review.source.fingerprint ? review.dispositions.find(d=>d.source_ref===origin.source_ref) : null;
       aside.replaceChildren(recordElement('h3','Source annotation · note '+(index+1)));
       const details=recordElement('dl');
-      if(note.compatibility_source_ref?.external_id)details.append(recordPair('Attributed source',note.compatibility_source_ref.external_id));
+      const attribution=note.compatibility_source_ref?.external_id;
+      if(attribution)details.append(recordPair('Attributed source',attribution===revision.author_ref?'Project author':attribution));
       if(note.trust_class)details.append(recordPair('Provenance',note.trust_class.replaceAll('_',' ')));
       if(material)details.append(recordPair('Saved selection',material.kind));
       if(note.external_ref?.observed_at)details.append(recordPair('Observed',null,note.external_ref.observed_at));
       details.append(recordPair('Currentness',note.currentness?.status??'unknown'));
       if(judgment)details.append(recordPair('Recorded comparison',judgment.disposition.replaceAll('_',' ')+(judgment.rationale?' · '+judgment.rationale:'')));
       aside.append(details);
-      if(workingSource && !historical){
-        const working=recordElement('div',null,'record-working');
-        working.setAttribute('data-source-ref',note.source_ref);
-        workingSource(working,note);
-        aside.append(working);
-      }
       function jump(ref,label){
         const i=sources.findIndex(n=>n.source_ref===ref);
         if(i<0)return;
-        const button=recordElement('button',label+' '+(i+1)+' · '+sources[i].why_included);
+        const button=recordElement('button',label+' '+(i+1)+' · '+noteTypeLabel(sources[i].why_included));
         button.type='button';
         button.onclick=()=>{select(i);buttons[i].focus();};
         aside.append(button);
@@ -216,9 +223,24 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       raw.setAttribute('aria-label','Selected source record (JSON)');
       binding.append(raw,recordNoteLink('Reopen this exact note',locator));
       aside.append(binding);
+      if(workingSource && !historical){
+        const editor=recordElement('div',null,'record-editor');
+        editor.setAttribute('data-source-ref',note.source_ref);
+        workingSource(editor,note);
+        aside.append(editor);
+      }
     }
-    select(Math.max(0,sources.findIndex(n=>n.source_ref===selectedRef)));
+    // Show the basis of a single working idea first. Never rank alternatives
+    // or replace the note specified by a citation.
+    const ideas=sources.filter(n=>n.why_included==='New candidate');
+    const initial=selectedRef??(ideas.length===1?ideas[0].source_ref:null);
+    select(Math.max(0,sources.findIndex(n=>n.source_ref===initial)));
   }else box.append(recordElement('p','This revision has no selected source notes.'));
-  box.append(recordHandoff(revision,historical || !('resume' in options)));
+  // The editor already shows the save time and next steps for an ordinary
+  // personal plan. Keep all handoff records and standalone revision views.
+  if(!workingSource || historical || !('resume' in options) || revision.continuation || revision.return_reassessment ||
+    revision.return_use || revision.exchange || revision.relations?.review){
+    box.append(recordHandoff(revision,historical || !('resume' in options)));
+  }
   return box;
 }

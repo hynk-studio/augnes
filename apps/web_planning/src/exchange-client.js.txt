@@ -14,6 +14,7 @@ function clearExchange() {
 }
 function exchangeControls() {
   $('exchange-form').hidden = !exchangeDraft;
+  $('request-sharing').hidden = !!exchangeDraft?.basis;
   updateReturnTimingForm();
   const edit = exchangeDraft?.textEdit;
   $('exchange-file-fields').hidden = !!edit;
@@ -47,7 +48,7 @@ function beginExchange(source, textEdit = null) {
   $('exchange-form').reset();
   $('exchange-legend').textContent = source ? 'Return files for request · version ' + source.ref.revision : 'New file request';
   $('exchange-message-label').textContent = source ? 'What did you change or learn?' : 'What would you like done?';
-  $('exchange-submit').textContent = source ? 'Send returned files' : 'Send request';
+  $('exchange-submit').textContent = source ? 'Send returned files' : 'Save file request';
   $('exchange-next').required = !!source;
   exchangeControls();
   $(textEdit ? 'exchange-find' : 'exchange-message').focus();
@@ -253,7 +254,7 @@ function openExchanges(revision, view) {
         $('exchange-message').value = marker.message; $('exchange-next').value = marker.next_action;
         $('exchange-next').required = !!marker.basis;
         $('exchange-message-label').textContent = marker.basis ? 'What did you change or learn?' : 'What would you like done?';
-        $('exchange-submit').textContent = marker.basis ? 'Send returned files' : 'Send request';
+        $('exchange-submit').textContent = marker.basis ? 'Send returned files' : 'Save file request';
         exchangeControls();
         if (advanced) {
           $('exchange-refresh').hidden = false;
@@ -439,6 +440,13 @@ const returnKey=id=>exchangeStoragePrefix+'return-use.'+id;
 const returnRef=r=>r.work_id+' · revision '+r.revision+' · '+r.fingerprint;
 function returnButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);return b;}
 function returnText(parent,text){const p=document.createElement('p');p.textContent=text;parent.append(p);return p;}
+function returnDetails(parent,label,lines){
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent=label;
+  details.append(summary);
+  for(const line of lines)returnText(details,line);
+  parent.append(details);
+}
 function returnReferences(returned, index, file) {
   const panel = document.createElement('details'), summary = document.createElement('summary');
   panel.className = 'return-references';
@@ -538,10 +546,19 @@ function drawReturnDecision(container,d,originLink=false,reconsider=true){
   const section=document.createElement('article');section.dataset.returnDecision=d.decision;
   section.dataset.destinationWork=d.destination.work_id;
   showCurrentUse(section,d);
-  returnText(section,'Historical use: saved '+d.decision+' · '+d.goal+' · '+returnRef(d.destination));
-  returnText(section,'Return: '+returnRef(d.returned)+' · file '+(d.index+1)+': '+d.original.file.name+' · '+d.original.file.digest);
-  returnText(section,'Reason: '+d.rationale+' · Limits: '+(d.limits||'none reported')+' · Reported checking: '+(d.reported_check||'none')+' · Next: '+d.next_action);
-  if(d.output){const file={...d.output,download:d.download};returnText(section,'Saved output: '+file.name+' · '+file.bytes+' bytes · '+file.digest);
+  const title=document.createElement('h4');
+  title.textContent='Recorded choice at revision '+d.destination.revision+' · '+d.decision.replaceAll('_',' ');
+  section.append(title);
+  returnText(section,d.goal+' · '+d.original.file.name+' from return revision '+d.returned.revision);
+  returnText(section,'Reason: '+d.rationale);
+  returnText(section,'Limits: '+(d.limits||'none reported')+' · Reported checking: '+(d.reported_check||'none'));
+  returnText(section,'Next: '+d.next_action);
+  returnDetails(section,'Exact decision and file references',[
+    'Saved in: '+returnRef(d.destination),
+    'Return: '+returnRef(d.returned)+' · file '+(d.index+1)+': '+d.original.file.name+' · '+d.original.file.digest,
+    ...(d.output?['Saved output: '+d.output.name+' · '+d.output.digest]:[])
+  ]);
+  if(d.output){const file={...d.output,download:d.download};returnText(section,'Saved output: '+file.name+' · '+file.bytes+' bytes');
     if(file.download){
       section.append(returnButton('Download saved output',()=>downloadExchangeFile(file)));
       addOriginalFileReader(section, file);
@@ -623,12 +640,20 @@ async function inspectReturned(ref,index,refresh=false){
   returnView=view;
   $('return-feedback').hidden=!view.returned.contributor;
   const box=$('return-basis'),file=view.returned.files[index];
-  returnText(box,'Request: '+view.request.message+' · '+returnRef(view.request.ref));
-  for(const file of view.request.files){returnText(box,'Requested file: '+file.name+' · '+file.digest);box.append(returnButton('Download requested '+file.name,()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);}
-  returnText(box,'Request based on: '+view.request_basis.definition.goal+' · '+returnRef(view.request_basis.ref)+' · '+[...view.request_basis.definition.success_criteria,...view.request_basis.definition.non_goals,...view.request_basis.notes].join(' / '));
-  returnText(box,'Return: '+view.returned.message+' · '+returnRef(view.returned.ref)+' · Sender’s next action: '+view.returned.next_action);
+  returnText(box,'Request: '+view.request.message+' · revision '+view.request.ref.revision);
+  for(const file of view.request.files){returnText(box,'Requested file: '+file.name);box.append(returnButton('Download requested '+file.name,()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);}
+  returnText(box,'Request based on: '+view.request_basis.definition.goal+' · revision '+view.request_basis.ref.revision+' · '+[...view.request_basis.definition.success_criteria,...view.request_basis.definition.non_goals,...view.request_basis.notes].join(' / '));
+  returnText(box,'Return: '+view.returned.message+' · revision '+view.returned.ref.revision);
+  returnText(box,'Sender’s next action: '+view.returned.next_action);
   const currentLabel=document.querySelector('meta[name="beta-author"]')?'Current saved work, including earlier notes: ':'Current conditions: ';
-  returnText(box,currentLabel+view.current.definition.goal+' · '+returnRef(view.current.ref)+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / ')).id='return-conditions';
+  returnText(box,currentLabel+view.current.definition.goal+' · revision '+view.current.ref.revision+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / ')).id='return-conditions';
+  returnDetails(box,'Exact request, return and work references',[
+    'Request: '+returnRef(view.request.ref),
+    'Based on: '+returnRef(view.request_basis.ref),
+    ...view.request.files.map(file=>file.name+' · '+file.digest),
+    'Return: '+returnRef(view.returned.ref),
+    'Work at inspection: '+returnRef(view.current.ref)
+  ]);
   returnText(box,'Selected return file '+(index+1)+': '+file.name+' · '+file.bytes+' bytes · '+file.digest);
   addReturnTiming(box, view.request.ref, {returned: ref, index}, file);
   box.append(returnButton('Download original return',()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);

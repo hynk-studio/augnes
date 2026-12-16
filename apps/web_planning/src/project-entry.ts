@@ -4,26 +4,37 @@ import { workspaceHeader, workspaceHeading, type WorkspaceEntry } from './worksp
 
 export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,received='',other=''){
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${escape(csrf)}"><title>Your workspace · Augnes</title><link rel="stylesheet" href="/style.css"><script src="/projects.js" defer></script></head><body>
-  ${workspaceHeader(a.signout,entry,true)}
+  <a class="skip" href="#workspace-projects">Skip to your projects</a>${workspaceHeader(a.signout,entry,true)}
   ${a.local?'<p class="local-banner">Disposable controlled identities · not hosted independent-user adoption</p>':''}
   <main id="project-entry"${a.betaAuthor?' data-beta-author':''}${received?' data-received-work':''}>${workspaceHeading(entry)}
   ${received}
-  <section aria-labelledby="workspace-projects"><h2 id="workspace-projects" tabindex="-1">Your projects</h2>
-  <p id="project-status" role="status" aria-live="polite"></p><ul id="projects"></ul><button id="projects-more" hidden>More projects</button><button id="projects-refresh">Refresh projects</button>
-  <details id="project-creation"${a.betaAuthor?' hidden':''}><summary>${a.betaAuthor?'Create your private project':'Create a continuing project'}</summary><p>${a.betaAuthor?'Save the purpose and next step for your first work item. You can then open a file request from that work.':'This starts ordinary authored work, not accepted truth or execution authority. You can also keep standalone tasks inside any selected project.'}</p>
+  <section aria-labelledby="workspace-projects">
+  <div class="project-heading"><h2 id="workspace-projects" tabindex="-1">Your projects</h2>
+    ${entry.accountOverview?'<a href="/account/overview#heading-owned">Find the latest save in each project</a>':''}</div>
+  <p id="project-status" tabindex="-1" role="status" aria-live="polite"></p>
+  <div id="project-filter" hidden><label for="project-query">Find a project by name</label>
+    <input id="project-query" type="search" aria-controls="projects" maxlength="120" autocomplete="off">
+    <p id="project-matches" class="hint" role="status"></p></div>
+  <ul id="projects"></ul><button id="projects-more" hidden>More projects</button><button id="projects-refresh">Refresh projects</button>
+  <details id="project-creation"${a.betaAuthor?' hidden':''}><summary>${a.betaAuthor?'Create your private project':'Create a continuing project'}</summary>
+  <p>Start with a short plan. It stays in this web workspace. You can revise it later or add separate work. No model or collaborator is required.</p>
   <form id="project-create"><fieldset id="project-fields">
   <details id="project-templates"><summary>Use a template</summary>
   <label for="project-template">Project template</label><select id="project-template"><option value="">No template</option><option value="news-watch">News Watch</option></select>
   <p id="project-template-preview" hidden>Edit the starting plan below. After creating the project, you can save editorial rules and write a first article that cites the edition of the rules it used.</p>
   </details>
-  <label for="project-name">Project name</label><input id="project-name" required maxlength="120">
-  <label for="project-purpose">Continuing purpose</label><textarea id="project-purpose" required maxlength="2000"></textarea>
-  <label for="project-judgment">Current judgment (your interpretation)</label><textarea id="project-judgment" required maxlength="2000"></textarea>
-  <label for="project-source">Source / attribution for that judgment</label><input id="project-source" required maxlength="256">
-  <label for="project-unfinished">Unfinished work or open question</label><textarea id="project-unfinished" required maxlength="500"></textarea>
-  <label for="project-next">Next meaningful action</label><textarea id="project-next" required maxlength="500"></textarea>
+  <div class="plan-fields">
+    <div><label for="project-name">Project name</label><input id="project-name" required maxlength="120"></div>
+    <div><label for="project-purpose">What are you trying to do?</label><textarea id="project-purpose" required maxlength="2000"></textarea></div>
+    <div><label for="project-judgment">What do you think so far?</label><textarea id="project-judgment" required maxlength="2000" aria-describedby="judgment-help"></textarea>
+      <p id="judgment-help" class="hint">A tentative idea or a reason you’re still unsure is enough.</p></div>
+    <div><label for="project-source">What is that based on?</label><input id="project-source" required maxlength="256" aria-describedby="attribution-help">
+      <p id="attribution-help" class="hint">Name the source, or credit yourself if it’s your own starting point.</p></div>
+    <div><label for="project-unfinished">What is still open?</label><textarea id="project-unfinished" required maxlength="500"></textarea></div>
+    <div><label for="project-next">What will you do next?</label><textarea id="project-next" required maxlength="500"></textarea></div>
+  </div>
   <label for="project-criterion">First success criterion (optional)</label><textarea id="project-criterion" maxlength="500" aria-describedby="project-criterion-hint"></textarea>
   <p class="hint" id="project-criterion-hint">What evidence would let you judge the result? Leave this blank to use the next action as the first criterion. You can edit it later.</p>
-  </fieldset><button type="submit" id="project-submit">Create private project</button></form></details>
+  </fieldset><button type="submit" id="project-submit" class="primary">Create private project</button></form></details>
   </section>${other}</main></body></html>`;
 }

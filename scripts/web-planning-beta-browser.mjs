@@ -34,6 +34,22 @@ async function createRequest(page) {
   await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")', 'ordinary first project and work');
   const projectURL = await page.eval('location.href');
   await ready(page, 'document.querySelectorAll("#work-record .record-pick").length > 1 && !busy', 'initial source notes');
+  const initial = await page.eval(`(() => {
+    const savedNote = JSON.parse(document.querySelector('#work-record .record-binding pre').textContent);
+    const labels = ['saved-label','save-state'].map(id => document.getElementById(id).textContent);
+    document.querySelector('#work-record .record-editor button').click();
+    return {type:savedNote.source.why_included, text:savedNote.source.bounded_summary,
+      focused:document.activeElement.value, labels, dirty, basis:savedNote.fingerprint===saved.fingerprint};
+  })()`);
+  assert.equal(initial.type, 'New candidate');
+  assert.equal(initial.focused, initial.text);
+  assert.equal(initial.basis, true);
+  assert.equal(initial.dirty, false, 'jumping to a saved note must leave the draft alone');
+  assert.equal(initial.labels[0], initial.labels[1]);
+  assert.equal(await page.eval('document.querySelectorAll("#work-record .resume-file, #work-record .record-handoff").length'), 0);
+  await click(page, '[data-jump="history-tools"]');
+  assert(await page.eval('document.activeElement.matches("#history-tools > summary") && !dirty'));
+  assert.equal(await page.eval('location.href'), projectURL, 'section navigation preserves the work link');
   await page.eval('Array.from(document.querySelectorAll("#work-record .record-pick")).at(-1).click()');
   const citationURL = await page.eval('document.querySelector("#work-record .record-binding a").href');
   assert.equal(citationURL.split('#')[0], projectURL);

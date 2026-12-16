@@ -2,6 +2,10 @@ import { projectEntryEnabled, type Environment } from './access';
 import { modelSettingsPath } from './model-connection-policy';
 import { brandLogo } from './workspace-brand';
 
+const repository = 'https://github.com/hynk-studio/augnes';
+export const localSetup = `<a href="${repository}#local-source-setup" rel="noreferrer">Set up Augnes locally</a>`;
+export const localTransfer = `<a href="${repository}/blob/main/docs/WEB_EXPORT_NATIVE_HANDOFF.md" rel="noreferrer">How to bring selected files into a local project</a>`;
+
 export const publicEntryPath = '/public-entry.json';
 export const newsWatchPath = '/news-watch/first-edition';
 export const publicMeta = '<meta name="theme-color" content="#f1f1f4" media="(prefers-color-scheme: light)">' +
@@ -40,6 +44,7 @@ export function publicFooter() {
       <a href="https://github.com/hynk-studio/augnes#readme" rel="noreferrer">About Augnes</a>
       <a href="https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md" rel="noreferrer">Documentation</a>
       <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#beta-sign-in-help-and-feedback" rel="noreferrer">Sign-in help</a>
+      ${localSetup}
       <a href="#top">Back to top ↑</a>
     </nav>
   </footer>`;

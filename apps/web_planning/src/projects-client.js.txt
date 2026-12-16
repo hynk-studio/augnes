@@ -68,8 +68,8 @@ function savedPlanPreview(project){
         description.className='note-text';
         if(source){
           const attribution=document.createElement('small');
-          attribution.textContent='Recorded source · '+source;
-          description.append(document.createElement('br'),attribution);
+          attribution.textContent='Recorded source · '+(source===saved.author_ref?'Project author':source);
+          description.append(attribution);
         }
         fields.append(term,description);
       }
@@ -90,7 +90,7 @@ function savedPlanPreview(project){
       if(!resume.next_steps.length)addField('Open questions and next checks','None labeled in this revision.');
       const record=document.createElement('details'),label=document.createElement('summary'),ref=document.createElement('code');
       label.textContent='Exact saved record';
-      ref.textContent=saved.work_id+' · revision '+saved.revision+' · '+saved.fingerprint;
+      ref.textContent=saved.work_id+' · revision '+saved.revision+' · '+saved.fingerprint+' · Project author '+saved.author_ref;
       record.append(label,ref);
       status.textContent='Saved project plan · revision '+saved.revision;
       content.append(fields,record);
@@ -101,6 +101,19 @@ function savedPlanPreview(project){
   };
   return details;
 }
+
+// Keep the filter local to the linked projects already returned to this user.
+function filterProjects(){
+  const rows=p('projects').children,field=p('project-query');
+  const query=field.value.trim().toLowerCase();
+  let count=0;
+  for(const row of rows){
+    row.hidden=!row.children[0].textContent.toLowerCase().includes(query);
+    if(!row.hidden)count++;
+  }
+  p('project-matches').textContent=query||next?count+' of '+rows.length+' loaded projects shown.':'';
+}
+p('project-query').oninput=filterProjects;
 
 async function projects(more=false){
   const data=await projectRequest('/api/projects'+(more&&next?'?cursor='+next:''));
@@ -121,8 +134,8 @@ async function projects(more=false){
       const resume=document.createElement('a');
       resume.className='project-resume';
       resume.href=projectUrl+'#work='+project.continuation_work_id;
-      resume.textContent='Resume saved work';
-      resume.setAttribute('aria-label','Resume saved work for '+project.name);
+      resume.textContent='Open continuing plan';
+      resume.setAttribute('aria-label','Open continuing plan for '+project.name);
       li.append(resume,savedPlanPreview(project));
     }
     p('projects').append(li);
@@ -133,8 +146,12 @@ async function projects(more=false){
     if(creation.hidden || empty)creation.open=!creation.hidden && empty && !p('project-entry').hasAttribute('data-received-work');
   }
   next=data.next;p('projects-more').hidden=!next;
+  p('project-filter').hidden=p('projects').children.length<2&&!next;
+  if(p('project-filter').hidden)p('project-query').value='';
+  filterProjects();
   const status=p('project-status');
-  status.textContent=empty?'No projects yet. Create one to retain your purpose and next step.':'Choose a project to open.';
+  status.textContent=empty?(creation.hidden?'No projects are available to open.':'No projects yet. Start with a plan below.'):
+    'Open a project to browse its work. A continuing plan can differ from the most recent save.';
   if(continueNewsWatchDraft){
     if(!empty)status.textContent='Choose a project for your News Watch draft.';
     else if(creation.hidden)status.textContent='No project is available for this draft. You can keep editing the Markdown file on your device.';
@@ -207,6 +224,7 @@ p('project-create').onsubmit=async e=>{
     else if(e.message==='beta_work_limit'){pending=null;p('project-fields').disabled=false;p('project-status').textContent='A new project needs one work slot. Your beta membership has used all 16.';}
     else if(e.status===422||e.status===413){pending=null;p('project-fields').disabled=false;p('project-submit').textContent=projectSubmitLabel();p('project-status').textContent+=' Nothing was created. Correct the fields and submit again.';}
     else{p('project-status').textContent+=' Creation is unconfirmed. Retry the same request, or refresh the list to inspect what was saved. Do not create a replacement blindly.';p('project-submit').textContent='Retry exact creation';}
+    if(!denied)p('project-status').focus();
   }}
   finally{busy=false;if(!denied)p('project-submit').disabled=false;}
 };
