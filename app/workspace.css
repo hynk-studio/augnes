@@ -355,3 +355,11 @@ body:has(.product-shell) > .utility-appearance { display: none; }
   html { scroll-behavior: auto; }
   .product-skip-link { transition: none; }
 }
+
+.missing-page {
+  max-width: var(--reading-width);
+  margin: clamp(2rem, 8vh, 6rem) auto;
+  padding-inline: clamp(1rem, 4vw, 3rem);
+}
+.missing-page > p:first-child { margin: 0; color: var(--muted); font-family: var(--mono); }
+.missing-page > a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: .2em; }

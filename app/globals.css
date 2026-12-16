@@ -17,7 +17,7 @@
   --amber: var(--warning-line);
   --danger: var(--error);
   --complete: var(--success);
-  --deferred: var(--selected);
+  --deferred: var(--warning-line);
   --shadow: var(--rise);
   --shadow-strong: 0 12px 40px #10142633;
   --radius-small: 3px;
@@ -918,7 +918,7 @@
 }
 
 .constellation-edge.is-selected line {
-  stroke: var(--accent);
+  stroke: var(--selected);
   stroke-width: 2.8;
 }
 
@@ -936,8 +936,8 @@
 }
 
 .constellation-node.is-selected {
-  border-color: var(--success);
-  box-shadow: 0 0 0 3px rgba(19, 121, 91, 0.12);
+  border-color: var(--selected);
+  box-shadow: 0 0 0 3px var(--chosen);
 }
 
 .constellation-node--candidate_overlay {
@@ -2223,8 +2223,8 @@
 }
 
 .perspective-human-delta-card.is-selected .perspective-human-delta-pin {
-  border-color: var(--success);
-  background: var(--action);
+  border-color: var(--selected);
+  background: var(--selected);
 }
 
 .perspective-human-delta-card__body {
@@ -2251,7 +2251,7 @@
 .perspective-human-delta-card__meta span,
 .perspective-human-delta-card__created,
 .perspective-human-delta-card__review {
-  color: var(--success);
+  color: var(--muted);
   font-size: 0.68rem;
   font-weight: 820;
   text-transform: uppercase;
@@ -10598,7 +10598,7 @@ h1 {
 .ingest-local-preview-form > label {
   display: grid;
   gap: 6px;
-  color: var(--success);
+  color: var(--foreground);
   font-size: 0.82rem;
   font-weight: 740;
 }
@@ -10698,11 +10698,19 @@ h1 {
   text-anchor: middle;
 }
 
-.ingest-constellation-node:hover circle,
-.ingest-constellation-node:focus-visible circle,
+.ingest-constellation-node:hover circle {
+  stroke: var(--trace);
+  stroke-width: 3;
+}
+
 .ingest-constellation-node.selected circle {
-  fill: var(--action-ink);
-  stroke: var(--success);
+  fill: var(--chosen);
+  stroke: var(--selected);
+  stroke-width: 3;
+}
+
+.ingest-constellation-node:focus-visible circle {
+  stroke: var(--focus);
   stroke-width: 3;
 }
 
@@ -14442,15 +14450,11 @@ h1 {
   font-weight: 600;
 }
 
-.product-shell[data-primary-product-zone="blank-state"] .blank-state-continuity[
-  data-blank-state-attention-count-status="source_incomplete"
-] .blank-state-attention-summary {
+.product-shell[data-primary-product-zone="blank-state"] .blank-state-continuity[data-blank-state-attention-count-status="source_incomplete"] .blank-state-attention-summary {
   color: var(--deferred);
 }
 
-.product-shell[data-primary-product-zone="blank-state"] .blank-state-continuity[
-  data-blank-state-attention-count-status="source_incomplete"
-] [data-blank-state-source-attention-omitted] {
+.product-shell[data-primary-product-zone="blank-state"] .blank-state-continuity[data-blank-state-attention-count-status="source_incomplete"] [data-blank-state-source-attention-omitted] {
   padding-inline-start: 10px;
   border-inline-start: 2px solid var(--deferred);
 }

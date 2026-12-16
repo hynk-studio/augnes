@@ -229,7 +229,7 @@
   bottom: 24px;
   left: 8px;
   width: 1px;
-  background: linear-gradient(var(--accent), var(--success-surface) 78%, transparent);
+  background: linear-gradient(var(--accent), var(--line) 78%, transparent);
   content: "";
 }
 
@@ -309,7 +309,7 @@
 }
 
 .copy {
-  color: var(--success);
+  color: var(--foreground);
 }
 
 .muted {
@@ -363,7 +363,7 @@
   min-width: 0;
   box-sizing: border-box;
   padding: 10px;
-  border: 1px solid var(--success);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-small);
   background: var(--surface);
   color: var(--foreground);
@@ -536,7 +536,7 @@
   left: 5px;
   width: 10px;
   height: 10px;
-  border: 2px solid var(--success);
+  border: 2px solid var(--control-line);
   border-radius: 50%;
   background: var(--panel);
   content: "";
@@ -559,15 +559,15 @@
 .selectedWorkTimelineList li[aria-current="step"] {
   margin: 4px 0;
   padding-right: 12px;
-  border: 1px solid var(--control-line);
+  border: 1px solid var(--selected);
   border-radius: var(--radius-small);
-  background: var(--accent-soft);
+  background: var(--chosen);
 }
 
 .selectedWorkTimelineList li[aria-current="step"]::before {
   top: 18px;
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
+  border-color: var(--selected);
+  background: var(--selected);
 }
 
 .selectedWorkTimelineList h3,
@@ -612,7 +612,7 @@
 }
 
 .selectedWorkTimelineList li[aria-current="step"] .timelineStatus {
-  color: var(--accent-strong);
+  color: var(--selected);
 }
 
 .selectedWorkNextStep {
@@ -826,7 +826,7 @@
   display: block;
   min-width: 0;
   max-width: 100%;
-  color: var(--success);
+  color: var(--foreground);
   font-family: var(--mono);
   font-size: 0.8125rem;
 }
@@ -1064,7 +1064,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-small);
   background: var(--panel-subtle);
-  color: var(--success);
+  color: var(--foreground);
   font-size: 0.8125rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -1239,7 +1239,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-small);
   background: var(--panel-subtle);
-  color: var(--success);
+  color: var(--foreground);
   font-size: 0.8125rem;
 }
 
@@ -1389,7 +1389,7 @@
   margin: 0;
   padding: 6px 9px;
   border-radius: 999px;
-  background: var(--success-surface);
+  background: var(--panel-subtle);
   color: var(--accent-strong);
   font-size: 0.8125rem;
   font-weight: 850;

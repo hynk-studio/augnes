@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 
 export async function checkControlBoundaryContrast(evaluate, selector) {
   const rendered=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)}),s=getComputedStyle(e);let p=e.parentElement,backgrounds=[];while(p){backgrounds.push(getComputedStyle(p).backgroundColor);p=p.parentElement;}return {visible:e.getClientRects().length>0,border:s.borderTopColor,style:s.borderTopStyle,width:parseFloat(s.borderTopWidth),inside:s.backgroundColor,backgrounds};})()`);
-  const rgb=color=>{const values=color.match(/[\d.]+/g).map(Number);return [...values.slice(0,3),values[3]??1];};
+  const rgb = color => {
+    // Chromium returns color-mix(in srgb, ...) as color(srgb r g b).
+    // Its channels use 0–1, while rgb() uses 0–255. Alpha uses 0–1 in both.
+    const normalized = color.startsWith('color(srgb ');
+    assert((normalized || /^rgba?\(/.test(color)) && !color.includes('%'), `Unsupported computed color: ${color}`);
+    const values = color.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)?.map(Number);
+    assert(values && (values.length === 3 || values.length === 4));
+    return [...values.slice(0, 3).map(v => normalized ? v * 255 : v), values[3] ?? 1];
+  };
   const over=(foreground,background)=>foreground.slice(0,3).map((v,i)=>v*foreground[3]+background[i]*(1-foreground[3]));
   const outside=rendered.backgrounds.toReversed().reduce((background,color)=>over(rgb(color),background),[255,255,255]);
   const inside=over(rgb(rendered.inside),outside),border=over(rgb(rendered.border),inside);

@@ -108,9 +108,9 @@
 }
 
 .activeButton {
-  border-color: var(--success);
-  background: var(--surface);
-  color: var(--success);
+  border-color: var(--selected);
+  background: var(--chosen);
+  color: var(--selected);
 }
 
 .linkButton {
@@ -242,8 +242,8 @@
 }
 
 .selectedItem {
-  border-color: var(--success);
-  background: var(--surface);
+  border-color: var(--selected);
+  background: var(--chosen);
 }
 
 .itemHeader {

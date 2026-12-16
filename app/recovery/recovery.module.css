@@ -406,8 +406,8 @@
 }
 
 .backupOption:has(input:checked) {
-  border-color: var(--success);
-  background: var(--surface);
+  border-color: var(--selected);
+  background: var(--chosen);
 }
 
 .backupOption[data-verified="false"] {
