@@ -70,9 +70,9 @@ async function request(path,body){
   if(accessLost||response.status===403||response.status===401||response.type==='opaqueredirect'||
     (response.ok&&response.headers.get('X-Web-Planning-Response')!=='1')){deny();throw new Error('access_denied');}
   if(!response.ok){
-    let code='storage_unavailable',detail;
+    let code='storage_unavailable',detail,failure;
     try{
-      const failure=await response.json();
+      failure=await response.json();
       code=failure.error;
       if(code==='invalid_news_watch_edition' && typeof failure.message==='string') detail=failure.message;
     }catch{}
@@ -84,7 +84,7 @@ async function request(path,body){
         panel.replaceChildren(recordElement('p','This work is no longer available.'));
       }
     }
-    const e=new Error(code);e.status=response.status;if(detail)e.detail=detail;throw e;
+    const e=new Error(code);e.status=response.status;e.failure=failure;if(detail)e.detail=detail;throw e;
   }
   return response;
 }
@@ -321,8 +321,11 @@ async function showOwnerRecord(head,citation=null){
       // Saves return a revision. Reopen the scoped projection without making a
       // successful write depend on another read or mixing it with a later head.
       try{
-        const {resume}=await api('/api/work/'+head.work_id);
+        const data=await api('/api/work/'+head.work_id);
+        const {resume}=data;
         if(saved!==head || !record.isConnected || !resume)return;
+        observeLifecycle(head.work_id,data);
+        presentLifecycle();
         if(olderConsumerHead(head.work_id,resume.head))return;
         if(resume.head.fingerprint!==head.fingerprint){
           record.prepend(recordElement('p','This work changed. Refresh to read its current next action.'));
@@ -373,10 +376,12 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   const recordRead=showOwnerRecord(r,citation);
   showReleaseWaitEditor(r,releaseWaitCount);
   openExchanges(r,exchanges);
+  presentLifecycle();
   if(r)observeConsumerHead(r.work_id,r);
   else consumerHead=null;
   await Promise.all([recordRead,r&&restoreReassessments(r.work_id)]);
   if(!current())return;
+  presentLifecycle();
   showNewsWatchContext(r,citation);
   await reopenAuthored(r,current);
   if(!current())return;
@@ -522,6 +527,7 @@ async function openWork(id,listed=null,record=null,citation=null,fromLocation=fa
     (record&&!data.exchanges.items.some(x=>x.ref.work_id===id&&x.ref.revision===record.revision&&x.ref.fingerprint===record.fingerprint))){
     status('The selected version could not be confirmed. Refresh the work list.');return;
   }
+  observeLifecycle(id,data);
   work=id;await show(data.saved,data.exchanges,data.release_wait_count??0,citation,data.resume);
   if(accessLost||epoch!==openEpoch||saved!==data.saved)return;
   if(!fromLocation)setWorkLocation(id);
@@ -543,6 +549,108 @@ function markOpenWork(){
   for(const button of $('work-list').querySelectorAll('button[data-work-id]'))
     button.setAttribute('aria-current',String(saved?.work_id===button.dataset.workId));
 }
+// Lifecycle state is a separate owner observation. It must never be folded
+// into a saved revision, cited fingerprint or mutable continuation choice.
+let projectArchived=false,initialWork=null,accountUsage,workLifecycle,projectVersion=0;
+const betaMessages=typeof betaUI==='undefined'?{}:betaUI.messages;
+function observeProject(data){
+  if(!Number.isSafeInteger(data.project_version)||projectVersion>data.project_version)return;
+  projectVersion=data.project_version;
+  projectArchived=data.project_archived;
+  initialWork=data.initial_work_id;
+}
+function observeLifecycle(id,data){
+  if(!Number.isSafeInteger(data.lifecycle_version))return;
+  if(workLifecycle?.id===id&&workLifecycle.version>data.lifecycle_version)return;
+  workLifecycle={id,version:data.lifecycle_version,archived:data.archived};
+  observeProject(data);
+}
+function readOnlyWork(){
+  return projectArchived || !!(saved&&workLifecycle?.id===saved.work_id&&workLifecycle.archived);
+}
+function currentDraft(){
+  return dirty||pending||relationPending||directionDirty||sceneReviewPending||exchangeDraft||exchangePending||
+    returnDecisionActive()||reassessmentBlocks()||releaseWaitFormHasInput()||
+    [...pendingGrants.keys(),...grantDrafts.keys()].some(key=>key.startsWith(grantPrefix(work)))||
+    [...document.querySelectorAll('[data-history-note] textarea')].some(field=>field.value);
+}
+function archivePending(){
+  if(currentDraft())return true;
+  try{return Object.keys(sessionStorage).some(key=>key.startsWith(grantPrefix(work)));}
+  catch{return false;}
+}
+function presentLifecycle(){
+  const button=$('work-archive');
+  if(!button)return;
+  const current=!!(saved&&workLifecycle?.id===saved.work_id);
+  const archived=readOnlyWork();
+  $('project-archived').hidden=!projectArchived;
+  for(const id of ['new-work','new-story','project-templates-open'])$(id).disabled=projectArchived;
+  $('editor').toggleAttribute('data-archived',archived);
+  // Rechecking the list in another tab's wake must never hide a local draft.
+  const retain=archived&&!!currentDraft();
+  $('editor').toggleAttribute('data-keep-draft',retain);
+  $('return-heading').textContent=archived?'Returned file and decisions':'Use a returned file';
+  for(const inspect of document.querySelectorAll('[data-inspect-return]'))
+    inspect.textContent=archived?'Inspect return':'Inspect return and decide';
+  button.hidden=!current||projectArchived;
+  button.textContent=archived?'Reactivate work':'Archive work';
+  const info=$('work-archive-state');
+  info.hidden=!current;
+  if(!current)return;
+  const slot=initialWork===saved.work_id?'First work · Included with this project.':
+    archived?'No additional work slot in use.':'Uses one additional work slot.';
+  info.textContent=(archived?'Archived · Read only. History and export remain available. ':'')+slot+
+    (retain?' Your unsaved input is still in this tab. Check pending saves or reactivate before editing.':'');
+}
+function showUsage(usage){
+  accountUsage=usage;
+  betaUI.render($('work-usage'),usage,true);
+  const field=$('attachment-space');
+  field.hidden=!usage;
+  if(usage)field.textContent=betaUI.bytes(usage.storage.remaining)+' for new saves across all projects. Saved revisions and distinct file contents use storage. The same file in this work is stored once.';
+  for(const host of document.querySelectorAll('[data-share-usage]'))shareUsage(host);
+}
+function shareUsage(host){
+  const u=accountUsage;
+  host.hidden=u===undefined;
+  if(!u){host.textContent=u===null?betaMessages.beta_quota_unavailable:'';return;}
+  host.textContent=u.grants.used+' / '+u.grants.limit+' active file shares · '+u.issued.used+' / '+u.issued.limit+' issued in 30 days. Expiry and revocation free an active slot.';
+  const warning=document.createElement('span');
+  betaUI.advise(warning,u,['grants','issued']);
+  if(!warning.hidden)host.append(' ',warning);
+}
+if($('work-state')){
+  $('work-state').onchange=()=>list().catch(error=>{if(!accessLost)reportError(messages[error.message]||'Refresh the work list.');});
+  $('work-archive').onclick=()=>{
+    if(!saved||workLifecycle?.id!==saved.work_id||busy||projectArchived)return;
+    const before=workLifecycle,target=!before.archived;
+    if(target&&archivePending()){
+      reportError('Before archiving, finish or check pending saves, file shares and unsent changes in this tab. Your inputs are retained.');
+      return;
+    }
+    betaUI.confirmArchive($('private-view'),'work',saved.definition.goal,before.archived,
+      initialWork===saved.work_id,()=>run(async()=>{
+        if(accessLost)return;
+        if(work!==before.id||workLifecycle?.version!==before.version||target&&archivePending()){
+          reportError('This work changed. Review the current work and any pending saves before choosing again.');return;
+        }
+        try{
+          const result=await api('/api/work/'+work+'/archive',{archived:target,expected_version:before.version});
+          if(result.archived!==target||!Number.isSafeInteger(result.lifecycle_version))throw Error('archive_unconfirmed');
+          listEpoch++;
+          observeLifecycle(work,result);
+          presentLifecycle();
+          await list();
+          if(accessLost)return;
+          const message=$('work-archive-state');
+          message.focus();
+        }catch(error){
+          if(!accessLost)reportError(betaUI.archiveError(error));
+        }
+      }));
+  };
+}
 function workListRow(item,releaseChecks){
   const li=document.createElement('li');
   function element(tag,text,parent=li){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
@@ -550,6 +658,13 @@ function workListRow(item,releaseChecks){
   openButton(item.goal,li).dataset.workId=item.work_id;
   const time=element('time','Version '+item.revision+' · '+new Date(item.recorded_at).toLocaleString());
   time.dateTime=item.recorded_at;
+  if(item.archived!==undefined){
+    const archived=projectArchived||item.archived;
+    const label=archived?(projectArchived&&!item.archived?'Archived with project':'Archived'):
+      item.work_id===initialWork?'First work · Included':'Active · 1 slot';
+    const size=Number.isSafeInteger(item.stored_bytes)?' · '+betaUI.bytes(item.stored_bytes):'';
+    element('small',label+size).className=archived?'archive-label':'slot-label';
+  }
   if(hasReleaseWaits(item.release_wait_count)){
     const host=document.createElement('div');host.dataset.releaseWaitSummary='';li.append(host);
     releaseChecks.push({item,host});
@@ -585,10 +700,24 @@ async function list(append=false){
   const epoch=++listEpoch, cursor=append?next:null;
   if(append&&!cursor)return false;
   try{
-    const data=await api('/api/works'+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+    const state=$('work-state')?.value;
+    const params=new URLSearchParams();
+    if(cursor)params.set('cursor',cursor);
+    if(state)params.set('state',state);
+    const currentId=accountUsage!==undefined&&saved?.work_id;
+    if(currentId)params.set('current',currentId);
+    const data=await api('/api/works'+(params.size?'?'+params:''));
     if(epoch!==listEpoch||accessLost)return false;
     if(!Array.isArray(data.items)||data.items.length>10||(data.next!==null&&
        (!data.items.length||data.items.at(-1).work_id!==data.next)))throw new Error('work_list_incomplete');
+    if($('work-state')&&data.usage!==undefined){
+      observeProject(data);
+      $('work-state-label').hidden=false;
+      showUsage(data.usage);
+      const current=saved&&(data.current?.work_id===saved.work_id?data.current:data.items.find(item=>item.work_id===saved.work_id));
+      if(current)observeLifecycle(current.work_id,current);
+      presentLifecycle();
+    }
     const rows=document.createDocumentFragment(),releaseChecks=[];let last=cursor??'';
     for(const item of data.items){
       if(typeof item.work_id!=='string'||item.work_id<=last||typeof item.goal!=='string'||!item.goal)throw new Error('work_list_incomplete');
@@ -602,7 +731,7 @@ async function list(append=false){
       if(sameReleaseWaitBasis(saved,item))showReleaseWaitEditor(saved,item.release_wait_count);
     }
     next=data.next;$('more-work').hidden=!next;
-    $('list-state').textContent=target.children.length?'Saved on the server':'No saved work yet.';
+    $('list-state').textContent=target.children.length?'Saved on the server':state?'No '+state+' work in this project.':'No saved work yet.';
     return true;
   }catch(e){
     if(accessLost||e.message==='access_denied')throw e;
@@ -620,8 +749,7 @@ async function run(fn){if(busy)return;busy=true;const edits=inputEpoch,picker=$(
 const messages={
   inherited_dependencies_changed:capacityReason({code:'inherited_dependencies_changed'}),
   editor_rechecked:'Your access was refreshed. Your draft is still in this tab. Review it before trying again.',
-  beta_work_limit:'Your beta membership has used its 16 work slots. You can keep editing an existing work item.',
-  beta_grant_limit:'Your beta membership has used its 64 file invitations. You can still open or end an existing invitation.',
+  ...betaMessages,
   public_recipient_origin_unavailable:'File invitations are temporarily unavailable. Your request is saved.',
   file_branch_selection_unsupported:'Branching and incorporation with selected files are unavailable. Keep required material together. Download and explicitly select files with attribution in an independent work if appropriate.',file_history_bytes_exceeded:'This selection would exceed the file history byte limit. Removing from the current selection does not free earlier revisions. Export the complete work and review the next work scope.',file_history_count_exceeded:'This selection would exceed the saved file count limit. Check Draft capacity. Earlier revisions keep their originals. Export before deciding a separate work.',file_selection_bytes_exceeded:'Selected files exceed 524,288 bytes. Revise the explicit selection while preserving required material.',file_bytes_exceeded:'A file exceeds 262,144 bytes. Select a bounded output without silently truncating it.',file_count_exceeded:'Select at most 8 files.',file_content_unavailable:'Required saved file content is unavailable. This work cannot be represented as complete.',file_content_integrity:'Saved file bytes do not match their identity. No download or complete export was supplied.',file_not_in_saved_selection:'A retained file is absent from the reviewed base. Download its original bytes and explicitly reselect it, or review the changed file selection.',invalid_file_name_or_role:'Use a nonempty file name of at most 160 UTF-8 bytes with no path separators or control characters, and select a file role.',required_material_missing:'A required context note is missing. Include every linked condition. If you are restoring an interpretation, save it with its original conditions before revising them. No partial incorporation was saved.',incomplete_dispositions:'Review a disposition for every source unit before previewing.',invalid_relation_text:'Provide the required reason or rationale, within 500 characters.',not_a_branch_of_target:'Select a private branch created from this work.',access_denied:'Access denied. Sign in again to reopen.',refresh_required:'The saved head changed. Refresh explicitly before reading or changing it.',work_erased:'This work has been erased. It cannot be recreated by retrying.',history_read_budget_exceeded:'The complete history exceeds the revision or byte limit. Keep unsaved edits separately. Check Draft capacity and export the saved work before continuing',operation_query_budget_exceeded:'This operation exceeded its database query budget. Currentness and any pending save outcome remain unconfirmed.',operation_read_budget_exceeded:'This operation exceeded its complete-history read budget. No partial history is represented as current.',save_ticket_expired:'This save binding expired. Check its outcome before creating a new save.',reconstruction_disabled:'Reconstruction is disabled. It requires an explicitly configured empty replacement store.',storage_unavailable:'Storage is unavailable. No empty-work or successful-save claim can be made.'};
 async function acknowledged(r,fromEditor=false){
@@ -649,9 +777,10 @@ async function dispatch(){
   let data;
   try{data=await api('/api/work/'+work+'/save',pending);}
   catch(e){if(e.message==='access_denied')throw e;
-    if(e.status===409 && e.message!=='save_ticket_expired') {pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;
-      const limited=e.message==='beta_work_limit';
-      $('conflict').hidden=limited;reportError(limited?messages.beta_work_limit:'Save refused. Your draft remains intact. Review the latest saved version.',edits===inputEpoch);}
+    if((e.status===409&&e.message!=='save_ticket_expired')||e.message==='beta_quota_unavailable') {pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;
+      const limited=Object.hasOwn(betaMessages,e.message);
+      if(limited)await list();
+      $('conflict').hidden=limited;reportError(limited?messages[e.message]+' Your draft and selected files are retained in this tab.':'Save refused. Your draft remains intact. Review the latest saved version.',edits===inputEpoch);}
     else if(e.status===422||e.status===413){pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;criteriaRefused(e,criteria);reportError(saveRefusal(e.message)+'No clipping or partial save was performed.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');}
     else if(e.status===410){pending=null;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
     else{
@@ -665,7 +794,9 @@ async function dispatch(){
 $('work-form').addEventListener('input',changed);
 $('criteria').addEventListener('invalid',()=>criteriaError('Add at least one nonblank success criterion.'));
 messages.first_work_success_criteria_invalid='Check Success criteria. '+capacityReason({code:'first_work_success_criteria_invalid'});
-$('work-form').onsubmit=e=>{e.preventDefault();runWorkChange(async()=>{if(exchangeDraft||exchangePending){status("Finish or cancel your file request first.");return;}if(pending||relationPending||sceneReviewPending)return;
+$('work-form').onsubmit=e=>{e.preventDefault();
+  if(readOnlyWork()){reportError(projectArchived?betaMessages.beta_project_archived:betaMessages.beta_work_archived);return;}
+  runWorkChange(async()=>{if(exchangeDraft||exchangePending){status("Finish or cancel your file request first.");return;}if(pending||relationPending||sceneReviewPending)return;
   if(authoredUnavailable){status('Original writing is unavailable. Refresh the saved version before saving; your draft is retained.');return;}
   syncAuthored();
   const reviewProblem=newsSentenceReview.saveProblem();
@@ -880,7 +1011,7 @@ for(const button of document.querySelectorAll('#editor button[data-jump]')){
   };
 }
 window.addEventListener('beforeunload',e=>{
-  if(dirty||pending||directionDirty||relationPending||sceneReviewPending||exchangeDraft||exchangePending||pendingGrants.size||returnEdited||returnMarker||reassessmentBlocks()||releaseWaitFormHasInput()){
+  if(dirty||pending||directionDirty||relationPending||sceneReviewPending||exchangeDraft||exchangePending||pendingGrants.size||grantDrafts.size||returnEdited||returnMarker||reassessmentBlocks()||releaseWaitFormHasInput()){
     e.preventDefault();e.returnValue='';
   }
 });
@@ -958,7 +1089,7 @@ async function dispatchRelation(){if(!relationPending)return;if(!relationUnknown
   try {const data=await api('/api/work/'+p.work_id+'/relation-save',{ticket:p.ticket,intent:p.intent});await acknowledgeRelation(data);}
   catch(e){if(e.message==='access_denied')throw e;
     if([409,410,422,413,404].includes(e.status)&&e.message!=='save_ticket_expired'){relationPending=null;relationUnknown=false;$('relation-uncertain').hidden=true;freezeDirection(false);
-      $('relation-state').textContent=e.message==='beta_work_limit'?messages.beta_work_limit:'Change refused: '+e.message.replaceAll('_',' ')+'. Your reason and choices are retained. Explicitly refresh and compare again; nothing was rebased or retried.';}
+      $('relation-state').textContent=Object.hasOwn(betaMessages,e.message)?messages[e.message]+' Your choices are retained.':'Change refused: '+e.message.replaceAll('_',' ')+'. Your reason and choices are retained. Explicitly refresh and compare again; nothing was rebased or retried.';}
     else{$('relation-uncertain').hidden=false;$('relation-state').textContent='Outcome unknown. Check the original request; do not create a replacement.';}}
 }
 $('relation-save').onclick=()=>runWorkChange(dispatchRelation);$('relation-retry').onclick=()=>runWorkChange(dispatchRelation);
@@ -967,6 +1098,7 @@ $('relation-cancel').onclick=()=>{if(relationUnknown)return;invalidatePreview();
 function openWorkLocation(useProjectContinuation){
   if(useProjectContinuation && location.hash==='#template=news-watch'){
     history.replaceState(null,'',location.pathname+location.search);
+    if(projectArchived)return status(betaUI.messages.beta_project_archived);
     return openNewsWatchTemplate(true);
   }
   const citation=recordNoteCitation(location.hash);

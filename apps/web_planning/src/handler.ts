@@ -20,6 +20,8 @@ import participantRecoveryClient from "./participation-recovery.js.txt?raw";
 import participantJournal from "./participation-journal.js.txt?raw";
 import participantClient from "./participation-client.js.txt?raw";
 import participantTools from "./participation-tools.js.txt?raw";
+import { archiveFilter, changeArchive, workState } from './beta-lifecycle';
+import betaUsageClient from './beta-usage.js.txt?raw';
 import projectsClient from './projects-client.js.txt?raw';
 import { projectEntryPage } from './project-entry';
 import { rememberWorkspaceVisit, workspaceVisitCookie, type WorkspaceEntry } from './workspace-home';
@@ -85,12 +87,18 @@ import historyClient from "./history-client.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
 import { workspaceAssetResponse } from './workspace-assets';
-const publicationsScript=publicationClient+'\n'+applicationOwnerClient;
+const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
 const headers={"Cache-Control":"no-store, private","Vary":"Cookie, oai-authenticated-user-email","X-Web-Planning-Response":"1","X-Content-Type-Options":"nosniff",
   "Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","X-Robots-Tag":"noindex, nofollow",
   "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"};
+async function ownerResume(access:Access,chain:Revision[]) {
+  const state=await workState(access,chain[0].work_id);
+  const archived=state?.project_archived || state?.archived;
+  return {...state,resume:await readWorkResume(access,chain,undefined,archived)};
+}
+
 function json(value:unknown,status=200) { return new Response(JSON.stringify(value),{status,headers:{...headers,"Content-Type":"application/json"}}); }
 function html(value:string,extra:Record<string,string>={}) { return new Response(value,{headers:{...headers,"Content-Type":"text/html; charset=utf-8",...extra}}); }
 function workspaceNavigation(env:Environment,principal:Principal):WorkspaceEntry {
@@ -401,7 +409,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
       const author=await authorize(request,env,principal,undefined,true);
       return await authorWorkspace(request,author,entry,visit,received,explore+empty);
     }
-    const accountEntry=projectEntryEnabled(env)&&(path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
+    const projectArchive=path.match(/^\/api\/projects\/([a-f0-9-]{36})\/archive$/);
+    const accountEntry=projectEntryEnabled(env)&&(!!projectArchive||path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
       path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/palmer-review-basis.mjs','/favicon.ico'].includes(path));
     const access=await authorize(request,env,principal,undefined,accountEntry);
     if(accountEntry){
@@ -409,17 +418,26 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const entry=workspaceNavigation(env,principal);
         return await authorWorkspace(request,access,entry,workspaceVisitCookie(request,env,access.principalHash),'',workspacePublicWork(entry));
       }
+      if(projectArchive){
+        if(request.method!=='POST'||url.search)fail('method_not_allowed',405);
+        if(request.headers.has('x-web-planning-project'))fail('scope_denied',403);
+        requireCsrf(access,request);
+        const result=await changeArchive(access,projectArchive[1],null,await body(request,1024));
+        return json(result,'error' in result?409:200);
+      }
       if(path==='/api/projects'){
         if(request.method==='GET'){
-          if([...url.searchParams.keys()].some(k=>k!=='cursor')||url.searchParams.getAll('cursor').length>1)fail('scope_denied',403);
-          return json(await listProjects(access,url.searchParams.get('cursor')??''));
+          const params=url.searchParams;
+          if([...params.keys()].some(k=>!['cursor','state','q'].includes(k)||params.getAll(k).length!==1))fail('scope_denied',403);
+          return json(await listProjects(access,params.get('cursor')??'',archiveFilter(params.get('state')),
+            params.has('q')?searchQuery(params.get('q')):''));
         }
         if(request.method!=='POST'||url.search)fail('method_not_allowed',405);
         requireCsrf(access,request);return json(await createProject(access,await body(request)));
       }
       if(path==='/continuation.js'&&request.method==='GET'&&!url.search)return new Response(privateContinuationScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       if(path==='/publications.js'&&request.method==='GET'&&!url.search)return new Response(publicationsScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
-      if(path==='/projects.js'&&request.method==='GET'&&!url.search)return new Response(projectsClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
+      if(path==='/projects.js'&&request.method==='GET'&&!url.search)return new Response(betaUsageClient+'\n'+projectsClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
     }
     if(listingRoute) return await manageListing(request,access,listingPageId!==null);
     const applications=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications(?:\/(intake|decide|resolve|interest))?$/);
@@ -474,7 +492,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         const csrf=csrfToken(access,request);
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
-      if(path==="/client.js" && !url.search) return new Response(client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
@@ -492,7 +510,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/api/project/continuation'&&!url.search){
         if(!access.continuationWork)fail('project_continuation_unavailable',404);
         const chain=await readWork(access,access.continuationWork);if(!chain.length)fail('project_continuation_unavailable',404);
-        return json({saved:chain.at(-1),resume:await readWorkResume(access,chain),...releaseWaitCount(chain)});
+        return json({saved:chain.at(-1),...await ownerResume(access,chain),...releaseWaitCount(chain)});
       }
       if(path==="/api/works/search") {
         if([...url.searchParams.keys()].some(k=>k!=="q"&&k!=="cursor") || url.searchParams.getAll("q").length!==1 ||
@@ -504,10 +522,12 @@ export async function handle(request:Request,env:Environment,principal:Principal
         return json(await inspectWorkMatch(access,url.searchParams.get("selection")!));
       }
       if(path==="/api/works") {
-        if([...url.searchParams.keys()].some(k=>k!=="cursor") || url.searchParams.getAll("cursor").length>1) fail("scope_denied",403);
+        if([...url.searchParams.keys()].some(k=>!['cursor','state','current'].includes(k)||url.searchParams.getAll(k).length!==1))fail("scope_denied",403);
         const cursor=url.searchParams.get("cursor")??"";
         if(cursor && !UUID.test(cursor))fail("invalid_cursor");
-        return json(await listWork(access,cursor));
+        const current=url.searchParams.get('current');
+        if(current!==null && !UUID.test(current))fail('scope_denied',403);
+        return json(await listWork(access,cursor,archiveFilter(url.searchParams.get('state')),current??''));
       }
       const continuing=path.match(/^\/api\/work\/([a-f0-9-]+)\/continuation$/);
       const published=path.match(/^\/api\/work\/([a-f0-9-]+)\/public-requests$/);
@@ -547,7 +567,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
           if(match[2]==="reading-export")return new Response(readableExport(chain,"files" in value?value.files:[]),{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=authored-work.html","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
           return new Response(canonical(value),{headers:{...headers,"Content-Type":"application/json","Content-Disposition":"attachment; filename=planning-work.json"}});
         }
-        return json(match[2]==="history"?{revisions:chain,...followUpView(chain)}:{saved:chain.at(-1),resume:await readWorkResume(access,chain),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
+        return json(match[2]==="history"?{revisions:chain,...followUpView(chain)}:{saved:chain.at(-1),...await ownerResume(access,chain),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
       }
       fail("not_found",404);
     }
@@ -570,6 +590,11 @@ export async function handle(request:Request,env:Environment,principal:Principal
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
+    const archive=path.match(/^\/api\/work\/([a-f0-9-]{36})\/archive$/);
+    if(archive){
+      const result=await changeArchive(access,access.project_id,archive[1],input);
+      return json(result,'error' in result?409:200);
+    }
     if(path==='/api/project/news-watch') return json(await applyNewsWatch(access,input));
     if(hostReview && UUID.test(hostReview[1]))return json(await inspectPalmerHostReview(access,hostReview[1],input));
     if(filePublication && UUID.test(filePublication[1]))return json(await manageReturnPublication(access,filePublication[1],filePublication[2],input));

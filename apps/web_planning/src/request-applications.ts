@@ -18,7 +18,7 @@ async function requireApplications(s:Context) {
   const row=await s.DB.prepare(`SELECT version,(SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND
     name IN ('web_planning_intake_event','web_planning_request_application')) AS present FROM web_planning_schema`)
     .first<{version:number;present:number}>();
-  if(row?.version!==6 || row.present!==2) fail('application_migration_required',503);
+  if(!row || ![6,7].includes(row.version) || row.present!==2) fail('application_migration_required',503);
 }
 export function publicationScopeValues(env:Environment) {
   return [env.WORKSPACE_ID,env.PROJECT_ID,env.AUTHOR_REF,hash(login(env.OWNER_EMAIL)!),Number(projectEntryEnabled(env))];
@@ -286,6 +286,9 @@ export async function expressAgentInterest(s:Access,workId:string,pub:string,inp
 }
 function approvalQuotaCondition(s:Access,tables:EnrollmentTables) {
   const quota="EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='web_planning_beta_grant_quota' AND tbl_name='web_planning_participation')";
+  if(s.lifecycle)return `(NOT EXISTS(SELECT 1 FROM web_planning_beta_protected b
+    WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id) OR (${quota}
+      AND EXISTS(SELECT 1 FROM web_planning_beta_ready)))`;
   // A private ingress can serve both beta projects and databases predating
   // enrollment. Select valid SQL for this schema and recheck it in the write.
   const primary=s.betaAuthor ? quota : tables.has_beta_enrollment

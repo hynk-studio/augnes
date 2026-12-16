@@ -1,0 +1,131 @@
+'use strict';
+// Shared by the project chooser and work editor. The server counts resources,
+// grades each warning and decides every write. These values never reserve space.
+const betaUI=(()=>{
+  const messages={
+    beta_project_limit:'All active project slots are in use. Archive a project to make room, or ask the operator for a higher limit.',
+    beta_work_limit:'All additional work slots are in use. Archive an active item in any project or keep editing saved work.',
+    beta_storage_limit:'There is not enough storage for this save. Try a smaller selection or ask the operator for more space. Archiving keeps all stored bytes.',
+    beta_grant_limit:'All active file shares are in use. End access you no longer need or wait for a share to expire.',
+    beta_issuance_limit:'You have issued the maximum number of file shares in 30 days. Wait until an earlier share is over 30 days old. Ending access will not shorten this wait.',
+    beta_creation_limit:'You have reached the creation limit for the past 24 hours. Wait for earlier starts to leave the window. Saved work stays available.',
+    beta_project_archived:'This project is archived. Reactivate it in Your projects before editing.',
+    beta_work_archived:'This work is archived. Reactivate it before editing.',
+    beta_quota_unavailable:'Usage is unavailable. Read and export saved work, or refresh to check usage before saving.',
+  };
+  const number=value=>value.toLocaleString('en-US');
+  function bytes(value){
+    const unit=value>=1048576?1048576:value>=1024?1024:1;
+    const sized=unit===1?number(value):number(Math.floor(value*100/unit)/100);
+    return sized+(unit===1048576?' MiB':unit===1024?' KiB':value===1?' byte':' bytes');
+  }
+  function node(tag,text,style){
+    const el=document.createElement(tag);
+    if(text!==undefined)el.textContent=text;
+    if(style)el.className=style;
+    return el;
+  }
+  function measurement(title,q,storage=false){
+    const row=node('div'),name=node('dt',title),amount=node('dd');
+    const format=storage?bytes:number;
+    row.dataset.level=q.severity;
+    amount.append(node('strong',format(q.used)+' / '+format(q.limit)),node('small',format(q.remaining)+(storage?' for new saves':' left')));
+    const bar=node('meter');
+    bar.max=q.limit||1;bar.value=Math.min(q.used,bar.max);bar.setAttribute('aria-hidden','true');
+    amount.append(bar);
+    if(storage&&q.reserve&&q.severity!=='normal')amount.append(node('small',bytes(q.reserve)+' reserved for returns and decisions'));
+    row.append(name,amount);
+    return row;
+  }
+  function warning(key,q){
+    if(!q||q.severity==='normal')return '';
+    const [name,refusal,action]={
+      projects:['Active projects','beta_project_limit','Archive a finished project to make room.'],
+      works:['Additional work','beta_work_limit','Archive finished work in any project.'],
+      storage:['Storage','beta_storage_limit','Export complete work before erasing anything. Ask the operator for more space to keep every revision.'],
+      grants:['Active file shares','beta_grant_limit','Review existing shares and end access only where appropriate.'],
+      issued:['New file shares in 30 days','beta_issuance_limit','Wait until an earlier share is over 30 days old.'],
+      projectStarts:['Project starts in 24 hours','beta_creation_limit','Check recent project starts before creating more.'],
+      workStarts:['Work starts in 24 hours','beta_creation_limit','Check recent work starts before creating more.'],
+    }[key];
+    if(q.severity==='full')return ({
+      projects:'Project limit reached. Archive a project or ask for a higher limit.',
+      works:'Work limit reached. Archive finished work in any project or edit existing work.',
+      storage:'Ordinary storage full. Export before erasing or ask for more space. Archiving preserves all data.',
+      projectStarts:'Project starts used up for the past 24 hours. Wait for an earlier start to expire.',
+      workStarts:'Work starts used up for the past 24 hours. Wait for an earlier start to expire.',
+    })[key]??messages[refusal];
+    const left=key==='storage'?bytes(q.remaining)+' for new saves':number(q.remaining)+' left';
+    return name+' · '+left+'.'+(q.severity==='near'?' '+action:'');
+  }
+  function advise(host,usage,keys){
+    const warnings=keys.map(key=>warning(key,key==='projectStarts'?usage?.creations.projects:
+      key==='workStarts'?usage?.creations.works:usage?.[key])).filter(Boolean);
+    host.hidden=warnings.length===0;
+    host.replaceChildren(...warnings.map(text=>node('span',text)));
+  }
+  function render(host,usage,editor=false){
+    if(!host)return;
+    host.hidden=usage===undefined;
+    host.replaceChildren();
+    if(usage===undefined)return;
+    if(!usage){host.append(node('p',messages.beta_quota_unavailable,'callout'));return;}
+    const link=node('a','Storage & limits');
+    link.href='/account/overview#account-usage';
+    if(editor){
+      const line=node('p',number(usage.works.used)+' / '+number(usage.works.limit)+' additional work slots used · '+bytes(usage.storage.remaining)+' for new saves ','hint');
+      line.append(link);host.append(line);
+    }else{
+      const amounts=node('dl',undefined,'usage-measures');
+      amounts.append(measurement('Active projects',usage.projects),measurement('Additional work',usage.works),
+        measurement('Storage',usage.storage,true),measurement('Active file shares',usage.grants));
+      const detail=node('p','Across your projects · The first work in each project is included. ','hint');
+      detail.append(link);host.append(amounts,detail);
+    }
+    const notice=node('p',undefined,'usage-notice');
+    advise(notice,usage,editor?['works','storage','workStarts']:['projects','works','storage','grants','issued','projectStarts','workStarts']);
+    host.append(notice);
+  }
+  function archiveError(error){
+    const failure=error.failure;
+    if(error.message==='beta_restore_limit'&&failure){
+      const needs=[];
+      if(failure.projects>0)needs.push(number(failure.projects)+' active project '+(failure.projects===1?'slot':'slots'));
+      if(failure.works>0)needs.push(number(failure.works)+' additional work '+(failure.works===1?'slot':'slots'));
+      if(needs.length)return 'To reactivate, free '+needs.join(' and ')+' by archiving other items, or ask the operator for a higher limit. The archive is unchanged.';
+    }
+    if(error.message==='beta_archive_blocked'&&Array.isArray(failure?.blockers)){
+      const actions={
+        listing:'Withdraw the public listing.',public_request:'Close published requests.',application:'Resolve pending applications.',
+        grant:'Wait for file shares to expire or explicitly end access.',continuation:'Settle shared work and its access.',
+        release:'Resolve pending releases.',decision:'Review returned work and record the outstanding decision.',
+      };
+      return 'Before archiving, finish these steps. '+failure.blockers.map(k=>actions[k]).filter(Boolean).join(' ');
+    }
+    if(error.message==='refresh_required')return 'The archive state changed elsewhere. Refresh and review it before choosing again.';
+    return messages[error.message]??'The change could not be confirmed. Refresh to check the saved state before trying again.';
+  }
+  function confirmArchive(host,kind,name,archived,initial,submit){
+    const verb=archived?'Reactivate':'Archive',title=verb+' '+kind;
+    const dialog=node('dialog',undefined,'lifecycle-dialog');
+    const heading=node('h2',title+'?');heading.id='archive-title';
+    const effect=archived
+      ?kind==='project'?'The project and its previously active work will count again. Separately archived work stays archived.':
+        initial?'This first work is included with its project.':'This item will use one additional work slot.'
+      :kind==='project'?'This project and all its work become read only. Their active slots are freed. Individual archive choices are kept.':
+        initial?'This first work becomes read only. It already belongs to the project allowance.':'This work becomes read only and frees one additional work slot.';
+    const details=node('p',effect+' Saved revisions, files and storage use stay the same. Access does not expand.');
+    details.id='archive-effect';dialog.setAttribute('aria-describedby',details.id);
+    const subject=node('strong',name);subject.id='archive-subject';
+    dialog.setAttribute('aria-labelledby','archive-title archive-subject');
+    const cancel=node('button','Cancel'),confirm=node('button',title,'primary');
+    cancel.type=confirm.type='button';confirm.id='archive-confirm';cancel.autofocus=true;
+    cancel.onclick=()=>dialog.close();
+    confirm.onclick=()=>{dialog.close();submit();};
+    dialog.append(heading,subject,details,cancel,confirm);
+    dialog.onclose=()=>dialog.remove();
+    host.append(dialog);dialog.showModal();
+    if(subject.scrollHeight>subject.clientHeight)subject.tabIndex=0;
+  }
+  return {messages,render,advise,bytes,archiveError,confirmArchive};
+})();

@@ -167,10 +167,84 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #project-create textarea { display: block; min-height: 4.5rem; }
 #project-templates { margin-bottom: 0; border: 0; padding: 0; }
 #project-submit { margin-block: 1rem; }
-#project-filter { max-width: 32rem; }
+#project-filter { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .85rem; margin-block: .9rem; }
+#project-filter label { margin: 0; flex: 1 1 15rem; min-width: 0; font-size: .925rem; }
+#project-filter label:first-child { flex-basis: 18rem; max-width: 32rem; }
+#project-filter input, #project-filter select, #work-state { display: block; margin-top: .28rem; min-height: 44px; font-weight: 400; }
+#project-filter #project-state-label { flex: 1 1 9rem; }
+#project-matches { flex: 1 0 100%; margin-block: 0; }
+#project-matches:empty { display: none; }
+#projects li:has(> .archive-project) { display: flex; align-items: center; flex-wrap: wrap; column-gap: .75rem; }
+#projects li:has(> .archive-project) > * { max-width: 100%; }
+#projects li:has(> .archive-project) > :is(a:first-child,span,div,details[open]) { flex-basis: 100%; }
+#projects li:has(> .archive-project) > details { margin-block: 0; }
+#projects li:has(> .archive-project) > details > summary { padding-block: .65rem; }
+#projects .archive-project { margin-inline-start: auto; padding-inline: 0; border-color: transparent; color: var(--link); background: transparent; }
+#projects .archive-project:hover { text-decoration: underline; }
+.archive-label { color: var(--selected); font-size: .9rem; font-weight: 600; }
+#projects :is(.archive-label,.project-size) { display: block; margin-top: .22rem; }
+#projects .project-size { color: var(--muted); font-size: .9rem; }
+#work-list .archive-label { color: var(--selected); }
+#work-list .slot-label, #work-list .archive-label { padding-inline-start: .85rem; }
+#project-usage, #account-usage { container-type: inline-size; }
+.usage-measures { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .85rem 1.3rem; margin-block: .75rem; }
+.usage-measures > div { display: flex; flex-direction: column; min-width: 0; }
+.usage-measures dd { flex: 1; display: flex; flex-direction: column; align-items: start; font-variant-numeric: tabular-nums; }
+.usage-measures strong { text-wrap: balance; font: 600 1.02rem/1.45 var(--heading); letter-spacing: -.015em; }
+.usage-measures dt, .usage-measures small { color: var(--muted); font-size: .88rem; }
+.usage-measures [data-level=near], .usage-measures [data-level=full] { color: var(--warning-line); --meter-fill: var(--warning-line); }
+@supports (grid-template-rows: subgrid) {
+  .usage-measures > div, .usage-measures dd {
+    display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; align-items: start;
+  }
+  .usage-measures dd { grid-row: span 4; }
+}
+.usage-measures meter { width: 100%; height: .4rem; display: block; background: var(--line); border: 0; margin-block: .35rem 0; }
+.usage-measures meter::-webkit-meter-bar { background: var(--line); border: 0; height: .4rem; }
+.usage-measures meter::-webkit-meter-optimum-value { background: var(--meter-fill,var(--trace)); }
+.usage-measures meter::-moz-meter-bar { background: var(--meter-fill,var(--trace)); }
+.usage-notice { margin: .6rem 0; padding: .5rem .7rem; color: var(--ink); background: var(--warning); border-inline-start: 3px solid var(--warning-line); font-size: .94rem; }
+.usage-help p { max-width: 74ch; }
+.usage-notice > span { display: block; }
+.usage-measures p { margin: .4rem 0 0; }
+#work-state-label { margin-top: .5rem; font-size: .9rem; }
+#work-archive-state { margin-block: .4rem; color: var(--muted); font-size: .925rem; }
+#work-archive-state:focus { outline: 2px solid var(--focus); outline-offset: 4px; }
+#work-usage .hint { margin-block: .3rem; }
+#work-usage a { display: inline-block; padding-block: .2rem; }
+/* Archiving never hides acknowledgements, access records, exact downloads,
+   history or erasure. A late read also leaves local drafts in view. */
+#editor[data-archived] :is([data-work-edit]:not(details),.record-editor > button,#exchange-new,
+    #branch-open,#incorporation-preview,#reassessment-save,#return-commit,#save,#other-history) { display: none; }
+#editor[data-archived]:not([data-keep-draft]) :is(details[data-work-edit],[data-jump="edit-title"],[data-jump="files-title"],
+    #work-form,#return-fields,#reassessment-fields,#release-wait-compose,#branch-form,
+    #target-review,#material-choices,#file-review,[for="comparison-rationale"],#comparison-rationale,
+    [for="comparison-next"],#comparison-next,#directions > p:first-of-type) { display: none; }
+#editor[data-archived] #work-archive-state { color: var(--selected); font-weight: 600; }
+#editor[data-archived][data-keep-draft] :is(#save-state,#return-prepare,#reassessment-preview-button) { display: none; }
+#editor[data-archived] #exchange-panel > .hint { display: none; }
+.lifecycle-dialog {
+  width: min(32rem, 100% - 2rem); max-height: calc(100dvh - 2rem);
+  padding: clamp(1rem,4vw,1.6rem); background: var(--sheet); box-shadow: var(--rise);
+  color: var(--ink); border: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.lifecycle-dialog::backdrop { background: #10142693; }
+.lifecycle-dialog h2 { margin: 0 0 .75rem; }
+.lifecycle-dialog strong { display: block; max-height: 25dvh; overflow: auto; }
+.lifecycle-dialog button { margin: .65rem .65rem 0 0; }
+@container (min-width: 17rem) and (max-width: 52rem) {
+  :is(#project-usage,#account-usage) > .usage-measures { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem 1rem; }
+}
+@media (max-width: 34em) {
+  #project-filter label:first-child { flex: 1 0 100%; }
+  #project-filter #project-state-label { flex: 1 1 8rem; }
+}
+@container (max-width: 17rem) {
+  .usage-measures { grid-template-columns: minmax(0,1fr); }
+}
 #projects .note-text > small { display: block; color: var(--muted); }
 #projects :is(code,small) { font-size: .86rem; }
-#projects .project-resume { display: inline-flex; align-items: center; min-height: 44px; }
+#projects .project-resume { font-size: .9rem; display: inline-flex; align-items: center; min-height: 44px; }
 .account-overview ul { list-style: none; padding: 0; }
 .account-overview .context-note h3 { font-size: 1.12rem; margin-top: .3rem; }
 .account-overview dd { white-space: pre-wrap; }

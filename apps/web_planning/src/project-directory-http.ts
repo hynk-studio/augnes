@@ -25,7 +25,7 @@ import { agentOfferPolicy } from './agent-offer-policy';
 // Reuse this fixed figure across reads without adding a client request.
 export const palmerPlot = renderPalmerPlot(csv);
 const directoryLinks = { html: '/public-projects', json: '/public-projects.json' };
-const participation = 'Each request explains what to return and who will review it. You can make an offer without starting a project. Access to private files requires a separate grant.';
+const participation = 'Read public material without signing in. You can make an offer or respond to an invitation without opening a project. Private files require separate permission.';
 export const browseDirectoryLink = `<section aria-label="Public projects">
   <h2>Contribute to a project</h2>
   <p><a href="${directoryLinks.html}">Browse public projects</a>
@@ -36,8 +36,8 @@ export async function publicEntry(env: Environment) {
   const directory = directoryEnabled(env) ? directoryLinks : null;
   const status = directory ? await listedRequestStatus(env) : null;
   const enrollment = betaEnabled(env) ? (env.BETA_ENROLLMENT === 'open'
-    ? { status: 'check_after_sign_in', message: 'Sign in to check whether a place is available for a new private project.' }
-    : { status: 'paused', message: 'Enrollment for new private projects is paused. Existing participants can still sign in.' }) : null;
+    ? { status: 'check_after_sign_in', message: 'Sign in to check whether you can join as a project owner. Your account limits cover all your projects.' }
+    : { status: 'paused', message: 'Enrollment for new project owners is paused. Existing owners and invited participants can still sign in.' }) : null;
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
     assistant_connections: { url: connectionCatalogPath },

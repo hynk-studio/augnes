@@ -1,3 +1,5 @@
+import { managedWorkPage, type ArchiveFilter } from './beta-lifecycle';
+import type { Access } from './access';
 import type { Connection } from './mcp-connections';
 import { publicationWriteBindings, publicationWriteGate, recordPublication, type PublicationGate } from "./publication-gate";
 import { projectWorkListItem, listEnvelope } from "./work-list";
@@ -251,8 +253,9 @@ export async function listWorkIds(s: Store, cursor: string) {
     fail("history_observation_incomplete",503);
   return ids;
 }
-export async function listWork(s: Store, cursor: string) {
-  const ids=await listWorkIds(s,cursor);
+export async function listWork(s: Access, cursor: string, state:ArchiveFilter='',current='') {
+  const page=s.lifecycle ? await managedWorkPage(s,cursor,state,current) : undefined;
+  const ids=page ? page.rows : state==='archived' ? [] : await listWorkIds(s,cursor);
   const items: ReturnType<typeof projectWorkListItem>[] = [];
   for (const row of ids.slice(0,10)) {
     try {
@@ -264,7 +267,10 @@ export async function listWork(s: Store, cursor: string) {
     }
     catch(error) { if((error as {code?:string}).code==="work_erased")fail("refresh_required",409);throw error; }
   }
-  return { items, next: ids.length>10 ? ids[9].work_id : null };
+  const next=ids.length>10 ? ids[9].work_id : null;
+  if(!page)return {items,next};
+  const {rows,...details}=page;
+  return {...details,items:items.map((item,i)=>({...item,...rows[i]})),next};
 }
 export { headBinding };
 

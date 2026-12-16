@@ -3,11 +3,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
+import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
 import { participantBindings, participantClient, participantEmail } from './web-planning-participation-checks.mjs';
-import { projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
+import { fixtureBetaProject, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer } from './web-planning-recipient-signin-checks.mjs';
 import { authorizationServer, callInspector, clientId, fixtureTLS, inspectorVersion, listenTLS, scope } from './web-planning-participant-oauth-fixture.mjs';
 
@@ -42,12 +42,8 @@ async function requestFile(owner, saved, recipient, files = [textFile('Draft not
 
 async function seed(worker) {
   const account = await projectSession(worker, 'A');
-  const primary = await projectOk(account, '/api/projects', projectInput('Public'));
+  const primary = await fixtureBetaProject(worker,'Public');
   const privateProject = await projectOk(account, '/api/projects', projectInput('Private'));
-  // Seed the prior enrollment only. The owner, recipient, invitations, bytes and
-  // saved return are exercised through their existing application entry points.
-  await worker.db.prepare('INSERT INTO web_planning_beta_author(workspace_id,principal_hash,project_id) VALUES(?,?,?)')
-    .bind(primary.project.workspace_id, hash(worker.env.OWNER_EMAIL), primary.project.project_id).run();
   const owner = await projectSession(worker, 'A', primary.project);
   const first = await requestFile(owner, primary.saved, participantEmail);
   const expiring = await first.grant(5000);

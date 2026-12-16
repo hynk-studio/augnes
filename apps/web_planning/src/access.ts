@@ -29,7 +29,7 @@ export function participantToolSession(env:Environment, principal:Principal, gra
 }
 export type Access = Store & { env: Environment; local: boolean; signout: string; recipientHash?: string;
   principalHash: string; ownerHash?: string; projectEntry?: true; projectName?: string; continuationWork?: string | null; successorId?: string;
-  betaAuthor?: true; publicParticipant?: true };
+  betaAuthor?: true; lifecycle?: true; publicParticipant?: true };
 export interface Ticket { kind: "save"; workspace_id: string; project_id: string; author_ref: string;
   work_id: string; request_key: string; expected: Binding; expires: number; payload_fingerprint?: string; draft_fingerprint?: string }
 const loginPattern = /^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/;
@@ -68,7 +68,7 @@ export function recipientListEntry(path:string,env:Environment) {
 }
 
 export async function requireSharedHomeSchema(db:Database) {
-  const ready=await db.prepare(`SELECT 1 FROM web_planning_schema WHERE version=6 AND EXISTS
+  const ready=await db.prepare(`SELECT 1 FROM web_planning_schema WHERE version IN (6,7) AND EXISTS
     (SELECT 1 FROM sqlite_master WHERE type='index' AND name='web_planning_continuation_recipient')`).first();
   if(!ready)fail('shared_home_migration_required',503);
 }
@@ -229,19 +229,19 @@ export async function authorize(request: Request, env: Environment, principal: P
       WHERE type='trigger' AND tbl_name='web_planning_file'
         AND name IN ('web_planning_file_quota','web_planning_file_inventory_quota')) AS quota
     FROM web_planning_schema`).all<{version:number;revision_sql:string;parts:number;quota:string|null}>();
-  if (schema.results.length!==1 || !schema.results[0].quota || ![4,5,6].includes(schema.results[0].version) ||
-      multi&&![5,6].includes(schema.results[0].version) || schema.results[0].parts!==1 ||
+  if (schema.results.length!==1 || !schema.results[0].quota || ![4,5,6,7].includes(schema.results[0].version) ||
+      multi&&![5,6,7].includes(schema.results[0].version) || schema.results[0].parts!==1 ||
       !schema.results[0].revision_sql?.includes('web_planning_revision_positive')) refuse('schema','incompatible_schema',503);
   const fileHistoryLimit: typeof HISTORY_FILES | typeof LEGACY_HISTORY_FILES =
     schema.results[0].quota==="web_planning_file_inventory_quota" ? HISTORY_FILES : LEGACY_HISTORY_FILES;
-  const common={DB:env.DB,fileHistoryLimit,historyRead:{rows:0,bytes:0},env,local:principal.localFixture===true,principalHash:hash(login(principal.login)!),
+  const common={DB:env.DB,...(schema.results[0].version===7?{lifecycle:true as const}:{}),fileHistoryLimit,historyRead:{rows:0,bytes:0},env,local:principal.localFixture===true,principalHash:hash(login(principal.login)!),
     signout:signoutPath(principal),...(publicAuthor?{betaAuthor:true as const}:{})};
   if(projectEntry){
     if(!multi)refuse('entry_disabled','access_denied',403);
     return {...common,workspace_id:env.WORKSPACE_ID,project_id:env.PROJECT_ID,author_ref:env.AUTHOR_REF,projectEntry:true};
   }
   if(successor){
-    if(!multi||schema.results[0].version!==6||!UUID.test(successor))fail('continuation_unavailable',403);
+    if(!multi||![6,7].includes(schema.results[0].version)||!UUID.test(successor))fail('continuation_unavailable',403);
     const row=await env.DB.prepare(`SELECT w.*,g.work_id FROM web_planning_workspace w JOIN web_planning_continuation g
       ON g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.issuer_hash=w.owner_login_hash
       WHERE g.grant_id=? AND g.recipient_hash=? AND g.workspace_id=?`).bind(successor,common.principalHash,env.WORKSPACE_ID).first<Record<string,any>>();
@@ -289,7 +289,7 @@ export async function authorize(request: Request, env: Environment, principal: P
         AND NOT EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=?)
         AND NOT EXISTS(SELECT 1 FROM web_planning_erased WHERE workspace_id=? AND project_id=?)
         AND (SELECT count(*) FROM web_planning_schema)=1
-        AND EXISTS(SELECT 1 FROM web_planning_schema WHERE version IN (4,5,6))
+        AND EXISTS(SELECT 1 FROM web_planning_schema WHERE version IN (4,5,6,7))
         AND NOT EXISTS(SELECT 1 FROM web_planning_file WHERE workspace_id=? AND project_id=?)
       ON CONFLICT DO NOTHING`)
       .bind(expected.workspace_id,expected.project_id,expected.author_ref,expected.owner_login_hash,...Array(3).fill([expected.workspace_id,expected.project_id]).flat()).run();

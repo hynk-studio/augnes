@@ -12,10 +12,17 @@ export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,recei
   <section aria-labelledby="workspace-projects">
   <div class="project-heading"><h2 id="workspace-projects" tabindex="-1">Your projects</h2>
     ${entry.accountOverview?'<a href="/account/overview#heading-owned">Find the latest save in each project</a>':''}</div>
+  ${a.betaAuthor?'<div id="project-usage" hidden></div>':''}
   <p id="project-status" tabindex="-1" role="status" aria-live="polite"></p>
-  <div id="project-filter" hidden><label for="project-query">Find a project by name</label>
-    <input id="project-query" type="search" aria-controls="projects" maxlength="120" autocomplete="off">
-    <p id="project-matches" class="hint" role="status"></p></div>
+  <form id="project-filter" role="search" aria-label="Your projects" hidden>
+    <label for="project-query">Find a project by name
+      <input id="project-query" type="search" aria-controls="projects" maxlength="120" autocomplete="off"></label>
+    ${a.betaAuthor?`<label id="project-state-label" hidden>Show projects
+      <select id="project-state" aria-controls="projects"><option value="">All</option><option value="active">Active</option><option value="archived">Archived</option></select>
+    </label><button type="submit" id="find-projects" hidden>Find projects</button>
+    <button id="start-project" type="button" class="primary" hidden>New project</button>`:''}
+    <p id="project-matches" class="hint" role="status"></p>
+  </form>
   <ul id="projects"></ul><button id="projects-more" hidden>More projects</button><button id="projects-refresh">Refresh projects</button>
   <details id="project-creation"${a.betaAuthor?' hidden':''}><summary>${a.betaAuthor?'Create your private project':'Create a continuing project'}</summary>
   <p>Start with a short plan. It stays in this web workspace. You can revise it later or add separate work. No model or collaborator is required.</p>

@@ -37,7 +37,7 @@ async function tables(db:Database) {
     EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_public_request') AS publication,
     EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_participation') AS participation
     FROM web_planning_schema`).all<{version:number;publication:number;participation:number}>();
-  if(rows.results.length!==1 || rows.results[0].version!==6 || rows.results[0].publication!==1 || rows.results[0].participation!==1)
+  if(rows.results.length!==1 || ![6,7].includes(rows.results[0].version) || rows.results[0].publication!==1 || rows.results[0].participation!==1)
     fail('public_request_migration_required',503);
 }
 export async function publicRequestsAvailable(s:Access) {

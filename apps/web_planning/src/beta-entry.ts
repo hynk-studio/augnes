@@ -12,7 +12,7 @@ const projectRoutes = new Set([
 // Project-bound editor and file exchange. The optional project directory has
 // its own owner route. Deployment recovery and work succession stay separate.
 const workRoutes = new Set([
-  '', 'ticket', 'save', 'resolve', 'erase', 'context', 'history', 'export', 'reading-export',
+  '', 'ticket', 'save', 'resolve', 'erase', 'archive', 'context', 'history', 'export', 'reading-export',
   'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return', 'host-review',
   'inspect-use', 'reassessment-preview', 'reassessment-save', 'reassessment-resolve',
   'release-wait-note', 'release-waits', 'return-timing', 'publication-delegate', 'publication-resume', 'publication-revoke',
@@ -21,6 +21,8 @@ const workRoutes = new Set([
 ]);
 export function betaProjectRoute(path:string):boolean {
   if(projectRoutes.has(path))return true;
+  const project=path.match(/^\/api\/projects\/([^/]+)\/archive$/);
+  if(project && UUID.test(project[1]))return true;
   const work=path.match(/^\/api\/work\/([^/]+)(?:\/([^/]+)(?:\/.*)?)?$/);
   return !!work && UUID.test(work[1]) && workRoutes.has(work[2]??'');
 }
@@ -44,10 +46,10 @@ export function betaFileRoute(match:RegExpMatchArray):boolean {
 
 export function betaStartSection(status:BetaEnrollment['status'],csrf?:string):string {
   if(status==='available' && csrf)return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Start your own work</h2>
-    <p>Join the browser beta for one private project. Work on your own or invite someone to review a file.</p>
+    <p>Join the browser beta to manage private projects. Your account limits apply across projects. Work alone or invite someone to review a file.</p>
     <form id="beta-enroll" method="post" action="/beta/enroll"><input type="hidden" name="csrf" value="${escape(csrf)}">
     <button id="beta-join" class="primary" type="submit">Start a private project</button></form></section>`;
-  const message=status==='full'?'All requester places are taken.':'New requester enrollment is paused.';
-  return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Requester beta</h2><p>${message} You can still open requests shared with you.</p>
+  const message=status==='full'?'Enrollment for project owners is full.':'Enrollment for new project owners is paused.';
+  return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Project owner beta</h2><p>${message} You can still open requests shared with you.</p>
     <p>${localSetup} to work independently on your computer. This does not create a web project.</p></section>`;
 }

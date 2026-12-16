@@ -105,7 +105,7 @@ function addOriginalFileReader(container, file, source = null, {runRead=run,labe
     read.replaceWith(text);
     if (source && sourceText.length) {
       const edit = document.createElement('button');
-      edit.type = 'button'; edit.textContent = 'Edit this text';
+      edit.type = 'button'; edit.dataset.workEdit=''; edit.textContent = 'Edit this text';
       edit.onclick = () => beginExchange(source, { file, sourceText, replaceExchangePassage });
       container.append(edit);
     }
@@ -187,7 +187,8 @@ function drawExchanges(state) {
         li.append(link); files.append(li);
         if (part.kind === 'return') {
           const index = part.files.indexOf(file);
-          li.append(returnButton('Inspect return and decide', () => inspectReturned(part.ref, index)));
+          const inspect=returnButton(readOnlyWork()?'Inspect return':'Inspect return and decide', () => inspectReturned(part.ref,index));
+          inspect.dataset.inspectReturn='';li.append(inspect);
           li.append(returnReferences(part.ref, index, file));
         }
         addOriginalFileReader(li, file, !reply && part === item && originals.length === 1 && originals[0] === file ? item : null);
@@ -200,7 +201,7 @@ function drawExchanges(state) {
     addReturnTiming(article, item.ref);
     if (!reply) {
       const button = document.createElement('button'); button.type = 'button';
-      button.textContent = 'Return edited files'; button.onclick = () => beginExchange(item); article.append(button);
+      button.dataset.workEdit='';button.textContent = 'Return edited files'; button.onclick = () => beginExchange(item); article.append(button);
     }
     if(document.querySelector('meta[name="participation-enabled"]')?.content==='true')addGrantControls(article,item);
     list.append(article);
@@ -296,7 +297,10 @@ async function sendExchange(resolve, retry = false) {
       throw Error('original_receipt_mismatch');
     forgetExchange(retained.id); clearExchange(); exchangeControls();
     const latest = await api('/api/work/' + retained.id);
-    await show(latest.saved, latest.exchanges); status('Files saved at version ' + response.item.ref.revision + '.');
+    observeLifecycle(retained.id,latest);
+    await show(latest.saved, latest.exchanges);
+    if(accountUsage!==undefined)await list();
+    status('Files saved at version ' + response.item.ref.revision + '.');
   } catch (error) {
     if (accessLost) return;
     if (!exchangePending) {
@@ -304,11 +308,15 @@ async function sendExchange(resolve, retry = false) {
       $('exchange-refresh').hidden = false;
       status('Files were saved. Reopen the task to read them.'); return;
     }
-    if ([400,413,422].includes(error.status) && !resolve && !retry) {
+    const limited=Object.hasOwn(betaMessages,error.message);
+    if ((limited||[400,413,422].includes(error.status)) && !resolve && !retry) {
       forgetExchange(retained.id);
       exchangePending = null; exchangeControls();
       $('exchange-refresh').hidden = false;
-      status((messages[error.message] || error.message.replaceAll('_', ' ')) + '. Your input is retained. Read latest file requests before sending again.');
+      if(limited){
+        await list();
+        reportError(messages[error.message]+' Your input and files are retained. Read latest file requests before sending again.');
+      }else status((messages[error.message] || error.message.replaceAll('_', ' ')) + '. Your input is retained. Read latest file requests before sending again.');
     } else {
       exchangeControls(); status('Save outcome unknown. Check file save before another write.');
     }
@@ -834,15 +842,18 @@ function expiredReturn(){
   $('return-abandon').hidden=$('return-retry').hidden=$('return-reenter-field').hidden=true;
   $('return-status').textContent=expiredSaveNotice;
 }
-async function saveReturnDecision(id,body){
+async function saveReturnDecision(id,body,retry=false){
   let result;
   try{result=await api('/api/work/'+id+'/save',body);}
   catch(err){
     if(!accessLost&&err.message==='save_ticket_expired')return expiredReturn();
-    if(err.message==='beta_work_limit'){
+    if(!retry&&Object.hasOwn(betaMessages,err.message)){
       sessionStorage.removeItem(returnKey(work));returnMarker=returnPrepared=null;
       $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;
-      $('return-status').textContent=messages.beta_work_limit+' Choose an existing destination.';
+      $('return-status').textContent=messages[err.message]+
+        (['beta_work_limit','beta_creation_limit'].includes(err.message)?' Choose an existing destination.':' Your choices are retained.');
+      $('return-status').focus();
+      await list();
       return;
     }
     if(!accessLost)$('return-status').textContent='Return save not confirmed. Check this exact save before preparing another.';
@@ -856,7 +867,7 @@ $('return-retry').onclick=()=>run(async()=>{
   let body=returnPrepared?.body;if(!body){const saved=m.expected.revision?(await api('/api/work/'+m.work_id)).saved:null;
     if(saved&&saved.fingerprint!==m.expected.fingerprint){status('The destination changed. Check this save again.');return;}
     const {returnDraft}=await import('/planning-notes.mjs');body={...returnDraft(m.choice.selection,{...m.choice,text:m.choice.decision==='adapted'?$('return-reenter').value:null},saved?{saved}:{goal:m.goal}),ticket:m.ticket};}
-  await saveReturnDecision(m.work_id,body);
+  await saveReturnDecision(m.work_id,body,true);
 });
 $('return-abandon').onclick=()=>{if(busy||!returnMarker||$('return-abandon').hidden)return;sessionStorage.removeItem(returnKey(work));returnMarker=returnPrepared=null;
   $('return-recovery').hidden=$('return-commit').hidden=true;$('return-fields').disabled=false;
@@ -897,6 +908,11 @@ function addGrantControls(article,item){
     const betaAuthor=!!document.querySelector('meta[name="beta-author"]');
     returnText(panel,betaAuthor?'Select the files to share. Include any due date and participation terms in the return conditions. Send the saved link to the named recipient.':'Choose exact originals and the brief to disclose. The recipient uses their own verified login. Access grants do not invite or contact anyone.');
     const fields=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='Grant access';fields.append(legend);
+    fields.dataset.workEdit='';
+    if(betaAuthor){
+      const usage=document.createElement('p');usage.dataset.shareUsage='';usage.className='hint';
+      panel.append(usage);shareUsage(usage);
+    }
     const field=(label,type,value='')=>{const l=document.createElement('label'),el=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')el.type=type;el.value=value;l.append(document.createTextNode(label),el);fields.append(l);return el;};
     const recipient=field('Recipient email','email'),brief=field('Brief to disclose','textarea',item.message),next=field('Return conditions to disclose','textarea',item.next_action);
     brief.maxLength=next.maxLength=500;
@@ -921,9 +937,18 @@ function addGrantControls(article,item){
       return {recipient:recipient.value,brief:brief.value,next_action:next.value,
         indices:selections.filter(v=>v.el.checked).map(v=>v.index)};
     }
+    const discard=returnButton('Discard unsent link',()=>{
+      if(pendingGrant||!confirm('Discard this unsent participant link and reset its fields?'))return;
+      recipient.value='';brief.value=item.message;next.value=item.next_action;days.value='7';
+      for(const {el,index} of selections)el.checked=!betaAuthor&&item.files[index].name!==returnTermsFilename;
+      grantDrafts.delete(key);discard.hidden=true;controls('Unsent draft discarded. No access changed.');
+    });
+    discard.hidden=!betaAuthor||!grantDrafts.has(key);
     function rememberDraft(){
-      if(!accessLost&&panel.isConnected&&!fields.disabled&&!pendingGrant)
+      if(!accessLost&&panel.isConnected&&!fields.disabled&&!pendingGrant){
         grantDrafts.set(key,{input:grantInput(),days:days.value});
+        discard.hidden=!betaAuthor;
+      }
     }
     fields.addEventListener('input',rememberDraft);
     fields.addEventListener('change',rememberDraft);
@@ -979,12 +1004,16 @@ function addGrantControls(article,item){
     }
     function record(g){
       const row=document.createElement('article');
-      returnText(row,g.recipient+' · '+(g.revoked_at?'Access ended':new Date(g.expires).toLocaleString()));
+      const expiry=new Date(g.expires).toLocaleString();
+      returnText(row,g.recipient+' · '+(g.revoked_at?'Access ended':(g.expires<=Date.now()?'Expired ':'Expires ')+expiry));
       if(g.link){const link=document.createElement('a');link.href=g.link;link.textContent=g.link;row.append(link);}
       else returnText(row,'The public file request address is unavailable.');
       returnText(row,'Disclosed brief: '+g.disclosure.brief+' · Return conditions: '+g.disclosure.next_action);
       for(const f of g.disclosure.files)returnText(row,f.original.file.name+' · '+f.original.file.digest);
-      if(!g.revoked_at)row.append(returnButton('End access',async()=>{await api(path+'/revoke',{grant_id:g.id});await show();}));
+      if(!g.revoked_at)row.append(returnButton('End access',async()=>{
+        await api(path+'/revoke',{grant_id:g.id});await show();
+        if(accountUsage!==undefined)await list();
+      }));
       return row;
     }
     async function acknowledge(g){
@@ -997,9 +1026,10 @@ function addGrantControls(article,item){
         return;
       }
       if(!release())return;
-      grantDrafts.delete(key);
+      grantDrafts.delete(key);discard.hidden=true;
       controls(g.revoked_at?'This participant link was saved and its access has ended.':'Participant link saved. No invitation was sent.');
       status(notice.textContent);
+      if(accountUsage!==undefined)await list();
     }
     async function show(cursor=null,checking=pendingGrant){
       if(checking&&checking===pendingGrant)controls('Link outcome unconfirmed. Check access records before editing another link.');
@@ -1041,8 +1071,10 @@ function addGrantControls(article,item){
       try{savedGrant=await api(path+'/create',input);}
       catch(e){
         if(accessLost)throw e;
-        if(!retrying&&(e.status===422||['refresh_required','exchange_already_answered','beta_grant_limit'].includes(e.message))){
-          if(release())controls('This request was refused.');
+        const limited=Object.hasOwn(betaMessages,e.message);
+        if(!retrying&&(limited||e.status===422||['refresh_required','exchange_already_answered'].includes(e.message))){
+          if(release())controls(limited?messages[e.message]+' Your recipient, terms and files are retained.':'This request was refused.');
+          if(limited)await list();
           throw e;
         }
         controls('Link outcome unknown. Keep this tab open. Check the original request or retry the same recipient, files, brief and expiry.');
@@ -1061,6 +1093,7 @@ function addGrantControls(article,item){
     controls(reopened?'An earlier link has no confirmed outcome. Check link outcome before creating another link.':
       pendingGrant?'Link outcome unknown. Check access records or retry the original request.':
       form?'Unsent draft restored for this request. Review the recipient, terms and files before creating a link.':'');
+    fields.append(discard);
     panel.append(fields,notice,refresh,retry,edit,records);
     if(!reopened)run(show);
   };

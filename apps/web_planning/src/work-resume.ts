@@ -74,7 +74,7 @@ function nextSteps(chain:Revision[]) {
   return steps.sort((a,b) => b.basis.revision-a.basis.revision);
 }
 
-export async function readWorkResume(access:Access, chain:Revision[], shared?:SharedAccess) {
+export async function readWorkResume(access:Access, chain:Revision[], shared?:SharedAccess, archived=false) {
   const head = chain.at(-1)!;
   const sourceReads = new Map<string,Promise<Revision[] | null>>();
   const exchange = chain.findLast(r => r.exchange);
@@ -133,7 +133,7 @@ export async function readWorkResume(access:Access, chain:Revision[], shared?:Sh
   const role = shared?.role ?? 'owner';
   return {
     head:reference(head),
-    permission:{role, can_record_owner_decision:!shared, can_submit_recipient_update:!!shared && role === 'continue-work-v1' && shared.remaining_updates > 0},
+    permission:{role, can_record_owner_decision:!shared && !archived, can_submit_recipient_update:!!shared && role === 'continue-work-v1' && shared.remaining_updates > 0},
     next_steps:nextSteps(chain),
     ...primary, other_adoptions,
     open_exchange:exchange && decisions[0] && exchange.revision > decisions[0].revision

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { hash, headBinding } from '../../apps/web_planning/src/contract.ts';
 import { bundleWebPlanning, webRoot } from '../build-web-planning.mjs';
 import { availablePort, startLocal } from '../web-planning-local-runtime.mjs';
-import { projectBindings, projectInput, projectOk, projectSession } from '../web-planning-project-checks.mjs';
+import { fixtureBetaProject, projectBindings, projectOk, projectSession } from '../web-planning-project-checks.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from '../web-planning-recipient-signin-checks.mjs';
 import { authorizationServer, fixtureTLS, listenTLS, subject } from '../web-planning-participant-oauth-fixture.mjs';
 
@@ -21,16 +21,8 @@ const file = (name, text) => ({name, media_type: 'text/plain', digest: hash(text
 
 async function seed(worker) {
   const email = worker.env.LOCAL_PARTICIPANT_LOGIN;
-  const project = async (actor, principal) => {
-    const session = await projectSession(worker, actor);
-    const created = await projectOk(session, '/api/projects', projectInput(actor));
-    // Only the prior beta enrollment is seeded directly.
-    await worker.db.prepare('INSERT INTO web_planning_beta_author(workspace_id,principal_hash,project_id) VALUES(?,?,?)')
-      .bind(created.project.workspace_id, hash(principal), created.project.project_id).run();
-    return created;
-  };
-  const {project: primary, saved} = await project('A', worker.env.OWNER_EMAIL);
-  const self = await project('B', email);
+  const {project:primary,saved}=await fixtureBetaProject(worker,'A');
+  const self=await fixtureBetaProject(worker,'B',email);
   const owner = await projectSession(worker, 'A', primary);
   const expires = Date.now() + 3600000, shares = [];
   for (let i = 0; i < 21; i++) {
