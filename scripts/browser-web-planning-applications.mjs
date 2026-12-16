@@ -5,7 +5,7 @@ import { APPLICATION_LIMITS, submitApplication } from '../apps/web_planning/src/
 
 // The original recipient exercises return/check/use in the surrounding journey.
 // This applicant receives a different, deliberately selected ordinary grant.
-export async function browserApplications({publisher,visitor,newContext,local,management,link,grant,click,set,settled,wait,navigate,barrier,checks}) {
+export async function browserApplications({publisher,visitor,assertPublicReader,newContext,local,management,link,grant,click,set,settled,wait,navigate,barrier,checks}) {
   const origin = local.origin, publication = link.split('/').at(-1);
   const applicationUrl = origin + '/apply/' + publication;
   const ownerApi = '/api/work/' + management.split('/').at(-1) + '/public-requests/' + publication + '/applications';
@@ -33,7 +33,7 @@ export async function browserApplications({publisher,visitor,newContext,local,ma
   assert.equal(published.intake.url,applicationUrl);
   await navigate(visitor,link);
   assert.equal(await visitor.eval(`document.querySelector('a[href="${applicationUrl}"]').textContent`),'Apply or check my application');
-  assert.equal(await visitor.eval('document.scripts.length + document.forms.length'),0);
+  await assertPublicReader();
 
   const applicant=await signIn(local.env.LOCAL_APPLICANT_SESSION);
   await applicantPage(applicant);
