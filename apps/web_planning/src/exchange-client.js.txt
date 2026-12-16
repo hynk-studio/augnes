@@ -1,5 +1,8 @@
 // These controls use the active private Web principal and the selected task.
 let exchangeDraft = null, exchangePending = null, exchangeState = null;
+// A reload can reopen the saved URL before the user selects its list
+// entry again. Keep only the verified fingerprint for this open head.
+let confirmedExchange = null;
 const exchangeStoragePrefix = 'augnes.pending-file.' + scope.workspace_id + '.' + scope.project_id + '.';
 function forgetExchange(id) {
   try { sessionStorage.removeItem(exchangeStoragePrefix + id); } catch {}
@@ -8,7 +11,7 @@ function clearExchange() {
   decisionHeads.clear();
   resetReturnPanel();
   resetReassessment();
-  exchangeDraft = exchangePending = exchangeState = null;
+  exchangeDraft = exchangePending = exchangeState = confirmedExchange = null;
   $('exchange-form')?.reset();
   $('exchange-list')?.replaceChildren();
 }
@@ -44,6 +47,8 @@ function beginExchange(source, textEdit = null) {
     status('Finish the current draft before starting a file request or return.'); return;
   }
   $('edit-fields').disabled = true;
+  confirmedExchange = null;
+  $('exchange-confirmation')?.remove();
   exchangeDraft = { basis: source?.ref ?? null, expected: exchangeState.head, textEdit };
   $('exchange-form').reset();
   $('exchange-legend').textContent = source ? 'Return files for request · version ' + source.ref.revision : 'New file request';
@@ -220,6 +225,7 @@ async function readExchanges() {
 }
 function openExchanges(revision, view) {
   const previous = exchangeState;
+  const receipt = confirmedExchange;
   clearExchange();
   $('exchange-panel').hidden = !revision;
   exchangeControls();
@@ -243,9 +249,7 @@ function openExchanges(revision, view) {
       }
       if (observed) {
         forgetExchange(revision.work_id);
-        const outcome = document.createElement('p');
-        outcome.textContent = 'Previous file save confirmed at version ' + observed.ref.revision + '.';
-        $('exchange-list').prepend(outcome);
+        confirmedExchange = {head:revision.fingerprint, fingerprint:observed.ref.fingerprint};
       } else {
         exchangeDraft = { basis:marker.basis, expected:marker.expected };
         const advanced = view.head.fingerprint !== marker.expected.fingerprint;
@@ -264,6 +268,16 @@ function openExchanges(revision, view) {
           $('exchange-list').prepend(guidance);
         }
       }
+    } else if (receipt?.head === revision.fingerprint) {
+      confirmedExchange = receipt;
+    }
+    if (confirmedExchange) {
+      const item = view.items.find(i => i.ref.work_id === revision.work_id && i.ref.fingerprint === confirmedExchange.fingerprint);
+      if (!item) { confirmedExchange = null; return; }
+      const outcome = document.createElement('p');
+      outcome.id = 'exchange-confirmation';
+      outcome.textContent = 'Previous file save confirmed at version ' + item.ref.revision + '.';
+      $('exchange-list').prepend(outcome);
     }
   }
   else $('exchange-list').textContent = 'Read the latest requests and returns for this saved version.';

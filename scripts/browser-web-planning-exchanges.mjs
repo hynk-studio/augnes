@@ -240,7 +240,14 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
   assert.equal(await c.eval('accessLost'),false);
   assert.deepEqual({unsent:unsentWarning, pending:await wouldWarn()}, {unsent:true, pending:true},
     'File exchange alone must protect both the unsent draft and its uncertain save.');
-  await watchSaveResponse(false); await reloadWithWarning(true); await selectTask();
+  await watchSaveResponse(false); await reloadWithWarning(true);
+  // Wait for the saved URL to reopen. Selecting during startup would be
+  // ignored by the busy gate and would miss a second render of this head.
+  await wait(()=>c.eval("!!document.getElementById('exchange-list') && typeof busy!=='undefined' && !busy && saved?.revision===2"),
+    'automatic recovery from the saved address');
+  assert.match(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed at version 2/);
+  assert.equal(await c.eval('sessionStorage.getItem(exchangeStoragePrefix+work)'),null);
+  await selectTask();
   assert.match(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed at version 2/);
   assert.equal(await wouldWarn(), false, 'Confirmed request clears the warning.');
   assert.match(await c.eval("$('exchange-list').textContent"),/Awaiting a return/);
@@ -249,6 +256,7 @@ export async function browserFileExchanges({ c, origin, click, set, saved, settl
   const edit = received.toString().replace('미정',String(Math.ceil(Number(people)/Number(seats)))+'개');
   await writeFile(path.join(returnDir,name),edit);
   await c.eval("[...$('exchange-list').querySelectorAll('button')].find(b=>b.textContent==='Return edited files').click()");await set(c,'exchange-message','참석자와 좌석 수로 계산했습니다.');await set(c,'exchange-next','입구에 배치도 게시');await pick(path.join(returnDir,name));
+  assert.doesNotMatch(await c.eval("$('exchange-list').textContent"),/Previous file save confirmed/);
   await reloadWithWarning(false);
   assert.deepEqual(await c.eval("[$('exchange-message').value, $('exchange-next').value, $('exchange-upload').files[0].name]"),
     ['참석자와 좌석 수로 계산했습니다.', '입구에 배치도 게시', name]);
