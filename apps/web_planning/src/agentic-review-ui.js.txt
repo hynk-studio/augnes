@@ -1103,10 +1103,11 @@ function bindStudyNavigation() {
     if (!button.contains(event.target)) close();
   });
 
+  const stickyHeight = () => getComputedStyle(nav).top === '0px' ? nav.offsetHeight : 0;
   function locate() {
     frame = null;
     const root = document.documentElement;
-    const inset = getComputedStyle(nav).top === '0px' ? nav.offsetHeight : 0;
+    const inset = stickyHeight();
     if (inset && expanded() && button.offsetWidth && current && !current.hidden) return;
     const line = inset + Math.min(140, innerHeight * .2);
     const end = scrollY + innerHeight >= root.scrollHeight - 1;
@@ -1137,6 +1138,12 @@ function bindStudyNavigation() {
   };
   document.addEventListener('focusin', event => {
     const target = event.target;
+    // A fragment focused during initial layout can already be occluded
+    // when fonts swap. Realign on that focus, never after the reader moves.
+    if (target === section && entryHash === '#review-study' && target.matches(':target') &&
+        document.readyState !== 'complete' && target.getBoundingClientRect().top < stickyHeight()) {
+      target.scrollIntoView({block:'start'});
+    }
     if (!nav.contains(target) && target.matches(':focus-visible')) {
       close();
       // Native tabbing can leave a link partly behind a sticky heading,

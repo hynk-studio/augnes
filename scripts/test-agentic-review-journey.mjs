@@ -71,7 +71,17 @@ async function checkReadingNavigation(page, origin) {
       await selected(id,'note');
     }
   }
-  await page.send('Page.navigate',{url:origin+'/explore?q=OpenRefine'});
+  await page.send('Emulation.setDeviceMetricsOverride',{width:1366,height:900,deviceScaleFactor:1,mobile:false});
+  try {
+    await page.send('Page.navigate',{url:origin+'/explore?q=OpenRefine'});
+    await ready(page,'document.readyState === "complete" && document.querySelector("#study-results") !== null', 'desktop results');
+    await page.eval('document.fonts.ready.then(() => true)');
+    assert(await page.eval(`(() => {
+      const list = document.querySelector('#study-results').getBoundingClientRect();
+      const source = document.querySelector('.explore-catalog .public-specimen a').getBoundingClientRect();
+      return source.left >= list.right && source.top >= 0 && source.bottom <= innerHeight;
+    })()`),'the cited observation stays beside the results in the desktop viewport');
+  } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   await click(page,'.study-list a[href="/research/openrefine-recipes"]');
   for (const id of ['complete','missing-column']) {
     await click(page,'#observation-'+id);
@@ -104,6 +114,17 @@ async function checkReadingNavigation(page, origin) {
   await page.send('Page.navigate',{url:origin+'/research/openrefine-recipes#observation-complete'});
   await selected('complete','observation');
   assert(!await page.eval('document.querySelector("[data-back-to-results]").checkVisibility()'));
+  await page.send('Page.navigate',{url:origin+study+'#review-study'});
+  await ready(page,'document.readyState === "complete" && document.getElementById("review-check")?.checkVisibility()', 'direct review');
+  await page.eval('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => resolve(true))))');
+  assert(await page.eval(`(() => {
+    const bar = document.querySelector('.study-nav').getBoundingClientRect();
+    const inset = bar.top === 0 ? bar.bottom : 0;
+    return ['review-heading','resume-link'].every(id => {
+      const box = document.getElementById(id).getBoundingClientRect();
+      return box.top >= inset - 1 && box.bottom <= innerHeight;
+    });
+  })()`),'direct review leaves the heading and file action visible after fonts load');
   await page.send('Page.navigate',{url:'about:blank'});
   await ready(page,'location.href === "about:blank"', 'fresh chart test');
 }

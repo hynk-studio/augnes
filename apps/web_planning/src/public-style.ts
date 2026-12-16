@@ -150,8 +150,11 @@ export const publicStyle = sharedStyle + `
 .search-line .primary { flex-shrink: 0; max-width: 45%; }
 .search-filter, #review-proposals label { display: flex; align-items: center; padding-block: .45rem; min-height: 44px; cursor: pointer; }
 .explore-search .search-filter { font-weight: 400; font-size: .94rem; }
-.explore-catalog { grid-template-rows: auto 1fr; align-items: start; }
-.explore-catalog:has(#study-results) > :first-child { grid-row: span 2; }
+.explore-catalog { align-items: start; }
+@container page (width > 50rem) {
+  .explore-catalog { grid-template-rows: auto 1fr; }
+  .explore-catalog > section[aria-labelledby="study-results"] { grid-row: span 2; }
+}
 .explore-catalog:not(:has(#study-results)) { display: block; max-width: 55rem; }
 .result-count { font: 400 .95rem var(--mono); color: var(--muted); margin-inline-start: .4rem; }
 .public-page .context-note { padding-block: 1.2rem; }
