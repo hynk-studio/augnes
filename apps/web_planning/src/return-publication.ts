@@ -1,3 +1,4 @@
+import { betaQuotaRefusal } from './beta-enrollment';
 import { login, projectEntryEnabled, type Access } from './access';
 import { canonical, exact, fail, FINGERPRINT, hash, headBinding, makeRevision, reference, Refusal, UUID, workRef, type Payload, type Revision, type WorkRef } from './contract';
 import { relationsOf } from "./relations";
@@ -175,8 +176,9 @@ async function fulfill(s:Store, source:Revision[], row:Publication, verify=true)
   } catch (error) {
     // A capacity refusal leaves an existing mandate intact, including one issued
     // before the two-slot check. Never classify an unknown write as a refusal.
-    if(!(error instanceof Refusal) || !deliveryCapacity.has(error.code))throw error;
-    return {...pending(row,error.code),revocation:{request:material.request,expected_version:row.version}};
+    const code=error instanceof Refusal ? error.code : betaQuotaRefusal(error);
+    if(!code || (!deliveryCapacity.has(code) && code!=='beta_storage_limit' && code!=='beta_quota_unavailable'))throw error;
+    return {...pending(row,code),revocation:{request:material.request,expected_version:row.version}};
   }
   const observed=await readRow(s,material.request);
   if(observed && observed.released_revision!==null)return verify?confirmedOutput(s,observed):completed(observed);

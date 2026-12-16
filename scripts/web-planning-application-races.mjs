@@ -21,7 +21,7 @@ async function interruptApproval(access, workId, publicationId, input, change) {
   assert.equal(entered, 1, 'the committed state change must occur after validation');
 }
 
-export async function checkEmailApprovalWithdrawal(db, env, beta, publicationId, approval, secondProject) {
+export async function checkEmailApprovalWithdrawal(db, env, beta, publicationId, approval) {
   const {workspace_id, project_id, application_id} = approval;
   const stale=hash(randomUUID());
   const request = new Request(env.APP_ORIGIN + '/?project=' + project_id);

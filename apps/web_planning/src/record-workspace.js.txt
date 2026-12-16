@@ -45,6 +45,10 @@ function recordNoteLink(text,ref) {
   return link;
 }
 
+function ownerResumeRights(personal,readOnly){
+  if(readOnly)return 'Work owner · Read only.';
+  return personal?'Work owner':'Work owner · You can record a decision on returned files.';
+}
 function resumeSection(view,openFile) {
   const section=recordElement('section',null,'record-resume');
   section.setAttribute('aria-label','Resume this work');
@@ -75,10 +79,13 @@ function resumeSection(view,openFile) {
   // without an output and separate active requests all need their own status.
   const personal=!view.open_exchange&&!view.decision&&!view.other_adoptions.length&&
     view.originals.status==='none'&&!view.originals.files.length&&view.adoption.status==='none'&&!view.adoption.file;
-  const rights=access.can_record_owner_decision?(personal?'Work owner':'Work owner · You can record a decision on returned files.'):
+  const owner=access.role==='owner'||access.can_record_owner_decision;
+  const rights=owner?ownerResumeRights(personal,!access.can_record_owner_decision):
     access.can_submit_recipient_update?'Recipient · You can submit an update within this grant.':
     access.role==='continue-work-v1'?'Recipient · Read only. The update allowance has been used.':'Recipient · Read only.';
-  section.append(recordElement('p',rights,'record-context'));
+  const roleLabel=recordElement('p',rights,'record-context');
+  if(owner)roleLabel.setAttribute('data-owner-resume',personal?'personal':'exchange');
+  section.append(roleLabel);
   if(personal)return section;
   function fileGroup(title,files,empty,kind){
     const group=recordElement('div');group.append(recordElement('h3',title));

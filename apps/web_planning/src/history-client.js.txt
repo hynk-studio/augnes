@@ -147,6 +147,7 @@ async function inspectNoteHistory(id,chosen,view=$('history-view')){
           write.type='button';const field=element('label','Your interpretation');field.append(input);
           adapt.append(element('summary','Write an adaptation'),field,element('p','Attributed to the current workspace author. Required notes accompany it; the original stays in history.'),write);
           const apply=(interpretation)=>run(async()=>{
+            if(readOnlyWork()){status(projectArchived?betaMessages.beta_project_archived:betaMessages.beta_work_archived);return;}
             if(!current()||pending||relationPending||sceneReviewPending||exchangePending){status('Read the current saved base or resolve the pending save first.');return;}
             const before=draft(false),after=selectHistoricalNote(before,base,revision,s.source_ref,interpretation);
             const first=stageHistoricalNotes(before,after,revision,other);

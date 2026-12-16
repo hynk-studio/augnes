@@ -130,6 +130,14 @@ async function checkRequestReview({ worker, second, project, metadataUrl, usePub
     assert.match(refused.headers.get('www-authenticate') ?? '', /augnes:submit-review/);
   }
   assert.deepEqual(await call(full, tool, lookup), unknown);
+  const policy=await worker.db.prepare("SELECT * FROM web_planning_beta_policy WHERE profile='free'").first();
+  await worker.db.prepare("UPDATE web_planning_beta_policy SET storage_bytes=1,reserve_bytes=0 WHERE profile='free'").run();
+  const capped=await invoke(full,body,{},submitReview);
+  assert.equal(capped.status,409);
+  assert.deepEqual(await capped.json(),{error:'beta_storage_limit'});
+  assert.deepEqual(await call(full,tool,lookup),unknown);
+  await worker.db.prepare("UPDATE web_planning_beta_policy SET storage_bytes=?,reserve_bytes=? WHERE profile='free'")
+    .bind(policy.storage_bytes,policy.reserve_bytes).run();
   const receipt = await call(bearer(submitScope), submitReview, body);
   const artifact = { name: 'review.md', bytes: Buffer.byteLength(review), media_type: 'text/markdown',
     digest: 'sha256:' + createHash('sha256').update(review).digest('hex') };

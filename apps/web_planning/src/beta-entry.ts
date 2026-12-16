@@ -46,10 +46,10 @@ export function betaFileRoute(match:RegExpMatchArray):boolean {
 
 export function betaStartSection(status:BetaEnrollment['status'],csrf?:string):string {
   if(status==='available' && csrf)return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Start your own work</h2>
-    <p>Join the browser beta to manage private projects. Your account limits apply across projects. Work alone or invite someone to review a file.</p>
+    <p>Manage private projects and invite reviewers. Account limits apply across your beta projects. You can read public research and respond to invitations without joining.</p>
     <form id="beta-enroll" method="post" action="/beta/enroll"><input type="hidden" name="csrf" value="${escape(csrf)}">
     <button id="beta-join" class="primary" type="submit">Start a private project</button></form></section>`;
   const message=status==='full'?'Enrollment for project owners is full.':'Enrollment for new project owners is paused.';
-  return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Project owner beta</h2><p>${message} You can still open requests shared with you.</p>
+  return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Project owner beta</h2><p>${message} You can read public research and open requests shared with you without joining.</p>
     <p>${localSetup} to work independently on your computer. This does not create a web project.</p></section>`;
 }

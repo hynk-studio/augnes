@@ -60,6 +60,7 @@ export function renderContext(r:Revision,previous?:Revision,availability:Record<
     <details><summary>Exact saved details</summary><dl>${["work_id","workspace_id","project_id","author_ref","fingerprint","predecessor","format","compatibility"].map(k=>`<dt>${k}</dt><dd><code>${escape(r[k as keyof Revision])}</code></dd>`).join("")}</dl><p>Authorship is recorded attribution, including after reconstruction; it is not independently verified.</p></details></article>`;
 }
 export function page(csrf:string,a:Access):string {
+const managed=a.betaAuthor||a.betaProject;
 const contents=(a.fileHistoryLimit??LEGACY_HISTORY_FILES).toLocaleString("en-US");
 const listingLink=directoryEnabled(a.env) && a.principalHash===a.ownerHash && !a.recipientHash && !a.successorId && !a.projectEntry
   ? ` <a href="/project-listing/${escape(a.project_id)}">Manage public listing</a>` : '';
@@ -75,18 +76,18 @@ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
   ${appearanceButton}<a id="signout" href="${escape(a.signout)}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Local disposable workspace · synthetic owner · Sites authentication is unverified</p>':""}
 <div class="layout" id="private-view"><nav aria-label="Saved work"><details id="work-navigation" open><summary>Browse saved work</summary><div class="nav-heading"><h2 id="project-work-heading" tabindex="-1">Your work</h2><button id="new-work">New work</button></div>
-<button id="new-story">Story &amp; Worldbuilding</button><details id="work-search-tools"><summary>Find work by a phrase</summary><form id="work-search"><label for="work-search-query">Find work by a remembered phrase</label><input id="work-search-query" type="search" required maxlength="256" aria-describedby="search-help"><p id="search-help" class="hint">Exact text, including case, in saved goals and current selected notes. Earlier notes, files and drafts are not searched.</p><button type="submit">Find work</button></form><p id="search-state" role="status"></p><ul id="search-results"></ul><button id="search-more" hidden>Continue search</button></details>${a.betaAuthor?`<label id="work-state-label" hidden>Show work
+<button id="new-story">Story &amp; Worldbuilding</button><details id="work-search-tools"><summary>Find work by a phrase</summary><form id="work-search"><label for="work-search-query">Find work by a remembered phrase</label><input id="work-search-query" type="search" required maxlength="256" aria-describedby="search-help"><p id="search-help" class="hint">Exact text, including case, in saved goals and current selected notes. Earlier notes, files and drafts are not searched.</p><button type="submit">Find work</button></form><p id="search-state" role="status"></p><ul id="search-results"></ul><button id="search-more" hidden>Continue search</button></details>${managed?`<label id="work-state-label" hidden>Show work
 <select id="work-state" aria-controls="work-list"><option value="">All</option><option value="active">Active</option><option value="archived">Archived</option></select></label>`:''}<p id="list-state" role="status">Reading saved work…</p><button id="refresh-list">Refresh work list</button><ul id="work-list"></ul><button id="more-work" hidden>More work</button></details></nav>
 <main id="main" tabindex="-1">${newsWatchDialog(newsWatchDeskId(a).slice(0,-12), a.projectName || "Private workspace")}
 <div class="project-line">
   <strong>${escape(a.projectName || "Private workspace")}</strong>
   ${a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'||a.betaAuthor?'<a id="change-project" href="/projects">Your projects</a>':''}
-  ${a.continuationWork?'<button id="continue-project" type="button">Open continuing plan</button>':''}
+  ${a.continuationWork||managed?`<button id="continue-project" type="button"${a.continuationWork?'':' hidden'}>Open continuing plan</button>`:''}
   <button id="project-templates-open" type="button" aria-haspopup="dialog" aria-controls="news-watch-dialog">Use a template</button>
   ${listingLink}
 </div>
-${a.betaAuthor?`<div id="work-usage" hidden></div>
-<p class="archive-label" id="project-archived" hidden>Archived project · Read only. Reactivate it in <a href="/projects">Your projects</a> to resume editing.</p>`:''}
+${managed?`<div id="work-usage" hidden></div>
+<p class="archive-label" id="project-archived" hidden>Archived project · Reactivate it in <a href="/projects" target="_blank" rel="noopener">Your projects (opens a new tab)</a>, then refresh the work list.</p>`:''}
 <h1 class="intro">Project workspace</h1>
 <p id="status" role="status" aria-live="polite" tabindex="-1">Select saved work or start a new draft.</p><section id="erase-recovery" class="callout" hidden aria-label="Erasure reconciliation"><p id="erase-outcome" role="status"></p><button type="button" id="erase-reconcile">Read exact work state</button></section><section id="search-view" hidden aria-label="Matched saved basis" tabindex="-1"></section><section id="editor" hidden aria-labelledby="editor-title"><div class="editor-heading"><div><h1 id="editor-title" tabindex="-1">New work</h1><span id="saved-label">Not saved</span></div></div>
 <nav id="work-sections" aria-label="This work">
@@ -95,9 +96,10 @@ ${a.betaAuthor?`<div id="work-usage" hidden></div>
   <button type="button" data-jump="files-title">Files</button>
   <button type="button" data-jump="exchange-title">Requests &amp; returns</button>
   <button type="button" data-jump="history-tools">History &amp; export</button>
-  ${a.betaAuthor?'<button type="button" id="work-archive" hidden>Archive work</button>':''}
+  ${managed?`<button type="button" id="set-continuing-plan" hidden>Set as continuing plan</button>
+  <button type="button" id="work-archive" hidden>Archive work</button>`:''}
 </nav>
-${a.betaAuthor?'<p id="work-archive-state" tabindex="-1" role="status" hidden></p>':''}
+${managed?'<p id="work-archive-state" tabindex="-1" role="status" hidden></p>':''}
 <div id="news-watch-context" class="news-watch-context" hidden></div>
 <div id="work-record" hidden></div>
 <section id="release-wait-results" aria-label="Saved package release checks" aria-live="polite" hidden></section>
@@ -151,6 +153,7 @@ ${!a.betaAuthor && a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'?'<button id=
 <div class="edit-heading"><h2 id="edit-title" tabindex="-1">Edit this work</h2>
   <button type="button" data-jump="notes-title">Edit notes</button>
   <button type="button" data-jump="changes">Review changes &amp; save</button></div>
+${managed?'<p class="hint" id="new-work-usage" hidden></p>':''}
 <p class="hint">Save records a revision in this web project. Unsaved edits stay in this tab.</p>
 <fieldset id="edit-fields"><legend class="sr-only">Work definition and context</legend>
 <label for="goal">Goal</label><textarea id="goal" rows="3" required placeholder="What are you trying to accomplish?"></textarea><p class="hint">Up to 2,000 characters. Definition total: 12,000 UTF-8 bytes.</p>
@@ -159,7 +162,7 @@ ${!a.betaAuthor && a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'?'<button id=
 <label for="presentation">Presentation</label><select id="presentation"><option value="ordinary">Ordinary work</option><option value="story">Story &amp; Worldbuilding · v1</option></select><p id="presentation-hint" class="hint">Optional presentation. Identity, access and history stay with this work.</p>
 <details id="authored-material"><summary id="authored-heading">Original writing (optional)</summary><p id="authored-state" role="status">Create a text file or open a saved one. Original writing is separate from selected context notes.</p><label for="authored-file">Text file</label><select id="authored-file"><option value="">Choose a text file</option></select><button id="open-authored" type="button">Open text</button><button id="new-authored" type="button">Add writing</button><label for="authored-name">File name for new writing (.txt or .md)</label><input id="authored-name" value="manuscript.txt"><label for="authored-text">Manuscript or setting — original text</label><textarea id="authored-text" rows="15" disabled spellcheck="true"></textarea><p class="hint">Up to 262,144 UTF-8 bytes per file. Paragraphs and Unicode are kept; no summarization or automatic canon adoption. Earlier revisions keep their original bytes. Save below records this draft with your current work.</p></details>${newsWatchSentenceReview(a.principalHash===a.ownerHash && !a.recipientHash && !a.successorId && !a.projectEntry)}<details id="scene-tools" hidden><summary>Scene continuity (optional)</summary><p>Write in the same original-text editor above. Save keeps a draft and proposals; only a separate grouped review adopts consequential changes. One fictional scope belongs to this work.</p><label for="scene-choice">Saved scenes</label><select id="scene-choice"></select><button id="scene-open" type="button">Open scene</button><button id="scene-new" type="button">Next scene</button><label for="scene-title">Scene title</label><input id="scene-title"><label for="scene-viewpoint">Viewpoint character</label><input id="scene-viewpoint"><div class="definition-grid"><div><label for="scene-event">Fictional event position</label><input id="scene-event" type="number" min="0" step="1" value="0"></div><div><label for="scene-reveal">Reveal position</label><input id="scene-reveal" type="number" min="0" step="1" value="0"></div></div><p class="hint">Use your own ordered positions, not calendar dates. Event position and reveal order are independent of actual save time.</p><label for="scene-sources">Original sources for preparation</label><select id="scene-sources" multiple></select><button id="scene-prepare" type="button">Prepare scene context</button><button id="scene-context-download" type="button" hidden>Download scene context</button><p id="scene-state" role="status"></p><pre id="scene-context"></pre><details><summary>Proposed consequential changes (optional)</summary><p>Keep ordinary prose free. Add only changes worth carrying into later scenes. A belief or announcement may differ from an author fact without being an error.</p><div id="scene-proposals"></div><button id="scene-add-proposal" type="button">Add proposed change</button></details></details>
 <section aria-label="Selected files"><h3 id="files-title" tabindex="-1">Files for the next saved revision</h3>
-${a.betaAuthor?'<p class="hint" id="attachment-space" hidden></p>':''}<label for="work-files">Select report, source or results files</label><input id="work-files" type="file" multiple><p class="hint">Select at most 8 files: 262,144 bytes per file and 524,288 bytes in this revision. Files are private, inert attachments; selecting does not upload or execute them.</p><details id="research-review-import" hidden><summary>Attach a research review</summary>
+${managed?'<p class="hint" id="attachment-space" hidden></p>':''}<label for="work-files">Select report, source or results files</label><input id="work-files" type="file" multiple><p class="hint">Select at most 8 files: 262,144 bytes per file and 524,288 bytes in this revision. Files are private, inert attachments; selecting does not upload or execute them.</p><details id="research-review-import" hidden><summary>Attach a research review</summary>
 <p>Keep a review with this saved work. Choose a review JSON from a public research page, inspect its evidence and decide whether to attach it.</p>
 <label for="research-review-file">Research review JSON</label><input id="research-review-file" type="file" accept=".json,application/json">
 <details id="host-review"><summary>Review Palmer with your own agent</summary>
@@ -188,7 +191,7 @@ ${a.betaAuthor?'<p class="hint" id="attachment-space" hidden></p>':''}<label for
     <li>To bring an edited file back, add it to the next revision and save. If you received a file request, use its return form instead. The owner reviews it separately.</li></ol>
   <p>${localTransfer}</p>
 </details>
-<p class="hint">${a.betaAuthor?'Archive to keep the original, every revision and all files. Erasing cannot be undone and frees only the data removed.':'History reads and saves have limits.'} Erasing deletes this work and its stored files. Downloads and provider backups are outside this deletion. Export first.</p>
+<p class="hint">${managed?'Archive to keep the original, every revision and all files. Erasing cannot be undone and frees only the data removed.':'History reads and saves have limits.'} Erasing deletes this work and its stored files. Downloads and provider backups are outside this deletion. Export first.</p>
 <button id="erase">Erase whole work…</button><div id="history-view"></div><section id="erase-confirm" hidden><p id="erase-text"></p><button id="confirm-erase">Confirm erasure of this revision and all history</button><button id="cancel-erase">Cancel</button></section></details>
 <details id="release-wait-compose" hidden><summary>Wait for a PyPI release</summary>
 <p>Save a decision with the public package release it depends on. Opening Your work or this saved work checks PyPI again.</p>

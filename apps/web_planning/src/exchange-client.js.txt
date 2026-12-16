@@ -333,7 +333,7 @@ $('exchange-setup').onclick = () => {
 // in-memory content is cleared by deny(); authenticated readback is still required.
 $('exchange-review').oninput=exchangeControls;
 $('exchange-new').onclick = () => beginExchange(null);
-$('exchange-cancel').onclick = () => { if (busy) return; forgetExchange(work); $('edit-fields').disabled = false; exchangeDraft = null; $('exchange-form').reset(); exchangeControls(); };
+$('exchange-cancel').onclick = () => { if (busy) return; forgetExchange(work); $('edit-fields').disabled = false; exchangeDraft = null; $('exchange-form').reset(); exchangeControls(); presentLifecycle(); };
 $('exchange-refresh').onclick = () => run(async () => {
   if(!await readExchanges())return;
   if (exchangeDraft) {
@@ -573,7 +573,10 @@ function drawReturnDecision(container,d,originLink=false,reconsider=true){
     } else returnText(section,'The original saved file is unavailable.');
   }
   if(originLink)section.append(returnButton('Inspect recorded return',()=>inspectReturned(d.returned,d.index)));
-  if(reconsider&&d.output)section.append(returnButton('Reconsider current use',()=>beginReassessment(d.destination)));
+  if(reconsider&&d.output){
+    const action=returnButton(readOnlyWork()?'Inspect current use':'Reconsider current use',()=>beginReassessment(d.destination));
+    action.dataset.reconsider='';section.append(action);
+  }
   container.append(section);
 }
 function returnOptions(){
@@ -876,7 +879,10 @@ $('return-abandon').onclick=()=>{if(busy||!returnMarker||$('return-abandon').hid
 
 // Keep ordinary editing and exchange forms from discarding each other's unsaved inputs.
 $('editor').addEventListener('click', event => {
-  if (exchangeDraft && !event.target.closest('#exchange-panel')) {
+  // An archive change never reloads this draft. Reactivation and exact
+  // reads must stay reachable after another tab archives the saved version.
+  if (exchangeDraft && !event.target.closest('#exchange-panel,#work-archive,#saved-context,#history-tools > summary,'+
+    '[data-jump="history-tools"],#history,#export,#reading-export,[data-file-url]')) {
     event.preventDefault(); event.stopImmediatePropagation(); status('Finish or cancel your file request first.');
   }
 }, true);
@@ -909,7 +915,8 @@ function addGrantControls(article,item){
     returnText(panel,betaAuthor?'Select the files to share. Include any due date and participation terms in the return conditions. Send the saved link to the named recipient.':'Choose exact originals and the brief to disclose. The recipient uses their own verified login. Access grants do not invite or contact anyone.');
     const fields=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='Grant access';fields.append(legend);
     fields.dataset.workEdit='';
-    if(betaAuthor){
+    const managed=!!$('work-state');
+    if(managed){
       const usage=document.createElement('p');usage.dataset.shareUsage='';usage.className='hint';
       panel.append(usage);shareUsage(usage);
     }
@@ -941,13 +948,13 @@ function addGrantControls(article,item){
       if(pendingGrant||!confirm('Discard this unsent participant link and reset its fields?'))return;
       recipient.value='';brief.value=item.message;next.value=item.next_action;days.value='7';
       for(const {el,index} of selections)el.checked=!betaAuthor&&item.files[index].name!==returnTermsFilename;
-      grantDrafts.delete(key);discard.hidden=true;controls('Unsent draft discarded. No access changed.');
+      grantDrafts.delete(key);discard.hidden=true;controls('Unsent draft discarded. No access changed.');presentLifecycle();
     });
-    discard.hidden=!betaAuthor||!grantDrafts.has(key);
+    discard.hidden=!managed||!grantDrafts.has(key);
     function rememberDraft(){
       if(!accessLost&&panel.isConnected&&!fields.disabled&&!pendingGrant){
         grantDrafts.set(key,{input:grantInput(),days:days.value});
-        discard.hidden=!betaAuthor;
+        discard.hidden=!managed;
       }
     }
     fields.addEventListener('input',rememberDraft);
@@ -1083,12 +1090,13 @@ function addGrantControls(article,item){
       await acknowledge(savedGrant);
       if(!pendingGrant)records.prepend(record(savedGrant));
     }
-    fields.append(returnButton('Create participant link',async()=>{
+    const createLink=returnButton('Create participant link',async()=>{
       if(storageBlocked||pendingGrant)return;
       if(!recipient.checkValidity()||!recipient.value||!days.value||!days.checkValidity()||!brief.value.trim()||!selections.some(v=>v.el.checked))throw Error('Choose a recipient, expiry, brief and at least one original');
       await submitGrant({grant_id:crypto.randomUUID(),request:item.ref,expected:exchangeState.head,...grantInput(),
         expires:Date.now()+Number(days.value)*86400000});
-    }));
+    });
+    createLink.dataset.workEdit='';fields.append(createLink);
     const reopened=pendingGrant&&!pendingGrant.input;
     controls(reopened?'An earlier link has no confirmed outcome. Check link outcome before creating another link.':
       pendingGrant?'Link outcome unknown. Check access records or retry the original request.':

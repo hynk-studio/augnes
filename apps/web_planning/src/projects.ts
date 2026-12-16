@@ -118,6 +118,7 @@ export async function listProjects(s:Access,cursor='',state:ArchiveFilter='',que
     return {projects:rows.map(row=>view(s,row)),next,usage,
       can_create_project:!!usage && usage.projects.remaining>0 && usage.creations.projects.remaining>0 && usage.storage.remaining>0};
   }
+  if(s.betaPortfolio)return {projects:rows.map(row=>view(s,row)),next,usage:await memberUsage(s)};
   const member=bindings ? await betaEnrollment(s.env,s.DB,s.principalHash,bindings) : undefined;
   return {projects:rows.map(row=>view(s,row)),next,
     ...(member ? {can_create_project:member.status==='enrolled' && (!member.projectId || !!member.secondProjectAvailable)} : {})};
@@ -125,7 +126,7 @@ export async function listProjects(s:Access,cursor='',state:ArchiveFilter='',que
 
 export async function projectSummaries(s:Access,cursor:string) {
   const {rows,next,bindings}=await projectRows(s,cursor,true);
-  const usage=bindings==='web_planning_beta_projects'?await memberUsage(s):undefined;
+  const usage=bindings==='web_planning_beta_projects'||s.betaPortfolio?await memberUsage(s):undefined;
   return {usage,items:rows.map(row=>{
     const ref=row.continuation_work_id && row.revision && row.fingerprint
       ? workRef({work_id:row.continuation_work_id,revision:row.revision,fingerprint:row.fingerprint}) : undefined;
@@ -179,7 +180,8 @@ export async function createProject(s:Access,input:Record<string,unknown>){
   const secondVacancy=`EXISTS (SELECT 1 FROM web_planning_beta_second_project slot WHERE
     slot.workspace_id=b.workspace_id AND slot.principal_hash=b.principal_hash AND slot.project_id IS NULL AND ${currentBetaPrimary})`;
   const vacancy=s.betaAuthor ? `EXISTS (SELECT 1 FROM web_planning_beta_author b
-    WHERE b.workspace_id=? AND b.principal_hash=? ${managed?'':'AND (b.project_id IS NULL'+(hasSecondSlot?' OR '+secondVacancy:'')+')'})` : 'true';
+    WHERE b.workspace_id=? AND b.principal_hash=? ${managed?`AND (b.project_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM web_planning_beta_portfolio p
+      WHERE p.workspace_id=b.workspace_id AND p.principal_hash=b.principal_hash))`:'AND (b.project_id IS NULL'+(hasSecondSlot?' OR '+secondVacancy:'')+')'})` : 'true';
   const statements=[
     s.DB.prepare(`INSERT INTO web_planning_workspace(singleton,workspace_id,project_id,author_ref,owner_login_hash,name,continuation_work_id,creation_key,creation_fingerprint)
       SELECT (SELECT COALESCE(MAX(singleton),1)+1 FROM web_planning_workspace),?,?,?,?,?,?,?,?

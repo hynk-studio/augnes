@@ -6,6 +6,7 @@ import path from 'node:path';
 import { webRoot } from './build-web-planning.mjs';
 import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
 import { fixtureScope, migrationPrefix, startLocal } from './web-planning-local-runtime.mjs';
+import { rebuildBetaUsage } from './web-planning-beta-reconcile.mjs';
 import { projectInput } from './web-planning-project-checks.mjs';
 import { betaEnrollment, enrollBetaAuthor } from '../apps/web_planning/src/beta-enrollment.ts';
 import { changeArchive, memberUsage } from '../apps/web_planning/src/beta-lifecycle.ts';
@@ -19,7 +20,7 @@ import { createProject, listProjects } from '../apps/web_planning/src/projects.t
 import { createPublicRequest, revokePublicRequest } from '../apps/web_planning/src/public-requests.ts';
 import { applicationStatus, configureIntake, decideApplication, submitApplication } from '../apps/web_planning/src/request-applications.ts';
 import { manageReturnPublication } from '../apps/web_planning/src/return-publication.ts';
-import { append, downloadFile, readWork } from '../apps/web_planning/src/store.ts';
+import { append, downloadFile, eraseWork, readWork } from '../apps/web_planning/src/store.ts';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 if (!root) throw new Error('owned_test_root_required');
@@ -42,10 +43,33 @@ const dataGroups = [
   // Import the historical payload before its enrollment and portfolio.
   // Otherwise a replay would allocate current seats and issue times.
   ['revision','erased','participation','continuation','public_request','project_listing'],
-  ['file','intake_event','request_application','return_publication','beta_author','beta_policy'],
-  ['file_part','beta_second_project','beta_default','beta_override','beta_portfolio'],
+  ['intake_event','request_application','return_publication','beta_author','beta_policy'],
+  ['beta_second_project','beta_default','beta_override','beta_portfolio'],
   ['beta_work','beta_issuance'],
 ].map(group => group.map(name => 'web_planning_' + name));
+
+// A single serialized chunk or hex BLOB can exceed D1's 100 KB statement
+// limit. Exercise parameter binding on a separate, empty destination after
+// verified histories and before the memberships and counters are loaded.
+const bodyTables=['web_planning_file','web_planning_file_part'];
+async function captureBodies(db) {
+  const files=[];
+  for(const table of bodyTables){
+    const {results}=await db.prepare('SELECT * FROM '+table).all();
+    for(const row of results)files.push({table,row});
+  }
+  return files;
+}
+async function restoreBodies(db,files) {
+  for(const table of bodyTables)assert.equal(await db.prepare('SELECT count(*) AS n FROM '+table).first('n'),0);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM web_planning_beta_author').first('n'),0);
+  for(const {table,row} of files){
+    const columns=Object.keys(row);
+    const values=columns.map(name=>name==='body' && row.body!==null ? Uint8Array.from(row.body).buffer : row[name]);
+    await db.prepare('INSERT INTO '+table+' ('+columns.join(',')+') VALUES ('+columns.map(()=>'?').join(',')+')')
+      .bind(...values).run();
+  }
+}
 
 async function cli(folder, label, args) {
   const child = await runCanonicalChild({ suite:'web-planning', label, command:process.execPath,
@@ -181,7 +205,8 @@ try {
   await server.db.prepare('INSERT INTO web_planning_beta_second_project (workspace_id,principal_hash,primary_project_id) VALUES (?,?,?)')
     .bind(current.project.workspace_id,principalHash,current.project.project_id).run();
   const second = await createProject(betaEntry,projectInput('C'));
-  const secondIssued = await issue(server,second,'Second private project notice.');
+  const historicalFiles=[file('C'.repeat(262145),'complete.txt'),file('B'.repeat(65537),'document.txt')];
+  const secondIssued = await issue(server,second,'Second private project notice.',historicalFiles);
   const edition = file('Beta return.\r\n');
   const expires = Date.now() + 86_400_000;
   const terms = file(JSON.stringify({profile:'augnes.return-terms.v1', filename:edition.name, sha256:edition.digest,
@@ -207,7 +232,8 @@ try {
   // installed workspace and pre-beta project are not part of either account.
   const other=hash('unused@example.test');
   assert.equal((await enrollBetaAuthor(server.env,server.db,other)).status,'enrolled');
-  const unused=await createProject({...betaEntry,principalHash:other,ownerHash:other},projectInput('D'));
+  const unusedInput=projectInput('D');
+  const unused=await createProject({...betaEntry,principalHash:other,ownerHash:other},unusedInput);
   await server.db.prepare('INSERT INTO web_planning_beta_second_project (workspace_id,principal_hash,primary_project_id) VALUES (?,?,?)')
     .bind(unused.project.workspace_id,other,unused.project.project_id).run();
   function note(access,number) {
@@ -215,6 +241,10 @@ try {
       definition:{goal:'Review record '+number,success_criteria:['Keep the original and its citation.'],non_goals:[]},sources:[],
     },new Date().toISOString());
   }
+  const oldOther={...owner(server,unused.project),principalHash:other,ownerHash:other};
+  const kept=note(oldOther,'retained');
+  await append(oldOther,[],kept);
+  await eraseWork(oldOther,unused.saved.work_id,headBinding(unused.saved));
   const notes=[];
   for(let number=4;number<=15;number++) {
     const access=owner(server,current.project), record=note(access,number);
@@ -236,12 +266,20 @@ try {
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
     usage.creations.works.used,usage.creations.projects.used],[2,13,2,0,0,0]);
-  assert.equal((await memberUsage({...member,principalHash:other})).projects.used,1);
+  const transferred={...member,principalHash:other};
+  assert.equal((await memberUsage(transferred)).projects.used,1);
+  assert.equal((await memberUsage(transferred)).works.used,1);
+  assert.equal((await listProjects(transferred)).projects[0].initial_work_id,null);
+  await assert.rejects(createProject(transferred,unusedInput),error=>error.code==='work_erased');
   assert.equal(await server.db.prepare('SELECT count(*) AS n FROM web_planning_beta_issuance WHERE issued_ms IS NULL').first('n'),2);
   const replay=await createProject(member,initialInput);
   assert.equal(replay.replayed,true);
   assert.equal(replay.project.continuation_work_id,notes[0].work_id);
   assert.deepEqual(reference(replay.saved),reference(current.saved));
+  const open=await changeArchive(member,current.project.project_id,null,
+    {archived:true,expected_version:replay.project.lifecycle_version});
+  assert.equal(open.error,'beta_archive_blocked');
+  assert.deepEqual(open.blockers.sort(),['continuation','decision','grant','listing','release']);
   for (const n of [16,17]) {
     const access=owner(server,current.project);
     await append(access,[],note(access,n));
@@ -258,7 +296,9 @@ try {
   const checkpointProjects=await listProjects(member);
   const checkpoint = await snapshot(server.db);
   console.log('0021 → 0022: 15 active works, two legacy projects, one unused second slot, two legacy active invites, exact historical digests',JSON.stringify({original,usage,checkpointUsage,checkpoint}));
-  assert.deepEqual(Object.keys(checkpoint).sort(),['web_planning_schema',...dataGroups.flat()].sort());
+  assert.deepEqual(Object.keys(checkpoint).sort(),['web_planning_schema',...dataGroups.flat(),...bodyTables].sort());
+  const files=await captureBodies(server.db);
+  assert.equal(files.filter(f=>f.table===bodyTables[1]).length,2);
   const sourceLedger = (await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results;
   assert.deepEqual(sourceLedger.map(row => row.name), sql);
   const schemaQuery = "SELECT type,name,sql FROM sqlite_schema WHERE name GLOB 'web_planning_*' ORDER BY type,name";
@@ -284,14 +324,26 @@ try {
   assert.equal(await server.db.prepare('SELECT count(*) AS n FROM web_planning_workspace').first('n'),0);
   await server.db.batch(['web_planning_beta_default','web_planning_beta_policy'].map(t=>server.db.prepare('DELETE FROM '+t)));
   await stop();
-  for (const [index,dump] of dumps.entries())
+  for (const [index,dump] of dumps.entries()) {
+    if(index===2) {
+      server = await startLocal({root:restoredRuntime,...flags,initialize:false});
+      await restoreBodies(server.db,files);
+      await stop();
+    }
     await cli(destination,'beta-restore-'+index,['execute','DB','--file',dump]);
+  }
   server = await startLocal({root:restoredRuntime,...flags,initialize:false,bindings:{...beta,BETA_ENROLLMENT:'paused'}});
   assert.deepEqual(await snapshot(server.db),checkpoint);
   assert.deepEqual((await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results,sourceLedger);
   assert.deepEqual((await server.db.prepare(schemaQuery).all()).results,sourceSchema);
   assert.deepEqual((await server.db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
   assert.deepEqual((await server.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
+  await server.db.prepare('UPDATE web_planning_beta_issuance SET disclosure_bytes=disclosure_bytes+1 WHERE grant_id=?')
+    .bind(issued.grant.id).run();
+  const rebuilt=await rebuildBetaUsage(server.db);
+  assert.equal(rebuilt.before.disclosures,1);
+  assert.equal(rebuilt.after.disclosures,0);
+  assert.deepEqual(await snapshot(server.db),checkpoint);
   const restoredOwner = owner(server,current.project);
   assert.equal((await manageReturnPublication(restoredOwner,issued.work,'resume',copy.original)).status,'pending');
   assert.equal((await manageReturnPublication(restoredOwner,issued.work,'revoke',copy.revocation)).status,'revoked');
@@ -313,6 +365,15 @@ try {
   assert.deepEqual((await readWork(restoredOwner,notes[0].work_id)).map(reference),[reference(notes[0])]);
   assert.deepEqual((await readWork(owner(server,second.project),second.saved.work_id)).map(reference),
     [reference(second.saved),secondIssued.event.item.ref]);
+  const restoredSecond=owner(server,second.project);
+  const originalNotice=(await readWork(restoredSecond,second.saved.work_id)).at(-1);
+  for (const [index,expected] of historicalFiles.entries()) {
+    const result=await downloadFile(restoredSecond,originalNotice,index+1,true);
+    assert.equal(digestBytes(result.bytes),expected.digest);
+    assert.equal(Buffer.from(result.bytes).toString('base64'),expected.data);
+  }
+  await assert.rejects(createProject({...restoredMember,principalHash:other},unusedInput),error=>error.code==='work_erased');
+  assert.equal((await memberUsage({...restoredMember,principalHash:other})).works.used,1);
   const restoredEnv = {...server.env,DB:server.db};
   await assert.rejects(readDirectory({...restoredEnv,PUBLIC_PROJECT_DIRECTORY_MODE:undefined},new URLSearchParams()),
     error=>error.code==='directory_unavailable');
@@ -354,7 +415,7 @@ try {
       SELECT workspace_id,project_id,?,work_id,recipient_login,recipient_hash,disclosure,disclosure_fingerprint,expires
       FROM web_planning_participation WHERE grant_id=?`).bind(randomUUID(),item.grant.id).run(),/beta_quota_unavailable/);
   }
-  console.log(`Beta recovery passed: nonempty 0012 upgrade through ${sourceLedger.at(-1).name}, both private project bindings restored, partial quota schemas refuse allocations on both projects, existing publication and pending, approved and declined applications preserved, withdrawal invalidates pending applications, partial grant pairs refused, five ordered local Wrangler exports, archived project and override intact, post-checkpoint save and quota reconciliation, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.`);
+  console.log(`Beta recovery passed: nonempty 0012 upgrade through ${sourceLedger.at(-1).name}, both private project bindings restored, partial quota schemas refuse allocations on both projects, existing publication and pending, approved and declined applications preserved, withdrawal invalidates pending applications, partial grant pairs refused, five ordered local Wrangler exports plus bound BLOB and multipart recovery (65537 and 262145 bytes), retired initial ID, archived project and override intact, post-checkpoint save and quota reconciliation, isolated D1 restore, schema and data parity, project authority, exact files and attributed return, paused enrollment, grant revocations, active and withdrawn listings, stale listing refusal and post-checkpoint withdrawal reconciliation.`);
 } finally {
   await stop();
 }

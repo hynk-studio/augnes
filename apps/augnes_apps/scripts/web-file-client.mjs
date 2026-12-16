@@ -35,11 +35,14 @@ function matchesReceipt(check, item) {
   return isDeepStrictEqual(check, exchangeReceipt({ ...check, grant_id: item.contributor?.grant_id ?? null }, item));
 }
 
-function resumeFields(saved, resume) {
+function resumeFields({saved,resume,archived,project_archived,lifecycle_version}) {
   if (resume === undefined) return {};
   if (!isDeepStrictEqual(resume?.head,{work_id:saved.work_id,revision:saved.revision,fingerprint:saved.fingerprint}))
     fail('The resume information does not match the selected revision.');
-  return {resume};
+  if(project_archived===undefined)return {resume};
+  if(typeof project_archived!=='boolean'||typeof archived!=='boolean'||!Number.isSafeInteger(lifecycle_version))
+    fail('The archive state could not be confirmed. Reopen the work before editing.');
+  return {resume,archived,project_archived,lifecycle_version};
 }
 
 function confirmedReleaseWait(wait, work) {
@@ -149,10 +152,11 @@ async function openFileConnection(origin,entryPath='/',selectedScope,projectId,a
     return page;
   }
   async function continuation() {
-    const {saved, resume, release_wait_count} = await (await request('/api/project/continuation')).json();
+    const detail = await (await request('/api/project/continuation')).json();
+    const {saved,release_wait_count}=detail;
     if (!saved || saved.workspace_id !== project.workspace_id || saved.project_id !== project.project_id)
       fail('Project continuation unavailable.');
-    return {saved, ...resumeFields(saved,resume), ...await releaseWaitFields(request, saved, release_wait_count)};
+    return {saved, ...resumeFields(detail), ...await releaseWaitFields(request, saved, release_wait_count)};
   }
   async function search(query,cursor) {
     if(typeof query!=='string' || !query.trim() || Buffer.byteLength(query)>256 || /[\u0000-\u001f\u007f]/u.test(query))
@@ -201,8 +205,9 @@ export async function openFileTaskBytes(selected, expectedSetupDigest) {
   const planning = {
     async current() { return (await json('')).saved; },
     async resume() {
-      const {saved, resume, release_wait_count} = await ownerWork();
-      return {saved, ...resumeFields(saved,resume), ...await releaseWaitFields(request, saved, release_wait_count)};
+      const detail=await ownerWork();
+      const {saved,release_wait_count}=detail;
+      return {saved, ...resumeFields(detail), ...await releaseWaitFields(request, saved, release_wait_count)};
     },
     async prepareReleaseWait(condition) {
       const {saved} = await ownerWork();

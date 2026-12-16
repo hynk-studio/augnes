@@ -168,7 +168,10 @@ UPDATE web_planning_beta_portfolio AS p SET stored_bytes=(
 CREATE VIEW web_planning_beta_projects AS
 SELECT p.* FROM web_planning_beta_portfolio p CROSS JOIN web_planning_beta_author b USING(workspace_id,principal_hash)
 JOIN web_planning_workspace w ON w.workspace_id=p.workspace_id AND w.project_id=p.project_id
-  AND w.owner_login_hash=p.principal_hash AND w.singleton<>1;
+  AND w.owner_login_hash=p.principal_hash AND w.singleton<>1
+WHERE b.project_id IS NOT NULL AND EXISTS (SELECT 1 FROM web_planning_workspace first
+  WHERE first.workspace_id=b.workspace_id AND first.project_id=b.project_id
+    AND first.owner_login_hash=b.principal_hash AND first.singleton<>1);
 --> statement-breakpoint
 CREATE VIEW web_planning_beta_clock AS
 SELECT CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) AS ms;
@@ -245,7 +248,7 @@ WHERE (SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN (
   'web_planning_beta_erasure','web_planning_beta_file_deleted','web_planning_beta_revision_deleted',
   'web_planning_beta_continuation_guard','web_planning_beta_public_guard','web_planning_beta_listing_guard',
   'web_planning_beta_listing_update','web_planning_beta_release_guard','web_planning_beta_release_update',
-  'web_planning_file_inventory_quota','web_planning_beta_child_state'))=17
+  'web_planning_file_inventory_quota','web_planning_beta_child_state','web_planning_beta_plan_change'))=18
   AND (SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN
     ('web_planning_beta_project','web_planning_participation_recipient'))=2
   AND EXISTS(SELECT 1 FROM web_planning_schema WHERE version=7);
@@ -377,6 +380,13 @@ BEGIN
     WHERE workspace_id=OLD.workspace_id AND project_id=OLD.project_id AND work_id=OLD.work_id;
   UPDATE web_planning_beta_portfolio SET stored_bytes=stored_bytes-length(CAST(OLD.envelope AS BLOB))
     WHERE workspace_id=OLD.workspace_id AND project_id=OLD.project_id;
+END;
+--> statement-breakpoint
+CREATE TRIGGER web_planning_beta_plan_change AFTER UPDATE OF continuation_work_id ON web_planning_workspace
+WHEN OLD.continuation_work_id IS NOT NEW.continuation_work_id
+BEGIN
+  UPDATE web_planning_beta_portfolio SET lifecycle_version=lifecycle_version+1
+    WHERE workspace_id=NEW.workspace_id AND project_id=NEW.project_id;
 END;
 --> statement-breakpoint
 CREATE TRIGGER web_planning_beta_child_state AFTER UPDATE OF archived ON web_planning_beta_work

@@ -179,17 +179,19 @@ async function projects(more=false){
     betaUI.render(p('project-usage'),data.usage);
     p('project-state-label').hidden=p('find-projects').hidden=false;
   }
+  const mixed=!!filter&&!p('project-entry').hasAttribute('data-beta-author');
   const firstList=continueNewsWatchDraft===undefined;
   if(firstList)continueNewsWatchDraft=takeNewsWatchIntent();
   for(const project of data.projects){
     const projectUrl='/?project='+project.project_id;
     const li=document.createElement('li'),a=document.createElement('a');
     a.href=projectUrl;a.textContent=project.name;li.append(a);
-    if(project.archived||project.continuation_archived||Number.isSafeInteger(project.stored_bytes)){
+    if(mixed||project.archived||project.continuation_archived||Number.isSafeInteger(project.stored_bytes)){
       const label=document.createElement('span');
       label.className=project.archived?'archive-label':'project-size';
       const state=project.archived?'Archived · Read only':project.continuation_archived?'Active · Continuing plan archived':'Active';
-      label.textContent=state+(Number.isSafeInteger(project.stored_bytes)?' · '+betaUI.bytes(project.stored_bytes):'');
+      label.textContent=mixed&&project.archived===undefined?'Private project · Outside beta usage':
+        (mixed?'Beta · ':'')+state+(Number.isSafeInteger(project.stored_bytes)?' · '+betaUI.bytes(project.stored_bytes):'');
       li.append(label);
     }
     if(continueNewsWatchDraft&&!project.archived){
@@ -218,6 +220,7 @@ async function projects(more=false){
   }
   const empty=!p('projects').children.length,creation=p('project-creation');
   const narrowed=!!(filter?.q||filter?.state);
+  if(mixed)p('start-project').hidden=false;
   if(p('project-entry').hasAttribute('data-beta-author')){
     const allowed=data.can_create_project===undefined ? empty : data.can_create_project===true;
     canCreate=allowed;
@@ -309,7 +312,13 @@ p('project-create').onsubmit=async e=>{
     if(denied)return;
     const id=result?.project?.project_id;
     if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))throw Error('Project creation receipt could not be read.');
-    const destination='/?project='+id+(pending.template==='news-watch'?'#template=news-watch':'');
+    // A delayed acknowledgement still refers to the first work, even if
+    // the owner has already selected a different plan in another tab.
+    const initial=result.project.initial_work_id;
+    if(initial!==undefined&&(!initial||initial!==result.saved?.work_id||result.saved.project_id!==id))
+      throw Error('Project creation receipt could not be confirmed.');
+    const original=initial&&initial!==result.project.continuation_work_id;
+    const destination='/?project='+id+(original?'#work='+initial:pending.template==='news-watch'?'#template=news-watch':'');
     projectDraft=false;pending=null;
     location.assign(destination);
   }
@@ -319,6 +328,11 @@ p('project-create').onsubmit=async e=>{
       p('project-submit').textContent=projectSubmitLabel();
       try{await projects();}catch{}
       if(!denied)p('project-status').textContent=betaUI.messages[e.message]+' Your draft is kept in this tab.';
+    }else if(e.status===410&&e.message==='work_erased'){
+      pending=null;projectDraft=true;p('project-fields').disabled=false;
+      p('project-submit').textContent=projectSubmitLabel();
+      try{await projects();}catch{}
+      if(!denied)p('project-status').textContent='The first work was erased and cannot be restored by retrying. Check Your projects before starting a new project.';
     }else if(e.message==='beta_project_limit'){
       pending=null;p('project-fields').disabled=false;
       try{await projects();p('project-status').textContent='Your beta project limit has been reached. Open a saved project from your list.';}
@@ -326,7 +340,7 @@ p('project-create').onsubmit=async e=>{
     }
     else if(e.message==='beta_work_limit'){pending=null;p('project-fields').disabled=false;p('project-status').textContent='This deployment has no work slots available for a new project. Open your saved work or ask the operator for help.';}
     else if(e.status===422||e.status===413){pending=null;p('project-fields').disabled=false;p('project-submit').textContent=projectSubmitLabel();p('project-status').textContent+=' Nothing was created. Correct the fields and submit again.';}
-    else{p('project-status').textContent+=' Creation is unconfirmed. Retry the same request, or refresh the list to inspect what was saved. Do not create a replacement blindly.';p('project-submit').textContent='Retry exact creation';}
+    else{p('project-status').textContent='Creation is unconfirmed. Retry this exact request, or refresh the list to check for your project before creating another.';p('project-submit').textContent='Retry exact creation';}
     if(!denied)p('project-status').focus();
   }}
   finally{busy=false;updateCreation();}

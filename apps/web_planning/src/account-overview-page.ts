@@ -59,6 +59,7 @@ function accountUsage(view: AccountOverview): string {
   if(usage===undefined)return '';
   if(!usage)return '<p id="account-usage" class="usage-notice">Usage is unavailable. You can still open and export saved work. Refresh this page before saving.</p>';
   const {projects,works,storage,grants,issued,creations}=usage;
+  const reserve=Math.max(0,Math.min(storage.reserve,storage.limit-storage.used));
   const number=(n:number)=>n.toLocaleString('en-US');
   function bytes(value:number) {
     const unit=value>=1048576?1048576:value>=1024?1024:1;
@@ -72,17 +73,17 @@ function accountUsage(view: AccountOverview): string {
     return `<div data-level="${escape(q.severity)}"><dt>${name}</dt><dd>
       <strong>${label(q.used)} / ${label(q.limit)}</strong><small>${label(q.remaining)} ${space?'for new saves':'left'}</small>
       <meter aria-hidden="true" max="${q.limit}" value="${Math.min(q.used,q.limit)}"></meter>
-      ${limit?`<p>${limit}${help}${space&&storage.reserve?` <small>${bytes(storage.reserve)} reserved for returns and decisions.</small>`:''}</p>`:''}</dd></div>`;
+      ${limit?`<p>${limit}${help}${space&&storage.reserve?` <small>${bytes(reserve)} left in the reserve for returns and decisions.</small>`:''}</p>`:''}</dd></div>`;
   }
   return `<section id="account-usage" tabindex="-1" aria-labelledby="usage-title">
-    <div class="project-heading"><h2 id="usage-title">Usage across your projects</h2><a href="/projects">Manage projects &amp; archives</a></div>
+    <div class="project-heading"><h2 id="usage-title">Usage across beta projects</h2><a href="/projects">Manage projects &amp; archives</a></div>
     <dl class="usage-measures">
       ${measure('Active projects',projects,'Archive a project before adding another.')}
       ${measure('Additional active work',works,'Archive finished work or edit existing items.')}
       ${measure('Storage',storage,'Export complete work before erasing, or ask the operator for more space. Archiving preserves stored bytes.',true)}
       ${measure('Active file shares',grants,'Review access or wait for a share to expire.')}
     </dl>
-    <p>Each project's first work is included. Other active work counts across all projects, including work saved by someone acting for you.</p>
+    <p>Each beta project's first work is included. Additional active work counts across beta projects, including work saved by authorized assistants.</p>
     <details class="usage-help"${[issued,creations.projects,creations.works].some(q=>q.severity!=='normal')?' open':''}>
       <summary>Storage, sharing and recent starts</summary>
       <p>${number(storage.used)} of ${number(storage.limit)} bytes used. ${number(storage.remaining)} bytes left for ordinary saves.

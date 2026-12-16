@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { hash, headBinding } from '../apps/web_planning/src/contract.ts';
+import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
 import { draftClaims, nextQuestion, publishedPalmerRows, recheckWhen } from '../apps/web_planning/src/palmer-review-basis.mjs';
 import { escape } from '../apps/web_planning/src/page.ts';
@@ -14,7 +14,6 @@ import { projectBindings, projectInput, projectOk, projectSession } from './web-
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
 import { checkFirstContributor } from './web-planning-first-contributor-checks.mjs';
 import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
-import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 
 const publicOrigin = 'https://recipient.example.test';
 const requestOrigin = 'https://requests.example.test';
@@ -805,7 +804,6 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await enterEmailHost({ BETA_ENROLLMENT: 'open' });
     const emailOwner = await createBetaOwner(server, provider, 'email-owner@example.test');
     await enterEmailHost();
-    await authorizeFixtureSecondProject(server.db,emailOwner.project.workspace_id,hash(emailOwner.email),emailOwner.project.project_id);
     const secondProject = await emailOwner.createProject('Private orchard');
     assert.deepEqual((await search(publicOrigin,secondProject.project.name)).projects,[]);
     const owners = () => server.db.prepare(`SELECT

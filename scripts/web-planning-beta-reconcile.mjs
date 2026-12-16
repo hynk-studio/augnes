@@ -1,6 +1,8 @@
 // An operator supplies a quiescent D1 binding. No URL, credentials, deployment
 // target or command line is inferred. Validate a separate recovery copy first.
 import assert from 'node:assert/strict';
+import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
+import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
 
 const counts=`SELECT
   (SELECT count(*) FROM web_planning_beta_ready) AS ready,
@@ -41,6 +43,46 @@ export async function auditBetaUsage(db) {
   return db.prepare(counts).first();
 }
 
+// Replaying known history validators distinguishes damaged evidence from a
+// stale cache. Do this offline, one bounded work at a time. Partial responses
+// or missing bytes must never become permission to lower the meter.
+async function verifySources(db) {
+  assert.deepEqual((await db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
+  assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results,[]);
+  const inventory=await db.prepare(`SELECT
+    (SELECT count(*) FROM web_planning_beta_work WHERE head_revision>0) AS works,
+    (SELECT count(*) FROM web_planning_beta_issuance) AS shares`).first();
+  let cursor=['','',''], works=0, shares=0;
+  while(works<inventory.works) {
+    const {results}=await db.prepare(`SELECT w.workspace_id,w.project_id,w.work_id,p.author_ref FROM web_planning_beta_work w
+      JOIN web_planning_workspace p USING(workspace_id,project_id) WHERE w.head_revision>0
+        AND (w.workspace_id,w.project_id,w.work_id)>(?,?,?)
+      ORDER BY w.workspace_id,w.project_id,w.work_id LIMIT 50`).bind(...cursor).all();
+    assert(results.length,'Incomplete work inventory.');
+    for(const entry of results) {
+      const {work_id,...scope}=entry, store={...scope,DB:db};
+      const chain=await readWork(store,work_id);
+      assert(chain.length,'Missing source history.');
+      if(chain.some(rev=>rev.files!==undefined))await readFileBodies(store,chain);
+      cursor=[entry.workspace_id,entry.project_id,work_id];
+      works++;
+    }
+  }
+  let grant='';
+  while(shares<inventory.shares) {
+    const {results}=await db.prepare(`SELECT g.grant_id,g.work_id,g.disclosure,g.disclosure_fingerprint
+      FROM web_planning_beta_issuance i JOIN web_planning_participation g USING(grant_id,workspace_id,project_id)
+      WHERE g.grant_id>? ORDER BY g.grant_id LIMIT 25`).bind(grant).all();
+    assert(results.length,'Incomplete disclosure inventory.');
+    for(const entry of results) {
+      participationDisclosure(entry);
+      grant=entry.grant_id;
+      shares++;
+    }
+  }
+  assert.deepEqual({works,shares},inventory);
+}
+
 // Rebuild derived values only. Never fabricate authority, archival decisions,
 // original-work identity, historical timestamps or lost bodies from counters.
 export async function rebuildBetaUsage(db) {
@@ -48,6 +90,7 @@ export async function rebuildBetaUsage(db) {
   const {ready,owners,measured,work_totals,disclosures,project_totals,...lineage}=before;
   assert.equal(ready,1,'Restore the complete schema first.');
   assert(Object.values(lineage).every(n=>n===0),'Restore the missing source records or lifecycle history first.');
+  await verifySources(db);
   if(work_totals||disclosures||project_totals) {
     await db.batch([
       db.prepare(`UPDATE web_planning_beta_work AS w SET head_revision=h.head_revision,recorded_at=h.recorded_at,

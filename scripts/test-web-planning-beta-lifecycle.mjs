@@ -8,7 +8,7 @@ import { betaQuotaRefusal, enrollBetaAuthor } from '../apps/web_planning/src/bet
 import { changeArchive, memberUsage, quantity, workState } from '../apps/web_planning/src/beta-lifecycle.ts';
 import { canonical, hash, headBinding, makeRevision, reference } from '../apps/web_planning/src/contract.ts';
 import { createProject, listProjects, projectSummaries } from '../apps/web_planning/src/projects.ts';
-import { append, eraseWork, erased, readWork } from '../apps/web_planning/src/store.ts';
+import { append, eraseWork, erased, listWork, readWork } from '../apps/web_planning/src/store.ts';
 import { openFileProjects } from '../apps/augnes_apps/scripts/web-file-client.mjs';
 import { prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
 
@@ -54,8 +54,9 @@ async function save(access,goal,chain=[],id) {
 }
 async function transition(access,work,archived,expected) {
   const observed=await workState(access,work?.work_id??'');
+  const head=work ? (await readWork(access,work.work_id)).at(-1) : null;
   return changeArchive(work?access:{...access,projectEntry:true},access.project_id,work?.work_id??null,{
-    ...(work?idScope(access):{}),archived,expected_version:expected??(work?observed.lifecycle_version:observed.project_version),
+    ...(work?{...idScope(access),expected:headBinding(head)}:{}),archived,expected_version:expected??(work?observed.lifecycle_version:observed.project_version),
   });
 }
 async function configure(name,account,overrides={}) {
@@ -69,6 +70,20 @@ async function configure(name,account,overrides={}) {
       .bind(account.workspace_id,account.principalHash,name),
   ]);
 }
+async function truncatedPage(access) {
+  for(const cut of [()=>[],rows=>rows.slice(0,-1)]) {
+    const DB={prepare(sql){
+      const statement=db.prepare(sql);
+      if(!sql.includes('WITH selected AS MATERIALIZED'))return statement;
+      return {bind(...values){return {async all(){
+        const {results}=await statement.bind(...values).all();
+        return {results:cut(results)};
+      }}}};
+    }};
+    await assert.rejects(listWork({...access,DB},''),refused('history_observation_incomplete'));
+  }
+}
+
 async function seats() {
   const enroll=person=>enrollBetaAuthor(env,db,person.principalHash);
   const repeated=await Promise.all([enroll(main),enroll(main),enroll(other)]);
@@ -99,10 +114,10 @@ async function seats() {
   await assert.rejects(changeArchive(other,one.project.project_id,null,{archived:true,expected_version:one.project.lifecycle_version}),refused('scope_denied'));
   const admitted=applicants.filter((_,i)=>results[i].status==='enrolled');
   console.log('A: ten seats, concurrent last seat, paused admission, same-key concurrent replay, owner-only search and independent membership passed');
-  return {one,two,distinct,admitted};
+  return {one,two,distinct,admitted,first};
 }
 
-async function longHistory({one,two,distinct}) {
+async function longHistory({one,two,distinct,first}) {
   const a=inProject(main,one), b=inProject(main,two);
   const owner=await projectSession(server,'A',one.project), stranger=await projectSession(server,'B',distinct.project);
   const records=[];
@@ -137,12 +152,19 @@ async function longHistory({one,two,distinct}) {
   assert.equal((await owner.request(route(ticket,'save'),input)).data.error,'beta_work_limit');
   const page=await projectOk(owner,'/api/works?current='+far.work_id);
   assert.equal(page.items.length,10);
+  await truncatedPage(a);
   assert.equal(page.current.work_id,far.work_id);
   assert.equal(page.current.archived,false);
+  const stale=await owner.request(route(edit,'archive'),{archived:true,expected_version:page.current.lifecycle_version,
+    expected:headBinding(far)});
+  assert.equal(stale.data.error,'refresh_required');
+  assert.equal((await workState(a,edit.work_id)).archived,false);
   assert.equal(page.usage.works.used,64);
   assert.deepEqual((await projectOk(owner,'/api/works?current='+distinct.saved.work_id)).current,null);
   await projectAgentSession(server,'A',async()=>{
-    const selected=await (await openFileProjects()).open(a.project_id);
+    const account=await openFileProjects(), selected=await account.open(a.project_id);
+    assert.deepEqual((await account.list()).usage,page.usage);
+    assert.deepEqual((await account.overview('owned')).sections.owned.usage,page.usage);
     const all=[];
     let next;
     do {
@@ -165,12 +187,29 @@ async function longHistory({one,two,distinct}) {
     assert.equal((await selected.continuation()).saved.work_id,one.saved.work_id);
     await assert.rejects(selected.request(route(ticket,'save'),input),/beta_work_limit/);
   });
+  const pin='/api/project/continuation';
+  const choice=(work,expected_version)=>({work_id:work.work_id,expected:headBinding(work),expected_version});
+  const choose=choice(edit,page.project_version);
+  const selected=await projectOk(owner,pin,choose);
+  assert.equal(selected.continuation_work_id,edit.work_id);
+  assert.equal(selected.project_version,page.project_version+1);
+  assert.deepEqual(await projectOk(owner,pin,choose),selected,'lost designation response');
+  assert.equal((await projectOk(owner,pin)).saved.fingerprint,edit.fingerprint);
+  assert.equal((await owner.request(pin,choice(one.saved,page.project_version))).data.error,'refresh_required');
+  assert.equal((await owner.request(pin,choice(two.saved,selected.project_version))).data.error,'refresh_required');
+  assert.equal((await createProject(main,first)).saved.work_id,one.saved.work_id);
+  assert.deepEqual(await usage(),page.usage);
+  await projectOk(owner,pin,choice(one.saved,selected.project_version));
+  assert.deepEqual(await usage(),page.usage);
+  console.log('Continuing plan selection is bound to an existing head, independent of the original creation and exact on replay');
   console.log('B: shared 64/65, existing append, five projects at capacity, sixth refused, distinct latest beyond 16, explicit continuation, paged CLI list + inspected match and denied agent save passed');
 
   const source=candidates[0], prior=(await workState(a,source.work_id)).lifecycle_version;
   const before=await usage();
   const archived=await transition(a,source,true);
   assert.equal(archived.archived,true);
+  const frozen=await workState(a,source.work_id);
+  assert.equal((await owner.request(pin,choice(source,frozen.project_version))).data.error,'beta_work_archived');
   assert.deepEqual(await transition(a,source,true,prior),archived);
   const after=await usage();
   assert.equal(after.works.used,63);
@@ -191,6 +230,12 @@ async function longHistory({one,two,distinct}) {
   assert.equal((await usage()).works.used,64-activeCount);
   assert.equal((await usage()).storage.used,was.storage.used);
   assert.equal((await projectOk(owner,'/api/works?state=active')).items.length,0);
+  await projectAgentSession(server,'A',async()=>{
+    const account=await openFileProjects(), selected=await account.open(a.project_id);
+    const plan=await selected.continuation();
+    assert.equal(plan.project_archived,true);
+    assert.equal(plan.resume.permission.can_record_owner_decision,false);
+  });
   assert.equal((await listProjects(main,'','archived')).projects[0].project_id,a.project_id);
   assert.equal((await projectOk(owner,'/api/project/continuation')).resume.permission.can_record_owner_decision,false);
   await assert.rejects(save(a),refused('beta_project_archived'));
@@ -282,7 +327,15 @@ async function storage({distinct,admitted}) {
   assert.deepEqual(await projectOk(owner,route(third,'export')),portable);
   const unmetered=await projectOk(owner,'/api/works?state=archived');
   assert.equal(unmetered.usage,null);
+  await truncatedPage(access);
   assert.equal(unmetered.items[0].work_id,third.work_id);
+  const part=await db.prepare('SELECT * FROM web_planning_file_part WHERE work_id=? AND ordinal=1').bind(third.work_id).first();
+  assert(part);
+  await db.prepare('DELETE FROM web_planning_file_part WHERE work_id=? AND ordinal=1').bind(third.work_id).run();
+  await assert.rejects(rebuildBetaUsage(db),error=>error.code==='file_content_integrity');
+  assert.equal(await memberUsage(other),null);
+  await db.prepare('INSERT INTO web_planning_file_part ('+Object.keys(part).join(',')+') VALUES (?,?,?,?,?,?)')
+    .bind(...Object.values(part)).run();
   const repaired=await rebuildBetaUsage(db);
   assert.equal(repaired.before.work_totals,1);
   assert.equal(repaired.before.project_totals,1);
@@ -399,7 +452,11 @@ async function windows({one,admitted}) {
     assert.equal((await usage(churn)).creations.projects.remaining,1);
     await createProject(churn,projectInput('New day'));
     await transition(local,null,false);
-    await save(local);
+    const held=await save(local);
+    await transition(local,null,true);
+    assert.equal((await transition(local,held,true)).archived,true);
+    assert.equal((await transition(local,null,false)).archived,false);
+    assert.equal((await workState(local,held.work_id)).archived,true);
   } finally {await at(null);}
   for(const id of grantIDs.slice(1))await revoke(id);
   assert.equal((await usage()).grants.used,0);
@@ -448,11 +505,26 @@ async function windows({one,admitted}) {
   console.log('E: live 16/17, issued 64/65, exact expiration + 24-hour and 30-day boundaries, retained issuances, attributed return and owner feedback inside reserve, durable revocation passed',JSON.stringify({closingBytes:consumption.storage.used-before.storage.used}));
 }
 
+async function retiredMember({admitted}) {
+  const old=admitted[2], created=await createProject(old,projectInput('Historical'));
+  const access=inProject(old,created);
+  await db.prepare('DELETE FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
+    .bind(old.workspace_id,old.principalHash).run();
+  assert.equal((await enrollBetaAuthor(env,db,old.principalHash)).status,'paused');
+  assert.equal((await listProjects(old)).projects.length,0);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM web_planning_beta_author').first('n'),9);
+  assert.deepEqual(await readWork(access,created.saved.work_id),[created.saved]);
+  await assert.rejects(save(access),refused('beta_quota_unavailable'));
+  assert.equal((await enrollBetaAuthor(env,db,hash('new-seat@example.test'))).status,'enrolled');
+  console.log('Removed membership retains its history without implicit reattachment on sign-up');
+}
+
 try {
   const state=await seats();
   await longHistory(state);
   await storage(state);
   await windows(state);
+  await retiredMember(state);
   assert.equal(server.externalRequests(),0);
 } finally {
   await server.close();

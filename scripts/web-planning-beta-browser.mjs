@@ -116,6 +116,28 @@ async function checkArchiveAndStorage(page, db, name) {
   await click(page,'#save');
   await ready(page,'!busy && accountUsage.works.used===1 && saved.revision===1','one additional work across two projects');
   const extraURL=await page.eval('location.href');
+  const initial=await page.eval('initialWork'), extra=await page.eval('saved.work_id');
+  // A reversible, explicit owner preference must leave both history and
+  // the original project's work allocation alone.
+  const selectPlan=async()=>{
+    await click(page,'#set-continuing-plan');
+    await ready(page,'!busy && document.querySelector("#continue-project[aria-current=true]") && '+
+      '!document.querySelector("#set-continuing-plan").checkVisibility()','continuing plan confirmed');
+    assert(await page.eval('accountUsage.works.used===1 && saved.revision===1'));
+    assert.equal(await page.eval('initialWork'),initial);
+  };
+  await selectPlan();
+  await click(page,'#change-project');
+  await click(page,'#projects li > a:first-child',name);
+  await ready(page,'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision") && '+
+    '!busy && saved.work_id==='+JSON.stringify(extra),'project opens on selected additional work');
+  await openMenu();
+  await click(page,'[data-work-id="'+initial+'"]');
+  await ready(page,'!busy && saved?.work_id===initialWork','exempt original work');
+  await selectPlan();
+  await openMenu();
+  await click(page,'[data-work-id="'+extra+'"]');
+  await ready(page,'!busy && saved?.work_id==='+JSON.stringify(extra),'return to additional work');
   const goal='Keep the revised source and the original.';
   await fill(page,{'#goal':goal});
   const {root:doc}=await page.send('DOM.getDocument');
@@ -125,6 +147,10 @@ async function checkArchiveAndStorage(page, db, name) {
   await page.send('DOM.setFileInputFiles',{nodeId,files:[source]});
   await ready(page,'!busy && selectedFiles.length===1','newly selected file');
   const draft=await page.eval('selectedFiles');
+  await click(page,'#set-continuing-plan');
+  assert(await page.eval('dirty && document.querySelector("#status.read-error") && '+
+    'document.querySelector("meta[name=continuation-work]").content===initialWork'));
+  assert.deepEqual(await page.eval('selectedFiles'),draft);
   // Change only the policy of this disposable, single-author fixture after
   // the tab has started a save draft. Restore that exact policy afterwards.
   const profile=await db.prepare('SELECT profile, storage_bytes, reserve_bytes, bytes_used FROM web_planning_beta_usage').first();
@@ -139,9 +165,27 @@ async function checkArchiveAndStorage(page, db, name) {
   } finally { await setLimit(profile.storage_bytes); }
   await click(page,'#save');
   await ready(page,'!busy && saved.revision===2 && accountUsage.storage.remaining>0','retained draft can be saved');
+  // A later authorized edit can change the server while the confirmation
+  // is open. Reading the newer listing must not silently retarget the dialog.
+  await click(page,'#work-archive');
+  const newer=await page.eval(`(async()=>{
+    const material=draft();material.definition.goal='The source needs another check.';
+    const {ticket}=await api('/api/work/'+work+'/ticket',{expected:binding(saved),...material});
+    return (await api('/api/work/'+work+'/save',{ticket,...material})).saved.fingerprint;
+  })()`);
+  await click(page,'#archive-confirm');
+  await ready(page,'!busy && document.querySelector("#status.read-error") && saved.revision===2','stale archive refused');
+  await openMenu();
+  await click(page,'#refresh-list');
+  await archiveControl(page,'#work-archive');
+  assert(await page.eval('saved.revision===2 && !readOnlyWork() && document.querySelector("#status.read-error")'));
+  await click(page,'#refresh-work');
+  await ready(page,'!busy && saved.revision===3','newer revision explicitly opened');
+  assert.equal(await page.eval('saved.fingerprint'),newer);
   const before=await page.eval('({basis:saved.fingerprint,bytes:accountUsage.storage.used})');
   await archiveControl(page,'#work-archive');
   assert(await page.eval('accountUsage.works.used===0 && !document.querySelector("#save").checkVisibility()'));
+  assert.match(await readText(page,'[data-owner-resume]'),/owner/i);
   await click(page,'#saved-context');
   await ready(page,'!busy && document.querySelector("#context-view [data-file-url]")','archived file remains accessible');
   assert.equal(await page.eval('document.querySelector("#context-view [data-fingerprint]").dataset.fingerprint'),before.basis);

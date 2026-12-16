@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { canonical, headBinding, reference, hash } from '../apps/web_planning/src/contract.ts';
 import { manageReturnPublication } from '../apps/web_planning/src/return-publication.ts';
-import { projectBindings, projectInput, projectOk as ok, projectSession } from './web-planning-project-checks.mjs';
+import { fixtureBetaProject, projectBindings, projectOk as ok, projectSession } from './web-planning-project-checks.mjs';
 import { participantClient } from './web-planning-participation-checks.mjs';
 
 const sha = b => 'sha256:' + createHash('sha256').update(b).digest('hex');
@@ -23,8 +23,8 @@ const wrong=file('corrected.md','Different, unapproved bytes.\n');
 export async function checkReturnPublication({start,passed}) {
   const bindings=projectBindings(), otherReader='other-publication-reader@example.test';
   bindings.PROJECT_ADMITTED_EMAILS=JSON.stringify([bindings.LOCAL_PARTICIPANT_LOGIN,otherReader]);
-  const server=await start('return-publication',{bindings}), entry=await projectSession(server,'A');
-  const {project}=await ok(entry,'/api/projects',projectInput('A'));
+  const server=await start('return-publication',{bindings});
+  const {project}=await fixtureBetaProject(server,'A');
   const owner=await projectSession(server,'A',project), recipient=server.env.LOCAL_PARTICIPANT_LOGIN;
   const route=(id,part)=>'/api/work/'+id+'/'+part;
   async function work(goal,existing){
@@ -157,6 +157,22 @@ export async function checkReturnPublication({start,passed}) {
   assert.equal((await owner.request(full.publish+'delegate',full.delegate)).status,409);
   assert.equal((await ok(owner,route(full.dest.work_id,'history'))).revisions.length,1);
   passed('the owner can recover and explicitly revoke an older full-destination mandate, with no delivery or implicit cancellation');
+
+  const capped=await make({past:true});
+  const policy=await server.db.prepare("SELECT * FROM web_planning_beta_policy WHERE profile='free'").first();
+  await server.db.prepare("UPDATE web_planning_beta_policy SET storage_bytes=1,reserve_bytes=0 WHERE profile='free'").run();
+  const limited={status:'pending',mandate_id:capped.delegate.operation_id,version:1,reason:'beta_storage_limit',
+    revocation:{request:capped.request,expected_version:1}};
+  assert.deepEqual(await ok(owner,capped.publish+'delegate',capped.delegate),limited);
+  assert.deepEqual(await capped.resume(),limited);
+  assert.deepEqual(await ok(owner,capped.publish+'delegate',capped.delegate),limited);
+  const revokedAtLimit=await ok(owner,capped.publish+'revoke',{...limited.revocation,operation_id:randomUUID()});
+  assert.equal(revokedAtLimit.status,'revoked');
+  await server.db.prepare("UPDATE web_planning_beta_policy SET storage_bytes=?,reserve_bytes=? WHERE profile='free'")
+    .bind(policy.storage_bytes,policy.reserve_bytes).run();
+  assert.equal((await capped.resume()).status,'revoked');
+  assert.deepEqual((await ok(owner,route(capped.dest.work_id,'history'))).revisions,[capped.dest]);
+  passed('a confirmed member storage refusal returns the durable pending mandate and revocation, without delivering an edition or receipt');
 
   // Change state after the verified reads, at the destination batch, against real D1.
   async function race(change,options={},expectedStatus='pending') {

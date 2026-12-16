@@ -4,6 +4,7 @@ import { escape } from './page';
 import { workspaceHeader, workspaceHeading, type WorkspaceEntry } from './workspace-home';
 
 export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,received='',other=''){
+  const managed=a.betaAuthor||a.betaPortfolio;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${escape(csrf)}"><title>Your workspace · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><script src="/projects.js" defer></script></head><body>
   <a class="skip" href="#workspace-projects">Skip to your projects</a>${workspaceHeader(a.signout,entry,true)}
   ${a.local?'<p class="local-banner">Disposable controlled identities · not hosted independent-user adoption</p>':''}
@@ -12,19 +13,21 @@ export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,recei
   <section aria-labelledby="workspace-projects">
   <div class="project-heading"><h2 id="workspace-projects" tabindex="-1">Your projects</h2>
     ${entry.accountOverview?'<a href="/account/overview#heading-owned">Find the latest save in each project</a>':''}</div>
-  ${a.betaAuthor?'<div id="project-usage" hidden></div>':''}
+  ${managed?'<div id="project-usage" hidden></div>':''}
   <p id="project-status" tabindex="-1" role="status" aria-live="polite"></p>
   <form id="project-filter" role="search" aria-label="Your projects" hidden>
     <label for="project-query">Find a project by name
       <input id="project-query" type="search" aria-controls="projects" maxlength="120" autocomplete="off"></label>
-    ${a.betaAuthor?`<label id="project-state-label" hidden>Show projects
+    ${managed?`<label id="project-state-label" hidden>Show projects
       <select id="project-state" aria-controls="projects"><option value="">All</option><option value="active">Active</option><option value="archived">Archived</option></select>
     </label><button type="submit" id="find-projects" hidden>Find projects</button>
-    <button id="start-project" type="button" class="primary" hidden>New project</button>`:''}
+    <button id="start-project" type="button" class="primary" hidden>${a.betaAuthor?'New project':'New private project'}</button>`:''}
     <p id="project-matches" class="hint" role="status"></p>
   </form>
   <ul id="projects"></ul><button id="projects-more" hidden>More projects</button><button id="projects-refresh">Refresh projects</button>
   <details id="project-creation"${a.betaAuthor?' hidden':''}><summary>${a.betaAuthor?'Create your private project':'Create a continuing project'}</summary>
+  ${a.betaAuthor&&a.lifecycle?'<p>The first work is saved with this project and uses no additional work slot.</p>':''}
+  ${a.betaPortfolio&&!a.betaAuthor?'<p>A private project created here is separate from your beta projects and uses no beta slots.</p>':''}
   <p>Start with a short plan. It stays in this web workspace. You can revise it later or add separate work. No model or collaborator is required.</p>
   <form id="project-create"><fieldset id="project-fields">
   <details id="project-templates"><summary>Use a template</summary>

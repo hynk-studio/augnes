@@ -2,7 +2,7 @@ import { managedWorkPage, type ArchiveFilter } from './beta-lifecycle';
 import type { Access } from './access';
 import type { Connection } from './mcp-connections';
 import { publicationWriteBindings, publicationWriteGate, recordPublication, type PublicationGate } from "./publication-gate";
-import { projectWorkListItem, listEnvelope } from "./work-list";
+import { checkedWorkPage, projectWorkListItem, listEnvelope } from "./work-list";
 import { SCENE_FILE, validateSceneHistory } from "./scene-contract";
 import { Buffer } from "node:buffer";
 import { FILE_LIMIT, HISTORY_FILES, type FileInventory, decodeFile, digestBytes, exportFiles, historyFiles, verifiedBodies, type FileBody, type FileEntry } from "./files";
@@ -246,12 +246,7 @@ export async function listWorkIds(s: Store, cursor: string) {
     SELECT id AS work_id,n,(SELECT COUNT(id) FROM page WHERE n>0) AS count FROM page
     WHERE id IS NOT NULL ORDER BY n`)
     .bind(cursor,s.workspace_id,s.project_id).all<{ work_id: string; n:number; count:number }>();
-  // The seed row is also the completeness witness, including on an empty page.
-  const [seed,...ids]=rows.results;
-  if(!seed || seed.n!==0 || seed.work_id!==cursor || seed.count!==ids.length || ids.length>11 ||
-    ids.some((row,i)=>row.n!==i+1 || !UUID.test(row.work_id) || row.work_id<=(i?ids[i-1].work_id:cursor)))
-    fail("history_observation_incomplete",503);
-  return ids;
+  return checkedWorkPage(rows.results,cursor);
 }
 export async function listWork(s: Access, cursor: string, state:ArchiveFilter='',current='') {
   const page=s.lifecycle ? await managedWorkPage(s,cursor,state,current) : undefined;

@@ -20,7 +20,7 @@ import participantRecoveryClient from "./participation-recovery.js.txt?raw";
 import participantJournal from "./participation-journal.js.txt?raw";
 import participantClient from "./participation-client.js.txt?raw";
 import participantTools from "./participation-tools.js.txt?raw";
-import { archiveFilter, changeArchive, workState } from './beta-lifecycle';
+import { archiveFilter, changeArchive, selectContinuingPlan, workState } from './beta-lifecycle';
 import betaUsageClient from './beta-usage.js.txt?raw';
 import projectsClient from './projects-client.js.txt?raw';
 import { projectEntryPage } from './project-entry';
@@ -510,7 +510,10 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/api/project/continuation'&&!url.search){
         if(!access.continuationWork)fail('project_continuation_unavailable',404);
         const chain=await readWork(access,access.continuationWork);if(!chain.length)fail('project_continuation_unavailable',404);
-        return json({saved:chain.at(-1),...await ownerResume(access,chain),...releaseWaitCount(chain)});
+        const present=await ownerResume(access,chain);
+        if(present.continuation_work_id!==undefined && present.continuation_work_id!==chain[0].work_id)
+          fail('refresh_required',409);
+        return json({saved:chain.at(-1),...present,...releaseWaitCount(chain)});
       }
       if(path==="/api/works/search") {
         if([...url.searchParams.keys()].some(k=>k!=="q"&&k!=="cursor") || url.searchParams.getAll("q").length!==1 ||
@@ -590,6 +593,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
+    if(path==='/api/project/continuation')return json(await selectContinuingPlan(access,input));
     const archive=path.match(/^\/api\/work\/([a-f0-9-]{36})\/archive$/);
     if(archive){
       const result=await changeArchive(access,access.project_id,archive[1],input);

@@ -85,6 +85,11 @@ function enrollmentLimit(env:Environment):number {
   return Number(env.BETA_AUTHOR_LIMIT);
 }
 
+// A removed membership can leave retained private work and historic grants.
+// A fresh sign-up must never reattach them to a new public membership.
+const noHistoricalBinding=`NOT EXISTS(SELECT 1 FROM web_planning_workspace
+  WHERE workspace_id=? AND owner_login_hash=? AND creation_key GLOB 'beta:*')
+  AND NOT EXISTS(SELECT 1 FROM web_planning_beta_portfolio WHERE workspace_id=? AND principal_hash=?)`;
 const configuredPolicy = `EXISTS(SELECT 1 FROM web_planning_beta_ready
     JOIN web_planning_beta_default d ON d.singleton=1 JOIN web_planning_beta_policy p ON d.profile=p.profile)`;
 
@@ -116,7 +121,11 @@ export async function betaEnrollment(env:Environment, db:Database, principalHash
         AND slot.principal_hash=b.principal_hash AND ${currentBetaPrimary}` : ''}
     WHERE b.workspace_id=? AND b.principal_hash=?`).bind(env.WORKSPACE_ID,principalHash)
     .first<{project_id:string|null;second_id?:string|null;can_create_second?:number}>();
-  if (!member) return {status:await newRequesterStatus(env,db),projectId:null};
+  if (!member) {
+    if(source==='web_planning_beta_projects' && !await db.prepare('SELECT 1 WHERE '+noHistoricalBinding)
+      .bind(env.WORKSPACE_ID,principalHash,env.WORKSPACE_ID,principalHash).first())return {status:'paused',projectId:null};
+    return {status:await newRequesterStatus(env,db),projectId:null};
+  }
   return {status:'enrolled',projectId:member.project_id,
     ...(member.second_id ? {secondProjectId:member.second_id} : {}),
     ...(source==='web_planning_beta_project_bindings' && member.can_create_second ? {secondProjectAvailable:true as const} : {})};
@@ -131,9 +140,10 @@ export async function enrollBetaAuthor(env:Environment, db:Database, principalHa
     // visitors. Retrying an already admitted subject spends no second seat.
     await db.prepare(`INSERT INTO web_planning_beta_author (workspace_id,principal_hash)
       SELECT ?,? WHERE (SELECT count(*) FROM web_planning_beta_author WHERE workspace_id=?) < ?
-        AND ${schema.version===7 ? configuredPolicy : 'EXISTS(SELECT 1 FROM web_planning_schema WHERE version=6)'}
+        AND ${schema.version===7 ? configuredPolicy+' AND '+noHistoricalBinding : 'EXISTS(SELECT 1 FROM web_planning_schema WHERE version=6)'}
       ON CONFLICT(workspace_id,principal_hash) DO NOTHING`)
-      .bind(env.WORKSPACE_ID,principalHash,env.WORKSPACE_ID,limit).run();
+      .bind(env.WORKSPACE_ID,principalHash,env.WORKSPACE_ID,limit,
+        ...(schema.version===7?[env.WORKSPACE_ID,principalHash,env.WORKSPACE_ID,principalHash]:[])).run();
   }
   return betaEnrollment(env,db,principalHash);
 }

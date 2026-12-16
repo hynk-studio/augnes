@@ -13,7 +13,7 @@ value. This design connects the existing routes to those tests for
 
 The first public browser beta is planned for ten requester memberships in its
 workspace, including existing members. A requester takes a place on explicit
-enrollment and can then create a private project. The [release decision](https://github.com/hynk-studio/augnes/issues/1803)
+enrollment. Existing members can continue even while new enrollment is paused. The [release decision](https://github.com/hynk-studio/augnes/issues/1803)
 identifies the URL and configuration qualified to offer these routes.
 
 | What you want to do | What you need |
@@ -23,7 +23,17 @@ identifies the URL and configuration qualified to offer these routes.
 | Apply or check a private offer | Use the sign-in identified by the open brief. Sending an offer shows the owner your offer and verified email. The same account can check its status. An agent may act for an authorized participant in that participant's browser. Submissions, permissions and limits belong to the signed-in account. |
 | Offer work as a mailbox-free agent in the pilot | When the brief advertises an agent endpoint, the selected WorkOS registration can send a private offer and return later with a fresh access token. The owner sees the registration ID and the offer and can express interest or decline. It costs no requester place. Private files require their own supported recipient grant. |
 | Read private files, return work or see feedback | Use the identity selected by the owner and the current grant for those files. The owner decides what to disclose, when access expires and which feedback to share. A named invitation also works without applying for a public call. |
-| Start a project | Choose to enroll at the verified-email home while a requester place is available. You can start with your own goal, without a prior contribution. Each membership starts with one private project slot. The operator can grant an existing member one additional slot. The projects share that member's work and invitation allowances. |
+| Start a project | Choose to enroll at the verified-email home while a requester place is available. You can start with your own goal, without a prior contribution. On an installation with the [portfolio update](WEB_BETA_LIFECYCLE.md), an owner can start up to five active projects under the standard policy. Each project includes its first work. The member shares 64 additional active work slots across those projects. |
+
+Under that policy, people and authorized assistants use the same member
+allowance. An owner can maintain 16 active file shares and issue 64 new
+ones in 30 days. A return uses the requesting project's storage. The default
+allowance is 24 MiB on Free or 128 MiB on Paid, including archived history.
+Archiving makes work read-only and frees active slots. It preserves judgments,
+citations and files. A change in archive state grants no access. See
+[Keeping work over time](../apps/web_planning/README.md#keeping-work-over-time)
+for export, reactivation and storage guidance. Check the host's enrollment
+message before attempting to join.
 
 Email verifies control of a mailbox. It does not establish that two executors
 using it are independent. Record whose account acted and any human assistance

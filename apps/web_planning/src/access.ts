@@ -29,7 +29,7 @@ export function participantToolSession(env:Environment, principal:Principal, gra
 }
 export type Access = Store & { env: Environment; local: boolean; signout: string; recipientHash?: string;
   principalHash: string; ownerHash?: string; projectEntry?: true; projectName?: string; continuationWork?: string | null; successorId?: string;
-  betaAuthor?: true; lifecycle?: true; publicParticipant?: true };
+  betaAuthor?: true; betaPortfolio?: true; betaProject?: true; lifecycle?: true; publicParticipant?: true };
 export interface Ticket { kind: "save"; workspace_id: string; project_id: string; author_ref: string;
   work_id: string; request_key: string; expected: Binding; expires: number; payload_fingerprint?: string; draft_fingerprint?: string }
 const loginPattern = /^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/;
@@ -238,7 +238,13 @@ export async function authorize(request: Request, env: Environment, principal: P
     signout:signoutPath(principal),...(publicAuthor?{betaAuthor:true as const}:{})};
   if(projectEntry){
     if(!multi)refuse('entry_disabled','access_denied',403);
-    return {...common,workspace_id:env.WORKSPACE_ID,project_id:env.PROJECT_ID,author_ref:env.AUTHOR_REF,projectEntry:true};
+    // A private owner may also hold a public beta membership. This controls
+    // visibility of its meter only, never admission or the creation route.
+    const portfolio=common.lifecycle && !publicAuthor && await env.DB.prepare(
+      'SELECT 1 FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
+      .bind(env.WORKSPACE_ID,common.principalHash).first();
+    return {...common,workspace_id:env.WORKSPACE_ID,project_id:env.PROJECT_ID,author_ref:env.AUTHOR_REF,projectEntry:true,
+      ...(portfolio?{betaPortfolio:true as const}:{})};
   }
   if(successor){
     if(!multi||![6,7].includes(schema.results[0].version)||!UUID.test(successor))fail('continuation_unavailable',403);
@@ -267,12 +273,15 @@ export async function authorize(request: Request, env: Environment, principal: P
       recipientHash:common.principalHash,...(publicGrant?{publicParticipant:true as const}:{})};
   }
   if(multi && selection && selection!==env.PROJECT_ID){
-    const row=await env.DB.prepare(`SELECT w.* FROM web_planning_workspace w
+    const row=await env.DB.prepare(`SELECT w.*${common.lifecycle ? `,EXISTS(
+        SELECT 1 FROM web_planning_beta_projects p WHERE p.workspace_id=w.workspace_id
+          AND p.project_id=w.project_id AND p.principal_hash=w.owner_login_hash) AS beta_project` : ''}
+      FROM web_planning_workspace w
       WHERE w.workspace_id=? AND w.project_id=? AND w.owner_login_hash=? ${betaWorkspace}`)
       .bind(env.WORKSPACE_ID,selection,common.principalHash).first<Record<string,any>>();
     if(!row)refuse('project_scope','access_denied',403);
     return {...common,workspace_id:row.workspace_id,project_id:row.project_id,author_ref:row.author_ref,ownerHash:row.owner_login_hash,
-      projectName:row.name,continuationWork:row.continuation_work_id};
+      projectName:row.name,continuationWork:row.continuation_work_id,...(row.beta_project?{betaProject:true as const}:{})};
   }
   if(!participant && (selection&&selection!==env.PROJECT_ID || login(principal.login)!==login(env.OWNER_EMAIL)))refuse('project_scope','access_denied',403);
   let owners=await env.DB.prepare("SELECT singleton,workspace_id,project_id,author_ref,owner_login_hash FROM web_planning_workspace WHERE singleton=1").all<Record<string,unknown>>();

@@ -419,14 +419,31 @@ try {
       assert.equal(await betaSchemaReady(server.db), true);
       assert.equal((await send('/?project='+second.project.project_id,newOwner)).status,200);
       assert.equal((await send('/participate/'+secondInvitation.grant.id,newRecipient)).status,200);
-      assert((await (await send('/file-requests',newRecipient)).text()).includes(secondInvitation.grant.id) ||
-        (await (await send('/',newRecipient)).text()).includes('/file-requests?cursor='));
+      const page=await (await send('/file-requests',newRecipient)).text();
+      const more=page.match(/href="(\/file-requests\?cursor=[a-f0-9-]{36})"/)?.[1];
+      assert(more);
+      const remaining=await (await send(more,newRecipient)).text();
+      assert((page+remaining).includes('/participate/'+secondInvitation.grant.id));
       assert.equal((await projectOk(await projectSessionFor(newOwner),'/api/projects')).usage,null);
     } finally {
       await server.db.prepare(definition.sql).run();
     }
   }
   console.log('beta access: incomplete quota migrations preserve ordinary private invitations and shared work; existing links survive while both bound beta projects refuse new grants');
+  // A lost or withdrawn membership keeps the underlying history. An old
+  // enrollment form cannot reattach that portfolio or its recipient links.
+  await server.db.batch(['beta_override','beta_author'].map(table=>
+    server.db.prepare('DELETE FROM web_planning_'+table+' WHERE workspace_id=? AND principal_hash=?')
+      .bind(created.project.workspace_id,hash(ownerEmail))));
+  assert.equal(await countMembers(),2);
+  assert.equal((await first()).status,409);
+  assert.equal(await countMembers(),2);
+  assert.equal((await send('/?project='+second.project.project_id,newOwner)).status,403);
+  assert.equal((await send('/participate/'+secondInvitation.grant.id,newRecipient)).status,403);
+  assert(!(await (await send('/',newOwner)).text()).includes('id="beta-enroll"'));
+  assert.equal(await server.db.prepare('SELECT count(*) AS n FROM web_planning_beta_portfolio WHERE principal_hash=?')
+    .bind(hash(ownerEmail)).first('n'),2);
+  console.log('A removed member cannot recover old public privileges or grants by resubmitting a registration');
 } finally {
   await server.close();
 }

@@ -214,9 +214,12 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #work-usage a { display: inline-block; padding-block: .2rem; }
 /* Archiving never hides acknowledgements, access records, exact downloads,
    history or erasure. A late read also leaves local drafts in view. */
-#editor[data-archived] :is([data-work-edit]:not(details),.record-editor > button,#exchange-new,
-    #branch-open,#incorporation-preview,#reassessment-save,#return-commit,#save,#other-history) { display: none; }
-#editor[data-archived]:not([data-keep-draft]) :is(details[data-work-edit],[data-jump="edit-title"],[data-jump="files-title"],
+#main:has(#editor[data-archived]) #search-view :is(button,p)[data-work-edit],
+#main:has(#editor[data-archived]:not([data-keep-draft])) #search-view details[data-work-edit],
+#editor[data-archived] :is(button[data-work-edit],p[data-work-edit],.record-editor > button,#exchange-new,
+    #news-watch-context button,#news-sentence-apply,#news-sentence-save,[data-release-evidence],
+    #branch-open,#incorporation-preview,#reassessment-save,#return-commit,#exchange-submit,#save,#other-history) { display: none; }
+#editor[data-archived]:not([data-keep-draft]) :is([data-work-edit],[data-jump="edit-title"],[data-jump="files-title"],
     #work-form,#return-fields,#reassessment-fields,#release-wait-compose,#branch-form,
     #target-review,#material-choices,#file-review,[for="comparison-rationale"],#comparison-rationale,
     [for="comparison-next"],#comparison-next,#directions > p:first-of-type) { display: none; }

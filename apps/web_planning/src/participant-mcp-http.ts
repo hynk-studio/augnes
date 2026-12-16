@@ -1,3 +1,4 @@
+import { betaQuotaRefusal } from './beta-enrollment';
 import { boundedDatabase } from './store';
 import { checkConnection } from './mcp-connections';
 import { createMcpHandler, INVALID_PARAMS, ProtocolError, Server } from '@modelcontextprotocol/server';
@@ -11,6 +12,9 @@ import {
 import { participantMcpTools } from './participant-mcp-tools';
 
 function operationRefusal(error: unknown, receiptLookup: boolean): Refusal {
+  // Only a confirmed rejection after the normal participant checks can
+  // identify a capacity refusal. Never disclose the owner's usage or limits.
+  if (!receiptLookup && betaQuotaRefusal(error)==='beta_storage_limit')return new Refusal('beta_storage_limit',409);
   if (error instanceof Refusal) {
     if (!receiptLookup && ['refresh_required', 'altered_replay', 'exchange_already_answered', 'conflict',
       'unsupported_text_file', 'unsupported_text_encoding', 'invalid_text_position', 'invalid_relation_text'].includes(error.code))
