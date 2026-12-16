@@ -67,8 +67,18 @@ async function checkReadingNavigation(page, origin) {
       await selected(other,'note');
       await click(page,'.record-annotation details[open] a');
       await selected(other,'observation');
-      await click(page,'.record-annotation details:has(#note-'+id+') summary');
+      // The reader can open a closed note at the bottom of the viewport.
+      // Check the actual note, since :target can still identify the old row.
+      const summary = '.record-annotation details:has(#note-'+id+') summary';
+      await page.eval(`document.querySelector('${summary}').scrollIntoView({block:'end'})`);
+      await click(page,summary);
       await selected(id,'note');
+      assert(await page.eval(`(() => {
+        const bar = document.querySelector('.study-nav')?.getBoundingClientRect();
+        const top = document.querySelector('${summary}').getBoundingClientRect().top;
+        return top >= (bar?.top === 0 ? bar.bottom : 0) &&
+          document.querySelector('#note-${id}').getBoundingClientRect().bottom <= innerHeight + 1;
+      })()`), 'the chosen explanation is readable above the fold');
     }
   }
   await page.send('Emulation.setDeviceMetricsOverride',{width:1366,height:900,deviceScaleFactor:1,mobile:false});

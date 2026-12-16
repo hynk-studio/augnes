@@ -22,6 +22,15 @@ const navigation = `(() => {
         else pair.row.removeAttribute('aria-current');
       }
     }
+    // Opening one note folds the preceding one. Native fragment scrolling
+    // and history restoration can still refer to the earlier layout.
+    function reveal(pair, target) {
+      const start = target === pair.note ? pair.panel.querySelector('summary') : target;
+      const bar = document.querySelector('.study-nav')?.getBoundingClientRect();
+      const inset = bar?.top === 0 ? bar.bottom : 0;
+      if (start.getBoundingClientRect().top < inset || target.getBoundingClientRect().bottom > innerHeight)
+        start.scrollIntoView({block:'start'});
+    }
     const initial = find('#observation-' + spread.dataset.initial);
     const restore = () => show(find(location.hash) || (!location.hash && initial));
     show(find(location.hash) || initial);
@@ -45,8 +54,13 @@ const navigation = `(() => {
       // reader's selection and Explore return information on the new entry.
       try { history.pushState(history.state, '', '#' + pair.note.id); }
       catch { /* The normal evidence links still work. */ }
+      reveal(pair, pair.note);
     });
-    window.addEventListener('hashchange', restore);
+    window.addEventListener('hashchange', () => {
+      restore();
+      const pair = find(location.hash);
+      if (pair) reveal(pair, location.hash === '#' + pair.note.id ? pair.note : pair.row);
+    });
     window.addEventListener('pageshow', event => { if (event.persisted) restore(); });
   }
 
