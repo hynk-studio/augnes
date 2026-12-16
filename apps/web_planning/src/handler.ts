@@ -147,7 +147,7 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
   if(request.method==='GET') {
     const state=await ownerListing(access);
     if(selected)await ownedPublication(access,selected.work,selected.publication);
-    return new Response(listingPage(access,csrf,state,undefined,selected?.publication),{headers:formHeaders});
+    return new Response(listingPage(access,csrf,state,undefined,selected?.publication,(await workState(access,''))?.project_archived),{headers:formHeaders});
   }
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')
     fail('invalid_form',415);
@@ -157,12 +157,19 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
   try {
     await saveListing(access,input);
   } catch(e) {
+    const archived=betaQuotaRefusal(e)==='beta_project_archived';
+    if(archived) {
+      const current=await ownerListing(access);
+      const feedback={kind:'conflict' as const,message:'This project was archived before publication. Copy your unsaved entry below before leaving this page.',
+        draft:input.listing??undefined};
+      return new Response(listingPage(access,csrf,current,feedback,undefined,true),{status:409,headers:formHeaders});
+    }
     if(!(e instanceof Refusal) || ![400,409,422].includes(e.status)) throw e;
     const current=await ownerListing(access);
     const conflict=e.status===409 || current.revision!==input.revision;
     const feedback={kind:conflict?'conflict' as const:'validation' as const,message:listingErrorMessage(conflict?'listing_changed':e.code),
       draft:input.listing??undefined};
-    return new Response(listingPage(access,csrf,current,feedback),{status:conflict?409:e.status,headers:formHeaders});
+    return new Response(listingPage(access,csrf,current,feedback,undefined,(await workState(access,''))?.project_archived),{status:conflict?409:e.status,headers:formHeaders});
   }
   return new Response(null,{status:303,headers:{...headers,Location:'/project-listing/'+access.project_id}});
 }

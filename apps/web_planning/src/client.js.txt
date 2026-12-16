@@ -598,6 +598,8 @@ function presentLifecycle(){
   $('editor').toggleAttribute('data-keep-draft',retain);
   $('return-heading').textContent=archived?'Returned file and decisions':'Use a returned file';
   $('reassessment-heading').textContent=archived?'Recorded use':'Reconsider this use';
+  if($('manage-listing'))$('manage-listing').textContent=projectArchived?'View public listing':'Manage public listing';
+  if($('manage-continuation'))$('manage-continuation').textContent=archived?'View sharing history':'Share this saved work';
   if($('manage-publication'))$('manage-publication').textContent=archived?'View public requests':'Manage public requests';
   for(const inspect of document.querySelectorAll('[data-reconsider]'))
     inspect.textContent=archived?'Inspect current use':'Reconsider current use';

@@ -4,11 +4,20 @@ const scope={workspace_id:meta('workspace'),project_id:meta('project')},id=meta(
 const root=manage?'/api/work/'+id+'/continuation':'/api/continuation/'+id;
 const pointer='augnes-continuation-pending:'+scope.project_id+':'+id+':'+manage;
 let current=null,busy=false,lost=false,pending=null,cursor=null,confirmedAbsent=false;
+let archiveKind='',sharingDraft=false;
 const questionRecipients=new Map();
 const status=text=>{$('status').textContent=text;};
 function controls(){
   if(manage){
-    const frozen=busy || !current || (!!pending && !confirmedAbsent);
+    const archived=!!archiveKind;
+    const frozen=archived || busy || !current || (!!pending && !confirmedAbsent);
+    $('sharing-title').textContent=archived?'Sharing history':'Share this work';
+    $('sharing-archive').hidden=!archived;
+    $('sharing-archive').textContent=archived?'Archived · Read only. '+betaUI.messages[archiveKind]+
+      ' You can inspect earlier sharing and check pending requests.'+
+      (sharingDraft?' Your input stays in this tab. Reactivate, then choose Read current work.':''):'';
+    $('sharing-options').hidden=(!current||archived)&&!sharingDraft;
+    $('grant-submit').hidden=$('question-save').hidden=archived;
     $('grant-fields').disabled=$('grant-submit').disabled=frozen || !!pending?.question_key;
     $('question-fields').disabled=frozen || !!pending?.grant_id;
     $('grant-reconcile').hidden=!pending;
@@ -36,7 +45,11 @@ async function scopedResponse(path,body){
     if($('grants'))$('grants').replaceChildren();if($('limits'))$('limits').textContent='';
     throw Error('Access ended. Private content was cleared; a pending operation remains unresolved.');
   }
-  if(!r.ok){const value=await r.json();throw Error(value.error??'storage_unavailable');}
+  if(!r.ok){
+    const value=await r.json();
+    if(manage&&['beta_project_archived','beta_work_archived'].includes(value.error))archiveKind=value.error;
+    throw Object.assign(Error(value.error??'storage_unavailable'),{httpStatus:r.status});
+  }
   return r;
 }
 async function api(path,body){
@@ -435,6 +448,7 @@ function show(value){
 async function read(savedQuestionKey){
   const value=manage?await api('/api/work/'+id+'/history'):await api(root);
   if(savedQuestionKey&&!value.revisions.some(row=>row.request_key===savedQuestionKey))throw Error('Question not visible yet.');
+  if(manage)archiveKind=value.project_archived?'beta_project_archived':value.archived?'beta_work_archived':'';
   show(manage?{saved:value.revisions.at(-1),history:value.revisions,follow_up_questions:value.follow_up_questions}:value);
 }
 // Keep all loaded recipient pages. A question edit changes the citation,
@@ -470,18 +484,47 @@ async function grants(more=false){
 }
 function remember(value){sessionStorage.setItem(pointer,JSON.stringify(value));pending=value;controls();}
 function clearPending(){sessionStorage.removeItem(pointer);pending=null;controls();}
-async function run(fn){if(busy||lost)return;busy=true;controls();try{await fn();}catch(e){status(e.message);}finally{busy=false;if(!lost)controls();}}
+// A refused fresh operation has no prior uncertain outcome. A refused
+// retry must keep the original locator until a read confirms its result.
+async function saveWithLocator(path,locator,body){
+  const retry=!!pending;
+  if(manage)sharingDraft=true;
+  confirmedAbsent=false;remember(locator);
+  if(locator.question_key)drawQuestionLinks();
+  try{await api(path,body);}
+  catch(error){
+    if(!retry&&error.httpStatus===409&&Object.hasOwn(betaUI.messages,error.message)){
+      clearPending();if(locator.question_key)drawQuestionLinks();
+    }
+    throw error;
+  }
+  clearPending();
+}
+async function run(fn){
+  if(busy||lost)return;
+  busy=true;controls();
+  try{await fn();}
+  catch(e){
+    if(!Object.hasOwn(betaUI.messages,e.message)){status(e.message);return;}
+    const recipient=e.message==='beta_storage_limit'?'There is not enough space for this update. Ask the owner to make room.':
+      e.message==='beta_quota_unavailable'?'Storage availability could not be confirmed. Try reading the work again.':
+      'This work is read only. Ask the owner before trying to save an update.';
+    status((manage?betaUI.messages[e.message]:recipient)+' Your input stays in this tab.'+
+      (pending?' Check the pending request before trying again.':''));
+    $('status').focus();
+  }finally{busy=false;if(!lost)controls();}
+}
 $('refresh').onclick=()=>run(async()=>{await read();if(manage)await grants();status(pending?'Read current work. Reconcile the pending operation before another write.':'Current work read.');});
 if(manage){
+  $('sharing-options').oninput=()=>{sharingDraft=true;};
   $('question-previous').onchange=()=>fillQuestion(current.follow_up_questions?.find(q=>recordNoteHash(q.ref)===$('question-previous').value));
   $('question-revision').onchange=()=>questionSources('');
   $('question-form').onsubmit=e=>{e.preventDefault();run(async()=>{
-    if(!current || pending && (!pending.question_key || !confirmedAbsent))return;
+    if(archiveKind||!current || pending && (!pending.question_key || !confirmedAbsent))return;
     const key=pending?.question_key??crypto.randomUUID(),follow_up=followUpInput();
     const expected={revision:current.saved.revision,fingerprint:current.saved.fingerprint};
-    confirmedAbsent=false;remember({question_key:key});drawQuestionLinks();
-    await api(root+'/question',{request_key:key,expected,follow_up});
-    clearPending();$('question-previous').value='';fillQuestion(null);
+    await saveWithLocator(root+'/question',{question_key:key},{request_key:key,expected,follow_up});
+    $('question-previous').value='';fillQuestion(null);
     current=null;controls();
     try{await read(key);status('Follow-up question saved. Check the recipient and question revision before sharing a link.');}
     catch(error){if(lost)throw error;status('Question saved. Read current work to reopen it.');}
@@ -491,11 +534,11 @@ if(manage){
     $('update-allowance').hidden=reading;$('max-updates').disabled=reading;
   };
   $('grant-form').onsubmit=e=>{e.preventDefault();run(async()=>{
-    if(pending?.question_key)return;
+    if(archiveKind||!current||pending&&(!confirmedAbsent||!pending.grant_id))return;
     const body={grant_id:pending?.grant_id??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},recipient:$('recipient').value,
       obligation:$('obligation').value,expires:new Date($('expires').value).getTime(),max_updates:$('grant-permission').value==='read-only'?0:Number($('max-updates').value),confirm:'share-this-work-history'};
     // Keep one operation key through reconciliation; retain no recipient or private obligation.
-    confirmedAbsent=false;remember({grant_id:body.grant_id});await api(root+'/create',body);clearPending();await grants();status('Delegation created. Share its link deliberately; the link grants nothing without the recipient sign-in.');
+    await saveWithLocator(root+'/create',{grant_id:body.grant_id},body);await grants();status('Delegation created. Share its link deliberately; the link grants nothing without the recipient sign-in.');
   });};
   $('grant-reconcile').onclick=()=>run(async()=>{
     if(pending?.question_key){
@@ -518,9 +561,10 @@ if(manage){
   $('cite-proposal').onchange=$('cite-decision').onchange=citationSelectionChanged;
   $('insert-citation').onclick=insertReviewCitation;
   $('update-form').onsubmit=e=>{e.preventDefault();run(async()=>{
+    if(!current||!current.remaining_updates||pending&&!confirmedAbsent)return;
     const body={request_key:pending?.request_key??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},report:$('report').value,next_action:$('next-action').value,...handoffInput()};
     // Retain only an operation locator across reload, never private authored text.
-    confirmedAbsent=false;remember({request_key:body.request_key});await api(root+'/save',body);clearPending();$('report').value=$('next-action').value='';clearHandoff();
+    await saveWithLocator(root+'/save',{request_key:body.request_key},body);$('report').value=$('next-action').value='';clearHandoff();
     // A failed refresh cannot erase the confirmed save or leave its text ready
     // to duplicate. Require a fresh head before preparing the next update.
     current=null;controls();

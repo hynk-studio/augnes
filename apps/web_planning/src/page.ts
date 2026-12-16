@@ -63,7 +63,7 @@ export function page(csrf:string,a:Access):string {
 const managed=a.betaAuthor||a.betaProject;
 const contents=(a.fileHistoryLimit??LEGACY_HISTORY_FILES).toLocaleString("en-US");
 const listingLink=directoryEnabled(a.env) && a.principalHash===a.ownerHash && !a.recipientHash && !a.successorId && !a.projectEntry
-  ? ` <a href="/project-listing/${escape(a.project_id)}">Manage public listing</a>` : '';
+  ? ` <a id="manage-listing" href="/project-listing/${escape(a.project_id)}">Manage public listing</a>` : '';
 return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="editor-identity" content="${editorIdentity(a)}"><meta name="csrf-token" content="${escape(csrf)}">${a.betaAuthor?'<meta name="beta-author" content="true">':''}<meta name="participation-enabled" content="${a.env.PARTICIPATION_MODE==='verified-recipient-v1'?'true':'false'}"><meta name="workspace" content="${a.workspace_id}"><meta name="project" content="${a.project_id}"><meta name="continuation-work" content="${a.continuationWork??''}"><title>Augnes · Planning workspace</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><script src="/client.js" defer></script></head>
 <body><a id="skip-work" class="skip" href="#main">Skip to work</a>
 <header><a href="/" class="wordmark" aria-label="Augnes workspace">${brandLogo}</a>

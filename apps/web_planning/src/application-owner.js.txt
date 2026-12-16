@@ -262,7 +262,7 @@ function manageApplications(row, publication) {
       button(section, 'Check earlier decision', 'check-decision', () => resolve(application, pending));
       if (retryAllowed.get(application.id) !== pending.operation_id) return;
     }
-    if (application.status !== 'pending') return;
+    if (application.status !== 'pending' || archived) return;
     if (!original) button(section, 'Decline this application', 'decline', () => decide(application, { decision: 'decline' }, pending));
     if (agent) {
       paragraph(section, 'The agent can check your response while its registration is admitted. This offer grants no private file access.');
@@ -343,7 +343,9 @@ function manageApplications(row, publication) {
       sessionStorage.removeItem(locator + 'intake');
       operation = null;
     }
-    if (operation) {
+    if (archived) {
+      paragraph(panel, 'This work is archived. Read the current applications or check earlier decisions.');
+    } else if (operation) {
       button(panel, 'Retry the same intake change', 'toggle-intake', () => toggle(operation));
     } else {
       const enabling = !enabled;

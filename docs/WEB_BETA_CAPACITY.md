@@ -36,7 +36,9 @@ Use isolated checkouts with the root and `apps/web_planning` dependencies
 installed from their lockfiles. Set `CANDIDATE` and `CONTROL` to their
 absolute roots. The control is the parent release at
 [`bdf6328b`](https://github.com/hynk-studio/augnes/commit/bdf6328b13c94ec369ffbe5e51ee13b189b86e90).
-Run from a separate output directory. These commands invoke local Wrangler
+The measured candidate is [`b5a11c64`](https://github.com/hynk-studio/augnes/commit/b5a11c64be934c50077e1a61791127ff48850299).
+Use that tree to reproduce the measured routes. Later presentation changes
+are outside this timing sample. Run from a separate output directory. These commands invoke local Wrangler
 migrations and dispose of each fixture.
 
 ```sh
@@ -84,24 +86,29 @@ costs separately. Dashes identify actions unavailable on the control.
 
 | Operation | Old calls / SQL | Old reads / writes | Old ms | New calls / SQL | New reads / writes | New ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Account | 13 / 13 | 713 / 0 | 6.7 | 14 / 14 | 617 / 0 | 7.7 |
-| Project list | 8 / 8 | 367 / 0 | 5.0 | 8 / 8 | 560 / 0 | 4.5 |
-| Owned and latest | 9 / 9 | 603 / 0 | 5.5 | 10 / 10 | 574 / 0 | 5.6 |
-| First work page | 16 / 16 | 473 / 0 | 8.9 | 18 / 18 | 720 / 0 | 9.5 |
-| Full listing | 41 / 41 | 1,478 / 0 | 25.4 | 47 / 47 | 2,471 / 0 | 26.0 |
-| Create project | 10 / 13 | 441.5 / 9 | 13.0 | 10 / 13 | 865.5 / 15 | 12.9 |
-| Create work | 14 / 15 | 631 / 6 | 10.8 | 14 / 15 | 1,712 / 12 | 11.8 |
-| Edit work | 15 / 15 | 604 / 3 | 13.0 | 15 / 15 | 1,187 / 6 | 12.6 |
-| Archive work | — | — | — | 6 / 6 | 407 / 2 | 4.4 |
-| Reactivate work | — | — | — | 6 / 6 | 419 / 2 | 3.7 |
-| Archive project | — | — | — | 6 / 6 | 415 / 1 | 4.8 |
-| Reactivate project | — | — | — | 6 / 6 | 430 / 1 | 4.5 |
+| Account | 13 / 13 | 713 / 0 | 6.0 | 14 / 14 | 633 / 0 | 7.7 |
+| Project list | 8 / 8 | 367 / 0 | 4.4 | 8 / 8 | 576 / 0 | 5.0 |
+| Owned and latest | 9 / 9 | 603 / 0 | 5.1 | 10 / 10 | 590 / 0 | 6.0 |
+| First work page | 16 / 16 | 467 / 0 | 8.1 | 18 / 18 | 888 / 0 | 8.8 |
+| Full listing | 41 / 41 | 1,478 / 0 | 25.4 | 47 / 47 | 2,754 / 0 | 31.8 |
+| Create project | 10 / 13 | 442 / 9 | 12.1 | 10 / 13 | 887.5 / 15 | 13.6 |
+| Create work | 14 / 15 | 631 / 6 | 11.3 | 14 / 15 | 1,762 / 12 | 12.6 |
+| Edit work | 15 / 15 | 598 / 3 | 13.0 | 15 / 15 | 1,231 / 6 | 13.3 |
+| Archive work | — | — | — | 6 / 6 | 427 / 2 | 4.5 |
+| Reactivate work | — | — | — | 6 / 6 | 439 / 2 | 4.3 |
+| Archive project | — | — | — | 6 / 6 | 428 / 1 | 4.3 |
+| Reactivate project | — | — | — | 6 / 6 | 443 / 1 | 5.4 |
 
 The summary SQL that includes recent activity read 176 rows on the
-control and 24 on the new version. It covers continuation details as well
+control and 26 on the new version. It covers continuation details as well
 as the most recent work. The script checks both references after every
 edit. Reading usage, validating inventory and recording lifecycle state add
-work, especially on writes. The new project list returned 1,355 bytes
+work, especially on writes. Combining repeated catalog checks reduces
+that cost. In the ten-member workload the account read 904 rows and an
+edit read 1,397 rows. Before combining the checks, the same workload at
+[`6ccd2695`](https://github.com/hynk-studio/augnes/commit/6ccd2695476fa41e34709a29e627d1b1bd848ce2)
+read 1,136 and 1,968 respectively. Those observations include all changes
+between the two snapshots. The new project list returned 1,355 bytes
 compared with 537 on the control. Both versions added 2,388 bytes per edit
 while reusing the original attachment.
 
@@ -122,34 +129,34 @@ even archives.
 
 | Portfolio | Content bytes | Database bytes | Factor | Account | Projects | Page | Edit | All pages |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 / 13 | 93,515 | 495,616 | 1.31 | 617 | 560 | 720 | 1,187 | 2,471 |
-| 5 / 64 | 435,590 | 1,028,096 | 1.50 | 869 | 794 | 938 | 1,343 | 10,426 |
-| 10 members at 5 / 64 | 4,355,900 | 7,077,888 | 1.54 | 882 | 807 | 950 | 1,350 | 10,576 |
-| 5 / 64 and archives | 1,265,786 | 2,301,952 | 1.52 | 1,187 | 1,100 | 1,228 | 1,633 | 31,032 |
-| 10 / 128 | 871,218 | 1,712,128 | 1.54 | 1,227 | 1,122 | 1,234 | 1,558 | 26,923 |
-| 20 / 256 | 1,742,544 | 3,059,712 | 1.54 | 1,941 | 1,776 | 1,830 | 1,984 | 81,237 |
-| Notes only | 164,294 | 708,608 | 2.04 | 869 | 794 | 918 | 1,337 | 10,299 |
-| 192 erased | 435,590 | 1,126,400 | 1.73 | 1,253 | 1,178 | 1,375 | 1,727 | 15,260 |
-| 256 KiB files | 16,950,790 | 17,547,264 | 1.01 | 869 | 794 | 938 | 1,343 | 10,426 |
-| 6 MiB exchanges | 34,012,022 | 34,721,792 | 1.01 | 875 | 794 | 938 | 1,343 | 10,450 |
-| 64 grants | 479,999 | 1,163,264 | 1.65 | 1,012 | 936 | 1,080 | 1,471 | 12,136 |
+| 2 / 13 | 93,515 | 495,616 | 1.31 | 633 | 576 | 888 | 1,231 | 2,754 |
+| 5 / 64 | 435,590 | 1,028,096 | 1.50 | 891 | 816 | 1,120 | 1,390 | 11,733 |
+| 10 members at 5 / 64 | 4,355,900 | 7,073,792 | 1.54 | 904 | 829 | 1,124 | 1,397 | 11,883 |
+| 5 / 64 and archives | 1,265,786 | 2,310,144 | 1.53 | 1,213 | 1,126 | 1,406 | 1,684 | 34,679 |
+| 10 / 128 | 871,218 | 1,703,936 | 1.53 | 1,259 | 1,154 | 1,415 | 1,615 | 29,659 |
+| 20 / 256 | 1,742,544 | 3,055,616 | 1.54 | 1,993 | 1,828 | 2,019 | 2,061 | 87,138 |
+| Notes only | 164,294 | 708,608 | 2.04 | 891 | 816 | 1,092 | 1,384 | 11,606 |
+| 192 erased | 435,590 | 1,126,400 | 1.73 | 1,275 | 1,200 | 1,542 | 1,774 | 16,474 |
+| 256 KiB files | 16,950,790 | 17,547,264 | 1.01 | 891 | 816 | 1,120 | 1,390 | 11,733 |
+| 6 MiB exchanges | 34,012,022 | 34,721,792 | 1.01 | 897 | 816 | 1,110 | 1,390 | 11,757 |
+| 64 grants | 479,999 | 1,163,264 | 1.65 | 1,035 | 958 | 1,243 | 1,518 | 13,373 |
 
-- The 5 / 64 case took 12 requests, 165 D1 calls and 74.8 ms to list every work.
-  With ten concurrent members the median time rose to 537.8 ms. Median account
-  and edit times rose from 6.2 and 11.3 ms to 43.4 and 69.2 ms respectively.
-  Setup for all ten used 1,330 project and work API requests, 1,254,895
+- The 5 / 64 case took 12 requests, 165 D1 calls and 75.5 ms to list every work.
+  With ten concurrent members the median time rose to 646.0 ms. Median account
+  and edit times rose from 7.1 and 11.7 ms to 55.5 and 83.8 ms respectively.
+  Setup for all ten used 1,330 project and work API requests, 1,286,822
   reads and 8,400 writes, excluding login and enrollment.
-- At 20 / 256 the full listing took 46 requests, 644 calls and 302.8 ms. The response
-  bodies totaled 177,517 bytes. Archiving and reactivating the busy project
-  read 1,046 and 1,376 rows respectively and wrote one row each. The account
-  took 14 calls, including a 240-row summary query. Prefer the account or a
+- At 20 / 256 the full listing took 46 requests, 644 calls and 354.6 ms. The response
+  bodies totaled 180,307 bytes. Archiving and reactivating the busy project
+  read 1,078 and 1,408 rows respectively and wrote one row each. The account
+  took 14 calls, including a 260-row summary query. Prefer the account or a
   selected page over repeated full listings. Each page recomputes usage from
   compact metadata, so cost grows with both page count and history.
 - Erasure kept the same live content as the ordinary case. Markers and other
   retained state left a 98,304-byte difference in database size. Setup,
-  including erasures, read 655,122 rows and wrote 5,064. The 64 grants left
+  including erasures, read 670,528 rows and wrote 5,064. The 64 grants left
   34,816 disclosure bytes including revoked records.
-- Each 6 MiB exchange took a median 136.4 ms and 75 written rows. This
+- Each 6 MiB exchange took a median 201.1 ms and 75 written rows. This
   fixture uses the paid profile. Stored parts totaled 33,554,432 bytes.
   Editing a separate ordinary work left all parts and bodies unchanged.
   The script reconciles the member totals to the source tables at setup
@@ -206,13 +213,22 @@ for overhead already gives 503 MB. For a paid database at 50 × 128 MiB,
 the margin for all other storage is about 49% of the content before any
 safety margin. A 512 MiB exception alone exceeds a Free database.
 
+The original [beta budget](https://github.com/hynk-studio/augnes/issues/1814)
+assumed a Free start and KRW 50,000 per month as a planning ceiling.
+Reusing the [hosting study](https://github.com/hynk-studio/augnes/issues/1710)
+assumption of KRW 1,500 per USD with a 10% tax and currency allowance
+puts the four paid estimates at about KRW 8,250, 8,290, 14,520 and 26,980.
+This excludes email, monitoring and other services. The study's earlier
+20-row-per-request illustration is too low for this portfolio mix. Model
+the observed operation counts separately from the price assumptions.
+
 ### Traffic and retention sensitivity
 
 For a planning day per member, use ten account overviews, ten project lists,
 20 visits to the first work page, ten edits, two work archives, one
 reactivation and one new work. Multiply the mean rows per operation in the
 concurrent case by those counts. Include the ticket for each edit or new
-work. This gives 65 API requests, about 52,732 rows read and 78 rows
+work. This gives 65 API requests, about 57,260 rows read and 78 rows
 written. The last column adds 24 full listings per member. Only the ten-member
 workload was exercised concurrently. Larger numbers assume the same
 per-member cost and traffic mix. Historical growth and contention can
@@ -220,18 +236,18 @@ increase both cost and latency.
 
 | Members | Requests/day | Rows read/day | Rows written/day | Rows read/day with hourly listing |
 | ---: | ---: | ---: | ---: | ---: |
-| 10 | 650 | 527,321 | 780 | 3,061,673 |
-| 25 | 1,625 | 1,318,302 | 1,950 | 7,654,182 |
-| 50 | 3,250 | 2,636,604 | 3,900 | 15,308,364 |
-| 100 | 6,500 | 5,273,209 | 7,800 | 30,616,729 |
+| 10 | 650 | 572,601 | 780 | 3,420,921 |
+| 25 | 1,625 | 1,431,502 | 1,950 | 8,552,302 |
+| 50 | 3,250 | 2,863,005 | 3,900 | 17,104,605 |
+| 100 | 6,500 | 5,726,009 | 7,800 | 34,209,209 |
 
 At 100 members this mix without hourly listings would use 195,000 requests,
-about 158 million reads and 234,000 writes per 30 days. Assuming 5 ms of
+about 172 million reads and 234,000 writes per 30 days. Assuming 5 ms of
 Worker CPU per request gives 975,000 CPU ms. These volumes fit the included
 paid meters. The CPU assumption needs hosted measurement, especially for
 large files. Local elapsed time cannot establish compliance with the Free
 CPU limit. At ten members, even one day matching the erasure setup for
-everyone projects 6.55 million reads. The 24-hour creation limits reduce
+everyone projects 6.71 million reads. The 24-hour creation limits reduce
 churn but cannot guarantee uninterrupted service on Free.
 
 For a retention example, allow 7 KiB for a new small work and 2,388 bytes

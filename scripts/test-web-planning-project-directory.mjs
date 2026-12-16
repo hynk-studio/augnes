@@ -171,7 +171,10 @@ async function createBetaOwner(server, provider, email = 'new-owner@example.test
       body: JSON.stringify(projectInput(name)) }));
     const editor = await send('/?project=' + created.project.project_id, session);
     assert.equal(editor.status, 200);
-    return { project: created.project, saved: created.saved, email, login, session: { html: await editor.text(), cookies: session } };
+    const archive = async (archived, expected_version) => success(await send('/api/projects/' + created.project.project_id + '/archive',
+      withCsrf(chooser), { method: 'POST', headers: { origin: publicOrigin, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+        body: JSON.stringify({ archived, expected_version }) }));
+    return { project: created.project, saved: created.saved, email, login, archive, session: { html: await editor.text(), cookies: session } };
   }
   return { ...await createProject('Beta owner'), createProject };
 }
@@ -775,6 +778,24 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.deepEqual(names(await search(publicOrigin, 'volunteering')), [betaListing.name]);
     assert.equal((await (await ownerForm(server, beta, 'withdraw', publicOrigin)).submit()).status, 303);
     assert.deepEqual(names(await search(publicOrigin, 'volunteering')), []);
+    const priorToArchive = await ownerForm(server, beta, 'save', publicOrigin);
+    const frozen = await beta.archive(true, beta.project.lifecycle_version);
+    const listingPath = publicOrigin + '/project-listing/' + beta.project.project_id;
+    const archivedPage = await server.mf.dispatchFetch(listingPath, { headers: { cookie: beta.session.cookies } });
+    const readOnly = await archivedPage.text();
+    assert.equal(archivedPage.status, 200);
+    assert.match(readOnly, /Archived projects are read-only/);
+    assert.doesNotMatch(readOnly, /Publish listing/);
+    const stalePublish = await priorToArchive.submit(betaListing);
+    const retained = await stalePublish.text();
+    assert.equal(stalePublish.status, 409, retained.slice(0, 128));
+    assert.match(retained, /Copy your unsaved entry/);
+    assert(retained.includes(betaListing.name) && retained.includes(betaListing.purpose));
+    assert.doesNotMatch(retained, /Publish listing/);
+    assert.equal((await beta.archive(false, frozen.lifecycle_version)).archived, false);
+    assert.deepEqual(names(await search(publicOrigin, 'volunteering')), []);
+    assert.equal((await ownerForm(server, beta, 'save', publicOrigin)).revision, priorToArchive.revision);
+    passed('directory: archived project hides publishing, preserves a stale form and remains private after reactivation');
     assert.equal(provider.codeExchangeCount, 1);
     passed('directory: a fresh verified beta fixture account enrolls and publishes and withdraws its own private project from the ordinary editor');
 

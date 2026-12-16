@@ -5,7 +5,8 @@ import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 
 export async function checkPublicationClient(){
-  const source=await readFile(new URL('../apps/web_planning/src/publication-client.js.txt',import.meta.url),'utf8');
+  const source=(await Promise.all(['beta-usage','publication-client'].map(file=>
+    readFile(new URL('../apps/web_planning/src/'+file+'.js.txt',import.meta.url),'utf8')))).join('\n');
   const work='66e17e60-a953-4b64-81ac-7c77dfe67b32',project='bb63e047-9125-43c0-88cd-79f6b212b2ad';
   const root='/api/work/'+work+'/public-requests',pointer='augnes-publication-pending:'+project+':'+work;
   const keys=['project','title','purpose','need','reason','evidence','expected_return','checking_use'];
@@ -15,7 +16,7 @@ export async function checkPublicationClient(){
   async function client(storage=new Map(),options={}){
     const elements=new Map(),calls=[],events=new Map(),replies=[];let denied=false,reloads=0;
     function make(tag='DIV'){
-      let text='';return {tagName:tag.toUpperCase(),value:'',checked:false,disabled:false,hidden:false,children:[],
+      let text='';return {tagName:tag.toUpperCase(),focus(){this.focused=true;},value:'',checked:false,disabled:false,hidden:false,children:[],
         get textContent(){return text;},set textContent(value){text=value;this.children=[];},
         replaceChildren(...items){text='';this.children=items;if(this.tagName==='SELECT')this.value='';},append(...items){this.children.push(...items);}};
     }
@@ -59,6 +60,23 @@ export async function checkPublicationClient(){
     return {element,calls,events,storage,prepare,submit,queue,settled,deny(){denied=true;},reloads:()=>reloads};
   }
   const groups=[
+    ['a late archive keeps the selected material, new actions wait for reactivation',async()=>{
+      const c=await client();
+      c.prepare('Keep this selection');c.queue(root+'/create','POST',{error:'beta_work_archived'},409);
+      await c.submit();
+      assert.equal(c.storage.size,0);
+      assert.equal(c.element('publication-fields').disabled,true);
+      assert.equal(c.element('publication-submit').hidden,true);
+      assert.equal(c.element('publication-form').hidden,false);
+      assert.equal(c.element('summary-purpose').value,'Keep this selection purpose');
+      assert(!c.element('status').textContent.includes('beta_'));
+      await c.submit();assert.equal(c.calls.filter(call=>call.path===root+'/create').length,1);
+      c.queue('/api/work/'+work,'GET',{saved:head,project_archived:true});
+      await c.element('refresh').onclick();assert.equal(c.element('publication-fields').disabled,true);
+      await c.element('refresh').onclick();
+      assert.equal(c.element('publication-fields').disabled,false);
+      assert.equal(c.element('summary-purpose').value,'Keep this selection purpose');
+    }],
     ['open request uses only an unanswered saved file request, reviewed text and no grant',async()=>{
       const request={kind:'request',ref:grant.disclosure.request,files:[{name:'private-source.txt'}],message:'Private file request details'};
       const older={...request,ref:{...request.ref,fingerprint:'sha256:'+'b'.repeat(64),revision:1}};

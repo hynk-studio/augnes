@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 const descendants=node=>node.children.flatMap(child=>[child,...descendants(child)]);
 
 export async function checkContinuationClient(){
-  const scripts=['../apps/web_planning/src/continuation-client.js.txt','../apps/web_planning/src/record-workspace.js.txt','../apps/augnes_apps/scripts/exchange-image.cjs',
+  const scripts=['../apps/web_planning/src/beta-usage.js.txt','../apps/web_planning/src/continuation-client.js.txt','../apps/web_planning/src/record-workspace.js.txt','../apps/augnes_apps/scripts/exchange-image.cjs',
     '../apps/web_planning/src/original-image.js.txt'];
   const source=(await Promise.all(scripts.map(file=>readFile(new URL(file,import.meta.url),'utf8')))).join('\n');
   const head={revision:1,fingerprint:'sha256:'+'a'.repeat(64),definition:{goal:'Retain the venue conditions',success_criteria:['Confirm arrival']},sources:[],files:[]};
@@ -75,6 +75,68 @@ export async function checkContinuationClient(){
   assert.equal(fresh.element('work-context').children.length,0);assert.equal(fresh.element('report').value,'');assert.equal(fresh.element('update-submit').disabled,true);
   fresh.events.get('pageshow')({persisted:true});assert.equal(fresh.reloads(),1,'back/forward restoration must reauthorize');
   const regressions=await Promise.allSettled([
+    (async()=>{
+      const archived=await client(true,new Map(),{initial:{project_archived:true}});
+      assert.equal(archived.element('sharing-options').hidden,true);
+      assert.equal(archived.element('grant-fields').disabled,true);
+      assert.equal(archived.element('question-fields').disabled,true);
+      archived.element('grant-form').onsubmit({preventDefault(){}});await archived.settled();
+      archived.element('question-form').onsubmit({preventDefault(){}});await archived.settled();
+      assert.equal(archived.posts.length,0,'the archived project still allows reading, with no grant or question writes');
+      assert(archived.element('work-context').children.length>0);
+      const late=await client(true);
+      late.element('recipient').value='reader@example.test';
+      late.element('obligation').value='Check the dates.';
+      late.responses.push({status:409,value:{error:'beta_work_archived'}});
+      late.element('grant-form').onsubmit({preventDefault(){}});await late.settled();
+      assert.equal(late.element('sharing-options').hidden,false);
+      assert.equal(late.element('grant-fields').disabled,true);
+      assert.equal(late.element('grant-submit').hidden,true);
+      assert.equal(late.storage.size,0);
+      assert(!late.element('status').textContent.includes('beta_'));
+      late.read({archived:false});await late.element('refresh').onclick();
+      assert.equal(late.element('grant-fields').disabled,false);
+      assert.equal(late.element('obligation').value,'Check the dates.');
+      late.element('question-text').value='Which date was confirmed?';
+      late.responses.push({status:409,value:{error:'beta_storage_limit'}});
+      late.element('question-form').onsubmit({preventDefault(){}});await late.settled();
+      assert.equal(late.storage.size,0);
+      assert.equal(late.element('question-text').value,'Which date was confirmed?');
+      assert.equal(late.element('question-fields').disabled,false);
+      assert(late.element('status').focused);
+    })(),
+    (async()=>{
+      const reader=await client(false);
+      reader.element('report').value='Still awaiting confirmation.';
+      reader.element('next-action').value='Call tomorrow.';
+      const submit=async(status,error)=>{
+        reader.responses.push({status,value:{error}});
+        reader.element('update-form').onsubmit({preventDefault(){}});await reader.settled();
+      };
+      await submit(409,'beta_storage_limit');
+      assert.equal(reader.storage.size,0);
+      assert.equal(reader.element('update-submit').disabled,false);
+      assert(!reader.element('status').textContent.includes('beta_'));
+      assert.equal(reader.element('report').value,'Still awaiting confirmation.');
+      await submit(503,'storage_unavailable');
+      const prior=reader.posts.at(-1).body.request_key;
+      reader.responses.push({value:{outcome:'unknown'}});await reader.element('resolve').onclick();
+      await submit(409,'beta_work_archived');
+      assert.deepEqual([...reader.storage.values()].map(JSON.parse),[{request_key:prior}]);
+      assert.equal(reader.element('resolve').hidden,false);
+      assert.equal(reader.element('update-submit').disabled,true);
+      assert.equal(reader.element('next-action').value,'Call tomorrow.');
+      assert(!reader.element('status').textContent.includes('beta_'));
+      const manager=await client(true);
+      manager.responses.push({status:503});manager.element('grant-form').onsubmit({preventDefault(){}});await manager.settled();
+      const reopened=await client(true,manager.storage,{initial:{archived:true}});
+      assert.equal(reopened.element('grant-reconcile').hidden,false);
+      reopened.responses.push({value:{outcome:'created'}});
+      await reopened.element('grant-reconcile').onclick();
+      assert.equal(reopened.storage.size,0);
+      assert.equal(reopened.element('grant-fields').disabled,true);
+      assert.equal(reopened.posts.length,1);assert(reopened.posts[0].path.endsWith('/resolve'));
+    })(),
     (async()=>{
       const digest=ch=>'sha256:'+ch.repeat(64),work='802de492-a6d3-4713-8c3e-33d44378281f';
       const rate={source_ref:digest('1'),why_included:'New candidate',bounded_summary:'1.3643 CAD/USD',compatibility_source_ref:{external_id:'Bank of Canada Valet'}};
