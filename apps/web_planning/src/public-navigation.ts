@@ -87,10 +87,15 @@ const navigation = `(() => {
     if (typeof results.q === 'string') target.searchParams.set('q', results.q);
     if (results.open) target.searchParams.set('open','1');
     const keep = () => {
-      try { history.replaceState({...history.state,augnesResults:results}, ''); }
-      catch { /* The link still works for this document. */ }
+      try {
+        if (!history.state?.augnesResults)
+          history.replaceState({...history.state,augnesResults:results}, '');
+      } catch { /* The link still works for this document. */ }
     };
     keep();
+    // A native fragment can create an empty entry. Attach the result before
+    // an immediate reload, even if the queued hashchange never arrives.
+    window.addEventListener('popstate', keep);
     window.addEventListener('hashchange', keep);
     for (const link of document.querySelectorAll('[data-back-to-results]')) {
       link.href = target.href;

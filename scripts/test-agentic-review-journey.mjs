@@ -83,10 +83,21 @@ async function checkReadingNavigation(page, origin) {
     })()`),'the cited observation stays beside the results in the desktop viewport');
   } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   await click(page,'.study-list a[href="/research/openrefine-recipes"]');
+  await ready(page,'document.querySelector("[data-back-to-results]")?.checkVisibility()', 'search arrival');
+  // A reload can begin after the browser commits a fragment but before
+  // hashchange runs. Observe the entry at navigation time, without a sleep.
+  await page.eval(`window.resultEntries = [];
+    addEventListener('popstate', () => resultEntries.push([location.hash, history.state?.augnesResults?.q])); true`);
   for (const id of ['complete','missing-column']) {
     await click(page,'#observation-'+id);
     await selected(id,'note');
   }
+  assert.deepEqual(await page.eval('window.resultEntries'), [
+    ['#note-complete','OpenRefine'], ['#note-missing-column','OpenRefine'],
+  ]);
+  await page.send('Page.reload',{ignoreCache:true});
+  await ready(page,'!window.resultEntries && document.readyState === "complete"', 'result reload');
+  await selected('missing-column','note');
   await click(page,'[data-back-to-results]');
   await ready(page,'document.querySelector("#explore-query")?.value === "OpenRefine" && location.search === "?q=OpenRefine"',
     'search restored after multiple citations');
