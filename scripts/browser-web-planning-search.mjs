@@ -27,6 +27,12 @@ export async function browserWorkSearch({c,origin,clientEnvironment,click,set,se
   await search(phrase);
   assert.match(await c.eval("$('search-state').textContent"),/10 saved works.*0 matches.*More work remains/);
   await next();assert.equal(await c.eval("$('search-results').children.length"),1);
+  const matched=await c.eval(`(()=>{
+    const row=$('search-results').firstElementChild;
+    return {time:row.querySelector('time').dateTime,details:row.querySelector('details').textContent};
+  })()`);
+  assert.equal(matched.time,fixture.observed.recorded_at);
+  assert(matched.details.includes(fixture.observed.work_id)&&matched.details.includes(fixture.observed.fingerprint));
   const choose=async(index=0)=>{await c.eval("$('search-results').children["+index+"].querySelector('button').click()");await settled(c);};
   await choose();assert.match(await c.eval("$('search-view').textContent"),/29 guests, 7 bring bowls/);
   assert.equal(await c.eval("$('search-revision').value"),'2');

@@ -13,7 +13,7 @@ import { directoryEnabled } from './project-directory';
 import { browseDirectoryLink, directoryResponse, palmerPlot, publicEntry, researchResponse } from './project-directory-http';
 import { exploreSearch } from './public-explore';
 import { otherStudies, workbench } from './public-research';
-import { isDocumentRequest, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
+import { isDocumentRequest, localSetup, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { boundedDatabase } from './store';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
@@ -117,7 +117,8 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body = entry ? `
     <div class="entry-intro">
-      <div><h1>${entry.title}</h1><p>${entry.description}</p></div>
+      <div><h1>${entry.title}</h1><p>${entry.description}</p>
+        <a href="#your-work">Use Augnes for your own work ↓</a></div>
       <div><p class="entry-prompt">Start with public work</p>
       <ul class="entry-routes" aria-label="Public activities">
         <li><a class="action-link" href="${entry.featured_example.url}">Review a study</a></li>
@@ -137,10 +138,20 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       ${otherStudies}
       <section><h2>Find public work</h2>${exploreSearch(!!entry.directory)}</section>
     </div>
+    <section class="entry-choice" aria-labelledby="your-work">
+      <h2 id="your-work" tabindex="-1">Work on your own question</h2>
+      <p>Plan a trip, revise a report or track a research question. You can work alone, without a model.</p>
+      <div class="public-split">
+        <div><h3>In this browser</h3><p>Start a <a href="${entry.news_watch.html}">Markdown draft</a> or check a study.
+          Download a copy to keep it outside this browser. A saved review stays in this browser profile.</p></div>
+        <div><h3>On your computer</h3><p>${localSetup} to work with your own files and revisit your sources.
+          The source checkout needs Node.js and npm. You choose which files to move. Local and web projects don’t sync.</p></div>
+      </div>
+    </section>
     <div class="public-split">
       ${entry.directory ? browseDirectoryLink : ''}
       <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
-        <p>Use the email for your project or invitation.</p>
+        <p>Use the email for your project or invitation. Project owners can save revisions online and, where sharing is enabled, invite someone to review selected files.</p>
         ${entry.requester_enrollment ? '<p>'+entry.requester_enrollment.message+'</p>' : ''}
         ${loginForm}${signInHelp}
       </section>
@@ -148,6 +159,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     <section class="agent-entry" aria-labelledby="agents">
       <h2 id="agents" tabindex="-1">For agents</h2>
       <div><p>Start with the public index. Follow a study to its sources or a request to its terms. Keep the source revision and the next question with any review you pass on.</p>
+      <p><a href="https://github.com/hynk-studio/augnes/blob/main/docs/HOST_INTEGRATIONS.md#connect-an-assistant-to-augnes" rel="noreferrer">Connect an assistant</a> through an authorized route or exchange a file for review. Connecting a model is separate.</p>
       <div class="public-actions"><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
         <a href="/explore.json" type="application/json">Explore results (JSON)</a>
         <a href="${entry.assistant_connections.url}" type="application/json">Assistant connections (JSON)</a></div></div>

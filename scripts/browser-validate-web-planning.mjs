@@ -286,7 +286,15 @@ async function navigate(c,url){
  },'destination document complete');
 }
 async function login(c,origin){await navigate(c,origin+'/_local/login');await wait(()=>c.eval("!!document.querySelector('form button')"),'login');await c.eval("document.querySelector('form button').click()");await wait(()=>c.eval("document.getElementById('list-state')?.textContent!=='Reading saved work…'&&!!document.getElementById('new-work')"),'workspace');}
-async function reopen(c){await wait(()=>c.eval("document.querySelectorAll('#work-list button').length>0"),'saved list');await c.eval("document.querySelector('#work-list button').click()");await wait(()=>visible(c,'editor'),'editor');}
+async function reopen(c){
+ await wait(()=>c.eval("document.querySelectorAll('#work-list button').length>0"),'saved list');
+ await c.eval("document.querySelector('#work-list button').click()");
+ await wait(()=>visible(c,'editor'),'editor');
+ // The editor becomes visible before openWork finishes its reads and
+ // replaces the fragment. Bind the request window to that final document.
+ await settled(c);
+ assert(await c.eval("!!saved&&work===saved.work_id&&location.hash==='#work='+work"),'reopened exact work link');
+}
 let checks=[], browserUse,primaryError;
 try {
  const releaseWaitOnly=process.argv[2]==='--release-waits';

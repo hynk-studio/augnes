@@ -544,7 +544,11 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   const reread=await barrier(c,'/api/work/'+before.work+'/inspect-use');
   await click(c,'reassessment-inspect');await reread.wait();
   try{
-    await c.eval("$('work-search-tools').open=true;$('work-search-query').focus()");
+    // Compact layouts fold the work list after opening a saved item.
+    for(const id of ['work-navigation','work-search-tools']){
+      await c.eval(`if(!$('${id}').open)$('${id}').querySelector('summary').click()`);
+    }
+    assert(await c.eval("$('work-search-query').focus();document.activeElement===$('work-search-query')"));
     await c.send('Input.insertText',{text:'Venue'});
   }finally{await reread.release();}
   assert.equal(await c.eval("$('work-search-query').value"),'Venue');

@@ -3,7 +3,7 @@ import { reviewConfiguration, studyPath } from './agentic-review-site';
 import { modelConnectionSettings } from './model-connection-settings';
 import { escape } from './page';
 import { draftClaims, nextQuestion, recheckWhen } from './palmer-review-basis.mjs';
-import { newsWatchPath } from './public-shell';
+import { localTransfer, newsWatchPath } from './public-shell';
 
 export function penguinReviewSection(env:Environment, sourceRevision:string, recipient:boolean) {
   const {model,peerUrl}=reviewConfiguration(env);
@@ -113,6 +113,9 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
             <li>Check the preview, choose <strong>Add review to this draft</strong>, then save the next revision.
               This adds source material. The project owner decides what to adopt.</li></ol>
           <p>To request a new comparison, use <strong>Review Palmer with your own agent</strong> in the same section.</p>
+          <p>Moving to an installed copy of Augnes? Use <strong>Download complete work</strong> in the project.
+            The local importer accepts selected current text and Markdown attachments. The review JSON itself opens here in a browser.
+            ${localTransfer}.</p>
         </details>`:''}
         ${recipient?`<p><a href="${newsWatchPath}">Start a News Watch draft</a> with a question, a source and the next check. Save it as Markdown on your device.</p>`:''}
         <p><a href="/agentic/agent-manifest.json" type="application/json">Agent network definition</a></p>

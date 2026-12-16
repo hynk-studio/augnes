@@ -91,8 +91,13 @@ On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. An empty workspace offers a first-visit
 question. This browser remembers that choice of presentation for each signed-in
 account. Existing work and invitations take priority, and direct links open
-their original destination. In **Your projects**, **Resume saved work** opens
-the selected project's continuing work. A project owner opens a saved work, chooses
+their original destination. In **Your projects**, use **Preview saved plan** for
+a read-only summary. **Open continuing plan** opens the designated work.
+The project name filter searches the loaded pages. Load more projects to
+include them. To find a more recent save in another work item, open
+**Account overview** and check **Latest activity**.
+
+Where work sharing is enabled, a project owner opens a saved work, chooses
 **Share this saved work**, enters your email, purpose and expiry, and chooses
 **Read only** or **Read and add updates** before confirming the disclosure. You
 can sign in for the first time after the owner shares. Refreshing home discovers
@@ -104,8 +109,10 @@ allowed update until expiry or revocation.
 
 In an open work, select a source note to read its attribution and recorded
 dependencies beside the saved text. **Exact source record** includes a link to
-the particular note and revision. Reopening it checks current access. **Handoff**
-shows the recorded revision and any next action or review the work contains.
+the particular note and revision. Reopening it checks current access. The
+editor stays on its own revision when you read an earlier citation. **Resume
+this work** distinguishes recorded next actions from proposals and questions.
+**Handoff** shows the recorded handoff when one exists.
 
 `GET /api/shared-work` returns this verified recipient's active grants across
 the deployment workspace, with up to 20 items and an optional `next` cursor.
@@ -576,13 +583,27 @@ goal. You can supply a separate first success criterion using the optional
 `success_criterion` field on `POST /api/projects`. Omit it to keep the next action
 as the first criterion. Either way, the action remains the next check. Saving a
 criterion makes no claim about whether it has been met. The selected notes retain the authored interpretation/source, open question and next check. Opening
-the project opens this work, and **Open project continuation** reopens its current
+the project opens this work, and **Open continuing plan** reopens its current
 head. Continue through the ordinary editor, source-selection/history, ticket,
 save and resolve operations. Standalone tasks within the project remain supported.
 There is no second mutable summary or dashboard truth. Retained interpretation is
 authored context, not verified source content, native Core accepted state, project
 completion or an execution grant. If this work is erased, its continuation is
 explicitly unavailable; a fresh session does not recreate it.
+
+For a personal plan, name your own starting point as the source if it is your
+idea. If you are unsure, describe that uncertainty and how you will check it.
+No template, model or collaborator is required. The editor calls a
+`New candidate` a **Working idea**. Inspect its attribution, then use
+**Edit this note** to go to that note in the draft. Changes stay in this tab
+until you save. Check the revision beside **Save** before leaving. If the
+outcome is unknown, check that save before trying again.
+
+**Requests & returns** records file exchanges. Saving a request does not
+contact anyone. Where participant access is enabled, choose the recipient and
+files on the saved request and deliver the resulting link separately. A
+return can be inspected without adopting it. For work on your own computer,
+see [moving selected files](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md#from-a-web-project).
 
 `GET /api/projects` lists only the caller's projects, in bounded 20-item pages
 (`cursor` is the returned `next`). `POST /api/projects` uses an entry-page CSRF

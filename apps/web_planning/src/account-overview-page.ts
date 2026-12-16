@@ -46,7 +46,8 @@ function overviewItem(item: AccountOverviewItem): string {
     <dl>${item.role === 'owner' && item.goal ? `<dt>Continuing plan goal</dt><dd>${escape(item.goal)}</dd>` : ''}
     ${item.obligation ? `<dt>Requested work</dt><dd>${escape(item.obligation)}</dd>` : ''}
     ${step ? `<dt>${stepLabels[step.kind]}</dt><dd>${escape(step.text)}</dd>` : ''}
-    ${item.role === 'participant' && item.next_action ? `<dt>Requested next step</dt><dd>${escape(item.next_action)}</dd>` : ''}
+    ${item.role === 'participant' && item.next_action ? `<dt>Original request</dt><dd>${escape(item.next_action)}</dd>` : ''}
+    ${item.role === 'participant' && item.status === 'return_recorded' ? '<dt>After returning</dt><dd>Open the request to check for feedback shared by the owner.</dd>' : ''}
     ${projectActivity(item)}
     ${item.remaining_updates !== undefined ? `<dt>Updates left</dt><dd>${escape(item.remaining_updates)}</dd>` : ''}
     ${item.expires !== undefined ? `<dt>Access expires</dt><dd>${escape(new Date(item.expires).toUTCString())}</dd>` : ''}
@@ -65,7 +66,7 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
     if (!page) return '';
     const { heading, empty, more } = sections[key];
     const next = page.next ? '/account/overview?' + new URLSearchParams({section: key, cursor: page.next}) : null;
-    return `<section aria-labelledby="heading-${key}"><h2 id="heading-${key}">${heading}</h2>
+    return `<section aria-labelledby="heading-${key}"><h2 id="heading-${key}" tabindex="-1">${heading}</h2>
       ${!page.available ? '<p>This section is unavailable for this account.</p>' : page.items.length
         ? `<ul>${page.items.map(overviewItem).join('')}</ul>` : `<p>${empty}</p>`}
       ${next ? `<p><a href="${escape(next)}">${more}</a></p>` : ''}</section>`;
@@ -73,7 +74,8 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Account overview · Augnes</title><link rel="stylesheet" href="/style.css"><link rel="alternate" type="application/json" href="${alternate}"></head>
     <body><a class="skip" href="#project-entry">Skip to account overview</a>${workspaceHeader(signout, entry, false, 'account-overview')}
-    <main id="project-entry" class="explore-catalog" tabindex="-1"><h1>Account overview</h1>
+    <main id="project-entry" class="account-overview" tabindex="-1"><h1>Account overview</h1>
+    ${view.sections.owned?.items.length ? '<p>Open a project name for its continuing plan, when available. Latest activity links to a different work item if it was saved more recently. Open the plan to see checks carried over from earlier revisions.</p>' : ''}
     ${connections ? '<p><a href="/account/connections">Manage assistant connections</a></p>' : ''}
     ${current.has('section') ? '<p><a href="/account/overview">View all sections</a></p>' : ''}${content}
     <p><a href="${alternate}" type="application/json">Read this overview as JSON</a></p></main></body></html>`;

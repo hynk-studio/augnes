@@ -110,14 +110,14 @@ async function inspectNoteHistory(id,chosen,view=$('history-view')){
         revisions.at(-1).fingerprint===chosen.fingerprint?'Showing the exact observed revision. It is current at this inspection.':
         `This work advanced to revision ${revisions.at(-1).revision}. Showing the exact observed revision ${chosen.revision}. Opening the work reads its current save base.`;
       detail.replaceChildren(element('h3',revision.definition.goal),
-        element('p',`Revision ${revision.revision} · Saved by ${revision.author_ref} · ${revision.recorded_at}`),
+        element('p',`Revision ${revision.revision} · ${revision.recorded_at}`),
         element('p','These notes show what was recorded then. Reusing them grants no present truth, permission or approval. Nothing is saved until you choose Save.'));
-      const identity=element('details','');identity.append(element('summary','Exact revision identity'),element('p',revision.work_id+' · '+revision.fingerprint));detail.append(identity);
+      const identity=element('details','');identity.append(element('summary','Exact revision identity'),element('p',revision.work_id+' · '+revision.fingerprint),element('p','Project author · '+revision.author_ref));detail.append(identity);
       if(!revision.sources.length)detail.append(element('p','No notes were selected in this revision.'));
       for(const [i,s] of revision.sources.entries()){
         const note=noteInput(s),m=revision.relations?.materials.find(m=>m.source_ref===s.source_ref);
         const article=element('article','');article.className='context-note';
-        const source=element('details','');source.append(element('summary','Source identity and prior relationship'),element('p',s.source_ref),
+        const source=element('details','');source.append(element('summary','Source identity and prior relationship'),element('p',s.source_ref),element('p','Recorded source · '+note.source),
           element('p',m?.from?`${m.kind} from work ${m.from.work_id}, revision ${m.from.revision} · ${m.from.fingerprint} · note ${m.from.source_ref}`:'Authored in this work.'));
         if(m?.from){
           const origin=element('button','Inspect recorded source note');origin.type='button';
@@ -125,7 +125,7 @@ async function inspectNoteHistory(id,chosen,view=$('history-view')){
         }
         const text=element('p',note.text);text.className='note-text';
         const deps=(m?.dependencies??[]).map(ref=>revision.sources.findIndex(s=>s.source_ref===ref)+1);
-        article.append(element('h4',`Note ${i+1}: ${note.label}`),text,element('p',`${note.source} · ${note.provenance.replaceAll('_',' ')} · ${note.observed_at??'Observation time unknown'}`),source,
+        article.append(element('h4',`Note ${i+1}: ${noteTypeLabel(note.label)}`),text,element('p',`${note.source===revision.author_ref?'Project author':note.source} · ${note.provenance.replaceAll('_',' ')} · ${note.observed_at??'Observation time unknown'}`),source,
           element('p','Required notes: '+(deps.join(', ')||'none recorded')));
         const selection=element('p','');let add;
         article.dataset.historyNote='';

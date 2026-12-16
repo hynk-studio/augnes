@@ -122,6 +122,12 @@ export async function checkProjectEntryClient(){
   listedProjects=[first,earlier,erased];
   await vm.runInContext('projects()',context);
   const [current,legacy,unavailable]=element('projects').children;
+  const field=element('project-query');
+  assert.equal(element('project-filter').hidden,false);
+  field.value='  WoRKShOp ';field.oninput();
+  assert.deepEqual([current.hidden,legacy.hidden,unavailable.hidden],[false,true,true]);
+  field.value='';field.oninput();
+  assert.deepEqual([current.hidden,legacy.hidden,unavailable.hidden],[false,false,false]);
   for(const [row,project] of [[legacy,earlier],[unavailable,erased]]){
     assert.equal(row.children.length,1,'a project without a current continuation keeps its ordinary project link');
     assert.equal(row.children[0].href,'/?project='+project.project_id);
@@ -130,8 +136,8 @@ export async function checkProjectEntryClient(){
   const [projectLink,resume,preview]=current.children;
   assert.equal(projectLink.href,'/?project='+first.project_id);
   assert.equal(resume.href,projectLink.href+'#work='+first.continuation_work_id);
-  assert.equal(resume.textContent,'Resume saved work');
-  assert.equal(resume['aria-label'],'Resume saved work for '+first.name);
+  assert.equal(resume.textContent,'Open continuing plan');
+  assert.equal(resume['aria-label'],'Open continuing plan for '+first.name);
   const toggle=open=>{preview.open=open;return preview.ontoggle();};
   const text=node=>[node.textContent,...node.children.map(text)].join(' ');
   const saved={workspace_id:first.workspace_id,project_id:first.project_id,author_ref:first.author_ref,work_id:first.continuation_work_id,
@@ -154,6 +160,14 @@ export async function checkProjectEntryClient(){
   const visible=text(preview);
   for(const value of ['revision 2',saved.fingerprint,saved.work_id,'Correct the notice','Which entrance?','map v2','Read the venue map'])assert(visible.includes(value),value);
   assert.doesNotMatch(visible,/Old goal|Separate interpretation/);
+  await toggle(false);
+  const credited=toggle(true);
+  const own={...saved.sources[0],compatibility_source_ref:{external_id:saved.author_ref}};
+  planReads.at(-1).reply({saved:{...saved,sources:[own]},resume:{head,next_steps:[steps[0]]}});
+  await credited;
+  const [fields,record]=preview.children[1].children.slice(-2);
+  assert(text(fields).includes('Project author')&&!text(fields).includes(saved.author_ref));
+  assert(text(record).includes(saved.author_ref));
   await toggle(false);
   const noNotes=toggle(true);
   planReads.at(-1).reply({saved:{...saved,sources:[saved.sources[2]]},resume:{head,next_steps:[]}});await noNotes;

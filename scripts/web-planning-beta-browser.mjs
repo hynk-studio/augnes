@@ -8,6 +8,7 @@ import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-
 import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
 import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 import { checkNativeParticipantTools } from './web-planning-participant-tools-checks.mjs';
+import { contextFieldObservations, extractContextDom, requireContextFields } from './web-planning-continuation-contract.mjs';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 const participantTools = process.argv[2]==='--participant-tools';
@@ -34,6 +35,28 @@ async function createRequest(page) {
   await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")', 'ordinary first project and work');
   const projectURL = await page.eval('location.href');
   await ready(page, 'document.querySelectorAll("#work-record .record-pick").length > 1 && !busy', 'initial source notes');
+  const initial = await page.eval(`(() => {
+    const savedNote = JSON.parse(document.querySelector('#work-record .record-binding pre').textContent);
+    const labels = ['saved-label','save-state'].map(id => document.getElementById(id).textContent);
+    document.querySelector('#work-record .record-editor button').click();
+    return {type:savedNote.source.why_included, text:savedNote.source.bounded_summary,
+      focused:document.activeElement.value, labels, dirty, basis:savedNote.fingerprint===saved.fingerprint};
+  })()`);
+  assert.equal(initial.type, 'New candidate');
+  assert.equal(initial.focused, initial.text);
+  assert.equal(initial.basis, true);
+  assert.equal(initial.dirty, false, 'jumping to a saved note must leave the draft alone');
+  assert.equal(initial.labels[0], initial.labels[1]);
+  assert.equal(await page.eval('document.querySelectorAll("#work-record .resume-file, #work-record .record-handoff").length'), 0);
+  // The editor can translate a note type or tuck away an author ID. The
+  // continuation reader still needs the exact saved fields in every plan.
+  await click(page, '#saved-context');
+  await ready(page, '!busy && document.activeElement.id === "context-view"', 'authenticated saved context');
+  const observed = await page.eval(`(${extractContextDom.toString()})(document.querySelector('#context-view'))`);
+  requireContextFields(contextFieldObservations(observed, await page.eval('saved')));
+  await click(page, '[data-jump="history-tools"]');
+  assert(await page.eval('document.activeElement.matches("#history-tools > summary") && !dirty'));
+  assert.equal(await page.eval('location.href'), projectURL, 'section navigation preserves the work link');
   await page.eval('Array.from(document.querySelectorAll("#work-record .record-pick")).at(-1).click()');
   const citationURL = await page.eval('document.querySelector("#work-record .record-binding a").href');
   assert.equal(citationURL.split('#')[0], projectURL);

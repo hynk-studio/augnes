@@ -25,9 +25,10 @@ const binding=r=>r?{revision:r.revision,fingerprint:r.fingerprint}:{revision:0,f
 function status(text,quiet=false){
   const message=$('status');
   message.classList.toggle('sr-only',quiet);
+  message.classList.remove('read-error');
   message.textContent=text;
 }
-function reportError(text,focus=true){status(text);if(accessLost||!focus)return;const target=$('status');target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
+function reportError(text,focus=true){status(text);if(accessLost)return;$('status').classList.add('read-error');if(!focus)return;const target=$('status');target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
 function deny(){
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
@@ -122,14 +123,33 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
   const remove=document.createElement('button');remove.type='button';remove.textContent='Remove from selection';remove.onclick=()=>{const nextFocus=row.nextElementSibling?.querySelector('.note-heading button')??row.previousElementSibling?.querySelector('.note-heading button')??$('add-note');row.remove();syncDependencies();changed();nextFocus?.focus();status('Context note removed from the selection.');};h.append(remove);row.append(h);
   function field(key,label,value,options){const wrap=document.createElement('div'),l=document.createElement('label');l.textContent=label;l.htmlFor=n+key;
     const e=document.createElement(options?'select':key==='text'||(key==='source'&&/[\r\n]/.test(value))?'textarea':'input');e.id=n+key;e.dataset.field=key;
-    if(options)for(const opt of options){const o=document.createElement('option');o.value=opt;o.textContent=opt.replaceAll('_',' ');e.append(o);}
+    if(options)for(const opt of options){const o=document.createElement('option');o.value=opt;o.textContent=noteTypeLabel(opt).replaceAll('_',' ');e.append(o);}
     if(key==='text'){e.rows=4;e.required=true;}if(key==='source')e.required=true;if(key==='observed_at')e.placeholder='Unknown, or ISO time with timezone';
     fillEditorField(e,value);wrap.append(l,e);return wrap;}
-  row.append(field('text','Note',note.text),field('source','Source / attribution',note.source));
+  row.append(field('text','Note',note.text));
+  const source=field('source','Source / attribution',note.source);
+  if(original && note.source===saved?.author_ref){
+    const identity=document.createElement('details'),caption=document.createElement('summary');
+    caption.textContent='Project author · source ID';
+    identity.append(caption,source);row.append(identity);
+    source.querySelector('[data-field=source]').oninput=event=>{
+      caption.textContent=event.target.value===saved?.author_ref?'Project author · source ID':'Edited attribution';
+    };
+  }else row.append(source);
   const meta=document.createElement('div');meta.className='note-metadata';meta.append(field('label','Note type',note.label,labels),field('provenance','Provenance',note.provenance,['user_declaration','derived_interpretation','imported_unverified']),field('observed_at','Observation time (optional)',note.observed_at));row.append(meta);const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Required context';const label=document.createElement('label');label.textContent='Required whole notes (select all that apply)';const deps=document.createElement('select');deps.id=n+'dependencies';label.htmlFor=deps.id;deps.multiple=true;deps.className='dependencies';deps.setAttribute('aria-label','Required whole notes');deps.onchange=()=>{row._depIds=[...deps.selectedOptions].map(o=>o.value);changed();};label.append(deps);details.append(summary,label);row.append(details);const usage=document.createElement('p');usage.className='hint note-capacity';usage.id=n+'capacity';row.querySelector('[data-field=text]').setAttribute('aria-describedby',usage.id);row.append(usage);$('notes').append(row);
   return row;
 }
-function syncDependencies(){const rows=[...$('notes').children];for(const row of rows){const number=rows.indexOf(row)+1;row.querySelector('h4').textContent='Context note '+number;row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');const select=row.querySelector('.dependencies');select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${other.querySelector('[data-field=text]').value.slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}}}
+function syncDependencies(){
+  const rows=[...$('notes').children];
+  for(const row of rows){
+    const number=rows.indexOf(row)+1;
+    // History owns the revision and origin shown on a reused note.
+    if(!row._historyEdit)row.querySelector('h4').textContent='Note '+number+' · '+row.querySelector('[data-field=label]').selectedOptions[0].textContent;
+    row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');
+    const select=row.querySelector('.dependencies');
+    select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${other.querySelector('[data-field=text]').value.slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}
+  }
+}
 function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
  const material_edits=rows.map((row,i)=>{
    const changedOriginal=row._original&&Object.keys(notes[i]).some(key=>notes[i][key]!==row._note[key]);
@@ -148,6 +168,19 @@ function draft(includeFiles=true){const rows=[...$('notes').children];const note
  });
  return {definition:{goal:editorValue($('goal')),success_criteria:editorValue($('criteria')),non_goals:editorValue($('non-goals'))},notes,material_edits,...(includeFiles?{files:selectedFiles.map(f=>({...f})),...(activeScene&&sceneModified&&!sceneInherited&&!activeScene.review?{scene:sceneInput()}:{} )}:{})};}
 
+// Both reading positions describe the same editor, including a retained draft.
+function showSaveState(message){
+  const unresolved=!$('uncertain').hidden;
+  const draft=unresolved || dirty || !saved || !!message;
+  const text=unresolved?'Save outcome unknown · check the original request':
+    message || (!saved?'Unsaved draft':dirty?'Unsaved edits · based on revision '+saved.revision:'Saved revision '+saved.revision);
+  for(const id of ['saved-label','save-state']){
+    const node=$(id);
+    node.classList.toggle('draft',draft);
+    node.textContent=text;
+    if(!draft && saved.recorded_at)node.append(' · ',recordTime(saved.recorded_at));
+  }
+}
 function changed(event){
   // Every semantic button mutation uses this owner; capture listeners also cover
   // selection and input changes before asynchronous handlers finish.
@@ -168,10 +201,10 @@ function changed(event){
     const edited=[...row.querySelectorAll('[data-field]')].some(e=>e!==provenance&&editorValue(e)!==row._note[e.dataset.field]);
     provenance.value=edited||row._provenanceEdited?'derived_interpretation':row._note.provenance;
   }
-  if(event?.target.matches('[data-field=text]'))syncDependencies();
+  if(event?.target.matches('[data-field=text],[data-field=label]'))syncDependencies();
   saveTicket=null;
-  dirty=true;$('saved-label').textContent=saved?`Unsaved edits · based on revision ${saved.revision}`:'Unsaved draft';
-  const working=document.querySelector('#work-record .record-working');
+  dirty=true;showSaveState();
+  const working=document.querySelector('#work-record .record-editor');
   if(working)showWorkingSource(working,saved?.sources.find(n=>n.source_ref===working.getAttribute('data-source-ref')));
   reviewChanges();queueCapacity();
 }
@@ -219,10 +252,24 @@ function reviewChanges(){const d=draft();const lines=[];
     if(!lines.length)lines.push('No definition or selection edits. An unchanged save acknowledges the existing revision.');}
   $('change-list').textContent=lines.join(' ');
 }
-function showWorkingSource(panel,note){
-  panel.replaceChildren();panel.hidden=true;
-  if(!dirty || !note)return;
+function showWorkingSource(editor,note){
+  editor.replaceChildren();
+  if(!note)return;
   const row=[...$('notes').children].find(item=>item._original===note.source_ref);
+  const field=row?.querySelector('[data-field=text]');
+  if(field && !field.disabled){
+    const edit=recordElement('button','Edit this note');
+    edit.type='button';
+    edit.onclick=()=>{
+      if(!field.isConnected || field.matches(':disabled'))return;
+      field.focus({preventScroll:true});
+      field.scrollIntoView({block:'center'});
+    };
+    editor.append(edit);
+  }
+  if(!dirty)return;
+  const panel=recordElement('div',null,'record-working');
+  panel.hidden=true;editor.append(panel);
   const heading=recordElement('h4','Working draft · unsaved');
   if(!row){
     panel.append(heading,recordElement('p','Removed from the working selection.'));
@@ -315,11 +362,11 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   fillEditorField($('non-goals'),r?.definition.non_goals??[]);
   criteriaError();
   $('notes').replaceChildren();for(const n of r?.sources??[])noteRow(noteInput(n),n.source_ref);const rows=[...$('notes').children];for(const row of rows){const m=r?.relations?.materials.find(m=>m.source_ref===row._original);row._depIds=(m?.dependencies??[]).map(ref=>rows.find(n=>n._original===ref)?.id??'missing:'+ref);}syncDependencies();resetDirections();
+  markOpenWork();
   $('editor-title').textContent=r?r.definition.goal:'New work';
-  $('saved-label').textContent=r?'Saved revision '+r.revision+' · ':'Unsaved draft';
-  if(r?.recorded_at)$('saved-label').append(recordTime(r.recorded_at));
   for(const id of ['saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
   for(const id of ['uncertain','conflict','rebase-draft','erase-confirm'])$(id).hidden=true;
+  showSaveState();
   for(const id of ['context-view','conflict-latest','history-view','search-view'])$(id).replaceChildren();
   $('search-view').hidden=true;
   $('edit-fields').disabled=false;$('save').disabled=false;reviewChanges();queueCapacity();
@@ -443,7 +490,7 @@ async function checkCapacity(epoch){
 }
 let listEpoch=0, openEpoch=0, inputEpoch=0;
 for(const event of ['input','change']) $('private-view').addEventListener(event,()=>inputEpoch++,true);
-const compactWorkspace=window.matchMedia('(max-width: 720px)');
+const compactWorkspace=window.matchMedia('(max-width: 52em)');
 function fitWorkNavigation(){
   const menu=$('work-navigation');
   if(!menu)return;
@@ -485,11 +532,22 @@ async function openWork(id,listed=null,record=null,citation=null,fromLocation=fa
     status('This work changed since it was listed. Showing its saved revision '+data.saved.revision+'.');
   else status('Reopened saved revision '+data.saved.revision+'.',true);
 }
+// The list is paged and can reload independently of the open, pinned work.
+function markOpenWork(){
+  const plan=$('continue-project');
+  if(plan){
+    const current=saved?.work_id===document.querySelector('meta[name=continuation-work]').content;
+    plan.textContent=current?'Continuing plan':'Open continuing plan';
+    plan.setAttribute('aria-current',String(current));
+  }
+  for(const button of $('work-list').querySelectorAll('button[data-work-id]'))
+    button.setAttribute('aria-current',String(saved?.work_id===button.dataset.workId));
+}
 function workListRow(item,releaseChecks){
   const li=document.createElement('li');
   function element(tag,text,parent=li){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
   function openButton(text,parent,ref){const b=element('button',text,parent);b.type='button';b.onclick=()=>run(()=>openWork(item.work_id,item,ref));return b;}
-  openButton(item.goal,li);
+  openButton(item.goal,li).dataset.workId=item.work_id;
   const time=element('time','Version '+item.revision+' · '+new Date(item.recorded_at).toLocaleString());
   time.dateTime=item.recorded_at;
   if(hasReleaseWaits(item.release_wait_count)){
@@ -503,7 +561,7 @@ function workListRow(item,releaseChecks){
      !Array.isArray(info.awaiting)||info.awaiting.length!==Math.min(2,info.awaiting_count)||
      !Array.isArray(info.returns)||info.returns.length!==Math.min(2,info.return_count))
     throw new Error('work_list_incomplete');
-  if(!info.awaiting_count&&!info.return_count){element('small','No file exchanges');return li;}
+  if(!info.awaiting_count&&!info.return_count)return li;
   const details=document.createElement('details');li.append(details);
   element('summary',[info.awaiting_count?info.awaiting_count+' awaiting a return':'',
     info.returned_file_count?info.returned_file_count+' returned file'+(info.returned_file_count===1?'':'s'):''].filter(Boolean).join(' · '),details);
@@ -538,6 +596,7 @@ async function list(append=false){
     }
     const target=$('work-list');
     if(append)target.append(rows);else target.replaceChildren(rows);
+    markOpenWork();
     for(const {item,host} of releaseChecks){
       void displayReleaseWaits(item,host,false);
       if(sameReleaseWaitBasis(saved,item))showReleaseWaitEditor(saved,item.release_wait_count);
@@ -565,11 +624,20 @@ const messages={
   beta_grant_limit:'Your beta membership has used its 64 file invitations. You can still open or end an existing invitation.',
   public_recipient_origin_unavailable:'File invitations are temporarily unavailable. Your request is saved.',
   file_branch_selection_unsupported:'Branching and incorporation with selected files are unavailable. Keep required material together. Download and explicitly select files with attribution in an independent work if appropriate.',file_history_bytes_exceeded:'This selection would exceed the file history byte limit. Removing from the current selection does not free earlier revisions. Export the complete work and review the next work scope.',file_history_count_exceeded:'This selection would exceed the saved file count limit. Check Draft capacity. Earlier revisions keep their originals. Export before deciding a separate work.',file_selection_bytes_exceeded:'Selected files exceed 524,288 bytes. Revise the explicit selection while preserving required material.',file_bytes_exceeded:'A file exceeds 262,144 bytes. Select a bounded output without silently truncating it.',file_count_exceeded:'Select at most 8 files.',file_content_unavailable:'Required saved file content is unavailable. This work cannot be represented as complete.',file_content_integrity:'Saved file bytes do not match their identity. No download or complete export was supplied.',file_not_in_saved_selection:'A retained file is absent from the reviewed base. Download its original bytes and explicitly reselect it, or review the changed file selection.',invalid_file_name_or_role:'Use a nonempty file name of at most 160 UTF-8 bytes with no path separators or control characters, and select a file role.',required_material_missing:'A required context note is missing. Include every linked condition. If you are restoring an interpretation, save it with its original conditions before revising them. No partial incorporation was saved.',incomplete_dispositions:'Review a disposition for every source unit before previewing.',invalid_relation_text:'Provide the required reason or rationale, within 500 characters.',not_a_branch_of_target:'Select a private branch created from this work.',access_denied:'Access denied. Sign in again to reopen.',refresh_required:'The saved head changed. Refresh explicitly before reading or changing it.',work_erased:'This work has been erased. It cannot be recreated by retrying.',history_read_budget_exceeded:'The complete history exceeds the revision or byte limit. Keep unsaved edits separately. Check Draft capacity and export the saved work before continuing',operation_query_budget_exceeded:'This operation exceeded its database query budget. Currentness and any pending save outcome remain unconfirmed.',operation_read_budget_exceeded:'This operation exceeded its complete-history read budget. No partial history is represented as current.',save_ticket_expired:'This save binding expired. Check its outcome before creating a new save.',reconstruction_disabled:'Reconstruction is disabled. It requires an explicitly configured empty replacement store.',storage_unavailable:'Storage is unavailable. No empty-work or successful-save claim can be made.'};
-async function acknowledged(r){
+async function acknowledged(r,fromEditor=false){
   const updateAddress=location.hash.startsWith('#work=') || (!saved && newsArticleOrigins(r).length>0);
   await show(r);
   if(updateAddress && saved===r && !accessLost)setWorkLocation(r.work_id);
-  status(`Saved revision ${r.revision}. Reopen or read Saved context.`);return list();
+  if(!accessLost && saved===r && !dirty){
+    status('Saved revision '+r.revision+'. Reopen or read Saved context.',true);
+    // A submit or recovery button may have disappeared. Do not interrupt a
+    // reader who has already moved to another control while the request ran.
+    if(fromEditor && document.activeElement.matches('body,#save,#resolve-save,#retry-save')){
+      $('save').focus({preventScroll:true});
+      $('save').parentElement.scrollIntoView({block:'nearest'});
+    }
+  }
+  return list();
 }
 const expiredSaveNotice='The save ticket has expired. The outcome remains unknown. Keep your draft and check the original save again.';
 async function dispatch(){
@@ -580,16 +648,18 @@ async function dispatch(){
   let data;
   try{data=await api('/api/work/'+work+'/save',pending);}
   catch(e){if(e.message==='access_denied')throw e;
-    if(e.status===409 && e.message!=='save_ticket_expired') {pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;$('uncertain').hidden=true;
+    if(e.status===409 && e.message!=='save_ticket_expired') {pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;
       const limited=e.message==='beta_work_limit';
       $('conflict').hidden=limited;reportError(limited?messages.beta_work_limit:'Save refused. Your draft remains intact. Review the latest saved version.',edits===inputEpoch);}
     else if(e.status===422||e.status===413){pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;criteriaRefused(e,criteria);reportError(saveRefusal(e.message)+'No clipping or partial save was performed.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');}
-    else if(e.status===410){pending=null;$('uncertain').hidden=true;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
-    else{$('uncertain').hidden=false;
+    else if(e.status===410){pending=null;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
+    else{
       $('retry-save').hidden=e.message==='save_ticket_expired';
       status($('retry-save').hidden?expiredSaveNotice:e.message==='editor_rechecked'?'Access refreshed. Check the original save before retrying.':'Save outcome unknown. Keep this tab open and check the original request.');}
+    $('uncertain').hidden=!pending;
+    showSaveState(e.status===410?'Erased work · draft retained in this tab':undefined);
     queueCapacity();return;}
-  await acknowledged(data.saved);
+  await acknowledged(data.saved,true);
 }
 $('work-form').addEventListener('input',changed);
 $('criteria').addEventListener('invalid',()=>criteriaError('Add at least one nonblank success criterion.'));
@@ -650,7 +720,7 @@ $('refresh-work').onclick=()=>run(()=>openWork(work));
 $('resolve-save').onclick=()=>runWorkChange(async()=>{
   if(!pending)return;
   const r=await api('/api/work/'+work+'/resolve',pending);
-  if(r.outcome==='saved')return acknowledged(r.saved);
+  if(r.outcome==='saved')return acknowledged(r.saved,true);
   $('retry-save').hidden=r.ticket_expired===true;
   status($('retry-save').hidden?expiredSaveNotice:'The original request is not visible yet. Its outcome remains unknown. An explicit retry uses the same request and material.');
 });
@@ -741,7 +811,7 @@ async function confirmedErasure(operation){
  forgetWorkGrants(operation.work_id);
  operation.kind='erased';
  if(work===operation.work_id&&inputEpoch===operation.edits){work=saved=pending=null;await show();$('editor').hidden=true;}
- else if(work===operation.work_id){$('save').disabled=true;$('saved-label').textContent='Erased work · newer in-memory draft retained';}
+ else if(work===operation.work_id){$('save').disabled=true;showSaveState('Erased work · newer in-memory draft retained');}
  if(accessLost)return;
  showEraseOutcome(operation,'Whole work erased. Erasure confirmed for its owned history. Newer in-memory edits, if any, are not restored server data. Exports and provider backups are outside this deletion.');
 }
@@ -782,7 +852,24 @@ $('refresh-list').onclick=()=>run(async()=>{if(await list())status('Work list re
 $('check-capacity').onclick=()=>queueCapacity(0);
 $('signout').onclick=event=>{if(!mayLeave()){event.preventDefault();status('Sign out cancelled. Resolve pending operations or retain unsaved edits before leaving.');return;}deny();};
 if($('change-project'))$('change-project').onclick=event=>{if(!mayLeave()){event.preventDefault();status('Resolve pending operations or retain unsaved edits before selecting another project.');}};
-if($('continue-project'))$('continue-project').onclick=()=>run(()=>openWork(document.querySelector('meta[name=continuation-work]').content));
+if($('continue-project'))$('continue-project').onclick=()=>run(async()=>{
+  const plan=document.querySelector('meta[name=continuation-work]').content;
+  if(saved?.work_id!==plan)await openWork(plan);
+  if(!accessLost && saved?.work_id===plan)$('editor-title').focus();
+});
+// Keep exact work and note citations in the URL. These controls only move focus.
+for(const button of document.querySelectorAll('#editor button[data-jump]')){
+  button.onclick=()=>{
+    let target=$(button.dataset.jump);
+    if(target.hidden)return;
+    if(target.tagName==='DETAILS'){
+      target.open=true;
+      target=target.querySelector('summary');
+    }
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+  };
+}
 window.addEventListener('beforeunload',e=>{
   if(dirty||pending||directionDirty||relationPending||sceneReviewPending||exchangeDraft||exchangePending||pendingGrants.size||returnEdited||returnMarker||reassessmentBlocks()||releaseWaitFormHasInput()){
     e.preventDefault();e.returnValue='';
@@ -838,7 +925,7 @@ function showComparison(data,retained=[],retainedTarget=[],retainedFiles=[]){com
    const attribution=document.createElement('p');attribution.textContent=n.compatibility_source_ref.external_id+' · '+n.trust_class+' · Observed: '+(n.external_ref.observed_at??'Unknown')+'. Currentness unknown.';
    row.append(text,attribution,label);$('target-choices').append(row);}
  const removedTarget=retainedTarget.filter(c=>!data.target.sources.some(s=>s.source_ref===c.source_ref));if(removedTarget.length){const p=document.createElement('p');p.textContent='Earlier target choices no longer present in this version (retained for review): '+JSON.stringify(removedTarget);$('comparison-summary').append(p);}
- for(const [i,n] of data.branch.sources.entries()){const row=document.createElement('section');row.className='context-note';row.dataset.ref=n.source_ref;const title=document.createElement('h4');title.textContent=`${i+1}. ${n.why_included}`;
+ for(const [i,n] of data.branch.sources.entries()){const row=document.createElement('section');row.className='context-note';row.dataset.ref=n.source_ref;const title=document.createElement('h4');title.textContent=`${i+1}. ${noteTypeLabel(n.why_included)}`;
    const text=document.createElement('p');text.className='note-text';text.textContent=n.bounded_summary;const attribution=document.createElement('p');const m=data.branch.relations.materials.find(m=>m.source_ref===n.source_ref);attribution.textContent=`${n.compatibility_source_ref.external_id} · ${n.trust_class} · Observed: ${n.external_ref.observed_at??'Unknown'} · currentness unknown · ${m.kind}. Requires notes ${m.dependencies.map(d=>data.branch.sources.findIndex(s=>s.source_ref===d)+1).join(', ')||'none explicitly linked'}.`;
    const label=document.createElement('label');label.textContent='Disposition';const select=document.createElement('select');select.id='disposition-'+i;label.htmlFor=select.id;for(const value of ['not_selected','incorporated','deferred','declined']){const option=document.createElement('option');option.value=value;option.textContent=value.replaceAll('_',' ');select.append(option);}label.append(select);
    const why=document.createElement('label');why.textContent='Rationale (required for deferred or declined)';const rationale=document.createElement('textarea');rationale.id='disposition-rationale-'+i;why.htmlFor=rationale.id;rationale.rows=2;rationale.maxLength=500;why.append(rationale);const old=retained.find(d=>d.source_ref===n.source_ref);if(old){select.value=old.disposition;rationale.value=old.rationale;}
