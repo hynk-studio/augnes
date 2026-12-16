@@ -338,8 +338,7 @@ function measurementCell(row, unit) {
 function showEvidence(container, review, checks) {
   const table = node('table');
   table.className = 'record-values';
-  table.createCaption().textContent = checks ? 'Measurement comparison' : 'Recorded evidence · ' + review.method +
-    (review.method_revision ? ' · ' + review.method_revision : '');
+  table.createCaption().textContent = checks ? 'Measurement comparison' : 'Recorded evidence';
   const labels = table.createTHead().insertRow();
   const headings = checks ? ['Evidence ID', 'Recorded', 'Recalculated'] : ['Evidence ID', 'Recorded value'];
   for (const title of headings) {
@@ -353,10 +352,10 @@ function showEvidence(container, review, checks) {
     label.scope = 'row';
     const tr = body.insertRow();
     tr.dataset.evidenceId = row.id;
+    tr.id = (checks ? 'file-fit-' : 'saved-fit-') + row.id;
+    tr.tabIndex = -1;
     tr.append(label, measurementCell(row, review.unit));
     if (checks) {
-      tr.id = 'file-fit-' + row.id;
-      tr.tabIndex = -1;
       const check = checks.get(row.id);
       const outcome = !check ? 'Unverified' : check.match ? 'Match' : 'Mismatch';
       tr.dataset.comparison = outcome.toLowerCase();
@@ -397,6 +396,45 @@ function offerSelection({review, revision}) {
   el('review-check').textContent = 'Start a new review';
 }
 
+// Reading a receipt never invokes the live comparison. Its references belong
+// to these saved rows, even when the visitor also has a file or a draft open.
+function showSavedClaims(review) {
+  const claims = el('review-saved-claims'), links = el('review-saved-links');
+  claims.replaceChildren();
+  links.replaceChildren();
+  const labels = new Map(sameEdition(review) ? publishedPalmerRows().map(row => [row.id, row.label]) : []);
+  for (const [index, claim] of review.claims.entries()) {
+    const item = node('li');
+    item.dataset.claimId = claim.id;
+    item.append(node('strong', claim.disposition === 'retain' ? 'Retained' : 'Revised'), ' — ' + claim.after);
+    if (claim.disposition === 'revise') {
+      const original = node('details');
+      original.append(node('summary', 'Original wording'), node('p', claim.before));
+      item.append(original);
+    }
+    claims.append(item);
+    const label = node('strong', review.claims.length === 1 ? 'Linked evidence' : 'Evidence for claim ' + (index + 1));
+    label.id = 'saved-references-' + index;
+    const refs = node('div');
+    refs.className = 'claim-evidence';
+    refs.setAttribute('role', 'group');
+    refs.setAttribute('aria-labelledby', label.id);
+    refs.dataset.claimId = claim.id;
+    for (const id of claim.evidence_ids) {
+      const link = node('a', labels.get(id) ?? id);
+      link.setAttribute('aria-label', link.textContent + ' · See the saved evidence');
+      link.href = '#saved-fit-' + id;
+      refs.append(link);
+    }
+    links.append(label, refs);
+  }
+}
+
+el('review-saved-links').addEventListener('click', event => {
+  if (event.target.closest('a') && !event.defaultPrevented && !event.metaKey && !event.ctrlKey &&
+      !event.shiftKey && !event.altKey) el('review-saved-values').open = true;
+});
+
 function showSaved(record) {
   el('review-download-status').textContent = '';
   latest = record;
@@ -415,15 +453,19 @@ function showSaved(record) {
     (record.review.claims.length === 1 ? ' claim' : ' claims');
   el('resume-link').textContent = 'Saved review and files ↓';
   el('resume-link').href = '#resume-review';
+  showSavedClaims(record.review);
+  showFollowup(el('review-saved-next'), record.review);
+  const rows = record.review.evidence;
+  el('review-saved-values').querySelector('summary').textContent = rows.some(row => 'result' in row)
+    ? 'All recorded evidence' : rows.length === 1 ? 'Recorded measurement' : 'All ' + rows.length + ' recorded measurements';
+  showEvidence(el('review-saved-evidence'), record.review);
   el('review-saved-source').textContent = host ? 'Reported review host · ' + host : reviewedBy
     ? 'Reviewing network: ' + reviewedBy.network + (record.review.inference ? '. Personal model: ' + describePersonalModel(record.review.inference) : '')
     : 'Saved as a local comparison.';
   el('review-saved-source').append(' Source revision ', node('code', record.review.source.revision),
     ' · SHA-256 ', node('code', record.review.source.sha256));
-  showEvidence(el('review-saved-evidence'), record.review);
-  el('review-saved-claims').replaceChildren(...record.review.claims.map(claim =>
-    node('li', (claim.disposition === 'retain' ? 'Retained — ' : 'Revised — ') + claim.after)));
-  showFollowup(el('review-saved-next'), record.review);
+  el('review-saved-method').textContent = 'Method · ' + record.review.method +
+    (record.review.method_revision ? ' · ' + record.review.method_revision : '');
   el('review-saved').hidden = false;
 }
 
@@ -937,7 +979,7 @@ function bindStudyNavigation() {
       const inset = Math.max(bar.top === 0 ? bar.bottom : 0, head?.bottom ?? 0);
       if (box.top >= 0 && box.top < inset + 6) {
         window.scrollBy(0, box.top - inset - 8);
-      } else if (target.matches('#review-fits a, #review-file summary') &&
+      } else if (target.matches('#review-fits a, #review-file summary, #review-saved summary, #review-saved-links a') &&
         box.top < innerHeight && box.bottom > innerHeight - 6 && box.height + inset + 16 < innerHeight) {
         window.scrollBy(0, box.bottom - innerHeight + 8);
       }

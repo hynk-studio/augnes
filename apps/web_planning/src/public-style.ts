@@ -515,6 +515,15 @@ export const publicStyle = sharedStyle + `
 .review-handoff p { margin-block: .55rem; }
 .review-continue p:last-child, #review-download-status { font-size: .9rem; color: var(--muted); }
 #review-saved > p:empty { margin: 0; }
+#review-saved-claims { margin-block: .35rem 1rem; padding-inline-start: 1.35rem; }
+#review-saved-claims li + li { margin-top: .6rem; }
+#review-saved-next strong, #review-saved-links > strong { display: block; color: var(--title); }
+#review-saved-links > strong { margin-block: .85rem .25rem; }
+#review-saved-links a { font-size: .9rem; }
+#review-saved-links a::before { content: '↓' / ''; }
+#review-saved details details > summary { font-weight: 500; color: var(--link); }
+#review-saved-claims details { margin: 0; font-size: .9rem; }
+#review-saved-meta p { font-size: .93rem; }
 #review-file > summary, #review-project > summary { color: var(--link); }
 #review-file-input {
   margin-block: .4rem 1.25rem;
@@ -540,10 +549,10 @@ export const publicStyle = sharedStyle + `
 .record-values td { font: .9rem/1.5 var(--mono); font-variant-numeric: tabular-nums; }
 .record-values tr > :not(:first-child) { text-align: end; }
 .record-values span { display: block; }
-#review-file-evidence table { table-layout: fixed; }
+:is(#review-saved-evidence, #review-file-evidence) table { table-layout: fixed; }
 /* A citation can land on the last row, far from its column headings. */
 @container study (min-width: 18rem) {
-  :is(#review-fits, #review-file-evidence) thead {
+  :is(#review-fits, #review-saved-evidence, #review-file-evidence) thead {
     position: sticky; top: var(--study-inset, 0px); z-index: 1;
     background: var(--paper); box-shadow: 0 1px var(--line);
   }
@@ -552,6 +561,7 @@ export const publicStyle = sharedStyle + `
     scroll-margin-block-start: calc(4.7rem + var(--study-inset, 0px));
   }
   #review-file-evidence tr { scroll-margin-block-start: calc(2.85rem + var(--study-inset, 0px)); }
+  #review-saved-evidence tr { scroll-margin-block-start: calc(4.5rem + var(--study-inset, 0px)); }
 }
 #review-file-evidence th span { font-size: .875rem; color: var(--muted); }
 #review-file-evidence [data-comparison=match] th span { color: var(--success); }

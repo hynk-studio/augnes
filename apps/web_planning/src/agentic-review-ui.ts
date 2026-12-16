@@ -62,7 +62,21 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
       <div id="review-interactive" hidden>
         <h3 id="resume-review" tabindex="-1">Saved review and files</h3>
         <p id="review-receipt" role="status" tabindex="-1"></p>
-        <div id="review-saved" hidden><details><summary id="review-saved-title">View saved review</summary><p id="review-saved-source"></p><div id="review-saved-evidence"></div><ul id="review-saved-claims"></ul><p id="review-saved-next"></p></details>
+        <div id="review-saved" hidden>
+          <details>
+            <summary id="review-saved-title">View saved review</summary>
+            <ol id="review-saved-claims" aria-label="Saved claims"></ol>
+            <p id="review-saved-next"></p>
+            <div id="review-saved-links"></div>
+            <details id="review-saved-values">
+              <summary>All recorded measurements</summary>
+              <div id="review-saved-evidence"></div>
+            </details>
+            <details id="review-saved-meta">
+              <summary>Source, method and reviewer</summary>
+              <p id="review-saved-source"></p><p id="review-saved-method"></p>
+            </details>
+          </details>
           <button id="review-download" type="button" aria-describedby="review-download-scope">Download review JSON</button>
           <p id="review-download-scope" class="hint" hidden></p>
           <p>Send the saved JSON with this <a href="${studyPath}#review-file-input">link to open the file</a>.</p>

@@ -208,6 +208,35 @@ async function checkSavedSelection(page, other, root, filename) {
   await ready(page,'document.querySelector("#review-receipt").textContent.includes("version 2")','one claim saved');
   await restore(page);
   await page.send('Page.bringToFront');
+  // Inspecting the saved decision and its citations must not start a new comparison.
+  const savedReceipt=await readText(page,'#review-receipt');
+  await activate('review-saved-title');
+  await ready(page,'document.querySelector("#review-saved-claims").checkVisibility()', 'saved claims disclosed');
+  assert(await page.eval(`(() => {
+    const nodes=['claims','next','links','values','meta'].map(id=>document.getElementById('review-saved-'+id));
+    return nodes.every((el,i)=>el.checkVisibility() && (!i ||
+      (nodes[i-1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) &&
+      !nodes[3].open && !nodes[4].open;
+  })()`),'judgment, follow-up and cited evidence precede the collapsed table and provenance');
+  const savedClaim=comparison.claims.find(claim=>claim.id==='within-group-trend');
+  assert.match(await readText(page,'#review-saved-claims'),/Revised.*same 333 birds/);
+  assert(!await page.eval('document.querySelector("#review-saved-claims details").open'));
+  await click(page,'#review-saved-claims summary');
+  assert.equal(await readText(page,'#review-saved-claims details p'),
+    await readText(page,'#review-draft [data-claim-id="within-group-trend"]'));
+  const followup=await readText(page,'#review-saved-next');
+  assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#review-saved-links a'),
+    link=>document.querySelector('#review-saved-evidence '+link.hash).dataset.evidenceId)`),savedClaim.evidence);
+  await click(page,'#review-saved-links a');
+  await ready(page,`document.querySelector('#review-saved-evidence tr:target')?.checkVisibility()`,
+    'a saved citation opens its recorded row');
+  assert.equal(await page.eval('document.querySelectorAll("#review-saved-evidence tbody tr").length'),expectedFits.length);
+  await click(page,'#review-saved-meta summary');
+  assert((await readText(page,'#review-saved-source')).includes(digest));
+  const savedMethod=await readText(page,'#review-saved-method');
+  assert.equal(await readText(page,'#review-receipt'),savedReceipt);
+  assert.deepEqual(await checked(page),[]);
+  await click(page,'#review-saved-title');
   await activate('review-resume');
   await ready(page,'document.activeElement.matches("#review-results summary")','keyboard focus on recalculated measurements');
   assert.deepEqual(await checked(page),['within-group-trend']);
@@ -232,6 +261,8 @@ async function checkSavedSelection(page, other, root, filename) {
   await downloadBrowserFiles(page,dir,[filename],waitFor,()=>click(page,'#review-download'),'resumed review JSON');
   const review=JSON.parse(await readFile(path.join(dir,filename),'utf8'));
   assert.deepEqual(review.claims.map(c=>c.id),['within-group-trend']);
+  assert(followup.includes(review.next_question) && followup.includes(review.recheck_when));
+  assert(savedMethod.includes(review.method_revision));
   assert.equal(review.reviewer,null,'resuming a selection cannot carry forward peer attribution');
 
   await restore(other);
@@ -452,6 +483,8 @@ test('public evidence and peer review travel into an authorized project revision
     assert(!await page.eval('document.querySelector("#review-followup").checkVisibility()'),
       'the open file already displays this study’s follow-up');
     assert.equal(await page.eval('document.querySelectorAll("#review-file-evidence tbody tr").length'), expectedFits.length);
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#review-saved-links a'),
+      link=>document.querySelector('#review-saved-evidence '+link.hash).dataset.evidenceId)`),review.claims.flatMap(claim=>claim.evidence_ids));
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#review-file-claims a'),
       link => document.querySelector(link.hash).dataset.evidenceId)`),review.claims.flatMap(claim=>claim.evidence_ids));
     assert(!await page.eval('document.querySelector("#review-file-meta").open'));
