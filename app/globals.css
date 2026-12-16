@@ -4913,7 +4913,8 @@ button:disabled {
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* A nonzero duration also transitions inherited text one level at a time. */
+    transition-duration: 0s !important;
   }
 }
 

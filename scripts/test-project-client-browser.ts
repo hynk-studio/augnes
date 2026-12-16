@@ -325,9 +325,16 @@ async function main(semanticOnly = false) {
       await set(tabB, "#new-work-goal", "B different new work"); await set(tabB, "#new-work-success-criteria", "A history remains separate");
       const workAddress = await tabB.eval("location.href");
       assert.equal(await tabB.eval("document.documentElement.dataset.skin"), "light");
+      await tabB.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
       for (const [skin] of [...skins.slice(1), skins[0]]) {
         await click(tabB, "button.appearance-button");
-        await click(tabB, `dialog.appearance-dialog input[value="${skin}"]`);
+        // Inspect the switch in the same frame. Even a sub-millisecond transition
+        // on inherited text can leave it on the previous palette for several paints.
+        const delayedText = await tabB.eval(`(() => {
+          document.querySelector('dialog.appearance-dialog input[value="${skin}"]').click();
+          return document.getAnimations().some(animation => animation.transitionProperty === 'color');
+        })()`);
+        assert.equal(delayedText, false, "Reduced motion should switch text colors immediately");
         await click(tabB, "dialog.appearance-dialog button");
         await until(() => tabB.eval("!document.querySelector('dialog.appearance-dialog')"), "appearance closed");
         assert.equal(await tabB.eval("document.documentElement.dataset.skin"), skin);
@@ -335,6 +342,7 @@ async function main(semanticOnly = false) {
         assert.equal(await tabB.eval("location.href"), workAddress);
         await checkControlBoundaryContrast((expression: string) => tabB.eval(expression), "#new-work-goal");
       }
+      await tabB.send("Emulation.setEmulatedMedia", { features: [] });
       await tabB.eval("document.querySelector('[data-selected-work-sources]').open=true");
       await set(tabB, 'input[maxlength="500"]', 'B prior note does not support the different task');
       // Keep the genuine comparison response pending. A real user cannot
