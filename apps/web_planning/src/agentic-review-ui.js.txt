@@ -979,7 +979,7 @@ function bindStudyNavigation() {
       const inset = Math.max(bar.top === 0 ? bar.bottom : 0, head?.bottom ?? 0);
       if (box.top >= 0 && box.top < inset + 6) {
         window.scrollBy(0, box.top - inset - 8);
-      } else if (target.matches('#review-fits a, #review-file summary, #review-saved summary, #review-saved-links a') &&
+      } else if (target.matches('#review-fits a, #review-file summary, #review-saved :is(summary, a, button)') &&
         box.top < innerHeight && box.bottom > innerHeight - 6 && box.height + inset + 16 < innerHeight) {
         window.scrollBy(0, box.bottom - innerHeight + 8);
       }

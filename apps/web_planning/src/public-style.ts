@@ -487,9 +487,10 @@ export const publicStyle = sharedStyle + `
 #review-followup { margin-block: .75rem 1rem; grid-template-columns: max-content minmax(0,1fr); gap: .5rem 1rem; font-size: 1rem; }
 #review-followup dt { color: var(--title); font-weight: 600; }
 #review-followup dd { margin: 0; }
-/* Keep a differing follow-up alongside the published one. */
-#review-interactive:has(#review-file[open] #review-file-record:not([hidden]) [data-study-followup],
-  #review-saved:not([hidden]) details[open] [data-study-followup]) + .review-continue #review-followup { display: none; }
+/* Scope :has() to the common parent so WebKit updates the published
+   follow-up when a matching saved review or file opens and closes. */
+.review-handoff:has(#review-file[open] #review-file-record:not([hidden]) [data-study-followup],
+  #review-saved:not([hidden]) details[open] [data-study-followup]) #review-followup { display: none; }
 /* If both open copies repeat this edition, keep the one beside the file comparison. */
 #review-interactive:has(#review-file[open] #review-file-record:not([hidden]) [data-study-followup])
   #review-saved-next[data-study-followup] { display: none; }

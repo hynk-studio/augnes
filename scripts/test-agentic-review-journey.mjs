@@ -212,6 +212,8 @@ async function checkSavedSelection(page, other, root, filename) {
   const savedReceipt=await readText(page,'#review-receipt');
   await activate('review-saved-title');
   await ready(page,'document.querySelector("#review-saved-claims").checkVisibility()', 'saved claims disclosed');
+  assert(!await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+    'the open saved review already shows this study’s follow-up');
   assert(await page.eval(`(() => {
     const nodes=['claims','next','links','values','meta'].map(id=>document.getElementById('review-saved-'+id));
     return nodes.every((el,i)=>el.checkVisibility() && (!i ||
@@ -237,6 +239,8 @@ async function checkSavedSelection(page, other, root, filename) {
   assert.equal(await readText(page,'#review-receipt'),savedReceipt);
   assert.deepEqual(await checked(page),[]);
   await click(page,'#review-saved-title');
+  assert(await page.eval('document.querySelector("#review-followup").checkVisibility()'),
+    'closing the saved review restores the study follow-up');
   await activate('review-resume');
   await ready(page,'document.activeElement.matches("#review-results summary")','keyboard focus on recalculated measurements');
   assert.deepEqual(await checked(page),['within-group-trend']);
