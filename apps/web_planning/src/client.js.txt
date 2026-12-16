@@ -170,8 +170,10 @@ function draft(includeFiles=true){const rows=[...$('notes').children];const note
 
 // Both reading positions describe the same editor, including a retained draft.
 function showSaveState(message){
-  const draft=dirty || !saved || !!message;
-  const text=message || (!saved?'Unsaved draft':dirty?'Unsaved edits · based on revision '+saved.revision:'Saved revision '+saved.revision);
+  const unresolved=!$('uncertain').hidden;
+  const draft=unresolved || dirty || !saved || !!message;
+  const text=unresolved?'Save outcome unknown · check the original request':
+    message || (!saved?'Unsaved draft':dirty?'Unsaved edits · based on revision '+saved.revision:'Saved revision '+saved.revision);
   for(const id of ['saved-label','save-state']){
     const node=$(id);
     node.classList.toggle('draft',draft);
@@ -362,9 +364,9 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   $('notes').replaceChildren();for(const n of r?.sources??[])noteRow(noteInput(n),n.source_ref);const rows=[...$('notes').children];for(const row of rows){const m=r?.relations?.materials.find(m=>m.source_ref===row._original);row._depIds=(m?.dependencies??[]).map(ref=>rows.find(n=>n._original===ref)?.id??'missing:'+ref);}syncDependencies();resetDirections();
   markOpenWork();
   $('editor-title').textContent=r?r.definition.goal:'New work';
-  showSaveState();
   for(const id of ['saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
   for(const id of ['uncertain','conflict','rebase-draft','erase-confirm'])$(id).hidden=true;
+  showSaveState();
   for(const id of ['context-view','conflict-latest','history-view','search-view'])$(id).replaceChildren();
   $('search-view').hidden=true;
   $('edit-fields').disabled=false;$('save').disabled=false;reviewChanges();queueCapacity();
@@ -646,14 +648,16 @@ async function dispatch(){
   let data;
   try{data=await api('/api/work/'+work+'/save',pending);}
   catch(e){if(e.message==='access_denied')throw e;
-    if(e.status===409 && e.message!=='save_ticket_expired') {pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;$('uncertain').hidden=true;
+    if(e.status===409 && e.message!=='save_ticket_expired') {pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;
       const limited=e.message==='beta_work_limit';
       $('conflict').hidden=limited;reportError(limited?messages.beta_work_limit:'Save refused. Your draft remains intact. Review the latest saved version.',edits===inputEpoch);}
     else if(e.status===422||e.status===413){pending=null;saveTicket=null;$('edit-fields').disabled=false;$('save').disabled=false;criteriaRefused(e,criteria);reportError(saveRefusal(e.message)+'No clipping or partial save was performed.',edits===inputEpoch&&e.message!=='first_work_success_criteria_invalid');}
-    else if(e.status===410){pending=null;$('uncertain').hidden=true;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
-    else{$('uncertain').hidden=false;
+    else if(e.status===410){pending=null;$('context-view').replaceChildren();$('work-record').replaceChildren();status(messages.work_erased);}
+    else{
       $('retry-save').hidden=e.message==='save_ticket_expired';
       status($('retry-save').hidden?expiredSaveNotice:e.message==='editor_rechecked'?'Access refreshed. Check the original save before retrying.':'Save outcome unknown. Keep this tab open and check the original request.');}
+    $('uncertain').hidden=!pending;
+    showSaveState(e.status===410?'Erased work · draft retained in this tab':undefined);
     queueCapacity();return;}
   await acknowledged(data.saved,true);
 }

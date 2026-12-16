@@ -547,7 +547,7 @@ function drawReturnDecision(container,d,originLink=false,reconsider=true){
   section.dataset.destinationWork=d.destination.work_id;
   showCurrentUse(section,d);
   const title=document.createElement('h4');
-  title.textContent='Recorded choice at revision '+d.destination.revision+' · '+d.decision.replaceAll('_',' ');
+  title.textContent='Historical use: revision '+d.destination.revision+' · '+d.decision.replaceAll('_',' ');
   section.append(title);
   returnText(section,d.goal+' · '+d.original.file.name+' from return revision '+d.returned.revision);
   returnText(section,'Reason: '+d.rationale);

@@ -8,6 +8,7 @@ import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-
 import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
 import { authorizeFixtureSecondProject } from './web-planning-beta-second-project-fixture.mjs';
 import { checkNativeParticipantTools } from './web-planning-participant-tools-checks.mjs';
+import { contextFieldObservations, extractContextDom, requireContextFields } from './web-planning-continuation-contract.mjs';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 const participantTools = process.argv[2]==='--participant-tools';
@@ -47,6 +48,12 @@ async function createRequest(page) {
   assert.equal(initial.dirty, false, 'jumping to a saved note must leave the draft alone');
   assert.equal(initial.labels[0], initial.labels[1]);
   assert.equal(await page.eval('document.querySelectorAll("#work-record .resume-file, #work-record .record-handoff").length'), 0);
+  // The editor can translate a note type or tuck away an author ID. The
+  // continuation reader still needs the exact saved fields in every plan.
+  await click(page, '#saved-context');
+  await ready(page, '!busy && document.activeElement.id === "context-view"', 'authenticated saved context');
+  const observed = await page.eval(`(${extractContextDom.toString()})(document.querySelector('#context-view'))`);
+  requireContextFields(contextFieldObservations(observed, await page.eval('saved')));
   await click(page, '[data-jump="history-tools"]');
   assert(await page.eval('document.activeElement.matches("#history-tools > summary") && !dirty'));
   assert.equal(await page.eval('location.href'), projectURL, 'section navigation preserves the work link');

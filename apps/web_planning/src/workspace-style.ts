@@ -223,7 +223,7 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #editor-title { font-size: clamp(1.375rem,2.1vw,1.875rem); line-height: 1.24; letter-spacing: -.035em; margin-block: .95rem .45rem; }
 #save-state { align-self: center; font-size: .9rem; color: var(--success); }
 :is(#save-state,#saved-label).draft { color: var(--selected); font-weight: 600; }
-#editor:has(#uncertain:not([hidden])) #save-state { display: none; }
+#editor:has(#uncertain:not([hidden])) :is(#save-state,#saved-label) { color: var(--warning-line); }
 #status.read-error { border-inline-start: 3px solid var(--warning-line); background: var(--warning); padding-inline: .8rem; color: var(--ink); }
 #status.sr-only { padding: 0; margin: 0; }
 #editor, #work-form { container-type: inline-size; }

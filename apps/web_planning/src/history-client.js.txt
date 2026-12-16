@@ -112,7 +112,7 @@ async function inspectNoteHistory(id,chosen,view=$('history-view')){
       detail.replaceChildren(element('h3',revision.definition.goal),
         element('p',`Revision ${revision.revision} · ${revision.recorded_at}`),
         element('p','These notes show what was recorded then. Reusing them grants no present truth, permission or approval. Nothing is saved until you choose Save.'));
-      const identity=element('details','');identity.append(element('summary','Exact revision identity'),element('p',revision.work_id+' · '+revision.fingerprint+' · Project author '+revision.author_ref));detail.append(identity);
+      const identity=element('details','');identity.append(element('summary','Exact revision identity'),element('p',revision.work_id+' · '+revision.fingerprint),element('p','Project author · '+revision.author_ref));detail.append(identity);
       if(!revision.sources.length)detail.append(element('p','No notes were selected in this revision.'));
       for(const [i,s] of revision.sources.entries()){
         const note=noteInput(s),m=revision.relations?.materials.find(m=>m.source_ref===s.source_ref);

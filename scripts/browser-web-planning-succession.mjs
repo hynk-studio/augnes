@@ -51,9 +51,14 @@ export async function browserWorkSuccession({owner,successor,local,click,set,set
   await click(owner,'save');await ownerAck.wait();assert.equal(await owner.eval('busy'),true);
   await click(owner,'manage-continuation');assert.equal(await owner.eval('location.href'),ownerUrl);
   await ownerAck.release('disconnect');assert.equal(await owner.eval('!!pending&&!busy'),true);
+  const labels=()=>owner.eval("['saved-label','save-state'].map(id=>$(id).textContent)");
+  const uncertain=await labels();
+  assert.equal(uncertain[0],uncertain[1]);assert.match(uncertain[0],/outcome unknown/i);
   await click(owner,'manage-continuation');assert.equal(await owner.eval('location.href'),ownerUrl);
   await click(owner,'resolve-save');await settled(owner);assert.equal(await owner.eval('pending'),null);
   const edited=await owner.eval('saved');assert.equal(edited.revision,initial.revision+1);
+  const confirmed=await labels();
+  assert.equal(confirmed[0],confirmed[1]);assert(confirmed[0].startsWith('Saved revision '+edited.revision+' '));
   checks.push('Owner navigation guards retain dirty, busy and uncertain work; read-only reconciliation of a committed owner save permits deliberate delegation');
   const {history,decision:original,source}=await recordVenueDecision(owner,edited);
   assert.deepEqual(history.slice(0,2),[initial,edited]);
