@@ -32,5 +32,16 @@ ${a.publicParticipant?'':`<details><summary>Use a local or agent client</summary
 
 // No server material or save action: only this recipient's existing local draft.
 export function participantRecoveryPage(id:string) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="participation" content="${id}"><title>Augnes · Recover your pending return</title><script src="/api/participation/${id}/recovery.js" defer></script></head><body><main><h1>Request access is unavailable</h1><p>The request, originals and feedback cannot be read. A save acknowledgement cannot be checked here; do not assume the pending return was saved or rejected.</p><p id="recovery-status">Checking this browser for your pending return…</p><label for="pending-choice" hidden>Pending return<select id="pending-choice"></select></label><pre id="pending-summary"></pre><button id="recover" hidden>Download local recovery copy</button><p>This copy contains your pending return from this browser only. Keep it private. It does not restore access or replace a submission. Ask the owner to check the original request key before submitting a replacement.</p></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="participation" content="${id}"><title>Augnes · Recover your pending return</title>
+<link rel="stylesheet" href="/assets/augnes/workspace.css"><script src="/api/participation/${id}/recovery.js" defer></script></head>
+<body class="public-page"><header class="public-header">${brandLogo}</header>
+<main class="public-message"><h1>Request access is unavailable</h1>
+<p>You can no longer read the request, originals or feedback here. This page cannot confirm whether your return was saved.</p>
+<p class="notice warning" id="recovery-status" role="status">Checking this browser for your pending return…</p>
+<label for="pending-choice" hidden>Pending return<select id="pending-choice"></select></label>
+<pre id="pending-summary"></pre>
+<button class="primary" id="recover" hidden>Download local recovery copy</button>
+<p class="hint">Keep any copy private. It comes only from this browser and cannot restore access or submit a return. Ask the owner to check the original request key before submitting a replacement.</p>
+</main></body></html>`;
 }

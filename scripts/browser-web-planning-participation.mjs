@@ -85,7 +85,18 @@ export async function browserParticipationRecovery({owner,participant,local,root
       // Ended access must still recover B, without server read or write access.
       await owner.eval(`api('/api/work/'+${JSON.stringify(g.work_id)}+'/participation/revoke',{grant_id:${JSON.stringify(g.id)}})`);
       await navigate(b,g.link);await wait(()=>b.eval("document.getElementById('recover')?.hidden===false"),'ended-access B recovery');
-      assert.match(await b.eval('document.body.innerText'),/saved status is unknown/);await click(b,'recover');
+      assert.match(await b.eval('document.body.innerText'),/saved status is unknown/);
+      await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:768,deviceScaleFactor:1,mobile:true});
+      try {
+        // An unwrapped request key can widen the layout viewport itself on mobile.
+        await b.eval('document.fonts.ready.then(()=>true)');
+        assert.equal(await b.eval(`document.documentElement.scrollWidth <= 320 &&
+          document.getElementById('pending-summary').textContent.includes(${JSON.stringify(bodyB.request_key)}) &&
+          document.getElementById('pending-choice').getBoundingClientRect().right <= 320`),true);
+        await click(b,'recover');
+      } finally {
+        await b.send('Emulation.clearDeviceMetricsOverride');
+      }
     }
     const filename=path.join(downloadFolder,'augnes-pending-return.json');
     await wait(async()=>{try{return JSON.parse(await readFile(filename,'utf8')).body.request_key===bodyB.request_key;}catch{return false;}},'exact refused B download');
