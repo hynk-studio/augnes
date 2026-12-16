@@ -1193,6 +1193,7 @@ export function BlankStateClient({
               </label>
               <div
                 className="continuities-filter-chips"
+                role="group"
                 aria-label="Filter shown continuities"
               >
                 <button

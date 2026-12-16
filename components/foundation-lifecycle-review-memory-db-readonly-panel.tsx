@@ -400,7 +400,7 @@ export function FoundationLifecycleReviewMemoryDbReadonlyPanel() {
           <StatusItem label="record_count" value={String(records.length)} />
           <StatusItem label="route_error_code" value={lastResponse?.error_code ?? "none"} />
         </dl>
-        <div style={codeListStyle} aria-label="Bounded route error codes">
+        <div style={codeListStyle} role="group" aria-label="Bounded route error codes">
           {boundedErrorCodes.map((code) => (
             <code key={code} style={codePillStyle}>
               {code}

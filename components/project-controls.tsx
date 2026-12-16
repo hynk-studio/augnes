@@ -124,7 +124,7 @@ export function ProjectControls({
       ) : (
         <>
           {kind === "automation" ? (
-            <div className="project-control-button-row" aria-label="Automation controls">
+            <div className="project-control-button-row" role="group" aria-label="Automation controls">
               {automationActions(projection.automation.status).map((action) => (
               <button
                 key={action}
@@ -149,7 +149,7 @@ export function ProjectControls({
               ))}
             </div>
           ) : (
-            <div className="project-control-button-row" aria-label="Personal Perspective controls">
+            <div className="project-control-button-row" role="group" aria-label="Personal Perspective controls">
               {personalPerspectiveActions(
                 projection.personal_perspective.status,
               ).map((action) => (

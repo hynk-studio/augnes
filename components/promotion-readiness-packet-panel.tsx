@@ -99,13 +99,13 @@ export function PromotionReadinessPacketPanel() {
         <h2 id="promotion-readiness-packet-title" style={titleStyle}>
           Promotion Readiness Packet Read/Display Binding
         </h2>
-        <div style={warningGridStyle} aria-label="Read/display authority warnings">
+        <div style={warningGridStyle} role="group" aria-label="Read/display authority warnings">
           <strong style={warningStyle}>Readiness is not promotion</strong>
           <strong style={warningStyle}>
             Validation pass is not truth/proof/approval/product readiness
           </strong>
         </div>
-        <div aria-label="Readiness packet static symbolic preview clarity" style={previewGridStyle}>
+        <div role="group" aria-label="Readiness packet static symbolic preview clarity" style={previewGridStyle}>
           {previewClarityItems.map(([label, value]) => (
             <div key={label} style={previewItemStyle}>
               <strong style={previewLabelStyle}>{label}</strong>
@@ -115,7 +115,7 @@ export function PromotionReadinessPacketPanel() {
         </div>
       </div>
 
-      <div style={statusGridStyle} aria-label="Read/display status flags">
+      <div style={statusGridStyle} role="group" aria-label="Read/display status flags">
         {authorityFlags.map(([label, value]) => (
           <div key={label} style={statusItemStyle}>
             <span style={statusLabelStyle}>{label}</span>

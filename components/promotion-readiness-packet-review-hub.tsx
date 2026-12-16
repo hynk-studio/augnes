@@ -101,7 +101,7 @@ export function PromotionReadinessPacketReviewHub() {
         <h2 id="promotion-review-hub-title" style={titleStyle}>
           Promotion readiness review hub
         </h2>
-        <div aria-label="Promotion review hub boundary warnings" style={warningGridStyle}>
+        <div role="group" aria-label="Promotion review hub boundary warnings" style={warningGridStyle}>
           <strong style={warningStyle}>Readiness is not promotion</strong>
           <strong style={warningStyle}>
             Validation pass is not truth/proof/approval/product readiness
@@ -110,7 +110,7 @@ export function PromotionReadinessPacketReviewHub() {
         </div>
       </div>
 
-      <div aria-label="Promotion review hub first judgment summary" style={firstJudgmentGridStyle}>
+      <div role="group" aria-label="Promotion review hub first judgment summary" style={firstJudgmentGridStyle}>
         {firstJudgmentItems.map(([label, value]) => (
           <div key={label} style={firstJudgmentItemStyle}>
             <strong style={firstJudgmentLabelStyle}>{label}</strong>
@@ -119,7 +119,7 @@ export function PromotionReadinessPacketReviewHub() {
         ))}
       </div>
 
-      <div style={statusGridStyle} aria-label="Promotion review hub status flags">
+      <div style={statusGridStyle} role="group" aria-label="Promotion review hub status flags">
         {authorityFlags.map(([label, value]) => (
           <div key={label} style={statusItemStyle}>
             <span style={statusLabelStyle}>{label}: </span>

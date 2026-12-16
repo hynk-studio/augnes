@@ -103,7 +103,7 @@ export function CodexFormerLocalAdapterValidateResultFixtureSurface({
               decision.
             </p>
           </div>
-          <div className={styles.boundaryPills} aria-label="Surface boundary">
+          <div className={styles.boundaryPills} role="group" aria-label="Surface boundary">
             <span>fixture-backed</span>
             <span>review-only</span>
             <span>local React state</span>

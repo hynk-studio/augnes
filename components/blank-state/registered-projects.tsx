@@ -46,7 +46,7 @@ export function RegisteredProjects({ busy, onOpen, onLocate }: {
     <h3>Saved projects</h3>
     <p>Removing a project from recents keeps its data. Find it here to open the same project again, including projects created by an authorized agent.</p>
     <p>Archive sets a project aside while retaining its saved work and history. Work and access keep their existing permissions.</p>
-    <div aria-label="Saved project views">
+    <div role="group" aria-label="Saved project views">
       <button type="button" className="blank-state-secondary-button" aria-pressed={scope === "working"} disabled={busy || pending} onClick={() => void load(null, "working")}>Working projects</button>
       <button type="button" className="blank-state-secondary-button" aria-pressed={scope === "archived"} disabled={busy || pending} onClick={() => void load(null, "archived")}>Archived projects</button>
     </div>

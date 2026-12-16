@@ -396,7 +396,7 @@ export function FinalRagAnswerReviewMemoryPanel() {
             <StatusItem label="error_code" value={lastResponse?.error_code ?? "none"} />
             <StatusItem label="store_status" value={lastResponse?.result?.status ?? "not_loaded"} />
           </dl>
-          <div style={codeListStyle} aria-label="Bounded route error codes">
+          <div style={codeListStyle} role="group" aria-label="Bounded route error codes">
             {boundedRouteErrorCodes.map((code) => (
               <code key={code} style={codePillStyle}>
                 {code}
