@@ -4,11 +4,24 @@ Use this method when a new report, correction or release could change a story
 you have already covered. Keep the desk rules in one ordinary saved work and
 give each continuing question its own work in the same project.
 
-To try a first edition on your own, choose **Start a question in News Watch**
-on the public home. Enter your reporting question, a dated source and the
-event that would prompt a follow-up. **Download my draft** saves an editable
-Markdown file on your device. You can also download the blank template or
-read the same Markdown from `news_watch.markdown` in the public entry JSON.
+To start on your own, choose **Start your own question** on the public home.
+Enter a reporting question, a dated source and the event that would prompt
+a follow-up. You can work without an account or model.
+
+To follow up on a Palmer review, check its origin and choose **Continue with
+this question**. News Watch opens in a new tab with the question, the link to
+the exact CSV edition and the condition for rechecking. A review file has its
+own action after all its measurements match. This check leaves the file’s
+wording and reviewer unverified. The transfer uses an in-memory channel
+between tabs at the same site. If the tabs cannot connect, keep the review
+open and copy the three fields into **Start a blank draft**.
+
+**Download my draft** requests a dated Markdown file. Confirm it in your
+downloads before leaving. The page does not autosave. Editing again restores
+the warning on departure. Browsers can suppress that warning, especially on
+mobile or before interaction. The blank template is `news-watch-template.md`.
+Its URL and the Markdown in `news_watch.markdown` in the public entry JSON
+remain available to file-based clients.
 
 ## Compare two archived drought maps
 
@@ -97,20 +110,27 @@ ordinary work save records the editor's selection.
 ## Bring a local draft into a project
 
 1. Keep your completed Markdown file. From the public draft page choose
-   **Continue in a project** and sign in. In the same tab, **Your projects**
+   **Open project sign-in** and sign in. In the same tab, **Your projects**
    offers **Use draft in** beside each project you own. Choose the intended
    project. A new tab or a browser with storage disabled can open the project
    normally and choose **Use a template → News Watch**. You need permission to
    create work there. If enrollment is paused and you have no project, you can
    keep editing the file locally.
 2. If the desk has no rules yet, review them and choose **Apply News Watch**
-   to save them once.
+   to save them once. Their revision refers only to the rules.
    Choose **Use a draft file** and select the completed Markdown from your
    device. Check the destination, article title, dated source and next check.
    You can record your current judgment or leave the question open.
+   Project import accepts an original of up to 256 KiB. Keep the full
+   download if you need to prepare a smaller file. Choose excerpts of up to
+   2,000 characters for each note. An excerpt leaves the selected original
+   intact. If you change a note, confirm before closing the dialog, switching
+   to rules or replacing or removing the file.
 3. Choose **Create article** to bring the reviewed fields into the private
-   editor. It checks the work definition and notes for capacity. Edit the
-   article as needed, then choose **Save article**. Its first revision holds
+   editor. This sends the title and notes to the project for a capacity check.
+   The article is still a draft. Edit it as needed, then choose **Save article**.
+   Check the saved revision or resolve an unconfirmed save before retrying.
+   Its first revision holds
    the original file as a source, the editable `article.md` as a report,
    the context notes and a citation to the selected editorial rules.
 4. After signing in again, open the same article from **Your work**. Compare

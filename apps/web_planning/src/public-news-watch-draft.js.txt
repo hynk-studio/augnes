@@ -3,15 +3,54 @@ const preview = document.getElementById('edition-preview');
 const fields = Array.from(preview.querySelectorAll('[data-field]'), slot => ({
   slot, prompt: slot.textContent, field: form.elements.namedItem(slot.dataset.field),
 }));
+const downloadStatus = document.getElementById('draft-status');
+const state = document.getElementById('draft-state');
+const capacity = document.getElementById('draft-capacity');
+const project = document.getElementById('continue-in-project');
+const leave = document.getElementById('draft-leave');
+let requested = null, dirty = false;
+
+function beforeLeaving(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
 
 function updatePreview() {
-  for (const {slot, prompt, field} of fields) {
-    const answer = field.value.trim();
-    slot.textContent = answer || prompt;
-    slot.classList.toggle('prompt', !answer);
+  const answers = fields.map(({field}) => field.value.trim());
+  fields.forEach(({slot, prompt}, i) => {
+    slot.textContent = answers[i] || prompt;
+    slot.classList.toggle('prompt', !answers[i]);
+  });
+  // Compare the actual export, including internal line breaks. A request is
+  // not proof of disk storage. Undoing later edits returns to that request.
+  const empty = answers.every(answer => !answer);
+  const matches = requested !== null && requested === preview.textContent && answers.every(Boolean);
+  dirty = !empty && !matches;
+  if (dirty) window.addEventListener('beforeunload', beforeLeaving);
+  else window.removeEventListener('beforeunload', beforeLeaving);
+  const label = empty ? 'Fill in all three fields. This page does not autosave.'
+    : matches ? 'No edits since the last download request.'
+    : requested !== null ? 'Edited since the last request. Download again to keep these changes.'
+    : 'Draft only on this page. Download before leaving.';
+  if (state.textContent !== label) state.textContent = label;
+  state.dataset.state = dirty ? 'unsaved' : matches ? 'requested' : 'blank';
+  downloadStatus.textContent = matches ? 'Download requested. Check your downloads for ' + form.dataset.filename + '.' : '';
+
+  // These are project import limits. The full local export stays available.
+  const notices = [];
+  if (new Blob([preview.textContent]).size > 262144) {
+    notices.push('Over 256 KiB. Keep the full download and prepare a smaller copy for project import.');
+  } else {
+    if (answers.some(value => [...value].length > 2000))
+      notices.push('Keep the full original. Choose excerpts of up to 2,000 characters for project notes.');
+    if (answers[0].replace(/\s+/g,' ').length > 250)
+      notices.push('Choose a shorter article title when importing this question.');
+    if (answers.some(value => /^ {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,})/m.test(value)))
+      notices.push('Extra headings or code blocks may require entering the notes by hand.');
   }
+  capacity.hidden = !notices.length;
+  if (capacity.textContent !== notices.join(' ')) capacity.textContent = notices.join(' ');
 }
-const downloadStatus = document.getElementById('draft-status');
 
 // Leave the Markdown text (including its line breaks) untouched.
 function highlightField(active) {
@@ -19,21 +58,43 @@ function highlightField(active) {
 }
 form.addEventListener('focusin', event => highlightField(event.target));
 form.addEventListener('focusout', event => highlightField(event.relatedTarget));
-
-document.getElementById('continue-in-project').addEventListener('click', event => {
-  const target = event.currentTarget.target;
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-      (target && target !== '_self')) return;
-  try { sessionStorage.setItem('augnes-project-template', 'news-watch'); }
-  catch { /* The same link works when this tab cannot remember the template. */ }
-});
-
 form.addEventListener('input', event => {
   event.target.setCustomValidity('');
-  downloadStatus.textContent = '';
   updatePreview();
 });
 
+function chooseTemplate() {
+  try { sessionStorage.setItem('augnes-project-template', 'news-watch'); }
+  catch { /* The project also has a manual template picker. */ }
+}
+
+project.addEventListener('click', event => {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+      (event.currentTarget.target && event.currentTarget.target !== '_self')) return;
+  updatePreview();
+  if (!dirty) return chooseTemplate();
+  event.preventDefault();
+  leave.showModal();
+});
+document.getElementById('keep-draft').onclick = () => leave.close();
+document.getElementById('leave-draft').onclick = () => {
+  leave.close();
+  chooseTemplate();
+  window.removeEventListener('beforeunload', beforeLeaving);
+  location.assign(project.href);
+  // Reinstate protection if the requested navigation does not complete.
+  setTimeout(updatePreview, 0);
+};
+
+function filename() {
+  const date = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  return 'news-watch-' + [date.getFullYear(), pad(date.getMonth()+1), pad(date.getDate())].join('-') + '.md';
+}
+function showFilename() {
+  form.dataset.filename = filename();
+  document.getElementById('draft-name').textContent = form.dataset.filename;
+}
 form.addEventListener('submit', event => {
   event.preventDefault();
   for (const {field} of fields) {
@@ -44,20 +105,60 @@ form.addEventListener('submit', event => {
     }
   }
   updatePreview();
+  showFilename();
   const file = new Blob([preview.textContent], {type: 'text/markdown;charset=utf-8'});
-  const url = URL.createObjectURL(file);
   const link = document.createElement('a');
-  link.href = url;
-  link.download = form.dataset.filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  downloadStatus.textContent = 'Download requested. Check your downloads for ' + form.dataset.filename +
-    '. Open it in your editor or choose Continue in a project.';
+  try {
+    link.href = URL.createObjectURL(file);
+    link.download = form.dataset.filename;
+    document.body.append(link);
+    link.click();
+    requested = preview.textContent;
+    updatePreview();
+  } catch {
+    downloadStatus.textContent = 'Download unavailable. Copy the Markdown preview before leaving.';
+  } finally {
+    link.remove();
+    if (link.href) setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
 });
+
+function receiveQuestion() {
+  const match = /^#from-review-([a-f0-9-]{36})$/.exec(location.hash);
+  if (!match) return;
+  const origin = document.getElementById('draft-origin');
+  origin.hidden = false;
+  origin.textContent = 'Waiting for your review…';
+  const unavailable = 'The review could not be transferred. Return to the review tab to retry or copy the three fields.';
+  try {
+    history.replaceState(history.state, '', location.pathname);
+    const channel = new BroadcastChannel('augnes.news-watch.' + match[1]);
+    const timer = setTimeout(() => {
+      channel.close();
+      origin.textContent = unavailable;
+    }, 12000);
+    channel.onmessage = ({data}) => {
+      if (!data || ![data.question,data.source,data.trigger,data.origin].every(value =>
+          typeof value === 'string' && value.trim() && value.length <= 2000)) return;
+      clearTimeout(timer);
+      const occupied = fields.some(({field}) => field.value);
+      if (occupied) {
+        origin.textContent = 'Your existing draft is unchanged. Copy the question from the review tab if needed.';
+      } else {
+        for (const {field} of fields) field.value = data[field.name];
+        origin.textContent = 'From Palmer review (' + data.origin + '). Edits here leave the review unchanged.';
+        updatePreview();
+      }
+      channel.postMessage(occupied ? 'occupied' : 'received');
+      channel.close();
+    };
+    channel.postMessage('ready');
+  } catch { origin.textContent = unavailable; }
+}
 
 document.getElementById('preview-title').textContent = 'Markdown preview';
 window.addEventListener('pageshow', updatePreview);
+showFilename();
 updatePreview();
 form.querySelector('fieldset').disabled = false;
+receiveQuestion();

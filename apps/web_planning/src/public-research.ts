@@ -1,3 +1,4 @@
+import { interactiveNavigation, staticNavigation } from './public-navigation';
 import { appearanceHead } from './web-appearance';
 import { penguinReviewSection } from './agentic-review-ui';
 import { modelOriginsMeta } from './model-connection-policy';
@@ -10,7 +11,7 @@ const penguinQuestion = 'Do penguins with deeper bills tend to be heavier?';
 const penguinData = 'https://raw.githubusercontent.com/allisonhorst/palmerpenguins/' + penguinEdition + '/inst/extdata/penguins.csv';
 
 interface ResearchCase {
-  path:string; label:string; title:string; question?:string; finding:string; evidenceLabel:string;
+  path:string; label:string; tab:string; title:string; question?:string; finding:string; evidenceLabel:string;
   introduction:string; caption:string; columns:[string,string];
   observations:{id:string; label:string; result:string; note:string}[];
   initialObservation:string; source:string; nextTitle:string; next:string; decision?:string;
@@ -20,7 +21,7 @@ interface ResearchCase {
 const cases:ResearchCase[] = [
   {
     path: '/research/openrefine-recipes',
-    label: 'OpenRefine recipe compatibility',
+    label: 'OpenRefine recipe compatibility', tab: 'OpenRefine recipes',
     title: 'What happens when a recipe needs a missing column?',
     finding: 'With the review-status column missing, the full recipe ran neither operation. Running the material-name operation on its own lowercased all three names.',
     evidenceLabel: 'Inspect the OpenRefine inputs and observed exports',
@@ -43,11 +44,11 @@ const cases:ResearchCase[] = [
   },
   {
     path: '/research/palmer-penguins',
-    label: 'Palmer penguin measurements',
+    label: 'Palmer penguin measurements', tab: 'Palmer penguins',
     title: 'Why the penguin trend reverses',
     question: penguinQuestion,
     finding: 'Across 333 birds, those with deeper bills tended to weigh less. Within each of the six groups defined by species and sex, those with deeper bills tended to weigh more.',
-    evidenceLabel: 'See the penguin results and source data',
+    evidenceLabel: 'Read the full penguin study',
     introduction:`Field measurements from Kristen Gorman and the Palmer Station Long Term Ecological Research team, 2007–2009.`,
     caption:'Change in fitted body mass per additional millimetre of bill depth', columns:['Birds compared','Slope (g/mm)'],
     observations:[
@@ -58,7 +59,7 @@ const cases:ResearchCase[] = [
       {id:'six-groups',label:'The same 333, grouped by species and sex',result:'+54.31 to +193.82 across six groups',
         note:'Grouping the same birds by species and sex reversed the direction in every group. These fits combine 2007–2009. Check each year separately before drawing a conclusion about that year.'},
     ],
-    initialObservation:'six-groups', source:`<a href="${penguinData}">Original CSV</a> · revision <code>${penguinEdition.slice(0,8)}</code>`,
+    initialObservation:'six-groups', source:`<a data-study-csv href="${penguinData}">Original CSV</a> · revision <code>${penguinEdition.slice(0,8)}</code>`,
     decision:`<h2 id="editorial-review" tabindex="-1">What changed in the published result?</h2>
   <p><strong>Editorial decision.</strong> The editors broadened the finding from three species
   to six groups by species and sex. Two internal agent contributors also asked a question
@@ -87,7 +88,7 @@ const cases:ResearchCase[] = [
   },
   {
     path: '/research/stories260k',
-    label: 'Stories260K neuron predictions',
+    label: 'Stories260K neuron predictions', tab: 'Stories260K predictions',
     title: 'Can a neuron description beat a last-word rule?',
     finding: 'Both predictors got 58 of 72 predictions right on the held-out prompts. The project kept the simpler last-word rule as its reference.',
     evidenceLabel: 'See the Stories260K scores and replay instructions',
@@ -245,26 +246,27 @@ function publishedFits() {
 function researchPage(study:ResearchCase, env:Environment, recipient:boolean, plot:string) {
   const palmer = study.path === penguinPath;
   const rows = study.observations.map(item => `<tr><th scope="row"><a id="observation-${item.id}" href="#note-${item.id}">${item.label}</a></th><td>${item.result}</td></tr>`).join('');
-  const notes = study.observations.map(item => `<details name="observation"${item.id===study.initialObservation?' open':''}>
+  const notes = study.observations.map(item => `<details open>
     <summary>${item.label}</summary><p id="note-${item.id}" tabindex="-1">${item.note}</p>
     <a href="#observation-${item.id}">Return to this observation</a></details>`).join('');
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${palmer ? appearanceHead : publicMeta}
 ${palmer ? modelOriginsMeta(env) : ''}
-<title>${study.title} · Augnes</title>
+<title>${study.tab} · Augnes</title>
 <link rel="stylesheet" href="/auth/style.css">
 </head><body class="public-page">
 ${publicHeader({env,recipient})}
 <main id="main" tabindex="-1" class="research-case public-record">
 ${palmer ? studyNavigation(Boolean(plot)) : ''}
-<p class="record-context"><a href="/explore">Explore</a> / Published research / ${study.label}</p>
+<p class="record-context"><a data-back-to-results hidden>← Back to results</a>
+  <a href="/explore">Explore</a> / Published research / ${study.label}</p>
 <div class="public-title"><h1>${study.question ?? study.title}</h1>
-${palmer?'<a href="#review-study" class="action-link">See the two claims ↓</a>':''}</div>
+${palmer?'<a href="#review-study" class="action-link">Review the two claims ↓</a>':''}</div>
 <p class="public-lead">${study.introduction}</p>
 ${palmer ? `<p class="study-source">${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
 ${palmer ? comparisonBench(plot) : `<p class="study-finding">${study.finding}</p>`}
-<div class="record-spread">
+<div class="record-spread" data-initial="${study.initialObservation}">
   <section class="record-evidence" aria-label="Published evidence"${palmer ? ' id="evidence" tabindex="-1"' : ''}><table${palmer ? ' class="measurements"' : ''}><caption>${study.caption}</caption>
     <thead><tr><th scope="col">${study.columns[0]}</th><th scope="col">${study.columns[1]}</th></tr></thead><tbody>${rows}</tbody></table>
     ${palmer ? '' : `<p class="record-binding">${study.source}</p>`}</section>
@@ -275,8 +277,9 @@ ${palmer ? publishedFits() + penguinReviewSection(env,penguinEdition,recipient) 
   <section class="record-handoff" id="repeat" tabindex="-1"><h2>${study.nextTitle}</h2>${study.next}</section>
   ${study.decision?'<section>'+study.decision+'</section>':''}
 </div>
-<p><a href="/explore">Explore more studies</a></p>
-</main>${publicFooter()}</body></html>`;
+<nav class="public-actions" aria-label="Explore studies"><a data-back-to-results hidden>← Back to results</a>
+  <a href="/explore">Explore all studies</a></nav>
+</main>${publicFooter()}${palmer ? interactiveNavigation : staticNavigation}</body></html>`;
 }
 
 export const publicResearchPages = new Map(cases.map(study =>

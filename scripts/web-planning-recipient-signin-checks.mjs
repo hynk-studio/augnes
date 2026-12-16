@@ -99,20 +99,47 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const before=await countWorkspaces();
   const home=await get('/'),homeHtml=await home.text();
   assert.match(homeHtml,/Sign in with email/);
-  // Static readers allow one constant, storage-only appearance initializer.
-  // The interactive study must serve those same bytes under its original 'self' policy.
+  // Hash-only readers allow the appearance initializer and, only for Explore
+  // and studies, the fixed navigation script. Palmer serves identical bytes.
   const [initializer, source] = homeHtml.match(/<script data-appearance>([^]*?)<\/script>/);
   const digest = createHash('sha256').update(source).digest();
   const assetPath = '/assets/augnes/appearance-' + digest.toString('hex').slice(0,16) + '.js';
   const appearance = `<script src="${assetPath}"></script>`;
-  const onlyInitializer = (response, html) => {
+  const onlyReaderScripts = (response, html, navigation) => {
     const policy = response.headers.get('content-security-policy').split(';').map(d => d.trim());
     assert(policy.includes("default-src 'none'"));
-    assert.deepEqual(policy.filter(d => d.startsWith('script-src')), [`script-src 'sha256-${digest.toString('base64')}'`]);
+    const hashes = [digest, ...navigation ? [navigation.digest] : []];
+    assert.deepEqual(policy.filter(d => d.startsWith('script-src')),
+      ['script-src ' + hashes.map(hash => "'sha256-" + hash.toString('base64') + "'").join(' ')]);
     assert(html.includes(initializer));
-    assert.doesNotMatch(html.replace(initializer,''), /<script\b/i);
+    if (navigation) assert(html.includes(navigation.inline));
+    assert.doesNotMatch(html.replace(initializer,'').replace(navigation?.inline ?? '',''), /<script\b/i);
   };
-  onlyInitializer(home, homeHtml);
+  onlyReaderScripts(home, homeHtml);
+  const icon = '/favicon.ico';
+  assert(homeHtml.includes(`rel="icon" href="${icon}"`));
+  const mark = await get(icon);
+  assert.equal(mark.status,200);
+  assert.equal(mark.headers.get('content-type'),'image/x-icon');
+  assert.equal(mark.headers.get('set-cookie'),null);
+  const ico = Buffer.from(await mark.arrayBuffer());
+  assert.equal(ico.readUInt16LE(2),1);
+  const sizes = Array.from({length:ico.readUInt16LE(4)}, (_,i) => {
+    const entry = i * 16 + 6;
+    assert.equal(ico[entry],ico[entry+1]);
+    const start = ico.readUInt32LE(entry + 12);
+    assert(start + ico.readUInt32LE(entry + 8) <= ico.length);
+    assert.equal(ico.readUInt32BE(start + 16), ico[entry]);
+    assert.equal(ico.readUInt32BE(start + 20), ico[entry]);
+    return ico[entry];
+  });
+  assert(sizes.includes(16) && sizes.includes(32));
+  const headIcon = await get(icon,'',{method:'HEAD'});
+  assert.equal(headIcon.status,200);
+  assert.equal(await headIcon.text(),'');
+  assert.equal((await get(icon+'?x=1')).status,404);
+  assert.equal((await post(icon)).status,405);
+  assert.equal((await get(icon,'',{headers:{origin:'https://elsewhere.example'}})).status,403);
   const asset = await get(assetPath);
   assert.equal(asset.status,200);
   assert.match(asset.headers.get('content-type'), /^text\/javascript/);
@@ -150,16 +177,25 @@ export async function checkRecipientSignIn({server,root,passed}) {
     assert.equal(await head.text(), '');
     assert.equal((await post(route)).status, 405);
   }
-  // The first action opens the featured study. Each study then has exactly
-  // one link in the evidence shelf, in the order advertised by public-entry.
-  const [primary,...cases]=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
+  // Reading, starting a check and resuming a review are distinct targets.
+  const cases=[...homeHtml.matchAll(/href="(\/research\/[^"?#]+)"/g)].map(match=>match[1]);
   assert(cases.length>1 && new Set(cases).size===cases.length);
   const featured=publicEntry.featured_example.url;
-  assert.equal(primary,featured);
+  for (const hash of ['#review-study','#resume-review']) assert(homeHtml.includes(`href="${featured}${hash}"`));
   assert.deepEqual([featured,...publicEntry.examples.map(item=>item.url).filter(path=>path!==featured)],cases);
   for(const item of publicEntry.examples)assert(homeHtml.includes(item.question) && homeHtml.includes(item.subject));
   const explore=await get('/explore'),exploreHtml=await explore.text();
-  onlyInitializer(explore,exploreHtml);
+  const [inline, reading] = exploreHtml.match(/<script data-reading>([^]*?)<\/script>/);
+  const navigation = {inline, digest:createHash('sha256').update(reading).digest()};
+  onlyReaderScripts(explore, exploreHtml, navigation);
+  const readingPath = '/assets/augnes/reading-' + navigation.digest.toString('hex').slice(0,16) + '.js';
+  const readingScript = `<script src="${readingPath}"></script>`;
+  const readingAsset = await get(readingPath);
+  assert.equal(readingAsset.status,200);
+  assert.equal(readingAsset.headers.get('set-cookie'),null);
+  assert.equal(await readingAsset.text(),reading);
+  assert.equal((await get(readingPath+'?q=x')).status,404);
+  assert.equal((await post(readingPath)).status,405);
   assert.equal(explore.status,200);assert.equal(explore.headers.get('set-cookie'),null);
   assert.equal(explore.headers.get('link'),'</explore.json>; rel="alternate"; type="application/json"');
   assert.equal((await get('/explore','',{method:'HEAD'})).status,200);
@@ -181,10 +217,11 @@ export async function checkRecipientSignIn({server,root,passed}) {
     const reviewModule = '<script type="module" src="/agentic/review-ui.js"></script>';
     const interactive = path === publicEntry.evidence_review.study;
     if (interactive) {
-      assert(caseHtml.includes(reviewModule) && caseHtml.includes(appearance));
+      assert(caseHtml.includes(reviewModule) && caseHtml.includes(appearance) && caseHtml.includes(readingScript));
       assert.match(publicCase.headers.get('content-security-policy'), /(?:^|;\s*)script-src 'self'(?:;|$)/);
-    } else onlyInitializer(publicCase,caseHtml);
-    const rest = interactive ? caseHtml.replace(reviewModule, '').replace(appearance, '') : caseHtml.replace(initializer, '');
+    } else onlyReaderScripts(publicCase,caseHtml,navigation);
+    const rest = interactive ? caseHtml.replace(reviewModule, '').replace(appearance, '').replace(readingScript,'')
+      : caseHtml.replace(initializer, '').replace(inline,'');
     assert(!/<script\b|<form\b|csrf-token/i.test(rest));
     assert.equal(await (await get(path,sessionName+'=invalid')).text(),caseHtml);
     const head=await get(path,'',{method:'HEAD'});

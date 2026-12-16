@@ -11,7 +11,7 @@ const pendingKey = 'augnes.evidence-review.pending.' + study;
 const currentKey = 'current:' + study;
 const networkUrl = new URL('/agentic/augnes_review', location.href).href;
 const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-let settings = null;
+let settings = null, editingModel = false;
 let packet, comparisons, reviewer = null, inference = null, latest = null, store, baseRevision = 0;
 let running = false, mustChooseLocal = false, needsReload = false;
 let methodRevision = localMethodRevision;
@@ -31,12 +31,22 @@ function status(text, state = '') {
 
 // Disabling a keyboard-activated button can drop focus on the document.
 // Leave the user alone if they moved on while the operation was pending.
-function keyboardFocus(button, activation) {
+function afterAction(button, activation) {
   // Enter after a fragment jump can activate a focused button without
   // :focus-visible. A keyboard click has no pointer click count.
   const active = button.matches(':focus-visible') || (activation.detail === 0 && document.activeElement === button);
-  return target => {
-    if (active && (document.activeElement === button || document.activeElement === document.body)) target.focus();
+  const position = scrollY;
+  return (target, reveal = false) => {
+    if (document.activeElement !== button && document.activeElement !== document.body) return;
+    if (active) target.focus();
+    else if (reveal && activation.detail && scrollY === position) {
+      // In short or stacked layouts the whole outcome can be below the
+      // fold. Show it without taking pointer users' keyboard focus.
+      const box = target.getBoundingClientRect();
+      if (box.bottom + Math.min(160, innerHeight / 3) > innerHeight || box.top < 0) {
+        target.scrollIntoView({block:'start'});
+      }
+    }
   };
 }
 
@@ -46,25 +56,35 @@ function describePersonalModel(connection) {
 }
 
 function canAsk(connection) {
-  return settings && (connection ? connection.kind === 'direct' || connection.kind === 'otari' : Boolean(section.dataset.model));
+  return settings && !editingModel &&
+    (connection ? connection.kind === 'direct' || connection.kind === 'otari' : Boolean(section.dataset.model));
 }
 
 function showRoute() {
-  const connection = settings.current();
+  const connection = settings?.current();
+  el('review-ask').disabled = running || !packet || !canAsk(connection);
+  if (!settings) return;
   let message;
-  if (connection?.kind === 'unavailable') {
+  if (editingModel) {
+    message = 'Apply or cancel the connection change before asking an agent.';
+  } else if (connection?.kind === 'unavailable') {
     message = connection.model && connection.origin
-      ? 'Reconnect ' + connection.model + ' at ' + connection.origin + ' to use your selected account.'
-      : 'Choose a model connection again to request an agent review.';
+      ? 'Preference only. Reconnect ' + connection.model + ' at ' + connection.origin + ' to ask an agent.'
+      : 'Choose a model connection again or clear the unavailable preference.';
   } else if (connection) {
-    message = 'Review with ' + describePersonalModel(connection) + '. Usage counts against your selected account. ' +
-      'Your review file will include this model and origin.';
+    const payer = connection.kind === 'otari' ? 'your Otari workspace' : 'your API account';
+    message = 'Key attached for ' + describePersonalModel(connection) + '. Requests use ' + payer +
+      '. Your review file will include the model and origin.';
   } else if (section.dataset.model) {
-    message = 'Review with ' + section.dataset.model + ' through ' + location.origin + '. Augnes pays for this site model.';
+    message = 'Site default · ' + section.dataset.model + '. Augnes pays, subject to usage limits. No personal model connected.';
   } else {
-    message = 'Connect a personal model above to request an agent review.';
+    message = 'No site default or personal connection. Connect a model to ask an agent. Browser checks need no model.';
   }
-  el('review-route').textContent = message + ' The agent reviews this public draft and its measurements.';
+  if (canAsk(connection)) {
+    message += packet ? ' The agent reviews this public draft and its measurements.' : ' Check the claims first.';
+  }
+  const route = el('review-route');
+  if (route.textContent !== message) route.textContent = message;
 }
 
 // A small, read-only GuideBrief projection. The counts and receipt already
@@ -125,7 +145,7 @@ function summarize(selected) {
   } else if (!store) {
     state = 'download'; message = 'Download only';
   } else if (compatible && matchesPalmerRecord(draftReview(selected), latest.review)) {
-    state = 'unchanged'; message = 'Matches version ' + latest.revision;
+    state = 'unchanged'; message = 'Saved in this browser · version ' + latest.revision;
   } else if (compatible) {
     message = (selectionChanged ? 'Unsaved changes since version ' : 'Not saved · same claims as version ') + latest.revision;
   }
@@ -135,9 +155,14 @@ function summarize(selected) {
   scope.hidden = !latest || state === 'unchanged';
   scope.textContent = scope.hidden ? '' : 'Downloads version ' + latest.revision + ' only. Unsaved changes are excluded.';
   guideSelection(state, selected, selectionChanged);
+  const button = el('review-save');
+  button.textContent = state === 'download' ? 'Download this comparison'
+    : state === 'unknown' ? 'Save paused' : state === 'unchanged' ? 'Saved'
+    : compatible && selectionChanged ? 'Save changes' : 'Save review';
+  if (state === 'unchanged') button.disabled = true;
   el('review-save-help').textContent = state === 'unknown' || state === 'incomplete' || !selected.length ? ''
     : !store ? 'Keep the JSON to reopen your review.'
-    : state === 'unchanged' ? 'Already saved in this browser.'
+    : state === 'unchanged' ? ''
     : 'Saves the checked claims in this browser only.';
 }
 
@@ -145,14 +170,18 @@ function controls() {
   const selected = selectedIds();
   el('review-check').disabled = running;
   el('review-resume').disabled = running || needsReload;
+  el('resume-here').disabled = running || needsReload;
+  el('review-confirm').disabled = running || needsReload;
   el('review-recover').disabled = running || needsReload;
-  el('review-ask').disabled = running || !canAsk(settings?.current());
+  showRoute();
   el('review-local').hidden = !mustChooseLocal;
   el('review-selection').disabled = running;
   el('review-save').disabled = running || mustChooseLocal || needsReload || !selected.length;
   el('review-guidance').inert = running;
   el('review-jump').hidden = !packet;
   if (packet && !running) summarize(selected);
+  updateContinuation();
+  if (store && el('review-save').hasAttribute('aria-busy')) el('review-save').textContent = 'Saving…';
 }
 
 function setBusy(button, busy) {
@@ -257,12 +286,13 @@ function showComparison(selection, resumed) {
   }
   el('review-results').hidden = false;
   el('review-model-option').hidden = false;
-  el('review-resume').hidden = true;
+  el('review-resume').hidden = el('resume-here').hidden = true;
+  el('start-review').hidden = true;
   el('review-choice').hidden = true;
   el('review-return').hidden = true;
   el('review-recover').hidden = true;
-  el('review-check').textContent = 'Recheck the claims';
   el('review-check').classList.add('primary');
+  el('review-check').textContent = 'Recheck the claims';
 }
 
 function openStore() {
@@ -391,7 +421,8 @@ function offerSelection({review, revision}) {
     ? 'includes ' + review.claims.length + ' of ' + draftClaims.length + ' claims. Resume to recheck the data and restore that selection.'
     : 'uses ' + basis + '. You can still read or download it below.';
   choice.textContent = 'Version ' + revision + ' in this browser ' + detail + ' A new review starts with both claims selected.';
-  el('review-resume').hidden = !compatible;
+  el('review-resume').hidden = el('resume-here').hidden = !compatible;
+  el('start-review').hidden = compatible;
   el('review-check').classList.toggle('primary', !compatible);
   el('review-check').textContent = 'Start a new review';
 }
@@ -435,10 +466,7 @@ el('review-saved-links').addEventListener('click', event => {
       !event.shiftKey && !event.altKey) el('review-saved-values').open = true;
 });
 
-function showSaved(record) {
-  el('review-download-status').textContent = '';
-  latest = record;
-  baseRevision = record.revision;
+function receiptText(record) {
   const reviewedBy = record.review.reviewer;
   const host = record.review.inference?.kind === 'host' && record.review.inference.host;
   let attribution = host ? 'reported host review · ' + host : 'local comparison';
@@ -446,9 +474,18 @@ function showSaved(record) {
     if (reviewedBy.network === networkUrl) attribution = record.review.inference ? 'personal model review' : 'site model review';
     else attribution = new URL(reviewedBy.network).origin === location.origin ? 'same-site peer review' : 'external peer review';
   }
-  el('review-receipt').dataset.state = needsReload || !sameEdition(record.review) ? 'warning' : 'saved';
-  el('review-receipt').textContent = 'Saved in this browser · version ' + record.revision + ' · ' +
+  return 'Saved in this browser · version ' + record.revision + ' · ' +
     attribution + (sameEdition(record.review) ? '.' : '. This review uses a different data edition.');
+}
+
+function showSaved(record) {
+  el('review-download-status').textContent = '';
+  latest = record;
+  baseRevision = record.revision;
+  const reviewedBy = record.review.reviewer;
+  const host = record.review.inference?.kind === 'host' && record.review.inference.host;
+  el('review-receipt').dataset.state = needsReload || !sameEdition(record.review) ? 'warning' : 'saved';
+  el('review-receipt').textContent = receiptText(record);
   el('review-saved-title').textContent = 'View saved review · ' + record.review.claims.length +
     (record.review.claims.length === 1 ? ' claim' : ' claims');
   el('resume-link').textContent = 'Saved review and files ↓';
@@ -563,8 +600,8 @@ document.addEventListener('click', event => {
 
 async function read(event, resume, returning) {
   if (running) return;
-  const button = el(returning ? 'review-recover' : resume ? 'review-resume' : 'review-check');
-  const focus = keyboardFocus(button, event);
+  const button = event.currentTarget;
+  const focus = afterAction(button, event);
   const prior = el('review-proposals').childElementCount ? selectedIds() : null;
   setBusy(button, true);
   status('Checking the original measurement file…');
@@ -587,6 +624,7 @@ async function read(event, resume, returning) {
   } catch (error) {
     packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
+    el('start-review').hidden = false;
     el('review-model-option').hidden = true;
     el('review-run').hidden = true;
     mustChooseLocal = false;
@@ -595,7 +633,8 @@ async function read(event, resume, returning) {
   } finally {
     setBusy(button, false);
     rememberChoices();
-    focus(packet ? el('review-results').querySelector('summary') : button);
+    const destination = button === el('resume-here') ? el('review-current') : el('review-results').querySelector('summary');
+    focus(packet ? destination : button, Boolean(packet));
   }
 }
 
@@ -709,23 +748,54 @@ function draftReview(selected) {
     next_question:nextQuestion,recheck_when:recheckWhen};
 }
 
-function download(review) {
+function download(review, version) {
   const a = document.createElement('a');
   const url = URL.createObjectURL(new Blob([JSON.stringify(review, null, 2) + '\n'], {type:'application/json'}));
-  a.href = url; a.download = 'augnes-palmer-penguins-review.json';
+  a.href = url;
+  a.download = version ? 'palmer-review-v' + version + '.json' : 'palmer-review-unsaved.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return a.download;
+}
+
+// An unchanged review has nothing to write. Readers can still recheck
+// its receipt and the current pointer without adopting another tab's base.
+async function confirmSaved(event) {
+  if (running || needsReload || !latest) return;
+  const button = event.currentTarget;
+  const focus = afterAction(button, event);
+  setBusy(button, true);
+  const status = el('review-receipt');
+  try {
+    const receipt = await readRecord(latest.request);
+    if (!receipt || receipt.digest !== latest.digest || receipt.revision !== latest.revision)
+      throw new Error('The receipt could not be confirmed.');
+    await verifyRecord(receipt);
+    const current = await readRecord(currentKey);
+    if (!current) throw new Error('The current review is missing.');
+    await verifyRecord(current);
+    if (current.request !== receipt.request || current.digest !== receipt.digest || current.revision !== receipt.revision)
+      throw new Error('Another tab saved a review. This tab still shows version ' + latest.revision + '.');
+    status.textContent = receiptText(receipt) + ' Receipt confirmed. Your current choices have not changed.';
+  } catch (error) {
+    needsReload = true;
+    status.dataset.state = 'warning';
+    status.textContent = (error.message || 'The saved version is unknown.') + ' Reload before saving again.';
+  } finally {
+    setBusy(button, false);
+    focus(status);
+  }
 }
 
 async function save(event) {
-  if (!packet || running || mustChooseLocal || needsReload || !selectedIds().length) return;
-  const focus = keyboardFocus(el('review-save'), event);
+  if (!packet || running || mustChooseLocal || needsReload || !selectedIds().length || el('review-save').disabled) return;
+  const focus = afterAction(el('review-save'), event);
   setBusy(el('review-save'), true);
   try {
     const review = validateEvidenceReview(draftReview(selectedIds()));
     if (!store) {
-      download(review);
-      el('review-receipt').textContent = 'Review download requested. Browser storage is unavailable.';
+      const filename = download(review);
+      el('review-receipt').textContent = 'Download requested. Check your downloads for ' + filename + '. Browser storage is unavailable.';
       return;
     }
     const digest = await sha256(encoder.encode(JSON.stringify(review)));
@@ -756,7 +826,7 @@ async function save(event) {
   } finally {
     setBusy(el('review-save'), false);
     rememberChoices();
-    focus(el('resume-review'));
+    focus(el('resume-review'), true);
   }
 }
 
@@ -809,12 +879,93 @@ function differenceSummary(recorded, fit, unit) {
 }
 
 let fileSelection = 0;
+// No review text in a URL, browser store or network request. A fresh
+// same-origin tab requests the three fields once, then both sides close.
+function continueQuestion(review, origin, region) {
+  // Each tab owns its response. Replacing this node detaches a previous
+  // transfer's late acknowledgement or timeout from the current selection.
+  const status = document.createTextNode('');
+  region.replaceChildren(status);
+  const fallback = 'Could not transfer the question. Keep this review open and copy its question, source and next check into a blank draft.';
+  let channel;
+  try {
+    const csv = document.querySelector('[data-study-csv]')?.href;
+    if (!sameEdition(review) || !csv?.includes('/' + review.source.revision + '/')) {
+      status.textContent = fallback;
+      return;
+    }
+    const id = crypto.randomUUID();
+    channel = new BroadcastChannel('augnes.news-watch.' + id);
+    const source = 'Palmer penguins, 2007–2009 · CSV ' + review.source.revision.slice(0, 8) + '\n' + csv;
+    const timer = setTimeout(() => {
+      channel.close();
+      status.textContent = fallback;
+    }, 15000);
+    let sent = false;
+    channel.onmessage = ({data}) => {
+      if (data === 'ready' && !sent) {
+        sent = true;
+        channel.postMessage({question:review.next_question, source, trigger:review.recheck_when, origin});
+      } else if (sent && (data === 'received' || data === 'occupied')) {
+        clearTimeout(timer);
+        channel.close();
+        status.textContent = data === 'received' ? 'Draft opened in a new tab. This review is unchanged.' : fallback;
+      }
+    };
+    status.textContent = 'Opening News Watch in a new tab…';
+    window.open(el('review-blank').href + '#from-review-' + id, '_blank', 'noopener');
+  } catch {
+    channel?.close();
+    status.textContent = fallback;
+  }
+}
+
+function followup() {
+  if (running || mustChooseLocal || needsReload) return null;
+  if (packet) {
+    const selected = selectedIds();
+    if (!selected.length) return null;
+    const review = draftReview(selected);
+    if (!latest || !matchesPalmerRecord(review, latest.review))
+      return {review, origin:'Current comparison · not saved'};
+  }
+  if (latest && canResume(latest.review, {rows:publishedPalmerRows()}))
+    return {review:latest.review, origin:'Saved in this browser · version ' + latest.revision};
+  return null;
+}
+
+let previousFollowup;
+function updateContinuation() {
+  const button = el('review-continue');
+  if (!button) return;
+  const selection = followup();
+  if (!matchesPalmerRecord(selection, previousFollowup)) el('review-transfer').replaceChildren();
+  previousFollowup = selection;
+  button.hidden = !selection;
+  el('review-draft-info').textContent = selection
+    ? 'Open an editable News Watch draft in a new tab with the question, CSV edition and next check.'
+    : 'Check the claims and select one to carry this question into News Watch, or start a blank Markdown draft in a new tab.';
+  el('review-origin').textContent = selection?.origin ?? 'Published study';
+  el('review-next').textContent = selection?.review.next_question ?? nextQuestion;
+  el('review-recheck').textContent = selection?.review.recheck_when ?? recheckWhen;
+}
+el('review-continue')?.addEventListener('click', () => {
+  const selection = followup();
+  if (selection) continueQuestion(selection.review, selection.origin, el('review-transfer'));
+});
+
 async function openReviewFile(event) {
   const selection = ++fileSelection;
+  const transfer = el('review-file-continue');
+  if (transfer) {
+    transfer.hidden = true;
+    transfer.onclick = null;
+    el('review-file-transfer').textContent = '';
+  }
   const file = el('review-file-input').files[0];
   const report = el('review-file-status');
   const retry = el('review-file-retry');
-  const focus = event.currentTarget === retry ? keyboardFocus(retry, event) : null;
+  const focus = event.currentTarget === retry ? afterAction(retry, event) : null;
   retry.hidden = true;
   el('review-file-guidance').hidden = true;
   el('review-file-guidance').replaceChildren();
@@ -876,6 +1027,13 @@ async function openReviewFile(event) {
       return item;
     }));
     showFollowup(el('review-file-next'), review);
+    if (transfer && state === 'match') {
+      transfer.hidden = false;
+      transfer.onclick = () => {
+        if (selection === fileSelection && file === el('review-file-input').files[0])
+          continueQuestion(review, 'Review file · measurements matched, wording unverified', el('review-file-transfer'));
+      };
+    }
     el('review-file-record').hidden = false;
     if (next) guide('review-file-guidance', ...next);
     report.textContent = message;
@@ -894,6 +1052,8 @@ el('review-file-input').addEventListener('change',openReviewFile);
 el('review-file-retry').addEventListener('click',openReviewFile);
 el('review-check').addEventListener('click', event => read(event));
 el('review-resume').addEventListener('click', event => read(event, latest));
+el('resume-here').addEventListener('click', event => read(event, latest));
+el('review-confirm').addEventListener('click', confirmSaved);
 el('review-recover').addEventListener('click', event => {
   const ids = offerReturn();
   if (ids) read(event, null, ids);
@@ -906,9 +1066,9 @@ el('review-local').addEventListener('click', () => {
 el('review-save').addEventListener('click', save);
 el('review-download').addEventListener('click', () => {
   if (!latest) return;
-  download(latest.review);
+  const filename = download(latest.review, latest.revision);
   el('review-download-status').textContent = 'Download requested for version ' + latest.revision +
-    '. Look for augnes-palmer-penguins-review.json in your downloads.';
+    '. Look for ' + filename + ' in your downloads.';
 });
 
 // Follow the reader, never the selection. Keep the real fragment links and
@@ -923,7 +1083,15 @@ function bindStudyNavigation() {
   const close = () => {
     if (expanded()) button.setAttribute('aria-expanded', 'false');
   };
+  // Firefox can land on the fragment with the full, script-free index
+  // still in flow. Keep a natively aligned target in place as it folds,
+  // without moving someone who already tabbed or scrolled elsewhere.
+  const landing = document.activeElement;
+  // Allow a few pixels of font reflow and rounding under text zoom.
+  const aligned = landing?.matches(':target') && !nav.contains(landing) &&
+    Math.abs(landing.getBoundingClientRect().top - parseFloat(getComputedStyle(landing).scrollMarginBlockStart)) < 4;
   button.hidden = false;
+  if (aligned) landing.scrollIntoView({block:'start'});
   button.addEventListener('click', () => button.setAttribute('aria-expanded', String(!expanded())));
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && expanded()) {
@@ -935,10 +1103,11 @@ function bindStudyNavigation() {
     if (!button.contains(event.target)) close();
   });
 
+  const stickyHeight = () => getComputedStyle(nav).top === '0px' ? nav.offsetHeight : 0;
   function locate() {
     frame = null;
     const root = document.documentElement;
-    const inset = getComputedStyle(nav).top === '0px' ? nav.offsetHeight : 0;
+    const inset = stickyHeight();
     if (inset && expanded() && button.offsetWidth && current && !current.hidden) return;
     const line = inset + Math.min(140, innerHeight * .2);
     const end = scrollY + innerHeight >= root.scrollHeight - 1;
@@ -969,6 +1138,12 @@ function bindStudyNavigation() {
   };
   document.addEventListener('focusin', event => {
     const target = event.target;
+    // A fragment focused during initial layout can already be occluded
+    // when fonts swap. Realign on that focus, never after the reader moves.
+    if (target === section && entryHash === '#review-study' && target.matches(':target') &&
+        document.readyState !== 'complete' && target.getBoundingClientRect().top < stickyHeight()) {
+      target.scrollIntoView({block:'start'});
+    }
     if (!nav.contains(target) && target.matches(':focus-visible')) {
       close();
       // Native tabbing can leave a link partly behind a sticky heading,
@@ -1007,16 +1182,18 @@ bindStudyNavigation();
 async function loadSettings() {
   try {
     const {bindModelConnectionSettings} = await import('/model-connections/settings.js');
-    settings = bindModelConnectionSettings(document);
+    settings = bindModelConnectionSettings(document, editing => {
+      editingModel = editing;
+      showRoute();
+    });
     settings.subscribe(() => {
       activeReview?.abort();
-      showRoute();
       controls();
     });
   } catch {
     settings = null;
-    el('model-connection-status').textContent = 'Model connections could not be loaded.';
-    el('review-route').textContent = 'You can check the measurements and save a local comparison.';
+    el('model-connection-status').textContent = 'Personal connections are unavailable on this page.';
+    el('review-route').textContent = 'Model settings did not load. Reload for agent review, or check and save the comparison without a model.';
     controls();
   }
 }
@@ -1027,6 +1204,7 @@ restore().catch(() => {
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
 }).finally(async () => {
   offerReturn();
+  updateContinuation();
   // Capture the reader's position before revealing controls. A layout read
   // after reveal can itself scroll to the fragment while leaving it closed.
   const hash = location.hash;

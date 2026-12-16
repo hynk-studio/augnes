@@ -1,4 +1,6 @@
+import { navigation, navigationFile } from './public-navigation';
 import { appearance, appearanceFile } from './web-appearance';
+import icon from '../../../app/favicon.ico?inline' with { type: 'bytes' };
 import indigo from '../../../docs/brand/augnes-indigo.png?inline' with { type: 'bytes' };
 import white from '../../../docs/brand/augnes-white.png?inline' with { type: 'bytes' };
 import sora from '../assets/fonts/sora.woff2?inline' with { type: 'bytes' };
@@ -15,10 +17,18 @@ const assets = new Map([
 
 export function workspaceAssetResponse(request: Request, url: URL, origin: string) {
   if (!url.pathname.startsWith(workspaceAssetRoot)) return;
-  const name = url.pathname.slice(workspaceAssetRoot.length);
-  const data = assets.get(name);
+  return serveAsset(request, url, origin, url.pathname.slice(workspaceAssetRoot.length));
+}
+
+// Keep the private handler's existing admission check ahead of this response.
+export function faviconResponse(request: Request, url: URL, origin: string) {
+  return serveAsset(request, url, origin, '/favicon.ico');
+}
+
+function serveAsset(request: Request, url: URL, origin: string, name: string) {
+  const data = name === '/favicon.ico' ? icon : assets.get(name);
   const stylesheet = name === 'workspace.css' || name === 'workspace-v2.css';
-  const script = name === appearanceFile;
+  const script = name === appearanceFile ? appearance : name === navigationFile ? navigation : null;
   const headers = {
     'Cache-Control': 'no-store', 'Vary': 'Origin', 'Cross-Origin-Resource-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', 'X-Web-Planning-Response': '1',
@@ -28,11 +38,11 @@ export function workspaceAssetResponse(request: Request, url: URL, origin: strin
   if ((!data && !stylesheet && !script) || url.search) return new Response(null, {status: 404, headers});
   if (request.method !== 'GET' && request.method !== 'HEAD')
     return new Response(null, {status: 405, headers: {...headers, Allow: 'GET, HEAD'}});
-  const contentType = script ? 'text/javascript; charset=utf-8' : stylesheet ? 'text/css; charset=utf-8' : name.endsWith('.png') ? 'image/png' : 'font/woff2';
+  const contentType = name === '/favicon.ico' ? 'image/x-icon' : script ? 'text/javascript; charset=utf-8' : stylesheet ? 'text/css; charset=utf-8' : name.endsWith('.png') ? 'image/png' : 'font/woff2';
   const publicHeaders = {...headers, 'Cache-Control': 'public, max-age=86400', 'Content-Type': contentType};
   if (request.method === 'HEAD') return new Response(null, {headers: publicHeaders});
   const body = typeof data === 'string'
     ? Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), ch => ch.charCodeAt(0))
-    : data ?? (script ? appearance : publicStyle);
+    : data ?? script ?? publicStyle;
   return new Response(body, {headers: publicHeaders});
 }

@@ -4,7 +4,7 @@ import { escape } from './page';
 import { workspaceHeader, workspaceHeading, type WorkspaceEntry } from './workspace-home';
 
 export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,received='',other=''){
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${escape(csrf)}"><title>Your workspace · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><script src="/projects.js" defer></script></head><body>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${escape(csrf)}"><title>Projects · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><script src="/projects.js" defer></script></head><body>
   <a class="skip" href="#workspace-projects">Skip to your projects</a>${workspaceHeader(a.signout,entry,true)}
   ${a.local?'<p class="local-banner">Disposable controlled identities · not hosted independent-user adoption</p>':''}
   <main id="project-entry"${a.betaAuthor?' data-beta-author':''}${received?' data-received-work':''}>${workspaceHeading(entry)}

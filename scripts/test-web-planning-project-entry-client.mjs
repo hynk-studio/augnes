@@ -246,24 +246,36 @@ export async function checkProjectEntryClient(){
     removeItem:key=>tab.delete(key),
   };
   function publicLink(sessionStorage) {
-    const target=()=>({addEventListener(type,handler){this['on'+type]=handler;}});
+    const target=()=>({addEventListener(type,handler){this['on'+type]=handler;},
+      removeEventListener(type,handler){if(this['on'+type]===handler)delete this['on'+type];}});
     const link={...target(),target:''}, window=target();
     const fields={disabled:true}, question={value:'',setCustomValidity(){}};
     const slot={dataset:{field:'question'},textContent:'[Question]',classList:{toggle(){}}};
-    const form={...target(),querySelector:name=>name==='fieldset'?fields:null,
+    const form={...target(),dataset:{},querySelector:name=>name==='fieldset'?fields:null,
       elements:{namedItem:name=>name==='question'?question:null}};
     const elements={
       'continue-in-project':link,edition:form,'draft-status':{},'preview-title':{},
-      'edition-preview':{querySelectorAll:name=>name==='[data-field]'?[slot]:[]},
+      'draft-state':{dataset:{}},'draft-name':{},'draft-capacity':{},'keep-draft':{},'leave-draft':{},
+      'draft-leave':{open:false,showModal(){this.open=true;},close(){this.open=false;}},
+      'edition-preview':{querySelectorAll:name=>name==='[data-field]'?[slot]:[],get textContent(){return slot.textContent;}},
     };
-    new vm.Script(draftClient).runInNewContext({sessionStorage,window,document:{getElementById:id=>elements[id]}});
+    new vm.Script(draftClient).runInNewContext({sessionStorage,window,Blob,location:{hash:''},
+      document:{getElementById:id=>elements[id]}});
     assert.equal(fields.disabled,false);
     question.value='What changed?';
     form.oninput({target:question});
     assert.equal(slot.textContent,question.value);
+    assert.equal(typeof window.onbeforeunload,'function');
+    let stopped=false;
+    link.onclick({button:0,currentTarget:link,preventDefault(){stopped=true;}});
+    assert(stopped && elements['draft-leave'].open);
+    elements['keep-draft'].onclick();
+    assert(!elements['draft-leave'].open);
+    assert.equal(question.value,'What changed?');
     question.value='';
     window.onpageshow();
     assert.equal(slot.textContent,'[Question]','a history restore refreshes the preview without saving a draft');
+    assert.equal(window.onbeforeunload,undefined);
     return event=>link.onclick({button:0,currentTarget:link,...event});
   }
   const click=publicLink(storage);

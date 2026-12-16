@@ -1,3 +1,4 @@
+import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
 import { directoryEnabled, requestOrigin, type Environment } from './access';
@@ -55,7 +56,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     <span class="record-context">${study.subject}</span>
     <a href="${study.url}">${study.question}</a>
     <p>${study.finding}</p>
-    ${study.url===studyPath?`<p><a href="${study.url}#review-study">Find a saved review or open a JSON file</a></p>`:''}</li>`).join('')}</ul>`
+    ${study.url===studyPath?`<p class="study-options"><a href="${study.url}#review-study">Review the claims</a>
+      <a href="${study.url}#resume-review">Saved review and files</a></p>`:''}</li>`).join('')}</ul>`
     :'<p>No published studies match this search.</p>';
   const projects=directory?.projects??[];
   const emptyProjects=open?'No matching projects have an open contribution request.':query.trim()?'No listed projects match this search.':'No projects are listed yet.';
@@ -66,9 +68,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
     : 'No results for this search';
-  const title = query.trim() ? `Search results for “${escape(query)}”` : open ? 'Open contribution requests' : 'Explore public work';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  ${publicMeta}<title>${title} · Augnes</title><link rel="stylesheet" href="/auth/style.css">
+  ${publicMeta}<title>Explore · Augnes</title><link rel="stylesheet" href="/auth/style.css">
   <link rel="alternate" type="application/json" href="${machine}"></head>
   <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
   <main class="public-entry" id="main" tabindex="-1">
@@ -82,7 +83,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
     <div class="public-actions"><a href="/explore?q=bills">Find the penguin study</a>
       ${entryPath?`<a href="${newsWatchPath}">Start your own question in News Watch</a>`:''}</div></section>` : `
-  <div class="explore-catalog">
+  <div class="explore-catalog">${staticNavigation}
     ${open?'':`<section aria-labelledby="study-results">
       <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>${studyList}
     </section>`}

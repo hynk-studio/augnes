@@ -84,7 +84,7 @@ import client from "./client.js.txt?raw";
 import historyClient from "./history-client.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
-import { workspaceAssetResponse } from './workspace-assets';
+import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
 const publicationsScript=publicationClient+'\n'+applicationOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
@@ -467,8 +467,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
         throw error;
       }
     }
+    if(path==='/favicon.ico')return faviconResponse(request,url,env.APP_ORIGIN);
     if(request.method==="GET") {
-      if(path==="/favicon.ico" && !url.search)return new Response(null,{status:204,headers});
       if(path==='/publications.js'&&!url.search)return new Response(publicationsScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       if(path==="/" && (!url.search || selectedProject(request))) {
         const csrf=csrfToken(access,request);
