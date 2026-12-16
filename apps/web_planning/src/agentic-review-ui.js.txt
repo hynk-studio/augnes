@@ -291,6 +291,7 @@ function showComparison(selection, resumed) {
   el('review-choice').hidden = true;
   el('review-return').hidden = true;
   el('review-recover').hidden = true;
+  el('review-check').classList.add('primary');
   el('review-check').textContent = 'Recheck the claims';
 }
 
@@ -422,6 +423,7 @@ function offerSelection({review, revision}) {
   choice.textContent = 'Version ' + revision + ' in this browser ' + detail + ' A new review starts with both claims selected.';
   el('review-resume').hidden = el('resume-here').hidden = !compatible;
   el('start-review').hidden = compatible;
+  el('review-check').classList.toggle('primary', !compatible);
   el('review-check').textContent = 'Start a new review';
 }
 
@@ -631,7 +633,8 @@ async function read(event, resume, returning) {
   } finally {
     setBusy(button, false);
     rememberChoices();
-    focus(packet ? el('review-results').querySelector('summary') : button, Boolean(packet));
+    const destination = button === el('resume-here') ? el('review-current') : el('review-results').querySelector('summary');
+    focus(packet ? destination : button, Boolean(packet));
   }
 }
 
@@ -878,7 +881,11 @@ function differenceSummary(recorded, fit, unit) {
 let fileSelection = 0;
 // No review text in a URL, browser store or network request. A fresh
 // same-origin tab requests the three fields once, then both sides close.
-function continueQuestion(review, origin, status) {
+function continueQuestion(review, origin, region) {
+  // Each tab owns its response. Replacing this node detaches a previous
+  // transfer's late acknowledgement or timeout from the current selection.
+  const status = document.createTextNode('');
+  region.replaceChildren(status);
   const fallback = 'Could not transfer the question. Keep this review open and copy its question, source and next check into a blank draft.';
   let channel;
   try {
@@ -927,10 +934,13 @@ function followup() {
   return null;
 }
 
+let previousFollowup;
 function updateContinuation() {
   const button = el('review-continue');
   if (!button) return;
   const selection = followup();
+  if (!matchesPalmerRecord(selection, previousFollowup)) el('review-transfer').replaceChildren();
+  previousFollowup = selection;
   button.hidden = !selection;
   el('review-draft-info').textContent = selection
     ? 'Open an editable News Watch draft in a new tab with the question, CSV edition and next check.'
@@ -1042,13 +1052,7 @@ el('review-file-input').addEventListener('change',openReviewFile);
 el('review-file-retry').addEventListener('click',openReviewFile);
 el('review-check').addEventListener('click', event => read(event));
 el('review-resume').addEventListener('click', event => read(event, latest));
-el('resume-here').addEventListener('click', async event => {
-  await read(event, latest);
-  if (packet) {
-    el('review-current').focus({preventScroll:true});
-    el('review-current').scrollIntoView({block:'start'});
-  }
-});
+el('resume-here').addEventListener('click', event => read(event, latest));
 el('review-confirm').addEventListener('click', confirmSaved);
 el('review-recover').addEventListener('click', event => {
   const ids = offerReturn();

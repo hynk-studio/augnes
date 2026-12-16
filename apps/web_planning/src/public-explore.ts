@@ -83,7 +83,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
     <div class="public-actions"><a href="/explore?q=bills">Find the penguin study</a>
       ${entryPath?`<a href="${newsWatchPath}">Start your own question in News Watch</a>`:''}</div></section>` : `
-  <div class="explore-catalog">
+  <div class="explore-catalog">${staticNavigation}
     ${open?'':`<section aria-labelledby="study-results">
       <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>${studyList}
     </section>`}
@@ -100,5 +100,5 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
       <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
-  </main>${publicFooter()}${staticNavigation}</body></html>`;
+  </main>${publicFooter()}</body></html>`;
 }

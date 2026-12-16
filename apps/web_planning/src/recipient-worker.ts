@@ -128,7 +128,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
             <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
         </ul>
         <nav class="entry-return" aria-label="Resume work"><span>Resume</span>
-          <a href="${entry.evidence_review.study}#resume-review">Saved review</a>
+          <a href="${entry.evidence_review.study}#resume-review">Find a saved review</a>
           <a href="${entry.private_work.url}">Private workspace</a>
         </nav>
       </div>

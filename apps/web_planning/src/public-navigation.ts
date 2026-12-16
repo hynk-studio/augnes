@@ -64,7 +64,9 @@ const navigation = `(() => {
       if (!raw) return;
       sessionStorage.removeItem(key);
       const {destination,results,at} = JSON.parse(raw);
-      if (destination === location.href && Date.now() - at < 60000) return results;
+      // A reader may reach a citation before the study script arrives.
+      // Only the fragment can change within the same result document.
+      if (destination.split('#')[0] === location.href.split('#')[0] && Date.now() - at < 60000) return results;
     } catch { /* Unavailable or malformed tab state. */ }
   }
   if (catalogue) {

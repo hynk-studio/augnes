@@ -80,6 +80,27 @@ async function checkReadingNavigation(page, origin) {
   await click(page,'[data-back-to-results]');
   await ready(page,'document.querySelector("#explore-query")?.value === "OpenRefine" && location.search === "?q=OpenRefine"',
     'search restored after multiple citations');
+  // Follow an ordinary citation while the optional reading script is
+  // still in flight. A new hash is still the same search result.
+  await page.send('Page.navigate',{url:origin+'/explore?q=Palmer'});
+  let pending;
+  const hold = ({method,params}) => { if (method === 'Fetch.requestPaused') pending = params.requestId; };
+  page.handlers.push(hold);
+  await page.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await page.send('Fetch.enable',{patterns:[{urlPattern:origin+'/assets/augnes/reading-*.js'}]});
+  try {
+    await click(page,'.study-list a[href="'+study+'"]');
+    await waitFor(()=>pending,'slow reading script');
+    await click(page,'#observation-recorded-sex');
+    await ready(page,'location.hash === "#note-recorded-sex"', 'native citation before enhancement');
+    await page.send('Fetch.continueRequest',{requestId:pending});
+    await selected('recorded-sex','note');
+    assert.equal(await page.eval('document.querySelector("[data-back-to-results]").href'),origin+'/explore?q=Palmer');
+  } finally {
+    await page.send('Fetch.disable');
+    await page.send('Network.setCacheDisabled',{cacheDisabled:false});
+    page.handlers.splice(page.handlers.indexOf(hold),1);
+  }
   await page.send('Page.navigate',{url:origin+'/research/openrefine-recipes#observation-complete'});
   await selected('complete','observation');
   assert(!await page.eval('document.querySelector("[data-back-to-results]").checkVisibility()'));
@@ -588,12 +609,37 @@ test('public evidence and peer review travel into an authorized project revision
     const matches = review.evidence.map(()=>'match');
     assert.deepEqual((await fileRows()).map(row=>row.outcome), matches);
     await checkDraftTransfer(page,'#review-continue',review);
+    // Hold the first tab's reply through file replacement. The next file
+    // still takes the real browser route. Only its own result can label it.
+    await page.eval(`(() => {
+      const {open, BroadcastChannel} = window;
+      try {
+        window.open = () => null;
+        window.BroadcastChannel = class {
+          constructor() { window.delayedDraft = this; }
+          postMessage(packet) { this.packet = packet; }
+          close() { this.closed = true; }
+        };
+        document.getElementById('review-file-continue').click();
+      } finally { Object.assign(window,{open,BroadcastChannel}); }
+    })()`);
     const otherQuestion = {...review, next_question:'What if the survey dates change?', recheck_when:'Inspect the next CSV.'};
     const legacyFile = path.join(root,'augnes-palmer-penguins-review.json');
     await writeFile(legacyFile,JSON.stringify(otherQuestion));
     await pick(page,'#review-file-input',legacyFile);
     await ready(page,'document.querySelector("#review-file-next").textContent.includes("survey dates")','legacy file question');
+    assert.equal(await readText(page,'#review-file-transfer'), '');
     await checkDraftTransfer(page,'#review-file-continue',otherQuestion);
+    await ready(page,'document.getElementById("review-file-transfer").textContent.includes("Draft opened")', 'new file acknowledged');
+    const confirmed = await readText(page, '#review-file-transfer');
+    assert.deepEqual(await page.eval(`(() => {
+      const delayed = window.delayedDraft;
+      delete window.delayedDraft;
+      delayed.onmessage({data:'ready'});
+      delayed.onmessage({data:'occupied'});
+      return [delayed.packet.question,delayed.closed];
+    })()`),[review.next_question,true]);
+    assert.equal(await readText(page,'#review-file-transfer'),confirmed,'an earlier tab cannot overwrite the new file result');
     assert.equal(await readText(page,'#review-next'), review.next_question, 'opening a file leaves the saved review intact');
     const descriptions = review.evidence.map(({id}) => ({id, result:'Reported only as text.'}));
     const unverified = descriptions.map(()=>'unverified');

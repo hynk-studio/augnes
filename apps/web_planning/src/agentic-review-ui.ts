@@ -23,8 +23,8 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           <p id="review-return" hidden></p>
           <div class="public-actions">
             <button id="review-recover" type="button" aria-describedby="review-return" hidden>Recover unsaved selection</button>
+            <button id="review-resume" class="primary" type="button" aria-describedby="review-choice" hidden>Resume saved selection</button>
             <button id="review-check" class="primary" type="button">Check the claims</button>
-            <button id="review-resume" type="button" aria-describedby="review-choice" hidden>Resume saved selection</button>
           </div>
           <p id="review-status" role="status" aria-live="polite"></p>
           <a id="review-jump" href="#review-current" hidden>Review your selection ↓</a>
