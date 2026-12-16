@@ -221,14 +221,19 @@ export async function authorize(request: Request, env: Environment, principal: P
   } else if (login(principal.login)!==login(env.OWNER_EMAIL)) refuse('owner_mismatch','access_denied',403);
   // The file migration is additive at schema 6. Observe the actual quota
   // owner with the existing schema read, including during a staged upgrade.
-  const schema=await env.DB.prepare(`SELECT version,
-    (SELECT sql FROM sqlite_master WHERE name='web_planning_revision' AND type='table') AS revision_sql,
-    EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_file_part'
-      AND instr(sql,'web_planning_part_ordinal')>0) AS parts,
-    (SELECT CASE WHEN count(*)=1 THEN max(name) END FROM sqlite_master
-      WHERE type='trigger' AND tbl_name='web_planning_file'
-        AND name IN ('web_planning_file_quota','web_planning_file_inventory_quota')) AS quota
-    FROM web_planning_schema`).all<{version:number;revision_sql:string;parts:number;quota:string|null}>();
+  // Check all three capabilities in one catalog scan per request. Refuse
+  // both an absent history guard and two conflicting history guards.
+  const schema=await env.DB.prepare(`SELECT version,revision_sql,parts,
+      CASE WHEN quota_count=1 THEN quota END AS quota
+    FROM web_planning_schema CROSS JOIN (
+      SELECT max(sql) FILTER (WHERE type='table' AND name='web_planning_revision') AS revision_sql,
+        count(*) FILTER (WHERE type='table' AND name='web_planning_file_part'
+          AND instr(sql,'web_planning_part_ordinal')>0) AS parts,
+        count(*) FILTER (WHERE type='trigger') AS quota_count,
+        max(name) FILTER (WHERE type='trigger') AS quota
+      FROM sqlite_master WHERE (type='table' AND name IN ('web_planning_revision','web_planning_file_part'))
+        OR (type='trigger' AND tbl_name='web_planning_file'
+          AND name IN ('web_planning_file_quota','web_planning_file_inventory_quota')))`).all<{version:number;revision_sql:string;parts:number;quota:string|null}>();
   if (schema.results.length!==1 || !schema.results[0].quota || ![4,5,6,7].includes(schema.results[0].version) ||
       multi&&![5,6,7].includes(schema.results[0].version) || schema.results[0].parts!==1 ||
       !schema.results[0].revision_sql?.includes('web_planning_revision_positive')) refuse('schema','incompatible_schema',503);

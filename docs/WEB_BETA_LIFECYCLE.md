@@ -15,7 +15,10 @@ existing members. Pausing intake leaves existing memberships and authorized
 participation intact. Anonymous reading, applications, file returns and
 shared-work participation spend no owner seat. A removed membership with a
 retained portfolio requires explicit reconciliation before any reinstatement.
-Regular sign-up cannot reattach its prior links.
+Regular sign-up cannot reattach its prior links. Even an intentional
+removal with a retained portfolio stops reconciliation of the copy until
+the operator can verify its disposition against the membership record.
+Never grant a seat to clear a discrepancy.
 
 | Resource | Standard policy | Counting rule |
 | --- | ---: | --- |

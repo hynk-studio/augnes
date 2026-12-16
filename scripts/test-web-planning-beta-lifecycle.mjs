@@ -215,7 +215,10 @@ async function longHistory({one,two,distinct,first}) {
   assert.equal(after.works.used,63);
   assert.equal(after.storage.used,before.storage.used);
   assert.equal((await projectOk(owner,route(source))).resume.permission.can_record_owner_decision,false);
-  assert.deepEqual((await projectOk(owner,route(source,'history'))).revisions,[source]);
+  const history=await projectOk(owner,route(source,'history'));
+  assert.deepEqual(history.revisions,[source]);
+  assert.equal(history.archived,true);
+  assert.equal(history.project_archived,false);
   const exported=await projectOk(owner,route(source,'export'));
   assert(JSON.stringify(exported).includes(source.fingerprint));
   await assert.rejects(save(a,'Rejected edit',[source]),refused('beta_work_archived'));
@@ -230,6 +233,7 @@ async function longHistory({one,two,distinct,first}) {
   assert.equal((await usage()).works.used,64-activeCount);
   assert.equal((await usage()).storage.used,was.storage.used);
   assert.equal((await projectOk(owner,'/api/works?state=active')).items.length,0);
+  assert.equal((await projectOk(owner,route(source,'history'))).project_archived,true);
   await projectAgentSession(server,'A',async()=>{
     const account=await openFileProjects(), selected=await account.open(a.project_id);
     const plan=await selected.continuation();
@@ -470,6 +474,10 @@ async function windows({one,admitted}) {
   const guest=await participantClient(server,invite.id);
   const visible=await projectOk(guest,'');
   assert.equal(hash(await projectOk(guest,visible.items[0].files[0].download)),original.digest);
+  const destination=await save(access,'Prepare a notice for the reading room');
+  const proof=await projectOk(owner,'/api/drafts',{});
+  const evidence=(await projectOk(owner,route(proof,'save'),{ticket:proof.ticket,definition:work.definition,notes:[],
+    files:[{name:'hours.txt',role:'source',data:Buffer.from('Gate log opens at 10:30 AM.').toString('base64')}]})).saved;
   const before=await usage(), guestBefore=await usage(other);
   await configure('closing',main,{storage_bytes:before.storage.used+MiB,reserve_bytes:MiB,issued_grants:128});
   assert.equal((await usage()).storage.remaining,0);
@@ -492,6 +500,28 @@ async function windows({one,admitted}) {
   const recorded=await projectOk(owner,route(work,'save'),decision.body);
   assert.equal(recorded.saved.return_use.decision,'declined');
   assert.equal((await projectOk(guest,'/feedback')).feedback[0].disposition,'declined');
+  // Use an existing destination and prior evidence. Both the original
+  // judgment and its reassessment may add their own exact output body.
+  const req=(path,data)=>projectOk(owner,path,data);
+  const updated=await req(route(work,'inspect-return'),{returned:returned.item.ref,index:0,after:null});
+  const adapted=await prepareReturnDraft(req,updated.selection,{decision:'adapted',name:'notice.md',
+    text:'Opening at 10, pending confirmation.\n',rationale:'Draft a notice for the reading room only.',
+    next_action:'Compare with the gate log.'},{saved:destination});
+  const chosen=(await req(route(destination,'save'),adapted.body)).saved;
+  const inspect=await req(route(chosen,'inspect-use'),{use:reference(chosen),
+    evidence:{ref:reference(evidence),kind:'file',index:0}});
+  const preview=await req(route(chosen,'reassessment-preview'),{intent:{selection:inspect.selection,
+    decision:'updated',rationale:'Correct the draft using the recorded opening time.',limits:'No publication.',
+    reported_check:'Read the gate log.',context:'Reading room only.',next_action:'Review the notice.',
+    name:'notice.md',text:'Opening at 10:30 AM.\n'}});
+  const closingBefore=await usage();
+  const revise=()=>req(route(chosen,'reassessment-save'),{ticket:preview.ticket,intent:preview.intent});
+  const final=(await revise()).saved;
+  const size=Buffer.byteLength(preview.intent.text);
+  assert.equal(final.return_reassessment.output.digest,hash(preview.intent.text));
+  assert.equal((await revise()).saved.fingerprint,final.fingerprint);
+  assert.equal((await usage()).storage.used-closingBefore.storage.used,Buffer.byteLength(canonical(final))+size);
+  await assert.rejects(save(access,'Unrelated edit',await readWork(access,work.work_id)),refused('beta_storage_limit'));
   const consumption=await usage();
   assert(consumption.storage.used>before.storage.used && consumption.storage.used<consumption.storage.limit);
   assert.deepEqual((await transition(access,work,true)).blockers,['grant']);
@@ -502,7 +532,7 @@ async function windows({one,admitted}) {
   assert.equal((await transition(access,work,false)).archived,false);
   assert.equal((await guest.request()).status,403);
   assert.equal((await usage()).storage.used,consumption.storage.used);
-  console.log('E: live 16/17, issued 64/65, exact expiration + 24-hour and 30-day boundaries, retained issuances, attributed return and owner feedback inside reserve, durable revocation passed',JSON.stringify({closingBytes:consumption.storage.used-before.storage.used}));
+  console.log('E: live 16/17, issued 64/65, exact expiration + 24-hour and 30-day boundaries, retained issuances, attributed return, owner feedback and reassessed output inside reserve, durable revocation passed',JSON.stringify({closingBytes:consumption.storage.used-before.storage.used}));
 }
 
 async function retiredMember({admitted}) {

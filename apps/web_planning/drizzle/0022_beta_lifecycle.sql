@@ -242,15 +242,15 @@ DROP TRIGGER web_planning_beta_second_grant_guard;
 -- A second, independent guard per growth path detects a missing quota trigger.
 -- Every product writer, including the private Worker, uses these same tables.
 CREATE VIEW web_planning_beta_ready AS SELECT 1 AS ready
-WHERE (SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN (
+-- Inspect the required triggers and indexes in one catalog pass.
+WHERE (SELECT count(*) FROM sqlite_master WHERE (type='trigger' AND name IN (
   'web_planning_beta_revision_guard','web_planning_beta_work_quota','web_planning_beta_file_guard',
   'web_planning_beta_file_quota','web_planning_beta_grant_guard','web_planning_beta_grant_quota',
   'web_planning_beta_erasure','web_planning_beta_file_deleted','web_planning_beta_revision_deleted',
   'web_planning_beta_continuation_guard','web_planning_beta_public_guard','web_planning_beta_listing_guard',
   'web_planning_beta_listing_update','web_planning_beta_release_guard','web_planning_beta_release_update',
-  'web_planning_file_inventory_quota','web_planning_beta_child_state','web_planning_beta_plan_change'))=18
-  AND (SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN
-    ('web_planning_beta_project','web_planning_participation_recipient'))=2
+  'web_planning_file_inventory_quota','web_planning_beta_child_state','web_planning_beta_plan_change'))
+  OR (type='index' AND name IN ('web_planning_beta_project','web_planning_participation_recipient')))=20
   AND EXISTS(SELECT 1 FROM web_planning_schema WHERE version=7);
 --> statement-breakpoint
 CREATE TRIGGER web_planning_beta_revision_guard BEFORE INSERT ON web_planning_revision
@@ -316,7 +316,9 @@ BEGIN
     WHEN w.archived THEN RAISE(ABORT,'beta_work_archived')
     WHEN u.bytes_used+coalesce(length(NEW.body),4*((NEW.bytes+2)/3))>u.storage_bytes-
       CASE WHEN (r.envelope ->> '$.exchange.kind'='return' AND json_type(r.envelope,'$.exchange.contributor')='object')
-        OR r.envelope ->> '$.return_use.output.digest'=NEW.digest THEN 0 ELSE u.reserve_bytes END
+        OR r.envelope ->> '$.return_use.output.digest'=NEW.digest
+        OR r.envelope ->> '$.return_reassessment.output.digest'=NEW.digest
+        THEN 0 ELSE u.reserve_bytes END
       THEN RAISE(ABORT,'beta_storage_limit') END
   FROM web_planning_beta_scope u JOIN web_planning_beta_work w USING(workspace_id,project_id)
   JOIN web_planning_revision r ON r.workspace_id=w.workspace_id AND r.project_id=w.project_id
