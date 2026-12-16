@@ -1,3 +1,4 @@
+import { appearanceHead } from './web-appearance';
 import type { AccountOverview, AccountOverviewItem } from './account-overview';
 import { accountOverviewSections, type AccountOverviewSection } from './account-overview-query';
 import { escape } from './page';
@@ -72,7 +73,7 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
       ${next ? `<p><a href="${escape(next)}">${more}</a></p>` : ''}</section>`;
   }).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Account overview · Augnes</title><link rel="stylesheet" href="/style.css"><link rel="alternate" type="application/json" href="${alternate}"></head>
+    <title>Account overview · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><link rel="alternate" type="application/json" href="${alternate}"></head>
     <body><a class="skip" href="#project-entry">Skip to account overview</a>${workspaceHeader(signout, entry, false, 'account-overview')}
     <main id="project-entry" class="account-overview" tabindex="-1"><h1>Account overview</h1>
     ${view.sections.owned?.items.length ? '<p>Open a project name for its continuing plan, when available. Latest activity links to a different work item if it was saved more recently. Open the plan to see checks carried over from earlier revisions.</p>' : ''}

@@ -1,3 +1,4 @@
+import { appearance, appearanceFile } from './web-appearance';
 import indigo from '../../../docs/brand/augnes-indigo.png?inline' with { type: 'bytes' };
 import white from '../../../docs/brand/augnes-white.png?inline' with { type: 'bytes' };
 import sora from '../assets/fonts/sora.woff2?inline' with { type: 'bytes' };
@@ -16,21 +17,22 @@ export function workspaceAssetResponse(request: Request, url: URL, origin: strin
   if (!url.pathname.startsWith(workspaceAssetRoot)) return;
   const name = url.pathname.slice(workspaceAssetRoot.length);
   const data = assets.get(name);
-  const stylesheet = name === 'workspace.css';
+  const stylesheet = name === 'workspace.css' || name === 'workspace-v2.css';
+  const script = name === appearanceFile;
   const headers = {
     'Cache-Control': 'no-store', 'Vary': 'Origin', 'Cross-Origin-Resource-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', 'X-Web-Planning-Response': '1',
   };
   if (url.origin !== origin || (request.headers.has('Origin') && request.headers.get('Origin') !== origin))
     return new Response(null, {status: 403, headers});
-  if ((!data && !stylesheet) || url.search) return new Response(null, {status: 404, headers});
+  if ((!data && !stylesheet && !script) || url.search) return new Response(null, {status: 404, headers});
   if (request.method !== 'GET' && request.method !== 'HEAD')
     return new Response(null, {status: 405, headers: {...headers, Allow: 'GET, HEAD'}});
-  const contentType = stylesheet ? 'text/css; charset=utf-8' : name.endsWith('.png') ? 'image/png' : 'font/woff2';
+  const contentType = script ? 'text/javascript; charset=utf-8' : stylesheet ? 'text/css; charset=utf-8' : name.endsWith('.png') ? 'image/png' : 'font/woff2';
   const publicHeaders = {...headers, 'Cache-Control': 'public, max-age=86400', 'Content-Type': contentType};
   if (request.method === 'HEAD') return new Response(null, {headers: publicHeaders});
   const body = typeof data === 'string'
     ? Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), ch => ch.charCodeAt(0))
-    : data ?? publicStyle;
+    : data ?? (script ? appearance : publicStyle);
   return new Response(body, {headers: publicHeaders});
 }

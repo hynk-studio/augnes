@@ -1,3 +1,4 @@
+import { appearanceButton, readerHead } from './web-appearance';
 import { projectEntryEnabled, type Environment } from './access';
 import { modelSettingsPath } from './model-connection-policy';
 import { brandLogo } from './workspace-brand';
@@ -8,8 +9,7 @@ export const localTransfer = `<a href="${repository}/blob/main/docs/WEB_EXPORT_N
 
 export const publicEntryPath = '/public-entry.json';
 export const newsWatchPath = '/news-watch/first-edition';
-export const publicMeta = '<meta name="theme-color" content="#f1f1f4" media="(prefers-color-scheme: light)">' +
-  '<meta name="theme-color" content="#212330" media="(prefers-color-scheme: dark)">';
+export const publicMeta = readerHead;
 
 type Page = 'home' | 'explore' | 'news' | 'settings' | 'workspace';
 interface Navigation {
@@ -32,6 +32,7 @@ export function publicHeader({env, active, recipient, canExplore = true}: Naviga
           <a href="${active === 'home' ? '#agents' : publicEntryPath}">${active === 'home' ? 'For agents' : 'Agent index'}</a>` : ''}
       </nav>` : ''}
       <nav aria-label="Workspace">
+        ${appearanceButton}
         <a href="${modelSettingsPath}"${current('settings')}>Model settings</a>
         <a href="${workspace}"${current('workspace')}>Workspace</a>
       </nav>

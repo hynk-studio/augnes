@@ -1,3 +1,4 @@
+import { appearanceButton, appearanceHead } from './web-appearance';
 import type { Access, Environment } from './access';
 import { escape } from './page';
 import type { ownerListing, readDirectory } from './project-directory';
@@ -107,8 +108,8 @@ export function listingPage(access: Access, csrf: string, state: OwnerListing, f
     <input type="hidden" name="revision" value="${escape(revision)}">`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Manage public listing · Augnes</title><link rel="stylesheet" href="/style.css"></head>
-  <body><header><a class="note-text" href="/?project=${project}">Back to ${escape(access.projectName || 'project')}</a><a href="${escape(access.signout)}">Sign out</a></header>
+  <title>Manage public listing · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"></head>
+  <body><header><a class="note-text" href="/?project=${project}">Back to ${escape(access.projectName || 'project')}</a>${appearanceButton}<a href="${escape(access.signout)}">Sign out</a></header>
   <main class="recipient-work"><h1>Manage public listing</h1>
   <p>${listing ? 'Your project is listed in' : 'Your project is not listed in'} <a href="/public-projects">Public projects</a>.</p>
   ${feedback ? `<p class="callout" role="alert">${escape(feedback.message)}</p>` : ''}

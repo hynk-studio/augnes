@@ -1,3 +1,4 @@
+import { readerHead, readerPolicy } from './web-appearance';
 import { authorizeSharedHome, csrfCookie, csrfToken, mcpConnectionsEnabled, mcpConnectionsPath, requireCsrf } from './access';
 import { accountMcpPolicy } from './account-mcp-policy';
 import { canonical, fail, FINGERPRINT, hash, Refusal } from './contract';
@@ -51,6 +52,12 @@ function card(row: ConnectionRow, label: string, csrf: string, action: string) {
 // cannot list other connections or authorize a change to its own status.
 export async function connectionResponse(request: Request, env: RecipientEnvironment, url: URL,
   user: {id: string; email: string; sessionId: string}, headers: Record<string, string>) {
+  const htmlHeaders = {...headers, 'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy};
+  const head = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Assistant connections · Augnes</title>${readerHead}<link rel="stylesheet" href="/style.css"></head>`;
+  const mast = workspaceHeader('/auth/logout', {accountOverview: true, explore: true, directory: false}, false, false);
   try {
     if (!mcpConnectionsEnabled(env)) fail('not_found', 404);
     if (request.headers.has('authorization') || !user.id || !user.sessionId) fail('access_denied', 403);
@@ -79,10 +86,8 @@ export async function connectionResponse(request: Request, env: RecipientEnviron
     const csrf = csrfToken(form, request), names = clientNames(env);
     const items = results.slice(0, 20).map(row =>
       card(row, names.get(row.client_hash)?.join(' / ') ?? 'Previously configured client', csrf, action)).join('');
-    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>Assistant connections · Augnes</title><link rel="stylesheet" href="/style.css"></head>
-      <body><a class="skip" href="#project-entry">Skip to connections</a>
-      ${workspaceHeader('/auth/logout', {accountOverview: true, explore: true, directory: false}, false, false)}
+    const page = `${head}<body><a class="skip" href="#project-entry">Skip to connections</a>
+      ${mast}
       <main id="project-entry" class="explore-catalog" tabindex="-1"><h1>Assistant connections</h1>
       <p>Pause or disconnect access to Augnes for all devices sharing one OAuth consent.
       Your work, invitations and sign-in stay in place.</p>
@@ -90,12 +95,13 @@ export async function connectionResponse(request: Request, env: RecipientEnviron
       ${items ? '<ul>' + items + '</ul>' : '<p>No connections on this page. Connections appear after their first authenticated use.</p>'}
       ${results.length > 20 ? `<p><a href="${mcpConnectionsPath}?cursor=${encodeURIComponent(results[19].connection_id)}">More connections</a></p>` : ''}
       ${cursor ? `<p><a href="${mcpConnectionsPath}">First page</a></p>` : ''}</main></body></html>`;
-    return new Response(page, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8',
+    return new Response(page, {headers: {...htmlHeaders,
       'Referrer-Policy': 'same-origin', 'Set-Cookie': csrfCookie(form, csrf)}});
   } catch (err) {
     if (err instanceof Refusal && err.status === 409) return new Response(
-      '<!doctype html><html lang="en"><title>Connection changed</title><p>Nothing changed. <a href="/account/connections">Check current connections</a> before trying again.</p></html>',
-      {status: 409, headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
+      `${head}<body>${mast}<main><h1>Connection changed</h1>
+      <p>Nothing changed. <a href="/account/connections">Check current connections</a> before trying again.</p></main></body></html>`,
+      {status: 409, headers: htmlHeaders});
     const reason = err instanceof Refusal ? err : new Refusal('connections_unavailable', 503);
     return Response.json({error: reason.code}, {status: reason.status, headers});
   }

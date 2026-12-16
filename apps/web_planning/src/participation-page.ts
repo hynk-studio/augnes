@@ -1,9 +1,10 @@
+import { appearanceButton, appearanceHead } from './web-appearance';
 import type { Access } from './access';
 import { brandLogo } from './workspace-brand';
 export function participantPage(csrf:string,id:string,a:Access,toolSession:string|null) {
   const root='/api/participation/'+id;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>Augnes · File request</title><link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
-<header>${a.publicParticipant?`<a class="wordmark" href="/">${brandLogo}</a><nav class="workspace-nav" aria-label="Main navigation"><a href="/">Workspace</a><a href="/explore">Explore</a></nav>`:`<span class="wordmark">${brandLogo}</span>`}<a id="signout" href="${a.signout}">Sign out</a></header>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>Augnes · File request</title>${appearanceHead}<link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
+<header>${a.publicParticipant?`<a class="wordmark" href="/">${brandLogo}</a><nav class="workspace-nav" aria-label="Main navigation"><a href="/">Workspace</a><a href="/explore">Explore</a></nav>`:`<span class="wordmark">${brandLogo}</span>`}${appearanceButton}<a id="signout" href="${a.signout}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Disposable local fixture · simulated separate email principal</p>':''}
 <main id="main" class="participant-work"><h1>Contribute to this request</h1><p id="status" role="status">Reading the permitted request…</p>
 ${toolSession?`<section id="participant-tools" data-session="${toolSession}" hidden><label><input type="checkbox" id="participant-tools-enable"> Let my browser agent read this request</label><p>The agent can read the brief, selected text files, your return status and feedback shared with you on this page.</p><p id="participant-tools-status" role="status"></p></section>`:''}
@@ -34,8 +35,8 @@ ${a.publicParticipant?'':`<details><summary>Use a local or agent client</summary
 export function participantRecoveryPage(id:string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="participation" content="${id}"><title>Augnes · Recover your pending return</title>
-<link rel="stylesheet" href="/assets/augnes/workspace.css"><script src="/api/participation/${id}/recovery.js" defer></script></head>
-<body class="public-page"><header class="public-header">${brandLogo}</header>
+${appearanceHead}<link rel="stylesheet" href="/assets/augnes/workspace-v2.css"><script src="/api/participation/${id}/recovery.js" defer></script></head>
+<body class="public-page"><header class="public-header">${brandLogo}${appearanceButton}</header>
 <main class="public-message"><h1>Request access is unavailable</h1>
 <p>You can no longer read the request, originals or feedback here. This page cannot confirm whether your return was saved.</p>
 <p class="notice warning" id="recovery-status" role="status">Checking this browser for your pending return…</p>

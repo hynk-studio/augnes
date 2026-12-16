@@ -1,7 +1,8 @@
+import { appearanceHead } from './web-appearance';
 import type {Environment} from './access';
 import {modelOriginsMeta, modelSettingsPath} from './model-connection-policy';
 import {modelConnectionSettings} from './model-connection-settings';
-import {publicFooter, publicHeader, publicMeta} from './public-shell';
+import {publicFooter, publicHeader} from './public-shell';
 import {publicStyle} from './public-style';
 import session from './model-connection-session.js.txt?raw';
 import otari from './model-connection-otari.js.txt?raw';
@@ -41,7 +42,7 @@ export function modelConnectionResponse(request: Request, url: URL, env: Environ
       body = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Connect Otari · Augnes</title><p>Returning to your model connection…</p><script type="module" src="/model-connections/otari.js"></script></html>';
     } else {
       body = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        + publicMeta + modelOriginsMeta(env) + '<title>Model connections · Augnes</title><link rel="stylesheet" href="/model-connections/style.css"></head><body class="public-page">'
+        + appearanceHead + modelOriginsMeta(env) + '<title>Model connections · Augnes</title><link rel="stylesheet" href="/model-connections/style.css"></head><body class="public-page">'
         + publicHeader({env, canExplore:hasStudy, active:'settings', recipient}) + '<main id="main" tabindex="-1" class="public-record model-settings-page"><h1>Model connections</h1>'
         + '<p class="public-lead">Choose a preference for this tab. Authorize any external connection on the page where you use it.</p>'
         + modelConnectionSettings('preferences')
