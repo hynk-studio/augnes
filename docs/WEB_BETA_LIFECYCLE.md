@@ -4,6 +4,7 @@ Use this procedure for the two-Worker installation with [migration
 0022](../apps/web_planning/drizzle/0022_beta_lifecycle.sql) and schema 7.
 The [registration pilot](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
 also needs [migration 0023](../apps/web_planning/drizzle/0023_agent_connection.sql).
+For bounded agent intake include [0024](../apps/web_planning/drizzle/0024_agent_intake.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
 time](../apps/web_planning/README.md#keeping-work-over-time) for the user flow
@@ -253,7 +254,10 @@ a new slot table. A policy change never opens enrollment.
    original offers with the selected registration on an isolated copy. Capture
    the resulting IDs in the next checkpoint. An older Worker does not maintain
    these bindings. Keep registration access off during rollback or mixed versions.
-6. A release requires its own authorization. Start with enrollment paused.
+6. The current artifact also includes 0024. Rehearse the two added columns
+   as described [below](#operating-bounded-agent-intake) even if intake will
+   remain disabled. Compare bindings, counters and original offers on restore.
+7. A release requires its own authorization. Start with enrollment paused.
    Confirm each ingress, private/public isolation, actual email and assistant
    access, capacity refusals, recovery and monitoring on the intended host
    before considering a separate opening decision. The pre-0022 Worker
@@ -402,7 +406,7 @@ recharge member storage.
 
 | Order | Contents |
 | --- | --- |
-| 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023) |
+| 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023, including both UTC fields from 0024) |
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `project_listing` |
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
 | 3 | `intake_event`, `request_application`, `return_publication`, `beta_author`, `beta_policy` |
