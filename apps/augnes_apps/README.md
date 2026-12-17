@@ -299,6 +299,21 @@ with `check_only: true`. The server clears only the matching journal once
 it confirms the save. For a new proposal, read the request again and review
 the current head.
 
+For participant edits, choose a persistent private setup folder accessible
+to this server. It must support listing, creating, linking and removing files
+beside the setup. A sandbox that allows only the setup file to be read can
+still discover tools and read a request. Submitting a participant edit needs
+a local recovery record. A successful comparison alone cannot check that.
+
+- **Local recovery file unavailable.** This call stopped before sending the
+  edit. Keep the setup and any prior recovery files together. Check any
+  earlier submission by its original key before retrying. Ask the operator
+  about access to the intended private folder. Avoid using another setup to
+  get around an unresolved return.
+- **Saved with local cleanup unconfirmed.** Web confirmed the original
+  result. Retain its key and keep the matching local files. Do not resubmit.
+  After folder access is restored, reconcile with the exact comparison above.
+
 Whole-document editing supports Markdown/text up to 32 KiB, including
 BOM and CRLF. Use the authenticated browser or local file client for whole
 downloads and small review returns against long logs or opaque attachments.
