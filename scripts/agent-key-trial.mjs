@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import dns from 'node:dns';
 import { once } from 'node:events';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import https from 'node:https';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -245,9 +245,10 @@ async function checkProfiles() {
     assert.throws(() => macTrialClient(device), denied('signer_unavailable'));
     assert.throws(() => sign(signer, origin + tokenPath), denied('signer_unavailable'));
   }
-  await rename(file, file + '.off');
+  await unlink(file);
   assert.throws(() => macTrialClient(device), denied('signer_unavailable'));
-  await rename(file + '.off', file);
+  await writeFile(file, descriptor, { mode: 0o600, flag: 'wx' });
+  assert(macTrialClient(device).jwk.kid === signer.jwk.kid, 'Original trial profile did not reopen.');
   return signer;
 }
 
