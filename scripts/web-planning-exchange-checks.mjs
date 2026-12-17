@@ -99,6 +99,22 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
     const [,total,held] = received.text.match(/대상 (\d+)건 중 (\d+)건은 보류/);
     const edit = {version:sent.ref.revision,filename:originalName,source_digest:sha(receivedBytes),save_base:received.save_base,
       find:'수량 확인.',replacement:'진행 '+(Number(total)-Number(held))+'건, 보류 '+held+'건.',review:'보류를 제외한 수량을 계산했습니다.',next_action:'보류 2건의 사유 확인'};
+    const reader = new Client({name:'private-file-reader',version:'1'});
+    try {
+      await reader.connect(new StdioClientTransport({command:process.execPath,
+        args:[path.join(apps,'scripts/file-review-stdio.mjs'),setup,'--setup-sha256',sha(await readFile(setup)),'--read-only'],env,stderr:'pipe'}));
+      const tools=(await reader.listTools()).tools;
+      assert.deepEqual(tools.map(t=>t.name).sort(),['list_file_requests','lookup_file_return','read_exchange_text']);
+      assert(tools.every(t=>t.annotations.readOnlyHint));
+      const read=await reader.callTool({name:'read_exchange_text',arguments:{version:edit.version,filename:originalName}});
+      assert.equal(JSON.parse(read.content[0].text).text,received.text);
+      for (const args of [edit,{...edit,check_only:true}]) {
+        const refused=await reader.callTool({name:'return_text_edit',arguments:args});
+        assert(refused.isError);
+        assert.match(refused.content[0].text,/Tool return_text_edit not found/);
+      }
+      assert.equal((await owner.request(route)).data.items.length,1);
+    } finally { await reader.close(); }
     returned=(await call('return_text_edit',edit)).item;
     assert.deepEqual(returned.basis,sent.ref);
     const stored={outcome:'saved',work_id:task.work_id,request_key:returned.request_key,ref:returned.ref,
