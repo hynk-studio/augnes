@@ -10,7 +10,7 @@ export const projectsPath = '/api/key-projects';
 export const controlPath = '/api/key-connections';
 export const manageScope = 'augnes:manage-connection';
 
-// The operator selects exactly one synthetic participant. The designation,
+// The operator selects exactly one participant. The designation,
 // initial key and approved source stay fixed across all journal generations.
 // Thumbprints identify OAuth clients. They never replace the participant ID.
 type PublicKey = { kid: string; kty: 'EC'; crv: 'P-256'; x: string; y: string };
@@ -41,17 +41,40 @@ function settings(raw: unknown, limit: number) {
   return JSON.stringify(value) === raw ? value : null;
 }
 
-export async function parseKeySelection(raw: unknown) {
+// A separate protected binding opts in one named recipient. Never take a
+// service from the request, a discovery response or the designation alone.
+function trialService(raw: unknown, origin: string) {
+  const service = settings(raw, 512);
+  exact(service, 'origin,certificate_sha256');
+  const url = new URL(origin);
+  const namedHost = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+  const fingerprint = service.certificate_sha256;
+  if (
+    service.origin !== origin ||
+    url.origin !== origin ||
+    url.protocol !== 'https:' ||
+    url.port === '0' ||
+    url.hostname.length > 253 ||
+    !namedHost.test(url.hostname) ||
+    typeof fingerprint !== 'string' ||
+    !FINGERPRINT.test(fingerprint)
+  )
+    return null;
+  return { origin, certificate_sha256: fingerprint };
+}
+
+export async function parseKeySelection(raw: unknown, trialRaw?: unknown) {
   try {
     const p: Selection = settings(raw, 16384);
     exact(
       p,
       'workspace_id,origin,designation_id,initial,keys,suspended,binding,participation,projects,management,material'
     );
+    const trial = trialRaw === undefined ? null : trialService(trialRaw, p.origin);
+    if (trialRaw === undefined ? !local(p.origin) : !trial || p.management !== false) return null;
     if (
       !uuid(p.workspace_id) ||
       !uuid(p.designation_id) ||
-      !local(p.origin) ||
       !['pending', 'approved', 'frozen', 'revoked'].includes(p.participation) ||
       !['none', 'read', 'write'].includes(p.projects) ||
       typeof p.management !== 'boolean' ||
@@ -106,9 +129,13 @@ export async function parseKeySelection(raw: unknown) {
       )
         return null;
     }
-    const group = hash(canonical([p.workspace_id, p.designation_id, p.initial, material])).slice(7);
+    // Retain the local namespace byte for byte. A named trial cannot
+    // inherit a different service's owner or suspension checkpoint.
+    const designation = [p.workspace_id, p.designation_id, p.initial, material];
+    const group = hash(canonical(trial ? [...designation, trial] : designation)).slice(7);
     const credential = (id: string) => 'augnes-key/' + group + '/' + id;
-    return { ...p, keys, credential, anchor: credential(p.initial), digest: hash(raw as string) };
+    const digestValue = hash(trial ? canonical([raw, trial]) : (raw as string));
+    return { ...p, keys, credential, anchor: credential(p.initial), trial, digest: digestValue };
   } catch {
     return null;
   }
@@ -136,6 +163,7 @@ export function ownerLimits(selection: KeySelection): OwnerPolicy {
 export async function keyPolicy(env: Environment) {
   if (
     !env.AGENT_KEY_EXCHANGES ||
+    env.AGENT_KEY_EXCHANGES === env.DB ||
     env.BETA_AGENT_CONTROL !== undefined ||
     !workspaceConfigured(env) ||
     !betaEnabled(env) ||
@@ -144,7 +172,19 @@ export async function keyPolicy(env: Environment) {
     env.PUBLIC_RECIPIENT_ORIGIN !== env.APP_ORIGIN
   )
     return null;
-  const p = await parseKeySelection(env.BETA_AGENT_KEY_POLICY);
+  if (
+    env.BETA_AGENT_KEY_TRIAL !== undefined &&
+    (env.BETA_ENROLLMENT !== 'paused' ||
+      env.BETA_AGENT_KEY_CONTROL !== undefined ||
+      env.BETA_AGENT_REGISTRATION !== undefined ||
+      env.BETA_AGENT_INTAKE !== undefined ||
+      env.BETA_AGENT_PROJECTS !== undefined ||
+      env.BETA_AGENT_RESEARCH !== undefined ||
+      env.BETA_AGENT_COLLABORATION !== undefined ||
+      env.BETA_AGENT_SUCCESSION !== undefined)
+  )
+    return null;
+  const p = await parseKeySelection(env.BETA_AGENT_KEY_POLICY, env.BETA_AGENT_KEY_TRIAL);
   return p && p.workspace_id === env.WORKSPACE_ID && p.origin === env.APP_ORIGIN ? p : null;
 }
 

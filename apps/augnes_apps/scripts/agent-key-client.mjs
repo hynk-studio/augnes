@@ -42,7 +42,7 @@ function helper({ executable, directory }, action, input = '') {
     env: {},
     stdio: ['pipe', 'pipe', 'ignore'],
     timeout: 5000,
-    maxBuffer: 4096,
+    maxBuffer: 12288, // The trial public response includes one bounded DER certificate.
   });
   if (result.status !== 0)
     throw new HostError('signer_unavailable', 'Check device availability and the protected signing profile.');
@@ -52,26 +52,62 @@ function helper({ executable, directory }, action, input = '') {
 // Only the operator provisions or reopens a dedicated Secure Enclave profile.
 // The registered public JWK can leave this process. Assertions stay on the
 // private child pipe and the TLS request to the selected token endpoint.
-export function macClient(profile, create = false) {
-  const jwk = JSON.parse(helper(profile, create ? 'create' : 'public'));
+const trials = new WeakMap();
+function deviceClient({ directory, executable }, create, trial) {
+  const profile = { directory, executable };
+  const suffix = trial ? '-trial' : '';
+  const info = JSON.parse(helper(profile, (create ? 'create' : 'public') + suffix));
+  const jwk = trial ? info.jwk : info;
   if (Object.keys(jwk).sort().join(',') !== 'crv,kid,kty,x,y' || jwk.crv !== 'P-256' || jwk.kty !== 'EC')
     throw new Error('Invalid signing profile.');
-  return {
-    jwk,
+  const signer = Object.freeze({
+    jwk: Object.freeze(jwk),
     authenticate(as, client, form) {
       form.set('client_id', client.client_id);
       form.set('client_assertion_type', 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer');
-      form.set('client_assertion', helper(profile, 'assert', as.token_endpoint + '\n'));
+      form.set('client_assertion', helper(profile, 'assert' + suffix, as.token_endpoint + '\n'));
     },
-  };
+  });
+  if (trial) {
+    const url = new URL(info.origin);
+    const der = Buffer.from(info.certificate, 'base64');
+    const pin = new X509Certificate(der);
+    if (
+      url.protocol !== 'https:' ||
+      url.origin !== info.origin ||
+      !pin.raw.equals(der) ||
+      pin.checkHost(url.hostname, { subject: 'never', wildcards: false }) !== url.hostname
+    )
+      throw new Error('Invalid trial recipient.');
+    trials.set(signer, { origin: url.origin, pin, ca: pin.toString() });
+  }
+  return signer;
 }
 
-// Pin the actual local recipient certificate. No redirects, proxy, ambient
-// cookie jar, generic resource URL, alternate issuer or remote key lookup.
-function transport(origin, certificate) {
+export function macClient(profile, create = false) {
+  return deviceClient(profile, create, false);
+}
+
+// Only the trusted launcher can open a trial. Keep its target and trust
+// material attached to this signer, outside caller-supplied broker options.
+export function macTrialClient(profile, create = false) {
+  return deviceClient(profile, create, true);
+}
+
+function recipient(signer, origin, certificate, manage) {
+  const trial = trials.get(signer);
+  if (trial) {
+    if (manage || origin !== undefined || certificate !== undefined) throw new Error('Fixed trial recipient.');
+    return trial;
+  }
   if (!/^https:\/\/127\.0\.0\.1:\d+$/.test(origin) || new URL(origin).origin !== origin)
     throw new Error('Expected a loopback TLS recipient.');
-  const pin = new X509Certificate(certificate);
+  return { origin, pin: new X509Certificate(certificate), ca: certificate };
+}
+
+// Pin the actual recipient certificate. No redirects, proxy, ambient
+// cookie jar, generic resource URL, alternate issuer or remote key lookup.
+function transport({ origin, pin, ca }) {
   return (url, { body, headers, method, signal }) =>
     new Promise((resolve, reject) => {
       if (new URL(url).origin !== origin) throw new Error('Wrong recipient.');
@@ -79,7 +115,7 @@ function transport(origin, certificate) {
         url,
         {
           agent: false,
-          ca: certificate,
+          ca,
           rejectUnauthorized: true,
           signal,
           headers,
@@ -120,14 +156,18 @@ function transport(origin, certificate) {
     });
 }
 
-function exchange({ origin, certificate, signer }, manage) {
+function exchange({ origin: suppliedOrigin, certificate, signer }, manage) {
+  const service = recipient(signer, suppliedOrigin, certificate, manage);
+  const { origin } = service;
   const endpoint = origin + '/oauth/agent-keys';
   const as = { issuer: endpoint, token_endpoint: endpoint };
   const client = { client_id: signer.jwk.kid };
   const resource = origin + (manage ? '/api/key-connections' : '/api/key-projects');
   const scope = manage ? 'augnes:manage-connection' : 'augnes:projects';
-  const send = transport(origin, certificate);
+  const send = transport(service);
   return {
+    origin,
+    clientId: client.client_id,
     resource,
     async request(suffix, body) {
       try {
@@ -217,9 +257,9 @@ export function keyProjects(profile) {
         !bound && !body && (!suffix || suffix.startsWith('?')) && id === null && result.projects?.length === 0;
       if (
         subject?.kind !== 'key_participant' ||
-        subject.authentication?.issuer !== profile.origin ||
+        subject.authentication?.issuer !== session.origin ||
         subject.authentication?.method !== 'private_key_jwt' ||
-        subject.authentication?.key_thumbprint !== profile.signer.jwk.kid ||
+        subject.authentication?.key_thumbprint !== session.clientId ||
         (!unassigned && (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id))) ||
         (bound && bound !== id)
       )
