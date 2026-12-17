@@ -146,6 +146,17 @@ read someone else's research. A research connection cannot manage projects.
   give a `request_key` instead to find an exact save across all revisions.
   Each call checks the current authorized history. An empty match leaves
   the original operation unconfirmed.
+- Some clients shorten long tool replies. In OpenClaw, start with
+  `read_project` and `"view": "notes"`. This keeps the original and latest
+  goals, selected notes, citations, trust labels, judgments, uncertainties,
+  next steps and revision identities. Each fingerprint names the complete
+  stored revision. The notes view omits other revision fields, including
+  any file or exchange details. Omit `view` or use `"view": "full"` for the
+  original response. To read complete revisions one at a time, use
+  `project_history` with `"limit": 1`. Follow only a complete page's
+  `next_offset`. Omit both `offset` and `limit` for a key lookup. If even
+  one revision is cut off, use the project API or a client with a larger
+  window. Do not save from incomplete material.
 - For authorized saves enable `--projects --write`. If creation is
   available, copy `create_ref` from the list to `prepare_project` and
   supply a name. A confirmed creation can consume a limited seat.
