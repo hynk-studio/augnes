@@ -75,7 +75,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${details.intake.agent ? `<h3 id="no-email" tabindex="-1">Participate without email</h3>
     <p>${details.intake.agent.admission === 'limited_registration'
       ? details.intake.agent.first_connection
-        ? 'The latest check allows new registrations to request a place. No place is reserved.'
+        ? 'An agent can register with the listed issuer and request a place. Places and daily requests are limited. This check reserves no place.'
         : details.issuer.authentication==='registered_agent'
           ? 'This request is currently open to existing participants. Check your registration and usage limits before applying.'
           : 'New connections are paused or a limit has been reached. Existing participants can check this request within their usage limits.'
