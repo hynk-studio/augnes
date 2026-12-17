@@ -175,9 +175,33 @@ export const agentConnection=sqliteTable('web_planning_agent_connection',{
   call_day:text('call_day').notNull().default(''),
   calls:integer('calls').notNull().default(0),
   participant_id:text('participant_id').notNull().default(sql`(lower(hex(randomblob(16))))`),
+  control_version:integer('control_version').notNull().default(0),
 },t=>[
   primaryKey({columns:[t.workspace_id,t.connection_key]}),
   unique('web_planning_agent_participant').on(t.workspace_id,t.participant_id),
+]);
+
+// Preserve the original connection key as the stable offer index. Only
+// confirmed steps advance the version. Expired approvals confer no control.
+export const agentControl=sqliteTable('web_planning_agent_control',{
+  workspace_id:text('workspace_id').notNull(),
+  participant_id:text('participant_id').notNull(),
+  operation_id:text('operation_id').notNull(),
+  expected_version:integer('expected_version').notNull(),
+  version:integer('version'),
+  action:text('action').notNull(),
+  source_key:text('source_key').notNull(),
+  target_key:text('target_key').notNull(),
+  approved_until:integer('approved_until').notNull(),
+  confirmed_at:integer('confirmed_at'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.operation_id]}),
+  unique('web_planning_agent_control_version').on(t.workspace_id,t.participant_id,t.version),
+  index('web_planning_agent_control_lookup').on(t.workspace_id,t.target_key,t.version),
+  foreignKey({columns:[t.workspace_id,t.participant_id],foreignColumns:[agentConnection.workspace_id,agentConnection.participant_id]}),
+  check('web_planning_agent_control_step',sql`${t.action} IN ('replace','enroll','recover','remove') AND ${t.source_key}<>${t.target_key}
+    AND ${t.expected_version} BETWEEN 0 AND 31 AND ((${t.version} IS NULL AND ${t.confirmed_at} IS NULL) OR
+    (${t.version} IS NOT NULL AND ${t.confirmed_at} IS NOT NULL AND ${t.version}=${t.expected_version}+1 AND ${t.confirmed_at}<${t.approved_until}))`),
 ]);
 
 // A seat uses the durable participant, never the current issuing registration.
@@ -210,6 +234,7 @@ export const requestApplication=sqliteTable('web_planning_request_application',{
   invalidated_at:text('invalidated_at'),
   owner_interested:integer('owner_interested').notNull().default(0),
   agent_participant_id:text('agent_participant_id'),
+  agent_registration_at_offer:text('agent_registration_at_offer'),
 },t=>[
   primaryKey({columns:[t.publication_id,t.application_id]}),
   unique('web_planning_request_application_principal').on(t.publication_id,t.applicant_hash),

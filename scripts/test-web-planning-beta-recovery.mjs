@@ -9,6 +9,7 @@ import { fixtureScope, migrationPrefix, startLocal } from './web-planning-local-
 import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
 import { grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
+import { credentialAnchor, confirmControl } from '../apps/web_planning/src/agent-control.ts';
 import { agentProjectPolicy } from '../apps/web_planning/src/agent-project-policy.ts';
 import { projectRequest } from '../apps/web_planning/src/agent-projects.ts';
 import { researchThread } from '../apps/web_planning/src/agent-research.ts';
@@ -46,7 +47,7 @@ const applicationModes = {PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_REQUES
 // D1 enforces foreign keys during import. Load saved revisions before file
 // bodies as the file-quota trigger also consults the revision format.
 const dataGroups = [
-  ['workspace','mcp_connection','agent_connection'],
+  ['workspace','mcp_connection','agent_connection','agent_control'],
   // Import the historical payload before its enrollment and portfolio.
   // Otherwise a replay would allocate current seats and issue times.
   ['revision','erased','participation','continuation','public_request','project_listing'],
@@ -467,12 +468,38 @@ try {
   console.log('0024 → 0025: prior digests intact. Added permission, contribution and review on an existing registration.');
   const beforeOwnership=await snapshot(server.db);
   await stop();
-  server=await startLocal({root:sourceRuntime,...flags});
+  server=await startLocal({root:sourceRuntime,...flags,migrationsFolder:await migrationPrefix(root,26)});
   const afterOwnership=await snapshot(server.db);
   for(const [table,digest] of Object.entries(beforeOwnership))assert.equal(afterOwnership[table],digest,table+' changed during 0026');
   assert.equal(afterOwnership.web_planning_agent_owner,hash(canonical([])));
   const agentProject=await projectAfterUpgrade(server,participantId);
   console.log('0025 → 0026 preserved previous rows. A participant opened one independent project in the shared pool.');
+  const beforeControl=await snapshot(server.db);
+  await stop();
+  server=await startLocal({root:sourceRuntime,...flags});
+  const afterControl=await snapshot(server.db,(table,row)=>{
+    if(table==='web_planning_agent_connection'){
+      const {control_version,...prior}=row;
+      assert.equal(control_version,0);
+      return prior;
+    }
+    if(table==='web_planning_request_application'){
+      const {agent_registration_at_offer,...prior}=row;
+      assert.equal(agent_registration_at_offer,null);
+      return prior;
+    }
+    return row;
+  });
+  for(const [table,digest] of Object.entries(beforeControl))assert.equal(afterControl[table],digest,table+' changed during 0027');
+  assert.equal(afterControl.web_planning_agent_control,hash(canonical([])));
+  // Test a second, synthetic adapter at the verified-evidence boundary.
+  // No bearer from that provider is accepted by the production adapter.
+  const standby={operation_id:randomUUID(),expected_version:0,participant_id:participantId,action:'enroll',
+    target_key:'fixture-idp/opaque-verified-subject'};
+  const approve=key=>({key,expiresAt:Date.now()+300_000});
+  await confirmControl(server.db,fixtureScope.workspace_id,standby,approve(originalLogin),'authorize');
+  await confirmControl(server.db,fixtureScope.workspace_id,standby,approve(standby.target_key),'accept');
+  console.log('0026 → 0027 preserved prior rows. Enrolled an offline verified-evidence fixture as standby.');
   const member={...owner(server),betaAuthor:true,lifecycle:true};
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
@@ -548,6 +575,9 @@ try {
   await recoverOffers(server,offers,participantId);
   await recoverResearch(server,second.project,secondIssued.work,offers[0],participantId,savedResearch);
   await projectAfterUpgrade(server,participantId,agentProject);
+  await assert.rejects(credentialAnchor(server.db,fixtureScope.workspace_id,standby.target_key),
+    error=>error.code==='agent_not_admitted');
+  assert.equal(await credentialAnchor(server.db,fixtureScope.workspace_id,originalLogin),originalLogin);
   console.log('Restored the same participant, ownership, project history and next action. Creation replay spent no second seat.');
   assert.deepEqual(await snapshot(server.db),checkpoint,'authenticated recovery and replay must preserve every table');
   console.log('0022 → 0023 → 0024 → 0025 and restore: three offers, two issuer-bound participants, nonzero metering, result and feedback, exact replay, no changed history');

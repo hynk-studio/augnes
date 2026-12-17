@@ -1,0 +1,171 @@
+import type { Database } from './store';
+import { fail, hash, UUID } from './contract';
+import { requireCurrentToken } from './agent-connection';
+
+// The adapter authenticates an issuer-qualified credential. A registration
+// change never rewrites the stable offer index or a project principal.
+export type Control = {
+  participant_id:string;
+  operation_id:string;
+  expected_version:number;
+  action:'replace'|'enroll'|'recover'|'remove';
+  target_key:string;
+};
+type Step = Control & {source_key:string;version:number|null;approved_until:number;confirmed_at:number|null};
+type Binding = {participant_id:string;connection_key:string;control_version:number};
+const binding='workspace_id=? AND participant_id=?';
+const now="CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)";
+const unavailable=()=>fail('agent_control_unavailable',503);
+
+export async function controlSchema(db:Database) {
+  const row=await db.prepare(`SELECT
+    (SELECT count(*) FROM pragma_table_info('web_planning_agent_connection') WHERE name='control_version')+
+    (SELECT count(*) FROM pragma_table_info('web_planning_request_application') WHERE name='agent_registration_at_offer')+
+    (SELECT count(*) FROM sqlite_master WHERE type='table' AND name='web_planning_agent_control')+
+    (SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN
+      ('web_planning_agent_control_lookup','web_planning_agent_control_version')) AS installed`).first<{installed:number}>();
+  if (row?.installed===0) return false;
+  if (row?.installed!==5) unavailable();
+  return true;
+}
+
+async function readControl(db:Database, workspace:string, owner:Binding) {
+  const {results}=await db.prepare(`SELECT * FROM web_planning_agent_control WHERE ${binding}
+      AND version IS NOT NULL ORDER BY version LIMIT 33`).bind(workspace,owner.participant_id).all<Step>();
+  if (owner.control_version!==results.length || results.length>32) unavailable();
+  let current=owner.connection_key;
+  let recovery:string|null=null;
+  const used=new Set([current]);
+  for (const [i,step] of results.entries()) {
+    const key=step.target_key;
+    if (step.version!==i+1 || step.expected_version!==i || step.source_key!==current ||
+        !UUID.test(step.operation_id) || !step.confirmed_at || step.confirmed_at>=step.approved_until || !key) unavailable();
+    switch(step.action) {
+      case 'replace':
+      case 'enroll':
+        if (used.has(key)) unavailable();
+        used.add(key);
+        if (step.action==='replace') current=key;
+        else {
+          if (recovery) unavailable();
+          recovery=key;
+        }
+        break;
+      case 'recover':
+      case 'remove':
+        if (key!==recovery) unavailable();
+        if (step.action==='recover') current=key;
+        recovery=null;
+        break;
+      default:unavailable();
+    }
+  }
+  return {current,recovery};
+}
+
+// A standby or retired key is reserved. It cannot mint a fresh participant,
+// fall back to the original binding or bypass the existing lifetime limits.
+export async function credentialAnchor(db:Database, workspace:string, presented:string) {
+  if (!await controlSchema(db)) return presented;
+  const {results}=await db.prepare(`SELECT participant_id,connection_key,control_version FROM web_planning_agent_connection
+    WHERE workspace_id=? AND connection_key=?
+    UNION SELECT c.participant_id,c.connection_key,c.control_version FROM web_planning_agent_control a
+      JOIN web_planning_agent_connection c USING(workspace_id,participant_id)
+      WHERE a.workspace_id=? AND a.target_key=? AND a.version IS NOT NULL LIMIT 2`)
+    .bind(workspace,presented,workspace,presented).all<Binding>();
+  if (!results.length) {
+    // An incomplete restore must not turn a missing alias into a fresh
+    // account. The workspace has at most 100 pilot participants in intake.
+    const incomplete=await db.prepare(`SELECT 1 FROM web_planning_agent_connection c
+        WHERE c.workspace_id=? AND c.control_version<>(SELECT count(*) FROM web_planning_agent_control a
+          WHERE a.workspace_id=c.workspace_id AND a.participant_id=c.participant_id AND a.version IS NOT NULL)
+      UNION ALL SELECT 1 FROM web_planning_agent_control WHERE workspace_id=? AND target_key=?
+        AND version IS NOT NULL LIMIT 1`).bind(workspace,workspace,presented).first();
+    if (incomplete) unavailable();
+    return presented;
+  }
+  if (results.length!==1) unavailable();
+  const owner=results[0];
+  if ((await readControl(db,workspace,owner)).current!==presented) fail('agent_not_admitted',403);
+  return owner.connection_key;
+}
+
+export async function currentCredential(db:Database, workspace:string, participant:string, anchor:string) {
+  if (!await controlSchema(db)) return anchor;
+  const owner=await db.prepare(`SELECT participant_id,connection_key,control_version
+    FROM web_planning_agent_connection WHERE ${binding} AND connection_key=?`)
+    .bind(workspace,participant,anchor).first<Binding>();
+  if (!owner) return unavailable();
+  return (await readControl(db,workspace,owner)).current;
+}
+
+const unused=`NOT EXISTS (SELECT 1 FROM web_planning_agent_connection WHERE workspace_id=? AND connection_key=?)
+  AND NOT EXISTS (SELECT 1 FROM web_planning_agent_control WHERE workspace_id=? AND target_key=? AND version IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM web_planning_request_application a JOIN web_planning_public_request p USING(publication_id)
+    WHERE p.workspace_id=? AND a.applicant_hash=?)`;
+
+// Run under a drained, operator-pinned maintenance window. Approval is
+// bound to the exact operation and expires with the first proof or sooner.
+// No project ID, secret, bearer, renewal token or model is an input here.
+export async function confirmControl(db:Database, workspace:string, change:Control,
+    proof:{key:string;expiresAt:number}, confirm:'authorize'|'accept'|'recover'|'remove') {
+  if (!await controlSchema(db)) return unavailable();
+  requireCurrentToken(proof.expiresAt);
+  const {participant_id:id,operation_id:op,expected_version:v,action,target_key:target}=change;
+  const paired=action==='replace'||action==='enroll';
+  if ((paired ? confirm!=='authorize'&&confirm!=='accept' : confirm!==action) ||
+      !UUID.test(op) || !/^[0-9a-f]{32}$/.test(id) || !Number.isInteger(v) || v<0 || v>=32 || !target)
+    fail('invalid_control');
+  const owner=await db.prepare(`SELECT participant_id,connection_key,control_version FROM web_planning_agent_connection
+    WHERE ${binding}`).bind(workspace,id).first<Binding>();
+  if (!owner) fail('agent_not_admitted',403);
+  const {current,recovery}=await readControl(db,workspace,owner);
+  const receipt=()=>db.prepare('SELECT * FROM web_planning_agent_control WHERE workspace_id=? AND operation_id=?')
+    .bind(workspace,op).first<Step>();
+  const prior=await receipt();
+  if (prior && (prior.participant_id!==id || prior.action!==action || prior.target_key!==target ||
+      prior.expected_version!==v)) fail('altered_replay',409);
+  const byTarget=confirm==='accept'||confirm==='recover';
+  if (proof.key!==(byTarget?target:current)) fail('agent_not_admitted',403);
+  const response=(version:number|null)=>({operation_id:op,participant_id:id,action,version,
+    state:version===null?'awaiting_target':'confirmed'});
+  if (prior?.version && prior.version===owner.control_version) return response(prior.version);
+  if (v!==owner.control_version || target===current || action==='enroll' && recovery ||
+      !paired && recovery!==target) fail('control_unavailable',409);
+  const keys=paired?[workspace,target,workspace,target,workspace,hash(target)]:[];
+  const gate=paired?' AND '+unused:'';
+  if (!prior && confirm!=='accept') {
+    // Keep a final slot for use or removal of an already enrolled standby.
+    const limit=paired?31:32;
+    const until=Math.min(Date.now()+300_000,Math.floor(proof.expiresAt));
+    await db.prepare(`INSERT INTO web_planning_agent_control
+        (workspace_id,participant_id,operation_id,expected_version,action,source_key,target_key,approved_until)
+      SELECT workspace_id,participant_id,?,control_version,?,?,?,? FROM web_planning_agent_connection
+      WHERE ${binding} AND control_version=? AND ${now}<? AND
+        (SELECT count(*) FROM web_planning_agent_control WHERE ${binding})<?${gate} ON CONFLICT DO NOTHING`)
+      .bind(op,action,current,target,until,workspace,id,v,until,workspace,id,limit,...keys).run();
+  }
+  const pending=await receipt();
+  if (!pending || pending.participant_id!==id || pending.action!==action || pending.source_key!==current ||
+      pending.target_key!==target || pending.expected_version!==v) fail('control_unavailable',409);
+  requireCurrentToken(proof.expiresAt);
+  if (pending.version===v+1) return response(pending.version);
+  if (pending.approved_until<=Date.now()) fail('control_expired',409);
+  if (confirm==='authorize') return {...response(null),expires:pending.approved_until};
+
+  // Confirmation and the restore high-water mark commit together. Recheck
+  // the live binding, unclaimed target and both proof deadlines at the write.
+  await db.batch([
+    db.prepare(`UPDATE web_planning_agent_control SET version=expected_version+1,confirmed_at=${now}
+      WHERE ${binding} AND operation_id=? AND expected_version=? AND action=? AND source_key=? AND target_key=?
+        AND version IS NULL AND ${now}<approved_until AND ${now}<?
+        AND EXISTS(SELECT 1 FROM web_planning_agent_connection WHERE ${binding} AND control_version=?)${gate}`)
+      .bind(workspace,id,op,v,action,current,target,proof.expiresAt,workspace,id,v,...keys),
+    db.prepare(`UPDATE web_planning_agent_connection SET control_version=control_version+1
+      WHERE ${binding} AND control_version=? AND EXISTS(SELECT 1 FROM web_planning_agent_control
+        WHERE ${binding} AND operation_id=? AND version=?)`).bind(workspace,id,v,workspace,id,op,v+1),
+  ]);
+  requireCurrentToken(proof.expiresAt);
+  if ((await receipt())?.version!==v+1) fail('control_unavailable',409);
+  return response(v+1);
+}

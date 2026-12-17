@@ -7,6 +7,8 @@ also needs [migration 0023](../apps/web_planning/drizzle/0023_agent_connection.s
 For bounded agent intake include [0024](../apps/web_planning/drizzle/0024_agent_intake.sql).
 For [independent agent projects](AGENT_PROJECTS.md) include
 [0026](../apps/web_planning/drizzle/0026_agent_owner.sql).
+A credential maintenance window requires [0027](../apps/web_planning/drizzle/0027_agent_control.sql)
+and the [control procedure](AGENT_CONTROL.md).
 For text contributions include [0025](../apps/web_planning/drizzle/0025_agent_research.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
@@ -269,7 +271,12 @@ a new slot table. A policy change never opens enrollment.
    `web_planning_beta_inventory` view. The view must include the sum of
    research payload bytes. Marker 7 and all existing data digests must
    remain unchanged. Verify one nonempty restore as described below.
-8. A release requires its own authorization. Start with enrollment paused.
+8. Rehearse 0026 and 0027 with registration access off. Verify the seat
+   and participant foreign keys. Compare old columns by digest. Existing
+   connections start at control version zero. Existing offers have no
+   additional registration. Check the control journal, both indexes and
+   a nonempty standby restore before allowing a change.
+9. A release requires its own authorization. Start with enrollment paused.
    Confirm each ingress, private/public isolation, actual email and assistant
    access, capacity refusals, recovery and monitoring on the intended host
    before considering a separate opening decision. The pre-0022 Worker
@@ -477,7 +484,7 @@ recharge member storage.
 
 | Order | Contents |
 | --- | --- |
-| 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023, including both UTC fields from 0024) |
+| 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023, including both UTC fields from 0024 and control version from 0027), `agent_control` (from 0027) |
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `project_listing` |
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
 | 3 | `intake_event`, `request_application`, `agent_research` (from 0025), `return_publication`, `beta_author`, `beta_policy` |
