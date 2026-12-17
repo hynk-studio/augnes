@@ -52,12 +52,15 @@ export async function projectAvailability(db: Database, policy: ProjectPolicy, w
   if (!await agentOfferSchemaReady(db, {...policy.verification, intake:policy.intake})) return null;
   const row = await db.prepare(`SELECT
       (SELECT count(*) FROM web_planning_beta_author WHERE workspace_id=?)<? AND
-      (SELECT count(*) FROM web_planning_agent_owner WHERE workspace_id=?)<? AS vacancy,
-      ${configuredPolicy} AS metered
+      (SELECT count(*) FROM web_planning_agent_owner WHERE workspace_id=?)<? AS vacancy
     FROM web_planning_schema WHERE version=7 AND EXISTS (
       SELECT 1 FROM sqlite_master WHERE type='index' AND name='web_planning_agent_seat')`)
-    .bind(workspace,policy.seats,workspace,policy.max_owners).first<{vacancy:number;metered:number}>();
-  return row && {vacancy:!!row.vacancy, metered:!!row.metered};
+    .bind(workspace,policy.seats,workspace,policy.max_owners).first<{vacancy:number}>();
+  if (!row) return null;
+  // A quota view can be restored after an intact project binding. Keep the
+  // independent identity and call checks mandatory for recovery reads.
+  const meter = await db.prepare(`SELECT 1 WHERE ${configuredPolicy}`).first().catch(()=>null);
+  return {vacancy:!!row.vacancy, metered:!!meter};
 }
 
 export type OwnerAdmission = {
