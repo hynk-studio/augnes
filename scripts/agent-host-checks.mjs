@@ -4,11 +4,32 @@ import { adapter, withAgentHost } from './agent-host-fixture.mjs';
 import { independent, successor, grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
 import { calculateFits } from '../apps/web_planning/src/agentic-review-data.mjs';
+import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { evidencePage, labeledTable } from '../apps/augnes_apps/scripts/agent-host-evidence.mjs';
 
 const require = createRequire(adapter);
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
+
+const csv = 'Date,None,A,B\r\n20261201,41.85,37.83,\r\n';
+assert.deepEqual(labeledTable(csv), { format: 'simple-csv', records: [[
+  { column: 'Date', value: '20261201' }, { column: 'None', value: '41.85' },
+  { column: 'A', value: '37.83' }, { column: 'B', value: '' },
+]] });
+assert.equal(labeledTable('Name\tMass (g)\na\t0123\nb\t0').records[0][1].value, '0123');
+for (const text of ['x,y\na', 'x,x\n1,2', 'x,\n1,2', 'a,b\n"x,y",z', 'x,y\na,1\nb,2,3',
+  'x, y\na,b', 'first line\nsecond line', 'x,y\n' + 'a,b\n'.repeat(9)]) assert.equal(labeledTable(text), undefined);
+for (const split of ['\r\n', '🐧', 'é']) {
+  const large = 'b'.repeat(4095) + split + 'x'.repeat(3200);
+  const a = evidencePage(large, 0);
+  const b = evidencePage(large, a.end);
+  assert.equal(a.end, 4095);
+  assert.equal(a.text + b.text, large);
+  assert.equal(b.end, Buffer.byteLength(large));
+}
+console.log('PASS literal table cells, ambiguous formats omitted and complete UTF-8 page boundaries');
 async function session(config, run) {
   const client = new Client({ name: 'independent-host-check', version: '1' });
   const transport = new StdioClientTransport({ ...config, cwd: root, stderr: 'pipe' });
@@ -45,7 +66,7 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     assert.equal(receipt.result.application.status, 'pending');
     return receipt.key;
   };
-  let participant, publication, first, digest, stale, lostKey, fields;
+  let participant, publication, first, digest, stale, lostKey, fields, previousPage;
   await session(connection(independent, writer), async call => {
     first = await invite(call);
     const mine = await call('my_applications');
@@ -57,12 +78,37 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     const read = await call('read_evidence', { ...publication, version: 1 });
     const { rows } = await calculateFits(Buffer.from(read.content));
     assert.equal(rows.length, 8);
+    const page = cursor => call('read_evidence', { ...publication, version: 1, page: cursor });
+    const start = await page('first');
+    assert(start.part.next && !start.evidence_ref);
+    assert.equal(start.part.offset, 0);
+    previousPage = start.part.next;
+    const repeated = await page(previousPage);
+    let joined = '', part = start;
+    for (let i = 0; i < 12; i++) {
+      assert.equal(part.part.offset, Buffer.byteLength(joined));
+      assert.equal(part.part.bytes, Buffer.byteLength(part.content));
+      assert.equal(part.bytes, read.bytes);
+      assert.deepEqual(part.basis, read.basis);
+      if (i === 1) assert.equal(part.content, repeated.content);
+      joined += part.content;
+      if (!part.part.next) break;
+      assert(!part.evidence_ref);
+      part = await page(part.part.next);
+    }
+    assert.equal(part.part.next, null);
+    assert.equal(joined, read.content);
+    assert.match(part.evidence_ref, /^[a-f0-9]{16}$/);
+    assert(!read.table);
     fields = { evidence_ref: read.evidence_ref, category: 'analysis', method: 'slope_comparison',
       before: 'A pooled slope characterizes all groups.', after: 'The grouped and pooled signs differ.',
       evidence: 'The pooled slope is ' + rows[0].slope + ' g/mm. Positive groups: ' + rows.slice(2).filter(r => r.slope > 0).length,
       verification: 'Fitted the pooled sample and species and sex groups.',
       uncertainty: 'Some birds have no recorded sex.', next_question: 'Does restricting the pool reverse the sign?',
       recheck_when: 'An updated measurement table becomes available.' };
+    await call('prepare_result', { ...fields, evidence_ref: previousPage }, /unknown_reference/);
+    const paged = await call('prepare_result', { ...fields, evidence_ref: part.evidence_ref });
+    assert.deepEqual(paged.input.review.source, { revision: basis.revision, sha256: basis.sha256 });
     await call('prepare_result', { ...fields, successor_consent: true }, /consent_not_enabled/);
     await call('prepare_result', { ...fields, publication_consent: true }, /consent_not_enabled/);
     const preview = await call('prepare_result', fields);
@@ -98,12 +144,15 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
   });
   await session(connection(independent, [...writer, '--permit-successor-consent']), async call => {
     const read = await call('read_evidence', { ...publication, version: 4 });
+    await call('read_evidence', { ...publication, version: 4, page: previousPage }, /unknown_reference/);
+    const part = await call('read_evidence', { ...publication, version: 4, page: 'first' });
     const edit = { ...fields, evidence_ref: read.evidence_ref, successor_consent: true };
     await call('prepare_result', { ...edit, publication_consent: true }, /consent_not_enabled/);
     const proposal = await call('prepare_result', edit);
     assert.equal(proposal.input.successor_consent, true);
     assert.equal(proposal.input.publication_consent, false);
     await fixture.palmer.owner(first, op(4, 'revoke', { message: 'Stop this review.' }));
+    await call('read_evidence', { ...publication, version: 4, page: part.part.next }, /permission_changed/);
     const denied = await call('confirm_operation', { confirmation: proposal.confirmation }, /409/);
     assert.equal(denied.key, proposal.input.operation_id);
     const state = await call('read_research', publication);
@@ -145,9 +194,12 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     const handoff = await call('read_research', publication);
     assert.equal(handoff.predecessor.result_digest, shared.result_digest);
     assert.deepEqual(handoff.predecessor.review, shared.review);
+    const pending = await call('read_evidence', { ...publication, version: 1, page: 'first' });
+    assert(!pending.evidence_ref);
     for (const hidden of [participant, first, lostKey, digest, shared.operation_id]) assert(!JSON.stringify(handoff).includes(hidden));
     await fixture.palmer.owner(second, op(1, 'revoke', { message: 'Sharing has ended.' }));
     assert.equal((await call('read_research', publication)).predecessor, null);
+    await call('read_evidence', { ...publication, version: 1, page: pending.part.next }, /permission_changed/);
   });
   await session(connection(successor, ['--participant', participant]), call => call('my_applications', {}, /participant_mismatch/));
   await session(connection(independent, [], { exp: 1 }), call => call('my_applications', {}, /401/));
@@ -159,6 +211,35 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
   assert.equal(calls.length, before);
   assert.equal(calls.filter(c => c.method === 'POST').length, 5);
   console.log('PASS saved review ID, digest, credit, separate consents, selected predecessor and end of sharing');
+  const watch = { publication_id: fixture.watch.id };
+  const area = researchPresets()[1].basis;
+  const entry = await fixture.visit('/public-entry.json');
+  const { comparison } = await fixture.visit(entry.news_watch.archived_comparison_url);
+  const bytes = comparison.evidence.find(e => e.sha256 === area.sha256).csv;
+  const tableFile = path.join(root, 'area.csv');
+  await writeFile(tableFile, bytes, { mode: 0o600, flag: 'wx' });
+  await session(connection(independent, [...writer, '--evidence', tableFile]), async call => {
+    const brief = await call('read_public_request', watch);
+    const proposal = await call('prepare_offer', { offer_ref: brief.offer_ref, offer: 'Check the area column.' });
+    const offer = await call('confirm_operation', { confirmation: proposal.confirmation });
+    await fixture.watch.owner(offer.key, grant(0, area));
+    await fixture.palmer.owner(first, feedback(7, shared.result_digest, 'partial', 'Check the remaining uncertainty.'));
+    await fixture.palmer.owner(first, grant(8, basis));
+    const start = await call('read_evidence', { ...publication, version: 9, page: 'first' });
+    await call('read_evidence', { ...watch, version: 1, page: start.part.next }, /page_mismatch/);
+  });
+  await session(connection(independent, ['--evidence', tableFile]), async call => {
+    const raw = await call('read_evidence', { ...watch, version: 1 });
+    assert.equal(raw.content, bytes);
+    assert.deepEqual(raw.basis, area);
+    assert.deepEqual(raw.table, labeledTable(bytes));
+    assert.equal(raw.table.records[0].find(c => c.column === 'D1').value, '37.83');
+    assert(!raw.evidence_ref);
+    const page = await call('read_evidence', { ...watch, version: 1, page: 'first' });
+    assert.deepEqual(page.part, { offset: 0, bytes: raw.bytes, next: null });
+    assert(!page.evidence_ref);
+  });
+  console.log('PASS paged Palmer source, final-page preview, stale permission, cross-request refusal and dated table labels');
   const selected = 'agent_reg_SelectedResearcher';
   await fixture.selected(selected);
   await session(connection(selected), async call => {
