@@ -105,3 +105,6 @@ second person can read the first person's history.
 The [private adapter contract](../apps/augnes_apps/README.md#private-web-file-review)
 covers editable formats, page boundaries and the optional image reader. Storing
 a return leaves evaluation and adoption to the owner.
+
+For an offline developer exercise with installed clients, see
+[Reproduce a review across local assistants](ASSISTANT_HANDOFF_CHECK.md).
