@@ -113,9 +113,11 @@ show `unavailable`. Check the timestamp in the research collection to confirm
 closure. A retained `recheck_required` flag concerns evidence. Look at the
 current thread actions before assuming further work is authorized.
 
-Withdrawal ends further work on this offer and can end access
-to an excerpt shared with a successor. It preserves existing results,
-reviews, attribution and consumed capacity. Read-only mode disables writes.
+Withdrawal stops new submissions on this offer and can end access to an
+excerpt shared with a successor. Existing results, reviews, attribution
+and consumed capacity remain. Owners can still assess saved evidence
+when permitted by the current thread actions. Read-only registration
+intake blocks withdrawal. A read-only owner project alone does not.
 
 Follow the private URL even after a listing closes. Verify that the same
 `subject.participant_id` and `authentication` match your retained binding.
