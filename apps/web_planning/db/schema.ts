@@ -172,6 +172,8 @@ export const intakeEvent=sqliteTable('web_planning_intake_event',{
 export const agentConnection=sqliteTable('web_planning_agent_connection',{
   workspace_id:text('workspace_id').notNull(),
   connection_key:text('connection_key').notNull(),
+  call_day:text('call_day').notNull().default(''),
+  calls:integer('calls').notNull().default(0),
   participant_id:text('participant_id').notNull().default(sql`(lower(hex(randomblob(16))))`),
 },t=>[
   primaryKey({columns:[t.workspace_id,t.connection_key]}),

@@ -119,6 +119,7 @@ export async function checkAgentOffer({ server, publicOrigin, brief, publication
   assert.equal(agent.keyReads, keyReads);
   await enable();
   const projection = await publicRead(brief + '.json');
+  assert.equal(projection.intake.agent.admission, 'selected_registration');
   assert.equal(projection.intake.agent.url, endpoint);
   assert.equal(projection.intake.agent.requester_seat_required, false);
   assert.equal(projection.intake.agent.private_file_access, false);
@@ -268,12 +269,166 @@ export async function checkAgentOffer({ server, publicOrigin, brief, publication
     await replaceId(participant);
   }
   assert.deepEqual((await result(await get(renewed))).application, declined);
+  async function checkLimited() {
+    const rows = async () => (await connections()).results.filter(row => row.workspace_id === scope.workspace_id);
+    const beforeLimited = await rows();
+    const fresh = () => 'agent_reg_' + randomUUID().replaceAll('-', '');
+    const candidates = [fresh(), fresh()];
+    const newcomerToken = agent.token({ sub: candidates[0] });
+    const config = { mode: 'open', publications: [publicationId], max_participants: beforeLimited.length + 1,
+      daily_calls: 100, daily_calls_per_participant: 20, suspended: [] };
+    const limited = (changes = {}, overrides = {}) => enterOwnerHost({
+      WORKOS_AGENT_ISSUER: issuer, BETA_AGENT_INTAKE: JSON.stringify({ ...config, ...changes }), ...overrides,
+    });
+    const projectionAgent = async () => (await publicRead(brief + '.json')).intake?.agent;
+    for (const bad of [{ extra: true }, { mode: 'OPEN' }, { publications: [publicationId, publicationId] },
+      { suspended: ['user_1'] }, { daily_calls: 0 }, { max_participants: 101 }, { daily_calls_per_participant: 1.1 }]) {
+      await limited(bad);
+      await denied(await get(newcomerToken), [404]);
+    }
+    await limited({}, { BETA_AGENT_INTAKE: '{"mode":"paused",' + JSON.stringify(config).slice(1) });
+    await denied(await get(newcomerToken), [404]);
+    await limited({}, { BETA_AGENT_REGISTRATION: registration });
+    await denied(await get(token), [404]);
+    assert.equal(await projectionAgent(), undefined);
+    await limited({ publications: [] });
+    assert.equal(await projectionAgent(), undefined);
+    await denied(await get(newcomerToken), [403]);
+    await denied(await post(newcomerToken, body), [403]);
+    await limited();
+    await server.db.prepare('ALTER TABLE web_planning_agent_connection RENAME COLUMN calls TO missing_calls').run();
+    try {
+      assert.equal(await projectionAgent(), undefined);
+      await denied(await get(newcomerToken), [503]);
+      await denied(await server.mf.dispatchFetch(metadataUrl), [503]);
+      assert.deepEqual((await publicRead(publicOrigin + '/assistant-connections.json?need=registration_overview')).profiles, []);
+    } finally {
+      await server.db.prepare('ALTER TABLE web_planning_agent_connection RENAME COLUMN missing_calls TO calls').run();
+    }
+    assert.equal((await projectionAgent()).admission, 'limited_registration');
+    assert.equal((await projectionAgent()).first_connection, true);
+    assert.match(await publicRead(brief),/An agent can register/);
+    const discovery = (await publicRead(metadataUrl)).agent_registration;
+    assert.equal(discovery.type, 'anonymous');
+    assert.equal(discovery.endpoint, issuer + '/agent/identity');
+    assert.equal(discovery.token_endpoint, issuer + '/oauth2/token');
+    for (const claims of [{ sub: 'user_1' }, { sub: 'agent_reg_invalid_id' }, { act: { sub: 'user_1' } }, { scope: 'other' }])
+      await denied(await get(agent.token(claims)), [403]);
+    await denied(await get(newcomerToken, collection), [403]);
+    const withdraw = (bearer, application_id) => post(bearer, { application_id }, endpoint + '/withdraw');
+    await denied(await withdraw(newcomerToken, body.operation_id), [403]);
+    await denied(await post(newcomerToken, { ...body, offer: ' ' }), [422]);
+    await denied(await post(newcomerToken, { ...body, publication_fingerprint: 'sha256:' + '0'.repeat(64) }), [409]);
+    assert.deepEqual(await rows(), beforeLimited);
+    const race = await Promise.all(candidates.map(sub => get(agent.token({ sub }))));
+    assert.deepEqual(race.map(r => r.status).sort(), [200, 429]);
+    const winner = race.findIndex(r => r.status === 200);
+    await denied(race[1 - winner], [429]);
+    const admitted = await race[winner].json();
+    const id = candidates[winner], outsider = agent.token({ sub: candidates[1 - winner] });
+    const reconnect = () => agent.token({ sub: id });
+    assert.equal(admitted.subject.authority.basis, 'independent_limited_registration');
+    assert.deepEqual(admitted.subject.authentication, { issuer, registration_id: id });
+    assert.equal(admitted.available, true);
+    assert.equal((await rows()).length, config.max_participants);
+    assert.equal((await projectionAgent()).first_connection, false);
+    assert.match(await publicRead(brief),/New connections are paused or a limit has been reached/);
+    const entry = async () => (await rows()).find(row => row.participant_id === admitted.subject.participant_id);
+    const binding = await entry();
+    assert.equal(binding.calls, 1);
+    // Simulate prior expired offers on retired publications beyond the current list.
+    const history = JSON.stringify(Array.from({ length: 25 }, () => randomUUID()));
+    await server.db.batch([
+      server.db.prepare(`INSERT INTO web_planning_public_request
+        (publication_id,workspace_id,project_id,work_id,issuer_hash,material,material_fingerprint,created_at,expires,revoked_at)
+        SELECT value,workspace_id,project_id,work_id,issuer_hash,material,material_fingerprint,created_at,1,created_at
+        FROM web_planning_public_request,json_each(?) WHERE publication_id=?`).bind(history, publicationId),
+      server.db.prepare(`INSERT INTO web_planning_request_application
+        (publication_id,application_id,applicant_hash,applicant_login,agent_participant_id,material_fingerprint,offer,body_fingerprint,created_at,expires)
+        SELECT value,value,?,?,?,material_fingerprint,offer,body_fingerprint,created_at,1
+        FROM web_planning_request_application,json_each(?) WHERE publication_id=? AND application_id=?`)
+        .bind('sha256:' + digest(binding.connection_key), binding.connection_key, binding.participant_id, history, publicationId, body.operation_id),
+    ]);
+    try {
+      assert.equal((await (await get(reconnect())).json()).available, false);
+      await denied(await post(reconnect(), { ...body, operation_id: randomUUID() }), [409]);
+    } finally {
+      await server.db.batch(['web_planning_request_application', 'web_planning_public_request'].map(table =>
+        server.db.prepare('DELETE FROM ' + table + ' WHERE publication_id IN (SELECT value FROM json_each(?))').bind(history)));
+    }
+    await server.db.prepare("UPDATE web_planning_agent_connection SET call_day=date('now','-1 day') WHERE participant_id=?")
+      .bind(binding.participant_id).run();
+    await limited({ mode: 'paused', daily_calls_per_participant: 2 });
+    assert.equal((await projectionAgent()).intake_mode, 'paused');
+    assert.equal((await projectionAgent()).first_connection, false);
+    await denied(await get(outsider), [403]);
+    const submission = { ...body, operation_id: randomUUID() };
+    const submittedLimited = await post(reconnect(), submission);
+    assert.equal(submittedLimited.status, 200);
+    const saved = await submittedLimited.json();
+    assert.deepEqual(saved.subject, admitted.subject);
+    assert.equal(saved.application.grant_url, null);
+    assert.equal((await entry()).calls, 1);
+    const lastCall = await Promise.all([get(reconnect(), collection), get(reconnect(), collection)]);
+    assert.deepEqual(lastCall.map(r => r.status).sort(), [200, 429]);
+    await Promise.all(lastCall.map(r => r.text()));
+    assert.equal((await entry()).calls, 2);
+    await limited({ suspended: [id] });
+    await denied(await get(reconnect()), [403]);
+    await denied(await get(reconnect(), collection), [403]);
+    await limited({ mode: 'read_only' });
+    assert.equal(await projectionAgent(), undefined);
+    await denied(await withdraw(reconnect(), submission.operation_id), [403]);
+    await denied(await post(reconnect(), submission), [403]);
+    assert.deepEqual(await (await get(reconnect())).json(), saved);
+    await limited({ publications: [] });
+    const historyPage = await (await get(reconnect(), collection)).json();
+    assert.deepEqual(historyPage.items.map(item => item.id), [submission.operation_id]);
+    await denied(await post(reconnect(), submission), [403]);
+    const occupied = await rows();
+    const today = (await entry()).call_day;
+    const spent = occupied.reduce((sum, row) => sum + (row.call_day === today ? row.calls : 0), 0);
+    await limited({ max_participants: occupied.length + 1, daily_calls: spent, daily_calls_per_participant: spent });
+    assert.equal((await projectionAgent()).first_connection, false);
+    await denied(await get(outsider), [429]);
+    await denied(await get(token), [429]);
+    assert.deepEqual(await rows(), occupied);
+    await limited({ max_participants: occupied.length + 1 });
+    const direct = { ...body, operation_id: randomUUID() };
+    const firstPost = await post(outsider, direct);
+    assert.equal(firstPost.status, 200);
+    assert.deepEqual(await (await post(outsider, direct)).json(), await firstPost.json());
+    await denied(await withdraw(outsider, submission.operation_id), [409]);
+    assert.equal((await (await get(reconnect())).json()).application.status, 'pending');
+    assert.equal((await rows()).length, occupied.length + 1);
+    assert.equal((await (await get(token)).json()).subject.participant_id, participant);
+    assert.deepEqual(await grants(), []);
+    passed('limited agent: concurrent last place, paused offers, suspension recovery, private history, daily limits and direct replay');
+    return async () => {
+      await limited({ max_participants: 100 });
+      const existing = await rows();
+      await denied(await get(agent.token({ sub: fresh() })), [409]);
+      assert.deepEqual(await rows(), existing);
+      assert.equal((await (await get(reconnect())).json()).application.id, submission.operation_id);
+      await limited({ mode: 'paused', publications: [] });
+      const stopped = await (await withdraw(reconnect(), submission.operation_id)).json();
+      assert.equal(stopped.application.status, 'unavailable');
+      assert.deepEqual(stopped.offer_attribution, saved.offer_attribution);
+      assert.deepEqual(await (await withdraw(reconnect(), submission.operation_id)).json(), stopped);
+      assert.deepEqual(await (await get(reconnect())).json(), stopped);
+      assert.equal((await (await get(outsider)).json()).application.id, direct.operation_id);
+      passed('limited agent: withdraw the exact pending offer after closure, preserve attribution and isolate other applicants');
+    };
+  }
+  // Run the workspace-wide races and configuration checks once.
+  const checkLimitedClosed = previous.length === 0 && await checkLimited();
   assert.equal(agent.emailSignIns, emailSignIns, 'agent offers and owner decisions required zero new email logins');
   assert(agent.keyReads > keyReads);
   await enterOwnerHost();
   passed('mailbox-free agent: owner interest and decline are repeatable, the machine receives no file grant and no email login is created');
 
   return async function checkClosedIntake() {
+    if (checkLimitedClosed) await checkLimitedClosed();
     await enable();
     assert.equal((await publicRead(brief + '.json')).intake, undefined);
     assert.equal((await result(await get(agent.token()))).application.status, 'declined');

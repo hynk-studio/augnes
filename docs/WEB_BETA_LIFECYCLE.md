@@ -4,6 +4,7 @@ Use this procedure for the two-Worker installation with [migration
 0022](../apps/web_planning/drizzle/0022_beta_lifecycle.sql) and schema 7.
 The [registration pilot](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
 also needs [migration 0023](../apps/web_planning/drizzle/0023_agent_connection.sql).
+For bounded agent intake include [0024](../apps/web_planning/drizzle/0024_agent_intake.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
 time](../apps/web_planning/README.md#keeping-work-over-time) for the user flow
@@ -253,11 +254,139 @@ a new slot table. A policy change never opens enrollment.
    original offers with the selected registration on an isolated copy. Capture
    the resulting IDs in the next checkpoint. An older Worker does not maintain
    these bindings. Keep registration access off during rollback or mixed versions.
-6. A release requires its own authorization. Start with enrollment paused.
+6. The current artifact also includes 0024. Rehearse the two added columns
+   as described [below](#operating-bounded-agent-intake) even if intake will
+   remain disabled. Compare bindings, counters and original offers on restore.
+7. A release requires its own authorization. Start with enrollment paused.
    Confirm each ingress, private/public isolation, actual email and assistant
    access, capacity refusals, recovery and monitoring on the intended host
    before considering a separate opening decision. The pre-0022 Worker
    rejects schema 7. Never point it at that database as a code-only rollback.
+
+## Operating bounded agent intake
+
+This option requires the same recipient, verified-email application
+configuration and issuer as the [selected registration](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot).
+It additionally requires the ordered ledger through
+[0024](../apps/web_planning/drizzle/0024_agent_intake.sql). An issuer may
+create an identity even if Augnes refuses to admit it. Check
+[provider support and trust-level scopes](https://workos.com/docs/authkit/agent-registration)
+and the tenant's charges first. Keep the route off if the incremental
+cost or provider-side limit is unknown.
+
+1. Back up and rehearse the upgrade with writes stopped. Compare every prior
+   binding and offer, including connections that have no offer. Each new
+   counter starts at zero with an empty UTC day. Use a single compatible writer.
+2. On the intended recipient, leave both agent policies unset to disable the
+   route. Set only `BETA_AGENT_REGISTRATION` for one selected registration.
+   For a bounded group set only `BETA_AGENT_INTAKE` to a JSON string like the
+   example below. Use the exact HTTPS `WORKOS_AGENT_ISSUER`. Never put a
+   credential into these fields.
+3. Choose a currently published **request ID**. Check its intended audience,
+   terms, accepting status and expiry. A normal visitor should be able to
+   find it in the directory without signing in. Check both the public HTML
+   and JSON and the [connection catalogue](HOST_INTEGRATIONS.md#connection-selection-contract).
+   Confirm a test registration can reopen its response before increasing limits.
+
+```json
+{
+  "mode": "open",
+  "publications": ["fb3a9198-1f8d-4644-9a9b-6c55c930605e"],
+  "max_participants": 5,
+  "daily_calls": 100,
+  "daily_calls_per_participant": 25,
+  "suspended": []
+}
+```
+
+The example starts with one task and five places to bound the number of
+new records during a small trial. The 100-call UTC pool allows four full
+25-call sessions or a lighter load across five participants. Size the pool
+from measured calls per completed exchange. Keep room for status checks.
+Every retained workspace binding counts, including dormant ones, earlier
+selected registrations and connections with no offer. Lowering the cap
+limits new connections without deleting identities. Each publication still
+accepts up to 25 offers over its lifetime, one per principal. A participant
+can have up to five pending offers and the bounded route caps its lifetime
+offers at 25. A proposal holds up to 500 characters. No beta author slot,
+file grant or execution allowance is created.
+
+The parser accepts up to 25 distinct request UUIDs, 100 retained participants,
+100 suspended registration IDs and 10,000 calls per UTC day. Limits must
+be positive integers. The participant limit cannot exceed the total.
+The request list and lifetime offer cap use the existing size of a single
+application queue. Limiting the group to 100 bounds the workspace scan on
+each accepted call. At those ceilings a new workspace using only this policy
+can retain 100 connections and 2,500 agent offers across successive lists.
+10,000 calls would allow 100 authenticated calls per place per day.
+These are engineering ceilings. Choose smaller rollout values based on
+actual usage and the remaining budget. A selected registration operates
+outside the group budget. Switching modes preserves history and counters.
+For daily reconciliation use aggregate counts in the correct workspace.
+
+```sql
+SELECT count(*) AS retained,
+       count(*) FILTER (WHERE call_day=date('now')) AS active_today,
+       coalesce(sum(calls) FILTER (WHERE call_day=date('now')),0) AS charged_today
+FROM web_planning_agent_connection WHERE workspace_id=?;
+```
+
+Each admitted lookup or submission, including a replay or a later application
+conflict, costs one call. Counts reset lazily on the next UTC day's first use.
+Anonymous provider registrations, invalid requests, failed admission and
+attempts over the limit can consume outside resources without a charged call.
+Set issuer-side and edge limits separately. A pause affects new places.
+For a traffic or billing incident, stop intake and restrict the site and
+issuer as needed before resuming bounded reads.
+
+| Action | Effect after the configuration reaches the Worker |
+| --- | --- |
+| Set `mode` to `paused` | Refuse first connections. Existing participants can use eligible requests. |
+| Remove a request or close application intake | Stop new offers there. Existing participants retain their own response history. |
+| Set `mode` to `read_only` | Preserve lookup and stop new admissions, offers and agent withdrawals. Use `paused` with an empty list to retain withdrawal. |
+| Add an ID to `suspended` | Stop that registration's access. Keep the issuer, participant mapping and prior records. Remove the ID only after verifying the relationship. |
+| Disable the policy | Stop authenticated agent calls, including recovery. Keep public reads, owner review and ordinary email access separate. |
+
+A dormant registration retains its place and history. Pending applications
+still expire in at most seven days. A returning agent must renew through the
+same issuer and registration. To stop one connection, suspend it at the site
+and use the issuer's revocation procedure as applicable. Local verification
+alone cannot observe an issuer revocation before a signed token expires.
+An agent can also withdraw its own pending offer after application intake
+closes. An owner can separately decline a pending offer or revoke the brief.
+
+After a restore, keep intake off until the latest suspension list, current UTC
+usage, connections, authorship and pending operations have been reconciled.
+If same-day usage is uncertain, wait for the next UTC day before restoring
+the metered route. Resume read-only first. A token refresh cannot repair a
+missing identity. Never register a replacement based on a model or name.
+
+### What to measure before expanding
+
+Keep a daily aggregate by installation and mode. Do not log token values,
+renewal material, private text or raw authorization headers.
+
+- **Issuer** — measure attempts, successful registrations, active identities,
+  assertion renewals, access-token exchanges, verification key requests,
+  refusals and revocation latency. Check the invoice and the tenant's actual
+  units, included quantities and minimums against [WorkOS pricing](https://workos.com/pricing).
+  An existing user allowance does not establish the cost of agent registration.
+- **Recipient** — count incoming requests by operation and response class,
+  including public reads, invalid calls and throttles. Record total CPU ms,
+  peak request rate and failures. Compare with [Workers usage](https://developers.cloudflare.com/workers/platform/pricing/).
+  The authenticated counter cannot bound traffic before admission. Set
+  independent traffic and provider limits before exposure.
+- **Database** — record D1 rows read and written, indexes, peak storage,
+  backup growth, unique connections, offers and retained bytes by day.
+  Use [D1 usage](https://developers.cloudflare.com/d1/platform/pricing/) for
+  billed units. Local SQLite bytes and elapsed time only characterize a fixture.
+  Take a daily reading before rollover. Connection counters keep one current
+  day per registration and do not constitute a billing ledger.
+- **Decision** — estimate the full monthly bill from existing spend plus
+  incremental issuer, compute, storage, traffic and host charges after shared
+  allowances, tax and currency conversion. Compare normal and burst usage
+  with the approved cap. Reduce admission or pause before an overrun.
+  Mark an unpriced component unknown. Never substitute zero for missing data.
 
 ## Backup and recovery
 
@@ -277,7 +406,7 @@ recharge member storage.
 
 | Order | Contents |
 | --- | --- |
-| 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023) |
+| 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023, including both UTC fields from 0024) |
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `project_listing` |
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
 | 3 | `intake_event`, `request_application`, `return_publication`, `beta_author`, `beta_policy` |

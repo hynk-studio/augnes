@@ -1,6 +1,6 @@
 import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, workspaceConfigured, type Access, type Environment } from './access';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
-import { agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
+import { acceptsAgentOffer, agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope, firstConnectionAvailable } from './agent-offer-policy';
 import { publicationHasCapacity } from './application-limits';
 import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
@@ -258,9 +258,11 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   const accepting = enabled && current.has_capacity === 1;
   const applicationUrl = responseOrigin + '/apply/' + publicId;
   const policy = accepting && responseOrigin === env.APP_ORIGIN ? agentOfferPolicy(env) : null;
-  const agent = policy && await agentOfferSchemaReady(DB) ? {
+  const agent = policy && acceptsAgentOffer(policy, publicId) && await agentOfferSchemaReady(DB, policy).catch(()=>false) ? {
     url: policy.resource + '/' + publicId, resource_metadata: env.APP_ORIGIN + agentMetadataPath,
-    scope: agentOfferScope, admission: 'selected_registration', shared_with_owner: ['offer', 'registration_id'],
+    scope: agentOfferScope, admission: policy.intake ? 'limited_registration' as const : 'selected_registration' as const, shared_with_owner: ['offer', 'registration_id'],
+    ...(policy.intake ? {intake_mode:policy.intake.mode, registration_type:'anonymous',
+      first_connection:await firstConnectionAvailable(DB,env.WORKSPACE_ID,policy.intake).catch(()=>false)} : {}),
     requester_seat_required: false, private_file_access: false,
   } : null;
   return {schema:schemaFor(p),id:publicId,status,available:true as const,summary:m.summary,

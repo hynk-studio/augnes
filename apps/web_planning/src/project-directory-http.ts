@@ -119,7 +119,7 @@ async function installedProfiles(profiles: ReturnType<typeof assistantConnection
     (invitation || needs('own_offers')) && betaSchemaReady(DB).catch(() => false),
     delegated && DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_mcp_connection'")
       .first().catch(() => null),
-    needs('own_offers') && agentOfferSchemaReady(DB).catch(() => false),
+    needs('own_offers') && agentOfferSchemaReady(DB, agentOfferPolicy(env)).catch(() => false),
   ]);
   return profiles.filter(p => {
     if (p.availability !== 'site_route') return true;
@@ -142,10 +142,12 @@ export async function researchResponse(request:Request, url:URL, env:Environment
           throw error;
         }
       };
+      const policy = agentOfferPolicy(env);
       const catalog = assistantConnections(url.searchParams, {
         account: sharedHomeEnabled(env),
         browserInvitation: betaEnabled(env) && env.PARTICIPATION_MODE === 'verified-recipient-v1',
-        agentRegistration: !!agentOfferPolicy(env),
+        agentRegistration: policy?.intake?.mode ?? !!policy,
+        agentRequestsConfigured: policy?.intake ? policy.intake.publications.length > 0 : undefined,
         accountScopes: scopes(accountMcpPolicy), participantScopes: scopes(participantMcpPolicy),
       });
       catalog.profiles = await installedProfiles(catalog.profiles, env, recipient.canSignIn);
