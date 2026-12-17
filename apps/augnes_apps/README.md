@@ -228,6 +228,10 @@ npm --prefix plugins/augnes-operator/mcp/connected-project-modern test
 
 ### Private Web file review
 
+For a chat that accepts files, [export a single text request and preview the proposed edit](../../docs/FILE_EDIT_HANDOFF.md).
+The chat receives only what you choose to share. You keep your private Web connection
+and submit the reviewed result from the local CLI.
+
 For a host to assess the published Palmer claims using its own account and return the evidence to one saved Web work, use the [Palmer host review connection](../web_planning/README.md#review-palmer-in-your-own-agent-session). It provides a file handoff, a two-tool stdio server and a pi extension.
 
 Use a private connection only for a task the Web owner selected. The
