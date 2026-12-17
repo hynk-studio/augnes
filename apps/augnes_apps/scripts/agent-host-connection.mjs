@@ -11,6 +11,25 @@ export class HostError extends Error {
   }
 }
 
+// prepare_result currently makes exactly one observation and one claim.
+// Only expose the corresponding local field, never arbitrary recipient text.
+const resultFields = new Map([
+  ['verification', 'verification'], ['uncertainty', 'uncertainty'],
+  ['review.next_question', 'next_question'], ['review.recheck_when', 'recheck_when'],
+  ['review.evidence[0].result', 'evidence'],
+  ['review.claims[0].before', 'before'], ['review.claims[0].after', 'after'],
+]);
+export function recipientFailure(status, data, kind) {
+  const code = typeof data?.error === 'string' && /^[a-z_]{2,80}$/.test(data.error) ? data.error : 'recipient_error';
+  const error = new HostError(code, next[status] ?? unavailable, status);
+  if (status === 422 && kind === 'result' && code === 'public_material_not_publishable') {
+    const field = resultFields.get(data.field);
+    if (field) error.info.field = field;
+    error.info.next = 'Check the original operation in history. Remove private details, local paths and credentials before preparing a corrected review.';
+  }
+  return error;
+}
+
 function requireValue(value) {
   if (!value) throw new Error('Invalid connection.');
 }
@@ -85,8 +104,7 @@ export async function openAgentConnection() {
         method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
       const data = await json(response).catch(() => null);
       if (!response.ok) {
-        const code = typeof data?.error === 'string' && /^[a-z_]{2,80}$/.test(data.error) ? data.error : 'recipient_error';
-        throw new HostError(code, next[response.status] ?? unavailable, response.status);
+        throw recipientFailure(response.status, data, body?.kind);
       }
       requireValue(data && typeof data === 'object' && !Array.isArray(data) && !JSON.stringify(data).includes(token));
       return data;

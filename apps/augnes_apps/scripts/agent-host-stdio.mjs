@@ -29,7 +29,8 @@ function tool(name, description, fields, handle, writes = false) {
 // Short handles name immutable inputs only inside this process. Receipts use
 // the full Web operation ID. No caller supplies a write URL, identity or body.
 const references = new Map();
-const reference = z.string().regex(/^[a-f0-9]{16}$/);
+const reference = z.string().regex(/^[a-f0-9]{16}$/,
+  'Copy the exact 16 lowercase hexadecimal characters from the matching tool response in this session.');
 function remember(kind, value) {
   let ref;
   do { ref = randomBytes(8).toString('hex'); } while (references.has(ref));
