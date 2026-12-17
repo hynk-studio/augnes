@@ -284,8 +284,14 @@ To submit, omit `check_only` and keep the other arguments identical.
 
 An edit reference gives no access and expires on server restart or eviction.
 If the response was lost, check the original key and any pending journal
-before starting another edit. For a new proposal, read the request again
-and review the current head. Whole-document editing supports Markdown/text up to 32 KiB, including
+before starting another edit. A key lookup leaves the participant journal
+in place. To reconcile a confirmed save after a restart, use the original
+participant setup, `source_digest`, `save_base` and identical edit arguments
+with `check_only: true`. The server clears only the matching journal once
+it confirms the save. For a new proposal, read the request again and review
+the current head.
+
+Whole-document editing supports Markdown/text up to 32 KiB, including
 BOM and CRLF. Use the authenticated browser or local file client for whole
 downloads and small review returns against long logs or opaque attachments.
 
