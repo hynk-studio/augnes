@@ -317,6 +317,25 @@ Two tools, `prepare_palmer_review` and `return_palmer_review`, let a host perfor
 
 ```sh
 npm ci --prefix apps/augnes_apps/scripts/host-review-mcp --omit=dev
+node apps/augnes_apps/scripts/host-review-stdio.mjs "$TASK" codex --check
+```
+
+Use `--check` from a terminal before adding the server to a host. It loads the
+review SDK and checks the selected owner setup and origin locally. A
+`prepared` result gives the `setup_sha256` value. Web access and tool
+discovery still need a live connection. If the host reports a closed
+connection, run this check in the same environment. For `missing_review_sdk`,
+install the nested package above. The root installation alone omits it.
+
+Once you have verified the intended task, copy its full `sha256:…` value into
+`AUGNES_HOST_REVIEW_SETUP_SHA256` in this task's private launch environment.
+The review CLI, pi extension and stdio server all accept this optional pin.
+Keep it across restarts. If you see `setup_changed`, check which task the file
+selects before using a new pin. A pin cannot grant Web access.
+
+For normal MCP startup omit `--check`.
+
+```sh
 node apps/augnes_apps/scripts/host-review-stdio.mjs "$TASK" codex
 ```
 
