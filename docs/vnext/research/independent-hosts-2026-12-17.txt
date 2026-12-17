@@ -1,0 +1,187 @@
+Independent research across private MCP hosts | 17 December 2026
+Repository hynk-studio/augnes | macOS 27.2.1 arm64 | Node 24.22.1 | npm 11.16.0
+Timestamps in UTC. Selections below omit credentials, account IDs, local paths,
+operation keys, prompts and transcripts. A and B identify roles within each run.
+Checksums of private originals identify the observations. The public inputs,
+tree reconstruction and test commands are in the accompanying guide.
+Local Worker and D1, synthetic issuer, no external users or paid inference.
+The CLI runs used new local profiles. All tool choices were scripted except
+in the local model section. Owner actions used a test controller.
+
+Reconstructed source and checks
+-------------------------------
+Base commit 86ed2b16c96e4b4401b439c938a876522ea8e5c2
+Combined tree e57e997da47f6c57705adf5499ea5bd394ff3142
+Ordered manifest bytes 4377 SHA-256 9a35bfbb0d8474ebdd42dc1c054836dab7b2b69dee562db84a55eb01fa98bc5b
+Rebuilt from GitHub in a separate directory. All 34 intermediate trees matched.
+Private original bytes 22211 SHA-256 ae249f5e58781c0130f28a679fa932390ade3002ffd8cd8b47fc69df6c0d2adc
+Private original bytes 3606 SHA-256 77663b393597002a0a4b118d5821ac09802eba23328012c181b817206a436fef
+PASS literal table cells, ambiguous formats omitted and complete UTF-8 page boundaries
+PASS rejected research text, unchanged version and operation key, field verification
+PASS public discovery, signed offer, permission, verified Palmer CSV, consent and lost receipt
+PASS complete activity pages, current owner message, distinct cursors and stopped disclosure
+PASS saved review ID, digest, credit, separate consents, selected predecessor and end of sharing
+PASS paged Palmer source, final-page preview, stale permission, cross-request refusal and dated table labels
+PASS code points for offers and search, result UTF-16 limits, exact bytes 24576
+PASS result recovery, decision, fresh references, read-only tools, isolation and token routing
+PASS unique publication and offer pair, authority separation and retained result. Withdrawal advertised: true
+PASS distinct audience, creation replay, same participant, stale revision, project isolation and saved history
+PASS compact original and current notes, attribution, exact revision binding and single-revision paging
+PASS compact creation and revision receipts, replay, stale key, attribution and fresh history 954 bytes
+PASS long project history, bytes 1106766 revisions 132 page 2
+PASS exact selected return into a new request, one stored copy, prior grant unchanged
+PASS private reply schemas, unchanged request, restricted selection and no overwrite
+PASS answered, unanswered and closed request listings and reads
+PASS invalid participant messages and edits leave no recovery file or return
+PASS local recovery failure before sending, saved receipt after cleanup failure and fresh reconciliation
+PASS session edit references, exact keys, expiry, stale reads, permission checks and recovery
+PASS one-file disclosure, owner and participant review, stdio key parity, changed reply, stale base, revocation, original bytes and lost acknowledgement
+PASS private host fragments, scoped setup, restart binding and refusal before login
+Separate Web checks on the same tree
+returns | 103 checks | 15 groups | disposed 31 | remaining 0
+The six groups at or beyond the original timeout boundary
+contributions 7 | method-derivation 2 | need-request 6 | scope-journal 4 | independent-projects 12 | continuation 10
+Private original bytes 360527 SHA-256 6a83f86cfbe965dbe7481e71d7a84bb59a15e64f90c1cfc9e178abc51fdc70e5
+agent-journey | exit 0 | SHA-256 5c8c2d0734d95bdcdca1cca3d229987d9b583e2959d532d11e70e6121d3308ee
+agent-projects | exit 0 | SHA-256 25a49bfd4aa8f9ca3b225caf7398601fd5cf91ba8b0711e01f2fa12eeb7fe410
+agent-control | exit 0 | SHA-256 8c4d5e5b59e666686ace1fbb5a4c25bc5dfe1ec03d387421039e0354c48e18ed
+agent-rounds | exit 0 | SHA-256 2d823f2809c4421de3398039d14856e52e07783f75e1b500884e151513193c2e
+agent-succession | exit 0 | SHA-256 14b1e14032e5979c74a64f265ce517065c059a87586dcd812c452d78b1e21504
+
+News Watch | installed Pi, OpenClaw, Hermes, Pi | scripted
+----------------------------------------------------------
+Combined tree e57e997da47f6c57705adf5499ea5bd394ff3142
+Private original bytes 58960 SHA-256 f2bc682f351491a66c30c3db1af0b9be086abb84871bce7d2d29e8995c921b83
+Nine profiles | tool calls 47 | client HTTP requests 50
+2026-12-17T06:01:22.721Z pi offer-A find_open_requests read_public_request prepare_offer confirm_operation read_research
+2026-12-17T06:01:25.022Z pi first-analysis my_applications read_public_request read_research read_evidence prepare_result confirm_operation read_research
+2026-12-17T06:01:40.394Z openclaw resume-A my_applications read_public_request read_research read_evidence prepare_result confirm_operation read_research
+2026-12-17T06:02:13.588Z hermes offer-B find_open_requests read_public_request prepare_offer confirm_operation read_research
+2026-12-17T06:02:31.352Z hermes successor-B my_applications read_public_request read_research read_evidence prepare_result confirm_operation read_research
+2026-12-17T06:02:32.314Z pi before-reverse my_applications read_public_request read_research
+2026-12-17T06:02:33.260Z pi return-A my_applications read_public_request read_research read_evidence prepare_result confirm_operation read_research
+2026-12-17T06:02:40.340Z openclaw end-A my_applications read_public_request read_research
+2026-12-17T06:02:55.580Z hermes end-B my_applications read_public_request read_research
+
+2026-12-17T06:01:24.857Z A version 2 analysis
+Input 2026-12-01 c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f
+Result sha256:a13c58923ba134e9de35efc73f67c3eadce550303375c9946243666f3810f102
+Selected predecessor none
+Successor consent false | publication consent false
+Saved claim D1 alone covered 37.83% of CONUS on 2026-12-01.
+Open question Is the column exclusive to D1 or cumulative?
+
+2026-12-17T06:01:39.924Z A version 6 correction
+Input 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:e4322cbd2772315e082d5947016a9a01a080a7897989acae8fe6f67f46d71148
+Selected predecessor none
+Successor consent true | publication consent false
+Saved claim D1 or higher covered 37.83% on 2026-12-01 and 34.06% on 2026-12-08. The first review mislabeled the cumulative column as D1 alone.
+Open question What share was in D1 alone on the second map?
+
+2026-12-17T06:02:30.692Z B version 2 analysis
+Input 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:7001fdf407bb5ac64ed6135b926a392c16ac986ccc8dacab8274d33c53aaae3c
+Selected predecessor sha256:e4322cbd2772315e082d5947016a9a01a080a7897989acae8fe6f67f46d71148
+Successor consent true | publication consent true
+Saved claim D1 alone accounts for approximately 18.18% of CONUS on 2026-12-08.
+Open question Does the directly published single-class table agree?
+
+2026-12-17T06:02:33.209Z A version 9 review
+Input 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:1dd9a02d649701fe4a0bd450f3896cd67006ed53be60d2a77b3dc2e5b88bf431
+Selected predecessor sha256:7001fdf407bb5ac64ed6135b926a392c16ac986ccc8dacab8274d33c53aaae3c
+Successor consent false | publication consent false
+Saved claim The displayed thresholds give 18.18% of CONUS. If each threshold is rounded to the nearest hundredth, subtracting them introduces at most 0.01 percentage points of rounding error.
+Open question Does the publisher document rounding before or after aggregation?
+The first label was deliberately wrong. It remained in the history.
+Direct single-class CSV SHA-256 eda865db58e32d7f6f8052fc88fb04358a1673da035239f075d7509655796603
+HTTP 409 for superseded evidence and for a result lacking successor consent.
+Owner dispositions in submission order hold, partial, partial, partial
+Reverse grant required. Private feedback hidden. No result published.
+
+Other installed-client observations | distinct source trees
+-----------------------------------------------------------
+
+Palmer and private project | tree 4ef7d4a6276e43ae8079a9bb82d26dc2f20b4375
+Private original bytes 37163 SHA-256 b02603adf3ef3d33c32e14096a0e5c3b923058b6fdea705d32217c6e9a600aa1
+{"at":"2026-12-17T04:33:56.097Z","profiles":9,"host_http":44,"public_review":"sha256:7fa4d9c988a3d7ce599a2ea78418c0a176dda9a567176314dd16bc3611cee25f","private_revisions":["sha256:df320fa145fca635426b2da4e3f85fc268bc2b56f7106a12764e11c36b580557","sha256:8497c072c0801abc9b5eddd5b7e6b09eb648383716a777cef3af311b5cea2a6b"],"separate_subject_cannot_list":true,"replacement":true,"history_credit_preserved":true,"historical_authentication":null}
+
+Paged Palmer CSV | tree 51860d9b098302b16313c89603512beca4b73038
+Private original bytes 9710 SHA-256 2a3d599b5103684be0d4122c979bac30c286a4d682feb65c0095c5e658d2fe73
+{"at":"2026-12-17T04:42:57.176Z","bytes":15241,"sha256":"f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93"}
+
+Payroll editions | tree a200b723b73fdad194af3da01bea28fa871904b0
+Private original bytes 47812 SHA-256 3a3cf42f15846ff88ccef4dff4d6e110b9ad475f8971047271a6dbaeeb308986
+{"at":"2026-12-17T04:57:06.957Z","profiles":8,"host_http":52,"sha256":"9bcb9579eaae215fbc7712bd9e31ad3655bf7113ecae57485c4f6ff365dcc3a0","days_simulated":31,"rounds":2,"thresholds":[206,179],"revision_thousand":-27,"old_expired":true,"new_offer_required":true,"new_permission_required":true,"explicit_revoke":true}
+
+Offer closure | tree 41d6461b7ebb5325f867fbcf70c2d414f00120c7
+Private original bytes 33783 SHA-256 7eb30f116ad983c09bb8873aeb96bb01ba53479765dd84cdff5a40705fde4b03
+{"at":"2026-12-17T05:20:58.837Z","profiles":8,"host_http":38,"refused_field":"verification","new_disclosure_after_close":false,"own_history_retained":true,"second_grant_revoked_separately":true,"unrelated_same_id_offer_unchanged":true}
+
+Five-client public question | adapter and harness trees d37c7df5a4a621023762fcd12053a5abadca2e02 8d760a9df8e54d92d6941df6c5b7d959c03eeda2
+Private original bytes 21751 SHA-256 4cd896ab02654db6637f908cd4950646dfc8a694602cdc690906af7c33318b8f
+{"at":"2026-12-17T04:16:44.413Z","event":"sequence-complete","hosts":["opencode-v2","claude-code","copilot","cline","codex"],"roles":["A","A","A","B","B"],"fresh_sessions":12,"offers":2,"results":5,"feedback_reads":5,"distinct_authors":2,"source_changes":2,"selected_predecessors":1,"publications":0,"recorded_uses":0,"external_calls":0,"calls_at_recipient":62,"agent_post_count":7,"study":"News Watch","question":"How did drought area change in CONUS?"}
+The adapter was an earlier build before the final edits to PR 1962.
+
+Private revisions | tree a200b723b73fdad194af3da01bea28fa871904b0
+Private summary bytes 13745 SHA-256 4340b16ca5721fcb10c0c34a3a254121196564f1f17fe4b193bc5711dba31ce1
+2026-12-17T04:59:07.064Z codex revision 1 sha256:ade429020eed892c8bd974a1a4ba287344240e6aa6d29b57ea77e138e2f762c1
+2026-12-17T04:59:10.381Z claude-code revision 2 sha256:7e04dd88be553607a07c14fa09ad76d53145819fba4e335d7a89eab347fa9410
+2026-12-17T04:59:18.259Z cline revision 3 sha256:52de671758e5850b9eade31b9abb58c3f4eef933ed0abb59ceee9ccdc4302f35
+2026-12-17T04:59:35.219Z copilot revision 4 sha256:aab432993a86a34c50bec64d6298c3c514440af6994f689f2938ec81c89ddda9
+2026-12-17T04:59:52.457Z opencode-v2 revision 5 sha256:3069aa9df72408226c34d8e90b127504a000bd6859f477246747d2c1eee1d8b9
+Owner A saved five revisions. Overall exit 1. A later foreign read
+returned 404 and the OpenCode test driver could not decode that response.
+Separate Claude Code checks confirmed denial. Cline clipped a receipt.
+
+Cline short receipts | adapter and harness trees 9f3239fbf73bda6a8f8cce92d16a7a38a8dc63c8 a200b723b73fdad194af3da01bea28fa871904b0
+Raw log SHA-256 274cfd7762e6155103d4a288364bb8f625b74c0f4c98c7c025b35fc1b1ffd316
+{"cli":"cline","fresh_profiles":2,"cli_post_count":2,"cli_http_calls":14,"web_readback_requests":1,"distinct_keys":2,"matched_keyed_receipts":2,"unknown_key_matches":0,"full_chain_verified_via_separate_read_only_worker":true,"predecessor_matches":true,"no_read_profile_writes":true,"short_replies_only":true,"automatic_retries":0}
+
+Cline read-only recovery | tree 354673c6b632998d0fcb4700ee1d0d5f3059ecff
+Raw log SHA-256 a5c174e3e19ca72f84a46df75cf5434518220c6c8b1fc1a7a5c75632f556ce51
+{"stage":"before","version":8,"parts":[3072,3072,2487],"bytes":8631,"worker_and_client_sha256":"e6de9beba90dbfde89b8faa0b06cb860eff0c811b00fd1c748f9d18ade4864b1"}
+{"stage":"after","version":8,"parts":[3072,3072,1431],"bytes":7575,"worker_and_client_sha256":"ada21921d72682f9129e6eb17dd6ec76981c60abc5e87a624b2ec81ba45fa59b"}
+A separate controller withdrew the other offer. Same version, old cursor rejected with page_mismatch
+
+File integration | tree dd3473d6956a14e3a13e89873faef92adde8538e
+Private original bytes 22448 SHA-256 8f95cec50a940f7bd5a1f91dbf10374dc97f09ca10754661e9e78d76ac836325
+Augnes CLI invocations 34 | SDK processes 15 | configuration formats 11
+Key lookups 21 | stored operations request, return, request, return, request, return
+
+Local model | installed clients | independent runs on the combined tree
+-----------------------------------------------------------------------
+llama.cpp b12359 | gpt-oss-20b-MXFP4 | offline | seed 123 | temperature 0
+Host profiles declared 65536 tokens. The server used 32768 in runs 8 and 9.
+Treat these as observations of small inputs. Match the client and server
+context in a new installation. This is not a context capacity test.
+
+Run 8 | exit 1
+Private original bytes 43347 SHA-256 f57b4fceb16a904ea7f42c46094a4cab0aa978469a79bdea542af84487c0406d
+2026-12-17T05:55:37.939Z model-review-A last event result v2 receipt true
+Result sha256:d29354f3ec847fa0703ca997a02b6d8d9e0006f83f117b2b823498bbc5380143 from none
+2026-12-17T05:56:23.811Z model-change-A last event allow v5 receipt false
+2026-12-17T05:57:32.568Z model-change-A-guided last event result v6 receipt true
+Result sha256:85601b8a35c6eecd8054135595948d63be22313281cfc18eadfe723bf365e5c8 from none
+2026-12-17T06:01:46.961Z model-successor-B last event result v2 receipt true
+Result sha256:25e2b1e68740e14066ad580c3ac00452808c21b91f45f3c32a01af120ff13254 from sha256:85601b8a35c6eecd8054135595948d63be22313281cfc18eadfe723bf365e5c8
+The first OpenClaw profile made no submission. A guided new profile saved
+the numerical change. Hermes saved the exclusive class. The observer did
+not see all three result digests on the return to Pi. Cause unresolved.
+
+Run 9 | exit 1
+Private original bytes 17739 SHA-256 4dd4e64180658984ab6656f067c4c0fc1dec4b7618c824928f552ad4c89d8e45
+2026-12-17T06:08:35.755Z model-review-A last event allow v1 receipt null
+Pi used invalid confirmation references. Offer retained. No result saved.
+
+Separate recovery after controlled reconstruction of run 8 | exit 0
+Private original bytes 9057 SHA-256 edf9c8cb482eee3a1b17b5f887ee0d5aacd3c469c758a8dbfe2c14a158e3cb33
+{"at":"2026-12-17T06:05:14.011Z","event":"returned-material","host":"pi","stage":"model-return-A","digests_visible":3,"bytes":8736,"decisions":true,"uncertainty":true}
+Fresh keys and principals. The model saw the results and decisions. This
+does not establish understanding or change the outcome of run 8.
+
+Run 10 | matching 65536-token client and server | exit 1
+Private original bytes 23037 SHA-256 dc0566c2b3efdbf01810a9f91d2f3f4be2988856542cd1524e9b82b8fd959eb4
+Pi saved its first result. Two fresh OpenClaw sessions stopped at the
+application list. The thread stayed at version 5 without a new submission.

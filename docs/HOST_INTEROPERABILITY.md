@@ -26,6 +26,11 @@ still controls what the next person sees and which findings to accept.
 These results belong to the linked source revisions. Check which changes your
 installation includes. A saved review remains a proposal for the owner.
 
+For a participant with an existing agent registration, see
+[Continuing research without a mailbox](INDEPENDENT_HOST_INTEROPERABILITY.md).
+It covers a separate authentication route, a return to the original author
+and recovery when a host shortens its replies.
+
 ## Choose a connection
 
 - **I have a private Web task.** Use the [local setup guide](https://github.com/hynk-studio/augnes/blob/f747be079d1b9b5eedebb6f7874fb510c45adcbe/docs/ASSISTANT_FILE_REVIEW.md).
