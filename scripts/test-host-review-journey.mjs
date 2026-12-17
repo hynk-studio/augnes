@@ -154,6 +154,16 @@ test('two independent host transports prepare, attach and reopen the same public
     const env={PATH:process.env.PATH,AUGNES_WEB_ORIGIN:server.origin,AUGNES_WEB_FIXTURE_COOKIE:cookie};
     const direct=await makeWork(client,root,server.origin,project,'CLI editorial work');
     const protocol=await makeWork(client,root,server.origin,project,'MCP editorial work');
+    // Check local setup without a login. A pin must survive a fresh process
+    // and refuse even another valid task on this very same origin.
+    const offline={PATH:process.env.PATH,AUGNES_WEB_ORIGIN:server.origin};
+    const checked=await cli(offline,[mcpServer,protocol.setup,'chatgpt','--check']);
+    assert.deepEqual(checked,{outcome:'prepared',host:'chatgpt',setup_sha256:'sha256:'+hash(await readFile(protocol.setup)),
+      web_access_checked:false,mcp_started:false});
+    const pinned={...env,AUGNES_HOST_REVIEW_SETUP_SHA256:checked.setup_sha256};
+    await cli(pinned,[mcpServer,direct.setup,'chatgpt'],/setup_changed/);
+    await cli(pinned,[hostCli,'prepare',direct.setup,'codex'],/setup_changed/);
+    await cli({...offline,AUGNES_HOST_REVIEW_SETUP_SHA256:''},[mcpServer,direct.setup,'codex','--check'],/invalid_setup/);
     const otherAccount={...env,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+server.env.LOCAL_PARTICIPANT_SESSION};
     await cli(otherAccount,[hostCli,'prepare',direct.setup,'codex'],/private_task_unavailable/);
     const prepared=await cli(env,[hostCli,'prepare',direct.setup,'codex']);
@@ -188,11 +198,11 @@ test('two independent host transports prepare, attach and reopen the same public
       return read;
     });
     const mcpResult={binding:mcpPrepared.binding,claims:comparison.claims};
-    const mcpReceipt=await mcpSession(env,protocol.setup,'chatgpt',peer=>tool(peer,'return_palmer_review',mcpResult));
-    const mcpReplay=await mcpSession(env,protocol.setup,'chatgpt',peer=>tool(peer,'return_palmer_review',mcpResult));
+    const mcpReceipt=await mcpSession(pinned,protocol.setup,'chatgpt',peer=>tool(peer,'return_palmer_review',mcpResult));
+    const mcpReplay=await mcpSession(pinned,protocol.setup,'chatgpt',peer=>tool(peer,'return_palmer_review',mcpResult));
     assert.deepEqual(mcpReplay,mcpReceipt);
     const sameHostFile=await writeResult(root,'same-host-mcp-result',mcpPrepared);
-    assert.deepEqual(await cli(env,[hostCli,'return',protocol.setup,'chatgpt',sameHostFile]),mcpReceipt);
+    assert.deepEqual(await cli(pinned,[hostCli,'return',protocol.setup,'chatgpt',sameHostFile]),mcpReceipt);
     assert.notEqual(mcpReceipt.file.digest,receipt.file.digest);
     const codexReview=await readSavedSource(env,client,root,direct,'codex',receipt);
     const chatReview=await readSavedSource(env,client,root,protocol,'chatgpt',mcpReceipt);
