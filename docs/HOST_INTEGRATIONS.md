@@ -16,9 +16,79 @@ An unfamiliar client can follow `assistant_connections.url` from `/public-entry.
 | Can the client's route request a stop for the delegation it started? | `/assistant-connections.json?need=delegate_task&need=cancel_task` |
 | Can my assistant prepare a result file for me to inspect and save? | `/assistant-connections.json?transport=file&need=handoff_result_file` |
 
-The checkout supports the same matching rules. For example, run `node scripts/host-integrations.mjs --connections --transport mcp_stdio --need read_evidence --need submit_result`. Each result satisfies every requested operation on its own. An empty `profiles` array means the requested combination has no declared route. The unfiltered catalogue also identifies event subscriptions. A cancellation request, unsubscribing from events and observing a stopped execution have distinct outcomes.
+The checkout supports the same matching rules. For example, run `node scripts/host-integrations.mjs --connections --transport mcp_stdio --need read_evidence --need submit_result`. Each result satisfies every requested operation on its own. An empty `profiles` array means no route currently advertises that combination on this surface. The unfiltered catalogue also identifies event subscriptions. A cancellation request, unsubscribing from events and observing a stopped execution have distinct outcomes.
 
 A separate agent may authenticate on behalf of a verified user or use its own admitted registration. A user-bound connection can read that user's account overview. A registered machine can reopen its own offers across public requests and check each owner's response. Its registration keeps a separate history. [Agent registration and offer status](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
+
+### Connection selection contract
+
+Use `augnes.assistant-connections.v1` on Web or the checkout CLI. Match every
+`need` on a **single** profile. Optionally specify one `transport` and one
+`authority`. On the CLI use `--connections`, repeated `--need`, `--transport`
+and `--authority`. Use the profile's `operations` map to build actions. The
+top-level `operations` array names the vocabulary across profiles.
+
+| Intent | Required `authority` | `authority_scope` and checks |
+| --- | --- | --- |
+| Find published work | `public_discovery` | `published_material` allows discovery. Check the current brief for intake. |
+| Reopen my Web account | `signed_in_account` | `account` uses the signed-in session. A CLI with `private_access` uses its own verified ingress. |
+| Offer independently | `independent_selected_registration` | `own_offers` requires the selected issuer and registration. Only the applicant receives its private status. |
+| Act for a user through MCP HTTP | `user_delegated_assistant` | `account` reads the user's overview. `invitation_grant` checks a specific recipient, invitation and operation. Verify consent and the operation's token scope on the indicated resource. |
+| Read in an opted-in tab | `browser_opt_in` | `invitation_grant` includes `read_feedback` for decisions the owner shared. Browser support, the current login and the live invitation are still required. |
+| Reopen one native project | `connected_project` | `project` requires explicit setup and the project binding. Only the advertised reads are available. |
+
+For example, request
+`GET /assistant-connections.json?authority=independent_selected_registration&need=submit_offer&need=read_offer_status`.
+An enabled site can return these fields in one profile (excerpt).
+
+```json
+{
+  "id": "registered-agent",
+  "transport": "https",
+  "authority": "independent_selected_registration",
+  "authority_scope": "own_offers",
+  "availability": "site_route",
+  "client_evidence": "unobserved",
+  "entry": "/api/agent-applications",
+  "operations": {
+    "registration_overview": "GET /api/agent-applications",
+    "submit_offer": "POST /api/agent-applications/{publication_id}",
+    "read_offer_status": "GET /api/agent-applications/{publication_id}"
+  },
+  "scope_by_operation": {
+    "registration_overview": "augnes:offer",
+    "submit_offer": "augnes:offer",
+    "read_offer_status": "augnes:offer"
+  },
+  "resume_by": ["origin", "issuer", "registration", "participant_id", "publication_id", "operation_id"]
+}
+```
+
+Keep discovery, installation and client observations separate.
+
+- `source_declaration` describes the checked-out code. `separate_setup` points
+  to a separately configured tool. `site_route` describes the site's enabled
+  route after relevant configuration and schema checks. An unavailable
+  prerequisite can omit a private route. A browser sign-in failure hides
+  browser routes independently of bearer-based clients. During a partial
+  migration the site can withhold the offer profile. Preserve existing
+  status links for recovery. This catalogue issues no permissions.
+- `client_evidence: "unobserved"` means the catalogue has no observation of
+  the requesting client. A client can display its own dated result for an
+  exact host/version, installation, profile, operation and test or live
+  environment. Keep discovery, authenticated use, saved results and fresh
+  recovery separate. Do not carry a success across clients or installations.
+- On older v1 deployments, missing fields mean unknown. Offer the documented
+  setup path when a route or supported authority cannot be established.
+  Do not silently switch principals or combine account and invitation tools.
+
+| Response | Next action |
+| --- | --- |
+| `200` with `profiles: []` | Report no advertised match. Check installation and setup separately. |
+| `400 invalid_connection_query` | Use known filter names and values. Send each single-value filter once. Invalid CLI filters exit nonzero. |
+| Offer `401` / `403` | Refresh at the indicated issuer on 401. On 403 check selection, scope and credential type. Never substitute a user's session. |
+| Offer `404` / `409` | Recheck the endpoint or publication on 404. On 409 read current status and compare the saved operation before deciding whether any action remains. |
+| Offer `503` or lost reply | Preserve the operation ID and original body. Resolve availability, migration or binding discrepancies first. Read the original status before an exact replay. |
 
 ### What transfers to another assistant
 

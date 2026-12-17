@@ -1,7 +1,7 @@
 import { navigationPolicy } from './public-navigation';
 import { readerPolicy } from './web-appearance';
-import { emailApplicantMode, requestOrigin, sharedHomeEnabled, type Environment } from './access';
-import { betaEnabled } from './beta-enrollment';
+import { emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
+import { betaEnabled, betaSchemaReady } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
 import { isDocumentRequest, publicEntryPath, publicErrorPage } from './public-shell';
 import csv from './agentic-review-data.csv.txt?raw';
@@ -21,7 +21,7 @@ import modelConnectionStyle from './model-connection-style.css.txt?raw';
 import { assistantConnections, connectionCatalogPath } from '../../../lib/assistant-connections.mjs';
 import { accountMcpPolicy } from './account-mcp-policy';
 import { participantMcpPolicy } from './participant-mcp-auth';
-import { agentOfferPolicy } from './agent-offer-policy';
+import { agentOfferPolicy, agentOfferSchemaReady } from './agent-offer-policy';
 
 // Reuse this fixed figure across reads without adding a client request.
 export const palmerPlot = renderPalmerPlot(csv);
@@ -102,8 +102,37 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
   }
 }
 
-export async function researchResponse(request:Request, url:URL, env:Environment,recipient=false):Promise<Response|undefined> {
-  if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,recipient);
+// Probe prerequisites only for matching private routes. Public discovery
+// and separately configured tools remain useful during a staged migration.
+async function installedProfiles(profiles: ReturnType<typeof assistantConnections>['profiles'], env: Environment, canSignIn: () => boolean) {
+  if (!env.DB || !workspaceConfigured(env)) return profiles.filter(p =>
+    p.availability !== 'site_route' || p.authority === 'public_discovery');
+  const DB = boundedDatabase(env.DB);
+  const browser = (p: typeof profiles[number]) => p.authority === 'signed_in_account' || p.authority === 'browser_opt_in';
+  if (profiles.some(browser) && !canSignIn()) profiles = profiles.filter(p => !browser(p));
+  const needs = (scope: typeof profiles[number]['authority_scope']) =>
+    profiles.some(p => p.availability === 'site_route' && p.authority_scope === scope);
+  const invitation = needs('invitation_grant');
+  const delegated = profiles.some(p => p.authority === 'user_delegated_assistant');
+  const [home, beta, consent, offers] = await Promise.all([
+    (needs('account') || invitation) && requireSharedHomeSchema(DB).then(() => true).catch(() => false),
+    (invitation || needs('own_offers')) && betaSchemaReady(DB).catch(() => false),
+    delegated && DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_mcp_connection'")
+      .first().catch(() => null),
+    needs('own_offers') && agentOfferSchemaReady(DB).catch(() => false),
+  ]);
+  return profiles.filter(p => {
+    if (p.availability !== 'site_route') return true;
+    if (p.authority === 'user_delegated_assistant' && !consent) return false;
+    if (p.authority_scope === 'account') return home;
+    if (p.authority_scope === 'invitation_grant') return home && beta;
+    if (p.authority_scope === 'own_offers') return beta && offers;
+    return true;
+  });
+}
+
+export async function researchResponse(request:Request, url:URL, env:Environment,recipient?:{canSignIn():boolean}):Promise<Response|undefined> {
+  if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,true);
   if (recipient && url.pathname === connectionCatalogPath) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
     try {
@@ -119,6 +148,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
         agentRegistration: !!agentOfferPolicy(env),
         accountScopes: scopes(accountMcpPolicy), participantScopes: scopes(participantMcpPolicy),
       });
+      catalog.profiles = await installedProfiles(catalog.profiles, env, recipient.canSignIn);
       return readResponse(request, JSON.stringify(catalog), 'application/json; charset=utf-8');
     } catch (error) {
       if (!(error instanceof RangeError) || error.message !== 'invalid_connection_query') throw error;
@@ -147,7 +177,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   const page=publicResearchPages.get(url.pathname);
   if(page) {
     if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
-    const response=readResponse(request,page(env,recipient,palmerPlot),'text/html; charset=utf-8',200,true);
+    const response=readResponse(request,page(env,!!recipient,palmerPlot),'text/html; charset=utf-8',200,true);
     if(url.pathname===studyPath) {
       const peer=reviewConfiguration(env).peerUrl;
       response.headers.set('Content-Security-Policy',headers['Content-Security-Policy']+modelPageSources(env,peer));

@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { webRoot } from './build-web-planning.mjs';
+import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
 import { fixtureScope, migrationPrefix, startLocal } from './web-planning-local-runtime.mjs';
+import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
+import { agentApplicantKey } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { rebuildBetaUsage } from './web-planning-beta-reconcile.mjs';
 import { projectInput } from './web-planning-project-checks.mjs';
 import { betaEnrollment, enrollBetaAuthor } from '../apps/web_planning/src/beta-enrollment.ts';
@@ -39,7 +41,7 @@ const applicationModes = {PROJECT_ENTRY_MODE:'admitted-private-v1',PUBLIC_REQUES
 // D1 enforces foreign keys during import. Load saved revisions before file
 // bodies as the file-quota trigger also consults the revision format.
 const dataGroups = [
-  ['workspace','mcp_connection'],
+  ['workspace','mcp_connection','agent_connection'],
   // Import the historical payload before its enrollment and portfolio.
   // Otherwise a replay would allocate current seats and issue times.
   ['revision','erased','participation','continuation','public_request','project_listing'],
@@ -118,7 +120,7 @@ async function delegateCopy(access, issued, terms, edition, expires) {
   assert.equal(mandate.status,'pending');
   return {destination, original, revocation:{...original,expected_version:mandate.version,operation_id:randomUUID()}};
 }
-async function legacyPublication(server, project, issued) {
+async function publish(server, project, issued) {
   const env = {...server.env, ...applicationModes, DB:server.db};
   const publisher = {...owner(server,project), env}, publicationId = randomUUID();
   const input = {...issued.scope, publication_id:publicationId, request:issued.event.item.ref, expected:issued.event.head,
@@ -127,6 +129,10 @@ async function legacyPublication(server, project, issued) {
       reason:'Hours have changed', evidence:'Selected notice', expected_return:'Corrected notice', checking_use:'Compare the timetable'}};
   await createPublicRequest(publisher,issued.work,input);
   await configureIntake(publisher,issued.work,publicationId,{...issued.scope,operation_id:randomUUID(),expected_version:0,enabled:true});
+  return {env,publisher,publicationId};
+}
+async function legacyPublication(server, project, issued) {
+  const {env,publisher,publicationId}=await publish(server,project,issued);
   for (const decision of ['approve','decline','pending']) {
     const login = decision + '@example.test', applicationId = randomUUID();
     const applicant = {env,DB:server.db,publicationId,login,principalHash:hash(login)};
@@ -139,6 +145,94 @@ async function legacyPublication(server, project, issued) {
   }
   return publicationId;
 }
+const agentIssuer='https://agent-authkit.example.test', registration='agent_reg_recovery';
+const originalLogin=agentApplicantKey(agentIssuer,registration);
+const otherIssuer='https://second-agent.example.test';
+const otherLogin=agentApplicantKey(otherIssuer,registration);
+
+// Seed the exact pre-0023 row shape. Two publications share one applicant.
+// A second issuer uses the same registration text on the first publication.
+async function retainedOffers(server,project,issued) {
+  const originals=[];
+  for(const login of [originalLogin,originalLogin,otherLogin]) {
+    const id=login===otherLogin ? originals[0].id : (await publish(server,project,issued)).publicationId;
+    const fingerprint=await server.db.prepare('SELECT material_fingerprint FROM web_planning_public_request WHERE publication_id=?')
+      .bind(id).first('material_fingerprint');
+    const body={operation_id:randomUUID(),publication_fingerprint:fingerprint,offer:'Review the timetable.'};
+    await server.db.prepare(`INSERT INTO web_planning_request_application
+      (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires,owner_interested)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(id,body.operation_id,login,hash(login),fingerprint,body.offer,
+      hash(canonical({publication_id:id,...body})),new Date().toISOString(),issued.grant.expires,Number(login===originalLogin)).run();
+    if(login===originalLogin)originals.push({id,body});
+  }
+  return originals;
+}
+
+async function recoverOffers(server,originals,participantId) {
+  const origin=beta.PUBLIC_RECIPIENT_ORIGIN;
+  const agent=agentOfferFixture(origin,{fetch(){throw new Error('Unexpected email sign-in');}});
+  const recipient=await bundleWebPlanning(path.join(webRoot,'src/recipient-worker.ts'),['workerd']);
+  const bindings={...server.env,...applicationModes,APP_ORIGIN:origin,PUBLIC_PROJECT_REQUEST_ORIGIN:origin,
+    REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',WORKOS_AGENT_ISSUER:agentIssuer,BETA_AGENT_REGISTRATION:registration};
+  await server.setOptions({script:recipient.code,bindings,outboundService:agent.fetch});
+  const call=(route,body,iss=agentIssuer)=>server.mf.dispatchFetch(origin+route,{
+    method:body?'POST':'GET',headers:{authorization:'Bearer '+agent.token({sub:registration,iss}),'content-type':'application/json'},
+    ...(body?{body:JSON.stringify(body)}:{})});
+  const route='/api/agent-applications';
+  if(!participantId) {
+    const catalog=await server.mf.dispatchFetch(origin+'/assistant-connections.json?need=submit_offer');
+    assert.deepEqual((await catalog.json()).profiles,[]);
+    const unavailable=await call(route);
+    assert.equal(unavailable.status,503);
+    assert.equal((await unavailable.json()).error,'agent_offer_migration_required');
+    return;
+  }
+  // The other registration has no application on this still-open publication.
+  // Simulate expiry after verification, at the application write boundary.
+  const {id,body}=originals[1];
+  const env={...bindings,DB:server.db,WORKOS_AGENT_ISSUER:otherIssuer};
+  const participantId2=await server.db.prepare('SELECT participant_id FROM web_planning_agent_connection WHERE workspace_id=? AND connection_key=?')
+    .bind(env.WORKSPACE_ID,otherLogin).first('participant_id');
+  const expired={env,DB:server.db,publicationId:id,login:otherLogin,principalHash:hash(otherLogin),
+    agent:{participantId:participantId2,expiresAt:Date.now()-1000}};
+  assert.equal((await applicationStatus(expired)).available,true);
+  await assert.rejects(submitApplication(expired,{...body,operation_id:randomUUID()}),error=>error.code==='agent_token_invalid');
+  assert.equal((await applicationStatus(expired)).application,null);
+  // A well-formed but unrelated restored ID must not split attribution on
+  // another publication, even when no offer for that registration exists there.
+  const replace=to=>server.db.prepare('UPDATE web_planning_agent_connection SET participant_id=? WHERE workspace_id=? AND connection_key=?')
+    .bind(to,env.WORKSPACE_ID,otherLogin).run();
+  await replace(randomUUID().replaceAll('-',''));
+  try {
+    await server.setOptions({bindings:{...bindings,WORKOS_AGENT_ISSUER:otherIssuer}});
+    const response=await call(route+'/'+id,{...body,operation_id:randomUUID()},otherIssuer);
+    assert.equal(response.status,503);
+    assert.equal((await response.json()).error,'agent_connection_unavailable');
+    assert.equal(await server.db.prepare('SELECT 1 FROM web_planning_request_application WHERE publication_id=? AND applicant_hash=?')
+      .bind(id,hash(otherLogin)).first(),null);
+  } finally {
+    await replace(participantId2);
+    await server.setOptions({bindings});
+  }
+  const page=await call(route);
+  assert.equal(page.status,200);
+  const data=await page.json();
+  assert.equal(data.subject.participant_id,participantId);
+  assert.deepEqual(data.offer_attribution,{participant_id:participantId,
+    authentication:{issuer:agentIssuer,registration_id:registration}});
+  assert.deepEqual(data.items.map(item=>item.id).sort(),originals.map(item=>item.body.operation_id).sort());
+  for(const {id,body} of originals) {
+    const replay=await call(route+'/'+id,body);
+    assert.equal(replay.status,200);
+    const {application,offer_attribution}=await replay.json();
+    assert.deepEqual(offer_attribution,data.offer_attribution);
+    assert.equal(application.id,body.operation_id);
+    assert.equal(application.offer,body.offer);
+    assert.equal(application.owner_interested,true);
+    assert.equal(application.grant_url,null);
+  }
+}
+
 async function snapshot(db, expectedRow = (_table, row) => row) {
   const rows = (await db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'web_planning_*' ORDER BY name").all()).results;
   const digests = {};
@@ -256,12 +350,33 @@ try {
   const original=await snapshot(server.db);
   assert.equal(await server.db.prepare('SELECT version FROM web_planning_schema').first('version'),6);
   await stop();
-  server=await startLocal({root:sourceRuntime,...flags});
+  server=await startLocal({root:sourceRuntime,...flags,migrationsFolder:await migrationPrefix(root,22)});
   const migrated=await snapshot(server.db);
   assert.equal(await server.db.prepare('SELECT version FROM web_planning_schema').first('version'),7);
   for (const [table,digest] of Object.entries(original)) {
     if(table!=='web_planning_schema')assert.equal(migrated[table],digest,table+' changed during 0022');
   }
+  const offers=await retainedOffers(server,second.project,secondIssued);
+  const preBinding=await snapshot(server.db);
+  await recoverOffers(server,offers,null);
+  await stop();
+  server=await startLocal({root:sourceRuntime,...flags});
+  const links=(await server.db.prepare('SELECT * FROM web_planning_agent_connection').all()).results;
+  assert.equal(links.length,2);
+  assert(links.every(row=>row.workspace_id===fixtureScope.workspace_id));
+  const participantId=links.find(row=>row.connection_key===originalLogin).participant_id;
+  const otherId=links.find(row=>row.connection_key===otherLogin).participant_id;
+  assert.match(participantId,/^[0-9a-f]{32}$/);
+  assert.match(otherId,/^[0-9a-f]{32}$/);
+  assert.notEqual(participantId,otherId);
+  const bound=await snapshot(server.db,(table,row)=>{
+    if(table!=='web_planning_request_application')return row;
+    const {agent_participant_id,...original}=row;
+    assert.equal(agent_participant_id,row.applicant_login===originalLogin ? participantId :
+      row.applicant_login===otherLogin ? otherId : null);
+    return original;
+  });
+  for(const [table,digest] of Object.entries(preBinding))assert.equal(bound[table],digest,table+' changed during 0023');
   const member={...owner(server),betaAuthor:true,lifecycle:true};
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
@@ -334,6 +449,9 @@ try {
   }
   server = await startLocal({root:restoredRuntime,...flags,initialize:false,bindings:{...beta,BETA_ENROLLMENT:'paused'}});
   assert.deepEqual(await snapshot(server.db),checkpoint);
+  await recoverOffers(server,offers,participantId);
+  assert.deepEqual(await snapshot(server.db),checkpoint,'authenticated recovery and replay must preserve every table');
+  console.log('0022 → 0023 and restore: three offers, two issuer-bound participants, exact replay, no changed history');
   assert.deepEqual((await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results,sourceLedger);
   assert.deepEqual((await server.db.prepare(schemaQuery).all()).results,sourceSchema);
   assert.deepEqual((await server.db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);

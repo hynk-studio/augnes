@@ -191,11 +191,18 @@ function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefine
   const email=login(user?.email);
   return user?.emailVerified===true && email && email.length<=254 ? email : null;
 }
-async function canStartProject(env:RecipientEnvironment):Promise<boolean> {
-  if(!betaEnabled(env) || env.PARTICIPATION_MODE!=='verified-recipient-v1' ||
-    env.PUBLIC_RECIPIENT_ORIGIN!==env.APP_ORIGIN || env.BETA_ENROLLMENT!=='open')return false;
+function canSignIn(env:RecipientEnvironment):boolean {
   try {
     serviceFor(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function canStartProject(env:RecipientEnvironment):Promise<boolean> {
+  if(!betaEnabled(env) || env.PARTICIPATION_MODE!=='verified-recipient-v1' ||
+    env.PUBLIC_RECIPIENT_ORIGIN!==env.APP_ORIGIN || env.BETA_ENROLLMENT!=='open' || !canSignIn(env))return false;
+  try {
     const db=boundedDatabase(env.DB);
     return await betaSchemaReady(db) && await newRequesterStatus(env,db)==='available';
   } catch {
@@ -224,7 +231,8 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if (account) return account;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
-  const publicRead=await researchResponse(request,url,env,true) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
+  const publicRead=await researchResponse(request,url,env,{canSignIn:()=>canSignIn(env)})
+    ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
   if(publicRead) return publicRead;
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){

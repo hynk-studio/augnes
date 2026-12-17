@@ -12,8 +12,20 @@ async function enable(page) {
   assert.deepEqual(await page.eval(listed),names);
 }
 async function invoke(page,name,args={}) {
-  const raw=await page.eval('(async()=>{const tool=(await document.modelContext.getTools()).find(t=>t.name==='+
-    JSON.stringify('augnes_participant_'+name)+');return document.modelContext.executeTool(tool,'+JSON.stringify(args)+',{signal:AbortSignal.timeout(6500)});})()');
+  // Chrome 155 changed executeTool from JSON text to an object. Only the
+  // native pre-dispatch parse refusal permits the legacy read invocation.
+  // https://developer.chrome.com/docs/ai/webmcp/updates
+  const raw=await page.eval(`(async()=>{
+    const host=document.modelContext;
+    const tool=(await host.getTools()).find(t=>t.name===${JSON.stringify('augnes_participant_'+name)});
+    const input=${JSON.stringify(args)}, options={signal:AbortSignal.timeout(6500)};
+    try {
+      return await host.executeTool(tool,input,options);
+    } catch (error) {
+      if (error.name!=='UnknownError' || error.message!=='Failed to parse input arguments') throw error;
+      return host.executeTool(tool,JSON.stringify(input),options);
+    }
+  })()`);
   assert.equal(typeof raw,'string','native host returned one serialized callback result');
   return JSON.parse(raw);
 }

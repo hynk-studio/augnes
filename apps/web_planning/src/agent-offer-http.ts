@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { checkAgentConnection, resolveAgentConnection } from './agent-connection';
 import type { Environment } from './access';
 import { agentApplicantKey, agentMetadataPath, agentOfferPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
 import { fail, hash, Refusal, UUID } from './contract';
@@ -30,11 +31,11 @@ async function verifiedRegistration(request: Request, policy: Policy) {
     fail('agent_verifier_unavailable', 503);
   }
   if (payload.aud !== policy.resource || typeof payload.iat !== 'number' || payload.iat > Date.now() / 1000 ||
-      typeof payload.exp !== 'number' || payload.exp <= payload.iat || typeof payload.jti !== 'string' || !payload.jti)
+      typeof payload.exp !== 'number' || !Number.isFinite(payload.exp * 1000) || payload.exp <= payload.iat || typeof payload.jti !== 'string' || !payload.jti)
     fail('agent_token_invalid', 401);
   if (payload.sub !== policy.registration || payload.act !== undefined ||
       typeof payload.scope !== 'string' || !payload.scope.split(' ').includes(agentOfferScope)) fail('agent_not_admitted', 403);
-  return agentApplicantKey(policy.issuer, policy.registration);
+  return { login: agentApplicantKey(policy.issuer, policy.registration), expiresAt: payload.exp * 1000 };
 }
 
 // Called only on the recipient Worker, after its origin and HTTPS checks. This
@@ -56,20 +57,28 @@ export async function agentOfferResponse(request: Request, env: Environment, url
     if (request.method !== 'GET' && (collection || request.method !== 'POST')) fail('method_not_allowed', 405);
     if (request.headers.has('Cookie') || request.headers.has('x-web-planning-project') ||
         ['cross-site','same-site'].includes(request.headers.get('sec-fetch-site') ?? '')) fail('agent_token_only', 403);
-    const login = await verifiedRegistration(request, policy);
+    const { login, expiresAt } = await verifiedRegistration(request, policy);
     const DB = boundedDatabase(env.DB);
     if (!await agentOfferSchemaReady(DB)) fail('agent_offer_migration_required', 503);
     const context = {env: {...env, DB}, DB};
-    if (collection) {
-      const cursor = url.searchParams.get('cursor');
-      if ([...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length > 1 ||
-          cursor !== null && !UUID.test(cursor)) fail('invalid_cursor', 400);
-      return Response.json(await listRegistrationApplications(context, login, cursor ?? ''), {headers: responseHeaders});
-    }
-    const subject = {...context, login, principalHash: hash(login), publicationId};
-    const state = request.method === 'GET' ? await applicationStatus(subject) :
-      await submitApplication(subject, await readJsonBody(request, 8192));
-    return Response.json(state, { headers: responseHeaders });
+    const cursor = url.searchParams.get('cursor');
+    if (collection && ([...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length > 1 ||
+        cursor !== null && !UUID.test(cursor))) fail('invalid_cursor', 400);
+    const body = request.method === 'POST' ? await readJsonBody(request, 8192) : null;
+    const agent = await resolveAgentConnection(context.env, login, expiresAt);
+    const applicant = {...context, login, principalHash: hash(login), publicationId, agent};
+    const state = collection ? await listRegistrationApplications(context, login, agent.participantId, cursor ?? '') :
+      request.method === 'GET' ? await applicationStatus(applicant) : await submitApplication(applicant, body);
+    await checkAgentConnection(context.env, login, agent);
+
+    // Every returned offer matched both its saved participant and its original connection.
+    const authentication = { issuer: policy.issuer, registration_id: policy.registration };
+    const attribution = { participant_id: agent.participantId, authentication };
+    const subject = { kind: 'registered_agent', ...attribution,
+      executor: { host: 'unknown', model: 'unknown', controller: 'unknown' },
+      authority: { basis: 'independent_selected_registration', scope: agentOfferScope, user_delegation: 'not_used' } };
+    const hasOffers = 'items' in state ? state.items.length > 0 : !!state.application;
+    return Response.json({ ...state, subject, offer_attribution: hasOffers ? attribution : null }, { headers: responseHeaders });
   } catch (error) {
     const status = error instanceof Refusal ? error.status : 503;
     const headers = new Headers(responseHeaders);
