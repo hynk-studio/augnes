@@ -19,16 +19,36 @@ function localCPU() {
   }
 }
 
+function elapsed(start, end) {
+  return start && end && start.pid === end.pid ? end.ms - start.ms : null;
+}
+
 const baseline = process.argv[2] === 'baseline';
 for (const lane of baseline ? ['registered'] : ['registered', 'key']) {
   const key = lane === 'key' ? await softwareKey() : null;
   const f = await fixture('measurement-' + lane, { baseline });
   try {
     const path = key ? projects : registered;
-    await f.configure(key ? selection(f.origin, [key.jwk]) : null, null, { registered: !key });
-    const token = key ? await f.issue(key) : f.registration();
+    const policy = key ? selection(f.origin, [key.jwk]) : null;
+    async function connect() {
+      await f.configure(policy, null, { registered: !key });
+      return key ? f.issue(key) : f.registration();
+    }
+    const initial = await connect();
     const before = localCPU();
-    const create = await f.request(path, { token, body: creation, operation: 'create' });
+    const create = await f.request(path, { token: initial, body: creation, operation: 'create' });
+    const creationCPU = elapsed(before, localCPU());
+    // Restart every recipient between creating and resuming. Exclude
+    // configuration, provisioning and token exchanges from project CPU.
+    if (policy)
+      policy.binding = {
+        participant_id: create.subject.participant_id,
+        version: 0,
+        active: policy.initial,
+        standby: null,
+      };
+    const token = await connect();
+    const reopened = localCPU();
     const route = path + '/' + create.saved.project_id;
     let saved = create.saved;
     for (let n = 1; n <= 10; n++) {
@@ -43,8 +63,8 @@ for (const lane of baseline ? ['registered'] : ['registered', 'key']) {
     assert.equal(saved.revision, 10);
     const over = await f.request(route, { token, status: 429, operation: 'limited' });
     assert.equal(over.error, 'agent_call_limit');
-    const after = localCPU();
-    const local_workerd_ms = before && after && before.pid === after.pid ? after.ms - before.ms : null;
+    const restCPU = elapsed(reopened, localCPU());
+    const local_workerd_ms = creationCPU !== null && restCPU !== null ? creationCPU + restCPU : null;
     const state = await f.server.db
       .prepare(
         `SELECT calls,

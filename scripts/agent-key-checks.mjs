@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { canonical, hash } from '../apps/web_planning/src/contract.ts';
+import { requestDatabaseBudget } from '../apps/web_planning/src/store.ts';
 import { readControl } from '../apps/web_planning/src/agent-control.ts';
 import { inspectAgentCustody } from './web-planning-agent-custody.mjs';
 import { rebuildBetaUsage } from './web-planning-beta-reconcile.mjs';
@@ -71,6 +72,13 @@ async function admissions() {
     assert.equal(value.error_description, why);
   };
   try {
+    const budget = requestDatabaseBudget();
+    const grants = budget(await server.mf.getD1Database('AGENT_KEY_EXCHANGES'));
+    const application = budget(server.db);
+    await grants.prepare('SELECT 1').first();
+    await application.batch(Array.from({ length: 39 }, () => application.prepare('SELECT 1')));
+    assert.throws(() => grants.prepare('SELECT 1').first(), { code: 'operation_query_budget_exceeded' });
+    console.log('PASS statement 41 refused across two bindings, including a 39-statement batch.');
     const assertion = await form(origin, first);
     const exchange = (body, status, headers) => request(tokenPath, { body, status, headers, operation: 'exchange' });
     await exchange(assertion, 404);
@@ -284,6 +292,74 @@ async function restore(source, destination) {
       list.length +
       ' application tables matched, separate empty exchange database.'
   );
+}
+
+async function interruptedCreation() {
+  const source = await fixture('interrupted');
+  const p = policyFor(source.origin);
+  try {
+    await source.configure(p);
+    const db = source.server.db;
+    // Interrupt the project batch after the independently metered call.
+    await db
+      .prepare(
+        `CREATE TRIGGER stop_first_project BEFORE INSERT ON web_planning_workspace
+       BEGIN SELECT RAISE(ABORT,'interrupted_project_batch'); END`
+      )
+      .run();
+    await source.request(projects, { token: await source.issue(first), body: creation, status: 503 });
+    await db.prepare('DROP TRIGGER stop_first_project').run();
+    await source.configure(null);
+    const original = source.server.db;
+    const id = await original
+      .prepare('SELECT participant_id FROM web_planning_agent_connection')
+      .first('participant_id');
+    const target = { workspace_id: p.workspace_id, participant_id: id, expected_version: 0 };
+    const inspect = (db, policy) => inspectAgentCustody(db, target, { key_policy: JSON.stringify(policy) });
+    const { checkpoint } = await inspect(original, p);
+    assert.equal(checkpoint.allocation, 'unallocated');
+    assert.equal(checkpoint.calls, 1);
+    assert.equal(checkpoint.seats, 0);
+    assert.equal(checkpoint.projects, 0);
+    const copy = await fixture('interrupted-copy', { empty: true });
+    try {
+      await restore(original, copy.server.db);
+      assert.deepEqual((await inspect(copy.server.db, p)).checkpoint, checkpoint);
+      await assert.rejects(rebuildBetaUsage(copy.server.db), /protected pre-allocation/);
+      await assert.rejects(
+        rebuildBetaUsage(copy.server.db, { unallocatedKeyCheckpoint: { ...checkpoint, calls: 2 } }),
+        /protected pre-allocation/
+      );
+      await rebuildBetaUsage(copy.server.db, { unallocatedKeyCheckpoint: checkpoint });
+      await copy.configure(p);
+      const saved = await copy.request(projects, { token: await copy.issue(first), body: creation });
+      assert.equal(saved.subject.participant_id, id);
+      const completed = await account(copy.server.db);
+      assert.equal(completed.calls, 2);
+      assert.equal(completed.revisions, 1);
+      // A completed checkpoint cannot authenticate the older empty snapshot.
+      const pinned = { ...p, binding: completed.pin };
+      const assigned = (await inspect(copy.server.db, pinned)).checkpoint;
+      assert.equal(assigned.allocation, 'assigned');
+      await assert.rejects(inspect(original, pinned), /Missing assigned key project/);
+      await assert.rejects(
+        rebuildBetaUsage(original, { unallocatedKeyCheckpoint: assigned }),
+        /protected pre-allocation/
+      );
+      await source.configure(pinned);
+      const token = await source.issue(first);
+      await source.request(projects, { token, status: 503 });
+      await source.request(projects, { token, body: creation, status: 503 });
+      assert.equal(await source.server.db.prepare('SELECT calls FROM web_planning_agent_connection').first('calls'), 1);
+      console.log(
+        'PASS interrupted first creation restored only with exact prior checkpoint. Same participant, 1 to 2 calls, 0 to 1 seat. Assigned owner rejected stale restore.'
+      );
+    } finally {
+      await copy.close();
+    }
+  } finally {
+    await source.close();
+  }
 }
 
 async function recovery() {
@@ -535,5 +611,6 @@ async function capacity() {
 
 await admissions();
 await capacity();
+await interruptedCreation();
 await recovery();
 await daily();

@@ -224,6 +224,7 @@ export async function runPeer(options) {
         if (!observed && !available.some(Boolean)) return { text: 'Private sample' };
         throw new Error('Incomplete project tool set.');
       }
+      assert.equal(provided.filter((t) => t.name?.includes('augnes')).length, tools.length);
       if (observed && !terminal) {
         const result = unpack(results(body).at(-1));
         assert(result, 'Missing ' + host + ' tool reply for ' + calls.at(-1));

@@ -11,7 +11,7 @@ import {
   projectsPath,
 } from './agent-key-policy';
 import { serveOwner } from './agent-project-http';
-import { projectAvailability, projectScope } from './agent-project-policy';
+import { ownerPrincipal, projectAvailability, projectScope } from './agent-project-policy';
 import { betaQuotaRefusal } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, Refusal, UUID } from './contract';
 import { readJsonBody } from './request-json';
@@ -133,6 +133,20 @@ export async function agentKeyResponse(request: Request, env: Environment, url: 
     if (exchange) return await tokenResponse(request, db, grant);
     const proof = await keyBearer(request, db, grant);
     const DB = budget(env.DB);
+    // An operator pins only a committed project. A pre-allocation
+    // snapshot must not let a returning owner replace a missing project.
+    if (selection.binding) {
+      const { participant_id } = selection.binding;
+      const assigned = await DB.prepare(
+        `SELECT 1 FROM web_planning_agent_owner a
+        JOIN web_planning_beta_author b USING(workspace_id,principal_hash)
+        JOIN web_planning_beta_projects p USING(workspace_id,principal_hash,project_id)
+        WHERE a.workspace_id=? AND a.participant_id=? AND a.principal_hash=?`
+      )
+        .bind(selection.workspace_id, participant_id, ownerPrincipal(selection.workspace_id, participant_id))
+        .first();
+      if (!assigned) return unavailable();
+    }
     if (management) return await control(request, DB, grant, proof);
     return await projects(request, url, { ...env, DB }, grant, proof);
   } catch (error) {

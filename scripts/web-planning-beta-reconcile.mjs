@@ -5,7 +5,8 @@ import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
 import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
 import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
 import { transferReceipt } from '../apps/web_planning/src/agent-succession.ts';
-import { controlSchema, currentCredential, keyNamespace, readControl } from '../apps/web_planning/src/agent-control.ts';
+import { inspectAgentCustody } from './web-planning-agent-custody.mjs';
+import { currentCredential, keyNamespace } from '../apps/web_planning/src/agent-control.ts';
 import { researchHistory } from '../apps/web_planning/src/agent-research.ts';
 import { researchAvailability, storedAgentRegistration } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { hash } from '../apps/web_planning/src/contract.ts';
@@ -125,7 +126,7 @@ async function verifyResearch(db) {
 // Replaying known history validators distinguishes damaged evidence from a
 // stale cache. Do this offline, one bounded work at a time. Partial responses
 // or missing bytes must never become permission to lower the meter.
-async function verifySources(db) {
+async function verifySources(db,unallocatedKeyCheckpoint) {
   assert.deepEqual((await db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
   assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results,[]);
   const inventory=await db.prepare(`SELECT
@@ -170,12 +171,13 @@ async function verifySources(db) {
     for(const row of results) {
       if (row.connection_key.startsWith('augnes-key/')) {
         assert(keyNamespace(row.connection_key),'Invalid designated key binding.');
-        assert(await controlSchema(db) && row.bound,'Incomplete designated project restore.');
-        const account=await db.prepare(`SELECT control_version,calls,call_day FROM web_planning_agent_connection
-          WHERE workspace_id=? AND participant_id=?`).bind(row.workspace_id,row.participant_id).first();
-        assert(Number.isInteger(account.calls) && account.calls>=1 && account.calls<=20 &&
-          /^\d{4}-\d{2}-\d{2}$/.test(account.call_day),'Incomplete key usage.');
-        await readControl(db,row.workspace_id,{...row,control_version:account.control_version});
+        const {workspace_id,participant_id}=row;
+        const expected_version=await db.prepare(`SELECT control_version FROM web_planning_agent_connection
+          WHERE workspace_id=? AND participant_id=?`).bind(workspace_id,participant_id).first('control_version');
+        // Reconcile source records only. This does not check a live hold.
+        const {checkpoint}=await inspectAgentCustody(db,{workspace_id,participant_id,expected_version},[]);
+        if (checkpoint.allocation==='unallocated') assert.deepEqual(checkpoint,unallocatedKeyCheckpoint,
+          'Require the protected pre-allocation checkpoint before restoring an unassigned connection.');
       }
       const principal=ownerPrincipal(row.workspace_id,row.participant_id);
       const seat=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
@@ -190,12 +192,12 @@ async function verifySources(db) {
 
 // Rebuild derived values only. Never fabricate authority, archival decisions,
 // original-work identity, historical timestamps or lost bodies from counters.
-export async function rebuildBetaUsage(db) {
+export async function rebuildBetaUsage(db,{unallocatedKeyCheckpoint}={}) {
   const before=await auditBetaUsage(db);
   const {ready,owners,measured,work_totals,disclosures,project_totals,...lineage}=before;
   assert.equal(ready,1,'Restore the complete schema first.');
   assert(Object.values(lineage).every(n=>n===0),'Restore the missing source records or lifecycle history first.');
-  await verifySources(db);
+  await verifySources(db,unallocatedKeyCheckpoint);
   if(work_totals||disclosures||project_totals) {
     await db.batch([
       db.prepare(`UPDATE web_planning_beta_work AS w SET head_revision=h.head_revision,recorded_at=h.recorded_at,

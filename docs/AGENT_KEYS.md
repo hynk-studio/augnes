@@ -32,8 +32,9 @@ uses three ephemeral non-extractable WebCrypto keys and real MCP clients.
 `measure` compares the two local recipient paths with the same plan. To
 measure an older registered path, run the candidate's absolute script path
 with `baseline` from the clean base checkout. Count the token exchange
-separately. The project workload reuses a short-lived token. Each broker
-request instead makes a fresh exchange. Node driver CPU, local workerd
+separately. The driver reconnects every recipient after creation and reuses
+a short-lived token across the subsequent workload. Each broker request
+makes a fresh exchange. Node driver CPU, local workerd
 process time where available, D1 row counts and repeated dispatch timings
 are local observations. Cloud billing, service latency and long-term retention
 remain unmeasured.
@@ -192,6 +193,15 @@ with all live keys listed. A missing restriction or mismatched pin gives
 `incomplete`. Unsupported or unverified input gives `unknown`. A broken
 journal or incomplete project restore fails inspection. Test actual ingress
 denial independently. No comparison alone releases a hold.
+
+A first creation may spend one call and reserve the participant before the
+project batch commits. A quiescent original with no seat, controller changes
+or retained project may then have an `unallocated` checkpoint. Preserve it
+independently and compare it in full using
+`rebuildBetaUsage(copy, {unallocatedKeyCheckpoint: original.checkpoint})`.
+Do not infer that state from a restored empty portfolio alone. Reconcile
+the original request before resuming. A new call still counts. An assigned
+binding requires the retained owner and project even at control version zero.
 
 Follow the [backup order](WEB_BETA_LIFECYCLE.md#backup-and-recovery) with
 both key endpoints disabled. Preserve the original selection, operation
