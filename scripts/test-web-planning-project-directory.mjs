@@ -129,36 +129,36 @@ async function checkPrivateOwnerRecipientOrigins(server, owner, material, root) 
 }
 
 const cookiePair = value => value.split(';')[0];
-async function emailLogin(server, provider, email, next = '/') {
-  const prompt = await server.mf.dispatchFetch(publicOrigin + next);
+async function emailLogin(server, provider, email, next = '/', recipient = publicOrigin) {
+  const prompt = await server.mf.dispatchFetch(recipient + next);
   const html = await prompt.text();
   assert.equal(prompt.status, 200, html);
   const action = html.match(/<form method="post" action="(\/auth\/login[^"]*)">/)?.[1];
   assert(action, 'a signed-out participant can use email sign-in from ' + next);
-  const start = await server.mf.dispatchFetch(publicOrigin + action, {
-    method: 'POST', redirect: 'manual', headers: { origin: publicOrigin },
+  const start = await server.mf.dispatchFetch(recipient + action, {
+    method: 'POST', redirect: 'manual', headers: { origin: recipient },
   });
   assert.equal(start.status, 303);
   const challenge = new URL(start.headers.get('location')).searchParams;
   const code = provider.issue(challenge.get('code_challenge'), email);
-  const callback = await server.mf.dispatchFetch(publicOrigin + '/auth/callback?' + new URLSearchParams({ code, state: challenge.get('state') }),
+  const callback = await server.mf.dispatchFetch(recipient + '/auth/callback?' + new URLSearchParams({ code, state: challenge.get('state') }),
     { redirect: 'manual', headers: { cookie: cookiePair(start.headers.getSetCookie()[0]) } });
   assert.equal(callback.status, 303);
   assert.equal(callback.headers.get('location'), next, 'verified email returns to the requested entry');
   return cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
 }
 
-export async function createBetaOwner(server, provider, email = 'new-owner@example.test', entry = '/') {
-  const send = (path, cookie, init = {}) => server.mf.dispatchFetch(publicOrigin + path, { redirect: 'manual', ...init,
+export async function createBetaOwner(server, provider, email = 'new-owner@example.test', entry = '/', recipient = publicOrigin) {
+  const send = (path, cookie, init = {}) => server.mf.dispatchFetch(recipient + path, { redirect: 'manual', ...init,
     headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
-  const login = () => emailLogin(server, provider, email, entry);
+  const login = () => emailLogin(server, provider, email, entry, recipient);
   const session = await login();
   const withCsrf = response => [session, ...response.headers.getSetCookie().map(cookiePair)].join('; ');
   const home = await send(entry, session);
   const join = (await home.text()).match(/<form\b[^>]*action="\/beta\/enroll"[^>]*>[\s\S]*?<\/form>/)?.[0];
   assert(join, 'verified beta owner can explicitly enroll');
   const admitted = await send('/beta/enroll', withCsrf(home), { method: 'POST',
-    headers: { origin: publicOrigin, 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { origin: recipient, 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ csrf: hidden(join, 'csrf') }).toString() });
   assert.equal(admitted.status, 303, await admitted.clone().text());
   async function createProject(name) {
@@ -168,12 +168,12 @@ export async function createBetaOwner(server, provider, email = 'new-owner@examp
     const csrf = chooserHtml.match(/name="csrf-token" content="([^"]+)"/)?.[1];
     assert(csrf, 'project chooser issues a scoped write token');
     const created = await success(await send('/api/projects', withCsrf(chooser), { method: 'POST',
-      headers: { origin: publicOrigin, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+      headers: { origin: recipient, 'x-csrf-token': csrf, 'content-type': 'application/json' },
       body: JSON.stringify(projectInput(name)) }));
     const editor = await send('/?project=' + created.project.project_id, session);
     assert.equal(editor.status, 200);
     const archive = async (archived, expected_version) => success(await send('/api/projects/' + created.project.project_id + '/archive',
-      withCsrf(chooser), { method: 'POST', headers: { origin: publicOrigin, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+      withCsrf(chooser), { method: 'POST', headers: { origin: recipient, 'x-csrf-token': csrf, 'content-type': 'application/json' },
         body: JSON.stringify({ archived, expected_version }) }));
     return { project: created.project, saved: created.saved, email, login, archive, session: { html: await editor.text(), cookies: session } };
   }

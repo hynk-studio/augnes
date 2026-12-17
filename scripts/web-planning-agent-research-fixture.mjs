@@ -10,7 +10,7 @@ import { createBetaOwner, ownerForm } from './test-web-planning-project-director
 import { sessionAt } from './web-planning-first-contributor-checks.mjs';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 
-const origin='https://recipient.example.test', issuer='https://agent-authkit.example.test';
+const issuer='https://agent-authkit.example.test';
 export const scope='augnes:offer augnes:contribute';
 export const collection='/api/agent-applications';
 export const independent='agent_reg_PublicResearchA', successor='agent_reg_PublicResearchB';
@@ -22,12 +22,13 @@ export const feedback=(version,digest,disposition,reason)=>op(version,'review',{
 
 // A real Worker bundle and isolated D1. Issuers, participants and private
 // owner material are synthetic. Never contact a live provider.
-export async function researchFixture(root) {
+export async function researchFixture(root,{origin='https://recipient.example.test',onIssuer}={}) {
   assert(root,'owned_test_root_required');
   const server=await startLocal({root,bindings:{...projectBindings(),PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
     PUBLIC_REQUEST_MODE:'selected-public-request-v1',PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1'}});
   try {
     const provider=fixtureProvider(), issuerFixture=agentOfferFixture(origin,provider);
+    onIssuer?.(issuerFixture.token);
     const recipient=await bundleWebPlanning(path.join(webRoot,'src/recipient-worker.ts'),['workerd']);
     const initial={...server.env,APP_ORIGIN:origin,PUBLIC_PROJECT_REQUEST_ORIGIN:origin,
       PUBLIC_BETA_MODE:'capped-email-v1',BETA_AUTHOR_LIMIT:'1',BETA_ENROLLMENT:'paused',PROJECT_ADMITTED_EMAILS:'[]',
@@ -37,7 +38,7 @@ export async function researchFixture(root) {
     const configure=overrides=>server.setOptions({script:recipient.code,outboundService:issuerFixture.fetch,
       bindings:{...initial,...overrides}});
     await configure({BETA_ENROLLMENT:'open'});
-    const owner=await createBetaOwner(server,provider);
+    const owner=await createBetaOwner(server,provider,undefined,undefined,origin);
     const desk=await owner.createProject('Reporting desk');
     await configure({});
     const publications=[];
