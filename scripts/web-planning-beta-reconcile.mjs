@@ -163,6 +163,7 @@ async function verifySources(db,unallocatedKeyCheckpoint) {
   assert.deepEqual({works,shares},inventory);
   await verifyResearch(db);
   const released=await verifyTransfers(db);
+  let matchedPreallocation=0;
   if(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_owner'").first()) {
     const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,c.connection_key,o.principal_hash,
         EXISTS(SELECT 1 FROM web_planning_beta_projects b WHERE b.workspace_id=c.workspace_id
@@ -176,8 +177,11 @@ async function verifySources(db,unallocatedKeyCheckpoint) {
           WHERE workspace_id=? AND participant_id=?`).bind(workspace_id,participant_id).first('control_version');
         // Reconcile source records only. This does not check a live hold.
         const {checkpoint}=await inspectAgentCustody(db,{workspace_id,participant_id,expected_version},[]);
-        if (checkpoint.allocation==='unallocated') assert.deepEqual(checkpoint,unallocatedKeyCheckpoint,
-          'Require the protected pre-allocation checkpoint before restoring an unassigned connection.');
+        if (checkpoint.allocation==='unallocated') {
+          assert.deepEqual(checkpoint,unallocatedKeyCheckpoint,
+            'Require the protected pre-allocation checkpoint before restoring an unassigned connection.');
+          matchedPreallocation++;
+        }
       }
       const principal=ownerPrincipal(row.workspace_id,row.participant_id);
       const seat=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
@@ -188,6 +192,10 @@ async function verifySources(db,unallocatedKeyCheckpoint) {
     assert.equal(results.filter(row=>row.principal_hash).length,
       await db.prepare('SELECT count(*) AS n FROM web_planning_agent_owner').first('n'),'Missing agent registration');
   }
+  // A missing connection never enters the loop. A supplied checkpoint
+  // must be accounted for exactly once before any repair is permitted.
+  assert.equal(matchedPreallocation,unallocatedKeyCheckpoint===undefined?0:1,
+    'Missing or changed pre-allocation connection.');
 }
 
 // Rebuild derived values only. Never fabricate authority, archival decisions,

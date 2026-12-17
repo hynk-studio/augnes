@@ -341,6 +341,10 @@ async function interruptedCreation() {
       const pinned = { ...p, binding: completed.pin };
       const assigned = (await inspect(copy.server.db, pinned)).checkpoint;
       assert.equal(assigned.allocation, 'assigned');
+      await assert.rejects(
+        rebuildBetaUsage(copy.server.db, { unallocatedKeyCheckpoint: checkpoint }),
+        /Missing or changed pre-allocation/
+      );
       await assert.rejects(inspect(original, pinned), /Missing assigned key project/);
       await assert.rejects(
         rebuildBetaUsage(original, { unallocatedKeyCheckpoint: assigned }),
@@ -351,6 +355,18 @@ async function interruptedCreation() {
       await source.request(projects, { token, status: 503 });
       await source.request(projects, { token, body: creation, status: 503 });
       assert.equal(await source.server.db.prepare('SELECT calls FROM web_planning_agent_connection').first('calls'), 1);
+      await source.configure(null);
+      const lost = await source.server.db
+        .prepare('DELETE FROM web_planning_agent_connection WHERE workspace_id=? AND participant_id=?')
+        .bind(p.workspace_id, id)
+        .run();
+      assert.equal(lost.meta.changes, 1);
+      await assert.rejects(
+        rebuildBetaUsage(source.server.db, { unallocatedKeyCheckpoint: checkpoint }),
+        /Missing or changed pre-allocation/
+      );
+      await nobody(source.server.db);
+      console.log('PASS a missing or already assigned connection cannot consume a pre-allocation checkpoint.');
       console.log(
         'PASS interrupted first creation restored only with exact prior checkpoint. Same participant, 1 to 2 calls, 0 to 1 seat. Assigned owner rejected stale restore.'
       );
