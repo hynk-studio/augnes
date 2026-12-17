@@ -197,7 +197,14 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     assert.deepEqual(empty.projects, []);
     assert(!('create_ref' in empty));
   });
-  let created, revised;
+  let created, revised, secondReceipt;
+  const checkReceipt = (short, full) => {
+    const keys = ['project_id', 'work_id', 'request_key', 'request_fingerprint',
+      'revision', 'predecessor', 'fingerprint', 'recorded_at'];
+    assert.deepEqual(Object.keys(short).sort(), keys.sort());
+    for (const k of keys) assert.deepEqual(short[k], full[k]);
+    assert(Buffer.byteLength(JSON.stringify(short)) < 1024);
+  };
   await session(owner(independent, ['--write', '--participant', participant]), async call => {
     const home = await call('my_projects');
     assert.equal(home.subject.participant_id, participant);
@@ -213,6 +220,14 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     const replay = await call('confirm_operation', confirmation);
     assert(replay.result.replayed);
     assert.deepEqual(replay.result.saved, created);
+    const short = await call('confirm_operation', { ...confirmation, view: 'receipt' });
+    assert.equal(short.outcome, 'saved');
+    assert.equal(short.key, created.request_key);
+    assert.equal(short.result.view, 'receipt');
+    assert.deepEqual(short.result.subject, receipt.result.subject);
+    assert.equal(short.result.replayed, true);
+    assert.deepEqual(short.result.project, { project_id: created.project_id, initial_work_id: created.work_id });
+    checkReceipt(short.result.saved, created);
   });
   await session(owner(independent, ['--write']), async call => {
     const home = await call('my_projects', { q: 'sample', state: 'active' });
@@ -239,12 +254,24 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     const follow = await call('prepare_revision', change);
     const concurrent = await call('prepare_revision', { ...change, judgment: 'Different conclusion.' });
     assert.deepEqual(follow.input.expected, { revision: created.revision, fingerprint: created.fingerprint });
-    const receipt = await call('confirm_operation', { confirmation: follow.confirmation });
+    const approval = { confirmation: follow.confirmation, view: 'receipt' };
+    secondReceipt = await call('confirm_operation', approval);
+    assert.equal(secondReceipt.result.replayed, false);
+    assert.equal(secondReceipt.result.view, 'receipt');
+    assert.equal(secondReceipt.result.subject.participant_id, participant);
+    assert.equal(secondReceipt.key, follow.input.request_key);
+    assert(!('project' in secondReceipt.result));
+    assert(Buffer.byteLength(JSON.stringify(secondReceipt)) < 2048);
+    const receipt = await call('confirm_operation', { confirmation: follow.confirmation, view: 'full' });
     revised = receipt.result.saved;
+    assert(receipt.result.replayed);
+    checkReceipt(secondReceipt.result.saved, revised);
     assert.equal(revised.request_key, follow.input.request_key);
     assert.equal(revised.revision, 2);
     assert.equal(revised.predecessor, created.fingerprint);
-    await call('confirm_operation', { confirmation: concurrent.confirmation }, /409/);
+    const conflict = await call('confirm_operation', { confirmation: concurrent.confirmation, view: 'receipt' }, /409/);
+    assert.equal(conflict.key, concurrent.input.request_key);
+    assert.equal(conflict.outcome, 'unconfirmed');
   });
   const selection = { project_id: created.project_id, work_id: created.work_id };
   await session(owner(successor), async call => {
@@ -252,6 +279,7 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     await call('read_project', selection, /404/);
     await call('read_project', { ...selection, view: 'notes' }, /404/);
     await call('project_history', selection, /404/);
+    await call('project_history', { ...selection, view: 'receipt', request_key: secondReceipt.key }, /404/);
   });
   await enable('read_only');
   await session(owner(independent, ['--write']), async call => {
@@ -262,6 +290,16 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     const history = await call('project_history', selection);
     assert.deepEqual(history.revisions, [created, revised]);
     assert.equal(history.subject.participant_id, participant);
+    const match = await call('project_history', { ...selection, view: 'receipt', request_key: secondReceipt.key });
+    assert.deepEqual(match.revisions, [secondReceipt.result.saved]);
+    assert.equal(match.view, 'receipt');
+    assert.equal(match.subject.participant_id, participant);
+    const receipts = await call('project_history', { ...selection, limit: 1, view: 'receipt' });
+    assert.equal(receipts.next_offset, 1);
+    checkReceipt(receipts.revisions[0], created);
+    assert.equal(receipts.revisions.length, 1);
+    const missing = await call('project_history', { ...selection, view: 'receipt', request_key: randomUUID() });
+    assert.deepEqual(missing.revisions, []);
     const summary = await call('read_project', { ...selection, view: 'notes' });
     assert(!('work_ref' in summary));
     for (const [short, full] of [[summary.original, created], [summary.head, revised]]) {
@@ -287,6 +325,8 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
   console.log('PASS distinct audience, creation replay, same participant, stale revision, project isolation and saved history');
 
   console.log('PASS compact original and current notes, attribution, exact revision binding and single-revision paging');
+  console.log('PASS compact creation and revision receipts, replay, stale key, attribution and fresh history',
+    Buffer.byteLength(JSON.stringify(secondReceipt)), 'bytes');
 
   // Seed valid earlier work directly in disposable D1 to cover a long history
   // without hundreds of synthetic API writes. Read via the real Worker.

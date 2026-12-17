@@ -15,6 +15,21 @@ const saved = (state, key) => state.saved?.request_key === key && Number.isSafeI
   id.safeParse(state.saved.project_id).success && id.safeParse(state.saved.work_id).success &&
   /^sha256:[a-f0-9]{64}$/.test(state.saved.fingerprint);
 
+// The same identifiers are available on acknowledgement and on a fresh
+// history read. A receipt locates the full revision. It cannot replace it.
+function receipt(row) {
+  const { project_id, work_id, request_key, request_fingerprint, revision, predecessor, fingerprint, recorded_at } = row;
+  if (!id.safeParse(request_key).success || !/^sha256:[a-f0-9]{64}$/.test(request_fingerprint) ||
+      !/^sha256:[a-f0-9]{64}$/.test(fingerprint) || !Number.isFinite(Date.parse(recorded_at)))
+    throw new HostError('receipt_mismatch', 'Check the complete history by the original request key.');
+  return { project_id, work_id, request_key, request_fingerprint, revision, predecessor, fingerprint, recorded_at };
+}
+
+export function projectReceipt({ saved, subject, replayed, project }) {
+  return { view: 'receipt', saved: receipt(saved), subject, replayed,
+    ...(project ? { project: { project_id: project.project_id, initial_work_id: project.initial_work_id } } : {}) };
+}
+
 // The complete protocol envelopes can exceed a host's single-result window
 // even for the first revision. Keep both sets of notes and their provenance.
 // Fingerprints identify the full stored revisions, never this projection.
@@ -60,18 +75,21 @@ export function projectTools({ values, tool, request, remember, lookup, referenc
           expected: { revision: head.revision, fingerprint: head.fingerprint } });
       return state;
     });
-  tool('project_history', 'Read full revisions. Set limit to 1 on hosts with limited output. Follow next_offset as offset. Alternatively search the entire history by request_key after a lost response. An empty match is unconfirmed.',
+  tool('project_history', 'Read full revisions or use view "receipt" for identifiers and fingerprints only. Set limit to 1 for short pages. Follow next_offset as offset. Alternatively search by request_key after a lost response. An empty match is unconfirmed.',
     { project_id: id, work_id: id, offset: z.number().int().nonnegative().optional(),
-      limit: z.number().int().positive().optional(), request_key: id.optional() },
-    async ({ project_id, work_id, offset, limit, request_key }) => {
+      limit: z.number().int().positive().optional(), request_key: id.optional(), view: z.enum(['full', 'receipt']).optional() },
+    async ({ project_id, work_id, offset, limit, request_key, view }) => {
       if (request_key && (offset !== undefined || limit !== undefined))
         throw new HostError('choose_one_selector', 'Use a request key alone or select a page with offset and limit.');
       const { revisions, subject } = await request(at(project_id, work_id) + '/history');
       if (!Array.isArray(revisions) || revisions.some((r, i) => r.project_id !== project_id || r.work_id !== work_id ||
           r.revision !== i + 1 || r.predecessor !== (revisions[i - 1]?.fingerprint ?? null)))
         throw new HostError('history_mismatch', 'Check the original project and work.');
-      const page = { subject, total: revisions.length, next_offset: null };
-      if (request_key) return { ...page, revisions: revisions.filter(r => r.request_key === request_key) };
+      const page = (rows, next_offset = null) => ({
+        subject, total: revisions.length, next_offset,
+        ...(view === 'receipt' ? { view, revisions: rows.map(receipt) } : { revisions: rows }),
+      });
+      if (request_key) return page(revisions.filter(r => r.request_key === request_key));
       const start = offset ?? 0;
       let bytes = 0, end = start;
       while (end < revisions.length && end - start < (limit ?? revisions.length)) {
@@ -79,7 +97,7 @@ export function projectTools({ values, tool, request, remember, lookup, referenc
         if (end > start && bytes > 24576) break;
         end++;
       }
-      return { ...page, revisions: revisions.slice(start, end), next_offset: end < revisions.length ? end : null };
+      return page(revisions.slice(start, end), end < revisions.length ? end : null);
     });
   if (!values.write) return;
   tool('prepare_project', 'Preview a new private project using create_ref from my_projects. Confirmation may consume a limited seat. Evidence is reported, never fetched. Each field is at most 500 characters.',
