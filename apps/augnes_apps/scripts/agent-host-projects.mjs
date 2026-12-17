@@ -15,6 +15,18 @@ const saved = (state, key) => state.saved?.request_key === key && Number.isSafeI
   id.safeParse(state.saved.project_id).success && id.safeParse(state.saved.work_id).success &&
   /^sha256:[a-f0-9]{64}$/.test(state.saved.fingerprint);
 
+// The complete protocol envelopes can exceed a host's single-result window
+// even for the first revision. Keep both sets of notes and their provenance.
+// Fingerprints identify the full stored revisions, never this projection.
+function notes(row) {
+  const { project_id, work_id, request_key, revision, predecessor, fingerprint, recorded_at, definition } = row;
+  const sources = row.sources.map(n => ({
+    why_included: n.why_included, bounded_summary: n.bounded_summary, trust_class: n.trust_class,
+    source: n.compatibility_source_ref.external_id, source_ref: n.source_ref, observed_at: n.external_ref.observed_at,
+  }));
+  return { project_id, work_id, request_key, revision, predecessor, fingerprint, recorded_at, definition, sources };
+}
+
 export function projectTools({ values, tool, request, remember, lookup, reference, prepare }) {
   tool('my_projects', 'Reconnect with your project registration. List your private projects. Authenticated reads may consume quota. Follow next as cursor.',
     { ...filters, q: z.string().min(1).max(120).optional() }, async args => {
@@ -25,24 +37,35 @@ export function projectTools({ values, tool, request, remember, lookup, referenc
     });
   tool('list_project_work', 'Find work in this project, including archived work. Follow next as cursor.',
     { project_id: id, ...filters }, ({ project_id, ...args }) => request(at(project_id) + '/works' + query(args)));
-  tool('read_project', 'Recover the original and latest work, evidence, judgments and next steps. Omit work_id for the continuing plan.',
-    { project_id: id, work_id: id.optional() }, async ({ project_id, work_id }) => {
+  tool('read_project', 'Recover the original and latest work, evidence, judgments and next steps. Omit work_id for the continuing plan. Use view "notes" on hosts with limited output. It projects both revisions and omits other revision fields.',
+    { project_id: id, work_id: id.optional(), view: z.enum(['full', 'notes']).optional() },
+    async ({ project_id, work_id, view }) => {
       const state = await request(at(project_id, work_id));
       const { head } = state;
       if (state.project_id !== project_id || head?.project_id !== project_id || !id.safeParse(head.work_id).success ||
           (work_id && work_id !== head.work_id) || !Number.isSafeInteger(head.revision) || head.revision < 1 ||
           !/^sha256:[a-f0-9]{64}$/.test(head.fingerprint))
         throw new HostError('work_mismatch', 'Check the project, work and head with the original recipient.');
+      if (view === 'notes') {
+        const { original } = state;
+        if (original?.project_id !== project_id || original.work_id !== head.work_id || original.revision !== 1 ||
+            (head.revision === 1 && original.fingerprint !== head.fingerprint))
+          throw new HostError('work_mismatch', 'Check the original revision and continuing work.');
+        state.view = view;
+        state.original = notes(original);
+        state.head = notes(head);
+      }
       if (values.write && state.actions.includes('save'))
         state.work_ref = remember('revision', { path: at(project_id, head.work_id),
           expected: { revision: head.revision, fingerprint: head.fingerprint } });
       return state;
     });
-  tool('project_history', 'Read ordered revisions. Follow next_offset as offset. Alternatively search the entire history by request_key after a lost response. An empty match is unconfirmed.',
-    { project_id: id, work_id: id, offset: z.number().int().nonnegative().optional(), request_key: id.optional() },
-    async ({ project_id, work_id, offset, request_key }) => {
-      if (request_key && offset !== undefined)
-        throw new HostError('choose_one_selector', 'Use a request key or a page offset.');
+  tool('project_history', 'Read full revisions. Set limit to 1 on hosts with limited output. Follow next_offset as offset. Alternatively search the entire history by request_key after a lost response. An empty match is unconfirmed.',
+    { project_id: id, work_id: id, offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().positive().optional(), request_key: id.optional() },
+    async ({ project_id, work_id, offset, limit, request_key }) => {
+      if (request_key && (offset !== undefined || limit !== undefined))
+        throw new HostError('choose_one_selector', 'Use a request key alone or select a page with offset and limit.');
       const { revisions, subject } = await request(at(project_id, work_id) + '/history');
       if (!Array.isArray(revisions) || revisions.some((r, i) => r.project_id !== project_id || r.work_id !== work_id ||
           r.revision !== i + 1 || r.predecessor !== (revisions[i - 1]?.fingerprint ?? null)))
@@ -51,7 +74,7 @@ export function projectTools({ values, tool, request, remember, lookup, referenc
       if (request_key) return { ...page, revisions: revisions.filter(r => r.request_key === request_key) };
       const start = offset ?? 0;
       let bytes = 0, end = start;
-      while (end < revisions.length) {
+      while (end < revisions.length && end - start < (limit ?? revisions.length)) {
         bytes += Buffer.byteLength(JSON.stringify(revisions[end]));
         if (end > start && bytes > 24576) break;
         end++;

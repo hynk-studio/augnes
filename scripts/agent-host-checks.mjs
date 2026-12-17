@@ -335,9 +335,18 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     assert.deepEqual(work.head, created);
     assert.deepEqual(work.original, created);
     assert(work.resume && work.work_ref);
+    const compact = await call('read_project', { project_id, view: 'notes' });
+    assert.equal(compact.view, 'notes');
+    assert(compact.work_ref && compact.work_ref !== work.work_ref);
+    assert.deepEqual(compact.actions, work.actions);
+    assert.deepEqual(compact.subject, work.subject);
+    assert.deepEqual(compact.resume, work.resume);
+    assert.deepEqual(compact.original, compact.head);
+    assert(JSON.stringify(compact).length < 12000);
+    assert(JSON.stringify(compact).length < JSON.stringify(work).length / 2);
     const list = await call('list_project_work', { project_id });
     assert.equal(list.items[0].work_id, created.work_id);
-    const change = { ...plan, work_ref: work.work_ref,
+    const change = { ...plan, work_ref: compact.work_ref,
       judgment: 'All six within-group slopes are positive.', next_action: 'Check missing sex labels.' };
     const follow = await call('prepare_revision', change);
     const concurrent = await call('prepare_revision', { ...change, judgment: 'Different conclusion.' });
@@ -353,6 +362,7 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
   await session(owner(successor), async call => {
     assert.deepEqual((await call('my_projects')).projects, []);
     await call('read_project', selection, /404/);
+    await call('read_project', { ...selection, view: 'notes' }, /404/);
     await call('project_history', selection, /404/);
   });
   await enable('read_only');
@@ -364,8 +374,31 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     const history = await call('project_history', selection);
     assert.deepEqual(history.revisions, [created, revised]);
     assert.equal(history.subject.participant_id, participant);
+    const summary = await call('read_project', { ...selection, view: 'notes' });
+    assert(!('work_ref' in summary));
+    for (const [short, full] of [[summary.original, created], [summary.head, revised]]) {
+      for (const field of ['definition', 'work_id', 'project_id', 'request_key', 'revision', 'predecessor', 'fingerprint', 'recorded_at'])
+        assert.deepEqual(short[field], full[field]);
+      assert.equal(short.sources.length, full.sources.length);
+      short.sources.forEach((note, i) => {
+        const source = full.sources[i];
+        assert.equal(note.source, source.compatibility_source_ref.external_id);
+        for (const field of ['why_included', 'bounded_summary', 'trust_class', 'source_ref'])
+          assert.equal(note[field], source[field]);
+      });
+    }
+    const first = await call('project_history', { ...selection, limit: 1 });
+    assert.deepEqual(first.revisions, [created]);
+    assert.equal(first.next_offset, 1);
+    const last = await call('project_history', { ...selection, limit: 1, offset: first.next_offset });
+    assert.deepEqual(last.revisions, [revised]);
+    assert.equal(last.next_offset, null);
+    await call('project_history', { ...selection, limit: 1, request_key: created.request_key }, /choose_one_selector/);
+    await call('project_history', { ...selection, limit: 0 }, /invalid|too_small/i);
   });
   console.log('PASS distinct audience, creation replay, same participant, stale revision, project isolation and saved history');
+
+  console.log('PASS compact original and current notes, attribution, exact revision binding and single-revision paging');
 
   // Seed valid earlier work directly in disposable D1 to cover a long history
   // without hundreds of synthetic API writes. Read via the real Worker.
