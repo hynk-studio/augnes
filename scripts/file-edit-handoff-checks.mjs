@@ -384,6 +384,41 @@ globalThis.fetch = async (...args) => {
       }),
     );
   }
+  // Same filename and original bytes, but only the second request is unanswered.
+  await base.request();
+  await base.withHost(async (call) => {
+    const { items } = await call('list_file_requests', {});
+    assert.deepEqual(
+      items.map((i) => [i.ref.revision, i.request_status]),
+      [
+        [2, 'return_recorded'],
+        [3, undefined],
+        [4, 'unanswered'],
+      ],
+    );
+    assert(!('edit_ref' in (await call('read_exchange_text', selection))));
+    const current = { ...selection, version: 4 };
+    const { edit_ref } = await call('read_exchange_text', current);
+    assert.match(edit_ref, /^[0-9a-f]{16}$/);
+    const check = { ...patch, edit_ref, check_only: true };
+    await call('return_text_edit', { ...selection, ...check }, /edit_ref/);
+    assert.equal((await call('return_text_edit', { ...current, ...check })).outcome, 'unknown');
+  });
+  await invited.withHost(async (call) => {
+    const { items } = await call('list_file_requests', {});
+    assert.equal(items[0].request_status, 'return_recorded');
+    assert(!('edit_ref' in (await call('read_exchange_text', selection))));
+  });
+  const moved = await seed(true);
+  await moved.request();
+  await moved.withHost(async (call) => {
+    const page = await call('list_file_requests', {});
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0].request_status, 'return_closed');
+    assert(!JSON.stringify(page).includes('HIDDEN_'));
+    assert(!('edit_ref' in (await call('read_exchange_text', selection))));
+  });
+  console.log('PASS answered, unanswered and closed request listings and reads');
   const revoked = await seed(true);
   await write(reply, { ...patch, binding: revoked.packet.binding });
   const before = await revoked.run(edit('preview-edit'));

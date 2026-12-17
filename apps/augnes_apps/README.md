@@ -264,6 +264,14 @@ A saved record identifies the return. Reading and verifying its bytes is a
 separate file read. An unknown result leaves the submission unconfirmed.
 The MCP structured result is `{ result: status }`. Its text contains the same
 status JSON as the CLI. Authentication and transport failures return tool errors.
+
+When choosing a new edit, look for `request_status: "unanswered"` on the
+intended request in `list_file_requests`. A visible reply gives its request
+the status `return_recorded`. An invitation that no longer accepts a reply
+and has no visible answer shows `return_closed`. Both remain readable without
+a new edit reference. The status describes the current view. Web still checks
+access and the work version at submission.
+
 For an editable request, ask `read_exchange_text` for the entire file by
 `version` and `filename`. Omit `offset` and `find`. A full read can include an
 `edit_ref` alongside the file digest and save base. Use either of these inputs
