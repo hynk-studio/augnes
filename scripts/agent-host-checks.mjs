@@ -185,6 +185,23 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     assert(!JSON.stringify(wrong).includes(previousPage));
     assert.equal(calls.length, attempts);
     await call('prepare_result', { ...fields, evidence_ref: basis.sha256 }, /evidence_ref/);
+    // An evidence handle is local to the preview. A later reviewer needs
+    // observations and the bound source, even if publication is off.
+    for (const field of ['evidence', 'verification', 'before', 'after', 'uncertainty', 'next_question', 'recheck_when', 'method']) {
+      const input = { ...fields, [field]: field === 'method'
+        ? 'check_' + read.evidence_ref
+        : fields[field] + ' from evidence_ref ' + read.evidence_ref };
+      const failure = await call('prepare_result', input, /temporary_evidence_reference/);
+      assert.equal(failure.field, field);
+      assert(!JSON.stringify(failure).includes(read.evidence_ref));
+      assert(!failure.key && !failure.confirmation && !failure.input);
+    }
+    const citation = 'Pooled result from SHA-256 ' + basis.sha256 + '. ' + fields.evidence;
+    const durable = await call('prepare_result', { ...fields, evidence: citation });
+    assert.equal(durable.input.review.evidence[0].result, citation);
+    assert.deepEqual(durable.input.review.source, { revision: basis.revision, sha256: basis.sha256 });
+    assert.equal(calls.length, attempts);
+    console.log('PASS local evidence handles kept out of review text, unchanged citation and no network request');
     const paged = await call('prepare_result', { ...fields, evidence_ref: part.evidence_ref });
     assert.deepEqual(paged.input.review.source, { revision: basis.revision, sha256: basis.sha256 });
     await call('prepare_result', { ...fields, successor_consent: true }, /consent_not_enabled/);
