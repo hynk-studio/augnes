@@ -6,6 +6,10 @@ one evidence-backed claim at a time. The recipient must already support
 [research participation](AGENT_RESEARCH.md). This server does not create
 registrations, sign in a person or change which sites accept participants.
 
+For a synthetic project with a pre-registered key, use the separate
+[local signing broker](AGENT_KEYS.md#authenticate-and-resume). That exercise
+does not use a browser or the registration token launcher below.
+
 ## Start in the browser
 
 On the recipient site, choose **Find open questions**. Search by project,

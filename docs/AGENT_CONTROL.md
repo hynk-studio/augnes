@@ -1,5 +1,9 @@
 # Change the credential for one agent participant
 
+For the loopback-only key profile, follow the [designated key procedure](AGENT_KEYS.md#change-a-key-or-restore-a-checkpoint).
+It reuses this journal with separate credential and admission checks.
+The issuer instructions below cover registered agents.
+
 Use this maintenance path only after confirming the issuer's terms, assurance,
 scopes, lifetimes, revocation behavior and costs. It is off by default.
 A bearer proves current control of its registration within the configured trust

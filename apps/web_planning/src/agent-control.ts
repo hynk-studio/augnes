@@ -29,17 +29,34 @@ export async function controlSchema(db:Database) {
   return true;
 }
 
+// An independently designated key must stay in its original namespace.
+// A mixed or malformed restore cannot change the authentication adapter.
+export function keyNamespace(key:string) {
+  return /^(augnes-key\/[a-f0-9]{64}\/)[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.exec(key)?.[1]??null;
+}
+function compatible(source:string,target:string) {
+  if (!source.startsWith('augnes-key/') && !target.startsWith('augnes-key/')) return true;
+  const group=keyNamespace(source);
+  return !!group && keyNamespace(target)===group;
+}
+
 export async function readControl(db:Database, workspace:string, owner:Binding) {
-  const {results}=await db.prepare(`SELECT * FROM web_planning_agent_control WHERE ${binding}
-      AND version IS NOT NULL ORDER BY version LIMIT 33`).bind(workspace,owner.participant_id).all<Step>();
-  if (owner.control_version!==results.length || results.length>32) unavailable();
   let current=owner.connection_key;
+  if (!compatible(current,current)) unavailable();
+  // A partially restored key profile may also have an unconfirmed
+  // authorization. Check its source against the generation that made it.
+  const designated=!!keyNamespace(current);
+  const {results:journal}=await db.prepare(`SELECT * FROM web_planning_agent_control WHERE ${binding}
+      ${designated?'':'AND version IS NOT NULL'} ORDER BY version LIMIT 33`).bind(workspace,owner.participant_id).all<Step>();
+  const results=designated?journal.filter(step=>step.version!==null):journal;
+  if (owner.control_version!==results.length || journal.length>32) unavailable();
+  const generations=[current];
   let recovery:string|null=null;
   const used=new Set([current]);
   for (const [i,step] of results.entries()) {
     const key=step.target_key;
     if (step.version!==i+1 || step.expected_version!==i || step.source_key!==current ||
-        !UUID.test(step.operation_id) || !step.confirmed_at || step.confirmed_at>=step.approved_until || !key) unavailable();
+        !UUID.test(step.operation_id) || !step.confirmed_at || step.confirmed_at>=step.approved_until || !key || !compatible(current,key)) unavailable();
     switch(step.action) {
       case 'replace':
       case 'enroll':
@@ -59,13 +76,20 @@ export async function readControl(db:Database, workspace:string, owner:Binding) 
         break;
       default:unavailable();
     }
+    generations.push(current);
+  }
+  if (designated) for (const step of journal) {
+    if (step.version!==null) continue;
+    if (step.source_key!==generations[step.expected_version] || !compatible(current,step.target_key) ||
+        !['replace','enroll'].includes(step.action) || !UUID.test(step.operation_id) ||
+        step.confirmed_at!==null || !Number.isSafeInteger(step.approved_until)) unavailable();
   }
   return {current,recovery};
 }
 
 // A standby or retired key is reserved. It cannot mint a fresh participant,
 // fall back to the original binding or bypass the existing lifetime limits.
-export async function credentialAnchor(db:Database, workspace:string, presented:string) {
+export async function credentialAnchor(db:Database, workspace:string, presented:string, expectedStandby?:string|null) {
   if (!await controlSchema(db)) return {login:presented,participantId:null,controlVersion:null};
   const {results}=await db.prepare(`SELECT participant_id,connection_key,control_version FROM web_planning_agent_connection
     WHERE workspace_id=? AND connection_key=?
@@ -86,7 +110,9 @@ export async function credentialAnchor(db:Database, workspace:string, presented:
   }
   if (results.length!==1) unavailable();
   const owner=results[0];
-  if ((await readControl(db,workspace,owner)).current!==presented) fail('agent_not_admitted',403);
+  const roles=await readControl(db,workspace,owner);
+  if (roles.current!==presented) fail('agent_not_admitted',403);
+  if (expectedStandby!==undefined && roles.recovery!==expectedStandby) unavailable();
   return {login:owner.connection_key,participantId:owner.participant_id,controlVersion:owner.control_version};
 }
 
@@ -139,7 +165,7 @@ export async function confirmControl(db:Database, workspace:string, change:Contr
   const {current,recovery}=await readControl(db,workspace,owner);
   // Also check the source on a target confirmation. A prior authorization
   // cannot clear a subsequent operator hold.
-  if (restricted?.(current)) fail('agent_not_admitted',403);
+  if (!compatible(current,target) || restricted?.(current)) fail('agent_not_admitted',403);
   const receipt=()=>db.prepare('SELECT * FROM web_planning_agent_control WHERE workspace_id=? AND operation_id=?')
     .bind(workspace,op).first<Step>();
   const prior=await receipt();

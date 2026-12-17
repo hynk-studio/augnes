@@ -5,7 +5,7 @@ import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
 import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
 import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
 import { transferReceipt } from '../apps/web_planning/src/agent-succession.ts';
-import { currentCredential } from '../apps/web_planning/src/agent-control.ts';
+import { controlSchema, currentCredential, keyNamespace, readControl } from '../apps/web_planning/src/agent-control.ts';
 import { researchHistory } from '../apps/web_planning/src/agent-research.ts';
 import { researchAvailability, storedAgentRegistration } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { hash } from '../apps/web_planning/src/contract.ts';
@@ -163,11 +163,20 @@ async function verifySources(db) {
   await verifyResearch(db);
   const released=await verifyTransfers(db);
   if(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_owner'").first()) {
-    const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,o.principal_hash,
+    const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,c.connection_key,o.principal_hash,
         EXISTS(SELECT 1 FROM web_planning_beta_projects b WHERE b.workspace_id=c.workspace_id
           AND b.principal_hash=o.principal_hash) AS bound
       FROM web_planning_agent_connection c LEFT JOIN web_planning_agent_owner o USING(workspace_id,participant_id)`).all();
     for(const row of results) {
+      if (row.connection_key.startsWith('augnes-key/')) {
+        assert(keyNamespace(row.connection_key),'Invalid designated key binding.');
+        assert(await controlSchema(db) && row.bound,'Incomplete designated project restore.');
+        const account=await db.prepare(`SELECT control_version,calls,call_day FROM web_planning_agent_connection
+          WHERE workspace_id=? AND participant_id=?`).bind(row.workspace_id,row.participant_id).first();
+        assert(Number.isInteger(account.calls) && account.calls>=1 && account.calls<=20 &&
+          /^\d{4}-\d{2}-\d{2}$/.test(account.call_day),'Incomplete key usage.');
+        await readControl(db,row.workspace_id,{...row,control_version:account.control_version});
+      }
       const principal=ownerPrincipal(row.workspace_id,row.participant_id);
       const seat=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
         .bind(row.workspace_id,principal).first();
