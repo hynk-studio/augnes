@@ -121,9 +121,9 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
     <title>Account overview · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><link rel="alternate" type="application/json" href="${alternate}"></head>
     <body><a class="skip" href="#project-entry">Skip to account overview</a>${workspaceHeader(signout, entry, false, 'account-overview')}
     <main id="project-entry" class="account-overview" tabindex="-1"><h1>Account overview</h1>
+    ${connections ? '<p><a href="/account/connections">Manage assistant connections</a> · Pause, resume or disconnect a client.</p>' : ''}
     ${view.sections.owned?.items.length ? '<p>Open a project name for its continuing plan, when available. Latest activity links to a different work item if it was saved more recently. Open the plan to see checks carried over from earlier revisions.</p>' : ''}
     ${accountUsage(view)}
-    ${connections ? '<p><a href="/account/connections">Manage assistant connections</a></p>' : ''}
     ${current.has('section') ? '<p><a href="/account/overview">View all sections</a></p>' : ''}${content}
     <p><a href="${alternate}" type="application/json">Read this overview as JSON</a></p></main></body></html>`;
 }

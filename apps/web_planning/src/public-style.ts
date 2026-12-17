@@ -172,6 +172,11 @@ export const publicStyle = sharedStyle + `
 
 /* The guide keeps one public route and its setup in the same reading order. */
 .connection-guide { container: guide / inline-size; }
+.connection-mode { display: flex; flex-wrap: wrap; gap: 1.5rem; border-bottom: 1px solid var(--line); }
+.connection-mode a { padding-block: .75rem; text-decoration: none; font-weight: 600; }
+.connection-mode a[aria-current] { color: var(--selected); border-bottom: 3px solid; }
+.connection-mode a:hover { text-decoration: underline; }
+#guide-lead { color: var(--muted); margin-block: 1rem 1.5rem; }
 .connection-layout { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); gap: var(--gap); align-items: start; }
 .connection-paths { display: grid; border-top: 1px solid var(--line); }
 .connection-paths a {
@@ -182,7 +187,7 @@ export const publicStyle = sharedStyle + `
 .connection-paths a:hover { color: var(--link); background: var(--soft); }
 .connection-paths a[aria-current] { color: var(--selected); background: var(--chosen); border-inline-start-color: currentColor; }
 .connection-layout > div { min-width: 0; max-width: 48rem; }
-.connection-layout :is(#connection-status,#copy-status):empty { margin: 0; }
+.connection-layout :is(#connection-status,#copy-status,#return-status):empty { margin: 0; }
 .connection-questions { padding: 0; list-style: none; }
 .connection-questions li { padding: 1rem 0; border-top: 1px solid var(--line); }
 .connection-questions a { display: inline-block; padding: .55rem 0; font: 600 1.05rem/1.5 var(--heading); }
@@ -192,7 +197,10 @@ export const publicStyle = sharedStyle + `
 #connection-options details { margin: .25rem 0; }
 .connection-reference, #host-setup { margin-top: 1.5rem; border-top: 1px solid var(--line); }
 #host-setup { padding-top: 1.25rem; }
-#host { max-width: 24rem; min-height: 44px; }
+#host, #return-task { width: 100%; max-width: 24rem; min-height: 44px; }
+#return-guide .setup-step pre { font: inherit; }
+#return-guide li { margin-bottom: .55rem; }
+#return-guide details { margin: .25rem 0; }
 .setup-step {
   display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .75rem; align-items: center;
   margin-block: 1rem; padding: 1rem; border: 1px solid var(--line); background: var(--sheet);

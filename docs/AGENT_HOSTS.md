@@ -30,6 +30,26 @@ Existing participants can retain access while new admission is paused.
 Check current permissions in the client. [Controlled client observations](INDEPENDENT_HOST_INTEROPERABILITY.md#which-clients-did-what)
 apply only to the tested routes and builds.
 
+### Return to work
+
+Choose **Resume with an assistant** on the home page or **Resume work**
+in the connection guide. This works even after a listing disappears.
+Pick a task and the question you want answered. Review the read-only
+request before copying it into the private client you already trust.
+The guide never opens your private records or sends the request.
+
+| In the guide | Where to check the answer |
+| --- | --- |
+| Research | Start with [your own offers and history](#change-hosts-or-authors). Check the current assignment and actions. A follow-up needs a new offer and permission. |
+| My project | Use the [separate project connection](#resume-a-project-you-own). Compare the continuing plan with the head and next steps. |
+| File review | Reopen the invitation or [private file setup](ASSISTANT_FILE_REVIEW.md). Check the original and the saved return in the same role. |
+| Web account | Sign in and open **Account overview**. Where available, **Manage assistant connections** lets you pause, resume or disconnect a client. A disconnected consent stays closed. Reconnect from the client with new consent. |
+
+For an incomplete reply, keep the original input. Use the research
+`operation_id` or the file or project `request_key` to reconcile the
+record before considering another submission. Check [what each receipt
+proves](INDEPENDENT_HOST_INTEROPERABILITY.md#what-a-connection-interface-should-preserve).
+
 ## Connect
 
 Use a trusted checkout. Install the pinned Node and npm versions from the
