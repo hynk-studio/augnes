@@ -97,6 +97,16 @@ The recipient Worker can also show the studies with the directory disabled.
 Each study links an observation to its annotation and published source.
 The Palmer study also lets an editor [review claims and take them into a project](#review-a-published-study).
 
+**Ways to collaborate** on the public home links to `/explore#collaboration`.
+Choose one of seven examples to compare the two projects' needs, their
+shared result and the decision each project keeps. The selector works
+without JavaScript. Both `/public-entry.json` and `/explore.json` advertise
+`collaboration_guide.html` and `collaboration_guide.json`. The latter points
+to `/explore/collaboration.json`, a read-only `augnes.collaboration-guide.v1`
+document. Match the situation using each pattern's stable `id` and `when`,
+then use `question` to check the fit. These examples are separate from live
+requests. For actual participation, read the current request and its terms.
+
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. An empty workspace offers a first-visit
 question. This browser remembers that choice of presentation for each signed-in

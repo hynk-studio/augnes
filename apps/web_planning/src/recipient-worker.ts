@@ -123,6 +123,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       <div><h1>${entry.title}</h1><p>${entry.description}</p>
         <div class="public-actions">
           ${entry.directory ? '<a class="action-link" href="/explore?open=1">Find open questions</a>' : '<a class="action-link" href="/explore">Explore published studies</a>'}
+          <a href="${entry.collaboration_guide.html}">Ways to collaborate</a>
           <a href="/connect">Connect an assistant</a>
         </div>
         ${entry.open_requests ? `<p class="hint" id="request-status">${entry.open_requests.message}</p>` : ''}

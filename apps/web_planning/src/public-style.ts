@@ -170,6 +170,69 @@ export const publicStyle = sharedStyle + `
 .explore-views a[aria-current] { color: var(--selected); box-shadow: inset 0 -3px; font-weight: 650; }
 .open-question { color: var(--title); font-size: 1.05rem; }
 
+/* The guide is independent of search results. Native radios work without scripts. */
+.collaboration-guide { margin-block: var(--gap); padding-top: var(--inset); border-top: 1px solid var(--line); }
+.collaboration-guide h2 { margin: 0; }
+.collaboration-guide > p { margin: .25rem 0 1.5rem; color: var(--muted); max-width: none; }
+.collaboration-options { display: grid; gap: 0 var(--inset); }
+.collaboration-options label {
+  display: flex; gap: .8rem; align-items: center; min-height: 44px; cursor: pointer;
+  margin: 0; padding: .7rem 1rem; border-top: 1px solid var(--line);
+  font: 400 .94rem/1.4 var(--body); color: var(--muted);
+}
+.collaboration-options label:hover { background: var(--soft); }
+.collaboration-options label:has(:checked) { background: var(--sheet); box-shadow: inset 3px 0 var(--trace); }
+.collaboration-options label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.collaboration-options label strong {
+  display: block; font: 600 1rem/1.5 var(--heading); letter-spacing: -.02em; color: var(--title);
+}
+.public-page .collaboration-options input { margin: 0; accent-color: var(--trace); }
+.collaboration-flow {
+  --a: var(--observation); --b: var(--confirmed);
+  margin: 0; padding: var(--inset); min-width: 0; color: var(--desk-ink); background: var(--well);
+  display: grid; align-content: center; box-shadow: var(--rise);
+}
+.collaboration-options label:has(input:not(:checked)) + figure { display: none; }
+.collaboration-flow figcaption { margin-bottom: 1.25rem; font: 500 .9rem var(--body); color: var(--desk-muted); }
+.collaboration-flow figcaption span { display: none; }
+.project-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+.project-pair > div { border-left: 3px solid var(--a); padding: .2rem .8rem; }
+.project-pair > div + div { border-color: var(--b); }
+.project-pair strong, .shared-result strong {
+  display: block; color: var(--a); font: 600 .92rem/1.4 var(--heading); margin-bottom: .28rem;
+}
+.project-pair > div + div strong { color: var(--b); }
+.shared-result {
+  padding: .9rem 1rem; background: var(--inspected);
+  border: 1px solid var(--desk-line); text-align: center; font: 500 1.13rem/1.45 var(--heading);
+}
+.shared-result strong { color: var(--desk-muted); font: .8rem var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+.project-branches { width: 100%; height: 2.25rem; fill: none; stroke: var(--a); stroke-width: 2; }
+.project-branches path { vector-effect: non-scaling-stroke; }
+.project-branches path + path { stroke: var(--b); }
+.shared-result + .project-branches { transform: scaleY(-1); }
+.collaboration-flow p { margin: 1.35rem 0 0; padding-top: .95rem; border-top: 1px solid var(--desk-line); }
+@supports selector(label:has(:checked)) {
+  @container entry (width < 55rem) {
+    .collaboration-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); column-gap: .5rem; }
+    .collaboration-options label { padding: .6rem .4rem; gap: .45rem; }
+    .collaboration-options label strong { font-size: .91rem; line-height: 1.35; }
+    .collaboration-options label strong + span { display: none; }
+    .collaboration-flow { order: 1; grid-column: 1 / -1; }
+    .collaboration-flow figcaption span { display: block; color: var(--desk-ink); margin-top: .2rem; }
+  }
+  @container entry (min-width: 55rem) {
+    .collaboration-options { grid-template-columns: minmax(19rem, 2fr) minmax(0, 3fr); }
+    .collaboration-options label { grid-column: 1; }
+    .collaboration-flow { grid-column: 2; grid-row: 1 / 8; }
+  }
+}
+@container entry (max-width: 29rem) {
+  .collaboration-flow { padding: .95rem; font-size: .94rem; }
+  .project-pair > div { padding-inline: .5rem; }
+  .shared-result { font-size: 1rem; padding-inline: .5rem; }
+}
+
 /* The guide keeps one public route and its setup in the same reading order. */
 .connection-guide { container: guide / inline-size; }
 .connection-mode { display: flex; flex-wrap: wrap; gap: 1.5rem; border-bottom: 1px solid var(--line); }
@@ -782,6 +845,7 @@ export const publicStyle = sharedStyle + `
   }
   .public-page a:not(.action-link) { text-decoration: underline; }
   .public-page .plot-mode input { appearance: auto; }
+  .project-branches path { stroke: CanvasText; }
   .plot-grid .plot-marks path, .grid-lines, .pooled-fit, .group-fits { stroke: CanvasText; }
   .plot-grid .plot-marks .filled { fill: CanvasText; }
   #review-fits tr[data-related] th, #review-proposals > div[data-related], #edition-preview .editing { outline: 2px dashed Highlight; }

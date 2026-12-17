@@ -10,6 +10,7 @@ import { publicStyle } from './public-style';
 import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirectory } from './project-directory';
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
+import { collaborationGuide, collaborationLinks } from './collaboration-guide';
 import { publicExplore, publicExplorePage } from './public-explore';
 import { connectionGuide, connectionGuidePolicy } from './public-connection-page';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
@@ -48,7 +49,7 @@ export async function publicEntry(env: Environment) {
   const enrollment = enrollmentNotice(env);
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
-    assistant_connections: { url: connectionCatalogPath },
+    assistant_connections: { url: connectionCatalogPath }, collaboration_guide: collaborationLinks,
     title: 'Trace decisions to their evidence.',
     description: 'Check a claim against its source, record your judgment and leave a question for the next person or agent to follow.',
     news_watch: newsWatchDraft,
@@ -74,7 +75,7 @@ function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
 }
 
-const explorePath=(path:string)=>path==='/explore' || path==='/explore.json';
+const explorePath=(path:string)=>path==='/explore' || path==='/explore.json' || path===collaborationLinks.json;
 const campaignParameters = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_term', 'utm_content'];
 
 function publicHtmlQuery(params: URLSearchParams) {
@@ -86,6 +87,10 @@ function publicHtmlQuery(params: URLSearchParams) {
 async function exploreResponse(request:Request,url:URL,env:Environment,recipient:boolean):Promise<Response> {
   if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
   try {
+    if(url.pathname===collaborationLinks.json) {
+      if(url.search)fail('invalid_directory_query',400);
+      return readResponse(request,JSON.stringify(collaborationGuide),'application/json; charset=utf-8');
+    }
     const json = url.pathname === '/explore.json';
     const params = json ? url.searchParams : publicHtmlQuery(url.searchParams);
     const catalogue=await publicExplore(env,params,recipient);
