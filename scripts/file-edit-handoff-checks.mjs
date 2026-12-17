@@ -9,7 +9,10 @@ import { startLocal } from './web-planning-local-runtime.mjs';
 import { participantClient } from './web-planning-participation-checks.mjs';
 import { projectBindings, projectInput, projectOk, projectSession } from './web-planning-project-checks.mjs';
 import { runCanonicalChild, canonicalChildAcceptanceFailure } from './canonical-child-runner.mjs';
-import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from './canonical-test-environment.mjs';
+import {
+  createCanonicalTestResourceRoot,
+  cleanupCanonicalTestResources,
+} from './canonical-test-environment.mjs';
 
 assert(parentPort, 'Run test-file-edit-handoff.mjs to own the test lifecycle.');
 const cancellation = new AbortController();
@@ -39,6 +42,7 @@ const patch = {
   next_action: 'Confirm travel time.',
 };
 const expected = Buffer.from(original.replace(patch.find, patch.replacement));
+const selection = { version: 2, filename: name };
 const edit = (verb, ...args) => [verb, '2', name, reply, ...args];
 let server;
 try {
@@ -166,7 +170,7 @@ globalThis.fetch = async (...args) => {
     }
     // An MCP check makes a network request with the edited bytes. Keep this
     // separate from the file preview which renders the edit locally.
-    async function checkKey(preview) {
+    async function withHost(inspect, drop = false) {
       signal.throwIfAborted();
       const require = createRequire(script);
       const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
@@ -179,35 +183,63 @@ globalThis.fetch = async (...args) => {
             command: process.execPath,
             cwd: root,
             env,
-            args: [path.join(path.dirname(script), 'file-review-stdio.mjs'), setup],
+            args: [
+              ...(drop ? ['--import', lost] : []),
+              path.join(path.dirname(script), 'file-review-stdio.mjs'),
+              setup,
+            ],
             stderr: 'pipe',
           }),
           options,
         );
-        const result = await host.callTool(
-          {
-            name: 'return_text_edit',
-            arguments: {
-              version: 2,
-              filename: name,
-              source_digest: digest(original),
-              save_base: preview.save_base,
-              ...patch,
-              check_only: true,
-            },
-          },
-          undefined,
-          options,
-        );
-        assert(!result.isError);
-        const check = JSON.parse(result.content[0].text);
-        assert.equal(check.operation, 'check');
-        assert.equal(check.outcome, 'unknown');
-        assert.equal(check.request_key, preview.request_key);
-        assert.deepEqual(await history(), initial);
+        return await inspect(async (name, args, refusal) => {
+          const result = await host.callTool({ name, arguments: args }, undefined, options);
+          const text = result.content[0].text;
+          if (refusal) {
+            assert(result.isError);
+            assert.match(text, refusal);
+            return text;
+          }
+          assert(!result.isError, text);
+          return JSON.parse(text);
+        });
       } finally {
         await host.close();
       }
+    }
+    async function checkKey(preview) {
+      const exact = { source_digest: digest(original), save_base: preview.save_base };
+      const full = { ...selection, ...patch, ...exact, check_only: true };
+      const short = await withHost(async (call) => {
+        const read = await call('read_exchange_text', selection);
+        assert.match(read.edit_ref, /^[0-9a-f]{16}$/);
+        assert.equal(read.file.digest, exact.source_digest);
+        assert.deepEqual(read.save_base, exact.save_base);
+        const partial = await call('read_exchange_text', { ...selection, offset: 0 });
+        assert(!('edit_ref' in partial));
+        const compact = { ...selection, ...patch, edit_ref: read.edit_ref, check_only: true };
+        const check = await call('return_text_edit', full);
+        assert.equal(check.operation, 'check');
+        assert.equal(check.outcome, 'unknown');
+        assert.equal(check.request_key, preview.request_key);
+        assert.deepEqual(await call('return_text_edit', compact), check);
+        for (const fields of [
+          {},
+          { source_digest: exact.source_digest },
+          { save_base: exact.save_base },
+          { edit_ref: read.edit_ref, ...exact },
+          { edit_ref: read.edit_ref, source_digest: exact.source_digest },
+        ])
+          await call('return_text_edit', { ...selection, ...patch, ...fields }, /edit_ref/);
+        if (!participant) {
+          await call('return_text_edit', { ...compact, filename: 'other.md' }, /edit_ref/);
+          for (let i = 0; i < 32; i++) await call('read_exchange_text', selection);
+          await call('return_text_edit', compact, /edit_ref/);
+        }
+        assert.deepEqual(await history(), initial);
+        return compact;
+      });
+      await withHost((call) => call('return_text_edit', short, /edit_ref/));
     }
     const target = path.join(root, randomUUID() + '.json');
     const exportArgs = ['export-edit', '2', name, target];
@@ -236,7 +268,20 @@ globalThis.fetch = async (...args) => {
     assert.equal(packet.request.message, 'Clarify the arrival time.');
     assert.equal(packet.request.next_action, participant ? 'Keep the start time.' : '');
     assert.deepEqual(await history(), initial);
-    return { run, history, request, api, setup, grant, packet, initial, exportArgs, target, checkKey };
+    return {
+      run,
+      history,
+      request,
+      api,
+      setup,
+      grant,
+      packet,
+      initial,
+      exportArgs,
+      target,
+      checkKey,
+      withHost,
+    };
   }
   const base = await seed(),
     second = await seed(),
@@ -285,7 +330,17 @@ globalThis.fetch = async (...args) => {
   await base.run(edit('return-edit', preview.confirmation), /closed or already answered/);
   await write(reply, { ...patch, binding: second.packet.binding });
   const observed = await second.run(edit('preview-edit'));
-  await second.request();
+  await second.withHost(async (call) => {
+    const { edit_ref } = await call('read_exchange_text', selection);
+    const compact = { ...selection, ...patch, edit_ref };
+    await second.request();
+    await call('return_text_edit', { ...compact, version: 3 }, /edit_ref/);
+    const stale = await call('return_text_edit', { ...compact, check_only: true });
+    assert.equal(stale.request_key, observed.request_key);
+    assert.equal(stale.outcome, 'unknown');
+    assert.equal(stale.retry_allowed, false);
+    await call('return_text_edit', compact, /refresh_required|409|changed/);
+  });
   await second.run(edit('return-edit', observed.confirmation), /does not match/);
   assert.deepEqual(
     (await second.history()).items.map((i) => i.kind),
@@ -332,9 +387,53 @@ globalThis.fetch = async (...args) => {
   const revoked = await seed(true);
   await write(reply, { ...patch, binding: revoked.packet.binding });
   const before = await revoked.run(edit('preview-edit'));
-  await projectOk(owner, revoked.api + '/participation/revoke', { grant_id: revoked.grant.id });
+  await revoked.withHost(async (call) => {
+    const { edit_ref } = await call('read_exchange_text', selection);
+    await projectOk(owner, revoked.api + '/participation/revoke', { grant_id: revoked.grant.id });
+    await call('return_text_edit', { ...selection, ...patch, edit_ref }, /./);
+  });
   await revoked.run(edit('return-edit', before.confirmation), /./);
   assert.deepEqual(await revoked.history(), revoked.initial);
+  // A lost stdio acknowledgement must keep the same full operation in
+  // the participant journal. A new process recovers only by its durable key.
+  const recovered = await seed(true);
+  await write(reply, { ...patch, binding: recovered.packet.binding });
+  const planned = await recovered.run(edit('preview-edit'));
+  const operation = await recovered.withHost(async (call) => {
+    const { edit_ref } = await call('read_exchange_text', selection);
+    const short = { ...selection, ...patch, edit_ref };
+    const loss = JSON.parse(await call('return_text_edit', short, /unconfirmed/));
+    assert.equal(loss.request_key, planned.request_key);
+    const [journal] = (await readdir(root)).filter((n) =>
+      n.startsWith(path.basename(recovered.setup) + '.review-pending.'),
+    );
+    const retained = JSON.parse(await readFile(path.join(root, journal), 'utf8'));
+    assert.equal(retained.body.request_key, loss.request_key);
+    assert.deepEqual(retained.body.expected, planned.save_base);
+    assert(!JSON.stringify(retained).includes(edit_ref));
+    return short;
+  }, true);
+  await recovered.withHost(async (call) => {
+    const result = await call('lookup_file_return', { request_key: planned.request_key });
+    assert.equal(result.outcome, 'saved');
+    assert.equal(result.artifacts[0].digest, digest(expected));
+    const read = await call('read_exchange_text', { ...selection, version: result.ref.revision });
+    assert(!('edit_ref' in read));
+    assert(!('edit_ref' in (await call('read_exchange_text', selection))));
+    assert.deepEqual(Buffer.from(read.text), expected);
+    await call('return_text_edit', operation, /edit_ref/);
+    const exact = { ...selection, ...patch, source_digest: digest(original), save_base: planned.save_base };
+    const checked = await call('return_text_edit', { ...exact, check_only: true });
+    assert.equal(checked.outcome, 'saved');
+    assert.equal(checked.request_key, planned.request_key);
+  });
+  assert.equal((await recovered.history()).items.length, 2);
+  assert(
+    !(await readdir(root)).some((n) => n.startsWith(path.basename(recovered.setup) + '.review-pending.')),
+  );
+  console.log(
+    'PASS session edit references, exact keys, expiry, stale reads, permission checks and recovery',
+  );
   assert.equal(server.externalRequests(), 0);
 } finally {
   try {
