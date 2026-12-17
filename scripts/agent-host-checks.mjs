@@ -5,6 +5,7 @@ import { independent, successor, grant, feedback, op } from './web-planning-agen
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
 import { calculateFits } from '../apps/web_planning/src/agentic-review-data.mjs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { evidencePage, labeledTable } from '../apps/augnes_apps/scripts/agent-host-evidence.mjs';
 import { recipientFailure } from '../apps/augnes_apps/scripts/agent-host-connection.mjs';
@@ -41,15 +42,43 @@ assert.deepEqual(labeledTable(csv), { format: 'simple-csv', records: [[
 assert.equal(labeledTable('Name\tMass (g)\na\t0123\nb\t0').records[0][1].value, '0123');
 for (const text of ['x,y\na', 'x,x\n1,2', 'x,\n1,2', 'a,b\n"x,y",z', 'x,y\na,1\nb,2,3',
   'x, y\na,b', 'first line\nsecond line', 'x,y\n' + 'a,b\n'.repeat(9)]) assert.equal(labeledTable(text), undefined);
-for (const split of ['\r\n', '🐧', 'é']) {
-  const large = 'b'.repeat(4095) + split + 'x'.repeat(3200);
-  const a = evidencePage(large, 0);
-  const b = evidencePage(large, a.end);
-  assert.equal(a.end, 4095);
+for (const limit of [3072, 4096]) for (const split of ['\r\n', '🐧', 'é']) {
+  const large = 'b'.repeat(limit - 1) + split + 'x'.repeat(limit - 10);
+  const a = evidencePage(large, 0, limit);
+  const b = evidencePage(large, a.end, limit);
+  assert.equal(a.end, limit - 1);
   assert.equal(a.text + b.text, large);
   assert.equal(b.end, Buffer.byteLength(large));
 }
 console.log('PASS literal table cells, ambiguous formats omitted and complete UTF-8 page boundaries');
+async function readPages(call, name, args, expected) {
+  const json = JSON.stringify(expected);
+  const digest = createHash('sha256').update(json).digest('hex');
+  let content = '', page = 'first', next;
+  do {
+    const reply = await call(name, { ...args, page });
+    assert.equal(reply.view, 'json');
+    assert.equal(reply.part.offset, Buffer.byteLength(content));
+    assert.equal(reply.part.bytes, Buffer.byteLength(reply.content));
+    assert(reply.part.bytes > 0 && reply.part.bytes <= 3072);
+    assert.equal(reply.sha256, digest);
+    assert.equal(reply.bytes, Buffer.byteLength(json));
+    assert.equal(reply.version, expected.version);
+    assert.equal(reply.publication_id, expected.publication_id);
+    assert.equal(reply.application_id, expected.application_id);
+    assert(!reply.evidence_ref);
+    content += reply.content;
+    page = reply.part.next;
+    if (page !== null) {
+      assert.match(page, /^[a-f0-9]{16}$/);
+      next ??= page;
+    }
+    assert(content.length <= json.length);
+  } while (page !== null);
+  assert.equal(content, json);
+  assert.deepEqual(JSON.parse(content), expected);
+  return next;
+}
 async function session(config, run) {
   const client = new Client({ name: 'independent-host-check', version: '1' });
   const transport = new StdioClientTransport({ ...config, cwd: root, stderr: 'pipe' });
@@ -226,6 +255,10 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     const current = await call('read_research', publication);
     assert.deepEqual(current.events.at(-1), shared);
     assert.equal(current.result_attribution.participant_id, participant);
+    const next = await readPages(call, 'read_research', publication, current);
+    assert(next);
+    await call('my_applications', { page: next }, /unknown_reference/);
+    await readPages(call, 'my_applications', {}, await call('my_applications'));
   });
   await session(connection(successor, writer), async call => {
     const second = await invite(call);
@@ -233,17 +266,28 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     assert.equal(thread.predecessor, null);
     assert.notEqual(thread.subject.participant_id, participant);
     await fixture.palmer.owner(second, grant(0, basis, digest), 409);
-    await fixture.palmer.owner(second, grant(0, basis, shared.result_digest));
+    // Force a second page with multibyte text, independent of the wording of the example review.
+    const message = 'Check the reported signs. ' + '🐧'.repeat(420);
+    await fixture.palmer.owner(second, { ...grant(0, basis, shared.result_digest), message });
     const handoff = await call('read_research', publication);
     assert.equal(handoff.predecessor.result_digest, shared.result_digest);
     assert.deepEqual(handoff.predecessor.review, shared.review);
+    const next = await readPages(call, 'read_research', publication, handoff);
+    assert(next);
+    await call('read_evidence', { ...publication, version: 1, page: next }, /unknown_reference/);
     const pending = await call('read_evidence', { ...publication, version: 1, page: 'first' });
     assert(!pending.evidence_ref);
+    assert.equal(pending.owner_message, message);
+    await call('read_research', { ...publication, page: pending.part.next }, /unknown_reference/);
     for (const hidden of [participant, first, lostKey, digest, shared.operation_id]) assert(!JSON.stringify(handoff).includes(hidden));
     await fixture.palmer.owner(second, op(1, 'revoke', { message: 'Sharing has ended.' }));
+    const refusal = await call('read_research', { ...publication, page: next }, /page_mismatch/);
+    assert(!JSON.stringify(refusal).includes(shared.result_digest));
+    assert(!('content' in refusal));
     assert.equal((await call('read_research', publication)).predecessor, null);
     await call('read_evidence', { ...publication, version: 1, page: pending.part.next }, /permission_changed/);
   });
+  console.log('PASS complete activity pages, current owner message, distinct cursors and stopped disclosure');
   await session(connection(successor, ['--participant', participant]), call => call('my_applications', {}, /participant_mismatch/));
   await session(connection(independent, [], { exp: 1 }), call => call('my_applications', {}, /401/));
   const before = calls.length;
@@ -271,6 +315,9 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     await fixture.palmer.owner(first, grant(8, basis));
     const start = await call('read_evidence', { ...publication, version: 9, page: 'first' });
     await call('read_evidence', { ...watch, version: 1, page: start.part.next }, /page_mismatch/);
+    const history = await call('read_research', { ...publication, page: 'first' });
+    assert(history.part.next);
+    await call('read_research', { ...watch, page: history.part.next }, /page_mismatch/);
   });
   await session(connection(independent, ['--evidence', tableFile]), async call => {
     const raw = await call('read_evidence', { ...watch, version: 1 });

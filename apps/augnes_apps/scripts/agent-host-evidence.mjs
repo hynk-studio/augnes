@@ -1,11 +1,11 @@
 // Preserve the original UTF-8 bytes. A page may break a long record but
 // never splits a code point. Its offset comes from a local continuation.
-export function evidencePage(content, offset) {
+export function evidencePage(content, offset, limit = 4096) {
   const data = Buffer.from(content);
-  let end = Math.min(offset + 4096, data.length);
+  let end = Math.min(offset + limit, data.length);
   if (end < data.length) {
     const afterLine = data.lastIndexOf(10, end - 1) + 1;
-    if (afterLine >= offset + 2048) end = afterLine;
+    if (afterLine >= offset + limit / 2) end = afterLine;
     else {
       while ((data[end] & 0xc0) === 0x80) end--;
       if (data[end - 1] === 13 && data[end] === 10) end--;
