@@ -422,12 +422,31 @@ if(String(args[0]).endsWith('/resolve')){
     // A fresh process must still inspect/reconcile an unresolved legacy record.
     await rename(pending.path,setup+'.review-pending.json');await peer.client.close();await peer.transport.close();
     peer=await connect('fresh-participant-client');
+    const reopen = filename => peer.client.callTool({ name: 'read_exchange_text', arguments: {
+      version: sent.item.ref.revision, filename: edit.filename, with_original: { request_key: requestKey, filename },
+    } });
+    const both = await reopen(edit.filename);
+    assert(!both.isError, both.content[0].text);
+    const pair = JSON.parse(both.content[0].text);
+    assert.equal(pair.outcome, 'reopened');
+    assert.deepEqual(pair.request.ref, s.event.item.ref);
+    assert.equal(pair.request.message, s.input.brief);
+    assert.equal(pair.request.next_action, s.input.next_action);
+    assert.equal(pair.request.text, read.text);
+    assert.equal(pair.returned.text, read.text.replace(edit.find, edit.replacement));
+    assert.deepEqual(pair.returned.ref, sent.item.ref);
+    assert.equal(pair.returned.next_action, edit.next_action);
+    for (const withheld of ['PRIVATE_', 'download', s.event.item.request_key, s.grant.id, server.env.LOCAL_PARTICIPANT_SESSION])
+      assert(!both.content[0].text.includes(withheld));
+    assert((await reopen('budget-private.txt')).isError);
+    assert.deepEqual((await journals())[0].record,pending.record);
     const legacy=await peer.client.callTool({name:'return_text_edit',arguments:{...edit,replacement:'west ramp',check_only:true}});
     assert(!legacy.isError,legacy.content[0].text);assert.equal(JSON.parse(legacy.content[0].text).outcome,'unknown');
     assert.deepEqual((await journals())[0].record,pending.record);
     assert((await peer.client.callTool({name:'return_text_edit',arguments:edit})).isError);
     assert.deepEqual((await journals())[0].record,pending.record);
     await req(route(s.base,'participation/revoke'),{grant_id:s.grant.id});
+    assert((await reopen(edit.filename)).isError);
     const denied=await peer.client.callTool({name:'lookup_file_return',arguments:{request_key:requestKey}});
     assert(denied.isError);assert.equal(denied.structuredContent,undefined);
     assert.deepEqual((await journals())[0].record,pending.record);

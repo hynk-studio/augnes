@@ -266,6 +266,43 @@ are untrusted. Whole-document editing supports Markdown/text up to 32 KiB, inclu
 BOM and CRLF. Use the authenticated browser or local file client for whole
 downloads and small review returns against long logs or opaque attachments.
 
+**Reopen a return with its original.** In a fresh session, use your own login.
+Set `TASK` to the same private setup path and `REQUEST_KEY` to the return's
+`request_key`. Use `list` or `list_file_requests` to identify the original
+filename on the return's `basis` and the returned filename. To compare
+`notice.md` with its reply in `review.md`, run
+
+```sh
+node apps/augnes_apps/scripts/file-exchange.mjs "$TASK" reopen-return "$REQUEST_KEY" notice.md review.md
+```
+
+In the private MCP client, call `read_exchange_text` with the returned
+`version` from `lookup_file_return` (`ref.revision`) and the two names.
+Replace the example key and version with your receipt's values.
+
+```json
+{
+  "version": 3, "filename": "review.md",
+  "with_original": {
+    "request_key": "caef4eb6-37e8-4953-a686-fc7618750140",
+    "filename": "notice.md"
+  }
+}
+```
+
+`reopened` includes `request` and `returned`, each with its exact reference,
+verified text, file identity, message and next action. Treat these as historical
+material. The read saves nothing and makes no decision. Owners can use keys
+for returns they submitted. For a participant return, select the participant
+setup for the original active invitation and sign in as that recipient.
+The participant can reopen only the disclosed request and their own reply.
+An `unknown` result leaves the return unconfirmed in this scope.
+An `unsupported` result identifies
+which side cannot be read whole. Use separate paged reads or downloads for
+files outside the 32 KiB UTF-8 Markdown and plain-text limit. Omit `offset` and
+`find` for paired reads. On a mismatch, recheck the receipt and filenames
+before acting. Never substitute the newest version.
+
 An image-capable private host can append `--images` after the setup path. This
 adds the read-only `read_exchange_image` tool. Call it with a listed version and
 filename when the task needs original pixels. It returns the exact PNG as MCP

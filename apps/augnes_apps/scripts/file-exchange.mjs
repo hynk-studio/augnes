@@ -221,6 +221,10 @@ async function run() {
     if (args.length !== 1) throw new Error('Use return-status REQUEST_KEY.');
     return client.lookupReturn(args[0]);
   }
+  if (action === 'reopen-return') {
+    if (args.length !== 3) throw new Error('Use reopen-return REQUEST_KEY ORIGINAL_FILENAME RETURNED_FILENAME.');
+    return client.reopenReturn(...args);
+  }
   if(action==='inspect-use' && (args.length===1||args.length===6)){
     const [version,evidenceSetup,evidenceVersion,name,kind,observation]=args;
     const pick=evidenceSetup?await (await openFileTask(evidenceSetup)).evidenceFile(Number(evidenceVersion),name,kind):null;
