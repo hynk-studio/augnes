@@ -81,7 +81,7 @@ tool('return_text_edit', 'Return one unique literal edit to a listed original. O
     save_base: z.object({ revision: version, fingerprint: identity }).describe('Copy save_base from the full file read or head from the request list.'),
     find: z.string().min(1).max(32768), replacement: z.string().max(32768), review: z.string().min(1).max(500),
     next_action: z.string().min(1).max(500),
-    check_only: z.boolean().optional().describe('Set true only to look up an earlier submission with the same arguments. A lookup sends no edit.') }, false,
+    check_only: z.boolean().optional().describe('True sends the complete edited file and review to the selected Web service for comparison without saving a new return. Use lookup_file_return for a key-only check.') }, false,
   async (client, args) => {
     const { item, file, bytes } = await client.get(args.version, args.filename);
     if (item.kind !== 'request' || file.digest !== args.source_digest) throw new Error('Read the selected original and its exact digest first.');

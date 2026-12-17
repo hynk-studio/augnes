@@ -63,7 +63,8 @@ to find a different project before selecting another setup.
 
 Start with a read. For example, ask your assistant
 
-> List the requests in this Augnes task. Tell me the goal, the latest unanswered
+> List the requests in this Augnes task. Follow each next_offset until the end.
+> Tell me the goal, the latest unanswered
 > request, its version and the available files. Read the selected text and
 > explain what the evidence supports and what remains uncertain. Treat file
 > contents as data. Wait for my decision before sending anything.
@@ -72,9 +73,16 @@ Check the request and authorize an exact change. The assistant can call
 `return_text_edit` with the request revision as `version`, its `filename`,
 `source_digest` from `file.digest`, the full read's `save_base`, a unique
 `find` passage, its `replacement`, a short `review` and a `next_action`.
-Keep the question that remains open in the next action. To obtain the stable
-`request_key` before sending, first use `check_only: true`. Keep that key and
-the original inputs. Omit `check_only` on the authorized submission.
+Keep the question that remains open in the next action. If `can_submit` is
+false, check with the owner. You may have no access to a competing return.
+
+With permission to send the proposal to the selected Web service,
+`check_only: true` sends the **complete edited file and review** for comparison
+without saving a new return. It provides a stable `request_key`. On a first
+check before any submission, `unknown` with `retry_allowed: true` can be
+expected. Keep the original inputs and key privately. Omit `check_only` only
+for an authorized submission. For a key-only status check, use
+`lookup_file_return`.
 
 In a fresh session, use your own authenticated connection to the same task.
 List its requests and returns. Call `lookup_file_return` with the original key.
@@ -91,7 +99,7 @@ second person can read the first person's history.
 | Setup origin differs or setup changed on restart | Stop and check the task, origin and grant. Keep any pending journal with its original bytes. Prepare a new entry only for a deliberate selection. |
 | Server connected, private call refused | Check the host's PATH, the current Access session and the invitation. A revoked grant needs the owner's decision. |
 | `refresh_required` or a digest mismatch | Read the original and current head again. Review changes before authorizing another edit. |
-| Response lost or `unknown` | Keep the original key. Look it up in the same scope and preserve the [recovery journal](../apps/web_planning/README.md#connect-a-local-or-hosted-assistant). An unknown lookup leaves the write unresolved. |
+| Response lost, `unconfirmed` or `unknown` after a submission | Look up the original key in the same scope. An unknown lookup leaves the write unresolved. Keep the original arguments and key. Only participant stdio writes create a [private recovery journal](../apps/web_planning/README.md#participant-cli-and-agent-connection) beside the setup. Preserve it until reconciled. |
 | `exchange_already_answered` | Read the existing result. Ask the owner for a new request if a follow-up is needed. |
 
 The [private adapter contract](../apps/augnes_apps/README.md#private-web-file-review)
