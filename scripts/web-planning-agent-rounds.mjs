@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { checkOwnerReview } from './web-planning-agent-review-checks.mjs';
 import { randomUUID } from 'node:crypto';
 import { researchFixture, independent, successor, collection, op, grant, feedback } from './web-planning-agent-research-fixture.mjs';
 import { advanceOwnerClock, ownerFixture, openProject, projects, offerFor } from './web-planning-agent-owner-fixture.mjs';
@@ -399,3 +400,5 @@ try {
   named.check();
   console.log('First limited v1 offer, grant check, replay and readback within one request budget each.');
 } finally { await named.server.close(); }
+
+await checkOwnerReview(path.join(root,'review'));

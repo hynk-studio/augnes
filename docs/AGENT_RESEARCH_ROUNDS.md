@@ -100,6 +100,9 @@ public result link may appear in search.
 | Apply a decision | Save a new revision in the target project, then record its exact `target` through `record_use`. The contributor receives the message without private target fields. |
 | Stop | Disable intake with the current version, withdraw the brief with `POST R/withdraw` and `{"confirm":"withdraw-request"}`, and remove the listing with `POST P/listing`, its current revision, `listing: null` and `confirm: "remove-listing"`. Check outstanding obligations before archive. |
 
+See the [owner response examples](AGENT_RESEARCH_RESPONSES.md) for a review,
+a recorded use and reconciliation after a lost reply.
+
 Each offer is valid for at most seven days and never beyond the publication.
 There is one offer per principal per publication, at most five pending per
 principal, 25 total per request and 25 lifetime in bounded intake per

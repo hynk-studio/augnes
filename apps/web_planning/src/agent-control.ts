@@ -100,13 +100,19 @@ export async function recoveryReadiness(db:Database, workspace:string, participa
   return recovery ? {current,version:owner.control_version} : null;
 }
 
+// A caller that joined the exact connection in its own read can use that
+// generation. Always replay the journal, including the zero-version case.
+export async function credentialAtBinding(db:Database, workspace:string, owner:Binding) {
+  return (await readControl(db,workspace,owner)).current;
+}
+
 export async function currentCredential(db:Database, workspace:string, participant:string, anchor:string) {
   if (!await controlSchema(db)) return anchor;
   const owner=await db.prepare(`SELECT participant_id,connection_key,control_version
     FROM web_planning_agent_connection WHERE ${binding} AND connection_key=?`)
     .bind(workspace,participant,anchor).first<Binding>();
   if (!owner) return unavailable();
-  return (await readControl(db,workspace,owner)).current;
+  return credentialAtBinding(db,workspace,owner);
 }
 
 const unused=`NOT EXISTS (SELECT 1 FROM web_planning_agent_connection WHERE workspace_id=? AND connection_key=?)
