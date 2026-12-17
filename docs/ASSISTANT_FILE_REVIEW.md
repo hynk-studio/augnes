@@ -76,6 +76,14 @@ cannot find the tools, check the profile’s MCP permissions and active tool
 set. If the first read fails, check the service process’s PATH, home and
 private Web access. Select the intended profile again for a fresh session.
 
+If Hermes reports that a new conversation is already too long, check the
+[minimum context requirement](https://hermesagent.com/docs/getting-started/quickstart).
+Hermes 1.0.5 refused our 32,768-token test profile before calling a tool.
+Use a model and server that support at least 64,000 tokens, and set the
+profile to the server’s actual capacity. For example, a supported local
+llama.cpp server can use `--ctx-size 65536` with `model.context_length`
+set to `65536` in Hermes.
+
 ## Return and resume
 
 Start with a read. For example, ask your assistant
