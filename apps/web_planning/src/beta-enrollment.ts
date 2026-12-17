@@ -80,7 +80,11 @@ export async function betaSchemaReady(db:Database):Promise<boolean> {
 }
 
 function enrollmentLimit(env:Environment):number {
-  if (env.BETA_ENROLLMENT !== 'open' || typeof env.BETA_AUTHOR_LIMIT !== 'string' ||
+  return env.BETA_ENROLLMENT==='open' ? authorLimit(env) : 0;
+}
+
+export function authorLimit(env:Environment):number {
+  if (typeof env.BETA_AUTHOR_LIMIT !== 'string' ||
       !/^(?:[1-9][0-9]?|100)$/.test(env.BETA_AUTHOR_LIMIT)) return 0;
   return Number(env.BETA_AUTHOR_LIMIT);
 }

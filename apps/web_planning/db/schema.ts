@@ -180,6 +180,19 @@ export const agentConnection=sqliteTable('web_planning_agent_connection',{
   unique('web_planning_agent_participant').on(t.workspace_id,t.participant_id),
 ]);
 
+// A seat uses the durable participant, never the current issuing registration.
+// The nullable first project remains on the ordinary shared author record.
+export const agentOwner=sqliteTable('web_planning_agent_owner',{
+  workspace_id:text('workspace_id').notNull(),
+  participant_id:text('participant_id').notNull(),
+  principal_hash:text('principal_hash').notNull(),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.participant_id]}),
+  unique('web_planning_agent_seat').on(t.workspace_id,t.principal_hash),
+  foreignKey({columns:[t.workspace_id,t.participant_id],foreignColumns:[agentConnection.workspace_id,agentConnection.participant_id]}),
+  foreignKey({columns:[t.workspace_id,t.principal_hash],foreignColumns:[betaAuthor.workspace_id,betaAuthor.principal_hash]}),
+]);
+
 export const requestApplication=sqliteTable('web_planning_request_application',{
   publication_id:text('publication_id').notNull().references(()=>publicRequest.publication_id),
   application_id:text('application_id').notNull(),

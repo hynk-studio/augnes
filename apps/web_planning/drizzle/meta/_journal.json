@@ -183,6 +183,13 @@
       "when": 1797471809264,
       "tag": "0025_agent_research",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797476176578,
+      "tag": "0026_agent_owner",
+      "breakpoints": true
     }
   ]
 }

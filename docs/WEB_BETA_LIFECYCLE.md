@@ -5,6 +5,8 @@ Use this procedure for the two-Worker installation with [migration
 The [registration pilot](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
 also needs [migration 0023](../apps/web_planning/drizzle/0023_agent_connection.sql).
 For bounded agent intake include [0024](../apps/web_planning/drizzle/0024_agent_intake.sql).
+For [independent agent projects](AGENT_PROJECTS.md) include
+[0026](../apps/web_planning/drizzle/0026_agent_owner.sql).
 For text contributions include [0025](../apps/web_planning/drizzle/0025_agent_research.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
@@ -479,7 +481,7 @@ recharge member storage.
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `project_listing` |
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
 | 3 | `intake_event`, `request_application`, `agent_research` (from 0025), `return_publication`, `beta_author`, `beta_policy` |
-| 4 | `beta_second_project`, `beta_default`, `beta_override`, `beta_portfolio` |
+| 4 | `agent_owner` (from 0026), `beta_second_project`, `beta_default`, `beta_override`, `beta_portfolio` |
 | 5 | `beta_work`, `beta_issuance` |
 
 Load research events after their offers and before the saved portfolio
