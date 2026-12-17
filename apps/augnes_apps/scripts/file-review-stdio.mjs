@@ -62,6 +62,7 @@ function tool(name, description, inputSchema, readOnlyHint, handle, outputSchema
       return { isError: true, content: [{ type: 'text', text: error.code ? 'Private connection unavailable.' : error.message }] };
     }
   });
+  return true;
 }
 tool('list_file_requests', 'Find requests, returns and next actions for the permitted task. For a new edit, choose a request with request_status "unanswered". File bodies are omitted.', { offset:z.number().int().nonnegative().optional() }, true,
   async (client,{offset=0}) => {
@@ -83,7 +84,8 @@ tool('read_exchange_text', 'Read an exact UTF-8 version. Small Markdown and plai
     const { item, file, bytes } = await client.get(args.version, args.filename);
     const state = await client.list();
     const result = { basis: item.ref, file, save_base: state.head, text: decodeExchangeText(bytes, file.name) };
-    if (item.kind === 'request' && requestStatus(client, state, item) === 'unanswered')
+    // Profiles without the return tool cannot use a session edit reference.
+    if (canReturnText && item.kind === 'request' && requestStatus(client, state, item) === 'unanswered')
       result.edit_ref = rememberRead(item, file, state.head);
     return text(result);
   });
@@ -105,7 +107,7 @@ if (option === '--images') tool('read_exchange_image', 'Inspect a listed static 
 tool('lookup_file_return', 'Look up a return in this task by its request_key. Saved reports the stored revision and file manifest. File bytes are not downloaded or verified. Unknown means no matching return was confirmed.', {
   request_key: z.string().uuid().describe('The original return request key from its result, prior exact check or recovery journal.'),
 }, true, async (client, { request_key }) => renderFileReturn(await client.lookupReturn(request_key)), fileReturnOutputSchema);
-tool('return_text_edit', 'Return one unique literal edit to a request. Use edit_ref from its full read or both source_digest and save_base. Omit check_only to submit. An exact check supplies the stable request_key. After a lost response use lookup_file_return with that key. Only outcome "saved" confirms a return.',
+const canReturnText = tool('return_text_edit', 'Return one unique literal edit to a request. Use edit_ref from its full read or both source_digest and save_base. Omit check_only to submit. An exact check supplies the stable request_key. After a lost response use lookup_file_return with that key. Only outcome "saved" confirms a return.',
   { ...file,
     edit_ref: z.string().regex(/^[a-f0-9]{16}$/).optional().describe('Copy the top-level edit_ref from a full read_exchange_text of this request in this session. Omit source_digest and save_base.'),
     source_digest: identity.optional().describe('Without edit_ref, copy file.digest from the selected original file.'),
