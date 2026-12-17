@@ -141,12 +141,12 @@ export function researchTools({ values, evidence, publicRead, request, resource,
       return prepare('offer', path, { publication_fingerprint, offer }, (saved, key) => saved.application?.id === key);
     });
   tool('prepare_result', 'First call read_evidence and copy its evidence_ref. Preview one claim for that edition. Use a lowercase method identifier. Keep consent off unless the author explicitly agreed to this specific disclosure.',
-    { evidence_ref: reference.describe('Copy evidence_ref from the complete read_evidence response. Only the 16-character handle works here.'),
+    { evidence_ref: reference.describe('Copy the 16-character evidence_ref from the complete read_evidence response into this field only. Keep it out of the review text.'),
       category: z.enum(['analysis', 'review', 'rebuttal', 'correction', 'question']),
       method: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
       before: required(2000).describe('State the previous claim or open question in your own words.'),
       after: required(2000).describe('Give your finding for the current owner_message, including requested values and units.'),
-      evidence: paragraph.describe('Identify the observations that support the claim, including their units.'),
+      evidence: paragraph.describe('Give the observations, date and units. The source revision and SHA-256 are attached automatically. Omit evidence_ref here.'),
       verification: paragraph.describe('Explain the check you actually performed and what it showed.'),
       uncertainty: paragraph.describe('Name a concrete limitation or unresolved assumption and how it affects this finding. Avoid placeholders.'),
       next_question: paragraph.describe('What should the next reviewer investigate?'),
@@ -162,6 +162,17 @@ export function researchTools({ values, evidence, publicRead, request, resource,
       if ((successor_consent && !values['permit-successor-consent']) ||
           (publication_consent && !values['permit-publication-consent']))
         throw new HostError('consent_not_enabled', 'Leave disclosure off or obtain specific permission from the contributor.');
+      // A later reader cannot resolve this process-local handle. Match
+      // only the exact one used for this preview, never arbitrary hex IDs.
+      const fields = { method, before, after, evidence, verification, uncertainty, next_question, recheck_when };
+      for (const [field, text] of Object.entries(fields)) {
+        if (text.includes(evidence_ref)) {
+          const error = new HostError('temporary_evidence_reference',
+            'Keep the handle in evidence_ref only. Remove it from the indicated field and preview again. The source revision and SHA-256 are attached automatically.');
+          error.info.field = field;
+          throw error;
+        }
+      }
       const review = validateEvidenceReview({
         format: EVIDENCE_REVIEW_FORMAT, study: basis.study, method, reviewer: null, unit: '',
         source: { revision: basis.revision, sha256: basis.sha256 },
