@@ -17,7 +17,7 @@ async function restrictions(w,owner,current,recovery,input,unallocated) {
     return {coverage:registrations.includes(null)?'unknown':registrations.every(r=>input.includes(r))?'covered':'incomplete'};
   }
   assert(input && typeof input.key_policy==='string','Invalid suspension list.');
-  const p=await parseKeySelection(input.key_policy);
+  const p=await parseKeySelection(input.key_policy,input.key_trial);
   if (!p || !keyNamespace(current)) return {coverage:'unknown'};
   const pin=p.binding;
   assert(!pin || !unallocated,'Missing assigned key project.');

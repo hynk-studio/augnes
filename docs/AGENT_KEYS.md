@@ -1,7 +1,8 @@
 # Resume one private project with a designated key
 
-This disabled experiment runs on a synthetic HTTPS loopback recipient. An
-operator may designate one external participant for one low-risk project.
+This experiment is off by default. The original profile accepts only HTTPS
+on loopback. An operator can separately pin [one private trial service](#pin-one-private-trial-service)
+for one designated participant and one low-risk project.
 On return, proof of continued key control can identify the same participant
 without a human sign-in or third-party issuer. Augnes ownership means
 management of the private project. The record of authority and authorship
@@ -39,8 +40,8 @@ process time where available, D1 row counts and repeated dispatch timings
 are local observations. Cloud billing, service latency and long-term retention
 remain unmeasured.
 
-For the hardware check use a Mac with Secure Enclave, Swift, OpenSSL and
-separately installed, trusted local Pi and OpenClaw packages. The tested CLI
+For the hardware checks use a Mac with Secure Enclave, Swift, OpenSSL and
+a trusted local Pi package. Only the two-host check needs OpenClaw. The tested CLI
 dialects are Pi 1.10.0 and OpenClaw 2026.12.13 with its bundled plugins
 initialized. Set `PI` to the absolute Pi executable and `OPENCLAW` to the
 absolute OpenClaw package directory. Use a new private build directory.
@@ -50,16 +51,44 @@ umask 077
 build=$(mktemp -d)
 xcrun swiftc -module-cache-path "$build/modules" \
   apps/augnes_apps/scripts/agent-key-macos.swift -o "$build/signer"
+```
+
+Choose the check for the profile under review. For the two-host loopback
+check, run the following command.
+
+```sh
 node scripts/test-independent-keys.mjs mac "$build/signer" "$PI" "$OPENCLAW"
 ```
 
-Remove the task's build directory after checking the result. The test uses
+The two-host test uses
 fresh host homes, separate processes, local TLS and a scripted local model
 endpoint. Pi creates the project. OpenClaw discovers it from an empty home,
 checks the original evidence and next action, then saves a second revision.
 Pi reopens it. After recovery OpenClaw checks the participant, project,
 work, head and source again. No real model, existing credential, external
 account or live registration is required.
+
+### Exercise a named recipient locally
+
+With the same Mac build and Pi, run the focused check below. It needs
+OpenSSL 3 on the test PATH. It takes no service address or trust options.
+Remove the task's build directory after the selected check.
+
+```sh
+node scripts/test-independent-keys.mjs mac-trial "$build/signer" "$PI"
+```
+
+The [trial check](../scripts/agent-key-trial.mjs) binds to 127.0.0.1 and
+resolves one synthetic name inside the test process. It uses disposable
+certificates, Secure Enclave profiles, two local D1 stores and a scripted
+model. It checks the original loopback path and requires rejection of a
+different certificate valid for the same name. Pi creates a project.
+The broker client checks read-only access, a refused save and a second
+revision after write access returns. A fresh Pi home must recover both
+revisions without receiving a project ID. The check also withdraws material
+between exchange and read, tests a fresh proof and ends frozen. It measures
+local calls and SQL statements. Remote reachability, billing, certificate
+renewal and recovery between physical devices remain untested.
 
 ### Rehearse recovery on one Mac
 
@@ -91,7 +120,8 @@ from a second computer unmeasured.
 ## Designate and authorize
 
 1. Work only in an isolated recipient with the complete schema through 0028,
-   a single primary origin `https://127.0.0.1:PORT` and a pinned certificate.
+   a single primary origin and a pinned certificate. Use `https://127.0.0.1:PORT`
+   unless the operator has provisioned the private trial below.
    Keep ordinary enrollment paused. Use `BETA_AUTHOR_LIMIT=10` in the
    existing capped beta. The key route admits one participant, one owner,
    one project and an empty publication list. It uses one shared author seat
@@ -138,6 +168,60 @@ const policy = {
    retention are independent. Keep all original records. A dispute or loss
    of every credential requires a freeze. No operator or email override exists.
 
+## Pin one private trial service
+
+Before enrollment, the operator selects the exact origin, verifies the
+service certificate independently and agrees how to end access. Keep the profile
+and trust material outside the host, tool arguments and project. The repository ships
+no active trial binding, listener or deployment. A named service needs its
+own authorization before any real connection.
+
+Use a canonical HTTPS origin with a lowercase ASCII DNS name and an optional
+non-default port. Omit the trailing slash. IP addresses, aliases in the
+recipient configuration, wildcards, paths, user information, query strings
+and fragments are invalid. For this profile use a dedicated self-signed
+server certificate with the exact DNS subject alternative name. From that
+one verified public certificate derive both records in a trusted process.
+
+```js
+import { createHash, X509Certificate } from 'node:crypto';
+const der = new X509Certificate(serviceCertificate).raw;
+const profile = JSON.stringify({ certificate: der.toString('base64'), origin });
+const certificate_sha256 = 'sha256:' + createHash('sha256').update(der).digest('hex');
+const trial = JSON.stringify({ origin, certificate_sha256 });
+```
+
+1. In a fresh private signing directory (0700), store the exact compact
+   UTF-8 bytes of `profile` as `trial.json` (0600, at most 8192 bytes,
+   keys in the order shown, no newline). Use `macTrialClient({directory, executable}, true)`
+   once. Keep the public JWK in the protected designation. The helper binds
+   the new handle to the signed profile and checks it again on each use.
+   Existing local keys cannot be converted. Never copy a TLS private key
+   to the client.
+2. Set the recipient's protected `BETA_AGENT_KEY_TRIAL` to `trial` alongside
+   the separate `BETA_AGENT_KEY_POLICY`. Its origin must match the designation,
+   `APP_ORIGIN` and `PUBLIC_RECIPIENT_ORIGIN`. Leave the legacy origin absent,
+   enrollment paused and management false. Omit the key control window and
+   the other agent registration, intake, project, research, collaboration,
+   control and succession settings. Keep the independent approvals and
+   limits above. The separate exchange store is still required.
+3. Reopen with `const signer = macTrialClient({directory, executable})` and
+   use `withKeyBroker(parent, {signer, participant, write}, run)`. Omit
+   `participant` only on first use. The broker derives both URLs and TLS
+   trust from the signer. It checks the chain, hostname and exact leaf bytes
+   without following redirects. The signer fixes the audience and adds
+   `augnes_service_cert` to the signed assertion. The recipient requires
+   the selected fingerprint and binds grants and the owner to this service.
+   A missing or changed profile cannot redirect the enrolled key.
+4. To end the trial, freeze participation, revoke material, set project
+   access to `none` and suspend every live key. Verify denial and compare the
+   quiescent checkpoint using `{key_policy: JSON.stringify(policy), key_trial: trial}`
+   with the custody reader below. Keep the protected records and project
+   history. Disable issuance, drain in-flight traffic and wait out the
+   proof lifetime and clock uncertainty before retiring the disposable
+   store. Stop on a changed certificate or origin. Replacing either requires
+   a separate decision about identity and retained work.
+
 ## Authenticate and resume
 
 The [broker](../apps/augnes_apps/scripts/agent-key-broker.mjs) uses
@@ -161,19 +245,19 @@ and expirations. Requests share one 40-statement budget across both databases.
 | Resource on the selected origin | Scope | Allowed use |
 | --- | --- | --- |
 | `/api/key-projects` | `augnes:projects` | List, create, read work, inspect history or append to the existing work |
-| `/api/key-connections` | `augnes:manage-connection` | Confirm the single selected control operation during maintenance |
+| `/api/key-connections` | `augnes:manage-connection` | Confirm the selected control operation during loopback maintenance |
 
 The trusted launcher owns [the signer](../apps/augnes_apps/scripts/agent-key-macos.swift),
 the pinned certificate and the profile paths. Create a separate private
-directory (0700) per credential. Use `macClient({directory, executable}, true)`
-once per profile, then omit `true` to reopen it. CryptoKit stores an opaque
-device-bound handle (0600) under `WhenUnlockedThisDeviceOnly`. The helper
+directory (0700) per credential. For loopback use
+`macClient({directory, executable}, true)` once, then omit `true` to reopen it.
+CryptoKit stores an opaque device-bound handle (0600) under `WhenUnlockedThisDeviceOnly`. The helper
 communicates over private streams. No software fallback or biometric prompt
 is requested. Protect the handle like a credential. A process running as the
 same unrestricted user could use it. Keep it outside host access. Separate
 keys on one Mac do not protect against loss of that Mac.
 
-Use `withKeyBroker(parent, {origin, certificate, signer, participant, write},
+For loopback use `withKeyBroker(parent, {origin, certificate, signer, participant, write},
 run)` from a trusted process. Omit `participant` only on first use. Give
 `run`'s temporary relay configuration to one sandboxed host at a time.
 Keep the signer, real home, credential services and network outside the
@@ -193,6 +277,7 @@ model context, logs, screenshots, clipboards and source control.
 
 ## Change a key or restore a checkpoint
 
+Key changes are available only in the original loopback profile.
 Drain writers and retire any previous operation before changing policy.
 Enable `management` separately. Pre-register each new public JWK, then
 set `BETA_AGENT_KEY_CONTROL` to one compact JSON object with `participant_id`,
@@ -211,10 +296,11 @@ Both controls must be clear of applicable holds. The existing
 Check the exact receipt, update the protected generation and role pins, then
 close maintenance. Check previous-key denial and usage before resuming.
 
-For a hold, list both live thumbprints in `suspended`. Keep retired keys
+For a hold, list every live thumbprint in `suspended`. Keep retired keys
 unavailable. On a quiescent copy use `inspectAgentCustody(db, target,
 {key_policy: JSON.stringify(policy)})` with the expected workspace, participant
-and version. Compare the database checkpoint separately from the supplied
+and version. For a trial include the separate `key_trial` as shown above.
+Compare the database checkpoint separately from the supplied
 policy digest. `covered` requires matching designation, generation and roles
 with all live keys listed. A missing restriction or mismatched pin gives
 `incomplete`. Unsupported or unverified input gives `unknown`. A broken

@@ -32,12 +32,17 @@ async function authenticate(form: URLSearchParams, p: KeySelection) {
       maxTokenAge: 60,
     });
     const { iat, exp, jti } = payload;
+    const claims = ['iss', 'sub', 'aud', 'iat', 'exp', 'nbf', 'jti'];
+    if (p.trial) {
+      if (payload.augnes_service_cert !== p.trial.certificate_sha256) return invalid();
+      claims.push('augnes_service_cert');
+    }
     if (
       header.kid !== client ||
       Object.keys(header).some((k) => !['alg', 'kid', 'typ'].includes(k)) ||
       (header.typ !== undefined && header.typ !== 'JWT') ||
       payload.aud !== audience ||
-      Object.keys(payload).some((k) => !['iss', 'sub', 'aud', 'iat', 'exp', 'nbf', 'jti'].includes(k)) ||
+      Object.keys(payload).some((k) => !claims.includes(k)) ||
       typeof iat !== 'number' ||
       !Number.isSafeInteger(iat) ||
       iat > Date.now() / 1000 ||
