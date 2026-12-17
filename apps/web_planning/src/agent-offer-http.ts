@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { credentialAnchor } from './agent-control';
 import { checkAgentConnection, resolveAgentConnection } from './agent-connection';
 import type { Environment } from './access';
 import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentMetadataPath, agentOfferPath, agentOfferPolicy,
@@ -77,11 +78,12 @@ export async function agentOfferResponse(request: Request, env: Environment, url
       withdrawal ? -'/withdraw'.length : research ? -'/research'.length : undefined);
     if (!collection && !UUID.test(publicationId)) fail('not_found', 404);
     if (request.method === 'GET' ? withdrawal : collection || request.method !== 'POST') fail('method_not_allowed', 405);
-    const { registration, login, expiresAt, contributes } = await verifiedRegistration(request, policy);
+    const { registration, login:presented, expiresAt, contributes } = await verifiedRegistration(request, policy);
     if (research && env.BETA_AGENT_RESEARCH !== 'public-review-v1') fail('not_found',404);
     if (research && !contributes) fail('research_scope_required',403);
     const DB = boundedDatabase(env.DB);
     if (!await agentOfferSchemaReady(DB, policy)) fail('agent_offer_migration_required', 503);
+    const login = await credentialAnchor(DB,env.WORKSPACE_ID,presented);
     const context = {env: {...env, DB}, DB};
     const cursor = url.searchParams.get('cursor');
     if (collection && ([...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length > 1 ||
@@ -97,10 +99,11 @@ export async function agentOfferResponse(request: Request, env: Environment, url
       first: collection || !acceptsAgentOffer(policy, publicationId) ? undefined :
         () => firstAgentPublication(context, publicationId, hash(login), body?.publication_fingerprint),
     } : null, withdrawal || research);
-    const applicant = {...context, login, principalHash: hash(login), publicationId, agent};
+    const applicant = {...context, login, principalHash: hash(login), publicationId,
+      agent:presented===login ? agent : {...agent,registrationAtOffer:registration}};
     const includeResearch = collection && contributes && !!await researchAvailability(DB,env).catch(()=>null);
     const state = research ? await researchThread(context,publicationId,{agent:applicant},body) :
-      collection ? await listRegistrationApplications(context, login, agent.participantId, cursor ?? '',includeResearch) :
+      collection ? await listRegistrationApplications(context, login, agent.participantId, cursor ?? '',includeResearch,presented) :
       withdrawal ? await withdrawAgentOffer(applicant, body) :
       request.method === 'GET' ? await applicationStatus(applicant) : await submitApplication(applicant, body);
     const index = 'items' in state && includeResearch
@@ -114,9 +117,12 @@ export async function agentOfferResponse(request: Request, env: Environment, url
     const subject = { kind: 'registered_agent', ...attribution,
       executor: { host: 'unknown', model: 'unknown', controller: 'unknown' },
       authority: { basis, scope: research || index ? agentOfferScope+' '+resultScope : agentOfferScope, user_delegation: 'not_used' } };
+    // A collection can span several credentials. Preserve participant
+    // attribution without crediting old results to today's registration.
+    const credit = presented===login ? attribution : {participant_id:agent.participantId,authentication:null};
     const hasOffers = 'items' in state ? state.items.length > 0 : 'application' in state ? !!state.application : true;
-    return Response.json({ ...state, ...(index ? {items:index}:{}), subject, offer_attribution: hasOffers ? attribution : null,
-      ...(research && 'events' in state && state.events.some(e=>e.kind==='result') ? {result_attribution:attribution} : {}) },
+    return Response.json({ ...state, ...(index ? {items:index}:{}), subject, offer_attribution: hasOffers ? credit : null,
+      ...(research && 'events' in state && state.events.some(e=>e.kind==='result') ? {result_attribution:credit} : {}) },
       { headers: responseHeaders });
   } catch (error) {
     const status = error instanceof Refusal ? error.status : 503;

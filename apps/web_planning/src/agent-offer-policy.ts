@@ -38,6 +38,9 @@ function parseIntake(raw: string): AgentIntake | null {
 }
 
 export function agentOfferPolicy(env: Environment) {
+  // A maintenance binding also suspends discovery and ordinary bearer access
+  // if it is malformed. Clearing it cannot reactivate retired credentials.
+  if (env.BETA_AGENT_CONTROL!==undefined) return null;
   const issuer = env.WORKOS_AGENT_ISSUER;
   const registration = env.BETA_AGENT_REGISTRATION;
   if (!emailApplicantMode(env) || !workspaceConfigured(env) || !issuer) return null;

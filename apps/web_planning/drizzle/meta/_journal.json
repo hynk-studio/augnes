@@ -190,6 +190,13 @@
       "when": 1797476176578,
       "tag": "0026_agent_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797477212535,
+      "tag": "0027_agent_control",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { requireScope, type Access, type ApplicationSubject, type Environment } from './access';
 import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentOfferPolicy, researchAvailability, storedAgentRegistration } from './agent-offer-policy';
+import { controlSchema, currentCredential } from './agent-control';
 import { requireCurrentToken } from './agent-connection';
 import { canonical, canonicalBytes, fail, hash, type WorkRef } from './contract';
 import { ownerPublication, publications, publicationScopeValues, type listRegistrationApplications } from './request-applications';
@@ -65,7 +66,7 @@ async function loadThread(s:Store, pub:string, who:Principal, metered:number) {
     .bind(...publicationScopeValues(s.env),pub,...values).first<Thread>();
   if (!t)fail('research_unavailable',404);
   if (!storedAgentRegistration(t.applicant_login) || hash(t.applicant_login)!==t.applicant_hash)fail('research_integrity',503);
-  return t;
+  return {...t,credential:await currentCredential(s.DB,t.workspace_id,t.participant_id,t.applicant_login)};
 }
 
 type Binding=Pick<Thread,'workspace_id'|'project_id'|'publication_id'|'application_id'|'applicant_hash'|
@@ -135,11 +136,12 @@ const predecessorTable=`web_planning_agent_research e JOIN web_planning_request_
 const predecessorValues=(t:Thread)=>[t.workspace_id,t.project_id,t.publication_id,t.material_fingerprint,t.participant_id,t.application_id];
 
 async function predecessors(s:Store,t:Thread) {
-  const {results}=await s.DB.prepare(`SELECT e.result_digest AS digest,b.applicant_login,
+  const registration=await controlSchema(s.DB)?'b.agent_registration_at_offer':'NULL';
+  const {results}=await s.DB.prepare(`SELECT e.result_digest AS digest,b.applicant_login,${registration} AS offered_by,
     substr(json_extract(e.payload,'$.review.claims[0].after'),1,160) AS summary
     FROM ${predecessorTable} WHERE ${predecessorFilter} ORDER BY e.recorded_at DESC,e.result_digest LIMIT 75`)
-    .bind(...predecessorValues(t)).all<{digest:string;applicant_login:string;summary:string}>();
-  return results.map(({digest,applicant_login,summary})=>({digest,applicant:storedAgentRegistration(applicant_login),summary}));
+    .bind(...predecessorValues(t)).all<{digest:string;applicant_login:string;offered_by:string|null;summary:string}>();
+  return results.map(({digest,applicant_login,offered_by,summary})=>({digest,applicant:offered_by??storedAgentRegistration(applicant_login),summary}));
 }
 
 async function sharedReview(s:Store,t:Thread,digest:string,version:number) {
@@ -164,17 +166,18 @@ async function sharedReview(s:Store,t:Thread,digest:string,version:number) {
 
 // Admission is a property of this connection and request today. It is never
 // inferred from an offer, an earlier permission or a matching display label.
-function eligible(s:Store,t:Thread) {
-  const policy=agentOfferPolicy(s.env), id=storedAgentRegistration(t.applicant_login);
+function eligible(s:Store,t:AdmittedThread) {
+  const policy=agentOfferPolicy(s.env), id=storedAgentRegistration(t.credential);
   return !!(policy && id && admitsRegistration(policy,id) && acceptsAgentOffer(policy,t.publication_id)
-    && t.applicant_login===agentApplicantKey(policy.issuer,id));
+    && t.credential===agentApplicantKey(policy.issuer,id));
 }
 
 const applicationMatch=`p.workspace_id=? AND p.project_id=? AND p.work_id=? AND p.issuer_hash=?
   AND p.publication_id=? AND a.application_id=? AND a.agent_participant_id=? AND a.applicant_hash=?
   AND a.applicant_login=? AND p.material_fingerprint=? AND a.material_fingerprint=p.material_fingerprint
   AND a.grant_id IS NULL AND a.decision IS NOT 'approved' AND ${verifiedConnection} AND ${projectOwner}`;
-function viewState(s:Store,t:Thread,events:ResearchEvent[]) {
+type AdmittedThread=Awaited<ReturnType<typeof loadThread>>;
+function viewState(s:Store,t:AdmittedThread,events:ResearchEvent[]) {
   const permitted=eligible(s,t) && !!t.active;
   // Check room for one complete result as well as the permission itself.
   // Each append checks current usage again. No storage is preallocated.
@@ -183,7 +186,7 @@ function viewState(s:Store,t:Thread,events:ResearchEvent[]) {
     permitted && room, !!t.writable, room);
 }
 
-async function appendEvent(s:Store,t:Thread,who:Principal,events:ResearchEvent[],input:ResearchInput) {
+async function appendEvent(s:Store,t:AdmittedThread,who:Principal,events:ResearchEvent[],input:ResearchInput) {
   const prior=events.find(e=>e.operation_id===input.operation_id);
   const same=async () => {
     const stored=await s.DB.prepare(`SELECT operation_digest FROM web_planning_agent_research

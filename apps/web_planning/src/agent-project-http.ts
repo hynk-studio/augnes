@@ -1,4 +1,5 @@
 import type { Environment } from './access';
+import { credentialAnchor } from './agent-control';
 import { checkAgentConnection, resolveAgentConnection } from './agent-connection';
 import { verifiedRegistration, registrationMetadata } from './agent-offer-http';
 import { firstConnectionAvailable } from './agent-offer-policy';
@@ -36,10 +37,11 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
         eligibility:policy.eligible==='limited'?'limited':'selected', first_connection:policy.mode==='open' &&
           ready.metered && ready.vacancy && await firstConnectionAvailable(DB,workspace,policy.intake)}, {headers});
     }
-    const {registration,login,expiresAt} = await verifiedRegistration(request,policy.verification,projectScope);
+    const {registration,login:presented,expiresAt} = await verifiedRegistration(request,policy.verification,projectScope);
     if (policy.eligible!=='limited' && !policy.eligible.includes(registration)) fail('agent_not_admitted',403);
     const ready = await projectAvailability(DB,policy,workspace);
     if (!ready) fail('agent_projects_migration_required',503);
+    const login = await credentialAnchor(DB,workspace,presented);
     const post = request.method==='POST';
     const create = collection && post;
     if (post && (policy.mode==='read_only' || create && policy.mode!=='open')) fail('agent_projects_paused',403);

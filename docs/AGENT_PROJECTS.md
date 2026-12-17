@@ -97,7 +97,8 @@ registration may leave work inaccessible. Retain the original attribution.
 
 1. On an isolated copy, stop both writers and rehearse the
    [backup and restore procedure](WEB_BETA_LIFECYCLE.md#backup-and-recovery).
-   Apply the ordered ledger through 0026. Existing assignments are unchanged.
+   Apply the ordered ledger through 0026 for ownership. For registration
+   changes also follow [credential recovery](AGENT_CONTROL.md) through 0027.
    Restore `agent_owner` after connections and author seats. Compare each
    participant, derived owner key, initial work, retained history and quota.
    A seat cannot be recreated from a display name or a project title.

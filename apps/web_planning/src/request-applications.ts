@@ -69,7 +69,7 @@ interface ApplicationRow {
   application_id:string; applicant_login:string; applicant_hash:string; offer:string; body_fingerprint:string;
   created_at:string; expires:number; decision:'approved'|'declined'|null; decision_operation_id:string|null;
   decision_fingerprint:string|null; grant_id:string|null; invalidated_at:string|null; source_live:number; grant_active:number;
-  owner_interested?:number; agent_participant_id?:string|null;
+  owner_interested?:number; agent_participant_id?:string|null; agent_registration_at_offer?:string|null;
 }
 const applicationAvailability = `EXISTS(SELECT 1 FROM live l WHERE l.publication_id=p.publication_id
   AND l.material_fingerprint=a.material_fingerprint) AS source_live,
@@ -96,7 +96,7 @@ function applicantView(env:Environment,row:ApplicantState) {
 }
 function ownerView(env:Environment,row:ApplicationRow) {
   const agent = storedAgentRegistration(row.applicant_login);
-  return {...applicantView(env,row),applicant:agent ?? row.applicant_login,...(agent ? {applicant_kind:'agent_registration'} : {}),offer:row.offer,created_at:row.created_at,
+  return {...applicantView(env,row),applicant:agent ? row.agent_registration_at_offer ?? agent : row.applicant_login,...(agent ? {applicant_kind:'agent_registration'} : {}),offer:row.offer,created_at:row.created_at,
     decision_operation_id:row.decision_operation_id,grant_id:row.grant_id};
 }
 function identifier(value:unknown):string {
@@ -175,10 +175,10 @@ export async function withdrawAgentOffer(s:ApplicationSubject, input:Input) {
   return applicantResult(s,saved);
 }
 
-export async function listRegistrationApplications(s:Context, registrationLogin:string, participantId:string, cursor:string, research=false) {
+export async function listRegistrationApplications(s:Context, registrationLogin:string, participantId:string, cursor:string, research=false, presented=registrationLogin) {
   const policy=agentOfferPolicy(s.env);
-  const id=storedAgentRegistration(registrationLogin);
-  if (!policy || !admitsRegistration(policy,id) || registrationLogin!==agentApplicantKey(policy.issuer,id)) fail('agent_not_admitted',403);
+  const id=storedAgentRegistration(presented);
+  if (!policy || !admitsRegistration(policy,id) || presented!==agentApplicantKey(policy.issuer,id)) fail('agent_not_admitted',403);
   await requireApplications(s);
   const ownerScope=await applicantProject(s);
   // One offer per (publication, applicant). The current beta owner and the
@@ -238,15 +238,16 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
   if(storedAgentRegistration(s.login) && (!agent || !published.intake.agent))fail('application_unavailable',409);
   // Email installations can still operate without the optional connection table.
   const limited=agent && agentOfferPolicy(s.env)?.intake;
-  const attribution=agent ? ',agent_participant_id' : '';
+  const proof=agent?.registrationAtOffer;
+  const attribution=agent ? ',agent_participant_id'+(proof?',agent_registration_at_offer':'') : '';
   const binding=agent ? ` AND ${now}<? AND EXISTS (
     SELECT 1 FROM web_planning_agent_connection WHERE ${connectionMatch})` : '';
   await s.DB.prepare(`${publications} INSERT INTO web_planning_request_application
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires${attribution})
-    SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})${agent?',?':''}
+    SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})${agent?',?':''}${proof?',?':''}
     FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient IS NOT ?
       AND ${capacity}${ownerScope}${binding}${limited ? ` AND ${lifetimeCapacity}` : ''} ON CONFLICT DO NOTHING`)
-    .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),...(agent?[agent.participantId]:[]),
+    .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),...(agent?[agent.participantId]:[]),...(proof?[proof]:[]),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash,
       ...(agent ? [agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId] : []),...(limited?[s.principalHash]:[])).run();
   if(agent)requireCurrentToken(agent.expiresAt);

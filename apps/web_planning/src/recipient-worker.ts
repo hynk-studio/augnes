@@ -16,6 +16,7 @@ import { exploreSearch } from './public-explore';
 import { otherStudies, workbench } from './public-research';
 import { isDocumentRequest, localSetup, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { boundedDatabase } from './store';
+import { agentControlResponse } from './agent-control-http';
 import { agentProjectsResponse } from './agent-project-http';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
@@ -230,6 +231,8 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if (participant) return participant;
   const account = await accountMcpResponse(request, env, url);
   if (account) return account;
+  const control = await agentControlResponse(request, env, url);
+  if (control) return control;
   const projects = await agentProjectsResponse(request, env, url);
   if (projects) return projects;
   const agent = await agentOfferResponse(request, env, url);
