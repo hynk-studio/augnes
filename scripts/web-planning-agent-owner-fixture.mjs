@@ -30,9 +30,9 @@ export async function ownerFixture(root) {
   const intake={mode:'open',publications:[palmer.id,watch.id],max_participants:4,
     daily_calls:420,daily_calls_per_participant:210,suspended:[]};
   const owners={mode:'open',eligible:'limited',max_owners:3,max_projects:2};
-  const enable=(options={},overrides={},limits={})=>configure({BETA_AUTHOR_LIMIT:'4',
+  const enable=(options={},overrides={},limits={},script)=>configure({BETA_AUTHOR_LIMIT:'4',
     BETA_AGENT_INTAKE:JSON.stringify({...intake,...overrides}),
-    BETA_AGENT_PROJECTS:JSON.stringify({...owners,...limits}),...options});
+    BETA_AGENT_PROJECTS:JSON.stringify({...owners,...limits}),...options},script);
   const owner=(sub=independent,options={})=>agent(sub,{aud:origin+projects,scope:'augnes:projects',...options});
   return {...fixture,enable,owner};
 }

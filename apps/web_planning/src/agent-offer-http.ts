@@ -4,6 +4,7 @@ import { checkAgentConnection, resolveAgentConnection } from './agent-connection
 import type { Environment } from './access';
 import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentMetadataPath, agentOfferPath, agentOfferPolicy,
   agentOfferSchemaReady, agentOfferScope, researchAvailability, resultScope } from './agent-offer-policy';
+import { collaborationMode } from './agent-round-policy';
 import { fail, hash, Refusal, UUID } from './contract';
 import { readJsonBody } from './handler';
 import { researchIndex, researchThread } from './agent-research';
@@ -91,7 +92,10 @@ export async function agentOfferResponse(request: Request, env: Environment, url
     const body = request.method === 'POST' ? await readJsonBody(request, research ? 32_768 : 8192) : undefined;
     if (request.method === 'POST' && policy.intake?.mode === 'read_only') fail('agent_not_admitted', 403);
     if (policy.intake && request.method === 'POST' && !withdrawal && !research) {
-      if (!acceptsAgentOffer(policy, publicationId)) fail('agent_not_admitted', 403);
+      if (!acceptsAgentOffer(policy, publicationId) && (collaborationMode(env)!=='public-text-v1' ||
+          !await DB.prepare(`SELECT 1 FROM web_planning_public_request WHERE workspace_id=? AND publication_id=?
+            AND json_extract(material,'$.authentication')='registered_agent'`).bind(env.WORKSPACE_ID,publicationId).first()))
+        fail('agent_not_admitted', 403);
       validateApplication(body);
     }
     const agent = await resolveAgentConnection(context.env, login, expiresAt, policy.intake ? {

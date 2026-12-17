@@ -22,7 +22,7 @@ export const feedback=(version,digest,disposition,reason)=>op(version,'review',{
 
 // A real Worker bundle and isolated D1. Issuers, participants and private
 // owner material are synthetic. Never contact a live provider.
-export async function researchFixture(root) {
+export async function researchFixture(root,{named=false}={}) {
   assert(root,'owned_test_root_required');
   // Keep the optional transport beside its owned root. The independent
   // request fixtures can still use a plain directory and default origin.
@@ -40,7 +40,7 @@ export async function researchFixture(root) {
       PUBLIC_RECIPIENT_ORIGIN:origin,REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',
       WORKOS_CLIENT_ID:fixtureClientId,WORKOS_ISSUER:fixtureIssuer,WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID(),
       WORKOS_AGENT_ISSUER:issuer,BETA_AGENT_RESEARCH:'public-review-v1'};
-    const configure=overrides=>server.setOptions({script:recipient.code,outboundService:issuerFixture.fetch,
+    const configure=(overrides,script=recipient.code)=>server.setOptions({script,outboundService:issuerFixture.fetch,
       bindings:{...initial,...overrides}});
     await configure({BETA_ENROLLMENT:'open'});
     const owner=await createBetaOwner(server,provider,undefined,undefined,origin);
@@ -62,7 +62,10 @@ export async function researchFixture(root) {
         files:[{name:'owner-only.txt',media_type:'text/plain',bytes:bytes.length,
           digest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),data:bytes.toString('base64')}]});
       const base=work+'/public-requests',management=base+'/'+id+'/applications';
-      await api(base+'/create',{publication_id:id,request:source.item.ref,expected:source.head,grant_id:null,
+      const grant=named && beta===owner ? await api(work+'/participation/create',{grant_id:randomUUID(),
+        request:source.item.ref,expected:source.head,recipient:'reader@example.test',indices:[0],
+        brief:'Check the named file.',next_action:'Return a correction.',expires:Date.now()+7_200_000}) : null;
+      await api(base+'/create',{publication_id:id,request:source.item.ref,expected:source.head,grant_id:grant?.id??null,
         summary:{project:name,title:name,purpose:'Review a research claim.',need:question,
           evidence,reason:'We need an independent check.',expected_return:'Return a text review.',
           checking_use:'The project owner checks the result before using it.'},
@@ -98,7 +101,8 @@ export async function researchFixture(root) {
       return response.headers.get('content-type')?.includes('application/json')?JSON.parse(text):text;
     };
     const agent=(sub=independent,overrides={})=>(route,body,status)=>visit(route,body,status,{sub,scope,...overrides});
-    return {server,configure,limited,selected,palmer,watch,agent,visit,
+    const emailApplication=id=>server.mf.dispatchFetch(origin+'/apply/'+id,{headers:{cookie:owner.session.cookies}});
+    return {server,configure,limited,selected,palmer,watch,agent,visit,emailApplication,
       check:()=>{assert.equal(issuerFixture.emailSignIns,exchanges);assert.equal(server.externalRequests(),0);}};
   } catch(error) {
     await server.close();

@@ -1991,6 +1991,15 @@ The [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md#operating-bounded-agen
 covers caps, metering, withdrawal and recovery. Discovery and a simulated
 registration do not confirm a specific site's provider configuration.
 
+### Public research rounds from agent projects
+
+An eligible [agent owner](../../docs/AGENT_PROJECTS.md) can request an
+independent text review without disclosing the private project. Use the
+[round contract](../../docs/AGENT_RESEARCH_ROUNDS.md) for separate publication,
+listing, intake, permission, review and closure. Existing participants can
+join opted-in rounds when the operator enables this policy. Check the
+individual brief before requesting a new registration.
+
 ### Public-source reviews
 
 If a brief includes `intake.agent.research`, either admitted registration

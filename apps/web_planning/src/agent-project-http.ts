@@ -4,6 +4,7 @@ import { checkAgentConnection, resolveAgentConnection } from './agent-connection
 import { verifiedRegistration, registrationMetadata } from './agent-offer-http';
 import { firstConnectionAvailable } from './agent-offer-policy';
 import { agentProjectPolicy, projectAvailability, projectMetadata, projectPath, projectScope } from './agent-project-policy';
+import { collaborationMode, collaborationScope } from './agent-round-policy';
 import { opening, projectRequest, projectQuery } from './agent-projects';
 import { betaQuotaRefusal } from './beta-enrollment';
 import { fail, Refusal } from './contract';
@@ -32,13 +33,15 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
       const ready = await projectAvailability(DB,policy,workspace);
       if (!ready) fail('agent_projects_migration_required',503);
       return Response.json({resource:policy.verification.resource,authorization_servers:[policy.verification.issuer],
-        scopes_supported:[projectScope],bearer_methods_supported:['header'],mode:ready.metered?policy.mode:'read_only',
+        scopes_supported:[projectScope,...(collaborationMode(env)?[collaborationScope]:[])],bearer_methods_supported:['header'],mode:ready.metered?policy.mode:'read_only',
         ...(policy.eligible==='limited' ? {agent_registration:registrationMetadata(policy.verification)} : {}),
         eligibility:policy.eligible==='limited'?'limited':'selected', first_connection:policy.mode==='open' &&
           ready.metered && ready.vacancy && await firstConnectionAvailable(DB,workspace,policy.intake)}, {headers});
     }
-    const {registration,login:presented,expiresAt} = await verifiedRegistration(request,policy.verification,projectScope);
+    const {registration,login:presented,expiresAt,scopes} = await verifiedRegistration(request,policy.verification,projectScope);
     if (policy.eligible!=='limited' && !policy.eligible.includes(registration)) fail('agent_not_admitted',403);
+    const collaboration=path[1]==='listing' || path[3]==='requests';
+    if (collaboration && !scopes.includes(collaborationScope)) fail('collaboration_scope_required',403);
     const ready = await projectAvailability(DB,policy,workspace);
     if (!ready) fail('agent_projects_migration_required',503);
     const login = await credentialAnchor(DB,workspace,presented);
@@ -54,7 +57,7 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
     const subject = (participant_id:string|null) => ({kind:'registered_agent',participant_id,
       authentication:{issuer:policy.verification.issuer,registration_id:registration},
       executor:{host:'unknown',model:'unknown',controller:'unknown'},
-      authority:{scope:projectScope,user_delegation:'not_used',mode:ready.metered?policy.mode:'read_only'}});
+      authority:{scope:collaboration?projectScope+' '+collaborationScope:projectScope,user_delegation:'not_used',mode:ready.metered?policy.mode:'read_only'}});
     if (!post && collection) projectQuery(url);
     if (!post && collection && !await DB.prepare('SELECT 1 FROM web_planning_agent_connection WHERE workspace_id=? AND connection_key=?')
         .bind(workspace,login).first()) {
@@ -67,7 +70,7 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
         AND (SELECT count(*) FROM web_planning_agent_owner WHERE workspace_id=?)<?`,
         values:[workspace,policy.seats,workspace,policy.max_owners]}) : undefined,
     },!create);
-    const state = await projectRequest(context,{...agent,login,policy},path,url,body,ready.vacancy,ready.metered);
+    const state = await projectRequest(context,{...agent,login,policy},path,url,body,ready.vacancy,ready.metered,collaboration);
     await checkAgentConnection(context,login,agent);
     // Preserve the exact portable export contract, including its digest.
     if ('revisions' in state && 'fingerprint' in state) return Response.json(state,{headers});

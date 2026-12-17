@@ -1,4 +1,5 @@
 import type { Access, Environment } from './access';
+import { agentRounds } from './agent-rounds';
 import { ownerPrincipal, type OwnerAdmission } from './agent-project-policy';
 import { archiveFilter, changeArchive, selectContinuingPlan, workState } from './beta-lifecycle';
 import { binding, boundedText, canonical, exact, exportWork, fail, hash, headBinding, makeRevision, normalizePayload,
@@ -104,7 +105,7 @@ function scoped(s:Access, input:Body) {
 }
 
 export async function projectRequest(env:Environment, grant:OwnerAdmission, path:string[], url:URL, body:Body|undefined,
-  vacancy:boolean, metered:boolean) {
+  vacancy:boolean, metered:boolean, collaboration=false) {
   const {participantId,policy} = grant;
   const entry = ownerEntry(env,participantId);
   const member = await membership(entry,participantId);
@@ -118,6 +119,7 @@ export async function projectRequest(env:Environment, grant:OwnerAdmission, path
   const [project,route,id,tail] = path;
   if (!member || !UUID.test(project)) fail('project_unavailable',404);
   const s = await ownedProject(entry,project);
+  if (collaboration) return agentRounds(s,path,url,body,grant.expiresAt);
   if (path.length===2) {
     if (route==='archive' && body) return changeArchive(entry,project,null,body);
     if (route==='plan' && body) return selectContinuingPlan(s,scoped(s,body));
