@@ -902,7 +902,8 @@ cecffb528514196b03a5b81e9de66e1b68e7edb01ad57362d07e43a2ba333eaa  make.py
 {"host":"claude-code","label":"session","exit":143,"elapsed_ms":659,"clean":true,"remaining":0}
 {"host":"claude-code","failed":true,"code":"canonical_child_cancelled"}
 {"server_exit": 0, "port_closed": true, "client_finished": true}
-Separate work. The scripted owner re-entered the Pi result through the file CLI, verified the complete file and issued the second question again.
+Separate work. The scripted owner re-entered the Pi result through the file CLI, verified the complete file and revised the follow-up.
+The first question at 4 asked for the sum of separate classes on 8 December. The new one at 4 requested both cumulative figures, indicated the D1 column and asked for the later D1-only share. Both the observer and the question changed.
 Claude Code used the Messages interface. The new observer recorded a beta query that the old guard would reject. The first URL was not retained.
 The calls and writes arrays only track OpenAI-style calls. For Messages, use the returned tool data in checks and the separate Web history.
 Request 4 contained the whole prior result. No separate read of 3 was observed. Revision 5 gives the right percentages and an unsupported explanation of the earlier error.

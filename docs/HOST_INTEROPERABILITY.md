@@ -264,9 +264,13 @@ Its brief included the [four archived area tables](../apps/web_planning/src/news
 their digests, two dates, a draft claim and the open question. Each step
 used the same general file workflow and a local Gemma model.
 
-1. Pi saved an incorrect decrease of 4.12 percentage points. The observer
-   stopped the next client. A scripted owner re-entered the exact 1,942-byte
-   result in a **new work**, then asked for a check of the separate classes.
+1. Pi saved an incorrect decrease of 4.12 percentage points. The first
+   follow-up asked for the sum of separate classes on 8 December. The test
+   observer stopped the next client. In a **new work**, the scripted owner
+   re-entered the exact 1,942-byte result and **changed the question**.
+   The new request specified both dates, pointed out that the cumulative
+   D1 column follows None and D0, and asked for the later D1-only figure.
+   The observer also changed. The later result reflects both changes.
 2. Claude Code read request 4 with that full text and saved 5. For the
    contiguous US, moderate drought or worse went from **37.83% to 34.06%**
    of area on 1 and 8 December 2026, a fall of **3.77 percentage points**.
@@ -374,8 +378,10 @@ in order and the tree IDs to check in a disposable checkout.
    owner saves. Compare the disposition, explanation and next action.
 7. **Another subject.** Use the two dates above and the cumulative and
    exclusive CSVs from the archive. Include their source revision, scope
-   and digests in one text. Ask separately for the change, a check using
-   non-overlapping classes and the evidence needed for a population claim.
+   and digests in one text. Ask for the change in cumulative D1. To repeat
+   the completed follow-up, use the second request 4 in section 21 with
+   its column hint, both dates and the separate D1 class on 8 December.
+   Finally ask what evidence would support the population claim.
    For each new question, select the preceding return, verify its digest
    and keep any disagreement visible. Use a file packet for the third
    reviewer. Confirm the exact saved file and reopen it with the original.
