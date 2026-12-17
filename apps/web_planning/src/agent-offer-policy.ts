@@ -28,5 +28,10 @@ export function storedAgentRegistration(key: string) {
 }
 
 export async function agentOfferSchemaReady(db: Database) {
-  return !!await db.prepare("SELECT 1 FROM pragma_table_info('web_planning_request_application') WHERE name='owner_interested'").first();
+  return !!await db.prepare(`SELECT 1 WHERE
+    (SELECT COUNT(*) FROM pragma_table_info('web_planning_request_application')
+     WHERE name IN ('owner_interested','agent_participant_id'))=2
+    AND (SELECT COUNT(*) FROM pragma_table_info('web_planning_agent_connection')
+     WHERE name IN ('workspace_id','connection_key','participant_id'))=3
+    AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='index' AND name='web_planning_agent_participant')`).first();
 }

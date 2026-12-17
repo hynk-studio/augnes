@@ -1,7 +1,7 @@
 import { navigationPolicy } from './public-navigation';
 import { readerPolicy } from './web-appearance';
-import { emailApplicantMode, requestOrigin, sharedHomeEnabled, type Environment } from './access';
-import { betaEnabled } from './beta-enrollment';
+import { emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, type Environment } from './access';
+import { betaEnabled, betaSchemaReady } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
 import { isDocumentRequest, publicEntryPath, publicErrorPage } from './public-shell';
 import csv from './agentic-review-data.csv.txt?raw';
@@ -21,7 +21,7 @@ import modelConnectionStyle from './model-connection-style.css.txt?raw';
 import { assistantConnections, connectionCatalogPath } from '../../../lib/assistant-connections.mjs';
 import { accountMcpPolicy } from './account-mcp-policy';
 import { participantMcpPolicy } from './participant-mcp-auth';
-import { agentOfferPolicy } from './agent-offer-policy';
+import { agentOfferPolicy, agentOfferSchemaReady } from './agent-offer-policy';
 
 // Reuse this fixed figure across reads without adding a client request.
 export const palmerPlot = renderPalmerPlot(csv);
@@ -102,6 +102,30 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
   }
 }
 
+// Probe prerequisites only for matching private routes. Public discovery
+// and separately configured tools remain useful during a staged migration.
+async function installedProfiles(profiles: ReturnType<typeof assistantConnections>['profiles'], env: Environment) {
+  const DB = boundedDatabase(env.DB);
+  const needs = (scope: string) => profiles.some(p => p.availability === 'site_route' && p.authority_scope === scope);
+  const invitation = needs('invitation_grant');
+  const delegated = profiles.some(p => p.authority === 'user_delegated_assistant');
+  const [home, beta, consent, offers] = await Promise.all([
+    (needs('account') || invitation) && requireSharedHomeSchema(DB).then(() => true).catch(() => false),
+    invitation && betaSchemaReady(DB).catch(() => false),
+    delegated && DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_mcp_connection'")
+      .first().catch(() => null),
+    needs('own_offers') && agentOfferSchemaReady(DB).catch(() => false),
+  ]);
+  return profiles.filter(p => {
+    if (p.availability !== 'site_route') return true;
+    if (p.authority === 'user_delegated_assistant' && !consent) return false;
+    if (p.authority_scope === 'account') return home;
+    if (p.authority_scope === 'invitation_grant') return home && beta;
+    if (p.authority_scope === 'own_offers') return offers;
+    return true;
+  });
+}
+
 export async function researchResponse(request:Request, url:URL, env:Environment,recipient=false):Promise<Response|undefined> {
   if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,recipient);
   if (recipient && url.pathname === connectionCatalogPath) {
@@ -119,6 +143,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
         agentRegistration: !!agentOfferPolicy(env),
         accountScopes: scopes(accountMcpPolicy), participantScopes: scopes(participantMcpPolicy),
       });
+      catalog.profiles = await installedProfiles(catalog.profiles, env);
       return readResponse(request, JSON.stringify(catalog), 'application/json; charset=utf-8');
     } catch (error) {
       if (!(error instanceof RangeError) || error.message !== 'invalid_connection_query') throw error;

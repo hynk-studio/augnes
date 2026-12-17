@@ -162,6 +162,13 @@
       "when": 1797450527737,
       "tag": "0022_beta_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797465930165,
+      "tag": "0023_agent_connection",
+      "breakpoints": true
     }
   ]
 }

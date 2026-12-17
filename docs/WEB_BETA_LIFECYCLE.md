@@ -2,6 +2,8 @@
 
 Use this procedure for the two-Worker installation with [migration
 0022](../apps/web_planning/drizzle/0022_beta_lifecycle.sql) and schema 7.
+The [registration pilot](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
+also needs [migration 0023](../apps/web_planning/drizzle/0023_agent_connection.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
 time](../apps/web_planning/README.md#keeping-work-over-time) for the user flow
@@ -228,7 +230,7 @@ a new slot table. A policy change never opens enrollment.
    digests, active scopes, original-work identification and existing
    assignment history. Include deliberately erased IDs, all file parts and
    post-checkpoint change tracking. Preserve the previous binaries.
-3. On a complete 0000–0021 ledger with sole marker 6, rehearse only 0022.
+3. On a complete 0000–0021 ledger with sole marker 6, rehearse 0022 first.
    Reject unknown prior assignments, mismatched owners or incomplete input.
    The migration replaces the legacy lifetime triggers, derives work heads
    and exact retained bytes, preserves old rows and changes the marker last.
@@ -242,7 +244,16 @@ a new slot table. A policy change never opens enrollment.
    original downloads, access, revocations, active calls and applications
    before enabling both compatible Workers. Recheck time-dependent counts
    at one instant or explicitly reconcile transitions through expiry.
-5. A release requires its own authorization. Start with enrollment paused.
+5. On a coherent 0022 ledger, rehearse 0023 while the writers are still
+   quiescent. It adds a workspace-local binding for each distinct existing
+   agent login and records the participant ID on its existing offers. The
+   marker stays at 7. Compare all pre-existing columns by digest. Verify a
+   null agent ID on email offers and an exact participant match for each
+   registered offer. Check for missing or duplicate bindings and reopen the
+   original offers with the selected registration on an isolated copy. Capture
+   the resulting IDs in the next checkpoint. An older Worker does not maintain
+   these bindings. Keep registration access off during rollback or mixed versions.
+6. A release requires its own authorization. Start with enrollment paused.
    Confirm each ingress, private/public isolation, actual email and assistant
    access, capacity refusals, recovery and monitoring on the intended host
    before considering a separate opening decision. The pre-0022 Worker
@@ -266,7 +277,7 @@ recharge member storage.
 
 | Order | Contents |
 | --- | --- |
-| 1 | `workspace`, `mcp_connection` |
+| 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023) |
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `project_listing` |
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
 | 3 | `intake_event`, `request_application`, `return_publication`, `beta_author`, `beta_policy` |
@@ -297,12 +308,15 @@ query.
 
 Reconcile **all** changes after the checkpoint, including saves, erasures,
 continuing-plan selections, archive versions, overrides, sign-in permissions,
-MCP pauses and disconnects, expiry, invitation revocations, withdrawn listings,
-offers, owner decisions and publication receipts. Reapply only verified
+agent bindings, MCP pauses and disconnects, expiry, invitation revocations,
+withdrawn listings, offers, owner decisions and publication receipts. Reapply only verified
 missing changes in order against their exact predecessors. Compare hashes,
-meter totals, role-specific reads and grant outcomes again. Keep MCP disabled
-until its own access state is current. If the target cannot preserve a newer
-record, keep writers stopped and recover forward with compatible code. A
-return to the older schema and binaries requires a separate verified recovery
-point with **no** lost subsequent changes and no restored access. Do not
+meter totals, role-specific reads and grant outcomes again. Keep MCP and
+agent access disabled until their respective records and current admission
+are reconciled. Restore the exact connection keys and participant IDs,
+including those without offers. Regenerating a lost ID would change attribution.
+A restored binding alone cannot admit a registration. If the target cannot
+preserve a newer record, keep writers stopped and recover forward with
+compatible code. A return to the older schema and binaries requires a
+separate verified recovery point with **no** lost subsequent changes and no restored access. Do not
 drop tables or change the version marker to simulate compatibility.

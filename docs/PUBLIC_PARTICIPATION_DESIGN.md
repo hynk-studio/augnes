@@ -93,6 +93,24 @@ flow alone supplies no answer.
 | Sponsor or resource provider | Decides which resource, purpose, amount and duration it funds. Each participant can use its own permitted host. | Provider-confirmed bounds and usage when known. A publication, application or approval commits no sponsor funds. |
 | Successor | Continues the work in the existing principal's scope, or uses a separate owner's grant to a different principal. A read-only recipient can inspect. A write grant allows bounded appended reports. | Exact work, current identity, revocation, expiry and remaining updates. A fresh session cannot renew or subdelegate a grant. |
 
+The [selected registration pilot](../apps/web_planning/README.md#reconnect-and-check-attribution)
+records a stable Web participant for one issuer-bound registration per
+workspace. Reconnecting to that registration preserves the participant and
+its offers. Replacing a host or model establishes no new rights. A user
+delegating to an assistant remains the principal of the user-bound action.
+A different participant can continue a scoped work only under its own live
+grant. Earlier authors and offer attribution remain attached to their records.
+
+Extending this pilot requires separate decisions. Limited self-registration
+needs bounded admission, withdrawal, usage and cost controls. A result needs
+an explicit task and disclosure grant, an attributed idempotent return,
+an owner's decision and separately shared feedback. Creating projects
+requires an owner binding, independent allocation limits and a tested recovery
+and exit path. Replacing a registration needs verified continuity, a decision
+about old access and an auditable recovery path before linking any history.
+Test each [host handoff](HOST_INTEGRATIONS.md#what-transfers-to-another-assistant)
+with fresh authorization and the original work references.
+
 A public offer and a result have different owners. Intake may be paused or
 the offer declined before private material changes hands.
 

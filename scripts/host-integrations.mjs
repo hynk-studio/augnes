@@ -105,10 +105,12 @@ const inventory = {
   },
 };
 const { values } = parseArgs({ options: {
-  connections: { type: 'boolean' }, need: { type: 'string', multiple: true }, transport: { type: 'string' },
+  connections: { type: 'boolean' }, need: { type: 'string', multiple: true }, transport: { type: 'string', multiple: true },
+  authority: { type: 'string', multiple: true },
 } });
 const query = new URLSearchParams();
 for (const need of values.need ?? []) query.append('need', need);
-if (values.transport !== undefined) query.set('transport', values.transport);
+for (const transport of values.transport ?? []) query.append('transport', transport);
+for (const authority of values.authority ?? []) query.append('authority', authority);
 const connections = assistantConnections(query);
 console.log(JSON.stringify(values.connections || query.size ? connections : { ...inventory, assistant_connections: connections }, null, 2));

@@ -124,6 +124,7 @@ export function openRequestEnabled(env:Environment,publicRecipient:boolean) {
 // This context cannot be passed to a private work, project, or recipient reader.
 export interface ApplicationSubject {
   DB:Database; env:Environment; login:string; principalHash:string; publicationId:string;
+  agent?: { participantId:string; expiresAt:number };
 }
 export type ApplicantAccess = ApplicationSubject & {local:boolean; signout:string};
 

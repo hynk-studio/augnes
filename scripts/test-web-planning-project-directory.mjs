@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { assistantConnections } from '../lib/assistant-connections.mts';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
 import { draftClaims, nextQuestion, publishedPalmerRows, recheckWhen } from '../apps/web_planning/src/palmer-review-basis.mjs';
@@ -257,6 +258,22 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await enterOwnerHost(openEmailBeta);
     const {evidence_review: review, assistant_connections: connections, news_watch: news} = await success(await visit('/public-entry.json'));
     const profiles = async query => (await success(await visit(connections.url + query))).profiles;
+    const source = assistantConnections(new URLSearchParams());
+    assert.equal(source.schema, 'augnes.assistant-connections.v1');
+    assert(source.profiles.some(p => p.authority === 'independent_selected_registration'));
+    assert(source.profiles.every(p => p.availability === 'source_declaration' && p.client_evidence === 'unobserved'));
+    const site = await profiles('');
+    assert(site.every(p => p.client_evidence === 'unobserved'));
+    const route = id => site.find(p => p.id === id);
+    assert.equal(route('public-explore').authority, 'public_discovery');
+    assert.equal(route('web-account').authority, 'signed_in_account');
+    assert.equal(route('local-account').authority, 'private_access');
+    assert.equal(route('native-project').authority_scope, 'project');
+    assert.equal(route('managed-delegation').authority_scope, 'execution_grant');
+    const delegated = '?authority=user_delegated_assistant';
+    assert.deepEqual(await profiles(delegated), []);
+    assert.equal((await visit(connections.url + delegated + '&authority=public_discovery')).status, 400);
+    assert.equal((await visit(connections.url + '?authority=unknown')).status, 400);
     const accountQuery = '?need=account_overview&transport=mcp_http';
     const reviewQuery = '?transport=mcp_http&need=read_evidence&need=submit_result&need=read_result';
     assert.deepEqual(await profiles(accountQuery), []);
@@ -296,15 +313,39 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.deepEqual(receiptRoute.scope_by_operation,{read_result:'augnes:read-return'});
     await enterOwnerHost({...connected,PARTICIPANT_MCP_MODE:'workos-request-review-v1'});
     const [reviewRoute] = await profiles(reviewQuery);
+    assert.deepEqual((await profiles(delegated + '&transport=mcp_http')).map(p => [p.id, p.authority_scope]),
+      [['account-mcp', 'account'], ['participant-mcp', 'invitation_grant']]);
+    assert.deepEqual(await profiles(delegated + '&need=account_overview&need=read_result'), []);
+    assert.equal(reviewRoute.client_evidence, 'unobserved');
     assert.equal(reviewRoute.availability,'site_route');
     assert.equal(reviewRoute.operations.submit_result,'augnes_submit_participant_review');
     assert.equal(reviewRoute.scope_by_operation.submit_result,'augnes:submit-review');
     assert.deepEqual(await profiles('?need=account_overview&need=submit_result'),[]);
-    await enterOwnerHost({...openEmailBeta,WORKOS_AGENT_ISSUER:mcpIssuer,BETA_AGENT_REGISTRATION:'agent_reg_demo'});
+    await enterOwnerHost({...connected,PARTICIPANT_MCP_MODE:'workos-request-review-v1',
+      WORKOS_AGENT_ISSUER:mcpIssuer,BETA_AGENT_REGISTRATION:'agent_reg_demo'});
     const [offerRoute] = await profiles(offerQuery);
+    assert.equal(offerRoute.authority, 'independent_selected_registration');
+    assert.equal(offerRoute.authority_scope, 'own_offers');
+    assert.deepEqual(await profiles(offerQuery + '&authority=user_delegated_assistant'), []);
     assert.equal(offerRoute.entry,'/api/agent-applications');
+    assert.deepEqual(offerRoute.resume_by,['origin','issuer','registration','participant_id','publication_id','operation_id']);
+    assert.deepEqual(await profiles('?authority=independent_selected_registration&need=submit_result'), []);
+    const [feedback] = await profiles('?need=read_feedback&transport=webmcp');
+    assert.equal(feedback.operations.read_feedback, 'augnes_participant_feedback');
+    assert.equal(feedback.authority_scope, 'invitation_grant');
+    assert.deepEqual(await profiles('?authority=independent_selected_registration&need=read_feedback'), []);
     assert.equal(offerRoute.scope_by_operation.registration_overview,'augnes:offer');
     assert.deepEqual(await profiles('?need=registration_overview&need=account_overview'),[]);
+    await server.setOptions({ d1Databases: { DB: 'unmigrated-catalogue' } });
+    try {
+      assert.deepEqual(await profiles(offerQuery), []);
+      assert.deepEqual(await profiles(delegated), []);
+      assert.deepEqual(await profiles('?authority=browser_opt_in'), []);
+      assert.deepEqual(await profiles('?authority=signed_in_account'), []);
+      assert.equal((await profiles('?authority=public_discovery'))[0].id, 'public-explore');
+    } finally {
+      await server.setOptions({ d1Databases: { DB: 'web-planning-local-only' } });
+    }
     await enterOwnerHost(openEmailBeta);
     passed('Assistant catalogue discovers scoped capabilities on one route, separates local setup and reflects both optional OAuth resources');
     const study = await visit(review.study);

@@ -169,6 +169,15 @@ export const intakeEvent=sqliteTable('web_planning_intake_event',{
   check('web_planning_intake_enabled',sql`${t.enabled} IN (0, 1)`),
 ]);
 
+export const agentConnection=sqliteTable('web_planning_agent_connection',{
+  workspace_id:text('workspace_id').notNull(),
+  connection_key:text('connection_key').notNull(),
+  participant_id:text('participant_id').notNull().default(sql`(lower(hex(randomblob(16))))`),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.connection_key]}),
+  unique('web_planning_agent_participant').on(t.workspace_id,t.participant_id),
+]);
+
 export const requestApplication=sqliteTable('web_planning_request_application',{
   publication_id:text('publication_id').notNull().references(()=>publicRequest.publication_id),
   application_id:text('application_id').notNull(),
@@ -185,6 +194,7 @@ export const requestApplication=sqliteTable('web_planning_request_application',{
   grant_id:text('grant_id'),
   invalidated_at:text('invalidated_at'),
   owner_interested:integer('owner_interested').notNull().default(0),
+  agent_participant_id:text('agent_participant_id'),
 },t=>[
   primaryKey({columns:[t.publication_id,t.application_id]}),
   unique('web_planning_request_application_principal').on(t.publication_id,t.applicant_hash),

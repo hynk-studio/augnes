@@ -19,11 +19,12 @@ const sqlParts=text=>text.split('--> statement-breakpoint').map(s=>s.trim());
 async function migrationParity(folder,generated) {
   const journal=await json(path.join(folder,'meta/_journal.json'));
   assert.equal(journal.dialect,'sqlite');
-  assert.deepEqual(journal.entries.map(e=>[e.idx,e.tag,e.breakpoints]),[[0,'0000_web_planning',true],[1,'0001_schema_version',true],[2,'0002_revision_files',true],[3,'0003_cumulative_history',true],[4,'0004_complete_exchange_files',true],[5,'0005_return_destination',true],[6,'0006_request_participation',true],[7,'0007_independent_projects',true],[8,'0008_work_continuation',true],[9,'0009_public_requests',true],[10,'0010_request_applications',true],[11,'0011_received_work',true],[12,'0012_read_only_sharing',true],[13,'0013_beta_authors',true],[14,'0014_return_reassessment_evidence',true],[15,'0015_public_project_directory',true],[16,'0016_first_contributor_requests',true],[17,'0017_agent_offer_interest',true],[18,'0018_return_publication',true],[19,'0019_beta_second_project',true],[20,'0020_mcp_connection',true],[21,'0021_retained_file_inventory',true],[22,'0022_beta_lifecycle',true]]);
+  assert.deepEqual(journal.entries.map(e=>[e.idx,e.tag,e.breakpoints]),[[0,'0000_web_planning',true],[1,'0001_schema_version',true],[2,'0002_revision_files',true],[3,'0003_cumulative_history',true],[4,'0004_complete_exchange_files',true],[5,'0005_return_destination',true],[6,'0006_request_participation',true],[7,'0007_independent_projects',true],[8,'0008_work_continuation',true],[9,'0009_public_requests',true],[10,'0010_request_applications',true],[11,'0011_received_work',true],[12,'0012_read_only_sharing',true],[13,'0013_beta_authors',true],[14,'0014_return_reassessment_evidence',true],[15,'0015_public_project_directory',true],[16,'0016_first_contributor_requests',true],[17,'0017_agent_offer_interest',true],[18,'0018_return_publication',true],[19,'0019_beta_second_project',true],[20,'0020_mcp_connection',true],[21,'0021_retained_file_inventory',true],[22,'0022_beta_lifecycle',true],[23,'0023_agent_connection',true]]);
   assert(journal.entries.every((e,i)=>i===0||e.when>journal.entries[i-1].when));
-  const snapshots=await Promise.all(['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019','0020','0021','0022'].map(n=>json(path.join(folder,`meta/${n}_snapshot.json`))));
+  const snapshots=await Promise.all(['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019','0020','0021','0022','0023'].map(n=>json(path.join(folder,`meta/${n}_snapshot.json`))));
   assert.deepEqual(shape(snapshots[0]),shape(snapshots[1]),'historical snapshots changed');
-  assert.deepEqual(shape(snapshots[22]),shape(generated.snapshot),'Drizzle schema/snapshot drift');
+  assert.deepEqual(shape(snapshots[23]),shape(generated.snapshot),'Drizzle schema/snapshot drift');
+  assert.equal(snapshots[23].prevId,snapshots[22].id);
   assert.equal(snapshots[22].prevId,snapshots[21].id);
   assert.equal(snapshots[21].prevId,snapshots[20].id);
   assert.equal(snapshots[20].prevId,snapshots[19].id);
@@ -97,7 +98,11 @@ async function migrationParity(folder,generated) {
     .filter(s=>s.startsWith('CREATE ')&&!s.includes('__new_web_planning_schema'));
   for(const statement of lifecycleSchema)assert(lifecycle.includes(statement),'Lifecycle schema/SQL drift: '+statement);
   assert(lifecycle.includes('INSERT INTO web_planning_schema(version) VALUES (7);'));
+  const agent=sqlParts(await readFile(path.join(folder,'0023_agent_connection.sql'),'utf8'));
+  const bindingSchema=(await generateSQLiteMigration(snapshots[22],snapshots[23])).map(s=>s.trim());
+  assert.deepEqual(agent.slice(0,bindingSchema.length),bindingSchema,'agent connection schema/SQL drift');
   for(const statement of generated.statements){
+    if(bindingSchema.includes(statement.trim()))continue;
     if(lifecycleSchema.includes(statement.trim()) || statement.startsWith('CREATE TABLE `web_planning_schema`')){
       assert(lifecycle.includes(statement.trim()),'Drizzle schema/SQL drift');
       continue;
@@ -114,8 +119,9 @@ async function migrationParity(folder,generated) {
       continue;
     }
     if (/^CREATE (?:TABLE|(?:UNIQUE )?INDEX) `web_planning_(?:intake_|request_application)/.test(statement)) {
-      // 0010 created this table. 0017 adds one column in place on an existing store.
-      const original=statement.replace('\n\t`owner_interested` integer DEFAULT 0 NOT NULL,','');
+      // 0010 created this table. 0017 and 0023 each add one column in place.
+      const original=statement.replace('\n\t`owner_interested` integer DEFAULT 0 NOT NULL,','')
+        .replace('\n\t`agent_participant_id` text,','');
       assert(applications.includes(original.trim()),'Drizzle schema/SQL drift');
       continue;
     }
@@ -146,8 +152,8 @@ export async function checkSitesArtifact(artifact,code) {
   const tree=(await readdir(artifact,{recursive:true,withFileTypes:true})).filter(e=>e.isFile())
     .map(e=>path.relative(artifact,path.join(e.parentPath,e.name))).sort();
   assert.deepEqual(tree,[
-    '.openai/drizzle/0000_web_planning.sql','.openai/drizzle/0001_schema_version.sql','.openai/drizzle/0002_revision_files.sql','.openai/drizzle/0003_cumulative_history.sql','.openai/drizzle/0004_complete_exchange_files.sql','.openai/drizzle/0005_return_destination.sql','.openai/drizzle/0006_request_participation.sql','.openai/drizzle/0007_independent_projects.sql','.openai/drizzle/0008_work_continuation.sql','.openai/drizzle/0009_public_requests.sql','.openai/drizzle/0010_request_applications.sql','.openai/drizzle/0011_received_work.sql','.openai/drizzle/0012_read_only_sharing.sql','.openai/drizzle/0013_beta_authors.sql','.openai/drizzle/0014_return_reassessment_evidence.sql','.openai/drizzle/0015_public_project_directory.sql','.openai/drizzle/0016_first_contributor_requests.sql','.openai/drizzle/0017_agent_offer_interest.sql','.openai/drizzle/0018_return_publication.sql','.openai/drizzle/0019_beta_second_project.sql','.openai/drizzle/0020_mcp_connection.sql','.openai/drizzle/0021_retained_file_inventory.sql','.openai/drizzle/0022_beta_lifecycle.sql',
-    '.openai/drizzle/meta/0000_snapshot.json','.openai/drizzle/meta/0001_snapshot.json', '.openai/drizzle/meta/0002_snapshot.json','.openai/drizzle/meta/0003_snapshot.json','.openai/drizzle/meta/0004_snapshot.json','.openai/drizzle/meta/0005_snapshot.json','.openai/drizzle/meta/0006_snapshot.json','.openai/drizzle/meta/0007_snapshot.json','.openai/drizzle/meta/0008_snapshot.json','.openai/drizzle/meta/0009_snapshot.json','.openai/drizzle/meta/0010_snapshot.json','.openai/drizzle/meta/0011_snapshot.json','.openai/drizzle/meta/0012_snapshot.json','.openai/drizzle/meta/0013_snapshot.json','.openai/drizzle/meta/0014_snapshot.json','.openai/drizzle/meta/0015_snapshot.json','.openai/drizzle/meta/0016_snapshot.json','.openai/drizzle/meta/0017_snapshot.json','.openai/drizzle/meta/0018_snapshot.json','.openai/drizzle/meta/0019_snapshot.json','.openai/drizzle/meta/0020_snapshot.json','.openai/drizzle/meta/0021_snapshot.json','.openai/drizzle/meta/0022_snapshot.json','.openai/drizzle/meta/_journal.json',
+    '.openai/drizzle/0000_web_planning.sql','.openai/drizzle/0001_schema_version.sql','.openai/drizzle/0002_revision_files.sql','.openai/drizzle/0003_cumulative_history.sql','.openai/drizzle/0004_complete_exchange_files.sql','.openai/drizzle/0005_return_destination.sql','.openai/drizzle/0006_request_participation.sql','.openai/drizzle/0007_independent_projects.sql','.openai/drizzle/0008_work_continuation.sql','.openai/drizzle/0009_public_requests.sql','.openai/drizzle/0010_request_applications.sql','.openai/drizzle/0011_received_work.sql','.openai/drizzle/0012_read_only_sharing.sql','.openai/drizzle/0013_beta_authors.sql','.openai/drizzle/0014_return_reassessment_evidence.sql','.openai/drizzle/0015_public_project_directory.sql','.openai/drizzle/0016_first_contributor_requests.sql','.openai/drizzle/0017_agent_offer_interest.sql','.openai/drizzle/0018_return_publication.sql','.openai/drizzle/0019_beta_second_project.sql','.openai/drizzle/0020_mcp_connection.sql','.openai/drizzle/0021_retained_file_inventory.sql','.openai/drizzle/0022_beta_lifecycle.sql','.openai/drizzle/0023_agent_connection.sql',
+    '.openai/drizzle/meta/0000_snapshot.json','.openai/drizzle/meta/0001_snapshot.json', '.openai/drizzle/meta/0002_snapshot.json','.openai/drizzle/meta/0003_snapshot.json','.openai/drizzle/meta/0004_snapshot.json','.openai/drizzle/meta/0005_snapshot.json','.openai/drizzle/meta/0006_snapshot.json','.openai/drizzle/meta/0007_snapshot.json','.openai/drizzle/meta/0008_snapshot.json','.openai/drizzle/meta/0009_snapshot.json','.openai/drizzle/meta/0010_snapshot.json','.openai/drizzle/meta/0011_snapshot.json','.openai/drizzle/meta/0012_snapshot.json','.openai/drizzle/meta/0013_snapshot.json','.openai/drizzle/meta/0014_snapshot.json','.openai/drizzle/meta/0015_snapshot.json','.openai/drizzle/meta/0016_snapshot.json','.openai/drizzle/meta/0017_snapshot.json','.openai/drizzle/meta/0018_snapshot.json','.openai/drizzle/meta/0019_snapshot.json','.openai/drizzle/meta/0020_snapshot.json','.openai/drizzle/meta/0021_snapshot.json','.openai/drizzle/meta/0022_snapshot.json','.openai/drizzle/meta/0023_snapshot.json','.openai/drizzle/meta/_journal.json',
     '.openai/hosting.json','server/.vite/manifest.json','server/index.js','server/wrangler.json',
   ]);
   assert.deepEqual(await json(path.join(artifact,'.openai/hosting.json')),{d1:'DB',r2:null});
