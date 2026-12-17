@@ -61,6 +61,33 @@ Pi reopens it. After recovery OpenClaw checks the participant, project,
 work, head and source again. No real model, existing credential, external
 account or live registration is required.
 
+### Rehearse recovery on one Mac
+
+On a Mac with Secure Enclave, Swift, OpenSSL and `sandbox-exec`, run
+`node scripts/test-independent-keys.mjs mac-recovery` from the repository
+root after the locked installs above. This check builds the checked-in
+Swift helper and needs no Pi or OpenClaw installation. It uses two temporary profiles
+on one physical Mac. The trusted test operator coordinates separate
+sandboxed clients over pinned loopback HTTPS. Each client must reopen its
+own key and match its public key. After provisioning, each client must
+fail to open the TLS key or the other profile's handle. A process running
+without the sandbox under the same user could still use those handles.
+
+The initial client creates the study, authorizes a standby and saves a
+different interpretation in revision 2. The standby confirms enrollment
+but cannot read the project. After the last initial client exits, the test
+disables issuance and snapshots the synthetic application. It keeps the
+TLS listener and separate operator record, stops the Worker, removes its
+stores and waits at least 62 real seconds for outstanding proofs to expire.
+It compares the disabled restore and starts with an empty exchange store.
+
+Only the standby may now recover. Expect control version 2, no remaining
+standby, two revisions and two calls. Reading, saving once and reopening
+must produce three revisions and five calls for the original participant.
+The test then checks source restrictions, ends frozen and removes its
+temporary data. A successful result leaves physical device loss and access
+from a second computer unmeasured.
+
 ## Designate and authorize
 
 1. Work only in an isolated recipient with the complete schema through 0028,
