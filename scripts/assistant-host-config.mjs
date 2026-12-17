@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertPreparationNode, inspectWebSetup } from './prepare-llama-connection.mjs';
 
-const hosts = ['pi', 'opencode', 'opencode-v2', 'claude-code', 'copilot', 'antigravity', 'cursor', 'cline', 'codex'];
+const hosts = ['pi', 'openclaw', 'hermes', 'opencode', 'opencode-v2', 'claude-code', 'copilot', 'antigravity', 'cursor', 'cline', 'codex'];
 const help = `Usage: node scripts/assistant-host-config.mjs HOST SETUP_FILE HTTPS_ORIGIN
 HOST: ${hosts.join(', ')}
 Print one private Web file-review entry. Review it before adding it to the host.
@@ -36,6 +36,8 @@ AUGNES_WEB_ORIGIN = ${quote(env.AUGNES_WEB_ORIGIN)}
     return { mcp: host === 'opencode' ? { augnes } : { servers: { augnes } } };
   }
   const server = { command, args, env };
+  if (host === 'openclaw') return { mcp: { servers: { augnes: { transport: 'stdio', ...server } } } };
+  if (host === 'hermes') return { mcp_servers: { augnes: server } };
   if (host === 'pi') server.exposure = 'direct';
   if (host === 'copilot') Object.assign(server, { type: 'local', tools: ['*'] });
   if (host === 'cline') return { mcpServers: { augnes: { transport: { type: 'stdio', ...server } } } };
