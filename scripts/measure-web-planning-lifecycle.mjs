@@ -399,7 +399,7 @@ async function child(root, selected) {
   const journal = JSON.parse(await readFile(path.join(webRoot, 'drizzle/meta/_journal.json'), 'utf8'));
   const last = journal.entries.at(-1).tag;
   const legacy = last === '0021_retained_file_inventory';
-  assert(legacy || last === '0022_beta_lifecycle' || last === '0023_agent_connection' || last === '0024_agent_intake' || last === '0025_agent_research' || last === '0026_agent_owner' || last === '0027_agent_control', 'check the migration boundary before comparing');
+  assert(legacy || last === '0022_beta_lifecycle' || last === '0023_agent_connection' || last === '0024_agent_intake' || last === '0025_agent_research' || last === '0026_agent_owner' || last === '0027_agent_control' || last === '0028_agent_succession', 'check the migration boundary before comparing');
   const code = await instrument(root, webRoot, bundleWebPlanning);
   const worker = await bundleWebPlanning(path.join(webRoot, 'src/recipient-worker.ts'), ['workerd']);
   const migrations = await Promise.all(journal.entries.map(item => readFile(path.join(webRoot, 'drizzle', item.tag + '.sql'))));

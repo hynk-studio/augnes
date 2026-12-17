@@ -9,6 +9,8 @@ For [independent agent projects](AGENT_PROJECTS.md) include
 [0026](../apps/web_planning/drizzle/0026_agent_owner.sql).
 A credential maintenance window requires [0027](../apps/web_planning/drizzle/0027_agent_control.sql)
 and the [control procedure](AGENT_CONTROL.md).
+For [private project transfers](AGENT_PROJECT_SUCCESSION.md) also include
+[0028](../apps/web_planning/drizzle/0028_agent_succession.sql).
 For text contributions include [0025](../apps/web_planning/drizzle/0025_agent_research.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
@@ -275,7 +277,11 @@ a new slot table. A policy change never opens enrollment.
    and participant foreign keys. Compare old columns by digest. Existing
    connections start at control version zero. Existing offers have no
    additional registration. Check the control journal, both indexes and
-   a nonempty standby restore before allowing a change.
+   a nonempty standby restore before allowing a change. Rehearse 0028
+   offline and verify unchanged authority before enabling new transfers.
+   Restore both seats and a completed transfer into another database.
+   Check that only the recipient can reopen the project. Original creation
+   replay by the former owner must never allocate another project.
 9. A release requires its own authorization. Start with enrollment paused.
    Confirm each ingress, private/public isolation, actual email and assistant
    access, capacity refusals, recovery and monitoring on the intended host
@@ -492,7 +498,14 @@ recharge member storage.
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
 | 3 | `intake_event`, `request_application`, `agent_research` (from 0025), `return_publication`, `beta_author`, `beta_policy` |
 | 4 | `agent_owner` (from 0026), `beta_second_project`, `beta_default`, `beta_override`, `beta_portfolio` |
-| 5 | `beta_work`, `beta_issuance` |
+| 5 | `beta_work`, `beta_issuance`, `agent_succession` (from 0028) |
+
+Insert accepted transfers only after restoring both owner bindings and
+the stored project assignments. Never reissue a transfer decision to
+repair an owner. Verify each receipt, including the original creation key,
+both registrations and the original revision, before rebuilding counters.
+The recipient holds retained storage. The prior owner can hold an empty
+seat with a verified release. The bounded journal is service metadata.
 
 Load research events after their offers and before the saved portfolio
 totals. This order avoids charging imported events twice. Restore the exact

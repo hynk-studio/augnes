@@ -1,4 +1,5 @@
 import type { Access, Environment } from './access';
+import { receivedProject } from './agent-succession';
 import { agentRounds } from './agent-rounds';
 import { ownerPrincipal, type OwnerAdmission } from './agent-project-policy';
 import { archiveFilter, changeArchive, selectContinuingPlan, workState } from './beta-lifecycle';
@@ -52,22 +53,31 @@ async function membership(s:Access, participant:string) {
       (SELECT count(*) FROM web_planning_beta_projects WHERE workspace_id=b.workspace_id AND principal_hash=b.principal_hash) AS bound
     FROM web_planning_beta_author b LEFT JOIN web_planning_agent_owner a USING(workspace_id,principal_hash)
     WHERE b.workspace_id=? AND b.principal_hash=?`).bind(s.workspace_id,s.principalHash)
-    .first<{participant_id:string;project_id:string;retained:number;bound:number}>();
+    .first<{participant_id:string;project_id:string|null;retained:number;bound:number}>();
+  // A former owner keeps their author seat, even after giving up its
+  // only project. A broken primary without a transfer is still refused.
+  if(member && member.participant_id===participant && member.project_id===null && member.retained===0 &&
+      await s.DB.prepare(`SELECT 1 FROM web_planning_agent_succession r
+        JOIN web_planning_beta_projects p USING(workspace_id,project_id)
+        JOIN web_planning_agent_owner a USING(workspace_id,principal_hash)
+        WHERE r.workspace_id=? AND r.from_id=? AND r.state='accepted' AND a.participant_id=r.to_id
+          AND NOT EXISTS (SELECT 1 FROM web_planning_workspace WHERE workspace_id=? AND owner_login_hash=?)`)
+        .bind(s.workspace_id,participant,s.workspace_id,s.principalHash).first().catch(()=>null)) return member;
   if (member && (member.participant_id!==participant || !member.project_id || !member.bound || member.retained!==member.bound))
     fail('agent_owner_unavailable',503);
   return member;
 }
 
 export async function ownedProject(entry:Access, id:string) {
-  const row = await entry.DB.prepare(`SELECT w.author_ref,w.name,w.continuation_work_id
+  const row = await entry.DB.prepare(`SELECT w.author_ref,w.name,w.continuation_work_id,w.creation_key
     FROM web_planning_workspace w JOIN web_planning_beta_projects p USING(workspace_id,project_id)
     WHERE w.workspace_id=? AND w.project_id=? AND p.principal_hash=? AND w.owner_login_hash=p.principal_hash
       AND w.singleton<>1`).bind(entry.workspace_id,id,entry.principalHash)
-    .first<{author_ref:string;name:string;continuation_work_id:string}>();
+    .first<{author_ref:string;name:string;continuation_work_id:string;creation_key:string}>();
   if (!row) fail('project_unavailable',404);
   const s:Access = {...entry,projectEntry:undefined,project_id:id,author_ref:row.author_ref,projectName:row.name,
     ownerHash:entry.principalHash,betaProject:true,continuationWork:row.continuation_work_id};
-  return s;
+  return {...s,received:row.creation_key==='beta:received:'+id};
 }
 
 async function save(s:Access, participant:string, work:string, input:Body, start:boolean) {
@@ -80,7 +90,7 @@ async function save(s:Access, participant:string, work:string, input:Body, start
   const receipt = await requestRevision(s,key);
   if (!receipt) {
     if (!sameBinding(headBinding(chain.at(-1)),expected)) fail('refresh_required',409);
-    await append(s,chain,r);
+    await append({...s,agentProjectOwner:s.principalHash},chain,r);
   }
   const retained = await readWork(s,work);
   const saved = retained.find(row=>row.request_key===key);
@@ -110,7 +120,7 @@ export async function projectRequest(env:Environment, grant:OwnerAdmission, path
   const entry = ownerEntry(env,participantId);
   const member = await membership(entry,participantId);
   if (!path.length) {
-    if (body) return createPlan(entry,opening(body,participantId),grant);
+    if (body) return createPlan(entry,opening(body,participantId),{...grant,releasedSeat:member?.project_id===null});
     const {cursor,state,q} = projectQuery(url);
     const page = await listProjects(entry,cursor,state,q);
     return {...page,can_create_project:policy.mode==='open' && metered && (member
@@ -119,6 +129,7 @@ export async function projectRequest(env:Environment, grant:OwnerAdmission, path
   const [project,route,id,tail] = path;
   if (!member || !UUID.test(project)) fail('project_unavailable',404);
   const s = await ownedProject(entry,project);
+  const transfer=s.received ? await receivedProject(s.DB,s.workspace_id,project,participantId) : null;
   if (collaboration) return agentRounds(s,path,url,body,grant.expiresAt);
   if (path.length===2) {
     if (route==='archive' && body) return changeArchive(entry,project,null,body);
@@ -154,6 +165,6 @@ export async function projectRequest(env:Environment, grant:OwnerAdmission, path
   if (!state || state.archived===undefined) fail('agent_owner_unavailable',503);
   const writable = metered && policy.mode!=='read_only' && !state.archived && !state.project_archived;
   const resume = await readWorkResume(s,chain,undefined,!writable);
-  return {project_id:project,name:s.projectName,state,head,original:chain[0],resume,
+  return {project_id:project,name:s.projectName,state,head,original:chain[0],resume,...(transfer?{transfer}:{}),
     actions:['history','export',...(writable?['save']:[])]};
 }

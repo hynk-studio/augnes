@@ -10,6 +10,9 @@ import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
 import { grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
 import { credentialAnchor, confirmControl } from '../apps/web_planning/src/agent-control.ts';
+import { resolveAgentConnection } from '../apps/web_planning/src/agent-connection.ts';
+import { transfers } from '../apps/web_planning/src/agent-succession.ts';
+import { openProject } from './web-planning-agent-owner-fixture.mjs';
 import { agentProjectPolicy } from '../apps/web_planning/src/agent-project-policy.ts';
 import { projectRequest } from '../apps/web_planning/src/agent-projects.ts';
 import { researchThread } from '../apps/web_planning/src/agent-research.ts';
@@ -53,7 +56,7 @@ const dataGroups = [
   ['revision','erased','participation','continuation','public_request','project_listing'],
   ['intake_event','request_application','agent_research','return_publication','beta_author','beta_policy'],
   ['agent_owner','beta_second_project','beta_default','beta_override','beta_portfolio'],
-  ['beta_work','beta_issuance'],
+  ['beta_work','beta_issuance','agent_succession'],
 ].map(group => group.map(name => 'web_planning_' + name));
 
 // A single serialized chunk or hex BLOB can exceed D1's 100 KB statement
@@ -230,6 +233,66 @@ async function projectAfterUpgrade(server,participantId,prior) {
   assert.deepEqual(view.head,result.saved);
   if(prior)assert.deepEqual(view,prior.view);
   return {input,view};
+}
+
+// Exercise the actual snapshot/import path on a settled transfer as
+// well as an unmoved agent, separate from the HTTP proof/clock tests.
+async function privateSuccession(server,previous) {
+  const eligible=['agent_reg_Former','agent_reg_Receiving'];
+  const env={...server.env,...applicationModes,DB:server.db,APP_ORIGIN:beta.PUBLIC_RECIPIENT_ORIGIN,
+    PUBLIC_PROJECT_REQUEST_ORIGIN:beta.PUBLIC_RECIPIENT_ORIGIN,REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',
+    WORKOS_AGENT_ISSUER:agentIssuer,BETA_AUTHOR_LIMIT:'5',BETA_AGENT_SUCCESSION:'private-project-v1',
+    BETA_AGENT_INTAKE:JSON.stringify({mode:'open',publications:[],max_participants:10,
+      daily_calls:100,daily_calls_per_participant:50,suspended:[]}),
+    BETA_AGENT_PROJECTS:JSON.stringify({mode:'open',eligible,max_owners:3,max_projects:2})};
+  const policy=agentProjectPolicy(env);
+  assert(policy);
+  const grants=[];
+  for(const id of eligible) {
+    const login=agentApplicantKey(agentIssuer,id);
+    const auth=await resolveAgentConnection(env,login,Date.now()+60_000,null,!!previous);
+    grants.push({...auth,login,policy});
+    if(previous)continue;
+    const standby=agentApplicantKey(agentIssuer,id+'Reserve');
+    const step={participant_id:auth.participantId,operation_id:randomUUID(),expected_version:0,action:'enroll',target_key:standby};
+    for(const key of [login,standby]) await confirmControl(server.db,env.WORKSPACE_ID,step,
+      {key,expiresAt:auth.expiresAt},key===login?'authorize':'accept');
+  }
+  const [a,b]=grants;
+  const call=(g,path,body)=>projectRequest(env,g,path,new URL(env.APP_ORIGIN),body,true,true);
+  if(previous) {
+    const {project,input,receipt,head,accept}=previous;
+    assert.equal((await call(a,[])).projects.length,0);
+    await assert.rejects(call(a,[project]),e=>e.code==='project_unavailable');
+    await assert.rejects(call(a,[],input),e=>e.code==='agent_project_transferred');
+    assert.deepEqual(await transfers(env,b,accept,true),receipt);
+    const received=await call(b,[project]);
+    assert.deepEqual(received.head,head);
+    assert.deepEqual(received.transfer,receipt);
+    assert.equal((await call(b,[])).projects.length,2);
+    console.log('0028 restore: one completed transfer, original author, both seats and exact receipt survived. No second move.');
+    return;
+  }
+  const input=openProject('Transfer at checkpoint');
+  const {project:created,saved:head}=await call(a,[],input);
+  const project=created.project_id;
+  await call(b,[],openProject('Receiver retains its separate work'));
+  const archive=await call(a,[project,'archive'],{archived:true,expected_version:created.lifecycle_version});
+  // Only the new recovery fixture gets historical creation timestamps.
+  for(const table of ['web_planning_beta_portfolio','web_planning_beta_work']) {
+    const row=await server.db.prepare('UPDATE '+table+' SET created_ms=created_ms-172800000 WHERE workspace_id=? AND project_id=?')
+      .bind(env.WORKSPACE_ID,project).run();
+    assert.equal(row.meta.changes,1);
+  }
+  const transfer_id=randomUUID();
+  const pending=await transfers(env,a,{action:'offer',transfer_id,project_id:project,to_participant_id:b.participantId,
+    expected:reference(head),expected_version:archive.lifecycle_version,expires:Date.now()+3600000,
+    handoff:{purpose:'Review',judgments:'Retain',pending:'Check source',obligations:'None',costs:'Self supplied'},
+    confirm:'offer-entire-private-project'},true);
+  const accept={action:'accept',transfer_id,digest:pending.digest,confirm:'accept-entire-project-and-storage'};
+  const receipt=await transfers(env,b,accept,true);
+  assert.equal(receipt.state,'accepted');
+  return {project,input,head,receipt,accept};
 }
 
 async function recoverOffers(server,originals,participantId) {
@@ -476,7 +539,7 @@ try {
   console.log('0025 → 0026 preserved previous rows. A participant opened one independent project in the shared pool.');
   const beforeControl=await snapshot(server.db);
   await stop();
-  server=await startLocal({root:sourceRuntime,...flags});
+  server=await startLocal({root:sourceRuntime,...flags,migrationsFolder:await migrationPrefix(root,27)});
   const afterControl=await snapshot(server.db,(table,row)=>{
     if(table==='web_planning_agent_connection'){
       const {control_version,...prior}=row;
@@ -500,6 +563,13 @@ try {
   await confirmControl(server.db,fixtureScope.workspace_id,standby,approve(originalLogin),'authorize');
   await confirmControl(server.db,fixtureScope.workspace_id,standby,approve(standby.target_key),'accept');
   console.log('0026 → 0027 preserved prior rows. Enrolled an offline verified-evidence fixture as standby.');
+  const beforeSuccession=await snapshot(server.db);
+  await stop();
+  server=await startLocal({root:sourceRuntime,...flags});
+  const afterSuccession=await snapshot(server.db);
+  for(const [table,digest] of Object.entries(beforeSuccession))assert.equal(afterSuccession[table],digest,table+' changed during 0028');
+  assert.equal(afterSuccession.web_planning_agent_succession,hash(canonical([])));
+  console.log('0027 → 0028 preserved every existing data table. No transfer was inferred.');
   const member={...owner(server),betaAuthor:true,lifecycle:true};
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
@@ -532,6 +602,7 @@ try {
   assert.equal(checkpointUsage.projects.used,2);
   assert.equal(checkpointUsage.creations.projects.used,1);
   const checkpointProjects=await listProjects(member);
+  const moved=await privateSuccession(server);
   const checkpoint = await snapshot(server.db);
   console.log('0021 → 0022: 15 active works, two legacy projects, one unused second slot, two legacy active invites, exact historical digests',JSON.stringify({original,usage,checkpointUsage,checkpoint}));
   assert.deepEqual(Object.keys(checkpoint).sort(),['web_planning_schema',...dataGroups.flat(),...bodyTables].sort());
@@ -575,6 +646,7 @@ try {
   await recoverOffers(server,offers,participantId);
   await recoverResearch(server,second.project,secondIssued.work,offers[0],participantId,savedResearch);
   await projectAfterUpgrade(server,participantId,agentProject);
+  await privateSuccession(server,moved);
   await assert.rejects(credentialAnchor(server.db,fixtureScope.workspace_id,standby.target_key),
     error=>error.code==='agent_not_admitted');
   assert.equal(await credentialAnchor(server.db,fixtureScope.workspace_id,originalLogin),originalLogin);
@@ -587,6 +659,11 @@ try {
   assert.deepEqual((await server.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
   await server.db.prepare('UPDATE web_planning_beta_issuance SET disclosure_bytes=disclosure_bytes+1 WHERE grant_id=?')
     .bind(issued.grant.id).run();
+  const corrupt=value=>server.db.prepare('UPDATE web_planning_agent_succession SET digest=? WHERE transfer_id=?')
+    .bind(value,moved.accept.transfer_id).run();
+  await corrupt(hash('unexpected change'));
+  await assert.rejects(rebuildBetaUsage(server.db),e=>e.code==='transfer_integrity');
+  await corrupt(moved.receipt.digest);
   const originalDigest=await server.db.prepare('SELECT operation_digest FROM web_planning_agent_research WHERE version=2').first('operation_digest');
   const setDigest=value=>server.db.prepare('UPDATE web_planning_agent_research SET operation_digest=? WHERE version=2').bind(value).run();
   await setDigest(hash('wrong source'));

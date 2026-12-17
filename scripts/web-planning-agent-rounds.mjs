@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { writeFile } from 'node:fs/promises';
-import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
+import { randomUUID } from 'node:crypto';
 import { researchFixture, independent, successor, collection, op, grant, feedback } from './web-planning-agent-research-fixture.mjs';
-import { ownerFixture, openProject, projects, offerFor } from './web-planning-agent-owner-fixture.mjs';
+import { advanceOwnerClock, ownerFixture, openProject, projects, offerFor } from './web-planning-agent-owner-fixture.mjs';
 import { headBinding, reference } from '../apps/web_planning/src/contract.ts';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
 import { reviewDroughtSentences } from '../apps/web_planning/src/news-watch-drought.ts';
@@ -51,34 +49,6 @@ const counts=()=>server.db.prepare(`SELECT (SELECT count(*) FROM web_planning_ag
   (SELECT count(*) FROM web_planning_participation) AS grants,
   (SELECT count(*) FROM web_planning_request_application) AS offers,
   (SELECT count(*) FROM web_planning_agent_research) AS events`).first();
-
-// Advance the disposable Worker's Date, signed fixture tokens, SQLite
-// expressions and lifecycle view together. No production clock toggle,
-// history edits, time-based assertions on wall duration or live issuer.
-async function advance() {
-  const script=path.join(root,'round-test-clock.mjs');
-  await writeFile(script,`
-    import service from ${JSON.stringify(path.join(webRoot,'src/recipient-worker.ts'))};
-    const RealDate=Date;
-    globalThis.Date=class extends RealDate {
-      constructor(...args) {super(...(args.length?args:[RealDate.now()+${31*day}]));}
-      static now(){return RealDate.now()+${31*day};}
-    };
-    export default {fetch(request,env){
-      const DB={prepare:sql=>env.DB.prepare(sql.replaceAll("'now'","'now','+31 days'")),
-        batch:items=>env.DB.batch(items)};
-      return service.fetch(request,{...env,DB});
-    }};
-  `);
-  const code=(await bundleWebPlanning(script,['workerd'])).code;
-  const {sql}=await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_clock'").first();
-  assert(sql.includes("'now'"));
-  await server.db.batch([server.db.prepare('DROP VIEW web_planning_beta_clock'),
-    server.db.prepare(sql.replace("'now'","'now','+31 days'"))]);
-  await enable(options,{publications:[]},{},code);
-  const iat=Math.floor((Date.now()+31*day)/1000);
-  return {iat,exp:iat+300};
-}
 
 try {
   const source=await visit((await visit('/public-entry.json')).news_watch.archived_comparison_url);
@@ -250,7 +220,8 @@ try {
   assert(blocked.blockers.includes('application'));
   console.log('Two private owners. Public selected text, no file grant, offer, permission, partial judgment and separately saved use passed.');
 
-  const clock=await advance();
+  const {code,clock}=await advanceOwnerClock(root,server);
+  await enable(options,{publications:[]},{},code);
   const nextOwner=owner(independent,{scope,...clock}), returning=agent(successor,clock);
   assert.equal((await visit(direct+'.json')).status,'expired');
   const expired=await returning(apply);
@@ -359,18 +330,19 @@ try {
 
 // The original named request performs a live grant check. Its first
 // direct offer and final identity check must share the same query budget.
-const named=await researchFixture(path.join(root,'named'),{named:true});
+const named=await researchFixture(path.join(root,'named'));
 try {
+  const publication=await named.publishNamed();
   await named.limited();
-  const brief=await named.visit('/public-requests/'+named.palmer.id+'.json');
+  const brief=await named.visit('/public-requests/'+publication.id+'.json');
   assert.equal(brief.schema,'augnes.public-request.v1');
   assert.equal(brief.intake.agent.first_connection,true);
   const offered=offerFor(brief,'Check pooled and separate estimates.');
-  const send=()=>named.agent()(named.palmer.endpoint,offered);
+  const send=()=>named.agent()(publication.endpoint,offered);
   const accepted=await send();
   assert.equal(accepted.application.id,offered.operation_id);
   assert.deepEqual(await send(),accepted);
-  assert.equal((await named.agent()(named.palmer.endpoint)).application.id,offered.operation_id);
+  assert.equal((await named.agent()(publication.endpoint)).application.id,offered.operation_id);
   assert.equal((await named.server.db.prepare('SELECT count(*) AS n FROM web_planning_request_application').first()).n,1);
   named.check();
   console.log('First limited v1 offer, grant check, replay and readback within one request budget each.');

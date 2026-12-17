@@ -22,7 +22,7 @@ import { assistantConnections, connectionCatalogPath } from '../../../lib/assist
 import { accountMcpPolicy } from './account-mcp-policy';
 import { participantMcpPolicy } from './participant-mcp-auth';
 import { collaborationMode } from './agent-round-policy';
-import { agentProjectPolicy, projectAvailability } from './agent-project-policy';
+import { agentProjectPolicy, projectAvailability, transferEnabled } from './agent-project-policy';
 import { agentOfferPolicy, agentOfferSchemaReady, researchAvailability } from './agent-offer-policy';
 
 // Reuse this fixed figure across reads without adding a client request.
@@ -153,6 +153,8 @@ export async function researchResponse(request:Request, url:URL, env:Environment
         ? projects.metered && research.metered ? rounds : 'read_only' : undefined;
       const catalog = assistantConnections(url.searchParams, {
         agentCollaboration: collaboration,
+        agentTransfers: owners && projects?.transfers
+          ? projects.transferReady && transferEnabled(env,owners) ? 'private-project-v1' : 'paused' : undefined,
         account: sharedHomeEnabled(env),
         agentProjects: owners && projects ? (projects.metered ? owners.mode : 'read_only') : undefined,
         browserInvitation: betaEnabled(env) && env.PARTICIPATION_MODE === 'verified-recipient-v1',
