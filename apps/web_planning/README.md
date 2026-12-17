@@ -180,6 +180,56 @@ An authenticated browser session and a current form are required to change a con
 
 Each resource accepts its existing single client setting or one JSON list in `WORKOS_ACCOUNT_MCP_CLIENTS` or `WORKOS_PARTICIPANT_MCP_CLIENTS`. For example, use `[{"id":"client_first","name":"First assistant"},{"id":"client_second","name":"Second assistant"}]` with the registered public client IDs for that resource. Configure 1–16 distinct IDs, separate from browser sign-in. Setting both the single value and the list on one resource disables its use until corrected. The deployment defaults keep both resources off. [Local controls and host checks](../../docs/HOST_INTEGRATIONS.md#test-assistant-connections-without-external-accounts)
 
+### Review a recorded design request with Astra
+
+In **Your projects → Create a private project → Use a template**, choose
+**Design Review · Fallingwater**. Edit the starting plan and create the project.
+The template supplies the question and a first check. The recordings and
+archival material stay in the separate study kit. Choose its five files under
+**Files** and save them in the same revision. For a different A/B study, use
+your own short MP4 in an ordinary private work and expand **Design review**.
+
+1. Select one saved recording. The two known study files offer **View recording**.
+   Open a saved PNG to compare the plan and the archive. Other MP4s stay
+   download-only. Recording selection alone sends nothing to a model.
+2. Download the recording and its question. Match the filename suffixes.
+   Give only that pair to a fresh GPT-6.3 Astra session that supports file
+   hashing, time-aligned audio and frames. Ask it to follow the request and
+   return `design-result.json`. Share only material you may disclose. The
+   question omits the original filename, project notes and expected answer.
+3. Choose the returned JSON (up to 4 KiB). Inspect the words, interval, pointer
+   and uncertainty. **Add observation to this draft** keeps the result editable.
+   Stage both observations before saving if both questions used the same head.
+   A changed head requires fresh questions. Keep the timing control separate
+   when writing a recommendation. Update the next check and save.
+4. Reopen the work. Compare the original request with the control, the closed
+   and open views and a new proposal for the same footprint.
+
+The two study clips are six seconds long. Other recordings have no verified
+duration here. The reader accepts intervals up to one hour for those files.
+The question ID binds the selected revision and recording. The host computes
+the full SHA-256 of the MP4. Matching the two fields detects accidental swaps.
+The check establishes recording identity. The actual model remains
+unverified by the file format. Assessments confer no design approval. No API key is required by
+Augnes for this file exchange. If the host lacks audio or frames it should
+return an uncertain result. If it cannot compute the digest, stop the exchange.
+
+A Native export can also supply the evidence for one recorded revision. Select
+a pre-execution revision with an attributed source in the form
+`filename.mp4 · SHA-256 <64 lowercase hex digits>`. From the repository root,
+use the original file and the exact packet ID from that package.
+
+```sh
+node --import tsx scripts/design-review.mjs prepare PROJECT.augnes-project.json PACKET_ID R7.mp4
+node --import tsx scripts/design-review.mjs assess PROJECT.augnes-project.json PACKET_ID R7.mp4 design-result.json
+node --import tsx --test scripts/test-design-review.mjs
+```
+
+Both commands read the selected snapshot. They print a question or a proposed
+note and leave the database untouched. An older packet can reproduce an earlier
+review. Check the current work separately before carrying an observation forward.
+Web requests and Native requests have separate identities.
+
 ### Review a published study
 
 Open `/research/palmer-penguins` and choose **Check the claims**. The browser
