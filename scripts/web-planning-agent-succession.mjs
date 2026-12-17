@@ -84,19 +84,23 @@ try {
   const standbyA='agent_reg_BackupProjectA',standbyB='agent_reg_BackupProjectB';
   await stage(independent,from,'enroll',standbyA,0);
   await stage(successor,to,'enroll',standbyB,0);
-  await stage(third,separate.subject.participant_id,'enroll','agent_reg_BackupProjectC',0);
   // Age restrictions apply to both the creating project and additional work.
   await writer(transfers,offer(),409);
   assert.equal((await records()).offers,0);
   const interlude=await advanceOwnerClock(root,server,2);
   await setup(interlude.code);
-  const past=await owner(independent,{scope,...interlude.clock})(transfers,offer(2));
+  const earlierOwner=owner(independent,{scope,...interlude.clock});
+  const recoveryCheck={...offer(2),to_participant_id:separate.subject.participant_id};
+  await earlierOwner(transfers,recoveryCheck,409);
+  await stage(third,separate.subject.participant_id,'enroll','agent_reg_BackupProjectC',0,interlude.code,interlude.clock);
+  const past=await earlierOwner(transfers,recoveryCheck);
+  assert.equal(past.state,'offered');
   const {code,clock}=await advanceOwnerClock(root,server);
   await setup(code);
   const a=owner(independent,{scope,...clock}),b=owner(successor,{scope,...clock}),c=owner(third,{scope,...clock});
   const current=()=>offer(31);
-  assert.equal((await b(transfers)).transfers[0].state,'expired');
-  await b(transfers,choice(past),409);
+  assert.equal((await c(transfers)).transfers[0].state,'expired');
+  await c(transfers,choice(past),409);
   // Even withdrawn public requests can carry another party's history.
   await c(transfers,{...current(),project_id:separate.project.project_id,
     expected:reference(separate.saved),expected_version:publicArchive.lifecycle_version},409);
@@ -121,7 +125,7 @@ try {
   for(const text of [firstCommand.name,firstCommand.question,standbyA,standbyB,independent,successor]) {
     assert(!JSON.stringify(pending).includes(text),'only chosen terms, stable IDs and resource facts before acceptance');
   }
-  assert.deepEqual((await c(transfers)).transfers,[]);
+  assert.deepEqual((await c(transfers)).transfers.map(t=>t.digest),[past.digest]);
   await b(project,undefined,404);
   await c(transfers,choice(proposal),409);
   await a(transfers,choice(proposal),409);
@@ -239,7 +243,7 @@ try {
   await rebuildBetaUsage(server.db);
   assert.equal((await sql('SELECT count(*) AS n FROM web_planning_agent_succession WHERE from_id=?',from).first()).n,8);
   fixture.check();
-  console.log('Eight retained outbound proposals, shifted expiry, withdrawn public round exclusion, interrupted storage quota and missing replay guard.');
+  console.log('Eight retained outbound proposals, isolated standby prerequisite, shifted expiry, withdrawn public round exclusion, storage limit and missing replay guard.');
   console.log('Three distinct owners. Optional selected transfer, two recovery proofs, consent, revocation, stale control and archived version refusal.');
   console.log('One archived project moved once. Interrupted transfer rolled back. Attribution, other projects and original author seats preserved.',await records());
 } finally {await server.close();}

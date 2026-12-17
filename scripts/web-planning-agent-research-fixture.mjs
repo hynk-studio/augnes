@@ -22,7 +22,7 @@ export const feedback=(version,digest,disposition,reason)=>op(version,'review',{
 
 // A real Worker bundle and isolated D1. Issuers, participants and private
 // owner material are synthetic. Never contact a live provider.
-export async function researchFixture(root,{named=false}={}) {
+export async function researchFixture(root) {
   assert(root,'owned_test_root_required');
   const server=await startLocal({root,bindings:{...projectBindings(),PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
     PUBLIC_REQUEST_MODE:'selected-public-request-v1',PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1'}});
@@ -45,7 +45,7 @@ export async function researchFixture(root,{named=false}={}) {
       mode:'open',publications,max_participants:2,daily_calls:180,daily_calls_per_participant:120,suspended:[],...changes})});
     const selected=(id=independent,extra={})=>configure({BETA_AGENT_REGISTRATION:id,...extra});
     const bytes=Buffer.from('PRIVATE_AUTHOR_CONTEXT');
-    async function publish(beta,name,question,evidence,result_url) {
+    async function publish(beta,name,question,evidence,result_url,named=false) {
       const {project,saved}=beta,work='/api/work/'+saved.work_id,id=randomUUID();
       const scope={workspace_id:project.workspace_id,project_id:project.project_id};
       const session=await sessionAt(server,origin+'/publications/'+project.project_id+'/'+saved.work_id,
@@ -56,7 +56,7 @@ export async function researchFixture(root,{named=false}={}) {
         files:[{name:'owner-only.txt',media_type:'text/plain',bytes:bytes.length,
           digest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),data:bytes.toString('base64')}]});
       const base=work+'/public-requests',management=base+'/'+id+'/applications';
-      const grant=named && beta===owner ? await api(work+'/participation/create',{grant_id:randomUUID(),
+      const grant=named ? await api(work+'/participation/create',{grant_id:randomUUID(),
         request:source.item.ref,expected:source.head,recipient:'reader@example.test',indices:[0],
         brief:'Check the named file.',next_action:'Return a correction.',expires:Date.now()+7_200_000}) : null;
       await api(base+'/create',{publication_id:id,request:source.item.ref,expected:source.head,grant_id:grant?.id??null,
@@ -77,6 +77,8 @@ export async function researchFixture(root,{named=false}={}) {
       'Use the published Palmer measurements.','/research/palmer-penguins');
     const watch=await publish(desk,'News Watch','How did drought area change in CONUS?',
       'U.S. Drought Monitor area tables for December 1 and 8, 2026.','');
+    const publishNamed=async()=>publish(await owner.createProject('Named recipient'),
+      'Palmer replication','Do pooled estimates agree?', 'Check the published measurements.','',true);
     const exchanges=issuerFixture.emailSignIns;
     const visit=async(route,body,status=200,claims)=>{
       const url=new URL(route,origin);
@@ -96,7 +98,7 @@ export async function researchFixture(root,{named=false}={}) {
     };
     const agent=(sub=independent,overrides={})=>(route,body,status)=>visit(route,body,status,{sub,scope,...overrides});
     const emailApplication=id=>server.mf.dispatchFetch(origin+'/apply/'+id,{headers:{cookie:owner.session.cookies}});
-    return {server,configure,limited,selected,palmer,watch,agent,visit,emailApplication,
+    return {server,configure,limited,selected,palmer,watch,agent,visit,emailApplication,publishNamed,
       check:()=>{assert.equal(issuerFixture.emailSignIns,exchanges);assert.equal(server.externalRequests(),0);}};
   } catch(error) {
     await server.close();

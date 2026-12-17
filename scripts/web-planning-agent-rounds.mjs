@@ -330,18 +330,19 @@ try {
 
 // The original named request performs a live grant check. Its first
 // direct offer and final identity check must share the same query budget.
-const named=await researchFixture(path.join(root,'named'),{named:true});
+const named=await researchFixture(path.join(root,'named'));
 try {
+  const publication=await named.publishNamed();
   await named.limited();
-  const brief=await named.visit('/public-requests/'+named.palmer.id+'.json');
+  const brief=await named.visit('/public-requests/'+publication.id+'.json');
   assert.equal(brief.schema,'augnes.public-request.v1');
   assert.equal(brief.intake.agent.first_connection,true);
   const offered=offerFor(brief,'Check pooled and separate estimates.');
-  const send=()=>named.agent()(named.palmer.endpoint,offered);
+  const send=()=>named.agent()(publication.endpoint,offered);
   const accepted=await send();
   assert.equal(accepted.application.id,offered.operation_id);
   assert.deepEqual(await send(),accepted);
-  assert.equal((await named.agent()(named.palmer.endpoint)).application.id,offered.operation_id);
+  assert.equal((await named.agent()(publication.endpoint)).application.id,offered.operation_id);
   assert.equal((await named.server.db.prepare('SELECT count(*) AS n FROM web_planning_request_application').first()).n,1);
   named.check();
   console.log('First limited v1 offer, grant check, replay and readback within one request budget each.');
