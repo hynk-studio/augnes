@@ -2,7 +2,7 @@ import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requir
 import { connectionMatch, requireCurrentToken } from './agent-connection';
 import { mayOffer, roundLimit } from './agent-round-policy';
 import { ownerPrincipal } from './agent-project-policy';
-import { admitsRegistration, agentApplicantKey, agentOfferPolicy, storedAgentRegistration } from './agent-offer-policy';
+import { admitsRegistration, agentApplicantKey, agentOfferPolicy, researchAvailability, storedAgentRegistration } from './agent-offer-policy';
 import { APPLICATION_LIMITS, publicationHasCapacity } from './application-limits';
 import { betaProjectBindings, betaPublicationOwner, betaSecondSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
@@ -122,7 +122,7 @@ const lifetimeCapacity = `(SELECT count(*) FROM (
 
 export async function firstAgentPublication(s:Context, publication:string, applicant:string, fingerprint?:string) {
   await requireApplications(s);
-  const published=await readPublicRequest(s.env,publication);
+  const published=await readPublicRequest(s.env,publication,s.env.APP_ORIGIN,'offer_validation');
   if(!published.available || published.intake?.agent?.admission!=='limited_registration' ||
       fingerprint!==undefined && fingerprint!==published.source.publication_fingerprint) fail('application_unavailable',409);
   return {prefix:publications, scope:publicationScopeValues(s.env),
@@ -157,7 +157,12 @@ function applicantResult(s:ApplicationSubject,row:Awaited<ReturnType<typeof read
 }
 export async function applicationStatus(s:ApplicationSubject) {
   await requireApplications(s);
-  return applicantResult(s,await readApplicant(s,await applicantProject(s)));
+  const row=await readApplicant(s,await applicantProject(s));
+  // A fresh submission checks this through readPublicRequest. Keep the
+  // status projection in agreement without redoing it on the write path.
+  if (row.authentication==='registered_agent' && row.available &&
+      !(await researchAvailability(s.DB,s.env).catch(()=>null))?.metered) row.available=0;
+  return applicantResult(s,row);
 }
 
 // The exact offer is its own idempotency key. Closing intake does not force
@@ -235,7 +240,7 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
   if(prior.application_id)return replay(prior);
   if(!prior.available || prior.publication_fingerprint!==input.publication_fingerprint)fail('application_unavailable',409);
   // Validate the published material and, for a named route, its original disclosure.
-  const published=await readPublicRequest(s.env,s.publicationId);
+  const published=await readPublicRequest(s.env,s.publicationId,s.env.APP_ORIGIN,'offer_validation');
   if(published.available && published.intake_at_capacity) {
     // An identical in-flight submission may have filled the last place after
     // the eligibility read. Reconcile only this principal's recorded offer.

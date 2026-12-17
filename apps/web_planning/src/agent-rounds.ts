@@ -77,6 +77,7 @@ export async function agentRounds(s:Access, path:string[], url:URL, body:Body|un
   if (path.length===7 && step==='research' && UUID.test(id)) {
     if (body && (body.kind==='allow'||body.kind==='recheck')) requireOpen();
     const thread=await researchThread(s,pub,{owner:s,work,application:id},body?{...context,...body}:undefined);
+    if (mode==='read_only') return {...thread,actions:[]};
     return open?thread:{...thread,actions:thread.actions.filter(action=>action!=='allow'&&action!=='recheck')};
   }
   fail('not_found',404);

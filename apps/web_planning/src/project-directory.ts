@@ -1,6 +1,6 @@
 import { applicationMode, directoryEnabled, emailApplicantMode, openRequestEnabled, seal, unseal, workspaceConfigured, type Access, type Environment } from './access';
 import { collaborationMode } from './agent-round-policy';
-import { researchAvailability } from './agent-offer-policy';
+import { agentOfferPolicy, agentOfferSchemaReady, researchAvailability } from './agent-offer-policy';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
@@ -154,7 +154,9 @@ const listedFrom=`FROM web_planning_project_listing d JOIN config c ON c.workspa
 const selectedRequest="json_extract(d.material,'$.publication_id')";
 async function openIntake(env:Environment,db:Database) {
   const owner=emailApplicantMode(env) ? `AND ${betaPublicationOwner(await betaProjectBindings(db))}` : '';
-  const rounds=collaborationMode(env)==='public-text-v1' && (await researchAvailability(db,env).catch(()=>null))?.metered;
+  const rounds=collaborationMode(env)==='public-text-v1' &&
+    await agentOfferSchemaReady(db,agentOfferPolicy(env)).catch(()=>false) &&
+    (await researchAvailability(db,env).catch(()=>null))?.metered;
   const intake=rounds?'':"AND json_extract(p.material,'$.authentication')<>'registered_agent'";
   return `EXISTS(SELECT 1 FROM accepting p WHERE p.publication_id=${selectedRequest} ${intake}
     AND p.workspace_id=d.workspace_id AND p.project_id=d.project_id ${owner} AND ${publicationHasCapacity})`;

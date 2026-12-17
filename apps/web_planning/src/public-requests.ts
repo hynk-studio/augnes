@@ -227,7 +227,8 @@ export async function revokePublicRequest(s:Access,id:string,input:Record<string
 }
 type PublicStatus='withdrawn'|'expired'|'source_unavailable'|'response_unavailable';
 function tombstone(p:Publication,status:PublicStatus) { return {schema:schemaFor(p),id:p.publication_id,status,available:false as const}; }
-export async function readPublicRequest(env:Environment,publicId:string,responseOrigin=env.APP_ORIGIN) {
+export async function readPublicRequest(env:Environment,publicId:string,responseOrigin=env.APP_ORIGIN,
+    purpose:'discovery'|'offer_validation'='discovery') {
   if(env.PUBLIC_REQUEST_MODE!==MODE || !UUID.test(publicId)) fail('public_request_unavailable',404);
   let origin:URL;
   try { origin=new URL(env.APP_ORIGIN); } catch { fail('workspace_not_configured',503); }
@@ -296,12 +297,16 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   const applicationUrl = responseOrigin + '/apply/' + publicId;
   const policy = accepting && responseOrigin === env.APP_ORIGIN ? agentOfferPolicy(env) : null;
   const offer = policy && mayOffer(env,policy,publicId,ownerRound);
-  const research = offer ? await researchAvailability(DB,env).catch(()=>null) : null;
+  // Admission validates disclosure again after binding a participant. Leave
+  // discovery-only reads out of both proofs. The conditional INSERT enforces
+  // the first connection caps. Agent-owned rounds always require the meter.
+  const discovery=purpose==='discovery';
+  const research = offer && (discovery || ownerRound) ? await researchAvailability(DB,env).catch(()=>null) : null;
   const agent = policy && offer && (!ownerRound || research?.metered) && await agentOfferSchemaReady(DB, policy).catch(()=>false) ? {
     url: policy.resource + '/' + publicId, resource_metadata: env.APP_ORIGIN + agentMetadataPath,
     scope: agentOfferScope, admission: policy.intake ? 'limited_registration' as const : 'selected_registration' as const, shared_with_owner: ['offer', 'registration_id'],
     ...(policy.intake ? {intake_mode:policy.intake.mode, registration_type:'anonymous',
-      first_connection:acceptsAgentOffer(policy,publicId) && await firstConnectionAvailable(DB,env.WORKSPACE_ID,policy.intake).catch(()=>false)} : {}),
+      first_connection:discovery && acceptsAgentOffer(policy,publicId) && await firstConnectionAvailable(DB,env.WORKSPACE_ID,policy.intake).catch(()=>false)} : {}),
     ...(research?.metered ? {research:{url:policy.resource+'/'+publicId+'/research',
       scopes:[agentOfferScope,resultScope],format:'augnes_evidence_review.v1',owner_permission_required:true,
       public_sources_only:true,automatically_published:false}} : {}),

@@ -22,7 +22,7 @@ export const feedback=(version,digest,disposition,reason)=>op(version,'review',{
 
 // A real Worker bundle and isolated D1. Issuers, participants and private
 // owner material are synthetic. Never contact a live provider.
-export async function researchFixture(root) {
+export async function researchFixture(root,{named=false}={}) {
   assert(root,'owned_test_root_required');
   const server=await startLocal({root,bindings:{...projectBindings(),PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
     PUBLIC_REQUEST_MODE:'selected-public-request-v1',PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1'}});
@@ -56,7 +56,10 @@ export async function researchFixture(root) {
         files:[{name:'owner-only.txt',media_type:'text/plain',bytes:bytes.length,
           digest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),data:bytes.toString('base64')}]});
       const base=work+'/public-requests',management=base+'/'+id+'/applications';
-      await api(base+'/create',{publication_id:id,request:source.item.ref,expected:source.head,grant_id:null,
+      const grant=named && beta===owner ? await api(work+'/participation/create',{grant_id:randomUUID(),
+        request:source.item.ref,expected:source.head,recipient:'reader@example.test',indices:[0],
+        brief:'Check the named file.',next_action:'Return a correction.',expires:Date.now()+7_200_000}) : null;
+      await api(base+'/create',{publication_id:id,request:source.item.ref,expected:source.head,grant_id:grant?.id??null,
         summary:{project:name,title:name,purpose:'Review a research claim.',need:question,
           evidence,reason:'We need an independent check.',expected_return:'Return a text review.',
           checking_use:'The project owner checks the result before using it.'},

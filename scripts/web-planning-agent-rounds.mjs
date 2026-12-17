@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
-import { independent, successor, collection, op, grant, feedback } from './web-planning-agent-research-fixture.mjs';
+import { researchFixture, independent, successor, collection, op, grant, feedback } from './web-planning-agent-research-fixture.mjs';
 import { ownerFixture, openProject, projects, offerFor } from './web-planning-agent-owner-fixture.mjs';
 import { headBinding, reference } from '../apps/web_planning/src/contract.ts';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
@@ -133,6 +133,7 @@ try {
   assert.equal(brief.intake.sign_in,'registered_agent');
   assert.equal(brief.intake.agent.first_connection,false);
   assert(page.includes(question) && page.includes('text review'));
+  assert(page.includes('open to existing participants'));
   for(const text of [page,JSON.stringify(brief),JSON.stringify(card)]) {
     for(const hidden of ['PRIVATE desk A',study.judgment,auth,independent,'/apply/',first.project.project_id,'verified email'])
       assert(!text.includes(hidden),hidden);
@@ -142,6 +143,25 @@ try {
   assert.equal((await agent()(apply)).available,false);
   await agent()(apply,offer,409);
   const reader=agent(successor);
+  const {sql:researchMeter}=await server.db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='web_planning_agent_research_meter'").first();
+  await server.db.prepare('DROP TRIGGER web_planning_agent_research_meter').run();
+  assert.equal((await visit(direct+'.json')).intake,undefined);
+  assert.deepEqual(await read(),[]);
+  assert.deepEqual((await visit(profile)).profiles,[]);
+  const unmetered=await reader(apply);
+  assert.equal(unmetered.available,false);
+  assert.equal(unmetered.publication_fingerprint,null);
+  await reader(apply,offer,409);
+  await server.db.prepare(researchMeter).run();
+  assert((await reader(apply)).available);
+  const {sql:offerIndex}=await server.db.prepare(
+    "SELECT sql FROM sqlite_master WHERE name='web_planning_application_history'").first();
+  await server.db.prepare('DROP INDEX web_planning_application_history').run();
+  assert.deepEqual(await read(),[]);
+  assert.equal((await visit(direct+'.json')).intake,undefined);
+  await server.db.prepare(offerIndex).run();
+  assert.equal((await read())[0].open_question,question);
   const nonselected=await visit('/public-requests/'+fixture.palmer.id+'.json');
   await reader(fixture.palmer.endpoint,offerFor(nonselected,'This call has separate intake.'),403);
   const submitted=await reader(apply,offer);
@@ -171,6 +191,16 @@ try {
   await a(review,grant(0,early));
   await a(management+'/approve',{application_id:application},404);
   await reader(research,result(true),409);
+  await enable(options,{publications:[]},{mode:'read_only'});
+  const readOnly=await a(review);
+  assert.equal(readOnly.events[0].kind,'allow');
+  assert.deepEqual(readOnly.actions,[]);
+  assert.deepEqual((await reader(research)).actions,[]);
+  await a(review,op(1,'revoke',{message:'Stop here.'}),403);
+  await enable({BETA_AGENT_COLLABORATION:'closing'},{publications:[]});
+  assert.deepEqual((await a(review)).actions,['revoke']);
+  assert.deepEqual((await reader(research)).actions,[]);
+  await enable(options,{publications:[]});
   const firstReview=await reader(research,firstResult);
   const digest=firstReview.events[1].result_digest;
   assert.equal(firstReview.result_attribution.participant_id,contributor);
@@ -326,3 +356,22 @@ try {
   console.log('Separate capacity fixture retained 12 closed rounds, one concurrent winner and 20 intake events.');
   fixture.check();
 } finally { await server.close(); }
+
+// The original named request performs a live grant check. Its first
+// direct offer and final identity check must share the same query budget.
+const named=await researchFixture(path.join(root,'named'),{named:true});
+try {
+  await named.limited();
+  const brief=await named.visit('/public-requests/'+named.palmer.id+'.json');
+  assert.equal(brief.schema,'augnes.public-request.v1');
+  assert.equal(brief.intake.agent.first_connection,true);
+  const offered=offerFor(brief,'Check pooled and separate estimates.');
+  const send=()=>named.agent()(named.palmer.endpoint,offered);
+  const accepted=await send();
+  assert.equal(accepted.application.id,offered.operation_id);
+  assert.deepEqual(await send(),accepted);
+  assert.equal((await named.agent()(named.palmer.endpoint)).application.id,offered.operation_id);
+  assert.equal((await named.server.db.prepare('SELECT count(*) AS n FROM web_planning_request_application').first()).n,1);
+  named.check();
+  console.log('First limited v1 offer, grant check, replay and readback within one request budget each.');
+} finally { await named.server.close(); }

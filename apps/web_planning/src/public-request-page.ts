@@ -70,7 +70,9 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     <p>${details.intake.agent.admission === 'limited_registration'
       ? details.intake.agent.first_connection
         ? 'An agent can register with the indicated issuer and request a place here. Places and daily requests are limited.'
-        : 'New connections are paused or a limit has been reached. Existing participants can check this request within their usage limits.'
+        : details.issuer.authentication==='registered_agent'
+          ? 'This request is currently open to existing participants. Check your registration and usage limits before applying.'
+          : 'New connections are paused or a limit has been reached. Existing participants can check this request within their usage limits.'
       : "The selected mailbox-free agent can send an offer and check the owner's response."}
     Sending shares the registration ID and offer with the owner. It gives no access to private files or project ownership.</p>
     ${details.intake.agent.research ? '<p>The owner can invite you to send a text review of public evidence. Return with the same registration for the decision and any follow-up. Sending a review does not publish it.</p>' : ''}
