@@ -43,13 +43,19 @@ node scripts/assistant-host-config.mjs pi "$TASK" "$ORIGIN"
 | --- | --- | --- |
 | [`pi`](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md) | `~/.pi/agent/mcp.json` or a trusted private `.pi/mcp.json`. The entry sets direct exposure. | `pi mcp list --json` |
 | [`opencode`](https://opencode.ai/docs/migrate-v1/) | OpenCode 1.x `opencode.json` under `mcp.augnes` | `opencode mcp list` |
-| [`opencode-v2`](https://opencode.ai/docs/mcp-servers/) | The documented V2 format uses `mcp.servers.augnes`. Choose by client version. | Check connection and tool names in the installed client. |
+| [`opencode-v2`](https://opencode.ai/docs/mcp-servers/) | OpenCode 2.x `opencode.json` under `mcp.servers.augnes`. Choose by client version. | Check the effective configuration privately, then ask the client to list requests. |
 | [`claude-code`](https://code.claude.com/docs/en/mcp) | Start `claude --mcp-config /absolute/private/augnes.json` | Open `/mcp` in the trusted session. |
 | [`copilot`](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) | Start `copilot --additional-mcp-config @/absolute/private/augnes.json` | Open `/mcp` and check the tools. |
 | [`antigravity`](https://antigravity.google/docs/mcp/?tab=cli) | Antigravity CLI `~/.gemini/config/mcp_config.json` | `agy mcp list` shows configuration. Open `/mcp` for connection status. |
 | [`cursor`](https://cursor.com/guides/coding-agent-mcp) | `~/.cursor/mcp.json` or a trusted private `.cursor/mcp.json` | After inspecting the command, use `agent mcp enable augnes` and `agent mcp list-tools augnes`. |
 | [`cline`](https://cline.bot/cli) | Cline CLI 3.x `~/.cline/data/settings/cline_mcp_settings.json`. The process is nested under `transport`. | Inspect the server in `cline mcp`. |
 | [`codex`](https://developers.openai.com/codex/mcp/) | Merge the TOML tables into the selected Codex `config.toml`. | Check `codex mcp list`, then `/mcp` in a new session. |
+
+On OpenCode 2.5.1, `opencode mcp list --standalone` reported no configured
+servers in an isolated profile, even with a valid entry. Use
+`opencode debug config --standalone` privately to check which file was
+loaded. Its output can contain sensitive settings. Check actual access in a
+trusted session by asking for a read of the selected task.
 
 These are configuration options. A listed entry alone cannot confirm access.
 The host may prefix the following tool names. An owner setup exposes
@@ -105,3 +111,6 @@ second person can read the first person's history.
 The [private adapter contract](../apps/augnes_apps/README.md#private-web-file-review)
 covers editable formats, page boundaries and the optional image reader. Storing
 a return leaves evaluation and adoption to the owner.
+
+For an offline developer exercise with installed clients, see
+[Reproduce a review across local assistants](ASSISTANT_HANDOFF_CHECK.md).
