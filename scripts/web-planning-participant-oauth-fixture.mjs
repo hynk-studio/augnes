@@ -15,8 +15,10 @@ export const subject = 'user_01JZ0000000000000000000001';
 
 export async function fixtureTLS(root) {
   const certificate = path.join(root, 'ca.pem'), key = path.join(root, 'key.pem');
+  // The platform TLS verifier used by Hermes on macOS requires a server certificate purpose.
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', key, '-out', certificate,
-    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore', timeout: 10000 });
+    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
+    '-addext', 'extendedKeyUsage=serverAuth'], { stdio: 'ignore', timeout: 10000 });
   return { certificate, cert: await readFile(certificate), key: await readFile(key) };
 }
 

@@ -16,7 +16,7 @@ export const lookup = 'augnes_lookup_participant_file_return';
 export const source = 'Start\n' + '검토'.repeat(1500) + '\nDoors open at 18:00.\n';
 export const review = '# Review\n\nThe notice says doors open at 18:00.\n';
 export const hidden = 'UNSELECTED_OWNER_ONLY';
-const file = (name, text) => ({name, media_type: 'text/plain', digest: hash(text),
+export const file = (name, text) => ({name, media_type: 'text/plain', digest: hash(text),
   bytes: Buffer.byteLength(text), data: Buffer.from(text).toString('base64')});
 
 async function seed(worker) {
@@ -135,8 +135,9 @@ export async function withFixture(run, {firstLifetime = 300, accountClients, sha
     }});
     const asOwner = async fn => {
       await worker.setOptions({script: worker.code, bindings: worker.env});
-      await fn(await projectSession(worker, 'A', data.primary));
+      const result = await fn(await projectSession(worker, 'A', data.primary));
       await usePublic();
+      return result;
     };
     await usePublic();
     await run({root, tls, origin, worker, data, account, participant, auth, asOwner, calls,
