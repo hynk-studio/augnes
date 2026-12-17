@@ -109,6 +109,7 @@ async function session(config, run) {
 
 await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, origin }) => {
   const basis = researchPresets()[0].basis;
+  let earlierInput;
   const writer = ['--write', '--evidence', palmer];
   const invite = async (call, offer = 'I can verify the grouped trend.') => {
     const directory = await call('find_open_requests', { q: 'Palmer' });
@@ -206,6 +207,7 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     assert.equal((await call('read_research', publication)).version, 1);
     console.log('PASS rejected research text, unchanged version and operation key, field', denied.field ?? 'unavailable');
     stale = { confirmation: preview.confirmation };
+    earlierInput = preview.input;
     faults.loseNextReceipt = true;
     const lost = await call('confirm_operation', stale, /unconfirmed/);
     assert.equal(lost.key, preview.input.operation_id);
@@ -262,9 +264,22 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
       before: fields.next_question, after: 'The recorded-sex pool still has a negative slope.',
       evidence: 'Recorded-sex slope for ' + rows[1].n + ' birds: ' + rows[1].slope + ' g/mm.',
       next_question: 'Which other factors might change this trend?', successor_consent: true });
-    const confirmed = await call('confirm_operation', { confirmation: proposal.confirmation });
+    const start = calls.length;
+    await call('confirm_operation', { confirmation: proposal.confirmation, view: 'summary' }, /view/);
+    assert.equal(calls.length, start);
+    const confirmed = await call('confirm_operation', { confirmation: proposal.confirmation, view: 'receipt' });
     assert.equal(confirmed.outcome, 'saved');
-    shared = confirmed.result.events.at(-1);
+    assert.deepEqual(calls.slice(start).map(c => c.method), ['POST']);
+    const full = await call('read_research', publication);
+    shared = full.events.at(-1);
+    const { publication_id, application_id, publication_fingerprint, subject, result_attribution, version } = full;
+    const { operation_id, result_digest, category, predecessor, at, successor_consent, publication_consent } = shared;
+    assert.equal(application_id, first);
+    assert.equal(version, 7);
+    assert.deepEqual(confirmed.result, { view: 'receipt', publication_id, application_id, publication_fingerprint,
+      subject, result_attribution, version, saved: { operation_id, result_digest, category, predecessor, at,
+        version: shared.version, source: shared.review.source, successor_consent, publication_consent } });
+    assert(Buffer.byteLength(JSON.stringify(confirmed)) < Buffer.byteLength(JSON.stringify(full)));
     assert.equal(confirmed.key, proposal.input.operation_id);
     assert.equal(shared.operation_id, confirmed.key);
     assert.match(shared.result_digest, /^sha256:[0-9a-f]{64}$/);
@@ -272,6 +287,22 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     assert.equal(shared.successor_consent, true);
     assert.equal(shared.publication_consent, false);
     assert.deepEqual(shared.review, proposal.input.review);
+
+    // A replay can contain judgments and other submissions after the requested result.
+    // Check the projection against actual history without sending another confirmation.
+    const { researchReceipt } = await import('../apps/augnes_apps/scripts/agent-host-research-receipt.mjs');
+    const earlier = researchReceipt(full, earlierInput);
+    assert.equal(earlier.saved.operation_id, lostKey);
+    assert.equal(earlier.saved.result_digest, digest);
+    assert.equal(earlier.saved.version, 2);
+    assert.equal(earlier.version, 7);
+    assert.equal(earlier.saved.successor_consent, false);
+    const replaced = { participant_id: participant, authentication: null };
+    assert.deepEqual(researchReceipt({ ...full, result_attribution: replaced }, earlierInput).result_attribution, replaced);
+    assert.throws(() => researchReceipt(full, { ...earlierInput, publication_consent: true }), /receipt_mismatch/);
+    assert.throws(() => researchReceipt(full, { ...earlierInput, verification: 'Other check' }), /receipt_mismatch/);
+    assert.throws(() => researchReceipt({ ...full, result_attribution: null }, earlierInput), /receipt_mismatch/);
+    console.log('PASS short research receipt, original key after later results, attribution and input checks');
   });
   await session(connection(independent), async call => {
     const current = await call('read_research', publication);

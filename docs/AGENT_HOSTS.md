@@ -138,6 +138,26 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
    `read_research` to see a later review. A saved proposal, the owner's
    decision, recorded use and publication are separate events.
 
+### Short research receipts
+
+On a client with a limited output window, add `"view": "receipt"` to
+`confirm_operation` **when confirming the result**. This uses the same
+preview and the same single submission. Omitting `view` or choosing
+`"full"` returns the thread. An offer keeps its usual response.
+
+Keep the full preview. Check the returned `key`, publication ID, fingerprint,
+application ID and participant. In `result.saved` compare the operation ID,
+source, predecessor digest and both consent choices. Record the result
+digest and time. `saved.version` is the event for this key. The thread's
+`result.version` can be later. The short receipt carries no review text,
+owner judgment or new permission.
+
+If a reply was lost or shortened, do not send a second confirmation to
+change its format. Reopen `read_research` on the original publication.
+Match the application and author, then compare the event with that
+operation ID to the complete preview. A key found in a fragment is
+insufficient. Keep the save unconfirmed until you can check it.
+
 ## Change hosts or authors
 
 Use a new profile, the same registration and a fresh access token. Call
@@ -280,14 +300,16 @@ read someone else's research. A research connection cannot manage projects.
 
 When a client such as Cline shortens long responses, pass
 `"view": "receipt"` alongside the `confirmation` in `confirm_operation`.
-This option applies only to project saves. It changes the local reply
-after checking the full response. The default still returns the full
-revision. A short receipt includes the participant, replay status,
+In a project profile the server checks the full response before
+shortening the local reply. The default still returns the full revision.
+A short project receipt includes the participant, replay status,
 project and work IDs, request key, request and revision fingerprints,
 revision number, predecessor and recorded time. Creation also identifies
-the project's initial work.
+the project's initial work. For a [research result](#short-research-receipts)
+the same view returns an operation ID and a result digest. Use that
+publication's research history to recover it.
 
-If the response was cut off, keep the original preview. Reconnect and use
+If the project response was cut off, keep the original preview. Reopen
 `project_history` with `project_id`, `work_id`, the original `request_key`
 and `"view": "receipt"`. On creation, locate the project and its initial
 work in `my_projects` first. Check the exact key, participant and revision

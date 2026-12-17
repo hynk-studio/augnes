@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { researchReceipt } from './agent-host-research-receipt.mjs';
 import { HostError, openAgentConnection } from './agent-host-connection.mjs';
 import { projectReceipt, projectTools } from './agent-host-projects.mjs';
 import { researchTools } from './agent-host-research.mjs';
@@ -61,14 +62,20 @@ const register = closing ? withdrawalTools : connection.values.projects ? projec
 register({ ...connection, tool, remember, lookup, reference, prepare });
 if (connection.values.write && !closing) tool('confirm_operation',
   'Save only a reviewed preview. Copy its confirmation exactly. Keep the full input and operation ID. After response loss, reopen history before any retry.',
-  { confirmation: reference, ...(connection.values.projects ? {
-    view: z.enum(['full', 'receipt']).optional().describe('Choose receipt for a short acknowledgement without revision content.'),
-  } : {}) }, async ({ confirmation, view }) => {
+  { confirmation: reference, view: z.enum(['full', 'receipt']).optional().describe(connection.values.projects
+    ? 'Choose receipt for a short acknowledgement without revision content.'
+    : 'Choose receipt for a short research result acknowledgement without the thread. Offers always return their usual response.'),
+  }, async ({ confirmation, view }) => {
     const { path, input, matches, key } = lookup('operation', confirmation);
     try {
       const result = await connection.request(path, input);
-      if (matches(result, key)) return { outcome: 'saved', key, result: view === 'receipt' ? projectReceipt(result) : result };
-      throw new HostError('receipt_mismatch', 'Reopen history by the original key. Do not prepare another operation.');
+      if (!matches(result, key))
+        throw new HostError('receipt_mismatch', 'Reopen history by the original key. Do not prepare another operation.');
+      if (view === 'receipt') {
+        if (connection.values.projects) return { outcome: 'saved', key, result: projectReceipt(result) };
+        if (input.kind === 'result') return { outcome: 'saved', key, result: researchReceipt(result, input) };
+      }
+      return { outcome: 'saved', key, result };
     } catch (error) {
       const failure = error instanceof HostError ? error : new HostError('unconfirmed', 'Reopen history by the original key.');
       Object.assign(failure.info, { outcome: 'unconfirmed', key });
