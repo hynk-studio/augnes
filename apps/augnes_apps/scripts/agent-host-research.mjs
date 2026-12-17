@@ -16,7 +16,7 @@ const offerText = z.string().regex(/^[\s\S]{1,500}$/u).refine(validText);
 const required = max => z.string().min(1).max(max).refine(validText);
 const paragraph = required(1000);
 const pageInput = z.string().regex(/^(?:first|[a-f0-9]{16})$/).optional();
-const activityPage = pageInput.describe('For limited output, start with "first". Keep the other inputs unchanged and follow part.next until null. Join content without separators, then parse the complete JSON.');
+const activityPage = pageInput.describe('Omit for a whole response. If the host cuts it off, start with "first" and follow continue_with until part.next is null. Join content without separators before parsing.');
 
 export function researchTools({ values, evidence, publicRead, request, resource, tool, remember, lookup, reference, prepare }) {
   tool('find_open_requests', 'Find public questions without authentication. Read a listed publication before offering help.',
@@ -61,12 +61,27 @@ export function researchTools({ values, evidence, publicRead, request, resource,
     const { text: content, end } = evidencePage(json, offset, 3072);
     const next = end === bytes ? null : remember(name, { selection, sha256, offset: end });
     const { publication_id, application_id, version } = state;
-    return { view: 'json', publication_id, application_id, version, sha256, bytes, content,
+    const reply = { view: 'json', publication_id, application_id, version, sha256, bytes, content,
       part: { offset, bytes: end - offset, next } };
+    if (next) {
+      const args = name === 'read_research' ? { publication_id: selection } : { cursor: selection };
+      reply.continue_with = { tool: name, arguments: { ...args, page: next } };
+    }
+    return reply;
   }
-  tool('my_applications', 'Index of your offers. Call read_research for the actual contributions, decisions and shared reviews. A first selected read can create a participant binding. Each limited read uses quota. A participant pin is checked after the response. Follow next as cursor.',
-    { cursor: id.optional().describe('Omit on the first call. Copy the next cursor only if present.'), page: activityPage },
-    ({ cursor, page }) => activity('my_applications', cursor, page, () => request(cursor ? '?cursor=' + cursor : '')));
+  tool('my_applications', 'Start with {} to list your offers from the beginning. A first selected read can create a participant binding. Each limited read uses quota. A participant pin is checked after the response. Call read_research for actual contributions, decisions and shared reviews.',
+    { cursor: z.union([z.literal('first'), id]).optional().describe('Start with "first" or omit. For later offers copy only the previous list’s next. A guessed UUID can hide your work.'),
+      page: activityPage }, ({ cursor, page }) => {
+      const after = cursor === 'first' ? undefined : cursor;
+      return activity('my_applications', after, page, async () => {
+        if (!after) return request();
+        // A continuation can be empty even when this participant has offers.
+        // Preserve valid saved cursors without silently doing a second read.
+        const index = await request('?cursor=' + after);
+        return { ...index, index_window: { after, restart: { cursor: 'first' },
+          notice: 'Only offers after this cursor are included. To check for earlier work, call my_applications from the beginning.' } };
+      });
+    });
   async function thread(publication_id) {
     const result = await request('/' + publication_id + '/research');
     if (result.schema !== 'augnes.agent-research.v1' || result.publication_id !== publication_id ||

@@ -137,10 +137,16 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
 
 ## Change hosts or authors
 
-Use a new profile, the same registration and a fresh access token. Start
-with `my_applications`, following `next` as `cursor`. Compare
-`subject.participant_id` and `subject.authentication` with the retained
-binding. Follow the publication ID to `read_research`. Keep the chronology,
+Use a new profile, the same registration and a fresh access token. Call
+`my_applications` with `{}` or `{"cursor":"first"}`. For a later list copy
+only the previous list's `next` as `cursor`. A guessed UUID can skip
+some or all of your offers. A continuation includes `index_window.after`.
+Even if it is empty, use `index_window.restart` as the arguments for
+`my_applications` to check for earlier work. Each read uses any applicable
+quota. The server never makes a second request to restart for you.
+
+Compare `subject.participant_id` and `subject.authentication` with the
+retained binding. Follow the publication ID to `read_research`. Keep the chronology,
 earlier errors, decisions, reasons and recheck requests. After a verified
 [change of registration](AGENT_CONTROL.md) use the confirmed replacement
 and the same participant ID. Earlier attribution can have
@@ -151,8 +157,10 @@ and the same participant ID. Earlier attribution can have
 If the host cuts off a reply, ignore the incomplete copy. On
 `my_applications` or `read_research`, set `page` to `"first"`.
 Keep the same tool, server session and other arguments. Pass each
-`part.next` as `page` until it is null. Each call reads the current
-resource again and can count against the call quota.
+`part.next` as `page` until it is null. For convenience, `continue_with`
+gives the tool and arguments to read the next part of this same response.
+It disappears on the last part. Each call reads the current resource again
+and can count against the call quota.
 
 Each `view: "json"` reply holds up to 3,072 UTF-8 bytes in `content`.
 Join those strings in `part.offset` order without separators. Check
