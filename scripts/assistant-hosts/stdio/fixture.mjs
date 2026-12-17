@@ -108,7 +108,19 @@ export async function withWork(fn) {
         env: { AUGNES_WEB_ORIGIN: s.origin, AUGNES_WEB_FIXTURE_COOKIE: 'web_planning_local=' + s.env.LOCAL_SESSION },
       };
     };
-    const read = (file) => projectOk(owner, file.download);
+    // Keep the raw bytes. Decoding as response.text() can drop a leading BOM.
+    const read = async (file) => {
+      const response = await s.mf.dispatchFetch(s.env.APP_ORIGIN + file.download, {
+        headers: { cookie: owner.cookies, 'x-web-planning-project': project_id },
+      });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('cache-control'), /no-store/);
+      assert.equal(response.headers.get('access-control-allow-origin'), null);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      assert.equal(bytes.length, file.bytes);
+      assert.equal(digest(bytes), file.digest);
+      return bytes;
+    };
     await request(questions[0], source);
     await fn({ root, history, request, select, read, work_id });
     assert.equal(s.externalRequests(), 0);

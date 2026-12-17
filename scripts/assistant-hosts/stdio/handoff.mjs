@@ -165,7 +165,8 @@ function* workflow(recover) {
   };
 }
 
-async function session(ctx, { host, command }, recover) {
+async function session(ctx, { host, command }, recover, signal) {
+  signal.throwIfAborted();
   const iterator = workflow(recover);
   const connection = await ctx.select();
   const calls = [];
@@ -207,6 +208,7 @@ async function session(ctx, { host, command }, recover) {
     run: async (url) =>
       runHost({
         root: ctx.root,
+        signal,
         host,
         command,
         connection,
@@ -250,39 +252,53 @@ for (const spec of specs) {
   );
   hosts.push({ host, command });
 }
+// The runner owns a detached process group. Let it settle that group before
+// the provider and Web fixture release their resources on interruption.
+const cancellation = new AbortController();
+const interrupt = () => cancellation.abort();
+const { signal } = cancellation;
 let count = 0;
-await withWork(async (ctx) => {
-  let original = source;
-  for (const [i, host] of hosts.entries()) {
-    if (i) await ctx.request(questions[i], original);
+process.on('SIGINT', interrupt);
+process.on('SIGTERM', interrupt);
+try {
+  await withWork(async (ctx) => {
+    let original = source;
+    for (const [i, host] of hosts.entries()) {
+      signal.throwIfAborted();
+      if (i) await ctx.request(questions[i], original);
 
-    const edited = await session(ctx, host, false);
-    const list = await ctx.history();
-    assert.equal(list.items.length, (i + 1) * 2);
-    const last = list.items.at(-1);
-    assert.deepEqual(list.decisions, []);
-    assert.equal(last.request_key, edited.key);
-    assert.deepEqual(last.ref, edited.revision);
-    assert.equal(last.ref.revision, 3 + 2 * i);
-    assert.deepEqual(last.basis, list.items.at(-2).ref);
-    assert.deepEqual(edited.prior, i ? list.items.at(-3).ref : null);
-    assert.equal(last.message, edited.review);
-    assert.equal(last.next_action, edited.next);
-    const body = await ctx.read(last.files[0]);
-    assert.equal(digest(body), edited.digest);
-    assert.equal(last.files[0].name, fileName);
-    const recovered = await session(ctx, host, true);
-    assert.deepEqual(recovered.reopened, last.ref);
-    assert.equal(recovered.digest, edited.digest);
-    assert.equal(recovered.next, last.next_action);
-    const after = await ctx.history();
-    assert.deepEqual(after.items, list.items);
-    assert.deepEqual(after.head, list.head);
-    assert.deepEqual(after.decisions, []);
-    original = body;
-    count++;
-  }
-});
+      const edited = await session(ctx, host, false, signal);
+      const list = await ctx.history();
+      assert.equal(list.items.length, (i + 1) * 2);
+      const last = list.items.at(-1);
+      assert.deepEqual(list.decisions, []);
+      assert.equal(last.request_key, edited.key);
+      assert.deepEqual(last.ref, edited.revision);
+      assert.equal(last.ref.revision, 3 + 2 * i);
+      assert.deepEqual(last.basis, list.items.at(-2).ref);
+      assert.deepEqual(edited.prior, i ? list.items.at(-3).ref : null);
+      assert.equal(last.message, edited.review);
+      assert.equal(last.next_action, edited.next);
+      const body = await ctx.read(last.files[0]);
+      assert.equal(digest(body), edited.digest);
+      assert.equal(last.files[0].name, fileName);
+      const recovered = await session(ctx, host, true, signal);
+      assert.deepEqual(recovered.reopened, last.ref);
+      assert.equal(recovered.digest, edited.digest);
+      assert.equal(recovered.next, last.next_action);
+      const after = await ctx.history();
+      assert.deepEqual(after.items, list.items);
+      assert.deepEqual(after.head, list.head);
+      assert.deepEqual(after.decisions, []);
+      original = body;
+      count++;
+    }
+  });
+  signal.throwIfAborted();
+} finally {
+  process.off('SIGINT', interrupt);
+  process.off('SIGTERM', interrupt);
+}
 console.log(
   'PASS',
   hosts.map((h) => h.host).join(' -> '),
