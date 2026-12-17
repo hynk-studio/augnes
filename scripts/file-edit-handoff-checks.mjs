@@ -283,9 +283,119 @@ globalThis.fetch = async (...args) => {
       withHost,
     };
   }
+  async function checkFollowUp() {
+    const work = await seed();
+    const scopePath = path.join(root, 'scope.json');
+    await write(scopePath, {
+      recipient: server.env.LOCAL_PARTICIPANT_LOGIN,
+      indices: [0],
+      brief: 'Review arrival time.',
+      next_action: 'Check audience.',
+      expires: Date.now() + 3600000,
+    });
+    const grant = await work.run(['scope', '2', scopePath]);
+    assert.equal(grant.outcome, 'saved');
+    assert.equal((await work.run(['scope', '2', scopePath])).grant.id, grant.grant.id);
+    const peer = await participantClient(server, grant.grant.id);
+    const shared = (await peer.request()).data;
+    const answer = await peer.request('/save', {
+      workspace_id: project.workspace_id,
+      project_id: project.project_id,
+      expected: shared.head,
+      request_key: randomUUID(),
+      kind: 'return',
+      basis: shared.items[0].ref,
+      message: patch.review,
+      next_action: patch.next_action,
+      files: [
+        upload('sibling.md', 'SIBLING_RETURN'),
+        upload(name, expected),
+        upload('too-long.txt', 'x'.repeat(32769)),
+      ],
+    });
+    assert.equal(answer.status, 200);
+    const state = await work.history();
+    const source = state.items.at(-1);
+    assert.equal(source.contributor.grant_id, grant.grant.id);
+    const question = 'Is arrival by train feasible?';
+    const choose = (verb, ...more) => [verb, '3', name, question, ...more];
+    const preview = await work.run(choose('preview-follow-up'));
+    assert.deepEqual(await work.run(choose('preview-follow-up')), preview);
+    assert.deepEqual(preview.original, shared.items[0].ref);
+    assert.deepEqual(preview.returned, source.ref);
+    assert.deepEqual(preview.save_base, state.head);
+    assert.equal(preview.message, 'Follow-up to return v3 for request v2. ' + question);
+    assert.equal(preview.previous_review, patch.review);
+    assert.equal(preview.suggested_next_action, patch.next_action);
+    assert.equal(preview.file.digest, digest(expected));
+    assert.deepEqual(Buffer.from(preview.file.text), expected);
+    for (const hidden of [
+      'SIBLING_RETURN',
+      'HIDDEN_ORIGINAL',
+      grant.grant.id,
+      source.request_key,
+      'download',
+    ])
+      assert(!JSON.stringify(preview).includes(hidden));
+    await work.run(['preview-follow-up', '2', name, question], /listed return/);
+    await work.run(['preview-follow-up', '3', 'too-long.txt', question], /32 KiB/);
+    await work.run(['preview-follow-up', '3', name, ' '], /nonempty/);
+    await work.run(['preview-follow-up', '3', name, 'z'.repeat(500)], /500/);
+    await work.run(
+      ['request-follow-up', '3', name, question + '!', preview.confirmation],
+      /preview-follow-up/,
+    );
+    await work.run(
+      ['request-follow-up', '3', 'sibling.md', question, preview.confirmation],
+      /preview-follow-up/,
+    );
+    assert.deepEqual(await work.history(), state);
+    const submit = choose('request-follow-up', preview.confirmation);
+    const setupBytes = await readFile(work.setup);
+    await writeFile(work.setup, setupBytes.toString() + '\n');
+    await work.run(submit, /preview-follow-up/);
+    await writeFile(work.setup, setupBytes);
+    assert.deepEqual(await work.history(), state);
+
+    await work.run(submit, /unconfirmed/, true);
+    assert.deepEqual(await readdir(work.setup + '.pending'), [preview.request_key]);
+    await work.run(submit, /previous pending/);
+    const found = await work.run(['check']);
+    assert.equal(found.outcome, 'saved');
+    assert.equal(found.request_key, preview.request_key);
+    assert.deepEqual(await readdir(work.setup + '.pending'), []);
+    await work.run(submit, /preview-follow-up/);
+    const after = await work.history();
+    assert.deepEqual(
+      after.items.map((i) => i.ref.revision),
+      [2, 3, 4],
+    );
+    assert.deepEqual(after.decisions, []);
+    const latest = after.items.at(-1);
+    assert.equal(latest.kind, 'request');
+    assert.equal(latest.basis, null);
+    assert.equal(latest.message, preview.message);
+    assert.equal(latest.next_action, '');
+    assert.equal(latest.files.length, 1);
+    assert.equal(latest.files[0].digest, digest(expected));
+    assert.deepEqual(
+      (await peer.request()).data.items.map((i) => i.ref.revision),
+      [2, 3],
+    );
+    const packet = path.join(root, 'follow-up.json');
+    await work.run(['export-edit', '4', name, packet]);
+    const next = JSON.parse(await readFile(packet, 'utf8'));
+    assert.deepEqual(Buffer.from(next.file.text), expected);
+    assert.equal(next.request.message, preview.message);
+    assert(!JSON.stringify(next).includes(patch.next_action));
+    console.log('PASS exact selected return into a new request, one stored copy, prior grant unchanged');
+  }
+  await checkFollowUp();
   const base = await seed(),
     second = await seed(),
     invited = await seed(true);
+  await invited.run(['preview-follow-up', '3', name, 'Check access.'], /owner task/);
+  await invited.run(['request-follow-up', '3', name, 'Check access.', 'invalid'], /owner task/);
   assert.notEqual(base.packet.binding, second.packet.binding);
   await base.run(base.exportArgs, /EEXIST/);
   assert.deepEqual(JSON.parse(await readFile(base.target, 'utf8')), base.packet);

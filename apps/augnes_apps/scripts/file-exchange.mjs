@@ -40,8 +40,11 @@ function draftSummary(body) {
 // Repeated preparation of the same exact disclosure uses the writer's existing
 // idempotency identity, even if concurrent callers outlive the pending slot.
 function scopeOperationId(request,expected,scope){
-  const hex=digest(Buffer.from(JSON.stringify([request.work_id,request.revision,request.fingerprint,expected.revision,expected.fingerprint,
-    scope.recipient,scope.brief,scope.next_action,scope.indices,scope.expires]))).slice(7,39).split('');
+  return operationId(digest(Buffer.from(JSON.stringify([request.work_id,request.revision,request.fingerprint,expected.revision,expected.fingerprint,
+    scope.recipient,scope.brief,scope.next_action,scope.indices,scope.expires]))));
+}
+function operationId(hash){
+  const hex=hash.slice(7,39).split('');
   hex[12]='4';hex[16]=(8+(parseInt(hex[16],16)&3)).toString(16);
   const value=hex.join('');return [value.slice(0,8),value.slice(8,12),value.slice(12,16),value.slice(16,20),value.slice(20)].join('-');
 }
@@ -334,6 +337,23 @@ async function run() {
     if (invalid) throw Error('Check the ' + invalid + ' in the reply.');
     return preview;
   }
+  const previewing = action === 'preview-follow-up';
+  const following = action === 'request-follow-up';
+  if (previewing || following) {
+    if (client.participant) throw Error('Use the owner task setup for a follow-up request.');
+    if (args.length !== (previewing ? 3 : 4))
+      throw Error('Use ' + action + ' RETURN_VERSION NAME QUESTION' + (following ? ' PREVIEW_CONFIRMATION.' : '.'));
+    if (invalidExchangeText({kind:'request', message:args[2], next_action:''}))
+      throw Error('Supply a nonempty follow-up question without control characters.');
+  }
+  async function followUp(state) {
+    const { reviewFollowUp } = await import('./file-follow-up.mjs');
+    const { preview, body } = await reviewFollowUp(client, state, args[0], args[1], args[2]);
+    if (invalidExchangeText(body)) throw Error('Shorten the question. The full message including both revisions must fit 500 characters.');
+    const request_key = operationId(preview.confirmation);
+    return { preview: { ...preview, request_key }, body: { ...body, request_key } };
+  }
+  if (previewing) return (await followUp(await client.list())).preview;
   await mkdir(pendingDir,{recursive:true,mode:0o700});
   const pending = await pendingFiles();
   let operation, journal, journalText, transfer;
@@ -343,7 +363,12 @@ async function run() {
   } else {
     if (pending.length) throw new Error('Check the previous pending file save first.');
     const state = await client.list();
-    if (action === 'return-edit') {
+    if (following) {
+      const { preview, body } = await followUp(state);
+      if (args[3] !== preview.confirmation)
+        throw Error('Check this task, current head, returned file and question with preview-follow-up before sending.');
+      operation = {work_id:client.work_id, setup_digest:client.setupDigest, body};
+    } else if (action === 'return-edit') {
       if (args.length !== 4) throw Error('Use return-edit REQUEST_VERSION NAME REPLY.json PREVIEW_CONFIRMATION.');
       const { reviewFile } = await import('./file-edit-handoff.mjs');
       const { pendingTextEdits } = await import('./file-text-edit.mjs');
