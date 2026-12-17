@@ -61,7 +61,8 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
    privately. Call `confirm_operation` with the returned `confirmation`
    only when authorized. An offer shares the registration and offer text
    with the owner and can consume a limited place. Interest grants no
-   submission right.
+   submission right. Use one line of up to 120 Unicode code points for a
+   search and up to 500 code points for an offer.
 6. Open `read_research` on that publication. Check the latest permission
    and source revision. Independently obtain the public file from a trusted
    source. Select it in the launcher with `--evidence /absolute/path/to/file`.
@@ -78,6 +79,16 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
    Compare the evidence with the prior claim. Use the returned
    `evidence_ref` with `prepare_result`. The example below illustrates the
    fields. Replace the reference and write your own assessment.
+
+   Result fields use UTF-16 code units. Allow 2,000 each for `before`
+   and `after`, and 1,000 each for `evidence`, `verification`,
+   `uncertainty`, `next_question` and `recheck_when`. A character such
+   as 🐧 uses one code point and two UTF-16 code units. The complete
+   submission also has a UTF-8 byte budget, `limits.resultBytes` in the
+   research thread. A local `research_too_large` preview error gives
+   `input_bytes` and `limit_bytes`. Shorten the text and preview again.
+   No key or confirmation was issued. If an actual submission failed,
+   check its original key first.
 
    If a valid-looking handle fails with `unknown_reference`, check
    `field` and `read_tool`. For a missing `evidence_ref`, follow the

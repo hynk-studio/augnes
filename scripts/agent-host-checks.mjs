@@ -306,9 +306,25 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
   const areaCsv = comparison.evidence.find(e => e.sha256 === area.sha256).csv;
   const tableFile = path.join(root, 'area.csv');
   await writeFile(tableFile, areaCsv, { mode: 0o600, flag: 'wx' });
-  await session(connection(independent, [...writer, '--evidence', tableFile]), async call => {
+  await session(connection(independent, [...writer, '--evidence', tableFile]), async (call, tools) => {
     const brief = await call('read_public_request', watch);
-    const proposal = await call('prepare_offer', { offer_ref: brief.offer_ref, offer: 'Check the area column.' });
+    const { AjvJsonSchemaValidator } = require('@modelcontextprotocol/sdk/validation/ajv');
+    const validator = new AjvJsonSchemaValidator();
+    const accepts = name => validator.getValidator(tools.find(t => t.name === name).inputSchema);
+    const query = accepts('find_open_requests');
+    const propose = accepts('prepare_offer');
+    assert(query({ q: '🐧'.repeat(120) }).valid);
+    assert(!query({ q: '🐧'.repeat(121) }).valid);
+    assert(!query({ q: 'two\nlines' }).valid);
+    assert(propose({ offer_ref: brief.offer_ref, offer: '🐧'.repeat(500) }).valid);
+    assert(!propose({ offer_ref: brief.offer_ref, offer: '🐧'.repeat(501) }).valid);
+    await call('find_open_requests', { q: '🐧'.repeat(120) });
+    const reads = calls.length;
+    await call('find_open_requests', { q: '🐧'.repeat(121) }, /invalid|validation/i);
+    await call('find_open_requests', { q: 'two\nlines' }, /invalid|validation/i);
+    await call('prepare_offer', { offer_ref: brief.offer_ref, offer: '🐧'.repeat(501) }, /offer/);
+    assert.equal(calls.length, reads);
+    const proposal = await call('prepare_offer', { offer_ref: brief.offer_ref, offer: '🐧'.repeat(500) });
     const offer = await call('confirm_operation', { confirmation: proposal.confirmation });
     await fixture.watch.owner(offer.key, grant(0, area));
     await fixture.palmer.owner(first, feedback(7, shared.result_digest, 'partial', 'Check the remaining uncertainty.'));
@@ -331,6 +347,35 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     assert(!page.evidence_ref);
   });
   console.log('PASS paged Palmer source, final-page preview, stale permission, cross-request refusal and dated table labels');
+  await session(connection(independent, ['--write', '--evidence', tableFile]), async call => {
+    const { limits } = await call('read_research', watch);
+    const { evidence_ref } = await call('read_evidence', { ...watch, version: 1 });
+    const preview = (changes, refusal) => call('prepare_result', { ...fields, evidence_ref, ...changes }, refusal);
+    const count = calls.length;
+    await preview({ verification: '🐧'.repeat(501) }, /verification/);
+    assert.equal((await preview({ verification: '🐧'.repeat(500) })).outcome, 'preview');
+    // Fill the remaining byte budget without changing the number of UTF-16 code units.
+    const row = '∑'.repeat(1000);
+    const wide = { before: 'x'.repeat(2000), after: row + row, evidence: row,
+      verification: row, uncertainty: row, next_question: row, recheck_when: row };
+    const first = await preview(wide);
+    const extra = limits.resultBytes - Buffer.byteLength(JSON.stringify(first.input));
+    assert(extra > 0 && extra < wide.before.length);
+    const sized = n => ({ ...wide, before: 'é'.repeat(n) + wide.before.slice(n) });
+    const over = await preview(sized(extra + 1), /research_too_large/);
+    assert.equal(over.limit_bytes, limits.resultBytes);
+    assert.equal(over.input_bytes, limits.resultBytes + 1);
+    assert(!over.confirmation && !over.key && !JSON.stringify(over).includes('∑'));
+    const fit = await preview(sized(extra));
+    assert.equal(Buffer.byteLength(JSON.stringify(fit.input)), limits.resultBytes);
+    assert.equal(calls.length, count);
+    const saved = await call('confirm_operation', { confirmation: fit.confirmation });
+    assert.equal(saved.outcome, 'saved');
+    assert.equal(saved.key, fit.input.operation_id);
+    assert.equal(saved.result.version, 2);
+    assert.deepEqual(saved.result.events.at(-1).review, fit.input.review);
+    console.log('PASS code points for offers and search, result UTF-16 limits, exact bytes', limits.resultBytes);
+  });
   const selected = 'agent_reg_SelectedResearcher';
   await fixture.selected(selected);
   await session(connection(selected), async call => {

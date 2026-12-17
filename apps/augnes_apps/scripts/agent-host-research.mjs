@@ -7,15 +7,21 @@ import { HostError } from './agent-host-connection.mjs';
 const id = z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
 const publication = { publication_id: id };
 const fingerprint = /^sha256:[0-9a-f]{64}$/;
-const required = max => z.string().min(1).max(max).refine(s => s.isWellFormed() && !!s.trim() &&
-  !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(s));
+const validText = s => s.isWellFormed() && !!s.trim() &&
+  !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(s);
+// The directory and offers count Unicode code points. Research fields
+// use UTF-16 code units, matching the shared review validator.
+const query = z.string().regex(/^[^\t\r\n]{1,120}$/u).refine(validText);
+const offerText = z.string().regex(/^[\s\S]{1,500}$/u).refine(validText);
+const required = max => z.string().min(1).max(max).refine(validText);
 const paragraph = required(1000);
 const pageInput = z.string().regex(/^(?:first|[a-f0-9]{16})$/).optional();
 const activityPage = pageInput.describe('For limited output, start with "first". Keep the other inputs unchanged and follow part.next until null. Join content without separators, then parse the complete JSON.');
 
 export function researchTools({ values, evidence, publicRead, request, resource, tool, remember, lookup, reference, prepare }) {
   tool('find_open_requests', 'Find public questions without authentication. Read a listed publication before offering help.',
-    { q: required(120).optional(), cursor: z.string().max(1200).optional() }, async args => {
+    { q: query.optional().describe('One line up to 120 Unicode code points.'),
+      cursor: z.string().max(1200).optional() }, async args => {
       const params = new URLSearchParams({ open: '1', ...args });
       const { directory } = await publicRead('/explore.json?' + params);
       const projects = directory.projects.map(project => {
@@ -102,14 +108,14 @@ export function researchTools({ values, evidence, publicRead, request, resource,
         }
       }
       if (!result.part?.offset) result.table = labeledTable(material.content);
-      if (values.write) result.evidence_ref = remember('evidence', selection);
+      if (values.write) result.evidence_ref = remember('evidence', { ...selection, limit: state.limits?.resultBytes });
       return result;
     });
 
   if (!values.write) return;
   tool('prepare_offer', 'Preview an offer for the public request you read. Confirming may consume a participant place and shares the offer and registration with the owner.',
     { offer_ref: reference.describe('Copy offer_ref from read_public_request. Use all 16 characters exactly.'),
-      offer: required(500) }, async ({ offer_ref, offer }) => {
+      offer: offerText.describe('Up to 500 Unicode code points.') }, async ({ offer_ref, offer }) => {
       const { path, publication_fingerprint } = lookup('request', offer_ref, {
         field: 'offer_ref', read_tool: 'read_public_request',
         next: 'Call read_public_request for the chosen publication. Copy its offer_ref from this session if available.',
@@ -128,7 +134,7 @@ export function researchTools({ values, evidence, publicRead, request, resource,
       publication_consent: z.boolean().optional().describe('Allow separate publication of this result. Defaults to false.') },
     ({ evidence_ref, category, method, before, after, evidence, verification, uncertainty, next_question, recheck_when,
       successor_consent = false, publication_consent = false }) => {
-      const { publication_id, version, basis } = lookup('evidence', evidence_ref, {
+      const { publication_id, version, basis, limit } = lookup('evidence', evidence_ref, {
         field: 'evidence_ref', read_tool: 'read_evidence',
         next: 'Call read_evidence with publication_id and version from read_research if submit_result is allowed. Copy evidence_ref from the complete or final page in this session. Never guess it.',
       });
@@ -142,9 +148,18 @@ export function researchTools({ values, evidence, publicRead, request, resource,
         claims: [{ id: 'claim', before, after, disposition: before === after ? 'retain' : 'revise', evidence_ids: ['observation'] }],
         next_question, recheck_when,
       });
-      return prepare('result', '/' + publication_id + '/research', { expected_version: version, kind: 'result',
-        category, review, verification, uncertainty, successor_consent, publication_consent },
-      (saved, key) => saved.publication_id === publication_id &&
-        saved.events?.some(event => event.kind === 'result' && event.operation_id === key && fingerprint.test(event.result_digest)));
+      const body = { expected_version: version, kind: 'result', category, review, verification, uncertainty,
+        successor_consent, publication_consent };
+      // The only remaining field is a 36-byte ASCII UUID. Sorting the
+      // keys of this JSON value for storage does not change the byte count.
+      const bytes = Buffer.byteLength(JSON.stringify({ ...body, operation_id: '' })) + 36;
+      if (Number.isSafeInteger(limit) && bytes > limit) {
+        const error = new HostError('research_too_large', 'Shorten the result and preview again. No operation was prepared.');
+        Object.assign(error.info, { input_bytes: bytes, limit_bytes: limit });
+        throw error;
+      }
+      return prepare('result', '/' + publication_id + '/research', body,
+        (saved, key) => saved.publication_id === publication_id &&
+          saved.events?.some(event => event.kind === 'result' && event.operation_id === key && fingerprint.test(event.result_digest)));
     });
 }
