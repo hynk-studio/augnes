@@ -23,6 +23,7 @@ function origin(value) {
 
 const registration = /^agent_reg_[A-Za-z0-9]{1,64}$/;
 const participant = /^[a-f0-9]{32}$/;
+export const applicationId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const next = {
   401: 'Obtain a fresh access token for this registration, issuer and audience. Restart the private server.',
   403: 'Check registration, scopes, admission, permissions and service mode for this resource.',
@@ -51,7 +52,7 @@ export async function openAgentConnection() {
     origin: { type: 'string' }, issuer: { type: 'string' }, registration: { type: 'string' },
     participant: { type: 'string' }, evidence: { type: 'string', multiple: true, default: [] },
     projects: { type: 'boolean' }, write: { type: 'boolean' }, 'permit-successor-consent': { type: 'boolean' },
-    'permit-publication-consent': { type: 'boolean' },
+    'permit-publication-consent': { type: 'boolean' }, 'withdraw-application': { type: 'string', multiple: true },
   } });
   const recipient = origin(values.origin);
   const issuer = origin(values.issuer);
@@ -59,6 +60,12 @@ export async function openAgentConnection() {
   const scopes = values.projects ? ['augnes:projects'] : ['augnes:offer', 'augnes:contribute'];
   if (values.projects) requireValue(!values.evidence.length && !values['permit-successor-consent'] &&
     !values['permit-publication-consent']);
+  if ('withdraw-application' in values) {
+    const ids = values['withdraw-application'];
+    requireValue(values.write && !values.projects && ids.length === 1 && applicationId.test(ids[0]) &&
+      !values.evidence.length && !values['permit-successor-consent'] && !values['permit-publication-consent']);
+    values['withdraw-application'] = ids[0];
+  }
   const token = process.env.AUGNES_AGENT_ACCESS_TOKEN;
   delete process.env.AUGNES_AGENT_ACCESS_TOKEN;
   requireValue(registration.test(values.registration) && (!('participant' in values) || participant.test(values.participant)));

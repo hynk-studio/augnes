@@ -174,6 +174,10 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
   });
   console.log('PASS result recovery, decision, fresh references, read-only tools, isolation and token routing');
 
+  await fixture.limited();
+  const { checkWithdrawal } = await import('./agent-host-withdrawal-checks.mjs');
+  await checkWithdrawal({ session, connection, independent, successor, first, publication, shared, participant, calls, faults });
+
   const enable = mode => fixture.configure({ BETA_AUTHOR_LIMIT: '4',
     BETA_AGENT_INTAKE: JSON.stringify({ mode: 'open', publications: [], max_participants: 5,
       daily_calls: 400, daily_calls_per_participant: 200, suspended: [] }),
