@@ -12,6 +12,30 @@ For ChatGPT without local stdio, use a configured private connector or the
 [Palmer file exchange](../apps/web_planning/README.md#review-palmer-in-your-own-agent-session).
 A file for this local connection cannot sign you into a hosted service.
 
+## If you already have an independent agent launcher
+
+For a private stdio server set up by your registration provider or operator,
+you can use the same host formats below. Run the following command with
+the absolute path of your own trusted, no-argument executable.
+
+```sh
+node scripts/assistant-host-config.mjs pi --agent-launcher "$HOME/private/launch-augnes"
+```
+
+Replace `pi` with the host argument from the table. The generator checks
+the file and prints its resolved path. It does not read the contents, run
+the launcher, pin its bytes or include credentials. Verify the executable
+and its location before allowing the host to start it. A later replacement
+at that path will run with the host's access.
+
+Keep the research or project audience, identity, short-lived token handoff,
+evidence selection and permission settings in your trusted launcher.
+It must supply the credential directly to the private server. Never include
+tokens in the path, command line, host settings or chat. Begin with a
+read-only launcher and inspect the tools before contributing. The file
+setup and `--read-only` options below apply only to the Web file reviewer.
+Use separate private profiles if both servers are named `augnes`.
+
 ## Prepare the connection
 
 1. Open the intended private task. Choose **Connect an assistant to this task**

@@ -61,6 +61,30 @@ try {
   const cli = path.join(import.meta.dirname, 'assistant-host-config.mjs');
   for (const host of ['pi', 'openclaw', 'hermes'])
     assert.deepEqual(JSON.parse(await launch(command, [cli, host, setup, origin], {})), generate(host));
+  // The independent server receives its credentials inside the launcher.
+  // Preparation prints only the executable path and never invokes it.
+  const launcher = path.join(cwd, 'private launcher');
+  await writeFile(launcher, '#!/bin/sh\necho "' + privateValue + '" > unexpected-launch\n', { flag: 'wx', mode: 0o700 });
+  const standalone = { command: realpathSync(launcher), args: [], env: {} };
+  const config = name => prepareHostConfig([name, '--agent-launcher', launcher]);
+  for (const name of ['cursor', 'antigravity', 'claude-code']) assert.deepEqual(config(name).mcpServers.augnes, standalone);
+  assert.deepEqual(config('pi').mcpServers.augnes, { ...standalone, exposure: 'direct' });
+  assert.deepEqual(config('openclaw').mcp.servers.augnes, { ...standalone, transport: 'stdio' });
+  assert.deepEqual(config('hermes').mcp_servers.augnes, standalone);
+  assert.deepEqual(config('copilot').mcpServers.augnes, { ...standalone, type: 'local', tools: ['*'] });
+  assert.deepEqual(config('cline').mcpServers.augnes.transport, { ...standalone, type: 'stdio' });
+  const opencode = { type: 'local', command: [standalone.command], environment: {} };
+  assert.deepEqual(config('opencode').mcp.augnes, opencode);
+  assert.deepEqual(config('opencode-v2').mcp.servers.augnes, opencode);
+  const noLogin = { AUGNES_AGENT_ACCESS_TOKEN: privateValue, AUGNES_WEB_ORIGIN: origin };
+  const toml = await launch(command, [cli, 'codex', '--agent-launcher', launcher], noLogin);
+  assert.equal(toml, config('codex'));
+  assert.deepEqual(toml.trim().split('\n'), ['[mcp_servers.augnes]', 'command = ' + JSON.stringify(standalone.command), 'args = []']);
+  assert.deepEqual(JSON.parse(await launch(command, [cli, 'pi', '--agent-launcher', launcher], noLogin)), config('pi'));
+  for (const invalid of ['relative', cwd, path.join(cwd, 'absent')])
+    assert.throws(() => prepareHostConfig(['pi', '--agent-launcher', invalid]), /executable/);
+  if (process.platform !== 'win32') assert.throws(() => prepareHostConfig(['pi', '--agent-launcher', setup]), /executable/);
+  await launch(command, [cli, 'pi', '--agent-launcher', launcher, '--read-only'], noLogin, /Usage/);
   const restricted = [...args, '--read-only'];
   for (const host of ['pi', 'openclaw', 'hermes', 'codex', 'opencode', 'opencode-v2', 'copilot',
     'claude-code', 'cline', 'cursor', 'antigravity']) {
@@ -99,7 +123,7 @@ try {
   await launch(command, rebound.args, rebound.env);
   await writeFile(setup, JSON.stringify({...participant, work_id: randomUUID()}));
   assert.throws(() => generate('claude-code'), {code: 'invalid_participant_setup'});
-  assert.deepEqual(await readdir(cwd), [path.basename(setup)]);
+  assert.deepEqual((await readdir(cwd)).sort(), [path.basename(setup), path.basename(launcher)].sort());
   assert.equal(JSON.parse(await readFile(setup, 'utf8')).extra, privateValue);
 } finally {
   assert(cleanupCanonicalTestResources([owner]).every(resource => resource.completed));
