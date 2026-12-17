@@ -1,5 +1,5 @@
 import { constants as fs } from 'node:fs';
-import { open, readFile, unlink, link, rename, mkdir, readdir, lstat, rmdir } from 'node:fs/promises';
+import { open, readFile, unlink, link, rename, mkdir, readdir, lstat, realpath, rmdir } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -316,13 +316,26 @@ async function run() {
     return file;
   }
   if (action === 'export-edit' || action === 'preview-edit') {
-    if (args.length !== 3) throw Error('Use ' + action + ' REQUEST_VERSION NAME ' +
-      (action === 'export-edit' ? 'NEW_REQUEST.json.' : 'REPLY.json.'));
-    const { reviewFile } = await import('./file-edit-handoff.mjs');
+    const withSchema = action === 'export-edit' && args[0] === '--with-schema';
+    const selection = withSchema ? args.slice(1) : args;
+    if (selection.length !== 3) throw Error(action === 'export-edit'
+      ? 'Use export-edit REQUEST_VERSION NAME NEW_REQUEST.json or export-edit --with-schema REQUEST_VERSION NAME NEW_DIRECTORY.'
+      : 'Use preview-edit REQUEST_VERSION NAME REPLY.json.');
+    const { reviewFile, replySchema } = await import('./file-edit-handoff.mjs');
     const state = await client.list();
     if (action === 'export-edit') {
-      const packet = await reviewFile(client, state, args[0], args[1]);
-      await newJson(args[2], packet);
+      const [version, name, target] = selection;
+      const packet = await reviewFile(client, state, version, name);
+      if (withSchema) {
+        await mkdir(target, {mode:0o700});
+        try {
+          const directory = await realpath(target);
+          await newJson(join(directory, 'reply.schema.json'), replySchema(packet.binding));
+          await newJson(join(directory, 'request.json'), packet);
+        } catch {
+          throw Error('Incomplete export. Keep any partial files private. Export again to a new directory.');
+        }
+      } else await newJson(target, packet);
       return {outcome:'exported', version:packet.request.version, filename:packet.file.name, digest:packet.file.digest};
     }
     const {preview,body} = await reviewFile(client, state, ...args);

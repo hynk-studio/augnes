@@ -242,12 +242,47 @@ globalThis.fetch = async (...args) => {
     second = await seed(),
     invited = await seed(true);
   assert.notEqual(base.packet.binding, second.packet.binding);
+  for (const selected of [base, invited]) {
+    const directory = path.join(root, randomUUID());
+    const args = ['export-edit', '--with-schema', '2', name, directory];
+    const exported = await selected.run(args);
+    assert.equal(exported.digest, selected.packet.file.digest);
+    assert.equal((await stat(directory)).mode & 0o077, 0);
+    assert.deepEqual((await readdir(directory)).sort(), ['reply.schema.json', 'request.json']);
+    for (const entry of await readdir(directory))
+      assert.equal((await stat(path.join(directory, entry))).mode & 0o077, 0);
+    const read = async (file) => JSON.parse(await readFile(path.join(directory, file), 'utf8'));
+    const fields = ['binding', 'find', 'replacement', 'review', 'next_action'];
+    const expectedSchema = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        binding: { type: 'string', enum: [selected.packet.binding] },
+        find: { type: 'string' },
+        replacement: { type: 'string' },
+        review: { type: 'string' },
+        next_action: { type: 'string' },
+      },
+      required: fields,
+    };
+    assert.deepEqual(await read('reply.schema.json'), expectedSchema);
+    assert.deepEqual(await read('request.json'), selected.packet);
+    await selected.run(args, /EEXIST/);
+    assert.deepEqual(await read('reply.schema.json'), expectedSchema);
+    assert.deepEqual(await read('request.json'), selected.packet);
+    assert.deepEqual(await selected.history(), selected.initial);
+  }
+  const denied = path.join(root, randomUUID());
+  await invited.run(['export-edit', '--with-schema', '2', 'other.md', denied], /listed/);
+  await assert.rejects(stat(denied), { code: 'ENOENT' });
+  console.log('PASS private reply schemas, unchanged request, restricted selection and no overwrite');
   await base.run(base.exportArgs, /EEXIST/);
   assert.deepEqual(JSON.parse(await readFile(base.target, 'utf8')), base.packet);
   await invited.run(['export-edit', '2', 'other.md', path.join(root, 'private.json')], /listed/);
   const editA = { ...patch, binding: base.packet.binding };
   for (const [bad, why] of [
     [{ ...editA, filename: 'other.md' }, /exactly/],
+    [{ binding: editA.binding, 'find,next_action': patch.find, replacement: 'Time', review: patch.review }, /exactly/],
     [{ ...editA, review: ' ' }, /message/],
     [{ ...editA, next_action: 'x'.repeat(501) }, /next action/],
     [{ ...editA, find: '18:' }, /unique/],
