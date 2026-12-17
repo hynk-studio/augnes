@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { HostError, openAgentConnection } from './agent-host-connection.mjs';
-import { projectTools } from './agent-host-projects.mjs';
+import { projectReceipt, projectTools } from './agent-host-projects.mjs';
 import { researchTools } from './agent-host-research.mjs';
 
 // Private child process, separate from the public App and the file reviewer.
@@ -55,11 +55,13 @@ const register = connection.values.projects ? projectTools : researchTools;
 register({ ...connection, tool, remember, lookup, reference, prepare });
 if (connection.values.write) tool('confirm_operation',
   'Save only a reviewed preview. Copy its confirmation exactly. Keep the full input and operation ID. After response loss, reopen history before any retry.',
-  { confirmation: reference }, async ({ confirmation }) => {
+  { confirmation: reference, ...(connection.values.projects ? {
+    view: z.enum(['full', 'receipt']).optional().describe('Choose receipt for a short acknowledgement without revision content.'),
+  } : {}) }, async ({ confirmation, view }) => {
     const { path, input, matches, key } = lookup('operation', confirmation);
     try {
       const result = await connection.request(path, input);
-      if (matches(result, key)) return { outcome: 'saved', key, result };
+      if (matches(result, key)) return { outcome: 'saved', key, result: view === 'receipt' ? projectReceipt(result) : result };
       throw new HostError('receipt_mismatch', 'Reopen history by the original key. Do not prepare another operation.');
     } catch (error) {
       const failure = error instanceof HostError ? error : new HostError('unconfirmed', 'Reopen history by the original key.');
