@@ -8,11 +8,21 @@ import {
 } from './canonical-test-environment.mjs';
 
 const [mode = 'checks', ...inputs] = process.argv.slice(2);
+const scripts = {
+  checks: 'checks',
+  sdk: 'hosts',
+  measure: 'measure',
+  baseline: 'measure',
+  mac: 'hosts',
+  'mac-recovery': 'recovery',
+};
 if (
-  !['checks', 'sdk', 'measure', 'baseline', 'mac'].includes(mode) ||
+  !Object.hasOwn(scripts, mode) ||
   (mode === 'mac' ? inputs.length !== 3 || inputs.some((arg) => !path.isAbsolute(arg)) : inputs.length)
 )
-  throw new Error('Choose checks, sdk, measure, baseline or mac /signer /pi /openclaw-package.');
+  throw new Error('Choose checks, sdk, measure, baseline, mac /signer /pi /openclaw-package or mac-recovery.');
+if (mode === 'mac-recovery' && process.platform !== 'darwin')
+  throw new Error('mac-recovery requires a Mac with Secure Enclave.');
 const owner = createCanonicalTestResourceRoot('ag-suite-', { shortSocketPaths: true });
 try {
   for (const dir of ['home', 'runtime-state']) mkdirSync(path.join(owner.root, dir));
@@ -21,7 +31,7 @@ try {
     temporaryRoot: owner.root,
     resourceRoot: owner.root,
   });
-  const file = mode === 'mac' || mode === 'sdk' ? 'hosts' : mode === 'checks' ? 'checks' : 'measure';
+  const file = scripts[mode];
   const result = await runCanonicalChild({
     suite: 'web-planning',
     label: 'independent-keys-' + mode,
@@ -30,7 +40,7 @@ try {
     cwd: mode === 'baseline' ? process.cwd() : path.dirname(import.meta.dirname),
     env,
     resourceOwner: owner,
-    timeoutMs: mode === 'mac' ? 180000 : 120000,
+    timeoutMs: mode === 'mac-recovery' ? 240000 : mode === 'mac' ? 180000 : 120000,
   });
   const failure = canonicalChildAcceptanceFailure(result, { requireNaturalExit: true });
   if (failure) throw new Error(failure);
