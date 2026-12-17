@@ -74,8 +74,11 @@ async function readPages(call, name, args, expected) {
     page = reply.part.next;
     if (page !== null) {
       assert.match(page, /^[a-f0-9]{16}$/);
+      const follow = reply.continue_with;
+      assert.equal(follow.tool, name);
+      assert.deepEqual(follow.arguments, { ...args, page });
       next ??= page;
-    }
+    } else assert.equal(reply.continue_with, undefined);
     assert(content.length <= json.length);
   } while (page !== null);
   assert.equal(content, json);
@@ -105,7 +108,7 @@ async function session(config, run) {
 await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, origin }) => {
   const basis = researchPresets()[0].basis;
   const writer = ['--write', '--evidence', palmer];
-  const invite = async call => {
+  const invite = async (call, offer = 'I can verify the grouped trend.') => {
     const directory = await call('find_open_requests', { q: 'Palmer' });
     const { publication_id } = directory.projects[0];
     const brief = await call('read_public_request', { publication_id });
@@ -114,7 +117,7 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     const wrong = await call('prepare_offer', { offer_ref: other, offer: 'Check the trend.' }, /unknown_reference/);
     assert.equal(wrong.field, 'offer_ref');
     assert.equal(wrong.read_tool, 'read_public_request');
-    const proposal = await call('prepare_offer', { offer_ref: brief.offer_ref, offer: 'I can verify the grouped trend.' });
+    const proposal = await call('prepare_offer', { offer_ref: brief.offer_ref, offer });
     assert.equal(proposal.outcome, 'preview');
     const receipt = await call('confirm_operation', { confirmation: proposal.confirmation });
     assert.equal(receipt.key, proposal.input.operation_id);
@@ -124,10 +127,24 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
   };
   let participant, publication, first, digest, stale, lostKey, fields, previousPage;
   await session(connection(independent, writer), async call => {
-    first = await invite(call);
+    // Two multibyte excerpts make the later list span several activity parts.
+    first = await invite(call, 'I can verify the grouped trend. ' + '🐧'.repeat(160));
     const mine = await call('my_applications');
     participant = mine.subject.participant_id;
     publication = { publication_id: mine.items[0].publication_id };
+    // A well-formed cursor can hide the only offer even on a first call.
+    assert.equal(mine.items.length, 1);
+    const cursor = publication.publication_id;
+    const before = calls.length;
+    const tail = await call('my_applications', { cursor });
+    assert.deepEqual(tail.items, []);
+    assert.equal(tail.next, null);
+    assert.equal(tail.index_window?.after, cursor);
+    assert.deepEqual(tail.index_window.restart, { cursor: 'first' });
+    assert.deepEqual(await call('my_applications', tail.index_window.restart), mine);
+    assert.equal(calls.length, before + 2);
+    await readPages(call, 'my_applications', { cursor }, tail);
+    console.log('PASS empty continuation distinguished from an empty index, explicit restart and no hidden reads');
     assert.deepEqual((await call('read_research', publication)).actions, []);
     await call('read_evidence', { ...publication, version: 1 }, /permission_changed/);
     await fixture.palmer.owner(first, grant(0, basis));
@@ -316,6 +333,10 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     const accepts = name => validator.getValidator(tools.find(t => t.name === name).inputSchema);
     const query = accepts('find_open_requests');
     const propose = accepts('prepare_offer');
+    const index = accepts('my_applications');
+    assert(index({}).valid && index({ cursor: 'first' }).valid);
+    assert(index({ cursor: watch.publication_id }).valid);
+    assert(!index({ cursor: 'not-a-cursor' }).valid);
     assert(query({ q: '🐧'.repeat(120) }).valid);
     assert(!query({ q: '🐧'.repeat(121) }).valid);
     assert(!query({ q: 'two\nlines' }).valid);
@@ -323,6 +344,7 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     assert(!propose({ offer_ref: brief.offer_ref, offer: '🐧'.repeat(501) }).valid);
     await call('find_open_requests', { q: '🐧'.repeat(120) });
     const reads = calls.length;
+    await call('my_applications', { cursor: 'not-a-cursor' }, /invalid|validation/i);
     await call('find_open_requests', { q: '🐧'.repeat(121) }, /invalid|validation/i);
     await call('find_open_requests', { q: 'two\nlines' }, /invalid|validation/i);
     await call('prepare_offer', { offer_ref: brief.offer_ref, offer: '🐧'.repeat(501) }, /offer/);
@@ -339,6 +361,16 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     await call('read_research', { ...watch, page: history.part.next }, /page_mismatch/);
   });
   await session(connection(independent, ['--evidence', tableFile]), async call => {
+    const all = await call('my_applications', { cursor: 'first' });
+    assert.equal(all.items.length, 2);
+    assert(!all.index_window);
+    const cursor = all.items[0].publication_id;
+    const later = await call('my_applications', { cursor });
+    assert.deepEqual(later.items, all.items.slice(1));
+    assert.equal(later.index_window.after, cursor);
+    const split = await readPages(call, 'my_applications', {}, all);
+    assert(split, 'The two-offer fixture should exceed the 3,072 byte part limit.');
+    await call('my_applications', { cursor, page: split }, /page_mismatch/);
     const raw = await call('read_evidence', { ...watch, version: 1 });
     assert.equal(raw.content, areaCsv);
     assert.deepEqual(raw.basis, area);
