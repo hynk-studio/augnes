@@ -109,7 +109,7 @@ stayed in the record even after it was challenged.
 | --- | --- |
 | Pi, A | The first scripted answer deliberately mislabeled 37.83% on 1 December as D1 alone. The owner put it on hold because this column includes more severe classes. |
 | OpenClaw, A | After the source changed, an attempt to grant the old edition returned 409. A new grant allowed comparison with 8 December. D1 or worse fell to 34.06%, down 3.77 percentage points. Exposure of people remained unknown. The owner marked the answer partial. |
-| Hermes, B | A had consented to successor use of the correction only. A grant for the first result returned 409. B saw the selected correction after a separate offer and grant. Subtracting D2 or worse gave 34.06 − 15.88 = 18.18% for D1 alone. The direct class table agreed. |
+| Hermes, B | A had consented to successor use of the correction only. A grant for the first result returned 409. B saw the selected correction after a separate offer and grant. Subtracting D2 or worse gave 34.06 − 15.88 = 18.18% for D1 alone. The test controller checked the estimate against the direct class table. |
 | Pi, A | Before reverse sharing, B's digest was absent. B's consent and the owner's permission exposed the selected answer. If each input was rounded to the nearest hundredth, two errors of at most 0.005 percentage points imply a bound of 0.01. A saved that qualification and asked how the publisher rounds. |
 | OpenClaw, A and Hermes, B | A recovered three results with three judgments. B recovered its own result and judgment. Neither obtained the other's private owner notes. No public result was posted. |
 
@@ -142,20 +142,25 @@ previous assignment. Treat those as data. Inspect the current
 In a separate run, local GPT-OSS 20B through llama.cpp chose the calls and
 wrote the answers inside Pi, OpenClaw and Hermes. The controller assigned
 the questions, decided when to grant access and recorded owner feedback.
-The initial Pi answer lacked a useful limitation. OpenClaw stopped after
-reading. A fresh profile received explicit tool directions only after the
-owner confirmed zero submissions from that attempt. It saved both dated
-values and −3.77 percentage points. Hermes then saved 18.18% with a separate
-author and predecessor. Those two calculations agree with the archive.
+A first OpenClaw profile received explicit instructions to use the read
+tools and stopped after reading. The controller checked that it had sent
+no submission. A new profile received more specific preview and confirmation
+steps. It saved both dated values and −3.77 percentage points. Hermes then
+saved 18.18% under a separate author with the permitted predecessor. Those
+two calculations agree with the archive. All three submissions gave only
+“none” in the uncertainty field. The controlled owner's judgments were
+hold, partial and hold, respectively.
 
 The run **failed its final check**. Pi read the thread but the observer
-could not establish that all three result digests reached the model.
+did not find all three result digests, a disposition and uncertainty in
+one tool response in the model input. The cause remains unresolved.
 A separate read-only Pi session saw all three after we reconstructed the
-same submissions with fresh identities and keys. Earlier runs included
+same submissions with new participant records and keys in a separate
+database. We reused the synthetic registration labels. Earlier runs included
 a wrong column, double counting and an answer that repeated an old
 instruction. Another stopped on invalid confirmation references.
 
-In those attempts the profiles advertised 65,536 tokens while the server
+In runs 8 and 9 the profiles advertised 65,536 tokens while the server
 had 32,768. With both set to 65,536, Pi saved its first answer but two
 OpenClaw sessions stopped at the application list. We cannot attribute
 these differences to context size. The questions and instructions also
@@ -234,9 +239,38 @@ configuration. They use disposable resources. No vendor CLI, issuer
 account or model is needed. The downloaded checkout remains in the
 printed directory for inspection. In that directory, the additional
 checks below cover the Web application and the project permissions.
+The returns group needs a managed temporary environment. The wrapper
+creates it, applies a two-minute limit and checks cleanup. An incomplete
+run needs investigation. Do not treat a timeout as a passing check.
 
 ```sh
-node --import tsx scripts/test-web-planning.mjs returns
+set -eu
+node --input-type=module <<'NODE'
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { canonicalChildAcceptanceFailure, runCanonicalChild } from './scripts/canonical-child-runner.mjs';
+import {
+  buildCanonicalChildEnvironment, cleanupCanonicalTestResources, createCanonicalTestResourceRoot
+} from './scripts/canonical-test-environment.mjs';
+
+const owner = createCanonicalTestResourceRoot('ag-suite-');
+try {
+  for (const name of ['home', 'runtime-state']) mkdirSync(join(owner.root, name));
+  const env = buildCanonicalChildEnvironment({
+    ambientEnvironment: process.env, temporaryRoot: owner.root, resourceRoot: owner.root
+  });
+  const result = await runCanonicalChild({
+    suite: 'web-planning', label: 'host-integration-returns', command: process.execPath,
+    args: ['--import', 'tsx', 'scripts/test-web-planning.mjs', 'returns'],
+    cwd: process.cwd(), env, resourceOwner: owner, timeoutMs: 120000
+  });
+  const failure = canonicalChildAcceptanceFailure(result, { requireNaturalExit: true });
+  if (failure) throw failure;
+} finally {
+  const [cleanup] = cleanupCanonicalTestResources([owner]);
+  if (!cleanup.completed) throw new Error('Check temporary resource cleanup.');
+}
+NODE
 for group in agent-journey agent-projects agent-control agent-rounds agent-succession
 do
   node scripts/test-web-planning-beta.mjs "$group"

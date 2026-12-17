@@ -47,6 +47,8 @@ agent-projects | exit 0 | SHA-256 25a49bfd4aa8f9ca3b225caf7398601fd5cf91ba8b0711
 agent-control | exit 0 | SHA-256 8c4d5e5b59e666686ace1fbb5a4c25bc5dfe1ec03d387421039e0354c48e18ed
 agent-rounds | exit 0 | SHA-256 2d823f2809c4421de3398039d14856e52e07783f75e1b500884e151513193c2e
 agent-succession | exit 0 | SHA-256 14b1e14032e5979c74a64f265ce517065c059a87586dcd812c452d78b1e21504
+The public managed shell example also completed all six groups on the rebuilt tree.
+Private original bytes 366781 SHA-256 63cc27f0088ac775a969ee62031bc675602299fe5e26e7e37e2114d7bff427a1
 
 News Watch | installed Pi, OpenClaw, Hermes, Pi | scripted
 ----------------------------------------------------------
@@ -168,7 +170,9 @@ Result sha256:85601b8a35c6eecd8054135595948d63be22313281cfc18eadfe723bf365e5c8 f
 Result sha256:25e2b1e68740e14066ad580c3ac00452808c21b91f45f3c32a01af120ff13254 from sha256:85601b8a35c6eecd8054135595948d63be22313281cfc18eadfe723bf365e5c8
 The first OpenClaw profile made no submission. A guided new profile saved
 the numerical change. Hermes saved the exclusive class. The observer did
-not see all three result digests on the return to Pi. Cause unresolved.
+not find all three result digests, a disposition and uncertainty together on
+the return to Pi. Cause unresolved. All three uncertainty fields were
+placeholders. Controlled owner judgments were hold, partial and hold.
 
 Run 9 | exit 1
 Private original bytes 17739 SHA-256 4dd4e64180658984ab6656f067c4c0fc1dec4b7618c824928f552ad4c89d8e45
@@ -178,7 +182,8 @@ Pi used invalid confirmation references. Offer retained. No result saved.
 Separate recovery after controlled reconstruction of run 8 | exit 0
 Private original bytes 9057 SHA-256 edf9c8cb482eee3a1b17b5f887ee0d5aacd3c469c758a8dbfe2c14a158e3cb33
 {"at":"2026-12-17T06:05:14.011Z","event":"returned-material","host":"pi","stage":"model-return-A","digests_visible":3,"bytes":8736,"decisions":true,"uncertainty":true}
-Fresh keys and principals. The model saw the results and decisions. This
+The synthetic registration labels were reused. New participant records and
+operation keys were created. The model received the results and decisions. This
 does not establish understanding or change the outcome of run 8.
 
 Run 10 | matching 65536-token client and server | exit 1
