@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 const dir = process.argv[2];
 const pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
 assert.equal(pkg.name, 'openclaw');
-assert.equal(pkg.version, '2026.12.8');
+assert(['2026.12.8', '2026.12.13'].includes(pkg.version), 'Use a tested OpenClaw release.');
 const {createBundleMcpToolRuntime} = await import(pathToFileURL(path.join(dir, 'dist/agents/agent-bundle-mcp-materialize.js')));
 const {url, bearer, name, args, tools} = JSON.parse(await readFile('input.json', 'utf8'));
 const server = {url, transport: 'streamable-http', headers: {Authorization: 'Bearer ' + bearer}};
