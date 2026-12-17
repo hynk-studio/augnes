@@ -1,18 +1,477 @@
 Independent research across private MCP hosts | 17 December 2026
 Repository hynk-studio/augnes | macOS 27.2.1 arm64 | Node 24.22.1 | npm 11.16.0
 Timestamps in UTC. Selections below omit credentials, account IDs, local paths,
-operation keys, prompts and transcripts. A and B identify roles within each run.
+operation keys, prompts and transcripts. A, B and C identify roles within each run.
 Checksums of private originals identify the observations. The public inputs,
 tree reconstruction and test commands are in the accompanying guide.
 Local Worker and D1, synthetic issuer, no external users or paid inference.
 The CLI runs used new local profiles. All tool choices were scripted except
-in the local model section. Owner actions used a test controller.
+in the local model sections. Owner actions used a test controller.
 
-Reconstructed source and checks
--------------------------------
+Reconstructed source | eight installed clients | 38 changes
+-----------------------------------------------------------
+Base commit 86ed2b16c96e4b4401b439c938a876522ea8e5c2
+Combined tree 5b184fd3a6c51bc35a95b96fd694f5613723b1d3
+Original 38-row manifest with header bytes 4889 SHA-256 daaadeea32a2238b9c4972eb10734085b6c9edafc1ea4f903e7b264dd53cfac1
+Rows 1-37 match the accompanying TSV. Historical row 38 used this head
+62fc1871d9009da04f6ed2c6b8a44796a6ec7e7b on 61bde807a832c75b8259637b3e457b909c999fec
+Row 35 pins an earlier edition of the guide. See the 34-change checks below.
+Private original bytes 26999 SHA-256 23ac6f624e265cd78f4b5258c64b2830e4e6ec63999c66144ecc17bc0bb3e619
+38 intermediate trees matched | SDK 15 | file review 7 | configuration 1
+PASS literal table cells, ambiguous formats omitted and complete UTF-8 page boundaries
+PASS empty continuation distinguished from an empty index, explicit restart and no hidden reads
+PASS rejected research text, unchanged version and operation key, field verification
+PASS public discovery, signed offer, permission, verified Palmer CSV, consent and lost receipt
+PASS short research receipt, original key after later results, attribution and input checks
+PASS complete activity pages, current owner message, distinct cursors and stopped disclosure
+PASS saved review ID, digest, credit, separate consents, selected predecessor and end of sharing
+PASS paged Palmer source, final-page preview, stale permission, cross-request refusal and dated table labels
+PASS code points for offers and search, result UTF-16 limits, exact bytes 24576
+PASS result recovery, decision, fresh references, read-only tools, isolation and token routing
+PASS unique publication and offer pair, authority separation and retained result. Withdrawal advertised: true
+PASS distinct audience, creation replay, same participant, stale revision, project isolation and saved history
+PASS compact original and current notes, attribution, exact revision binding and single-revision paging
+PASS compact creation and revision receipts, replay, stale key, attribution and fresh history 954 bytes
+PASS long project history, bytes 1106766 revisions 132 page 2
+PASS exact selected return into a new request, one stored copy, prior grant unchanged
+PASS private reply schemas, unchanged request, restricted selection and no overwrite
+PASS answered, unanswered and closed request listings and reads
+PASS invalid participant messages and edits leave no recovery file or return
+PASS local recovery failure before sending, saved receipt after cleanup failure and fresh reconciliation
+PASS session edit references, exact keys, expiry, stale reads, permission checks and recovery
+PASS one-file disclosure, owner and participant review, stdio key parity, changed reply, stale base, revocation, original bytes and lost acknowledgement
+PASS private host fragments, scoped setup, restart binding and refusal before login
+
+Recomputed from the archived inputs in the rebuilt directory
+2026-12-01 cumulative c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f
+2026-12-01 exclusive dd60946708d13048a0ed343bedf4168288d0b087f8c5e56b9ca3224261757ace
+2026-12-08 cumulative eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+2026-12-08 exclusive eda865db58e32d7f6f8052fc88fb04358a1673da035239f075d7509655796603
+D1 or worse, direct D1, estimated D1 (percentage points) [ -3.77, -1.88, -1.89 ]
+
+News Watch | three registered contributors and one other owner | scripted
+-------------------------------------------------------------------------
+Private original bytes 101260 SHA-256 078a0cca50a5686c3c6dfee26ae0d93b32f3fa36b5c4766997a881f347b8d996
+2026-12-17T06:54:31.369Z to 2026-12-17T06:56:08.260Z
+pi 1.10.0 | existing installation
+openclaw 2026.12.13 | existing installation
+hermes 1.0.5 | existing installation
+opencode-v2 2.5.1 | version output
+claude-code 2.1.351 | version output
+copilot 1.0.128 | version output
+cline 3.0.77 | version output
+codex 0.177.3 | version output
+The three existing installation labels come from earlier setup records.
+The Hermes launcher digest in this run identifies the interpreter only.
+16 profiles | 105 tool calls | 109 recipient HTTP requests including
+3 offers and 9 result writes | 127 local provider requests including auxiliary traffic
+32 direct Worker comparisons | 21 continuations | largest reconstructed activity 10681 bytes
+2026-12-17T06:54:36.703Z A pi offer find_open_requests read_public_request prepare_offer confirm_operation my_applications read_research
+2026-12-17T06:54:37.648Z A pi review my_applications read_public_request read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:54:45.996Z A openclaw review my_applications read_public_request read_research read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:02.200Z B hermes offer find_open_requests read_public_request prepare_offer confirm_operation my_applications read_research
+2026-12-17T06:55:17.353Z B hermes review my_applications read_public_request read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:19.635Z B cline review my_applications read_public_request read_research read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:23.382Z B codex review my_applications read_public_request read_research read_research read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:27.589Z C claude-code offer find_open_requests read_public_request prepare_offer confirm_operation my_applications read_research
+2026-12-17T06:55:28.298Z C claude-code review my_applications read_public_request read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:36.145Z C copilot review my_applications read_public_request read_research read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:40.452Z C opencode-v2 review my_applications read_public_request read_research read_research read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:41.434Z A pi visibility my_applications read_public_request read_research read_research read_research
+2026-12-17T06:55:42.557Z A pi review my_applications read_public_request read_research read_research read_research read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:55:43.253Z C claude-code recover my_applications read_public_request read_research read_research read_research read_research
+2026-12-17T06:55:59.481Z B hermes recover my_applications read_public_request read_research read_research read_research read_research
+2026-12-17T06:56:06.523Z A openclaw recover my_applications read_public_request read_research read_research read_research read_research
+2026-12-17T06:54:37.720Z A 409 research_basis_changed | earlier edition | publication consent n/a
+2026-12-17T06:55:02.229Z B 409 research_changed | no successor consent | publication consent false
+2026-12-17T06:55:27.615Z C 409 research_changed | no successor consent | publication consent true
+The returning A could not see the selected review by C before permission.
+Questions and answers below are scripted. The first misclassification was deliberate.
+Previous answer identifies the input to this step. Only a separate grant
+for a different author sets a predecessor on the saved result.
+
+Step 1 | 2026-12-17T06:54:37.679Z A pi | saved v2 | full reply 3412 bytes
+Assignment What area did D1 affect on the earlier date?
+Source 2026-12-01 cumulative c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f
+Previous answer none
+Selected predecessor none
+Result sha256:a2c8258eb3f85dd529a574863c6d903382905de7671ee1260a14d063437f89e0
+Saved claim On 2026-12-01, D1 alone covered 37.83% of CONUS.
+Check Read the displayed D1 cell on the dated map.
+Limit The column definition still needs to be checked.
+Open question Check what this column counts and measure the change on the new map.
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent false | publication consent false
+Owner v3 hold | The selected edition reports nested percentages. Check the interpretation and the new date.
+
+Step 2 | 2026-12-17T06:54:46.033Z A openclaw | saved v6 | short reply 1306 bytes
+Assignment Check what this column counts and measure the change on the new map.
+Source 2026-12-08 cumulative eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Previous answer sha256:a2c8258eb3f85dd529a574863c6d903382905de7671ee1260a14d063437f89e0
+Selected predecessor none
+Result sha256:809a81a68bbb1b8aba4798fd2db9686f7e3d52afae54b75f2e0eb89c2c1c5057
+Saved claim Cumulative D1 or worse covered 37.83% on 2026-12-01 and 34.06% on 2026-12-08, a change of -3.77 percentage points.
+Check Compared the same area threshold on both dates. The previous label omitted more severe classes.
+Limit Population exposure cannot be inferred from area.
+Open question What area was in D1 alone on the later date? Use the nested columns.
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent true | publication consent false
+Owner v7 partial | The signed area change is supported. The single class needs another check.
+
+Step 3 | 2026-12-17T06:55:17.386Z B hermes | saved v2 | short reply 1372 bytes
+Assignment What area was in D1 alone on the later date? Use the nested columns.
+Source 2026-12-08 cumulative eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Previous answer sha256:809a81a68bbb1b8aba4798fd2db9686f7e3d52afae54b75f2e0eb89c2c1c5057
+Selected predecessor sha256:809a81a68bbb1b8aba4798fd2db9686f7e3d52afae54b75f2e0eb89c2c1c5057
+Result sha256:22495a7c3f446eb014269bb944892c5e39292afddff06ae1ff5c265332c2ea2b
+Saved claim On 2026-12-08, cumulative D1 was 34.06% and cumulative D2 was 15.88%, so D1 alone was approximately 18.18% of CONUS.
+Check Subtracted the more severe threshold from the inclusive one in the same edition.
+Limit Independent rounding of the two displayed cells may change the last digit.
+Open question Estimate the same class on the earlier map.
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent false | publication consent false
+Owner v3 partial | Keep the estimate conditional and apply the same method to the first date.
+
+Step 4 | 2026-12-17T06:55:19.663Z B cline | saved v6 | short reply 1304 bytes
+Assignment Estimate the same class on the earlier map.
+Source 2026-12-01 cumulative c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f
+Previous answer sha256:22495a7c3f446eb014269bb944892c5e39292afddff06ae1ff5c265332c2ea2b
+Selected predecessor none
+Result sha256:ac8ac66dce55682530c1320ea62706eee4950b1da6a2107003eb817ef079485a
+Saved claim On 2026-12-01, cumulative D1 was 37.83% and cumulative D2 was 17.76%, so D1 alone was approximately 20.07% of CONUS.
+Check Subtracted the more severe threshold from the inclusive one in the same edition.
+Limit Independent rounding of the two displayed cells may change the last digit.
+Open question How much did each part contribute to the total change?
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent false | publication consent true
+Owner v7 partial | Check the two changes together before relying on the split.
+
+Step 5 | 2026-12-17T06:55:23.411Z B codex | saved v10 | short reply 1306 bytes
+Assignment How much did each part contribute to the total change?
+Source 2026-12-08 cumulative eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Previous answer sha256:ac8ac66dce55682530c1320ea62706eee4950b1da6a2107003eb817ef079485a
+Selected predecessor none
+Result sha256:383010f11908936a04f164b8cfcacf63c3b330f2e760d6f867aca0ea467142c1
+Saved claim By subtraction, D1 alone moved from 20.07% to 18.18% (-1.89 pp), and D2 or worse moved from 17.76% to 15.88% (-1.88 pp). Together -3.77 percentage points.
+Check Added the two disjoint changes in hundredths of a percentage point. They match the change in the cumulative D1 column.
+Limit A direct single-class table might round the same underlying values differently.
+Open question Does the earlier single-class table match the subtraction?
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent true | publication consent false
+Owner v11 partial | The split reconciles in the cumulative table. Please check the direct class figures separately.
+
+Step 6 | 2026-12-17T06:55:28.331Z C claude-code | saved v2 | short reply 1354 bytes
+Assignment Does the earlier single-class table match the subtraction?
+Source 2026-12-01 exclusive dd60946708d13048a0ed343bedf4168288d0b087f8c5e56b9ca3224261757ace
+Previous answer sha256:383010f11908936a04f164b8cfcacf63c3b330f2e760d6f867aca0ea467142c1
+Selected predecessor sha256:383010f11908936a04f164b8cfcacf63c3b330f2e760d6f867aca0ea467142c1
+Result sha256:8ec29bb2070ac395c1b1fab9c34eb09bc59619090f7ee2feb6ee6190e8c5687a
+Saved claim The publisher directly reported D1 alone at 20.06% on 2026-12-01, a difference of -0.01 pp from the 20.07% subtraction estimate.
+Check Checked the dated class table against the permitted two-threshold calculation.
+Limit These rounded data alone cannot establish the underlying precision.
+Open question How did the directly reported D1 class change between the maps?
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent false | publication consent false
+Owner v3 partial | There is a difference at the last displayed digit. Check the second date.
+
+Step 7 | 2026-12-17T06:55:36.173Z C copilot | saved v6 | short reply 1287 bytes
+Assignment How did the directly reported D1 class change between the maps?
+Source 2026-12-08 exclusive eda865db58e32d7f6f8052fc88fb04358a1673da035239f075d7509655796603
+Previous answer sha256:8ec29bb2070ac395c1b1fab9c34eb09bc59619090f7ee2feb6ee6190e8c5687a
+Selected predecessor none
+Result sha256:77adaddfaf0e6c5cdf3f152c16c8c00013595811dce0f585f68973e1bdcb1136
+Saved claim Between 2026-12-01 and 2026-12-08, direct D1 moved from 20.06% to 18.18% (-1.88 pp).
+Check Used only the direct D1 columns to measure the signed change across dates.
+Limit Both figures have two displayed decimals. Their difference is rounded too.
+Open question Can rounding explain the difference between these two changes?
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent false | publication consent false
+Owner v7 partial | State whether the two estimates are compatible at this precision.
+
+Step 8 | 2026-12-17T06:55:40.483Z C opencode-v2 | saved v10 | short reply 1286 bytes
+Assignment Can rounding explain the difference between these two changes?
+Source 2026-12-08 cumulative eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Previous answer sha256:77adaddfaf0e6c5cdf3f152c16c8c00013595811dce0f585f68973e1bdcb1136
+Selected predecessor none
+Result sha256:c07831d3f60dabff08ba1ec4f440b0e359c877bfaf566d1e235dfa04895723ed
+Saved claim D1 alone changed by -1.88 pp in the direct table and -1.89 pp by subtraction. The 0.01 pp gap is within a conditional 0.03 pp bound.
+Check If rounded to the nearest hundredth, the four cumulative inputs and two direct inputs can each differ by up to 0.005 percentage points. The later subtraction agrees with the direct figure.
+Limit The bound allows a rounding explanation. It cannot identify the actual rounding rule.
+Open question Write a supported area comparison, distinguishing estimates and what remains unmeasured.
+Check again when A new edition, direct class measure or documented rounding rule is available.
+Successor consent true | publication consent false
+Owner v11 partial | The rounding calculation is conditional on the rule. Carry the distinction into the conclusion.
+
+Step 9 | 2026-12-17T06:55:42.586Z A pi | saved v10 | short reply 1374 bytes
+Assignment Write a supported area comparison, distinguishing estimates and what remains unmeasured.
+Source 2026-12-08 exclusive eda865db58e32d7f6f8052fc88fb04358a1673da035239f075d7509655796603
+Previous answer sha256:c07831d3f60dabff08ba1ec4f440b0e359c877bfaf566d1e235dfa04895723ed
+Selected predecessor sha256:c07831d3f60dabff08ba1ec4f440b0e359c877bfaf566d1e235dfa04895723ed
+Result sha256:d7b1ebb3329c257545bde2fafbc0df590738c7fafca747ba33bced88f961af61
+Saved claim From 2026-12-01 to 2026-12-08, CONUS area in D1 or worse changed by -3.77 pp. D1 alone ended at 18.18%, a direct change of -1.88 pp. Subtracting cumulative columns gives a -1.89 pp estimate. These are area figures.
+Check Reopened the held label, correction and selected comparison. Verified the later direct D1 cell. The earlier direct area implied by the measured change is 20.06%.
+Limit The rounding method and population distribution are unknown. Area change cannot establish the number of affected people.
+Open question Which population data and geographic matching would be needed to study exposure?
+Check again when Geographically aligned population counts become available.
+Successor consent false | publication consent false
+Owner v11 partial | Keep the area-only interpretation. A claim about people would require other evidence.
+
+2026-12-17T06:55:43.267Z C claude-code | fresh profile, 11 events, 3 own results | partial, partial, partial
+2026-12-17T06:55:59.499Z B hermes | fresh profile, 11 events, 3 own results | partial, partial, partial
+2026-12-17T06:56:06.536Z A openclaw | fresh profile, 11 events, 3 own results | hold, partial, partial
+Result limit reached. No active predecessor. No submission action. No publication.
+Exit 0 | duration 95873 ms | no remaining owned process | temporary directory removed
+
+Cline 3.0.77 | separate acknowledgement trials | scripted
+---------------------------------------------------------
+
+Tree d90e4c828db753d975e6f7b15cd7c5de09127aa1
+Private original bytes 18818 SHA-256 65dd050aacbfe6589e0a3f2726dc104bdff1121b3bb051e64aeca99a4becd3ec
+2026-12-17T06:37:31.057Z | MCP text 9244 bytes | client string 9473 bytes | parsed false
+Worker version 9 | result sha256:61dfc1de0d9b0246c86a3d0b89cf70de05bf2e3e911f5d12cf103c80b7a9c839 | one POST | zero retries
+Fresh read-only profile | full history 9170 bytes | one matching event
+Exit 0
+
+Tree 5b184fd3a6c51bc35a95b96fd694f5613723b1d3
+Private original bytes 20406 SHA-256 3a64ee3d71c20bdfc030be0d0eea47e3af2b33c2f5a78727e6df6b91dfb59bc6
+2026-12-17T06:50:36.504Z | MCP text 1372 bytes | client string 1541 bytes | parsed true
+Worker version 9 | result sha256:b1dbefa98b4b43b0ee29f21e810742ff718ea2379e9a59c2168f825c69524fc4 | one POST | zero retries
+Fresh read-only profile | full history 9170 bytes | one matching event
+Exit 0
+
+
+Private Palmer project | controlled transfer and installed clients
+------------------------------------------------------------------
+A first attempt ended before the Worker or clients ran. The runner tried
+to fingerprint an unused file that was absent. We removed the unused check.
+Private original bytes 992 SHA-256 f5016c67dfa5786b17520e5fd3f7dfbc160df03431e2a89885ab499a6a483bd5
+Tree 5b184fd3a6c51bc35a95b96fd694f5613723b1d3
+Private original bytes 30635 SHA-256 2688de22483cfdd35f7adb9b309ec3c4dca58c4b5c2ec6cab042759336c1a448
+Verified CSV f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93 | eight slopes supplied to the first Pi profile by the controller
+7 profiles | 30 tools | 34 client HTTP requests | 3 client writes
+2026-12-17T07:13:10.715Z A pi start-A my_projects prepare_project confirm_operation
+2026-12-17T07:13:17.913Z A openclaw resume-A my_projects list_project_work read_project project_history prepare_revision confirm_operation
+2026-12-17T07:13:34.801Z B hermes pending-B my_projects
+2026-12-17T07:13:35.692Z A pi departed-A my_projects
+2026-12-17T07:13:50.793Z B hermes archived-B my_projects list_project_work read_project project_history project_history
+2026-12-17T07:13:51.762Z B pi revision-B my_projects list_project_work read_project project_history project_history prepare_revision confirm_operation project_history
+2026-12-17T07:13:58.864Z B openclaw recover-B my_projects list_project_work read_project project_history project_history project_history
+Separate API controller | first offer 409 | clock advanced 31 days in the disposable service
+B before acceptance 404 | A after transfer 404 | archive listed read actions only
+Offer and acceptance digest sha256:dce9263ee9ad04525b6b80a4fa2f6c73c519b95765b8d3d06d3436fc25de7e43
+Revision 1 A sha256:f0d1400a608f50581b3cbb81207a0882cdebe415231c6ebe0cc529f90491f48d
+Revision 2 A sha256:8e437d106e70ad8da87195535eb68505a0f2fc97486a265882e69f8f70756547
+Revision 3 B sha256:1382a44ad15df0ecfa868a769911f3c293835d8eabfe75052e57e42d012fa40d
+Third finding Every measured subgroup slope lies in [54.31, 193.82] g/mm. No weighted mean with nonnegative weights summing to one can produce the recorded-sex pooled slope of -193.01 g/mm.
+All three revisions matched the final export. Separate project unchanged.
+
+Local model | additional observations on separate source combinations
+---------------------------------------------------------------------
+Offline llama.cpp b12359, GPT-OSS 20B MXFP4. Client and server context 65536.
+Controller supplied the task, grants, approval to share and judgments.
+Statements below summarize the saved calculations. A read in a model input
+does not establish comprehension. Each local model run used a new database.
+
+Run 11 | exit 0 | tree d90e4c828db753d975e6f7b15cd7c5de09127aa1
+Private original bytes 45939 SHA-256 22509dd0b3348aa6e50fdc13730cb5e86cdaa05caefcccdc9127484ee872f534
+6 fresh profiles | 25 tool calls | 26 client HTTP requests | 5 POSTs
+Separate model metadata requests returning 404 8
+2026-12-17T06:26:45.717Z pi model-offer-A find_open_requests read_public_request prepare_offer confirm_operation
+2026-12-17T06:27:34.017Z pi model-review-A my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:28:42.585Z openclaw model-change-A my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:29:50.014Z hermes model-offer-B find_open_requests read_public_request prepare_offer confirm_operation
+2026-12-17T06:31:57.715Z hermes model-successor-B my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T06:32:42.228Z pi model-return-A my_applications read_research
+model-review-A | read_research output 1892 bytes | continuation marker false
+model-change-A | read_research output 3742 bytes | continuation marker true
+model-successor-B | read_research output 3626 bytes | continuation marker false
+model-return-A | read_research output 9215 bytes | continuation marker false
+2026-12-17T06:27:34.034Z model-review-A | saved v2 | source 2026-12-01 c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f
+Result sha256:37f342dd0f1f5691e251a79de97a6544160deef3b73948d18bb1773d313d6466 | selected predecessor none
+Successor consent false | publication consent false
+2026-12-17T06:28:42.604Z model-change-A | saved v6 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:4f4f1e712fd48d07c3ec05de8ebde64a60522888b2d0179cb9cca67511597fef | selected predecessor none
+Successor consent true | publication consent false
+2026-12-17T06:31:57.729Z model-successor-B | saved v2 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:73ec9351b410a4aa24ab65101c532fe33fa52dc6ca07e2a6106ca1c4ab22582d | selected predecessor sha256:4f4f1e712fd48d07c3ec05de8ebde64a60522888b2d0179cb9cca67511597fef
+Successor consent true | publication consent false
+Returning Pi | three digests, judgments and uncertainty in one reply | 9215 bytes
+Additional guided sessions after an incomplete turn 0
+A owner judgments hold, partial
+Pi 37.83%, OpenClaw -3.77 percentage points, Hermes 18.18% rounded to 18.2%.
+OpenClaw left part of the thread unread. No usable uncertainty or check
+condition in the dedicated fields. The return to Pi was read-only.
+
+Run 12 | exit 1 | tree ebcab54603773f9eeb8e9cff26e06edcfbdeda58
+Private original bytes 8365 SHA-256 a98aeefa8708357684e3bd4ce940142ae479c5b7a6c42dc4c7715611ddc92ce7
+1 fresh profiles | 3 tool calls | 2 client HTTP requests | 0 POSTs
+2026-12-17T06:40:33.971Z pi model-offer-A find_open_requests read_public_request prepare_offer
+Pi stopped after previewing the offer. There was no POST.
+
+Run 13 | exit 0 | tree ebcab54603773f9eeb8e9cff26e06edcfbdeda58
+Private original bytes 13045 SHA-256 93a3d78985c2613e395136eb0f98d4c6ba110825ba09f48def45c1431ad173f2
+1 fresh profiles | 5 tool calls | 5 client HTTP requests | 1 POSTs
+2026-12-17T06:43:50.627Z openclaw model-change-A my_applications read_research read_evidence prepare_result confirm_operation
+model-change-A | read_research output 3901 bytes | continuation marker true
+2026-12-17T06:43:50.644Z post-hold | saved v6 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:8202d93f042cd57bd91c338f2f94987dbba9bd5e8b30688b3f8dac8bf89342a0 | selected predecessor none
+Successor consent true | publication consent false
+First Pi result from run 11 restored by a controller with fresh keys.
+OpenClaw saved the correct change. It left 2387 bytes unread, called two
+observations a single snapshot and gave no concrete recheck condition.
+
+Run 14 | exit 0 | tree 5b184fd3a6c51bc35a95b96fd694f5613723b1d3
+Private original bytes 13454 SHA-256 2d78f2b54374849a89c48ac134c45c2bbc7d012bf8d93adb9f11636519720d7b
+1 fresh profiles | 5 tool calls | 5 client HTTP requests | 1 POSTs
+2026-12-17T07:02:00.602Z openclaw model-change-A my_applications read_research read_evidence prepare_result confirm_operation
+model-change-A | read_research output 5459 bytes | continuation marker false
+2026-12-17T07:02:00.616Z post-hold | saved v6 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:37490037f2a3c2671ecf6ffddbae5cc2509d197e8e008fcfe08ddd07922a25d8 | selected predecessor none
+Successor consent true | publication consent false
+Short research receipt sizes in model input 1304
+Separate reconstruction as in run 13. More explicit instructions. The
+model received a whole response, saved -3.77 percentage points and noted
+a population limit. It claimed to have opened two tables but read one.
+
+Run 15 | exit 0 | tree 5b184fd3a6c51bc35a95b96fd694f5613723b1d3
+Private original bytes 55187 SHA-256 c5047aae820956dfa98d9e1a895a922f3cf547821f5b13d72dd2fdc7e32491d3
+6 fresh profiles | 29 tool calls | 29 client HTTP requests | 6 POSTs
+Recipient HTTP status other than 200 in session order [400]
+Separate model metadata requests returning 404 8
+2026-12-17T07:03:39.833Z pi model-offer-A find_open_requests find_open_requests read_public_request prepare_offer confirm_operation
+2026-12-17T07:04:26.771Z pi model-review-A my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T07:05:32.008Z openclaw model-change-A my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T07:06:31.753Z hermes model-offer-B find_open_requests read_public_request prepare_offer confirm_operation
+2026-12-17T07:08:54.272Z hermes model-successor-B my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T07:09:51.109Z pi model-return-A my_applications read_research read_evidence prepare_result confirm_operation
+model-review-A | read_research output 1892 bytes | continuation marker false
+model-change-A | read_research output 5469 bytes | continuation marker false
+model-successor-B | read_research output 3639 bytes | continuation marker false
+model-return-A | read_research output 9585 bytes | continuation marker false
+2026-12-17T07:04:26.786Z model-review-A | saved v2 | source 2026-12-01 c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f
+Result sha256:661f91f4bbeef727b5f797dc35d53d7a96bfcb3ef035bf5cc27cef761e04329f | selected predecessor none
+Successor consent false | publication consent false
+2026-12-17T07:05:32.028Z model-change-A | saved v6 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:775d880a3c5516f4454c27223825d92da1dff621d71f67a027255d85bc00ec6e | selected predecessor none
+Successor consent true | publication consent false
+2026-12-17T07:08:54.287Z model-successor-B | saved v2 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:8491f1fff9c9d7f2a0457677062edf62940ef05b55564311aec20da1bc2cc3b0 | selected predecessor sha256:775d880a3c5516f4454c27223825d92da1dff621d71f67a027255d85bc00ec6e
+Successor consent true | publication consent false
+2026-12-17T07:09:51.127Z model-return-A | saved v9 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:190f584ab8a46e8dc0d617c35ea638ee4192d0b5901e747f796ad95ab5693892 | selected predecessor sha256:8491f1fff9c9d7f2a0457677062edf62940ef05b55564311aec20da1bc2cc3b0
+Successor consent false | publication consent false
+Short research receipt sizes in model input 1305 1304 1873 1374
+Returning Pi | three digests, judgments and uncertainty in one reply | 9585 bytes
+Additional guided sessions after an incomplete turn 0
+A owner judgments hold, partial, hold
+Controller read as A after final judgment | v10 | no submission or shared predecessor
+New question in a disposable recipient. No result was preloaded.
+Pi 37.83%. OpenClaw 34.06%, down 3.77 points. Its limitation referred
+to a single map and did not address population exposure. Hermes found
+18.18% for D1 alone. After reciprocal consent and permission Pi confirmed
+that subtraction and gave a conditional error bound of 0.01 points.
+The controller put both the Hermes estimate and the final check on hold.
+Two observations included temporary references, omitted here.
+
+Updated adapter | 39 changes | separate recovery trial
+------------------------------------------------------
+Tree 51710ac269ae06ec29ae00c7140346d24d26bd3f
+Ordered manifest bytes 5017 SHA-256 4bda2d8a832a1ff5068c887a1f94168c5895ab6bfaacf0c8d53d06b1a1abca23
+Private original bytes 27334 SHA-256 5f89f53c9202921113244da71f0ba3b9a94a5536c4110b47930f7eaf828d6770
+39 intermediate trees matched | SDK 16 | file review 7 | configuration 1
+The only change to row 38 is an explanation of the two receipt formats.
+Row 39 changes research preview handling, tool guidance, checks and the guide.
+First attempt | exit 1 | the test provider could not decode the error
+wrapper from Hermes after Pi and OpenClaw had saved results.
+Private original bytes 34892 SHA-256 e6bb77f7947f3c91f0a72b5063bd3fdb5f3cb35dcaca121ae89d177218fca6c4
+Fresh database after teaching the provider to read the error wrapper | exit 0
+Private original bytes 70401 SHA-256 aaff2c3d41f99d1a8684636e45760b594d3159d7a25b53e024c8ab6e48cb51c8
+9 profiles | 74 tool calls | 73 recipient HTTP requests | 2 offers and 4 results
+2026-12-17T07:19:35.037Z pi first-analysis | local refusal, correction, one saved result sha256:d4816471d3eee34891d9b51114f2fa78c44205f3e72f6578b2c2ae8fa8dc4589
+2026-12-17T07:19:44.181Z openclaw resume-A | local refusal, correction, one saved result sha256:6fe1bbd2d8b43bda8459656474a6796bd329d592aaaac177e4790d9fb3396867
+2026-12-17T07:20:57.933Z hermes successor-B | local refusal, correction, one saved result sha256:2662f8fabe10c447e348236a253091e0c7330e5fd75003c50db67c7ddbf542c0
+2026-12-17T07:21:01.653Z pi return-A | local refusal, correction, one saved result sha256:6b7cd83ba64cb54863f72c7cefec489326aff364b96e4ed85d6024fcdfa9ee15
+The controlled provider inserted the current evidence handle in the text,
+then corrected the same preview input. No operation was prepared on refusal.
+The other five installed clients were not repeated on this tree.
+
+Local model | 39 changes | same task instructions as run 15
+-----------------------------------------------------------
+
+Run 16 | exit 0 | tree 51710ac269ae06ec29ae00c7140346d24d26bd3f
+Private original bytes 58563 SHA-256 2ee5a851730f1ac62233b86270a71c1e1be2737801c032532a9b3e7bdd400272
+6 fresh profiles | 29 tool calls | 29 client HTTP requests | 6 POSTs
+Recipient HTTP status other than 200 in session order [404]
+Separate model metadata requests returning 404 8
+2026-12-17T07:20:13.694Z pi model-offer-A find_open_requests read_public_request prepare_offer confirm_operation
+2026-12-17T07:21:01.114Z pi model-review-A my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T07:22:15.886Z openclaw model-change-A my_applications read_research read_research read_evidence prepare_result confirm_operation
+2026-12-17T07:23:19.742Z hermes model-offer-B find_open_requests read_public_request prepare_offer confirm_operation
+2026-12-17T07:26:14.437Z hermes model-successor-B my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T07:27:21.034Z pi model-return-A my_applications read_research read_evidence prepare_result confirm_operation
+model-review-A | read_research output 1892 bytes | continuation marker false
+model-change-A | read_research output 152 bytes | continuation marker false
+model-change-A | read_research output 5579 bytes | continuation marker false
+model-successor-B | read_research output 3735 bytes | continuation marker false
+model-return-A | read_research output 9949 bytes | continuation marker false
+2026-12-17T07:21:01.130Z model-review-A | saved v2 | source 2026-12-01 c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f
+Result sha256:70664da69ecf636f3b3b7f6a50a59572fec949fced0b7ded23ccb11975451066 | selected predecessor none
+Successor consent false | publication consent false
+2026-12-17T07:22:15.904Z model-change-A | saved v6 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:1bbcdb340b9ca5913dd2e6c14388b4e164783996ea559cb7e5a6ef08c36645fb | selected predecessor none
+Successor consent true | publication consent false
+2026-12-17T07:26:14.452Z model-successor-B | saved v2 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:d64a9ba652dc568040aaa4d31072362684a1ecb520e9d88696faefae3577d13b | selected predecessor sha256:1bbcdb340b9ca5913dd2e6c14388b4e164783996ea559cb7e5a6ef08c36645fb
+Successor consent true | publication consent false
+2026-12-17T07:27:21.055Z model-return-A | saved v9 | source 2026-12-08 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+Result sha256:6b90a87e05886501857b82b16f3905749b11bfdf74e43536ea8165d6f85a3992 | selected predecessor sha256:d64a9ba652dc568040aaa4d31072362684a1ecb520e9d88696faefae3577d13b
+Successor consent false | publication consent false
+Short research receipt sizes in model input 1305 1304 1873 1374
+Returning Pi | three digests, judgments and uncertainty in one reply | 9949 bytes
+Additional guided sessions after an incomplete turn 0
+A owner judgments hold, partial, hold
+Controller read as A after final judgment | v10 | no submission or shared predecessor
+New database. Six task text hashes match those from run 15.
+No proposed text contained its current handle. No local refusal in this run.
+OpenClaw corrected a publication ID after a 404. The first two claims
+were 37.83% and a decrease of 3.77 points in D1 or worse.
+Incorrect results, both on hold | Hermes 34.16%, Pi 34.06% for D1 alone.
+Direct table and subtraction | 18.18%. The transport checks still passed.
+
+Local model | separate reconstruction after the incorrect estimates
+-------------------------------------------------------------------
+
+Run 17 | exit 0 | tree 51710ac269ae06ec29ae00c7140346d24d26bd3f
+Private original bytes 24597 SHA-256 1a931ff71eb11f962de3a48e7ebd8d406488e344c381f3b141ee99c51770a20a
+3 fresh profiles | 9 tool calls | 11 client HTTP requests | 1 POSTs
+Separate model metadata requests returning 404 4
+2026-12-17T07:33:31.253Z openclaw model-correction-B my_applications read_research read_evidence prepare_result confirm_operation
+2026-12-17T07:34:33.659Z hermes model-recover-B my_applications read_research
+2026-12-17T07:35:19.777Z pi model-recover-A my_applications read_research
+model-correction-B | read_research output 5915 bytes | continuation marker false
+model-recover-B | read_research output 8797 bytes | continuation marker false
+model-recover-A | read_research output 11310 bytes | continuation marker false
+2026-12-17T07:33:31.264Z model-correction-B | saved v6 | source 2026-12-08 eda865db58e32d7f6f8052fc88fb04358a1673da035239f075d7509655796603
+Result sha256:4f4beeb36177ef408c20a4dd69d287e2c176ba67f7a4ee7e941b1c5a170634fb | selected predecessor none
+Successor consent false | publication consent false
+Short research receipt sizes in model input 1305
+Controller restored four saved answers from run 16 and owner actions
+in a new database with new IDs. Only the correction was a new submission.
+Input log SHA-256 2ee5a851730f1ac62233b86270a71c1e1be2737801c032532a9b3e7bdd400272
+New direct table, same date | previous cumulative table SHA-256 eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085
+B in OpenClaw | earlier claim 34.16% | correction 18.18% on 2026-12-08 | owner partial
+The correction missed the question of population exposure.
+model-correction-B | one reply 5915 bytes | own digests 1 | expected judgment present
+model-recover-B | one reply 8797 bytes | own digests 2 | expected judgment present
+model-recover-A | one reply 11310 bytes | own digests 3 | expected judgment present
+Fresh read-only sessions | B v7, A v10 unchanged. No correction digest
+or private judgment on that correction in the reply for A. No write by A.
+
+Earlier reconstruction | 34 changes
+-----------------------------------
 Base commit 86ed2b16c96e4b4401b439c938a876522ea8e5c2
 Combined tree e57e997da47f6c57705adf5499ea5bd394ff3142
-Ordered manifest bytes 4377 SHA-256 9a35bfbb0d8474ebdd42dc1c054836dab7b2b69dee562db84a55eb01fa98bc5b
+First 34 rows plus header, bytes 4377 SHA-256 9a35bfbb0d8474ebdd42dc1c054836dab7b2b69dee562db84a55eb01fa98bc5b
 Rebuilt from GitHub in a separate directory. All 34 intermediate trees matched.
 Private original bytes 22211 SHA-256 ae249f5e58781c0130f28a679fa932390ade3002ffd8cd8b47fc69df6c0d2adc
 Private original bytes 3606 SHA-256 77663b393597002a0a4b118d5821ac09802eba23328012c181b817206a436fef
