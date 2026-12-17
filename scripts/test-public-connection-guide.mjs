@@ -194,6 +194,16 @@ async function browser(root) {
     const files = await commands('hermes');
     assert.equal(files[0],'node scripts/assistant-host-config.mjs hermes "$TASK" "$ORIGIN" --read-only');
     assert.equal(files[1],checks.hermes);
+    const beforeJump = requests.length;
+    await page.eval('document.querySelector(".skip").focus()');
+    for (const type of ['keyDown','keyUp'])
+      await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+    await ready(page, 'document.activeElement.id === "main" && location.hash === "#files"', 'skip keeps file setup');
+    await click(page, '.public-footer a[href="#top"]');
+    await ready(page, 'document.activeElement.id === "top" && location.hash === "#files"', 'top keeps file setup');
+    assert.equal(await page.eval('document.querySelector("#host").value'), 'hermes');
+    assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#instructions pre"), el => el.textContent)'), files);
+    assert.equal(requests.length, beforeJump);
     await checkRoute('#account','Open account overview');
     assert(await page.eval('document.querySelector("#host-setup").hidden'));
     await checkRoute('#research','Search all open questions');
