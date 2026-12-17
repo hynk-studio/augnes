@@ -21,8 +21,16 @@ export type Store = Scope & FileInventory & { DB: Database; agentAuthority?: Age
 // Includes authentication and batch statements; leave ten queries below D1's
 // Free invocation ceiling. No retry or replica/session substitution is used.
 export function boundedDatabase(db:Database):Database {
+  return requestDatabaseBudget()(db);
+}
+
+// A recipient request using more than one D1 binding still has one budget.
+export function requestDatabaseBudget() {
   let queries=0;
   const take=(count:number)=>{if(queries+count>40)fail("operation_query_budget_exceeded",503);queries+=count;};
+  return (db:Database):Database=>meterDatabase(db,take);
+}
+function meterDatabase(db:Database,take:(count:number)=>void):Database {
   const raw=new WeakMap<Statement,Statement>();
   const wrap=(statement:Statement):Statement=>{
     const result:Statement={bind(...values){return wrap(statement.bind(...values));},

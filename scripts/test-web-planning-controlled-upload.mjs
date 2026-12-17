@@ -26,6 +26,7 @@ try{
  const commonjsBytes = Buffer.from("module.exports = 'Palmer';\r\n");
  writeFileSync(path.join(inputOwner.root, 'helper.cjs'), commonjsBytes, { mode: 0o600 });
  const assets = [
+   ['favicon.ico', Buffer.from([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0xff])],
    ['logo.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
    ['font.woff2', Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0xff])],
  ];
@@ -34,9 +35,10 @@ try{
    "import text from './payload.txt?raw';",
    "import moduleText from './module.mjs?raw' with {type:'text'};",
    "import helperText from './helper.cjs?raw' with {type:'text'};",
+   "import icon from './favicon.ico?inline' with {type:'bytes'};",
    "import logo from './logo.png?inline' with {type:'bytes'};",
    "import font from './font.woff2?inline' with {type:'bytes'};",
-   "export { text, moduleText, helperText, logo, font };",
+   "export { text, moduleText, helperText, icon, logo, font };",
  ].join('\n'), { mode: 0o600 });
  const built=await build({absWorkingDir:inputOwner.root,entryPoints:['entry.mjs'],bundle:true,write:false,format:'esm',loader:{'.txt':'text'},metafile:true});
  const rows=Object.keys(built.metafile.inputs).map(input=>observeControlledWorkerInput(inputOwner.root,input));
@@ -52,7 +54,8 @@ try{
      input, path: name, byte_size: bytes.length, sha256: digest(bytes),
    });
  }
- for (const input of ['helper.cjs?inline', 'logo.png?raw', 'font.woff2?inline?inline']) {
+ for (const input of ['helper.cjs?inline', 'logo.png?raw', 'font.woff2?inline?inline',
+   'favicon.ico?raw', 'favicon.ico?inline?inline', 'favicon.ico?inline#extra']) {
    assert.throws(() => observeControlledWorkerInput(inputOwner.root, input), /ERR_CONTROLLED_WORKER_INPUT/);
  }
  for(const input of ['../payload.txt','/payload.txt','payload.txt?other','payload.txt?other.txt?raw','payload.txt#raw'])assert.throws(()=>observeControlledWorkerInput(inputOwner.root,input),/ERR_CONTROLLED_WORKER_INPUT/);

@@ -85,7 +85,7 @@ export function storedAgentRegistration(key: string) {
   return storedRegistration.exec(key)?.[1] ?? null;
 }
 
-export async function agentOfferSchemaReady(db: Database, policy?: AgentPolicy | null) {
+export async function agentOfferSchemaReady(db: Database, policy?: Pick<AgentPolicy, 'intake'> | null) {
   return !!await db.prepare(`SELECT 1 WHERE
     ${policy?.intake ? `(SELECT COUNT(*) FROM pragma_table_info('web_planning_agent_connection')
      WHERE name IN ('call_day','calls'))=2 AND` : ''}

@@ -6,6 +6,10 @@ designated participant, one low-risk private project and a tested way to stop
 access. Use synthetic data for rehearsals. A local test says nothing about
 a live tenant's entitlement, bill or recovery service.
 
+For the synthetic [designated key exercise](AGENT_KEYS.md), Augnes verifies
+a pre-registered public key on loopback. That route has separate policy,
+custody checks and resource audiences. It grants no live registration.
+
 ## Match the trust boundary
 
 [WorkOS Agent Registration](https://workos.com/docs/authkit/agent-registration)

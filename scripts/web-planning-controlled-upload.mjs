@@ -16,7 +16,7 @@ export function observeControlledWorkerInput(root,input) {
  if (queryStart >= 0) {
    const query = input.slice(queryStart);
    const rawText = query === '?raw' && /\.(?:txt|mjs|cjs)$/u.test(physical);
-   const inlineBytes = query === '?inline' && /\.(?:png|woff2)$/u.test(physical);
+   const inlineBytes = query === '?inline' && /\.(?:ico|png|woff2)$/u.test(physical);
    if (!rawText && !inlineBytes) throw fault('ERR_CONTROLLED_WORKER_INPUT');
  }
  if(path.normalize(physical)!==physical||physical==='..'||physical.startsWith('../'))throw fault('ERR_CONTROLLED_WORKER_INPUT');
