@@ -131,7 +131,10 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
 ```
 
 8. Check the exact source, expected version, claim, uncertainty, disclosure
-   choices and key in the preview. Confirm once. Keep the receipt and use
+   choices and key in the preview. Read the proposed limitation and the
+   condition for another check. If either is missing or a placeholder,
+   revise the proposal before confirming. A valid field can still be
+   uninformative. Confirm once. Keep the receipt and use
    `read_research` to see a later review. A saved proposal, the owner's
    decision, recorded use and publication are separate events.
 
@@ -161,6 +164,12 @@ Keep the same tool, server session and other arguments. Pass each
 gives the tool and arguments to read the next part of this same response.
 It disappears on the last part. Each call reads the current resource again
 and can count against the call quota.
+
+Check `part.remaining_bytes` before acting. A positive number means this
+record continues. The first part can name an action while a later part
+contains a changed assignment or a correction. Zero marks the end of
+this response. You still need the earlier parts, and an offer list can
+have a separate next page. The version alone cannot show what was read.
 
 Each `view: "json"` reply holds up to 3,072 UTF-8 bytes in `content`.
 Join those strings in `part.offset` order without separators. Check

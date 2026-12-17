@@ -72,6 +72,8 @@ async function readPages(call, name, args, expected) {
     assert(!reply.evidence_ref);
     content += reply.content;
     page = reply.part.next;
+    assert.equal(reply.part.remaining_bytes, reply.bytes - Buffer.byteLength(content));
+    assert.equal(reply.part.remaining_bytes > 0, page !== null);
     if (page !== null) {
       assert.match(page, /^[a-f0-9]{16}$/);
       const follow = reply.continue_with;
@@ -371,6 +373,11 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     const split = await readPages(call, 'my_applications', {}, all);
     assert(split, 'The two-offer fixture should exceed the 3,072 byte part limit.');
     await call('my_applications', { cursor, page: split }, /page_mismatch/);
+    // A nonempty cursor can still leave more than one part to read.
+    const start = { cursor: '00000000-0000-4000-8000-000000000000' };
+    const window = await call('my_applications', start);
+    assert.deepEqual(window.items, all.items);
+    assert(await readPages(call, 'my_applications', start, window));
     const raw = await call('read_evidence', { ...watch, version: 1 });
     assert.equal(raw.content, areaCsv);
     assert.deepEqual(raw.basis, area);
