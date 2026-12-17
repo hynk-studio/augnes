@@ -22,9 +22,14 @@ export const feedback=(version,digest,disposition,reason)=>op(version,'review',{
 
 // A real Worker bundle and isolated D1. Issuers, participants and private
 // owner material are synthetic. Never contact a live provider.
-export async function researchFixture(root,{origin='https://recipient.example.test',onIssuer}={}) {
+export async function researchFixture(root) {
   assert(root,'owned_test_root_required');
-  const server=await startLocal({root,bindings:{...projectBindings(),PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
+  // Keep the optional transport beside its owned root. The independent
+  // request fixtures can still use a plain directory and default origin.
+  const endpoint=typeof root==='string'?{directory:root}:root;
+  const {directory,origin='https://recipient.example.test',onIssuer}=endpoint;
+  assert(typeof directory==='string' && directory,'owned_test_root_required');
+  const server=await startLocal({root:directory,bindings:{...projectBindings(),PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
     PUBLIC_REQUEST_MODE:'selected-public-request-v1',PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1'}});
   try {
     const provider=fixtureProvider(), issuerFixture=agentOfferFixture(origin,provider);

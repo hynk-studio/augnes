@@ -35,7 +35,7 @@ export async function withAgentHost(root, run) {
   });
   try {
     const { origin } = listener;
-    fixture = await researchFixture(path.join(root, 'worker'), { origin, onIssuer: sign => { issue = sign; } });
+    fixture = await researchFixture({ directory: path.join(root, 'worker'), origin, onIssuer: sign => { issue = sign; } });
     await fixture.limited();
     const palmer = path.join(root, 'measurements.csv');
     await writeFile(palmer, await fixture.visit('/agentic/penguins.csv'), { flag: 'wx', mode: 0o600 });

@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { HostError, openAgentConnection } from './agent-host-connection.mjs';
+import { projectTools } from './agent-host-projects.mjs';
 import { researchTools } from './agent-host-research.mjs';
 
 // Private child process, separate from the public App and the file reviewer.
@@ -46,11 +47,12 @@ function lookup(kind, ref) {
 }
 function prepare(kind, path, body, matches) {
   const key = randomUUID();
-  const input = { ...body, operation_id: key };
+  const input = { ...body, [connection.values.projects ? 'request_key' : 'operation_id']: key };
   const confirmation = remember('operation', { path, input, matches, key });
   return { outcome: 'preview', kind, target: connection.resource + path, confirmation, input };
 }
-researchTools({ ...connection, tool, remember, lookup, reference, prepare });
+const register = connection.values.projects ? projectTools : researchTools;
+register({ ...connection, tool, remember, lookup, reference, prepare });
 if (connection.values.write) tool('confirm_operation',
   'Save only a reviewed preview. Copy its confirmation exactly. Keep the full input and operation ID. After response loss, reopen history before any retry.',
   { confirmation: reference }, async ({ confirmation }) => {
