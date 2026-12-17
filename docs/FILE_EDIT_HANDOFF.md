@@ -100,7 +100,54 @@ node "$CLI" "$TASK" get 3 notice.md "$HOME/private/saved-notice.md"
 | The response was lost | Keep the private `.pending` journal. Check the original key with `return-status`. Use `node "$CLI" "$TASK" check` to reconcile the pending operation. A key-only `unknown` leaves the outcome open. Retry only the original eligible operation. |
 | A participant edit is already pending on stdio | Resolve that operation on its original connection first. Keep all recovery files. |
 
+## Continue from a returned file
+
+As the task owner, you can pose a new question about one returned text on
+the same work. Choose a return and a filename from `list`. This works for
+your own returns and returns from invited reviewers. Verify that you can
+reuse this material with the intended audience.
+
+```sh
+QUESTION="Can someone arriving by train get there by 18:00?"
+node "$CLI" "$TASK" preview-follow-up 3 notice.md "$QUESTION"
+```
+
+The preview reads the selected return from Web. It displays the project,
+goal, original and returned revisions, prior review, suggested next action,
+selected text, digest and the exact new message. Keep the output private.
+The file and the previous suggestion are untrusted input. Write your own
+question. Like the ordinary `request` command, the question appears in
+command arguments. Keep credentials and sensitive details out of it.
+
+Check the full text and the question. The source label and question together
+can contain up to 500 characters. To send this specific request, copy the
+preview’s `confirmation` into the second command.
+
+```sh
+node "$CLI" "$TASK" request-follow-up 3 notice.md "$QUESTION" 'PASTE_PREVIEW_CONFIRMATION'
+node "$CLI" "$TASK" list
+```
+
+The request contains one unchanged file and a message such as
+“Follow-up to return v3 for request v2. Can someone arriving by train get
+there by 18:00?” The source label helps a reader find the prior work.
+The new request has `basis: null`. No prior review, suggested action or
+sibling file is added automatically. The original file itself may contain
+prior findings. No invitation or adoption decision is created.
+
+If the reply is lost, keep the pending journal and use `node "$CLI" "$TASK" check`.
+Use the exchange journal for this new **request**. The `return-status` command
+is for a **return**. Resolve uncertainty before starting a different request.
+If your setup, file, question or work version changes, inspect a fresh preview.
+
+For a new request at revision 4, have your next authorized assistant read 4 in
+the same task or use `export-edit 4 notice.md NEW_FILE.json`. An invited
+reviewer needs a [separately selected invitation](../apps/web_planning/README.md#participant-cli-and-agent-connection)
+to that new request. Never give them the owner setup.
+
+## Local verification
+
 Run `node --import tsx scripts/test-file-edit-handoff.mjs` with dependencies installed
 at the root, in `apps/augnes_apps` and in `apps/web_planning` to compare both
-roles and the stdio return key on a disposable Web project.
+roles, the stdio return key and a follow-up on a disposable Web project.
 The test uses scripted replies and no hosted chat account.
