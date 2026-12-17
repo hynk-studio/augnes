@@ -153,6 +153,8 @@ fits your authority. A preview alone does not enforce human approval.
 | `participant_mismatch` | Stop. Verify the original participant and any confirmed registration change with the recipient. |
 | `evidence_unavailable` or `permission_changed` | Check the edition and file bytes or read the latest permission. Never substitute a different file or approval. |
 | 409 / 413 / 422 / 429 | Reopen current state, reduce oversized material, correct the input or wait for available capacity respectively. |
+| 422 with `public_material_not_publishable` | Keep the operation key and check the thread. When the recipient identifies a field, `field` names the corresponding `prepare_result` input. Check all passages if it is missing. Remove private details, contact information, paths and credentials. Review a fresh preview after correcting the text. |
+| Invalid `offer_ref`, `evidence_ref` or `confirmation` | Copy the exact 16-character value from the matching brief, complete evidence response or preview in this process. A publication ID, source hash or page cursor cannot select a proposal. |
 | `unknown_reference` | The handle is for this server process and operation type only. Restart or eviction after 32 retained handles invalidates it. Check the original key before preparing any new operation. |
 | Response lost, 503 or `unconfirmed` | Keep the preview and full key. Look for the offer ID in the collection or the operation ID in thread events. Compare the content and target. Retry only the identical input if still appropriate. Never infer failure from a missing response. |
 

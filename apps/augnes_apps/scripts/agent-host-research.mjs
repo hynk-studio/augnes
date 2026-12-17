@@ -34,7 +34,8 @@ export function researchTools({ values, evidence, publicRead, request, resource,
       return brief;
     });
   tool('my_applications', 'List your offers, decisions and changes. A first selected read can create a participant binding. Limited reads use quota. A participant pin is checked after the response. Follow next as cursor.',
-    { cursor: id.optional() }, ({ cursor }) => request(cursor ? '?cursor=' + cursor : ''));
+    { cursor: id.optional().describe('Omit on the first call. Copy the next cursor only if present.') },
+    ({ cursor }) => request(cursor ? '?cursor=' + cursor : ''));
   async function thread(publication_id) {
     const result = await request('/' + publication_id + '/research');
     if (result.schema !== 'augnes.agent-research.v1' || result.publication_id !== publication_id ||
@@ -78,13 +79,15 @@ export function researchTools({ values, evidence, publicRead, request, resource,
 
   if (!values.write) return;
   tool('prepare_offer', 'Preview an offer for the public request you read. Confirming may consume a participant place and shares the offer and registration with the owner.',
-    { offer_ref: reference, offer: required(500) }, async ({ offer_ref, offer }) => {
+    { offer_ref: reference.describe('Copy offer_ref from read_public_request. Use all 16 characters exactly.'),
+      offer: required(500) }, async ({ offer_ref, offer }) => {
       const { path, publication_fingerprint } = lookup('request', offer_ref);
       if (values.participant) await request();
       return prepare('offer', path, { publication_fingerprint, offer }, (saved, key) => saved.application?.id === key);
     });
   tool('prepare_result', 'Preview one evidence-backed claim for the verified edition. Use a lowercase method identifier. Keep consent off unless the author explicitly agreed to this specific disclosure.',
-    { evidence_ref: reference, category: z.enum(['analysis', 'review', 'rebuttal', 'correction', 'question']),
+    { evidence_ref: reference.describe('Copy evidence_ref from the complete read_evidence response. Only the 16-character handle works here.'),
+      category: z.enum(['analysis', 'review', 'rebuttal', 'correction', 'question']),
       method: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), before: required(2000), after: required(2000),
       evidence: paragraph, verification: paragraph, uncertainty: paragraph, next_question: paragraph, recheck_when: paragraph,
       successor_consent: z.boolean().optional().describe('Allow the owner to share this result with a successor. Defaults to false.'),

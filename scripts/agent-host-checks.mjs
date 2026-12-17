@@ -7,6 +7,26 @@ import { calculateFits } from '../apps/web_planning/src/agentic-review-data.mjs'
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { evidencePage, labeledTable } from '../apps/augnes_apps/scripts/agent-host-evidence.mjs';
+import { recipientFailure } from '../apps/augnes_apps/scripts/agent-host-connection.mjs';
+
+const refused = field => ({ error: 'public_material_not_publishable', field, hint: 'Do not echo this value.' });
+for (const [source, target] of [
+  ['review.evidence[0].result', 'evidence'], ['review.claims[0].before', 'before'], ['review.claims[0].after', 'after'],
+  ['review.next_question', 'next_question'], ['review.recheck_when', 'recheck_when'],
+  ['uncertainty', 'uncertainty'], ['verification', 'verification'],
+]) {
+  const error = recipientFailure(422, refused(source), 'result').info;
+  assert.equal(error.field, target);
+  assert.equal(error.status, 422);
+  assert(!JSON.stringify(error).includes('Do not echo'));
+}
+for (const field of ['__proto__', 'review.claims[1].after', 'Do not echo', null, ['verification']]) {
+  const error = recipientFailure(422, refused(field), 'result').info;
+  assert(!('field' in error));
+  assert(!JSON.stringify(error).includes('Do not echo'));
+}
+assert(!('field' in recipientFailure(403, refused('verification'), 'result').info));
+assert(!('field' in recipientFailure(422, refused('verification'), 'offer').info));
 
 const require = createRequire(adapter);
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
@@ -107,6 +127,7 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
       uncertainty: 'Some birds have no recorded sex.', next_question: 'Does restricting the pool reverse the sign?',
       recheck_when: 'An updated measurement table becomes available.' };
     await call('prepare_result', { ...fields, evidence_ref: previousPage }, /unknown_reference/);
+    await call('prepare_result', { ...fields, evidence_ref: basis.sha256 }, /evidence_ref/);
     const paged = await call('prepare_result', { ...fields, evidence_ref: part.evidence_ref });
     assert.deepEqual(paged.input.review.source, { revision: basis.revision, sha256: basis.sha256 });
     await call('prepare_result', { ...fields, successor_consent: true }, /consent_not_enabled/);
@@ -115,6 +136,15 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     assert.equal(preview.input.publication_consent, false);
     assert.equal(preview.input.successor_consent, false);
     assert.equal(preview.input.review.source.sha256, basis.sha256);
+    const rejected = await call('prepare_result', { ...fields, verification: 'Contact nobody@example.test' });
+    const denied = await call('confirm_operation', { confirmation: rejected.confirmation }, /public_material_not_publishable/);
+    assert.equal(denied.key, rejected.input.operation_id);
+    assert.equal(denied.outcome, 'unconfirmed');
+    assert.equal(denied.status, 422);
+    assert(!JSON.stringify(denied).includes('nobody'));
+    if ('field' in denied) assert.equal(denied.field, 'verification');
+    assert.equal((await call('read_research', publication)).version, 1);
+    console.log('PASS rejected research text, unchanged version and operation key, field', denied.field ?? 'unavailable');
     stale = { confirmation: preview.confirmation };
     faults.loseNextReceipt = true;
     const lost = await call('confirm_operation', stale, /unconfirmed/);
@@ -209,7 +239,8 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     await assert.rejects(session(connection(independent, [], bad), () => assert.fail('server started')), /closed/i);
   }
   assert.equal(calls.length, before);
-  assert.equal(calls.filter(c => c.method === 'POST').length, 5);
+  assert.equal(calls.filter(c => c.method === 'POST' && c.status === 422).length, 1);
+  assert.equal(calls.filter(c => c.method === 'POST' && c.status !== 422).length, 5);
   console.log('PASS saved review ID, digest, credit, separate consents, selected predecessor and end of sharing');
   const watch = { publication_id: fixture.watch.id };
   const area = researchPresets()[1].basis;
