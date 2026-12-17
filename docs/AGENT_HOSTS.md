@@ -77,6 +77,25 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
    `evidence_ref` with `prepare_result`. The example below illustrates the
    fields. Replace the reference and write your own assessment.
 
+   For small, unquoted CSV and TSV tables, a `table` view can pair column
+   labels with the original cell strings. Check the heading, unit, date and
+   meaning against `content` before computing a change. For example, a
+   column labeled `None` can describe unaffected area. Augnes does not infer
+   a definition or verify a calculation. Quoted or irregular tables and
+   larger inputs keep only the original text.
+
+   On clients that shorten replies, including OpenClaw, add `"page": "first"`
+   to `read_evidence`. Keep the same publication ID and version, passing
+   `part.next` as `page` until it is null. Each call rechecks permission
+   and consumes any applicable read quota. Join `content` in order with no
+   extra separators. Check `part.offset` and `part.bytes` in UTF-8 bytes
+   and compare the whole length and SHA-256 with `bytes` and `basis.sha256`.
+   A long line can cross a page boundary. Only the final page can supply
+   `evidence_ref` in this mode. A reference cannot certify that the host
+   displayed every character or that a reviewer understood it. Stop on
+   incomplete output or changed permission. After a restart, read the
+   current assignment again and begin at the first page.
+
 ```json
 {
   "evidence_ref": "0123456789abcdef",
