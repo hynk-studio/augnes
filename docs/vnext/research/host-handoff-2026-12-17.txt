@@ -30,10 +30,18 @@ PASS opencode -> pi -> copilot 3 returns, fresh reconnections, owner comparison,
 
 2. Local inference. Tool calls issued by Gemma through three separate clients
 Source a1463c4b438899079587bd36cf2fc85e66cf14ef
-Capture SHA-256 35f1fd2c2d975d1274f0125083c475641bc869a1df41a2548c1401da09b5d61f
-
+Binary manifest SHA-256 fbfa866acccedc8e050b1c13e7edb1c67624beb2cb9ea15d28ff022ba3f519dc
 llama-server 49984 685941b8df982e4e205fd20492f9aaa9418f2d1224ba3d311a686abd0edb0439
 gemma-4-12b-it-qat-q4_0.gguf 6975879296 93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b
+Build output SHA-256 48912b573102748d4c4bbd1167d23aa60076ae184320becf7b9363c1ed44b667
+version: 1.0.0-dev (build 12359, commit b1b770d90)
+built with AppleClang 21.0.0.21000101 for Darwin arm64
+Local inference launcher SHA-256 c8f62a64136b723b7aae62ca4f32d1392c0a4eb5e9da2838d22747e85e1bf573
+Additional Gemma options from the launcher: --temp 0 --jinja --reasoning off --cache-ram 0
+Host driver SHA-256 3cb8e0f086c9eb2711f5285e274d7abc14e3470096b51e0f66e782d0e4aaa0a3
+Per-client time bound in the completed run: 360000 ms
+
+Capture SHA-256 35f1fd2c2d975d1274f0125083c475641bc869a1df41a2548c1401da09b5d61f
 {"time": "2026-12-17T00:36:43Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["pi", "opencode", "claude-code"], "ctx": 16384, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
 {"health": "ok"}
 {"host":"pi","stage":0,"recover":false}

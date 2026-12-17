@@ -112,9 +112,8 @@ observed by the scripted provider matched the Worker responses. The provider
 computed the fits. The scripted owner compared both downloads.
 
 Both version pairs continued further through their installed tool handlers.
-The owner
-shared the CSV and selected previous answer with a **different participant**
-in OpenClaw. That reviewer saved the coverage check at revision 7. The
+The owner shared the CSV and selected previous answer with a **different
+participant** in OpenClaw. That reviewer saved the coverage check at revision 7. The
 participants could not use each other's grants. In a separate interruption
 check, a 503 after storage was resolved by the original key in the other
 client. Only one return existed. [Handler procedure and results](https://github.com/hynk-studio/augnes/blob/ae49c0f9808fbe23172e5f54770705a56f66f802/docs/RECIPIENT_HOST_HANDOFF.md#what-the-isolated-clients-did)
@@ -182,5 +181,5 @@ tool discovery, verified read, saved return and owner decision.
 | HTTP 401 or 403 | Verify the intended login, resource audience, permission and grant state. Keep a closed invitation closed. A new participant needs a new grant. |
 | A page or request has advanced | Follow the returned cursor or UTF-8 byte offset. Keep `work_id`, `ref`, `basis`, file digest and `save_base` distinct. On `refresh_required`, reread before proposing a new operation. |
 | A user wants a preview | File `preview-edit` renders the edit locally after reading Web data. Stdio `check_only` sends the complete edit and review to Web for comparison. Key-only `lookup_file_return` needs no edited bytes. |
-| The response was lost | Retain the original key and private pending journal. `saved` identifies the stored return. `unknown` leaves it unconfirmed. Resolve the original operation before any eligible retry. Never infer a failed write from a timeout alone. |
+| The response was lost | Retain the original key and any private pending journal. The owner stdio route has no journal. `saved` identifies the stored return. `unknown` leaves it unconfirmed. Resolve the original operation before any eligible retry. Never infer a failed write from a timeout alone. |
 | A successor needs the text | [Reopen both versions](https://github.com/hynk-studio/augnes/blob/079d96e9bdc1c527d1f691f9d2a0789b7da9668c/apps/augnes_apps/README.md#private-web-file-review) with the permitted setup, key and two filenames. `reopened` verifies both byte sequences. For `unsupported`, inspect available pages or use the authorized download. A receipt alone contains a manifest. |
