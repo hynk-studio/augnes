@@ -3,6 +3,7 @@ import { open, readFile, unlink, link, rename, mkdir, readdir, lstat, rmdir } fr
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
+import { invalidExchangeText } from './exchange-text.mjs';
 import { digest, exchangeReceipt, openFileTask, openFileProject, openFileProjects } from './web-file-client.mjs';
 
 const [setup, action, ...args] = process.argv.slice(2);
@@ -25,13 +26,6 @@ async function selectedFile(path) {
     const bytes = buffer.subarray(0,count);
     return { name: basename(path), media_type, bytes: count, digest: digest(bytes), data: bytes.toString('base64') };
   } finally { await input.close(); }
-}
-// Match the Web write contract before creating a journal that /resolve cannot parse.
-function invalidExchangeText({kind, message, next_action}) {
-  const invalid = (value, required) => typeof value !== 'string' || [...value].length > 500 ||
-    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value) || (required && !value.trim());
-  if (invalid(message, true)) return 'message';
-  if (invalid(next_action, kind === 'return')) return 'next action';
 }
 function draftSummary(body) {
   return { kind: body.kind, basis: body.basis, message: body.message, next_action: body.next_action,
