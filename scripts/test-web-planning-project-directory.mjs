@@ -124,6 +124,11 @@ async function checkPrivateOwnerRecipientOrigins(server, owner, material, root) 
   }
   const publicLinks = {...material, result_url: legacy + material.result_url,
     publication_id: legacy + '/public-requests/' + material.publication_id + '.json'};
+  const staged = await edit.submit({...publicLinks, action:'preview'});
+  assert.equal(staged.status, 200);
+  const preview = (await staged.text()).split('id="listing-preview"')[1]?.split('<form')[0];
+  assert(preview?.includes('data-request-status="check_public_site"'));
+  assert(!preview.includes('/apply/') && !preview.includes('/public-requests/'));
   assert.equal((await edit.submit(publicLinks)).status, 303);
   assert.deepEqual((await owner.session.request('/api/project-listing')).data, {revision: edit.revision, listing: material});
   env.PUBLIC_RECIPIENT_LEGACY_ORIGIN = legacy + '/';

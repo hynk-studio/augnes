@@ -4,6 +4,7 @@ import { fail, Refusal } from './contract';
 import { listingForRequest, projectLookup } from './project-directory';
 import type { ListingMaterial } from './project-overview';
 import { readPublicRequest, type PublicRequestView } from './public-requests';
+import { httpsOrigin, publicOrigin } from './recipient-origins';
 import { boundedDatabase } from './store';
 
 export const projectDiscovery = {
@@ -92,16 +93,23 @@ export async function readPublicProject(env:Environment,id:string,recipient:bool
     open_request,assistant_connections,next_actions,boundary};
 }
 
+export function listingOrigin(access:Access) {
+  return access.betaAuthor ? publicOrigin(access.env) : httpsOrigin(access.env.PUBLIC_RECIPIENT_ORIGIN) ?? access.env.APP_ORIGIN;
+}
+
 // Preview the same visitor content, without writing the draft, projecting
 // a private ID, or promising that a request will still be open on publication.
 export async function previewProject(access:Access,listing:ListingMaterial) {
   const env={...access.env,DB:access.DB};
   const recipient=!!access.betaAuthor;
+  // A separately hosted reader has its own authentication and intake policy.
+  // Never send the draft to it or promise admission on its behalf.
+  const remote=!!listing.publication_id && listingOrigin(access)!==publicOrigin(env);
   const origin=recipient?requestOrigin(env):env.APP_ORIGIN;
-  const open_request=listing.publication_id && origin && applicationMode(env)
+  const open_request=!remote && listing.publication_id && origin && applicationMode(env)
     ? openRequest(await readPublicRequest(env,listing.publication_id,origin)) : null;
   return {...contents(listing),open_request,assistant_connections:guide(recipient),
-    request_status:open_request?'open':'none_listed',boundary};
+    request_status:remote?'check_public_site':open_request?'open':'none_listed',boundary};
 }
 
 export type PublicProject = Awaited<ReturnType<typeof readPublicProject>>;

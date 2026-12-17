@@ -39,7 +39,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${publicMeta}<title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
   ${env && details?sharedPageMeta(env,'/public-requests/'+value.id,details.summary.title,details.summary.purpose):''}
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
-  <link rel="stylesheet" href="/assets/augnes/workspace-v2.css">
+  <link rel="stylesheet" href="${project?'/public-projects/style.css':'/assets/augnes/workspace-v2.css'}">
   </head><body class="public-page">${publicHeader({env,canExplore,recipient})}<main id="main" tabindex="-1" class="public-record public-request">
   ${canExplore ? `<nav class="project-path" aria-label="Request navigation">
     <a data-back-to-results hidden href="/explore?open=1">Back to results</a>

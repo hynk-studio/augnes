@@ -49,9 +49,8 @@ import { agenticReviewResponse } from './agentic-review-http';
 import { inspectPalmerHostReview } from './palmer-host-http';
 import { modelConnectionResponse } from './model-connection-http';
 import { listingPage } from './project-listing-editor';
-import { presentRequest, previewProject } from './public-project';
+import { listingOrigin, presentRequest, previewProject } from './public-project';
 import { projectPreview } from './public-project-page';
-import { httpsOrigin, publicOrigin } from './recipient-origins';
 import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
@@ -152,8 +151,7 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
   const formHeaders={...headers,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin','Set-Cookie':csrfCookie(access,csrf)};
   if(request.method==='GET') {
     const {state,id}=await ownerListingDetails(access);
-    const site=access.betaAuthor ? publicOrigin(access.env) : httpsOrigin(access.env.PUBLIC_RECIPIENT_ORIGIN) ?? access.env.APP_ORIGIN;
-    const publicUrl=id ? site+projectLinks(id).project_url : undefined;
+    const publicUrl=id ? listingOrigin(access)+projectLinks(id).project_url : undefined;
     if(selected)await ownedPublication(access,selected.work,selected.publication);
     return new Response(listingPage(access,csrf,state,undefined,selected?.publication,(await workState(access,''))?.project_archived,{publicUrl}),{headers:formHeaders});
   }

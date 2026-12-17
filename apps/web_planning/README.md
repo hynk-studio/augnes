@@ -470,8 +470,9 @@ a link into the app. Give directions when only a landing page is available.
 
 Choose a request from **Manage public requests** or paste its link. Use
 **Preview as a visitor** to check the proposed page privately, then publish or
-update it. Without scripts, each preview makes room for another resource and
-history entry. Use the address on the saved listing as a link back from an
+update it. If a separate site serves the public page, check the live intake
+there after publishing. A private preview cannot confirm that site's settings.
+Without scripts, each preview makes room for another resource and history entry. Use the address on the saved listing as a link back from an
 external app. Existing listings immediately show the original introduction,
 any result and any currently accepting request. No private history is inferred.
 
@@ -504,7 +505,10 @@ against the current selection before saving again.
   Use public HTTPS or an allowed Augnes study. Each history entry has a
   `title`, optional ISO calendar `date` (or empty string), `question`, `work`,
   `observation`, `decision`, `limits`, `next_question` and `resources` (an
-  array of distinct local resource IDs).
+  array of distinct local resource IDs). An observation may carry a
+  `finding` of `tentative` or `owner_checked`. The latter requires a
+  description of the work and a selected source. Both are owner statements.
+  Augnes checks publication and participation state separately.
 - Up to 16 entries and 16 resources fit within 28,000 canonical UTF-8 bytes
   for the listing and 32,768 bytes for the JSON request. Text has a
   500-character ceiling, reduced to 160 for status, 120 for titles, names

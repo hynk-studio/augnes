@@ -17,7 +17,9 @@ export interface ProjectResource {
   id:string; kind:ResourceKind; label:string; url:string;
   format:string; version:string; terms:string; directions:string;
 }
+export const findingKinds = {owner_checked:'Checked by owner', tentative:'Tentative interpretation'} as const;
 export interface ProjectMilestone {
+  finding?:keyof typeof findingKinds;
   title:string; date:string; question:string; work:string; observation:string;
   decision:string; limits:string; next_question:string; resources:string[];
 }
@@ -96,7 +98,8 @@ function overview(value:unknown,policy?:LinkPolicy):ProjectOverview {
     });
   }
   const history:ProjectMilestone[]=value.history.map((item:unknown,index:number)=>{
-    exact(item,'title,date,question,work,observation,decision,limits,next_question,resources');
+    const tagged=item!=null && Object.hasOwn(item,'finding');
+    exact(item,'title,date,question,work,observation,decision,limits,next_question,resources'+(tagged?',finding':''));
     const prefix='overview.history.'+index+'.';
     const date=boundedText(item.date);
     if(date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
@@ -104,10 +107,17 @@ function overview(value:unknown,policy?:LinkPolicy):ProjectOverview {
     if(!Array.isArray(item.resources) || item.resources.length>ids.size ||
       new Set(item.resources).size!==item.resources.length || item.resources.some((id:string)=>!ids.has(id)))
       fail('invalid_resource_reference');
+    const work=publicText(prefix+'work',item.work);
+    const observation=publicText(prefix+'observation',item.observation);
+    if(tagged && (typeof item.finding!=='string' || !Object.hasOwn(findingKinds,item.finding) || !observation))
+      fail('invalid_finding');
+    // This is the owner's claim about a check, never a service attestation.
+    if(item.finding==='owner_checked' && (!work || !item.resources.length))fail('missing_check_evidence');
     return {
       title:publicText(prefix+'title',item.title,120,true),date,
-      question:publicText(prefix+'question',item.question),work:publicText(prefix+'work',item.work),
-      observation:publicText(prefix+'observation',item.observation),decision:publicText(prefix+'decision',item.decision),
+      question:publicText(prefix+'question',item.question),work,observation,
+      ...(tagged?{finding:item.finding as keyof typeof findingKinds}:{}),
+      decision:publicText(prefix+'decision',item.decision),
       limits:publicText(prefix+'limits',item.limits),next_question:publicText(prefix+'next_question',item.next_question),
       resources:item.resources.filter((id:string)=>!hidden.has(id)),
     };

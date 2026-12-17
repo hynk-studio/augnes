@@ -12,12 +12,12 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
     publication_id:linked.id,result_url:null};
   const source={id:'r1',kind:'document',label:'Section through the terrace',url:'https://drawings.example.org/set?edition=2#south',
     format:'PDF',version:'2',terms:'Review only',directions:'See sheet S2.'};
-  const entry={title:'Terrace revision',date:'2026-10-08',question:'How much overhang?',work:'Shortened the slab.',
+  const entry={title:'Terrace revision',finding:'owner_checked',date:'2026-10-08',question:'How much overhang?',work:'Shortened the slab.',
     observation:'Less shadow.',decision:'Retain a view of the creek.',limits:'Winter glare untested.',next_question:'Check winter light.',
     resources:['r1']};
   const overview={goal:'Keep the reading room bright.',background:'The banks are steep.',status:'Sketch review',
     highlight:'Kept the view.',uncertainty:'Seasonal shading.',next_question:'How much winter light reaches the desk?',
-    resources:[source],history:[entry,{...entry,date:'2026-09-03',title:'First model',decision:'<em>Draft</em>',resources:[]}]};
+    resources:[source],history:[entry,{...entry,date:'2026-09-03',title:'First model',finding:'tentative',decision:'<em>Draft</em>',resources:[]}]};
   const edit=(revision,listing)=>manage(server,session,revision,listing);
   const get=(path,origin=server.origin,init)=>server.mf.dispatchFetch(origin+path,init);
   const read=async (path,origin)=>{
@@ -39,7 +39,9 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   const seen=await form.submit(preview);
   assert.equal(seen.status,200);
   const previewHtml=await seen.text();
-  assert(previewHtml.includes('id="listing-preview"') && previewHtml.includes(overview.goal) && previewHtml.includes(selected.summary.title));
+  const visitor=previewHtml.split('id="listing-preview"')[1]?.split('<form')[0];
+  assert(visitor?.includes(overview.goal) && visitor.includes(selected.summary.title));
+  assert(visitor.includes(original.keywords), 'the owner must see the published keywords inside the visitor preview');
   assert.deepEqual((await session.request('/api/project-listing')).data,{revision:0,listing:null});
   assert.deepEqual((await read('/public-projects.json?q=Stream')).projects,[]);
 
@@ -48,6 +50,8 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
     {resources:[{...source,url:'https://viewer.example.net/report?token=not-public'}]},
     {resources:[{...source,url:server.origin+'/?project='+project.project_id}]},
     {resources:[{...source,kind:'untyped'}]}, {resources:[source,source]}, {resources:[]},
+    {history:[{...entry,finding:'certified'}]},{history:[{...entry,work:''}]},
+    {history:[{...entry,resources:[]}]},{history:[{...entry,observation:''}]},
     {history:[{...entry,resources:['r1','r1']}]},{history:[{...entry,date:'2026-02-29'}]},
     {history:[{...entry,decision:'owner@example.test'}]},{resources:[{...source,directions:'/Users/private/notes.txt'}]},
     {history:Array(17).fill(entry)},{history:Array(16).fill({...entry,work:'x'.repeat(425),limits:'y'.repeat(425),
@@ -118,6 +122,8 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   const hidden=await read(json,publicOrigin);
   assert.deepEqual(hidden.resources,[]);
   assert.deepEqual(hidden.history.at(-1).resources,[]);
+  assert.equal(hidden.history.at(-1).finding,'owner_checked');
+  assert(!(await read(path,publicOrigin)).includes(source.url));
   assert(!JSON.stringify(await read(brief+'.json',publicOrigin)).includes(source.url));
   await usePublic({...publicBindings,PUBLIC_PROJECT_DIRECTORY_MODE:''});
   assert([401,403,404].includes((await get(path,publicOrigin)).status));

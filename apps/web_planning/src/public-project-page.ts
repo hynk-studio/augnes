@@ -1,6 +1,6 @@
 import type { Environment } from './access';
 import { escape } from './page';
-import { resourceKinds, type ProjectMilestone, type ProjectResource } from './project-overview';
+import { findingKinds, resourceKinds, type ProjectMilestone, type ProjectResource } from './project-overview';
 import { staticNavigation } from './public-navigation';
 import type { PublicProject, ProjectPreview } from './public-project';
 import { publicHeader, publicFooter, publicMeta } from './public-shell';
@@ -49,7 +49,7 @@ export function projectResources(resources:ProjectResource[],result:string|null)
 
 function historyItem(item:ProjectMilestone,index:number,resources:ProjectResource[],last:boolean) {
   const notes=[
-    ['Question',item.question],['Work',item.work],['Observation',item.observation],
+    ['Question',item.question],['Work',item.work],[item.finding?findingKinds[item.finding]:'Observation',item.observation],
     ['Decision',item.decision],['Limits',item.limits],['Next question',item.next_question],
   ].filter(([,value])=>value);
   const sources=item.resources.map(id=>resources.find(r=>r.id===id)!);
@@ -59,6 +59,7 @@ function historyItem(item:ProjectMilestone,index:number,resources:ProjectResourc
   return `<li><details${index===0 || last?' open':''} id="step-${index+1}" tabindex="-1">
     <summary>${label}</summary>
     ${notes.length?`<dl>${notes.map(([label,value])=>`<dt>${label}</dt><dd class="note-text">${escape(value)}</dd>`).join('')}</dl>`:''}
+    ${item.finding==='owner_checked' && !sources.length?'<p class="hint">The source link is no longer available here.</p>':''}
     ${sources.length?`<div class="step-sources"><strong>Sources</strong>${sources.map(r=>`<a href="#resource-${r.id}">${escape(r.label)}</a>`).join('')}</div>`:''}
   </details></li>`;
 }
@@ -101,7 +102,9 @@ function projectBody(p:PublicProject|ProjectPreview) {
       <p class="request-reason">${escape(shortText(request.reason,200))}</p>
       <div class="public-actions"><a class="action-link" href="${escape(request.request_url)}">Read request and terms</a>
       <a href="#participate">How to take part</a></div>
-    </section>`:`<aside class="project-availability">
+    </section>`:p.request_status==='check_public_site'?`<aside class="project-availability" data-request-status="check_public_site">
+      <p>Request selected. The public site checks whether it can accept offers. Check the shared page after publishing.</p>
+    </aside>`:`<aside class="project-availability">
       <p>${p.request_status==='unavailable'?'We could not confirm whether a request is open.':'No open request listed.'}</p>
       <a href="/explore?open=1">Find open questions</a></aside>`}
   </div>
@@ -134,7 +137,7 @@ function projectBody(p:PublicProject|ProjectPreview) {
       ${links && !request?`<a href="${links.html}">Connect an assistant</a>`:''}</div>
     <div>${share?`<p>Listed ${dateLabel(p.listed_at)}${p.updated_at && p.updated_at!==p.listed_at?' · Updated '+dateLabel(p.updated_at):''} · Listing revision ${p.revision}</p>`:''}
       <p class="hint">${escape(p.boundary)}</p>
-      ${share && p.keywords?`<p class="hint">Keywords · ${escape(p.keywords)}</p>`:''}
+      ${p.keywords?`<p class="hint">Keywords · ${escape(p.keywords)}</p>`:''}
     </div>
   </section></div>`;
 }

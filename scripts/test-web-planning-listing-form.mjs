@@ -30,6 +30,10 @@ export function checkListingForm(passed) {
   assert.deepEqual(submit({...fields,action:'save'}),value);
   assert.deepEqual(listingMaterial(value.listing,{env,unavailable:'refuse'}),value.listing);
 
+  const described={...fields,'history.1.finding':'owner_checked','history.1.work':'Compared winter shadow lengths.'};
+  assert.equal(listingMaterial(submit(described).listing).overview.history[0].finding,'owner_checked');
+  assert.throws(()=>listingMaterial(submit({...described,'resource.1.remove':'1','resource.2.remove':'1'}).listing),
+    {code:'missing_check_evidence'});
   const remove={...fields,'resource.1.remove':'1'};
   assert.deepEqual(submit(remove).listing.overview,{...text,resources:[light],history:[{...entry,resources:['r5']}]});
   assert.deepEqual(submit({...remove,'history.1.remove':'1'}).listing.overview,{...text,resources:[light],history:[]});

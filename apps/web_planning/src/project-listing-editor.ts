@@ -2,7 +2,7 @@ import type { Access } from './access';
 import { escape } from './page';
 import type { ownerListing } from './project-directory';
 import { listingEditorFile } from './project-listing-assets';
-import { overviewLimit, resourceKinds, type ListingMaterial, type ProjectMilestone, type ProjectResource } from './project-overview';
+import { findingKinds, overviewLimit, resourceKinds, type ListingMaterial, type ProjectMilestone, type ProjectResource } from './project-overview';
 import { appearanceButton, appearanceHead } from './web-appearance';
 import { workspaceAssetRoot } from './workspace-brand';
 
@@ -27,7 +27,7 @@ const labels:Record<string,string> = {
   kind:'Type', label:'Resource name', url:'Public link', format:'Format', version:'Version or edition',
   terms:'Terms of use', directions:'How to find it inside the site or app',
   title:'Entry title', date:'Date', question:'Question or goal', work:'What you did',
-  observation:'What you observed', decision:'What you decided and why', limits:'Limits and uncertainties',
+  finding:'Type of finding', observation:'Result or interpretation', decision:'What you decided and why', limits:'Limits and uncertainties',
   resources:'Related resources',
 };
 
@@ -46,7 +46,7 @@ function unsavedEntry(draft:ListingMaterial) {
   return `<details><summary>Compare your unsaved entry</summary>
     <dl>${pairs({...base,...text})}</dl>
     ${resources.map(({id,kind,...info},i)=>`<h3>Resource ${i+1}</h3><dl>${pairs({kind:resourceKinds[kind],...info})}</dl>`).join('')}
-    ${history.map((item,i)=>`<h3>History entry ${i+1}</h3><dl>${pairs({...item,
+    ${history.map((item,i)=>`<h3>History entry ${i+1}</h3><dl>${pairs({...item,finding:item.finding && findingKinds[item.finding],
       resources:item.resources.map(id=>'Resource '+(resources.findIndex(r=>r.id===id)+1)).join(', ')})}</dl>`).join('')}
   </details>`;
 }
@@ -79,7 +79,12 @@ function historyRow(choices:{id:string;label:string}[],index:number,row?:Project
     <summary>Entry ${index} · ${escape(row?.title || 'Add a history entry')}</summary>
     <div class="plan-fields">${note('title',row?.title,key,1,120)}
       <label>Date<input type="date" name="${key}date" value="${escape(row?.date)}"></label></div>
-    ${note('question',row?.question,key)}${note('work',row?.work,key)}${note('observation',row?.observation,key)}
+    ${note('question',row?.question,key)}${note('work',row?.work,key)}
+    <label>Type of finding<select name="${key}finding">
+      <option value=""${row?.finding?'':' selected'}>Observation</option>
+      ${Object.entries(findingKinds).map(([kind,label])=>`<option value="${kind}"${row?.finding===kind?' selected':''}>${label}</option>`).join('')}
+    </select></label>
+    ${note('observation',row?.observation,key)}
     <fieldset><legend>Related resources</legend>
       <div data-links>${choices.map(({id,label},i)=>`<label><input type="checkbox" name="${key}link.${id}" value="1"${row?.resources.includes(id)?' checked':''}>Resource ${i+1} · ${escape(label || 'Fill in the public link above')}</label>`).join('')}</div>
     </fieldset>
@@ -127,7 +132,7 @@ function editFields(fields:ListingMaterial|null, selectedRequest:string|undefine
       <button type="button" id="add-resource" hidden>Add resource</button>
     </details>
     <details${invalid?' open':''}><summary>Work history <span>${history.length} of ${overviewLimit} entries</span></summary>
-      <p>Give each entry a title. Add dates or enter the work in sequence, oldest first. Select resources to connect a finding with its evidence.</p>
+      <p>Give each entry a title. Add dates or enter the work in sequence, oldest first. If you checked a result, describe the check and select its evidence.</p>
       <div id="listing-history">${history.map((entry,i)=>historyRow(choices,i+1,entry,invalid)).join('')}
         ${history.length<overviewLimit?historyRow(choices,history.length+1):''}</div>
       <button type="button" id="add-history" hidden>Add history entry</button>

@@ -1,6 +1,6 @@
 import type { Environment } from './access';
 import { fail, UUID } from './contract';
-import { listingByteLimit, overviewLimit, resourceKinds, type ListingMaterial, type ProjectMilestone,
+import { findingKinds, listingByteLimit, overviewLimit, resourceKinds, type ListingMaterial, type ProjectMilestone,
   type ProjectOverview, type ProjectResource, type ResourceKind } from './project-overview';
 import { isProjectSiteOrigin } from './recipient-origins';
 
@@ -59,7 +59,10 @@ export function listingSubmission(form:URLSearchParams,env:Environment):{revisio
   const history:ProjectMilestone[]=[];
   for(let i=1;i<=overviewLimit && fields.has('history.'+i+'.title');i++){
     const key='history.'+i+'.';
+    const finding=fields.has(key+'finding') ? take(key+'finding') : '';
+    if(finding && !Object.hasOwn(findingKinds,finding))fail('invalid_form');
     const entry={
+      ...(finding?{finding:finding as keyof typeof findingKinds}:{}),
       title:take(key+'title'),date:take(key+'date'),question:take(key+'question'),work:take(key+'work'),
       observation:take(key+'observation'),decision:take(key+'decision'),limits:take(key+'limits'),next_question:take(key+'next_question'),
     };
@@ -83,6 +86,8 @@ export function listingErrorMessage(code:string):string {
     case 'invalid_listing_publication': return 'Choose a published request from this project, or leave the request field empty.';
     case 'public_material_not_publishable': return 'Remove private contact details, local paths or credentials before publishing.';
     case 'invalid_project_date': return 'Use a calendar date for each dated entry, or leave the date blank.';
+    case 'invalid_finding': return 'Enter the finding or choose Observation to leave it blank.';
+    case 'missing_check_evidence': return 'For a checked result, describe the work and select at least one public source.';
     case 'invalid_project_resource': return 'Give every resource a name and a public link.';
     case 'invalid_resource_reference': return 'Check the resources selected for each history entry.';
     case 'invalid_project_overview': return 'Choose up to '+overviewLimit+' history entries and '+overviewLimit+' resources.';
