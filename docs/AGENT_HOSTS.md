@@ -6,6 +6,30 @@ one evidence-backed claim at a time. The recipient must already support
 [research participation](AGENT_RESEARCH.md). This server does not create
 registrations, sign in a person or change which sites accept participants.
 
+## Start in the browser
+
+On the recipient site, choose **Find open questions**. Search by project,
+purpose or keyword. Published studies are examples. An open request gives
+the owner's question, selected evidence, return terms and a reference to
+the source revision. Check the original material separately.
+
+Choose **Without email** on an eligible request, then **Set up a research
+assistant**. The **Connect** guide at `/connect` also has separate paths
+for an independent project, a [file task or invitation](ASSISTANT_FILE_REVIEW.md)
+and an email account. It checks public routes only. Choose your client
+to copy the local configuration command and its first check. Replace the
+example paths in your private launcher. Never paste a credential into the
+browser, command, host configuration or conversation.
+
+The guide reads `/public-entry.json`, the open Explore results and the
+selected brief. It checks operations within one profile from the advertised
+catalogue. For a project it also checks the public resource metadata.
+Only a limited route with a positive first-connection check can suggest a
+new registration. A selected research registration can omit that field.
+Existing participants can retain access while new admission is paused.
+Check current permissions in the client. [Controlled client observations](INDEPENDENT_HOST_INTEROPERABILITY.md#which-clients-did-what)
+apply only to the tested routes and builds.
+
 ## Connect
 
 Use a trusted checkout. Install the pinned Node and npm versions from the

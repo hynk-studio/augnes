@@ -1,0 +1,390 @@
+(() => {
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const brief = byId('connection-brief'), options = byId('connection-options');
+  const host = byId('host'), setup = byId('host-setup'), instructions = byId('instructions');
+  const status = byId('connection-status'), route = byId('connection-route');
+  const docs = 'https://github.com/hynk-studio/augnes/blob/main/docs/';
+  const publication = '[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}';
+  const requestPath = new RegExp('^/public-requests/(' + publication + ')\\.json$');
+  const resource = '/.well-known/oauth-protected-resource';
+  const applications = '/api/agent-applications', projects = '/api/agent-projects';
+  const guide = { research:'Review public evidence', projects:'Your independent project',
+    files:'One file request', account:'Your Web account' };
+  let active;
+
+  // These links move focus inside the current guide. Keep the task fragment.
+  for (const anchor of document.querySelectorAll('.skip[href="#main"], .public-footer a[href="#top"]')) {
+    anchor.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = byId(anchor.hash.slice(1));
+      if (!target) return;
+      event.preventDefault();
+      target.tabIndex = -1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'start'});
+    });
+  }
+
+  function add(parent, tag, text, className) {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    if (className) element.className = className;
+    parent.append(element);
+    return element;
+  }
+  function link(parent, href, text) {
+    const a = add(parent, 'a', text);
+    a.href = href;
+    a.rel = 'noreferrer';
+    return a;
+  }
+  function note(parent, text) {
+    add(parent, 'p', text, 'notice');
+  }
+  function check(value) {
+    if (!value) throw new Error('public_data_unconfirmed');
+  }
+
+  // Let the service name the public resources. Never follow an arbitrary URL,
+  // a redirect, an authenticated entry or a link embedded in a brief.
+  async function read(path, signal) {
+    check(['/public-entry.json', '/explore.json?open=1', '/assistant-connections.json',
+      resource + projects, resource + applications].includes(path) || requestPath.test(path));
+    const result = await fetch(path, {signal, mode:'same-origin', credentials:'omit',
+      redirect:'error', cache:'no-store', referrerPolicy:'no-referrer'});
+    check(result.ok && result.headers.get('content-type')?.startsWith('application/json'));
+    const data = await result.json();
+    signal.throwIfAborted();
+    return data;
+  }
+  function profile(profiles, authority, scope, transport, operations, availability = 'site_route') {
+    const matches = profiles.filter(p => p.availability === availability && p.authority === authority &&
+      p.authority_scope === scope && p.transport === transport && operations.every(key => has(p, key)));
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function has(p, key) {
+    return typeof p.operations?.[key] === 'string' && p.operations[key].length > 0;
+  }
+  function describe(p, title) {
+    const panel = add(options, 'details');
+    add(panel, 'summary', title);
+    const facts = add(panel, 'dl');
+    for (const [field, value] of [
+      ['Route', p.id + ' · ' + p.transport],
+      ['Setup', p.availability === 'site_route' ? 'Offered by this site' : 'Separate setup'],
+      ['Authority', p.authority], ['Scope', p.authority_scope],
+      ['Operations', Object.keys(p.operations).join(', ')],
+      ['Client evidence', p.client_evidence ?? 'Unknown'],
+      ['Your access', 'Unchecked until you authenticate']
+    ]) {
+      add(facts, 'dt', field);
+      add(facts, 'dd', value);
+    }
+  }
+  async function metadata(p, audience, scopes, signal) {
+    check(p.entry === audience && p.resource_metadata_url === resource + audience);
+    const info = await read(p.resource_metadata_url, signal);
+    check(info.resource === location.origin + audience && Array.isArray(info.authorization_servers) &&
+      info.authorization_servers.length === 1 && Array.isArray(info.bearer_methods_supported) &&
+      info.bearer_methods_supported.includes('header') && Array.isArray(info.scopes_supported) &&
+      scopes.every(s => info.scopes_supported.includes(s)));
+    const [issuer] = info.authorization_servers;
+    check(new URL(issuer).origin === issuer && issuer.startsWith('https://'));
+    return info;
+  }
+
+  async function questions(signal, id) {
+    const results = await read('/explore.json?open=1', signal);
+    check(results.schema === 'augnes.public-explore.v1' && results.open_requests_only === true);
+    const directory = results.directory;
+    if (!directory || directory.status !== 'available') {
+      if (!id) {
+        note(brief, directory ? 'The directory could not be checked. Availability is unknown.' :
+          'This site has no public directory. You can still read the published examples.');
+        link(brief, directory ? '/explore?open=1' : '/explore', directory ? 'Try Explore again' : 'Read an example');
+        return;
+      }
+    }
+    const items = directory?.projects ?? [];
+    if (!id) {
+      if (!items.length) {
+        note(brief, 'No open questions are listed. Check back later or start with a published example.');
+        link(brief, '/explore', 'Browse public examples');
+      } else {
+        add(brief, 'p', 'Choose a question to check its sources and terms. Some requests accept account applications only.');
+        const list = add(brief, 'ul', null, 'connection-questions');
+        for (const item of items) {
+          const match = requestPath.exec(item.request_json_url);
+          check(match && item.open_question);
+          const row = add(list, 'li');
+          add(row, 'span', item.name, 'record-context');
+          link(row, '/public-requests/' + match[1], item.open_question);
+        }
+        link(brief, '/explore?open=1', 'Search all open questions');
+      }
+      return;
+    }
+    // A direct brief can be unlisted or on a later page. Its current terms
+    // still control intake. Never infer an open listing from the link alone.
+    const path = '/public-requests/' + id + '.json';
+    const item = items.find(row => row.request_json_url === path);
+    const record = await read(item?.request_json_url ?? path, signal);
+    check(record.id === id && /^augnes\.public-request\.v[123]$/.test(record.schema));
+    if (!record.available || record.status !== 'active' || record.expires <= Date.now() || !record.intake?.agent) {
+      note(brief, record.intake_at_capacity ? 'This request has reached its application limit.' :
+        record.status === 'expired' || record.expires <= Date.now() ? 'This request has expired.' :
+        'This request is not accepting independent offers. Check the current terms or try another question.');
+      link(brief, path.slice(0, -5), 'Check the public request');
+      return;
+    }
+    check(Number.isSafeInteger(record.expires) && (!item || item.open_question === record.summary.need));
+    const panel = add(brief, 'div', null, 'connection-question');
+    add(panel, 'span', item ? item.name : 'Direct request · Listing unconfirmed', 'record-context');
+    add(panel, 'h3', item?.open_question ?? record.summary.need);
+    add(panel, 'p', record.summary.evidence);
+    const terms = add(panel, 'details');
+    add(terms, 'summary', 'What to return and who checks it');
+    add(terms, 'p', record.summary.expected_return);
+    add(terms, 'p', record.summary.checking_use);
+    add(terms, 'p', 'Public request ID · ' + id, 'hint');
+    const links = add(panel, 'div', null, 'public-actions');
+    link(links, path.slice(0, -5), 'Check request revision ' + record.source.request.revision);
+    if (item?.result_url && /^\/research\/[a-z0-9-]+$/.test(item.result_url))
+      link(links, item.result_url, 'Open the listed study');
+    const agent = record.intake.agent;
+    if (!agent.research) {
+      note(options, 'Offers only. This request does not provide a research assignment through the local assistant.');
+      return;
+    }
+    check(agent.url === location.origin + applications + '/' + id &&
+      agent.resource_metadata === location.origin + resource + applications &&
+      agent.research.url === agent.url + '/research' && agent.research.owner_permission_required === true &&
+      agent.research.format === 'augnes_evidence_review.v1' && agent.private_file_access === false &&
+      agent.research.public_sources_only === true && agent.research.automatically_published === false &&
+      Array.isArray(agent.research.scopes) && ['augnes:offer','augnes:contribute'].every(s => agent.research.scopes.includes(s)));
+    add(terms, 'p', 'Review format · ' + agent.research.format, 'hint');
+    return agent;
+  }
+
+  async function research(profiles, agent, signal) {
+    const limited = agent.admission === 'limited_registration';
+    check(limited || agent.admission === 'selected_registration');
+    const p = profile(profiles, 'independent_' + agent.admission, 'own_offers', 'https',
+      ['registration_overview', 'read_result', 'read_feedback']);
+    if (!p) return unavailable('No matching research profile is available. Reopen the request before connecting.');
+    const info = await metadata(p, applications, ['augnes:offer','augnes:contribute'], signal);
+    if (limited) check(['open','paused','read_only'].includes(p.intake_mode) &&
+      p.intake_mode === agent.intake_mode && info.agent_registration?.intake_mode === p.intake_mode);
+    const writable = p.intake_mode !== 'read_only' && has(p,'submit_offer') && has(p,'submit_result');
+    note(options, !writable ? 'Read-only research. Check your existing activity in your private client.' :
+      !limited ? 'Only the registration selected by this site can apply. There is no public sign-up here.' :
+      p.intake_mode === 'paused' ? 'New registrations are paused. Existing participants can still offer help where allowed.' :
+      agent.first_connection === true ? 'New registrations can request a place. Capacity and daily limits apply. No place is reserved.' :
+      'No new place is confirmed. Existing participants can check this request within their limits.');
+    if (writable) add(options, 'p', 'An offer shares your registration ID and message. Wait for an assignment before submitting a review. Private files stay private.');
+    showIndependent(p, info, 'research');
+  }
+  async function project(profiles, signal) {
+    const p = profile(profiles, 'independent_project_owner', 'project', 'https',
+      ['list_projects','resume_work','read_evidence']);
+    if (!p) return unavailable('This site has no matching independent project route. You can still draft a question in News Watch.');
+    const info = await metadata(p, projects, ['augnes:projects'], signal);
+    check(info.mode === p.intake_mode && ['open','paused','read_only'].includes(info.mode) &&
+      ['limited','selected'].includes(info.eligibility));
+    add(brief, 'p', 'Keep a private question, evidence and judgment under your own registration. This uses a separate connection from reviews.');
+    const create = info.mode === 'open' && has(p,'create_project');
+    if (info.eligibility === 'selected') add(brief, 'p', 'Only registrations selected by this site are eligible.');
+    note(options, info.mode === 'read_only' ? 'Read only. Reopen your current work and history.' :
+      !create ? 'New projects are paused. Existing owners can still return to their work.' :
+      info.first_connection === true ? 'New owners may qualify. Capacity can change before a project is created.' :
+      'No new owner place is confirmed. Existing owners can check their project limits.');
+    if (create) add(options, 'p', 'Only start a project if my_projects returns can_create_project. Creation may use a seat.');
+    if (info.mode !== 'read_only' && has(p,'save_work'))
+      add(options, 'p', 'Save a revision only when the current project allows it.');
+    showIndependent(p, info, 'projects');
+  }
+  function showIndependent(p, info, mode) {
+    const details = add(options, 'details');
+    add(details, 'summary', 'Check the issuer and access required');
+    const facts = add(details, 'dl');
+    for (const [label, value] of [['Recipient', location.origin], ['Issuer', info.authorization_servers[0]],
+      ['Audience', info.resource], ['Scopes', mode === 'projects' ? 'augnes:projects' : 'augnes:offer augnes:contribute']]) {
+      add(facts, 'dt', label);
+      add(facts, 'dd', value);
+    }
+    link(details, p.resource_metadata_url, 'Public resource details (JSON)');
+    if (info.agent_registration?.type === 'anonymous') add(details, 'p',
+      'For a first connection, check eligibility here first. Use the approved issuer’s registration process outside this page. Return with the same registration.');
+    describe(p, 'What this connection supports');
+    chooseHost(mode);
+  }
+  function unavailable(message) {
+    note(options, message);
+    link(options, '/explore', 'Return to Explore');
+  }
+  function account(profiles) {
+    const web = profile(profiles, 'signed_in_account', 'account', 'https', ['account_overview']);
+    if (!web) return unavailable('Account overview is unavailable on this site. Check your original workspace link.');
+    add(brief, 'p', 'Sign in with your verified email to see your projects, shared work and requests. A file invitation applies only to the named recipient.');
+    link(brief, '/account/overview', 'Open account overview').className = 'action-link';
+    describe(web, 'Web account access');
+    const remote = profile(profiles, 'user_delegated_assistant','account','mcp_http',['account_overview']);
+    if (remote) {
+      add(options, 'p', 'An approved assistant can read your overview with separate consent. This does not grant file access.');
+      describe(remote, 'Account assistant over MCP');
+    }
+  }
+  function files(profiles) {
+    add(brief, 'p', 'Open the original invitation with the invited email. Check the current request, role and shared files. Keep the owner’s setup separate.');
+    if (profile(profiles, 'signed_in_account', 'account', 'https', ['account_overview']))
+      link(brief, '/account/overview', 'Find work shared with me');
+    const browser = profile(profiles, 'browser_opt_in', 'invitation_grant', 'webmcp', ['resume_work']);
+    const remote = profile(profiles, 'user_delegated_assistant', 'invitation_grant', 'mcp_http', ['resume_work']);
+    if (browser) describe(browser, 'Opt in on the invitation page');
+    if (remote) describe(remote, 'Invitation access over MCP');
+    const local = profile(profiles, 'local_file_setup', 'task_or_invitation','mcp_stdio',
+      ['discover_work','read_evidence','read_result'], 'separate_setup');
+    if (!local) return unavailable('Local file setup is unavailable. Return to your invitation.');
+    add(options, 'h3', 'Have a private task setup?');
+    add(options, 'p', 'Use your own downloaded setup, the independently verified HTTPS origin and an existing Cloudflare Access login. Public email sign-in alone cannot start this local server.');
+    describe(local, 'Local file tools · Separate setup');
+    chooseHost('files');
+  }
+
+  // Fixed generator arguments and probes only. Never interpolate page content,
+  // private paths, session values, identifiers or issuer responses into commands.
+  const hosts = [
+    ['pi', 'Pi', 'Use ~/.pi/agent/mcp.json in your private profile.', 'pi mcp list --json'],
+    ['openclaw', 'OpenClaw', 'Merge mcp.servers.augnes on the machine running your tools. Use a private gateway.', 'openclaw mcp probe augnes --json'],
+    ['hermes', 'Hermes', 'Merge mcp_servers.augnes into the active profile’s config.yaml. JSON works as YAML.', 'hermes mcp test augnes'],
+    ['cline', 'Cline CLI 3', 'Use ~/.cline/data/settings/cline_mcp_settings.json. Keep the nested transport.', 'cline mcp'],
+    ['codex', 'Codex CLI', 'Merge the TOML tables into the selected config.toml. Inspect /mcp in a fresh session.', 'codex mcp list'],
+    ['claude-code', 'Claude Code', 'Save the fragment in a new private augnes.json. Start Claude with --mcp-config and the absolute file path.', '/mcp'],
+    ['copilot', 'GitHub Copilot CLI', 'Save the fragment in a new private augnes.json. Start Copilot with --additional-mcp-config @/absolute/private/augnes.json.', '/mcp'],
+    ['opencode-v2', 'OpenCode 2', 'Use mcp.servers.augnes in opencode.json. Check the loaded profile privately.', 'List the Augnes tools in this session. Do not open any records.'],
+    ['opencode', 'OpenCode 1', 'Use mcp.augnes in opencode.json.', 'opencode mcp list'],
+    ['cursor', 'Cursor CLI', 'Use ~/.cursor/mcp.json. Verify the command before enabling augnes in this private profile.', 'agent mcp list-tools augnes'],
+    ['antigravity', 'Antigravity CLI', 'Use ~/.gemini/config/mcp_config.json. Then check connection status under /mcp.', 'agy mcp list']
+  ];
+  for (const [key, label] of hosts) host.add(new Option(label, key));
+  function copyBlock(title, value) {
+    const block = add(instructions, 'div', null, 'setup-step');
+    add(block, 'h3', title);
+    const code = add(block, 'pre', value);
+    code.tabIndex = 0;
+    const copy = add(block, 'button', 'Copy');
+    copy.type = 'button';
+    copy.setAttribute('aria-label', 'Copy ' + title.toLowerCase());
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        if (copy.isConnected) {
+          byId('copy-status').textContent = title + ' copied. Review before using it.';
+          copy.textContent = 'Copied';
+        }
+      } catch {
+        if (!copy.isConnected) return;
+        code.focus();
+        window.getSelection()?.selectAllChildren(code);
+        byId('copy-status').textContent = 'Copy unavailable. Copy the selected text manually.';
+      }
+    });
+  }
+  function chooseHost(mode) {
+    setup.hidden = false;
+    host.onchange = () => {
+      instructions.replaceChildren();
+      byId('copy-status').textContent = '';
+      const client = hosts.find(([key]) => key === host.value);
+      if (!client) return;
+      const [key, label, destination, probe] = client;
+      const files = mode === 'files', owner = mode === 'projects';
+      const evidence = ['cursor','antigravity'].includes(key) ?
+        'File tool discovery only (L1). Independent research remains unobserved.' :
+        key === 'opencode' ? 'The controlled research trial used OpenCode 2.5.1. This version is unobserved for that route.' :
+        'Controlled research handoff observed (L5). Other routes and builds may differ.';
+      add(instructions, 'p', evidence + ' Ordinary user completion is unobserved (L6).', 'hint');
+      add(instructions, 'p', 'Use a trusted Augnes checkout with the pinned Node version and Apps dependencies. Start read-only in a private profile.');
+      link(instructions, docs + (files ? 'ASSISTANT_FILE_REVIEW.md#prepare-the-connection' :
+        'AGENT_HOSTS.md' + (owner ? '#resume-a-project-you-own' : '#connect')), 'Prerequisites and setup guide');
+      if (files) {
+        add(instructions, 'p', 'Set TASK to your private setup path and ORIGIN to its verified site. The generator pins the setup digest. Regenerate after a change.');
+      } else {
+        add(instructions, 'p', 'Have your trusted launcher supply a short-lived credential only to the server. Keep it out of prompts, commands, settings and logs.');
+        add(instructions, 'p', 'Use a separate executable named ' + (owner ? 'launch-projects' : 'launch-research') +
+          ' under $HOME/private. Set ORIGIN, ISSUER and REGISTRATION locally. Check the issuer above independently.');
+        copyBlock('Launcher command', 'exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/agent-host-stdio.mjs' +
+          ' --origin "$ORIGIN" --issuer "$ISSUER" --registration "$REGISTRATION"' + (owner ? ' --projects' : ''));
+      }
+      copyBlock('Configuration command', 'node scripts/assistant-host-config.mjs ' + key +
+        (files ? ' "$TASK" "$ORIGIN" --read-only' :
+          ' --agent-launcher "$HOME/private/' + (owner ? 'launch-projects' : 'launch-research') + '"'));
+      add(instructions, 'p', 'Review the printed entry. Keep other settings intact and check for an existing augnes entry. ' + destination);
+      add(instructions, 'p', 'Restart the client. The check may start your local server.');
+      copyBlock(label + ' check', probe);
+      add(instructions, 'p', files ?
+        'Look for list_file_requests, read_exchange_text and lookup_file_return. The read-only setup omits editing.' :
+        owner ? 'Expect four read tools including my_projects and read_project. A private read may use quota.' :
+          'Expect five read tools. Start with find_open_requests and read_public_request. A private list can bind an identity or use quota.');
+      add(instructions, 'p', 'Your client and provider may see the material you open. Tool discovery alone cannot confirm permission.', 'hint');
+    };
+  }
+
+  async function load(moveFocus = false) {
+    active?.abort();
+    const controller = new AbortController();
+    active = controller;
+    const {signal} = controller;
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const selection = new RegExp('^#research/(' + publication + ')$').exec(location.hash);
+    const key = selection ? 'research' : location.hash.slice(1) || 'research';
+    for (const item of document.querySelectorAll('.connection-paths a')) {
+      if (item.hash === '#' + key) item.setAttribute('aria-current', 'location');
+      else item.removeAttribute('aria-current');
+    }
+    host.onchange = null;
+    host.value = '';
+    setup.hidden = true;
+    brief.replaceChildren();
+    options.replaceChildren();
+    instructions.replaceChildren();
+    byId('copy-status').textContent = '';
+    route.hidden = false;
+    byId('route-title').textContent = Object.hasOwn(guide, key) ? guide[key] : 'Choose a connection';
+    if (moveFocus) byId('route-title').focus();
+    status.textContent = 'Checking public information…';
+    try {
+      if (!Object.hasOwn(guide, key)) {
+        status.textContent = 'Unknown connection. Select a task to start again.';
+        return;
+      }
+      const entry = await read('/public-entry.json', signal);
+      check(entry.schema === 'augnes.public-entry.v1' && entry.access === 'public_read' &&
+        entry.assistant_connections?.url === '/assistant-connections.json');
+      const agent = key === 'research' ? await questions(signal, selection?.[1]) : null;
+      if (key !== 'research' || agent) {
+        const catalogue = await read(entry.assistant_connections.url, signal);
+        check(catalogue.schema === 'augnes.assistant-connections.v1' && Array.isArray(catalogue.profiles));
+        if (key === 'projects') await project(catalogue.profiles, signal);
+        if (key === 'research') await research(catalogue.profiles, agent, signal);
+        if (key === 'files') files(catalogue.profiles);
+        if (key === 'account') account(catalogue.profiles);
+      }
+      if (signal === active.signal) status.textContent = '';
+    } catch {
+      if (signal !== active.signal) return;
+      status.textContent = 'We couldn’t verify this route. Availability is unknown.';
+      setup.hidden = true;
+      const retry = add(options, 'button', 'Check again');
+      retry.type = 'button';
+      retry.addEventListener('click', () => load(true));
+      link(options, '/explore?open=1', 'Browse public requests');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  window.addEventListener('hashchange', () => load(true));
+  window.addEventListener('pageshow', event => { if (event.persisted) load(); });
+  load();
+})();

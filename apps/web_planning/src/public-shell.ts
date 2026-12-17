@@ -11,7 +11,7 @@ export const publicEntryPath = '/public-entry.json';
 export const newsWatchPath = '/news-watch/first-edition';
 export const publicMeta = readerHead;
 
-type Page = 'home' | 'explore' | 'news' | 'settings' | 'workspace';
+type Page = 'home' | 'explore' | 'connect' | 'news' | 'settings' | 'workspace';
 interface Navigation {
   env?: Environment;
   active?: Page;
@@ -29,7 +29,7 @@ export function publicHeader({env, active, recipient, canExplore = true}: Naviga
       ${canExplore || recipient ? `<nav aria-label="Public work">
         ${canExplore ? `<a href="/explore"${current('explore')}>Explore</a>` : ''}
         ${recipient ? `<a href="${newsWatchPath}"${current('news')}>News Watch</a>
-          <a href="${active === 'home' ? '#agents' : publicEntryPath}">${active === 'home' ? 'For agents' : 'Agent index'}</a>` : ''}
+          <a href="/connect"${current('connect')}>Connect</a>` : ''}
       </nav>` : ''}
       <nav aria-label="Workspace">
         ${appearanceButton}

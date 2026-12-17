@@ -120,12 +120,18 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body = entry ? `
     <div class="entry-intro">
-      <div><h1>${entry.title}</h1><p>${entry.description}</p></div>
+      <div><h1>${entry.title}</h1><p>${entry.description}</p>
+        <div class="public-actions">
+          ${entry.directory ? '<a class="action-link" href="/explore?open=1">Find open questions</a>' : '<a class="action-link" href="/explore">Explore published studies</a>'}
+          <a href="/connect">Connect an assistant</a>
+        </div>
+        ${entry.open_requests ? `<p class="hint" id="request-status">${entry.open_requests.message}</p>` : ''}
+      </div>
       <div>
         <p class="entry-prompt">Start without an account or model</p>
         <ul class="entry-routes" aria-label="Public activities">
-          <li><a class="action-link" href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">Review a study</a>
-            <p id="start-study">Check two claims against penguin measurements. Save your review in this browser.</p></li>
+          <li><a href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">Review a study</a>
+            <p id="start-study">Try a published example with penguin measurements. Save your review in this browser.</p></li>
           <li><a href="${entry.news_watch.html}" aria-describedby="start-question">Start your own question</a>
             <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
         </ul>
@@ -157,13 +163,13 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     </div>
     ${entry.directory ? `<div class="public-split">
       ${browseDirectoryLink}
-      ${entry.open_requests ? `<section><h2>Contribution requests</h2><p id="request-status">${entry.open_requests.message}</p>
+      ${entry.open_requests ? `<section><h2>Contribution requests</h2><p>Check the evidence and the terms on each request before choosing how to participate.</p>
         <a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a></section>` : ''}
     </div>` : ''}
     <section class="agent-entry" aria-labelledby="agents">
       <h2 id="agents" tabindex="-1">For agents</h2>
       <div><p>Start with the public index. Follow a study to its sources or a request to its terms. Keep the source revision and the next question with any review you pass on.</p>
-      <p><a href="https://github.com/hynk-studio/augnes/blob/main/docs/HOST_INTEGRATIONS.md#connect-an-assistant-to-augnes" rel="noreferrer">Connect an assistant</a> through an authorized route or exchange a file for review. Connecting a model is separate.</p>
+      <p>Use a <a href="/connect#files">file invitation</a>, <a href="/connect#research">review public evidence without email</a> or <a href="/connect#projects">work on your own project</a>. Connecting a model is separate.</p>
       <div class="public-actions"><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
         <a href="/explore.json" type="application/json">Explore results (JSON)</a>
         <a href="${entry.assistant_connections.url}" type="application/json">Assistant connections (JSON)</a></div></div>

@@ -45,7 +45,7 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
 type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
 
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
-  const label=hasDirectory?'Search published studies or listed projects':'Search published studies';
+  const label=open && hasDirectory?'Project name, purpose or keywords':hasDirectory?'Search published studies or listed projects':'Search published studies';
   return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
@@ -73,19 +73,27 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <link rel="alternate" type="application/json" href="${machine}"></head>
   <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
   <main class="public-entry" id="main" tabindex="-1">
-  <div class="public-title"><h1>Explore public work</h1>
+  <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
     <a href="${machine}" type="application/json">Read these results as JSON</a></div>
+  ${directory?`<nav class="explore-views" aria-label="Explore views">
+    <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
+    <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>Open questions</a>
+    </nav>`:''}
+  ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
-    ${query||open?'<a href="/explore">Clear search</a>':''}</div>
+    ${query || (open && !directory)?'<a href="/explore">Clear search</a>':''}</div>
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     ${open ? '' : studyList}${projectResults}
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
-    <div class="public-actions"><a href="/explore?q=bills">Find the penguin study</a>
+    <div class="public-actions">${open && query?'<a href="/explore?open=1">See all open questions</a>':''}
+      <a href="/explore?q=bills">Try the penguin study example</a>
+      ${entryPath?'<a href="/connect#projects">Check independent project access</a>':''}
       ${entryPath?`<a href="${newsWatchPath}">Start your own question in News Watch</a>`:''}</div></section>` : `
   <div class="explore-catalog">${staticNavigation}
     ${open?'':`<section aria-labelledby="study-results">
-      <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>${studyList}
+      <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>
+      <p class="hint">Examples to explore at your own pace. Look for an open request to contribute.</p>${studyList}
     </section>`}
     <section aria-labelledby="project-results">
       <h2 id="project-results">${open?'Projects with open requests':'Listed projects'}${directory?.status === 'available'

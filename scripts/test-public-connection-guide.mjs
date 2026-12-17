@@ -1,0 +1,253 @@
+// Chrome, a real loopback HTTPS recipient and its disposable D1. The browser
+// has no sign-in or bearer. Only the fixture sets up the two publications.
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
+import { buildCanonicalChildEnvironment, cleanupCanonicalTestResources, createCanonicalTestResourceRoot } from './canonical-test-environment.mjs';
+
+async function managed() {
+  const owner = createCanonicalTestResourceRoot('ag-suite-');
+  try {
+    for (const dir of ['home','runtime-state']) mkdirSync(path.join(owner.root, dir));
+    const env = buildCanonicalChildEnvironment({
+      ambientEnvironment:process.env, temporaryRoot:owner.root, resourceRoot:owner.root,
+    });
+    const result = await runCanonicalChild({
+      suite:'web-planning', label:'connection-guide', command:process.execPath,
+      args:['--import','tsx',import.meta.filename,'--browser'], cwd:path.dirname(import.meta.dirname),
+      env, resourceOwner:owner, timeoutMs:120000,
+    });
+    const failure = canonicalChildAcceptanceFailure(result, {requireNaturalExit:true});
+    if (failure) throw new Error(failure);
+  } finally {
+    assert(cleanupCanonicalTestResources([owner])[0].completed, 'connection guide cleanup');
+  }
+}
+
+async function browser(root) {
+  assert(root, 'owned_browser_root_required');
+  const { fixtureTLS, listenTLS } = await import('./web-planning-participant-oauth-fixture.mjs');
+  const { researchFixture } = await import('./web-planning-agent-research-fixture.mjs');
+  const { startBetaBrowser, click, fill, ready, readText } = await import('./web-planning-beta-browser-fixture.mjs');
+  let fixture, chrome, change;
+  const requests = [];
+  const listener = await listenTLS(await fixtureTLS(root), async request => {
+    const url = new URL(request.url);
+    requests.push(url.pathname + url.search);
+    assert.equal(request.method, 'GET');
+    assert(!request.headers.has('authorization') && !request.headers.has('cookie'));
+    assert(!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/login'));
+    const response = await fixture.server.mf.dispatchFetch(request.url, {
+      headers:Object.fromEntries(request.headers), redirect:'manual',
+    });
+    assert(!response.headers.has('set-cookie'));
+    return change?.(url.pathname, response) ?? response;
+  });
+  const {origin} = listener;
+  try {
+    fixture = await researchFixture({directory:path.join(root, 'worker'), origin});
+    const {palmer, watch, server} = fixture;
+    const configure = mode => fixture.configure({
+      BETA_AGENT_INTAKE:JSON.stringify({mode, publications:[palmer.id,watch.id],
+        max_participants:2, daily_calls:100, daily_calls_per_participant:90, suspended:[]}),
+      BETA_AUTHOR_LIMIT:'5',
+      BETA_AGENT_PROJECTS:JSON.stringify({mode, eligible:'limited', max_owners:2, max_projects:2}),
+    });
+    await configure('open');
+    const accounting = () => server.db.prepare(`SELECT
+      (SELECT count(*) FROM web_planning_agent_connection) AS participants,
+      (SELECT coalesce(sum(calls),0) FROM web_planning_agent_connection) AS calls,
+      (SELECT count(*) FROM web_planning_beta_author) AS seats,
+      (SELECT count(*) FROM web_planning_agent_owner) AS owners,
+      (SELECT count(*) FROM web_planning_beta_projects) AS projects,
+      (SELECT count(*) FROM web_planning_request_application) AS offers,
+      (SELECT count(*) FROM web_planning_agent_research) AS contributions,
+      (SELECT count(*) FROM web_planning_participation) AS invitations,
+      (SELECT sum(stored_bytes) FROM web_planning_beta_inventory) AS bytes`).first();
+    const before = await accounting();
+    assert.equal(before.seats, 1);
+    assert.equal(before.projects, 2);
+    chrome = await startBetaBrowser(root, origin);
+    const page = await chrome.publicPage();
+    const traffic = [], errors = [];
+    page.handlers.push(({method,params}) => {
+      if (method === 'Network.requestWillBeSent') {
+        const url = new URL(params.request.url);
+        traffic.push({origin:url.origin, path:url.pathname, method:params.request.method});
+      }
+      if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.text);
+    });
+    await page.send('Runtime.enable');
+    // Capture only deliberate button output, without touching the system clipboard.
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {source:`
+      window.copies = [];
+      Object.defineProperty(navigator, 'clipboard', {value:{writeText:async value => copies.push(value)}});
+    `});
+    const go = async dest => {
+      const navigation = await page.send('Page.navigate', {url:origin + dest});
+      assert(!navigation.errorText);
+      await ready(page, 'location.href === ' + JSON.stringify(origin + dest) + ' && document.readyState === "complete"',dest);
+    };
+    const checkRoute = async (hash, text) => {
+      await go('/connect' + hash);
+      await ready(page, 'document.querySelector("#connection-route")?.innerText.includes(' + JSON.stringify(text) + ')', text);
+    };
+    const commands = async key => {
+      await fill(page, {'#host':key});
+      return page.eval('Array.from(document.querySelectorAll(".setup-step pre"), el => el.textContent)');
+    };
+    const grid = async selector => {
+      for (const width of [320,390,1360]) {
+        await page.send('Emulation.setDeviceMetricsOverride', {width,height:width === 1360 ? 900 : 720,deviceScaleFactor:1,mobile:false});
+        await page.eval('document.fonts.ready.then(()=>true)');
+        assert(await page.eval(`(async()=>{
+          if(document.documentElement.scrollWidth > innerWidth) return false;
+          const controls = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(el=>el.checkVisibility());
+          for (const el of controls) {
+            el.scrollIntoView({block:'center'});
+            const r = el.getBoundingClientRect();
+            if (r.left < -1 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight ||
+                !el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))) return false;
+          }
+          return controls.length > 0;
+        })()`), selector + ' at ' + width);
+      }
+    };
+    const publication = '/public-requests/' + palmer.id;
+    const research = '#research/' + palmer.id;
+    const catalog = '/assistant-connections.json';
+    const meta = '/.well-known/oauth-protected-resource/api/agent-';
+    await go('/');
+    await grid('.entry-intro .public-actions a');
+    await click(page,'.entry-intro a[href="/explore?open=1"]');
+    await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
+    await grid('.context-note .action-link, .search-line button');
+    await fill(page, {'#explore-query':'Palmer'});
+    await click(page, '.search-line button');
+    await ready(page, 'location.search.includes("q=Palmer") && document.querySelectorAll(".context-note").length === 1', 'filtered');
+    assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
+    await click(page, 'a[href="' + publication + '"]');
+    await ready(page, 'document.querySelector("#request-terms") && document.querySelector("#no-email")', 'public terms');
+    assert.match(await readText(page,'#public-evidence + p'), /Palmer measurements/);
+    await click(page,'a[href="#request-source"]');
+    await ready(page,'document.querySelector("#request-source").checkVisibility()', 'visible source');
+    await grid('.request-state a, .record-handoff .public-actions a');
+    const start = requests.length;
+    await click(page, 'a[href="/connect' + research + '"]');
+    await ready(page, 'document.querySelector("#host")?.checkVisibility()', 'research setup');
+    const json = requests.slice(start).filter(r => r.includes('.json') || r.startsWith(meta));
+    assert.deepEqual(json, ['/public-entry.json','/explore.json?open=1',publication + '.json',catalog,meta + 'applications']);
+    assert.match(await readText(page,'#connection-brief'), /pooled and within-group/);
+    await page.eval('document.querySelector("#host").focus()');
+    await page.send('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9, modifiers:8});
+    await page.send('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9, modifiers:8});
+    assert(await page.eval('document.activeElement.matches("summary:focus-visible") && getComputedStyle(document.activeElement).outlineStyle !== "none"'));
+    const checks = {pi:'pi mcp list --json',openclaw:'openclaw mcp probe augnes --json',hermes:'hermes mcp test augnes'};
+    for (const [key,probe] of Object.entries(checks)) {
+      const [launcher,generate,test] = await commands(key);
+      assert(launcher.includes('agent-host-stdio.mjs') && !/--projects|--write/.test(launcher));
+      assert.equal(generate, 'node scripts/assistant-host-config.mjs ' + key + ' --agent-launcher "$HOME/private/launch-research"');
+      assert.equal(test,probe);
+      assert.match(await readText(page, '#instructions'), /L5.*L6/);
+      assert.equal(await page.eval('copies.length'),0);
+    }
+    for (const key of ['cursor','antigravity']) {
+      await commands(key);
+      assert.match(await readText(page, '#instructions'), /L1.*L6/);
+    }
+    const expected = await commands('pi');
+    await page.eval('for (const button of document.querySelectorAll(".setup-step button")) button.click()');
+    assert.deepEqual(await page.eval('copies'),expected);
+    assert(!expected.join('').includes(origin) && !expected.join('').includes(palmer.id));
+    assert(!await page.eval('document.querySelector("main input, main textarea, main form") !== null'));
+    for (const skin of ['light','ink','blue']) {
+      await click(page,'.appearance-button');
+      await click(page,'.appearance-dialog input[value="' + skin + '"]');
+      await click(page,'.appearance-dialog button');
+      await ready(page, 'document.documentElement.dataset.skin === "' + skin + '" && !document.querySelector("dialog")',skin);
+      await grid('.connection-paths a, #host, .setup-step button');
+    }
+
+    await checkRoute('#projects','New owners may qualify');
+    assert(requests.includes(meta + 'projects'));
+    assert(await page.eval('document.activeElement.id === "route-title"'));
+    const project = await commands('openclaw');
+    assert(project[0].endsWith(' --projects') && project[1].includes('launch-projects'));
+    await checkRoute('#files','private task setup');
+    const files = await commands('hermes');
+    assert.equal(files[0],'node scripts/assistant-host-config.mjs hermes "$TASK" "$ORIGIN" --read-only');
+    assert.equal(files[1],checks.hermes);
+    const beforeJump = requests.length;
+    await page.eval('document.querySelector(".skip").focus()');
+    for (const type of ['keyDown','keyUp'])
+      await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+    await ready(page, 'document.activeElement.id === "main" && location.hash === "#files"', 'skip keeps file setup');
+    await click(page, '.public-footer a[href="#top"]');
+    await ready(page, 'document.activeElement.id === "top" && location.hash === "#files"', 'top keeps file setup');
+    assert.equal(await page.eval('document.querySelector("#host").value'), 'hermes');
+    assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#instructions pre"), el => el.textContent)'), files);
+    assert.equal(requests.length, beforeJump);
+    await checkRoute('#account','Open account overview');
+    assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    await checkRoute('#research','Search all open questions');
+    await fixture.selected();
+    assert(!Object.hasOwn((await fixture.visit(publication + '.json')).intake.agent, 'first_connection'));
+    await checkRoute(research,'Only the registration selected');
+    await configure('paused');
+    await checkRoute('#projects','Existing owners');
+    assert.match(await readText(page, '#connection-options'), /Save a revision/);
+    await checkRoute(research,'New registrations are paused');
+    await configure('read_only');
+    await checkRoute('#projects','Read only');
+    assert.doesNotMatch(await readText(page,'#connection-options'), /Save a revision|start a project/);
+    await checkRoute(research,'not accepting independent offers');
+    assert(await page.eval('document.querySelector("#host-setup").hidden'));
+
+    // Simulate skew between two reads, a missing capability, and a failed
+    // metadata response without changing production settings or the database.
+    await configure('open');
+    const mutate = (path, edit) => (route, response) => {
+      if (route === path) return response.json().then(data => Response.json(edit(data)));
+    };
+    change = mutate(catalog, data => {
+      const p = data.profiles.find(p => p.authority === 'independent_project_owner');
+      data.profiles.push({...p, availability:'source_declaration'}, {...p,authority_scope:'account'});
+      delete p.operations.resume_work;
+      return data;
+    });
+    await checkRoute('#projects', 'no matching independent project route');
+    assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    change = pathname => pathname === meta + 'projects' ? new Response(null,{status:503}) : undefined;
+    await checkRoute('#files','private task setup');
+    await go('/connect#projects');
+    await ready(page,'document.querySelector("#connection-options button") && document.querySelector("#host-setup").hidden','failed lookup');
+    change = undefined;
+    await click(page,'#connection-options button');
+    await ready(page,'document.querySelector("#host").checkVisibility()', 'manual retry');
+    change = mutate(publication + '.json', data => ({...data, available:false, status:'expired'}));
+    await checkRoute(research,'expired');
+    change = mutate(publication + '.json', data => ({...data,intake:null,intake_at_capacity:{}}));
+    await checkRoute('#projects','New owners may qualify');
+    await checkRoute(research,'application limit');
+    change = mutate('/explore.json', data => ({...data,directory:{status:'unavailable',projects:[]}}));
+    await checkRoute('#research','Availability is unknown');
+    change = undefined;
+    await go('/explore?q=missing&open=1');
+    assert(await page.eval('!!document.querySelector("#empty-heading") && !document.querySelector(".context-note")'));
+    assert(traffic.every(r => r.origin === origin && r.method === 'GET' && !r.path.startsWith('/api/')));
+    assert.deepEqual(errors, []);
+    fixture.check();
+    const after = await accounting();
+    assert.deepEqual(after, before);
+    console.log(JSON.stringify({browser:chrome.version, widths:[320,390,1360], skins:['light','ink','blue'],
+      hosts:Object.keys(checks), public_requests:requests.length, authenticated_api_calls:0, before, after}));
+  } finally {
+    try { await chrome?.close(); }
+    finally { try { await listener.close(); } finally { await fixture?.server.close(); } }
+    assert.deepEqual(listener.failures, []);
+  }
+}
+
+if (process.argv[2] === '--browser') await browser(process.env.AUGNES_CANONICAL_TEMP_ROOT);
+else await managed();

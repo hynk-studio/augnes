@@ -11,6 +11,7 @@ import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirecto
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { publicExplore, publicExplorePage } from './public-explore';
+import { connectionGuide, connectionGuidePolicy } from './public-connection-page';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
 import { readPublicRequest } from './public-requests';
 import { featuredResearchExample, publicResearchExamples, publicResearchPages } from './public-research';
@@ -135,6 +136,13 @@ async function installedProfiles(profiles: ReturnType<typeof assistantConnection
 
 export async function researchResponse(request:Request, url:URL, env:Environment,recipient?:{canSignIn():boolean}):Promise<Response|undefined> {
   if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,true);
+  if (recipient && url.pathname === '/connect') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
+    if (url.search) return readResponse(request, publicErrorPage(400, true), 'text/html; charset=utf-8', 400);
+    const page = readResponse(request, connectionGuide(env), 'text/html; charset=utf-8');
+    page.headers.set('Content-Security-Policy', headers['Content-Security-Policy'] + readerPolicy + connectionGuidePolicy);
+    return page;
+  }
   if (recipient && url.pathname === connectionCatalogPath) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
     try {

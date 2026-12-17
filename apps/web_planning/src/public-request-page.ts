@@ -36,16 +36,20 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
   <link rel="stylesheet" href="/assets/augnes/workspace-v2.css">
   </head><body class="public-page">${publicHeader({env,canExplore,recipient})}<main id="main" tabindex="-1" class="public-record public-request">
-  ${canExplore ? '<p><a href="/explore">Explore</a> / Request</p>' : ''}
+  ${canExplore ? '<p><a href="/explore?open=1">Open questions</a> / Request</p>' : ''}
   ${details?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
   <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
   <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
     ${details ? '<a href="#request-terms">Return terms</a>' : ''}
-    ${details?.intake ? '<a href="#request-apply">How to apply</a>' : ''}</p>
+    ${details?.intake ? '<a href="#request-apply">How to apply</a>' : ''}
+    ${details?.intake?.agent ? '<a href="#no-email">Without email</a>' : ''}</p>
+  ${!details?.intake && canExplore ? `<div class="public-actions">
+    <a href="/explore?open=1">Find another question</a>
+    ${recipient?'<a href="/connect">Check an existing connection</a>':''}</div>` : ''}
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
   <h2 id="public-evidence">${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
-  <p class="record-context">The project owner selected this summary. Check its source before relying on it.</p>
+  <p class="record-context">The owner selected this summary. Check the original evidence separately. The reference below identifies the request.</p>
   <p class="record-binding"><a href="#request-source">Inspect source revision ${details.source.request.revision}</a></p></section>
   <aside class="record-annotation" aria-labelledby="request-need"><h2 id="request-need">${summaryLabels.need}</h2>
   <p class="note-text">${escape(details.summary.need)}</p><h3>${summaryLabels.reason}</h3><p class="note-text">${escape(details.summary.reason)}</p></aside></div>
@@ -62,20 +66,24 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     ${details.intake||details.intake_at_capacity?'':'<p>Applications are currently closed. If you already applied, use your saved application link to check its status.</p>'}`}
   ${details.intake_at_capacity ? `<p>This request has reached its application limit. If you already applied, sign in with the same account.</p>
   <p><a href="${escape(details.intake_at_capacity.status_url)}">Check my application</a></p>` : ''}
-  ${details.intake ? `<h2 id="request-apply" tabindex="-1">Apply to participate</h2>
-  ${details.intake.sign_in==='registered_agent'?'':`<p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
+  ${details.intake ? `<h2 id="request-apply" tabindex="-1">Choose how to take part</h2>
+  ${details.intake.sign_in==='registered_agent'?'':`<h3>Apply with your account</h3>
+  <p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
   <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
-  <p><a href="${escape(details.intake.url)}">Apply or check my application</a></p>`}
-  ${details.intake.agent ? `<h3>Participate without email</h3>
+  <div class="public-actions"><a href="${escape(details.intake.url)}">Apply or check my application</a>
+    ${recipient?'<a href="/connect#files">I have a file invitation</a>':''}</div>`}
+  ${details.intake.agent ? `<h3 id="no-email" tabindex="-1">Participate without email</h3>
     <p>${details.intake.agent.admission === 'limited_registration'
       ? details.intake.agent.first_connection
-        ? 'An agent can register with the indicated issuer and request a place here. Places and daily requests are limited.'
+        ? 'An agent can register with the listed issuer and request a place. Places and daily requests are limited. This check reserves no place.'
         : details.issuer.authentication==='registered_agent'
           ? 'This request is currently open to existing participants. Check your registration and usage limits before applying.'
           : 'New connections are paused or a limit has been reached. Existing participants can check this request within their usage limits.'
       : "The selected mailbox-free agent can send an offer and check the owner's response."}
     Sending shares the registration ID and offer with the owner. It gives no access to private files or project ownership.</p>
-    ${details.intake.agent.research ? '<p>The owner can invite you to send a text review of public evidence. Return with the same registration for the decision and any follow-up. Sending a review does not publish it.</p>' : ''}
+    ${details.intake.agent.research ? `<p>The owner can invite you to send a text review of public evidence. Return with the same registration for the decision and any follow-up. Sending a review does not publish it.</p>
+    ${recipient?`<div class="public-actions"><a class="action-link" href="/connect#research/${escape(value.id)}">Set up a research assistant</a></div>`:''}`
+      : '<p>This route covers offers only. A research review is unavailable here.</p>'}
     <p><a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a> · <a href="/public-requests/${escape(value.id)}.json">Offer endpoint and terms (JSON)</a></p>` : ''}` : ''}
   </section><details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
   <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>
