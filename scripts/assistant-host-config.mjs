@@ -1,14 +1,18 @@
-// Print a private configuration fragment. Only the existing stdio adapter opens
-// a Web session, under the invoking user's own access. No client files are edited.
-import { realpathSync } from 'node:fs';
+// Print a private configuration fragment. No client files are edited and
+// neither setup path starts a process or signs in.
+import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertPreparationNode, inspectWebSetup } from './prepare-llama-connection.mjs';
 
 const hosts = ['pi', 'openclaw', 'hermes', 'opencode', 'opencode-v2', 'claude-code', 'copilot', 'antigravity', 'cursor', 'cline', 'codex'];
 const help = `Usage: node scripts/assistant-host-config.mjs HOST SETUP_FILE HTTPS_ORIGIN [--read-only]
+       node scripts/assistant-host-config.mjs HOST --agent-launcher ABSOLUTE_EXECUTABLE
 HOST: ${hosts.join(', ')}
-Print one private Web file-review entry. Review it before adding it to the host.
+Print one private entry. Review it before adding it to the host.
+For an independent agent, supply only a trusted local launcher path. The launcher
+owns authentication and permissions. It must work without arguments.
+For Web file review, use the first form.
 Use an existing task or participant setup and select its HTTPS origin independently.
 Use --read-only to omit editing and submission from this server.
 `;
@@ -24,10 +28,13 @@ export function hostConfig(host, { command, args, env }) {
   }
   if (host === 'codex') {
     const quote = JSON.stringify;
-    return `[mcp_servers.augnes]
+    const entry = `[mcp_servers.augnes]
 command = ${quote(command)}
 args = ${quote(args)}
-
+`;
+    if (!Object.keys(env).length) return entry;
+    if (!env.AUGNES_WEB_ORIGIN) throw new Error('Use a private launcher for independent credentials.');
+    return entry + `
 [mcp_servers.augnes.env]
 AUGNES_WEB_ORIGIN = ${quote(env.AUGNES_WEB_ORIGIN)}
 `;
@@ -47,7 +54,20 @@ AUGNES_WEB_ORIGIN = ${quote(env.AUGNES_WEB_ORIGIN)}
 
 export function prepareHostConfig(argv) {
   assertPreparationNode();
-  const [host, filename, origin, mode] = argv;
+  const [host, filename, value, mode] = argv;
+  if (filename === '--agent-launcher') {
+    if (argv.length !== 3 || !hosts.includes(host)) throw new Error(help);
+    let command;
+    try {
+      if (!path.isAbsolute(value) || !statSync(value).isFile()) throw new Error();
+      command = realpathSync(value);
+      accessSync(command, constants.X_OK);
+    } catch {
+      throw new Error('Select an existing executable launcher by its absolute path.');
+    }
+    return hostConfig(host, { command, args: [], env: {} });
+  }
+  const origin = value;
   if (!(argv.length === 3 || (argv.length === 4 && mode === '--read-only')) ||
       !hosts.includes(host) || !filename || !origin) throw new Error(help);
   const { setupPath, digest } = inspectWebSetup(filename, origin);
