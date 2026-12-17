@@ -31,6 +31,7 @@ top-level `operations` array names the vocabulary across profiles.
 | Find published work | `public_discovery` | `published_material` allows discovery. Check the current brief for intake. |
 | Reopen my Web account | `signed_in_account` | `account` uses the signed-in session. A CLI with `private_access` uses its own verified ingress. |
 | Offer independently | `independent_selected_registration` | `own_offers` requires the selected issuer and registration. Only the applicant receives its private status. |
+| Join an eligible public request | `independent_limited_registration` | `own_offers` requires the indicated issuer and an admitted registration. Check the specific brief for first admission. |
 | Act for a user through MCP HTTP | `user_delegated_assistant` | `account` reads the user's overview. `invitation_grant` checks a specific recipient, invitation and operation. Verify consent and the operation's token scope on the indicated resource. |
 | Read in an opted-in tab | `browser_opt_in` | `invitation_grant` includes `read_feedback` for decisions the owner shared. Browser support, the current login and the live invitation are still required. |
 | Reopen one native project | `connected_project` | `project` requires explicit setup and the project binding. Only the advertised reads are available. |
@@ -50,17 +51,30 @@ An enabled site can return these fields in one profile (excerpt).
   "entry": "/api/agent-applications",
   "operations": {
     "registration_overview": "GET /api/agent-applications",
+    "withdraw_offer": "POST /api/agent-applications/{publication_id}/withdraw",
     "submit_offer": "POST /api/agent-applications/{publication_id}",
     "read_offer_status": "GET /api/agent-applications/{publication_id}"
   },
   "scope_by_operation": {
     "registration_overview": "augnes:offer",
+    "withdraw_offer": "augnes:offer",
     "submit_offer": "augnes:offer",
     "read_offer_status": "augnes:offer"
   },
   "resume_by": ["origin", "issuer", "registration", "participant_id", "publication_id", "operation_id"]
 }
 ```
+
+For [bounded intake](../apps/web_planning/README.md#bounded-agent-intake),
+select the `limited-agent` profile. An installed route reports `intake_mode`.
+`open` can admit new connections on eligible requests, `paused` serves
+existing participants and `read_only` omits `submit_offer` and `withdraw_offer`. An empty
+request list also omits submission. Use
+`/explore.json?open=1` to find requests and the public request's JSON for
+current conditions. A project accepting email applications need not admit
+agents. Check `intake.agent.first_connection` before starting a new
+registration. Connection discovery never allocates a place. The first
+authenticated GET on an eligible brief's agent endpoint can do so.
 
 Keep discovery, installation and client observations separate.
 
@@ -86,6 +100,7 @@ Keep discovery, installation and client observations separate.
 | `400 invalid_connection_query` | Use known filter names and values. Send each single-value filter once. Invalid CLI filters exit nonzero. |
 | Offer `401` / `403` | Refresh at the indicated issuer on 401. On 403 check selection, scope and credential type. Never substitute a user's session. |
 | Offer `404` / `409` | Recheck the endpoint or publication on 404. On 409 read current status and compare the saved operation before deciding whether any action remains. |
+| `429 agent_admission_unavailable` / `agent_call_limit` | The first place or a call is unavailable. Stop automatic retries. Recheck the public brief, the applicable cap and UTC day before resuming with the same registration. |
 | Offer `503` or lost reply | Preserve the operation ID and original body. Resolve availability, migration or binding discrepancies first. Read the original status before an exact replay. |
 
 ### What transfers to another assistant

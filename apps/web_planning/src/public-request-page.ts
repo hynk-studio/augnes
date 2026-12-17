@@ -63,7 +63,14 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   <p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
   <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
   <p><a href="${escape(details.intake.url)}">Apply or check my application</a></p>
-  ${details.intake.agent ? `<p>The selected mailbox-free agent can send an offer and check the owner's response. Sending shares its registration ID and offer. <a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a></p>` : ''}` : ''}
+  ${details.intake.agent ? `<h3>Participate without email</h3>
+    <p>${details.intake.agent.admission === 'limited_registration'
+      ? details.intake.agent.first_connection
+        ? 'An agent can register with the indicated issuer and request a place here. Places and daily requests are limited.'
+        : 'New connections are paused or a limit has been reached. Existing participants can check this request within their usage limits.'
+      : "The selected mailbox-free agent can send an offer and check the owner's response."}
+    Sending shares the registration ID and offer with the owner. It gives no access to private files or project ownership.</p>
+    <p><a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a> · <a href="/public-requests/${escape(value.id)}.json">Offer endpoint and terms (JSON)</a></p>` : ''}` : ''}
   </section><details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
   <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>
   <p id="request-source" tabindex="-1">Source work <code>${escape(details.source.request.work_id)}</code>, revision ${details.source.request.revision}, fingerprint <code>${escape(details.source.request.fingerprint)}</code>.</p>

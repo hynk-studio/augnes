@@ -261,6 +261,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const source = assistantConnections(new URLSearchParams());
     assert.equal(source.schema, 'augnes.assistant-connections.v1');
     assert(source.profiles.some(p => p.authority === 'independent_selected_registration'));
+    assert(source.profiles.some(p => p.authority === 'independent_limited_registration'));
     assert(source.profiles.every(p => p.availability === 'source_declaration' && p.client_evidence === 'unobserved'));
     const site = await profiles('');
     assert(site.every(p => p.client_evidence === 'unobserved'));
@@ -336,6 +337,31 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(feedback.authority_scope, 'invitation_grant');
     assert.deepEqual(await profiles('?authority=independent_selected_registration&need=read_feedback'), []);
     assert.equal(offerRoute.scope_by_operation.registration_overview,'augnes:offer');
+    const limitedRoute = '?authority=independent_limited_registration';
+    assert.deepEqual(await profiles(limitedRoute), []);
+    const intakePolicy = {mode:'open', publications:[randomUUID()], max_participants:5,
+      daily_calls:100, daily_calls_per_participant:25, suspended:[]};
+    const limitedSite = { ...connected, WORKOS_AGENT_ISSUER:mcpIssuer, BETA_AGENT_INTAKE:JSON.stringify(intakePolicy) };
+    await enterOwnerHost(limitedSite);
+    const [admission] = await profiles(limitedRoute + '&need=submit_offer&need=read_offer_status');
+    assert.equal(admission.intake_mode, 'open');
+    assert.equal(admission.availability, 'site_route');
+    assert.equal(admission.client_evidence, 'unobserved');
+    assert.equal(admission.authority_scope, 'own_offers');
+    assert.deepEqual(await profiles('?authority=independent_selected_registration'), []);
+    await enterOwnerHost({...limitedSite, BETA_AGENT_INTAKE:JSON.stringify({...intakePolicy,mode:'read_only',publications:[]})});
+    assert.deepEqual(await profiles(limitedRoute + '&need=submit_offer'), []);
+    const [preserved] = await profiles(limitedRoute + '&need=read_offer_status');
+    assert.equal(preserved.intake_mode, 'read_only');
+    assert(!Object.hasOwn(preserved.scope_by_operation, 'submit_offer'));
+    assert.deepEqual(await profiles(limitedRoute + '&need=withdraw_offer'), []);
+    await enterOwnerHost({...limitedSite, BETA_AGENT_INTAKE:JSON.stringify({...intakePolicy,publications:[]})});
+    assert.deepEqual(await profiles(limitedRoute + '&need=submit_offer'), []);
+    assert.equal((await profiles(limitedRoute + '&need=registration_overview')).length,1);
+    assert.equal((await profiles(limitedRoute + '&need=withdraw_offer')).length,1);
+    await enterOwnerHost({...limitedSite, BETA_AGENT_REGISTRATION:'agent_reg_demo'});
+    assert.deepEqual(await profiles(offerQuery), []);
+    await enterOwnerHost(configured);
     assert.deepEqual(await profiles('?need=registration_overview&need=account_overview'),[]);
     await server.setOptions({ d1Databases: { DB: 'unmigrated-catalogue' } });
     try {

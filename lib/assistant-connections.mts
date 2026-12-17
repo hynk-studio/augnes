@@ -3,7 +3,7 @@
 export const connectionCatalogPath = '/assistant-connections.json';
 export const assistantMcpVersion = '2026-07-28';
 export const connectionOperations = [
-  'account_overview', 'registration_overview', 'submit_offer', 'read_offer_status',
+  'account_overview', 'registration_overview', 'submit_offer', 'read_offer_status', 'withdraw_offer',
   'discover_work', 'resume_work', 'read_evidence', 'submit_result',
   'read_result', 'read_feedback', 'handoff_result_file', 'receive_events', 'delegate_task', 'cancel_task',
 ] as const;
@@ -11,7 +11,7 @@ const transports = ['https', 'mcp_http', 'mcp_stdio', 'webmcp', 'cli', 'file', '
 // Required authority and its boundary describe the route. Discovery observes
 // neither a caller's grant nor a successful operation by a particular client.
 const authorities = [
-  'public_discovery', 'signed_in_account', 'independent_selected_registration', 'user_delegated_assistant',
+  'public_discovery', 'signed_in_account', 'independent_selected_registration', 'independent_limited_registration', 'user_delegated_assistant',
   'browser_opt_in', 'private_access', 'work_loop', 'connected_project', 'configured_reviewer',
   'managed_delegation', 'local_file_setup', 'owner_file_handoff',
 ] as const;
@@ -29,6 +29,7 @@ type Profile = {
   operations: Partial<Record<Operation, string>>;
   protocol_version?: string;
   resource_metadata_url?: string;
+  intake_mode?: 'open' | 'paused' | 'read_only';
   scope_by_operation?: Partial<Record<Operation, string>>;
 };
 
@@ -58,9 +59,16 @@ const registration: Profile = {
   setup: webGuide + '#mailbox-free-agent-offer-pilot', entry: '/api/agent-applications',
   resume_by: ['origin', 'issuer', 'registration', 'participant_id', 'publication_id', 'operation_id'],
   operations: { registration_overview: 'GET /api/agent-applications',
+    withdraw_offer: 'POST /api/agent-applications/{publication_id}/withdraw',
     submit_offer: 'POST /api/agent-applications/{publication_id}', read_offer_status: 'GET /api/agent-applications/{publication_id}' },
   resource_metadata_url: '/.well-known/oauth-protected-resource/api/agent-applications',
-  scope_by_operation: { registration_overview: 'augnes:offer', submit_offer: 'augnes:offer', read_offer_status: 'augnes:offer' },
+  scope_by_operation: { registration_overview: 'augnes:offer', submit_offer: 'augnes:offer', read_offer_status: 'augnes:offer',
+    withdraw_offer: 'augnes:offer' },
+};
+const limited: Profile = {
+  ...registration, id: 'limited-agent', authority: 'independent_limited_registration',
+  scope: 'Own offers under bounded admission. Start at a currently eligible public request.',
+  setup: webGuide + '#bounded-agent-intake',
 };
 const requestMcp: Profile = {
   id: 'participant-mcp', transport: 'mcp_http', scope: 'One file invitation for the verified recipient',
@@ -139,7 +147,8 @@ const palmerFile: Profile = {
 export interface AssistantSiteProfiles {
   account: boolean;
   browserInvitation: boolean;
-  agentRegistration: boolean;
+  agentRegistration: boolean | NonNullable<Profile['intake_mode']>;
+  agentRequestsConfigured?: boolean;
   accountScopes: readonly string[];
   participantScopes: readonly string[];
 }
@@ -178,7 +187,22 @@ export function assistantConnections(query: URLSearchParams, site?: AssistantSit
       protocol_version: assistantMcpVersion, resource_metadata_url: '/.well-known/oauth-protected-resource' + profile.entry });
   }
   add(publicWork);
-  if (!site || site.agentRegistration) add(registration);
+  if (!site || site.agentRegistration === true) add(registration);
+  if (!site) add(limited);
+  else if (typeof site.agentRegistration === 'string') {
+    const mode = site.agentRegistration;
+    const route = { ...limited, intake_mode: mode };
+    if (mode === 'read_only' || site.agentRequestsConfigured === false) {
+      const operations = { ...limited.operations }, scopes = { ...limited.scope_by_operation };
+      delete operations.submit_offer;
+      delete scopes.submit_offer;
+      if (mode === 'read_only') {
+        delete operations.withdraw_offer;
+        delete scopes.withdraw_offer;
+      }
+      add({ ...route, operations, scope_by_operation: scopes });
+    } else add(route);
+  }
   if (!site || site.account) add(account);
   addRemote(accountMcp, {account_overview: 'augnes:read-overview'}, site?.accountScopes);
   addRemote(requestMcp, {resume_work: 'augnes:read-request', read_evidence: 'augnes:read-request',

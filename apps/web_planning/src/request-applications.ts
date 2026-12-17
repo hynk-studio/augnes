@@ -1,6 +1,6 @@
 import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment } from './access';
 import { connectionMatch, requireCurrentToken } from './agent-connection';
-import { agentApplicantKey, agentOfferPolicy, storedAgentRegistration } from './agent-offer-policy';
+import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentOfferPolicy, storedAgentRegistration } from './agent-offer-policy';
 import { APPLICATION_LIMITS, publicationHasCapacity } from './application-limits';
 import { betaProjectBindings, betaPublicationOwner, betaSecondSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
@@ -108,15 +108,37 @@ async function applicantProject(s:Context):Promise<string> {
   // counted against the verified person's existing pending-offer limit.
   return emailApplicantMode(s.env) ? ' AND '+betaPublicationOwner(await betaProjectBindings(s.DB)) : '';
 }
+// Count even expired and decided offers across changes of the publication list.
+const lifetimeOffers = 25;
+const lifetimeCapacity = `(SELECT count(*) FROM (
+  SELECT 1 FROM web_planning_request_application t INDEXED BY web_planning_application_history
+  JOIN web_planning_public_request q ON q.publication_id=t.publication_id
+  WHERE t.applicant_hash=? AND q.workspace_id=p.workspace_id LIMIT ${lifetimeOffers}))<${lifetimeOffers}`;
+
+export async function firstAgentPublication(s:Context, publication:string, applicant:string, fingerprint?:string) {
+  await requireApplications(s);
+  const published=await readPublicRequest(s.env,publication);
+  if(!published.available || published.intake?.agent?.admission!=='limited_registration' ||
+      fingerprint!==undefined && fingerprint!==published.source.publication_fingerprint) fail('application_unavailable',409);
+  return {prefix:publications, scope:publicationScopeValues(s.env),
+    predicate:`EXISTS (SELECT 1 FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=?
+      AND p.issuer_hash!=? AND p.original_recipient IS NOT ? AND ${publicationHasCapacity}${await applicantProject(s)})`,
+    values:[publication,published.source.publication_fingerprint,applicant,applicant]};
+}
+
 async function readApplicant(s:ApplicationSubject,ownerScope:string) {
+  const policy=s.agent && agentOfferPolicy(s.env);
+  const limited=policy?.intake;
   const row=await s.DB.prepare(`${publications}
     SELECT p.material_fingerprint AS publication_fingerprint,${applicationColumns},EXISTS(
       SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient IS NOT ?
-    ) AND a.application_id IS NULL AND ${capacity} AS available
+    ) AND a.application_id IS NULL AND ${capacity}${limited ? ` AND ${lifetimeCapacity}` : ''} AS available
     FROM scoped p LEFT JOIN web_planning_request_application a ON a.publication_id=p.publication_id AND a.applicant_hash=?
-    WHERE p.publication_id=?${ownerScope}`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,s.principalHash,s.publicationId)
+    WHERE p.publication_id=?${ownerScope}`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,
+      ...(limited?[s.principalHash]:[]),s.principalHash,s.publicationId)
     .first<ApplicationRow & {publication_fingerprint:string;available:number}>();
   if(!row) fail('application_unavailable',404);
+  if(s.agent && (!policy || !acceptsAgentOffer(policy,s.publicationId))) row.available=0;
   if(s.agent && row.application_id && (row.applicant_login!==s.login || row.agent_participant_id!==s.agent.participantId)) fail('application_integrity',503);
   return row;
 }
@@ -129,9 +151,34 @@ export async function applicationStatus(s:ApplicationSubject) {
   return applicantResult(s,await readApplicant(s,await applicantProject(s)));
 }
 
+// The exact offer is its own idempotency key. Closing intake does not force
+// a participant to keep a pending offer open. Invalidation keeps the original
+// attribution and counts against both lifetime limits.
+export async function withdrawAgentOffer(s:ApplicationSubject, input:Input) {
+  exact(input,'application_id');
+  const id=identifier(input.application_id),agent=s.agent;
+  if(!agent)fail('agent_not_admitted',403);
+  await requireApplications(s);
+  const ownerScope=await applicantProject(s);
+  requireCurrentToken(agent.expiresAt);
+  await s.DB.prepare(`${publications} UPDATE web_planning_request_application AS a
+    SET invalidated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    WHERE a.publication_id=? AND a.application_id=? AND a.applicant_hash=? AND a.applicant_login=?
+      AND a.agent_participant_id=? AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now}
+      AND ${now}<? AND EXISTS(SELECT 1 FROM web_planning_agent_connection WHERE ${connectionMatch})
+      AND EXISTS(SELECT 1 FROM scoped p WHERE p.publication_id=a.publication_id
+        AND p.material_fingerprint=a.material_fingerprint${ownerScope})`)
+    .bind(...publicationScopeValues(s.env),s.publicationId,id,s.principalHash,s.login,agent.participantId,
+      agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId).run();
+  const saved=await readApplicant(s,ownerScope);
+  if(saved.application_id!==id || !saved.invalidated_at)fail('application_unavailable',409);
+  return applicantResult(s,saved);
+}
+
 export async function listRegistrationApplications(s:Context, registrationLogin:string, participantId:string, cursor:string) {
   const policy=agentOfferPolicy(s.env);
-  if (!policy || registrationLogin!==agentApplicantKey(policy.issuer,policy.registration)) fail('agent_not_admitted',403);
+  const id=storedAgentRegistration(registrationLogin);
+  if (!policy || !admitsRegistration(policy,id) || registrationLogin!==agentApplicantKey(policy.issuer,id)) fail('agent_not_admitted',403);
   await requireApplications(s);
   const ownerScope=await applicantProject(s);
   // One offer per (publication, applicant). The current beta owner and the
@@ -159,11 +206,16 @@ export async function listRegistrationApplications(s:Context, registrationLogin:
   return {schema:'augnes.agent-applications.v1',items,next:results.length>page.length?page[page.length-1].publication_id:null};
 }
 
-export async function submitApplication(s:ApplicationSubject,input:Input) {
-  await requireApplications(s);
+export function validateApplication(input:Input) {
   exact(input,'operation_id,publication_fingerprint,offer');
   const id=identifier(input.operation_id),offer=boundedText(input.offer,true);
   if(typeof input.publication_fingerprint!=='string'||!FINGERPRINT.test(input.publication_fingerprint)) fail('invalid_application');
+  return {id,offer};
+}
+
+export async function submitApplication(s:ApplicationSubject,input:Input) {
+  await requireApplications(s);
+  const {id,offer}=validateApplication(input);
   const fingerprint=hash(canonical({publication_id:s.publicationId,...input}));
   function replay(row:Awaited<ReturnType<typeof readApplicant>>) {
     if(row.application_id!==id || row.body_fingerprint!==fingerprint) fail('application_conflict',409);
@@ -185,6 +237,7 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
   const agent=s.agent;
   if(storedAgentRegistration(s.login) && (!agent || !published.intake.agent))fail('application_unavailable',409);
   // Email installations can still operate without the optional connection table.
+  const limited=agent && agentOfferPolicy(s.env)?.intake;
   const attribution=agent ? ',agent_participant_id' : '';
   const binding=agent ? ` AND ${now}<? AND EXISTS (
     SELECT 1 FROM web_planning_agent_connection WHERE ${connectionMatch})` : '';
@@ -192,10 +245,10 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires${attribution})
     SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})${agent?',?':''}
     FROM accepting p WHERE p.publication_id=? AND p.material_fingerprint=? AND p.issuer_hash!=? AND p.original_recipient IS NOT ?
-      AND ${capacity}${ownerScope}${binding} ON CONFLICT DO NOTHING`)
+      AND ${capacity}${ownerScope}${binding}${limited ? ` AND ${lifetimeCapacity}` : ''} ON CONFLICT DO NOTHING`)
     .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),...(agent?[agent.participantId]:[]),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash,
-      ...(agent ? [agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId] : [])).run();
+      ...(agent ? [agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId] : []),...(limited?[s.principalHash]:[])).run();
   if(agent)requireCurrentToken(agent.expiresAt);
   const saved=await readApplicant(s,ownerScope);
   if(!saved.application_id)fail('application_unavailable',409);

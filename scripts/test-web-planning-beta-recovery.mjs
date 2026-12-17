@@ -360,7 +360,7 @@ try {
   const preBinding=await snapshot(server.db);
   await recoverOffers(server,offers,null);
   await stop();
-  server=await startLocal({root:sourceRuntime,...flags});
+  server=await startLocal({root:sourceRuntime,...flags,migrationsFolder:await migrationPrefix(root,23)});
   const links=(await server.db.prepare('SELECT * FROM web_planning_agent_connection').all()).results;
   assert.equal(links.length,2);
   assert(links.every(row=>row.workspace_id===fixtureScope.workspace_id));
@@ -377,6 +377,21 @@ try {
     return original;
   });
   for(const [table,digest] of Object.entries(preBinding))assert.equal(bound[table],digest,table+' changed during 0023');
+  const beforeMetering=await snapshot(server.db);
+  await recoverOffers(server,offers,participantId);
+  assert.deepEqual(await snapshot(server.db),beforeMetering,'selected mode still works on 0023');
+  await stop();
+  server=await startLocal({root:sourceRuntime,...flags});
+  const metered=await snapshot(server.db,(table,row)=>{
+    if(table!=='web_planning_agent_connection')return row;
+    const {call_day,calls,...original}=row;
+    assert.deepEqual([call_day,calls],['',0]);
+    return original;
+  });
+  for(const [table,digest] of Object.entries(beforeMetering))assert.equal(metered[table],digest,table+' changed during 0024');
+  await server.db.prepare("UPDATE web_planning_agent_connection SET call_day=date('now'),calls=3 WHERE participant_id=?")
+    .bind(participantId).run();
+  console.log('0023 → 0024: selected lookup before upgrade, same bindings, empty new meters, nonzero count seeded for restore');
   const member={...owner(server),betaAuthor:true,lifecycle:true};
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
@@ -451,7 +466,7 @@ try {
   assert.deepEqual(await snapshot(server.db),checkpoint);
   await recoverOffers(server,offers,participantId);
   assert.deepEqual(await snapshot(server.db),checkpoint,'authenticated recovery and replay must preserve every table');
-  console.log('0022 → 0023 and restore: three offers, two issuer-bound participants, exact replay, no changed history');
+  console.log('0022 → 0023 → 0024 and restore: three offers, two issuer-bound participants, nonzero metering, exact replay, no changed history');
   assert.deepEqual((await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results,sourceLedger);
   assert.deepEqual((await server.db.prepare(schemaQuery).all()).results,sourceSchema);
   assert.deepEqual((await server.db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
