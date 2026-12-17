@@ -1,7 +1,7 @@
 import { requireScope, type Access, type ApplicationSubject, type Environment } from './access';
 import { collaborationMode, mayOffer } from './agent-round-policy';
 import { admitsRegistration, agentApplicantKey, agentOfferPolicy, researchAvailability, storedAgentRegistration } from './agent-offer-policy';
-import { controlSchema, currentCredential } from './agent-control';
+import { controlSchema, credentialAtBinding } from './agent-control';
 import { requireCurrentToken } from './agent-connection';
 import { canonical, canonicalBytes, fail, hash, type WorkRef } from './contract';
 import { ownerPublication, publications, publicationScopeValues, type listRegistrationApplications } from './request-applications';
@@ -11,13 +11,14 @@ import { checkResearchStep, researchInput, researchLimit, researchPresets, resea
   type ResearchInput, type ResearchEvent } from './agent-research-contract';
 import type { Database } from './store';
 
-type Principal = {owner:Access;work:string;application:string} | {agent:ApplicationSubject};
+type Round = {expiresAt:number;fingerprint:string;availability:Awaited<ReturnType<typeof researchAvailability>>|undefined};
+type Principal = {owner:Access;work:string;application:string;round?:Round} | {agent:ApplicationSubject};
 type Store = {DB:Database;env:Environment};
 type Thread = {
   workspace_id:string;project_id:string;work_id:string;issuer_hash:string;
   publication_id:string;application_id:string;material_fingerprint:string;
   participant_id:string;applicant_hash:string;applicant_login:string;
-  active:number;accepting:number;current_source:number;writable:number;available_bytes:number;expires:number;
+  pending:number;source:'accepting'|'current'|'inactive';available_bytes:number|null;expires:number;
   source_revision:number;source_fingerprint:string;authentication:string;
 };
 type Row = {
@@ -28,10 +29,11 @@ type Row = {
 
 const projectOwner=betaPublicationOwner('web_planning_beta_projects');
 const now="CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)";
-const verifiedConnection=`EXISTS (SELECT 1 FROM web_planning_agent_connection c WHERE
-  c.workspace_id=p.workspace_id AND c.connection_key=a.applicant_login AND c.participant_id=a.agent_participant_id)`;
+const connection=`c.workspace_id=p.workspace_id AND c.connection_key=a.applicant_login AND c.participant_id=a.agent_participant_id`;
+const verifiedConnection=`EXISTS (SELECT 1 FROM web_planning_agent_connection c WHERE ${connection})`;
 const currentRequest=`EXISTS (SELECT 1 FROM live l WHERE l.publication_id=p.publication_id)`;
-const active=`a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now} AND ${currentRequest}`;
+const pending=`a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now}`;
+const active=`${pending} AND ${currentRequest}`;
 const intake=`EXISTS (SELECT 1 FROM accepting o WHERE o.publication_id=p.publication_id)`;
 const meter=`EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='web_planning_agent_research_meter')
   AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='web_planning_beta_inventory'
@@ -40,36 +42,48 @@ const capacity=`FROM web_planning_beta_scope u JOIN web_planning_beta_work w USI
   WHERE u.workspace_id=p.workspace_id AND u.project_id=p.project_id AND u.principal_hash=p.issuer_hash
     AND w.work_id=p.work_id AND w.archived=0 AND u.archived=0 AND ${meter}`;
 
-async function loadThread(s:Store, pub:string, who:Principal, metered:number) {
+async function loadThread(s:Store, pub:string, who:Principal, metered:number, checkedFingerprint?:string) {
   let filter:string, values:string[];
   if ('owner' in who) {
-    await ownerPublication(who.owner,who.work,pub);
-    filter='p.work_id=? AND p.project_id=? AND p.issuer_hash=? AND a.application_id=?';
-    values=[who.work,who.owner.project_id,who.owner.principalHash,who.application];
+    const fingerprint=checkedFingerprint??(await ownerPublication(who.owner,who.work,pub)).row.material_fingerprint;
+    if (who.round && who.round.fingerprint!==fingerprint) fail('research_changed',409);
+    filter='p.work_id=? AND p.project_id=? AND p.issuer_hash=? AND a.application_id=? AND p.material_fingerprint=?';
+    values=[who.work,who.owner.project_id,who.owner.principalHash,who.application,fingerprint];
   } else {
     const a=who.agent;
     if (!a.agent)fail('research_role_required',403);
     filter='a.applicant_hash=? AND a.applicant_login=? AND a.agent_participant_id=?';
     values=[a.principalHash,a.login,a.agent.participantId];
   }
+  const controlled=await controlSchema(s.DB);
+  // One scoped lookup. NULL blocks writes. A zero or negative balance
+  // outside the completion reserve can still allow a closing event.
   const t=await s.DB.prepare(`${publications}
     SELECT p.workspace_id,p.project_id,p.work_id,p.issuer_hash,p.publication_id,p.material_fingerprint,
       json_extract(p.material,'$.authentication') AS authentication,
       json_extract(p.material,'$.request.revision') AS source_revision,
       json_extract(p.material,'$.request.fingerprint') AS source_fingerprint,
       a.application_id,a.agent_participant_id AS participant_id,a.applicant_hash,a.applicant_login,a.expires,
-      (${active}) AS active, (${intake}) AS accepting, (${currentRequest}) AS current_source,
-      ${metered ? `EXISTS (SELECT 1 ${capacity} AND u.bytes_used<u.storage_bytes) AS writable,
-        coalesce((SELECT u.storage_bytes-u.reserve_bytes-u.bytes_used ${capacity}),0) AS available_bytes` :
-        '0 AS writable,0 AS available_bytes'}
+      (${pending}) AS pending,
+      CASE WHEN ${intake} THEN 'accepting' WHEN ${currentRequest} THEN 'current' ELSE 'inactive' END AS source,
+      ${controlled?'c.control_version':'0'} AS control_version,
+      ${metered ? `(SELECT u.storage_bytes-u.reserve_bytes-u.bytes_used ${capacity}
+        AND u.bytes_used<u.storage_bytes)` : 'NULL'} AS available_bytes
     FROM scoped p JOIN web_planning_request_application a USING(publication_id)
+    JOIN web_planning_agent_connection c ON ${connection}
     WHERE p.publication_id=? AND ${filter} AND a.material_fingerprint=p.material_fingerprint
       AND a.grant_id IS NULL AND a.decision IS NOT 'approved'
-      AND a.agent_participant_id IS NOT NULL AND ${verifiedConnection} AND ${projectOwner}`)
-    .bind(...publicationScopeValues(s.env),pub,...values).first<Thread>();
+      AND a.agent_participant_id IS NOT NULL AND ${projectOwner}`)
+    .bind(...publicationScopeValues(s.env),pub,...values).first<Thread & {control_version:number}>();
   if (!t)fail('research_unavailable',404);
   if (!storedAgentRegistration(t.applicant_login) || hash(t.applicant_login)!==t.applicant_hash)fail('research_integrity',503);
-  return {...t,credential:await currentCredential(s.DB,t.workspace_id,t.participant_id,t.applicant_login)};
+  const credential=controlled ? await credentialAtBinding(s.DB,t.workspace_id,{
+    participant_id:t.participant_id,connection_key:t.applicant_login,control_version:t.control_version,
+  }) : t.applicant_login;
+  // The accepting CTE is a subset of live. A positive intake check
+  // establishes the current source without rescanning its history.
+  const current_source=t.source==='accepting'||t.source==='current';
+  return {...t,controlled,credential,current_source,active:current_source && !!t.pending};
 }
 
 type Binding=Pick<Thread,'workspace_id'|'project_id'|'publication_id'|'application_id'|'applicant_hash'|
@@ -87,11 +101,12 @@ function resultDigest(t:Binding,r:Extract<ResearchInput,{kind:'result'}>) {
 
 // Replay the saved sequence independently of today's admission and quota.
 // The offline inventory check uses the same validator before repairing totals.
-export async function researchHistory(db:Database,t:Binding) {
+export async function researchHistory(db:Database,t:Binding,expected?:ResearchInput) {
   const {results}=await db.prepare(`SELECT * FROM web_planning_agent_research WHERE
     workspace_id=? AND project_id=? AND publication_id=? AND application_id=? ORDER BY version LIMIT ?`)
     .bind(t.workspace_id,t.project_id,t.publication_id,t.application_id,researchLimit.events+1).all<Row>();
   const events:ResearchEvent[]=[];
+  let matched=false;
   for (const row of results) {
     let input:ResearchInput;
     try {
@@ -103,6 +118,10 @@ export async function researchHistory(db:Database,t:Binding) {
         row.operation_id!==input.operation_id || input.expected_version!==events.length || input.kind!==row.kind ||
         inputDigest(t,input)!==row.operation_digest || row.payload!==canonical(input) ||
         row.payload_bytes!==canonicalBytes(input))fail('research_integrity',503);
+    if (expected && row.operation_id===expected.operation_id) {
+      if (row.operation_digest!==inputDigest(t,expected)) fail('altered_replay',409);
+      matched=true;
+    }
     const {expected_version,...event}=input;
     const meta={at:row.recorded_at,version:row.version};
     if (event.kind==='result' && input.kind==='result') {
@@ -111,6 +130,7 @@ export async function researchHistory(db:Database,t:Binding) {
       events.push({...event,...meta,result_digest:row.result_digest,basis:permit.basis,predecessor:permit.predecessor});
     } else if (event.kind!=='result')events.push({...event,...meta});
   }
+  if (expected && !matched) fail('research_changed',409);
   return events;
 }
 
@@ -138,8 +158,8 @@ const predecessorTable=`web_planning_agent_research e JOIN web_planning_request_
     USING(publication_id,application_id)`;
 const predecessorValues=(t:Thread)=>[t.workspace_id,t.project_id,t.publication_id,t.material_fingerprint,t.participant_id,t.application_id];
 
-async function predecessors(s:Store,t:Thread) {
-  const registration=await controlSchema(s.DB)?'b.agent_registration_at_offer':'NULL';
+async function predecessors(s:Store,t:AdmittedThread) {
+  const registration=t.controlled?'b.agent_registration_at_offer':'NULL';
   const {results}=await s.DB.prepare(`SELECT e.result_digest AS digest,b.applicant_login,${registration} AS offered_by,
     substr(json_extract(e.payload,'$.review.claims[0].after'),1,160) AS summary
     FROM ${predecessorTable} WHERE ${predecessorFilter} ORDER BY e.recorded_at DESC,e.result_digest LIMIT 75`)
@@ -181,27 +201,19 @@ const applicationMatch=`p.workspace_id=? AND p.project_id=? AND p.work_id=? AND 
   AND a.grant_id IS NULL AND a.decision IS NOT 'approved' AND ${verifiedConnection} AND ${projectOwner}`;
 type AdmittedThread=Awaited<ReturnType<typeof loadThread>>;
 function viewState(s:Store,t:AdmittedThread,events:ResearchEvent[]) {
-  const permitted=eligible(s,t) && !!t.active;
+  const permitted=eligible(s,t) && t.active;
   // Check room for one complete result as well as the permission itself.
   // Each append checks current usage again. No storage is preallocated.
-  const room=t.available_bytes>=researchLimit.resultBytes;
-  return researchState(events, permitted && !!t.accepting && t.available_bytes>=2*researchLimit.resultBytes,
-    permitted && room, !!t.writable, room);
+  const available=t.available_bytes??0;
+  const room=available>=researchLimit.resultBytes;
+  return researchState(events, permitted && t.source==='accepting' && available>=2*researchLimit.resultBytes,
+    permitted && room, t.available_bytes!==null, room);
 }
 
 async function appendEvent(s:Store,t:AdmittedThread,who:Principal,events:ResearchEvent[],input:ResearchInput) {
-  const prior=events.find(e=>e.operation_id===input.operation_id);
-  const same=async () => {
-    const stored=await s.DB.prepare(`SELECT operation_digest FROM web_planning_agent_research
-      WHERE publication_id=? AND application_id=? AND operation_id=?`)
-      .bind(t.publication_id,t.application_id,input.operation_id).first<{operation_digest:string}>();
-    if (stored && stored.operation_digest!==inputDigest(t,input))fail('altered_replay',409);
-    return !!stored;
-  };
-  if (prior) {
-    if (await same())return;
-    fail('research_changed',409);
-  }
+  // Both an existing operation and a competing insert are reconciled by
+  // digest against the complete, validated history returned to the caller.
+  if (events.some(e=>e.operation_id===input.operation_id)) return;
   if (input.expected_version!==events.length)fail('research_changed',409);
   const bytes=canonicalBytes(input);
   if (bytes>researchLimit.resultBytes)fail('research_too_large',413);
@@ -211,12 +223,13 @@ async function appendEvent(s:Store,t:AdmittedThread,who:Principal,events:Researc
   if (result && events.some(e=>e.kind==='result' && e.result_digest===result))fail('duplicate_result',409);
   const values:(string|number)[]=[];
   let gate='';
-  if ('agent' in who) {
-    const expiry=who.agent.agent!.expiresAt;
+  const expiry='agent' in who ? who.agent.agent!.expiresAt : who.round?.expiresAt;
+  if (expiry!==undefined) {
     requireCurrentToken(expiry);
-    gate+=` AND ${now}<? AND ${active}`;
+    gate+=` AND ${now}<?`;
     values.push(expiry);
   }
+  if ('agent' in who) gate+=` AND ${active}`;
   if (input.kind==='allow') {
     gate+=` AND ${active} AND ${intake}`;
     if (input.predecessor) {
@@ -247,7 +260,7 @@ async function appendEvent(s:Store,t:AdmittedThread,who:Principal,events:Researc
     .bind(...publicationScopeValues(s.env),events.length+1,input.operation_id,input.kind,canonical(input),bytes,
       inputDigest(t,input),result,t.workspace_id,t.project_id,t.work_id,t.issuer_hash,t.publication_id,t.application_id,
       t.participant_id,t.applicant_hash,t.applicant_login,t.material_fingerprint,events.length,required,...values).run();
-  if (!await same())fail('research_changed',409);
+  if (expiry!==undefined) requireCurrentToken(expiry);
 }
 
 // Only a prior applicant can discover a link from their private history.
@@ -269,9 +282,10 @@ async function followUps(s:Store, prior:string[]) {
 }
 
 export async function researchThread(s:Store,pub:string,who:Principal,body?:unknown) {
-  const ready=await researchAvailability(s.DB,s.env);
+  const round='owner' in who ? who.round : undefined;
+  const ready=round?.availability===undefined ? await researchAvailability(s.DB,s.env) : round.availability;
   if (!ready)fail('research_unavailable',404);
-  let t=await loadThread(s,pub,who,ready.metered), events=await researchHistory(s.DB,t);
+  let t=await loadThread(s,pub,who,ready.metered,round?.fingerprint), events=await researchHistory(s.DB,t);
   if (body!==undefined) {
     if ('owner' in who) {
       if(!body || typeof body!=='object' || Array.isArray(body))fail('invalid_body');
@@ -280,14 +294,15 @@ export async function researchThread(s:Store,pub:string,who:Principal,body?:unkn
       const {workspace_id,project_id,...input}=scoped;
       body=input;
     }
-    await appendEvent(s,t,who,events,researchInput(body,'agent' in who));
+    const input=researchInput(body,'agent' in who);
+    await appendEvent(s,t,who,events,input);
     t=await loadThread(s,pub,who,ready.metered);
-    events=await researchHistory(s.DB,t);
+    events=await researchHistory(s.DB,t,input);
   }
   const state=viewState(s,t,events);
   const summary={schema:'augnes.agent-research.v1',publication_id:pub,application_id:t.application_id,
     publication_fingerprint:t.material_fingerprint,request:{revision:t.source_revision,fingerprint:t.source_fingerprint},
-    version:events.length,source_current:!!t.current_source,eligible:!!t.active && eligible(s,t),expires:t.expires,
+    version:events.length,source_current:t.current_source,eligible:t.active && eligible(s,t),expires:t.expires,
     recheck_required:state.recheck || (!t.current_source && !!state.result),
     limits:researchLimit};
   if ('owner' in who) return {...summary,events,actions:state.owner,presets:researchPresets(),

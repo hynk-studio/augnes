@@ -23,7 +23,8 @@ function cursor(url:URL) {
 export async function agentRounds(s:Access, path:string[], url:URL, body:Body|undefined, expiresAt:number) {
   const mode=collaborationMode(s.env);
   if (!mode) fail('not_found',404);
-  const open=mode==='public-text-v1' && !!(await researchAvailability(s.DB,s.env))?.metered;
+  const availability=mode==='public-text-v1' ? await researchAvailability(s.DB,s.env) : undefined;
+  const open=!!availability?.metered;
   const requireOpen=()=>{
     if (!open) fail('collaboration_paused',403);
   };
@@ -76,7 +77,10 @@ export async function agentRounds(s:Access, path:string[], url:URL, body:Body|un
   }
   if (path.length===7 && step==='research' && UUID.test(id)) {
     if (body && (body.kind==='allow'||body.kind==='recheck')) requireOpen();
-    const thread=await researchThread(s,pub,{owner:s,work,application:id},body?{...context,...body}:undefined);
+    // Reuse only this request's initial observations. The event and the
+    // returned thread still check the publication and current authority.
+    const round={expiresAt,availability,fingerprint:source.row.material_fingerprint};
+    const thread=await researchThread(s,pub,{owner:s,work,application:id,round},body?{...context,...body}:undefined);
     if (mode==='read_only') return {...thread,actions:[]};
     return open?thread:{...thread,actions:thread.actions.filter(action=>action!=='allow'&&action!=='recheck')};
   }

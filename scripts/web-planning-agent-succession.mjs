@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { independent, successor } from './web-planning-agent-research-fixture.mjs';
-import { ownerFixture, openProject, projects, origin, issuer, plan, advanceOwnerClock } from './web-planning-agent-owner-fixture.mjs';
+import { independent, successor, grant, feedback, collection } from './web-planning-agent-research-fixture.mjs';
+import { ownerFixture, openProject, projects, origin, issuer, plan, advanceOwnerClock, offerFor, basis, palmerResult } from './web-planning-agent-owner-fixture.mjs';
 import { rebuildBetaUsage } from './web-planning-beta-reconcile.mjs';
 import { headBinding, reference, makeRevision, normalizePayload } from '../apps/web_planning/src/contract.ts';
 import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
@@ -242,6 +242,31 @@ try {
   assert.equal((await server.db.prepare('SELECT count(*) AS n FROM web_planning_beta_inventory WHERE inventory_bytes<>stored_bytes').first()).n,0);
   await rebuildBetaUsage(server.db);
   assert.equal((await sql('SELECT count(*) AS n FROM web_planning_agent_succession WHERE from_id=?',from).first()).n,8);
+  // A received project also reads its transfer receipt. That extra query
+  // previously caused a 503 after the review had already committed.
+  await setup(code,{...active,BETA_AGENT_COLLABORATION:'public-text-v1'});
+  const recipient=owner(successor,{scope:'augnes:projects augnes:collaborate',...clock});
+  const outside=agent(third,clock);
+  const publication=randomUUID(),prompt=work+'/requests/'+publication;
+  await recipient(work+'/requests',{publication_id:publication,expected:headBinding(updated.saved),follows:null,
+    summary:{project:'Sample study',title:'Grouped sign check',purpose:'Check independent measurements',need:'Recalculate the signs',
+      evidence:'Palmer measurements',reason:'Pooling issue',expected_return:'Text review',checking_use:'Compare fitted signs'},
+    expires:Date.now()+32*day,confirm:'publish-selected-request'});
+  await recipient(prompt+'/intake',{operation_id:randomUUID(),expected_version:0,enabled:true});
+  const application=offerFor(await visit('/public-requests/'+publication+'.json'),'I will compare slopes.');
+  await outside(collection+'/'+publication,application);
+  const review=prompt+'/research/'+application.operation_id;
+  await recipient(review,grant(0,basis));
+  const result=await outside(collection+'/'+publication+'/research',await palmerResult(visit,1));
+  const decision=feedback(2,result.events[1].result_digest,'adopt','Keep the six group comparisons.');
+  const observed=await recipient(review,decision);
+  const readback=await recipient(review);
+  assert.equal(readback.events.at(-1).operation_id,decision.operation_id);
+  assert.deepEqual(observed,readback);
+  assert.deepEqual(await recipient(review,decision),readback);
+  const rows=await sql('SELECT count(*) AS n FROM web_planning_agent_research WHERE operation_id=?',decision.operation_id).first();
+  assert.equal(rows.n,1);
+  console.log('Review after transfer and restore returned the complete receipt on the first POST and replay.');
   fixture.check();
   console.log('Eight retained outbound proposals, isolated standby prerequisite, shifted expiry, withdrawn public round exclusion, storage limit and missing replay guard.');
   console.log('Three distinct owners. Optional selected transfer, two recovery proofs, consent, revocation, stale control and archived version refusal.');
