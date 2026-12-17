@@ -132,40 +132,45 @@ export async function confirmControl(db:Database, workspace:string, change:Contr
   if (prior?.version && prior.version===owner.control_version) return response(prior.version);
   if (v!==owner.control_version || target===current || action==='enroll' && recovery ||
       !paired && recovery!==target) fail('control_unavailable',409);
+  if (!['replace','enroll','recover','remove'].includes(action)) fail('invalid_control');
   const keys=paired?[workspace,target,workspace,target,workspace,hash(target)]:[];
-  const gate=paired?' AND '+unused:'';
-  if (!prior && confirm!=='accept') {
-    // Keep a final slot for use or removal of an already enrolled standby.
-    const limit=paired?31:32;
-    const until=Math.min(Date.now()+300_000,Math.floor(proof.expiresAt));
-    await db.prepare(`INSERT INTO web_planning_agent_control
-        (workspace_id,participant_id,operation_id,expected_version,action,source_key,target_key,approved_until)
-      SELECT workspace_id,participant_id,?,control_version,?,?,?,? FROM web_planning_agent_connection
-      WHERE ${binding} AND control_version=? AND ${now}<? AND
-        (SELECT count(*) FROM web_planning_agent_control WHERE ${binding})<?${gate} ON CONFLICT DO NOTHING`)
-      .bind(op,action,current,target,until,workspace,id,v,until,workspace,id,limit,...keys).run();
+  const until=Math.min(Date.now()+300_000,Math.floor(proof.expiresAt));
+  // Paired approvals keep their bounded place even if abandoned. A
+  // single-proof change consumes the final slot only at successful commit.
+  const insert=()=>db.prepare(`INSERT INTO web_planning_agent_control
+        (workspace_id,participant_id,operation_id,expected_version,action,source_key,target_key,approved_until,version,confirmed_at)
+      SELECT workspace_id,participant_id,?,control_version,?,?,?,?,${paired?'NULL,NULL':'control_version+1,'+now}
+        FROM web_planning_agent_connection WHERE ${binding} AND control_version=? AND ${now}<?
+        AND (SELECT count(*) FROM web_planning_agent_control WHERE ${binding})<?
+        ${paired?'AND '+unused:''} ON CONFLICT DO NOTHING`)
+      .bind(op,action,current,target,until,workspace,id,v,until,workspace,id,paired?31:32,...keys);
+  const match=(row:Step|null)=>row && row.participant_id===id && row.action===action &&
+    row.source_key===current && row.target_key===target && row.expected_version===v;
+  if (paired) {
+    if (!prior && confirm==='authorize') await insert().run();
+    const pending=prior??await receipt();
+    if (!pending || !match(pending)) fail('control_unavailable',409);
+    requireCurrentToken(proof.expiresAt);
+    if (pending.version===v+1) return response(pending.version);
+    if (pending.approved_until<=Date.now()) fail('control_expired',409);
+    if (confirm==='authorize') return {...response(null),expires:pending.approved_until};
   }
-  const pending=await receipt();
-  if (!pending || pending.participant_id!==id || pending.action!==action || pending.source_key!==current ||
-      pending.target_key!==target || pending.expected_version!==v) fail('control_unavailable',409);
-  requireCurrentToken(proof.expiresAt);
-  if (pending.version===v+1) return response(pending.version);
-  if (pending.approved_until<=Date.now()) fail('control_expired',409);
-  if (confirm==='authorize') return {...response(null),expires:pending.approved_until};
 
   // Confirmation and the restore high-water mark commit together. Recheck
   // the live binding, unclaimed target and both proof deadlines at the write.
-  await db.batch([
-    db.prepare(`UPDATE web_planning_agent_control SET version=expected_version+1,confirmed_at=${now}
+  const seal=paired ? db.prepare(`UPDATE web_planning_agent_control SET version=expected_version+1,confirmed_at=${now}
       WHERE ${binding} AND operation_id=? AND expected_version=? AND action=? AND source_key=? AND target_key=?
         AND version IS NULL AND ${now}<approved_until AND ${now}<?
-        AND EXISTS(SELECT 1 FROM web_planning_agent_connection WHERE ${binding} AND control_version=?)${gate}`)
-      .bind(workspace,id,op,v,action,current,target,proof.expiresAt,workspace,id,v,...keys),
+        AND EXISTS(SELECT 1 FROM web_planning_agent_connection WHERE ${binding} AND control_version=?) AND ${unused}`)
+    .bind(workspace,id,op,v,action,current,target,proof.expiresAt,workspace,id,v,...keys) : insert();
+  await db.batch([seal,
     db.prepare(`UPDATE web_planning_agent_connection SET control_version=control_version+1
       WHERE ${binding} AND control_version=? AND EXISTS(SELECT 1 FROM web_planning_agent_control
-        WHERE ${binding} AND operation_id=? AND version=?)`).bind(workspace,id,v,workspace,id,op,v+1),
+        WHERE ${binding} AND operation_id=? AND version=? AND action=? AND source_key=? AND target_key=?)`)
+      .bind(workspace,id,v,workspace,id,op,v+1,action,current,target),
   ]);
   requireCurrentToken(proof.expiresAt);
-  if ((await receipt())?.version!==v+1) fail('control_unavailable',409);
+  const saved=await receipt();
+  if (saved?.version!==v+1 || !match(saved)) fail('control_unavailable',409);
   return response(v+1);
 }

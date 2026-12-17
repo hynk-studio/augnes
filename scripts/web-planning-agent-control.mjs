@@ -172,5 +172,32 @@ try {
   await migrated(project,undefined,403);
   console.log('Renewal, removal, paired rotation, standby recovery, two fixture issuers, independent opaque-proof boundary and restore refusal passed.',await state());
   console.log('Same participant and project, original result and partial review retained. No third principal or transferred project.');
+  // Preserve one slot even if the high-water mark fails after the
+  // confirmation INSERT. A fresh proof can still recover the participant.
+  const last={...alt,operation_id:randomUUID(),expected_version:7,action:'enroll',target_key:'test-issuer/last'};
+  await confirmControl(server.db,workspace_id,last,proof(alt.target_key),'authorize');
+  await confirmControl(server.db,workspace_id,last,proof(last.target_key),'accept');
+  const attempts=async()=>Number((await state()).controls);
+  while (await attempts()<31) {
+    const index=await attempts();
+    await confirmControl(server.db,workspace_id,{...last,operation_id:randomUUID(),expected_version:8,
+      action:'replace',target_key:'test-issuer/pending'+index},proof(alt.target_key),'authorize');
+    assert.equal(await attempts(),index+1);
+  }
+  await assert.rejects(confirmControl(server.db,workspace_id,{...last,operation_id:randomUUID(),expected_version:8,
+    action:'replace',target_key:'test-issuer/full'},proof(alt.target_key),'authorize'),e=>e.code==='control_unavailable');
+  const final={...last,operation_id:randomUUID(),action:'recover',expected_version:8};
+  await server.db.prepare(`CREATE TRIGGER fixture_control_interrupt BEFORE UPDATE OF control_version
+    ON web_planning_agent_connection BEGIN SELECT RAISE(ABORT,'fixture_interrupted'); END`).run();
+  const finish=change=>confirmControl(server.db,workspace_id,change,proof(change.target_key),'recover');
+  try {await assert.rejects(finish(final),/fixture_interrupted/);}
+  finally {await server.db.prepare('DROP TRIGGER fixture_control_interrupt').run();}
+  assert.equal(await attempts(),31);
+  const retry={...final,operation_id:randomUUID()};
+  const receipt=await finish(retry);
+  assert.equal(receipt.version,9);
+  assert.deepEqual(await finish(retry),receipt);
+  assert.equal(await attempts(),32);
+  console.log('Final standby slot preserved after interrupted settlement. Fresh proof and identical replay accepted at 32 rows.');
   fixture.check();
 } finally {await server.close();}

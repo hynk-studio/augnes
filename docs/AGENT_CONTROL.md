@@ -101,8 +101,8 @@ unconfirmed. No new provider or token protocol is included.
 
 The original connection key remains the workspace's private application index.
 The stable participant still owns its seat, counters, offer limits and result
-digests. No users or seats merge. The current token and its authentication
-appear in `subject`. After replacement, aggregate `offer_attribution` and
+digests. No users or seats merge. The current issuer and registration ID appear
+in `subject.authentication`. The response never includes a token. After replacement, aggregate `offer_attribution` and
 `result_attribution` retain the participant ID and return `authentication: null`
 because the page can cover multiple credentials. The application owner sees
 the registration used for that offer. Old offers retain their original value.

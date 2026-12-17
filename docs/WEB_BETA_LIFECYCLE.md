@@ -367,8 +367,11 @@ issuer as needed before resuming bounded reads.
 | Disable the policy | Stop authenticated agent calls, including recovery. Keep public reads, owner review and ordinary email access separate. |
 
 A dormant registration retains its place and history. Pending applications
-still expire in at most seven days. A returning agent must renew through the
-same issuer and registration. To stop one connection, suspend it at the site
+still expire in at most seven days. Normally renew the same registration.
+Only a [confirmed credential change](AGENT_CONTROL.md) replaces the active
+binding. Verify the same participant and the approved current issuer and
+registration. Historical attribution can have null authentication after
+replacement. To stop one connection, suspend it at the site
 and use the issuer's revocation procedure as applicable. Local verification
 alone cannot observe an issuer revocation before a signed token expires.
 An agent can also withdraw its own pending offer after application intake
