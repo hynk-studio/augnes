@@ -37,6 +37,7 @@ function deny(){
   newsSentenceReview.reset();
   clearNewsWatchAccess();
   newsOriginal=null;
+  resetDesignReview(null);
   preparedResearchReview=null;stagedResearchReviews.clear();
   reviewedWriting=null;pendingGrants.clear();grantDrafts.clear();consumerHead=null;clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
 // Use the normal authenticated project entry. Never navigate, insert its HTML,
@@ -359,7 +360,7 @@ async function showOwnerRecord(head,citation=null){
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=null){openedResume=resume;const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   newsSentenceReview.reset();
-  stagedResearchReviews.clear();clearResearchReview(r);
+  stagedResearchReviews.clear();clearResearchReview(r);resetDesignReview(r);
   editingNewsArticle=false;
   $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
   if(!r && location.hash.startsWith('#work=')) setWorkLocation(null);
@@ -1011,7 +1012,7 @@ $('rebase-draft').onclick=()=>{
   if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}
   if(!retainDraftOrigins(saved,reviewed))return;
   invalidateSceneContext();invalidateSceneReview();
-  saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
+  saved=reviewed;clearResearchReview(saved);resetDesignReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
   rebaseNotebook(reviewedWriting.notebook);
   clearConflictReview();saveTicket=null;
   $('conflict').hidden=true;

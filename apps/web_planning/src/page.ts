@@ -101,6 +101,26 @@ ${managed?`<div id="work-usage" hidden></div>
 </nav>
 ${managed?'<p id="work-archive-state" tabindex="-1" role="status" hidden></p>':''}
 <div id="news-watch-context" class="news-watch-context" hidden></div>
+<details id="design-review" data-work-edit hidden>
+  <summary>Design review · Match a spoken request to the plan</summary>
+  <p class="hint" id="design-basis"></p>
+  <div class="design-columns"><div>
+  <label for="design-clip">Saved recording</label><select id="design-clip"></select>
+  <p id="design-role" class="hint"></p>
+  <button type="button" id="design-watch" hidden>View recording</button>
+  <div id="design-screen"></div>
+  <div id="design-images"></div>
+  </div><div>
+  <h3>Review with Astra</h3>
+  <p>Give these two files to GPT-6.3 Astra in a fresh ChatGPT or Codex session that can hear and see the recording.</p>
+  <div class="actions"><button type="button" id="design-original">Download recording</button>
+    <button type="button" id="design-request">Download question</button></div>
+  <p class="hint">Share only material you can disclose. Augnes sends nothing automatically. Match the filename suffixes. Ask Astra to follow the request, hash the MP4 and return design-result.json.</p>
+  <label for="design-answer">Check a returned result</label><input id="design-answer" type="file" accept=".json,application/json">
+  <p id="design-state" role="status"></p><div id="design-preview"></div>
+  <button type="button" id="design-stage" hidden>Add observation to this draft</button>
+  </div></div>
+</details>
 <div id="work-record" hidden></div>
 <section id="release-wait-results" aria-label="Saved package release checks" aria-live="polite" hidden></section>
 

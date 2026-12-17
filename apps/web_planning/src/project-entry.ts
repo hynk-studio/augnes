@@ -31,7 +31,8 @@ export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,recei
   <p>Start with a short plan. It stays in this web workspace. You can revise it later or add separate work. No model or collaborator is required.</p>
   <form id="project-create"><fieldset id="project-fields">
   <details id="project-templates"><summary>Use a template</summary>
-  <label for="project-template">Project template</label><select id="project-template"><option value="">No template</option><option value="news-watch">News Watch</option></select>
+  <label for="project-template">Project template</label><select id="project-template"><option value="">No template</option><option value="news-watch">News Watch</option><option value="design-review">Design Review · Fallingwater</option></select>
+  <p id="design-template-preview" hidden>Save the plan, then select the two recordings, plan detail, photographs and source credits from the Fallingwater kit. Review one recording at a time with GPT-6.3 Astra in your own session.</p>
   <p id="project-template-preview" hidden>Edit the starting plan below. After creating the project, you can save editorial rules and write a first article that cites the edition of the rules it used.</p>
   </details>
   <div class="plan-fields">

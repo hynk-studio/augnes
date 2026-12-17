@@ -434,6 +434,15 @@ h1.workspace-welcome-title { font-size: clamp(2.125rem,5vw,2.875rem); line-heigh
 
 #exchange-panel{overflow-wrap:anywhere;min-width:0}#exchange-panel select{max-width:100%}#exchange-panel button{max-width:100%;white-space:normal}
 .return-references{margin-block:.45rem}.return-references summary{cursor:pointer}.return-references table{width:100%;border-collapse:collapse;table-layout:fixed}.return-references caption{text-align:left;color:var(--muted)}.return-references th,.return-references td{text-align:left;vertical-align:top;padding:.4rem;border-bottom:1px solid var(--line)}
+#design-review { margin: 1rem 0; padding: clamp(.8rem,2vw,1.25rem); background: var(--surface); border-top: 3px solid var(--selected); overflow-wrap: anywhere; }
+#design-review summary { color: var(--selected); font-family: var(--heading); font-size: 1.1rem; }
+.design-columns { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); }
+.design-columns > div { min-width: 0; }
+#design-screen video { display: block; margin-top: .65rem; width: 100%; max-height: 52vh; background: var(--ink); }
+#design-images button { margin: .65rem .5rem 0 0; }
+#design-preview p { padding: .75rem; white-space: pre-wrap; background: var(--soft); }
+#design-preview details { margin-bottom: .8rem; font-size: .8rem; }
+#design-preview summary { font-size: .85rem; }
 canvas[data-original-png]{display:block;max-width:100%;height:auto;margin-block:.75rem}
 #search-view,#search-results{overflow-wrap:anywhere;min-width:0}#search-view select{max-width:100%}#search-results{padding-left:1rem}#search-results small{display:block}#search-results p{white-space:pre-wrap}#search-results button{white-space:normal}#search-view .note-text{white-space:pre-wrap}
 #history-view{overflow-wrap:anywhere;min-width:0}#history-view select{max-width:100%}#history-view summary{min-height:44px}
