@@ -36,7 +36,8 @@ export function publicSearch(destination: '/explore' | '/public-projects', label
       <input id="${id}" type="search" name="q" value="${escape(query)}" maxlength="120">
       <button class="primary" type="submit">Search</button>
     </div>
-    ${hasDirectory ? `<label class="search-filter"><input type="checkbox" name="open" value="1"${open ? ' checked' : ''}>Only projects with an open contribution request</label>` : ''}
+    ${explore && hasDirectory && open ? '<input type="hidden" name="open" value="1">' :
+      hasDirectory ? `<label class="search-filter"><input type="checkbox" name="open" value="1"${open ? ' checked' : ''}>Only projects with an open contribution request</label>` : ''}
   </form>`;
 }
 
@@ -47,14 +48,14 @@ export function directorySearch(query = '', open = false):string {
 export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3'='h2'): string {
   return projects.map(project => `<article class="context-note">
     <${heading}>${escape(project.name)}</${heading}>
-    <p class="note-text">${escape(project.purpose)}</p>
-    ${project.open_question ? `<p class="note-text"><strong>Open request</strong> · ${escape(project.open_question)}</p>` : ''}
+    ${project.open_question ? `<p class="note-text open-question"><strong>Open request</strong> · ${escape(project.open_question)}</p>` : ''}
+    ${project.purpose===project.open_question?'':`<p class="note-text">${escape(project.purpose)}</p>`}
     ${project.keywords ? `<p>Keywords · ${escape(project.keywords)}</p>` : ''}
     <p><small>Listed <time datetime="${escape(project.listed_at)}">${escape(project.listed_at.slice(0, 10))}</time></small></p>
-    ${project.result_url ? `<p><a href="${escape(project.result_url)}" rel="noreferrer">Open public result<span class="sr-only"> for ${escape(project.name)}</span></a></p>` : ''}
-    <p>${project.request_url
-      ? `<a href="${escape(project.request_url)}">View open request<span class="sr-only"> for ${escape(project.name)}</span></a>`
-      : 'No open request listed.'}</p>
+    <div class="public-actions">${project.request_url
+      ? `<a class="action-link" href="${escape(project.request_url)}">Read request and terms<span class="sr-only"> for ${escape(project.name)}</span></a>`
+      : '<span>No open request listed.</span>'}
+      ${project.result_url ? `<a href="${escape(project.result_url)}" rel="noreferrer">Open public result<span class="sr-only"> for ${escape(project.name)}</span></a>` : ''}</div>
   </article>`).join('');
 }
 
@@ -81,7 +82,7 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   <main id="main" tabindex="-1" class="public-directory">
   <p class="record-context"><a href="/explore">Explore</a> / Project directory</p>
   <div class="public-title"><h1>${title}</h1><a href="${jsonUrl}" type="application/json">Read these results as JSON</a></div>
-  <p class="public-lead">Read the brief before you apply. A project owner decides which private files to share.</p>
+  <p class="public-lead">Read each brief without signing in. Check who can take part and what the owner will receive.</p>
   ${firstRequest?.request_url ? `<p>${intakeMessages.open}</p>
     <p><a href="${escape(firstRequest.request_url)}">Read the open request for ${escape(firstRequest.name)}</a></p>` : ''}
   ${!entries ? `<div class="notice${data ? '' : ' warning'}"><strong>${emptyMessage}</strong>

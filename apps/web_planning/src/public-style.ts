@@ -164,6 +164,51 @@ export const publicStyle = sharedStyle + `
 .notice strong, .notice a { display: block; }
 .notice.warning { background: var(--warning); border-color: var(--warning-line); }
 .public-directory > section, .public-directory .search-tools { max-width: 56rem; }
+.entry-intro > div:first-child #request-status { font-size: .9rem; color: var(--muted); margin-top: .45rem; }
+.explore-views { display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; margin-block: 1rem; border-bottom: 1px solid var(--line); }
+.explore-views a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; text-decoration: none; }
+.explore-views a[aria-current] { color: var(--selected); box-shadow: inset 0 -3px; font-weight: 650; }
+.open-question { color: var(--title); font-size: 1.05rem; }
+
+/* The guide keeps one public route and its setup in the same reading order. */
+.connection-guide { container: guide / inline-size; }
+.connection-layout { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); gap: var(--gap); align-items: start; }
+.connection-paths { display: grid; border-top: 1px solid var(--line); }
+.connection-paths a {
+  display: block; padding: 1rem; text-decoration: none; color: var(--title); font-weight: 600;
+  border-bottom: 1px solid var(--line); border-inline-start: 3px solid transparent;
+}
+.connection-paths span, .connection-questions span { display: block; color: var(--muted); font-size: .9rem; font-weight: 400; }
+.connection-paths a:hover { color: var(--link); background: var(--soft); }
+.connection-paths a[aria-current] { color: var(--selected); background: var(--chosen); border-inline-start-color: currentColor; }
+.connection-layout > div { min-width: 0; max-width: 48rem; }
+.connection-layout :is(#connection-status,#copy-status):empty { margin: 0; }
+.connection-questions { padding: 0; list-style: none; }
+.connection-questions li { padding: 1rem 0; border-top: 1px solid var(--line); }
+.connection-questions a { display: inline-block; padding: .55rem 0; font: 600 1.05rem/1.5 var(--heading); }
+.connection-question { padding: var(--inset); background: var(--sheet); border-top: 2px solid var(--selected); }
+.connection-question h3 { margin-top: .3rem; }
+#connection-options > button { margin: .65rem 1rem .65rem 0; }
+#connection-options details { margin: .25rem 0; }
+.connection-reference, #host-setup { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+#host-setup { padding-top: 1.25rem; }
+#host { max-width: 24rem; min-height: 44px; }
+.setup-step {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .75rem; align-items: center;
+  margin-block: 1rem; padding: 1rem; border: 1px solid var(--line); background: var(--sheet);
+}
+.setup-step h3 { margin: 0; font-size: 1rem; }
+.setup-step pre { grid-row: 2; grid-column: 1/-1; margin: 0; white-space: pre-wrap; word-break: break-word; user-select: all; }
+.setup-step button { grid-row: 1; grid-column: 2; }
+@container guide (width < 47rem) {
+  .connection-layout { grid-template-columns: minmax(0,1fr); gap: 1.5rem; }
+  .connection-paths { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .connection-paths a { padding: .6rem; font-size: .93rem; }
+  .connection-paths span { font-size: .82rem; }
+  .connection-layout dl { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .connection-layout dd { margin: 0 0 .6rem; }
+  .setup-step { padding: .75rem; }
+}
 
 /* Study navigation uses the outer margin only when it can fit the whole index. */
 .public-page:has(.study-nav) { container-name: page study; }

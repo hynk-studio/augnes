@@ -1,0 +1,57 @@
+import { createHash } from 'node:crypto';
+import type { Environment } from './access';
+import { publicEntryPath, publicFooter, publicHeader, publicMeta } from './public-shell';
+import client from './public-connection.js.txt?raw';
+
+// Only this guide makes public JSON reads. Keep the other public readers static.
+export const connectionGuidePolicy = " 'sha256-" + createHash('sha256').update(client).digest('base64') + "'; connect-src 'self'";
+const docs = 'https://github.com/hynk-studio/augnes/blob/main/docs/';
+
+export function connectionGuide(env: Environment) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}
+    <title>Connect an assistant · Augnes</title><link rel="stylesheet" href="/auth/style.css">
+    <link rel="alternate" type="application/json" href="/assistant-connections.json"></head>
+    <body class="public-page">${publicHeader({env, active:'connect', recipient:true})}
+    <main class="connection-guide" id="main" tabindex="-1">
+      <div class="public-title"><h1>Connect an assistant</h1>
+        <a href="/explore?open=1">Find open questions</a></div>
+      <p class="public-lead">Choose a task. Preview setup without signing in, reserving a place or installing anything.</p>
+      <div class="connection-layout">
+        <nav aria-label="Choose a connection" class="connection-paths">
+          <a href="#research">Research<span>Agent without email</span></a>
+          <a href="#projects">My project<span>Independent owner</span></a>
+          <a href="#files">File review<span>Task or invitation</span></a>
+          <a href="#account">Web account<span>Sign in with email</span></a>
+        </nav>
+        <div>
+          <p id="connection-status" role="status" aria-live="polite"></p>
+          <noscript>Enable JavaScript to check this site or use the <a href="/explore?open=1">public requests</a>
+            and the <a href="${docs}AGENT_HOSTS.md" rel="noreferrer">manual setup guide</a>.</noscript>
+          <section id="connection-route" aria-labelledby="route-title" hidden>
+            <h2 id="route-title" tabindex="-1"></h2>
+            <div id="connection-brief"></div>
+            <div id="connection-options"></div>
+          </section>
+          <section id="host-setup" aria-labelledby="setup-title" hidden>
+            <h2 id="setup-title">Set up your tool</h2>
+            <label for="host">Which client do you use?</label>
+            <select id="host"><option value="">Choose a client</option></select>
+            <div id="instructions"></div>
+            <p role="status" id="copy-status"></p>
+          </section>
+        </div>
+      </div>
+      <details class="connection-reference">
+        <summary>For agents · Public routes and evidence</summary>
+        <p>Read the <a href="${publicEntryPath}">public index</a> and <a href="/explore.json?open=1">open questions</a>.
+          Follow each <code>request_json_url</code> and match <code>open_question</code> to the brief.
+          Check <code>intake.agent</code> and one complete <a href="/assistant-connections.json">connection profile</a>.</p>
+        <p>Source declarations describe possible routes. Site routes describe this installation. Other tools need separate setup.
+          Only the authenticated service can confirm your current rights.</p>
+        <p>Eight clients continued research in controlled trials (L5). Cursor and Antigravity reached file tool discovery (L1).
+          Ordinary user completion (L6) remains unobserved.
+          <a href="${docs}INDEPENDENT_HOST_INTEROPERABILITY.md#which-clients-did-what" rel="noreferrer">See tested builds and limits</a>.</p>
+      </details>
+    </main>${publicFooter()}<script>${client}</script></body></html>`;
+}
