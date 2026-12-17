@@ -1,8 +1,9 @@
+import { projectStyle } from './public-project-style';
 import { sharedStyle } from './workspace-style';
 
 // Public pages share the workspace tokens, local fonts and native controls.
 // Keep catalogue and review layouts out of the private editor stylesheet.
-export const publicStyle = sharedStyle + `
+export const publicStyle = sharedStyle + projectStyle + `
 .public-page {
   container: page / inline-size;
   --page-width: 90rem;

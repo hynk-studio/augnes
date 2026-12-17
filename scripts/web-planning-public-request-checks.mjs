@@ -97,10 +97,10 @@ export async function checkPublicRequests({ start, client, newWork, save, passed
   const publicHtml = await readPublic(created.id, '');
   assert.equal(publicHtml.response.status, 200, publicHtml.raw);
   assert(publicHtml.raw.includes(`rel="alternate" type="application/json" href="/public-requests/${created.id}.json"`));
-  assert(publicHtml.raw.includes(`href="#request-source">Inspect source revision ${publicRead.data.source.request.revision}</a>`));
+  assert(publicHtml.raw.includes('href="#request-source"'));
   const citation=publicHtml.raw.slice(publicHtml.raw.indexOf('id="request-source"')).split('</p>',1)[0];
   assert(citation.includes(publicRead.data.source.request.work_id) && citation.includes(publicRead.data.source.request.fingerprint));
-  assert(publicHtml.raw.indexOf(encode(publicRead.data.reply.url)) < publicHtml.raw.indexOf('<summary>Attribution and exact source</summary>'));
+  assert(publicHtml.raw.indexOf(encode(publicRead.data.reply.url)) < publicHtml.raw.indexOf('id="request-source"'));
   for (const value of Object.values(s.input.summary)) assert(publicHtml.raw.includes(encode(value)), value);
   assert(!publicHtml.raw.includes('<script>globalThis.publicRequestInjected'));
   for (const secret of ['PRIVATE_', participantEmail, server.env.OWNER_EMAIL, server.env.REQUEST_SECRET, 'budget-private.txt']) {

@@ -1,3 +1,4 @@
+import { listingEditorStyle } from './project-listing-style';
 import { skinStyle } from '../../../design/skins';
 import { workspaceAssetRoot } from './workspace-brand';
 
@@ -124,7 +125,7 @@ body > footer { border-top: 1px solid var(--line); padding: 1.1rem 4vw; }
 }
 `;
 
-export const style = sharedStyle + `
+export const style = sharedStyle + listingEditorStyle + `
 body { overflow-wrap: anywhere; }
 body > header { max-width: 90rem; margin-inline: auto; gap: .35rem clamp(1rem,3vw,3rem); }
 .brand-logo, .brand-logo img { width: 8rem; }

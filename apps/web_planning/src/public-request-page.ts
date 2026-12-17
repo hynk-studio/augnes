@@ -1,6 +1,8 @@
 import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
-import type { PublicRequestView } from './public-requests';
+import type { PresentedRequest as PublicRequestView } from './public-project';
+import { projectResources, sharedPageMeta } from './public-project-page';
+import { navigationPolicy, staticNavigation } from './public-navigation';
 import { escape } from './page';
 import { publicHeader, publicFooter, publicMeta } from './public-shell';
 
@@ -31,15 +33,22 @@ function requestState(value: PublicRequestView): string {
 function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:boolean):string {
   const canExplore = recipient || !!env && directoryEnabled(env);
   const details=value.available?value:null;
+  const project=details?.project;
+  const resources=project ? projectResources(project.resources,project.result_url) : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   ${publicMeta}<title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
+  ${env && details?sharedPageMeta(env,'/public-requests/'+value.id,details.summary.title,details.summary.purpose):''}
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
   <link rel="stylesheet" href="/assets/augnes/workspace-v2.css">
   </head><body class="public-page">${publicHeader({env,canExplore,recipient})}<main id="main" tabindex="-1" class="public-record public-request">
-  ${canExplore ? '<p><a href="/explore?open=1">Open questions</a> / Request</p>' : ''}
-  ${details?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
+  ${canExplore ? `<nav class="project-path" aria-label="Request navigation">
+    <a data-back-to-results hidden href="/explore?open=1">Back to results</a>
+    <a href="/explore?open=1">Open questions</a>
+    ${project?`<a href="${project.project_url}">${escape(project.name)} · Project overview</a>`:''}</nav>` : ''}
+  ${details && project?.name!==details.summary.project?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
   <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
   <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
+    ${resources ? '<a href="#request-materials">Evidence and results</a>' : ''}
     ${details ? '<a href="#request-terms">Return terms</a>' : ''}
     ${details?.intake ? '<a href="#request-apply">How to apply</a>' : ''}
     ${details?.intake?.agent ? '<a href="#no-email">Without email</a>' : ''}</p>
@@ -49,10 +58,12 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
   <h2 id="public-evidence">${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
-  <p class="record-context">The owner selected this summary. Check the original evidence separately. The reference below identifies the request.</p>
-  <p class="record-binding"><a href="#request-source">Inspect source revision ${details.source.request.revision}</a></p></section>
+  <p class="record-context">The owner selected this summary.${resources?' See the linked materials below.':' Check the original evidence separately.'}</p></section>
   <aside class="record-annotation" aria-labelledby="request-need"><h2 id="request-need">${summaryLabels.need}</h2>
   <p class="note-text">${escape(details.summary.need)}</p><h3>${summaryLabels.reason}</h3><p class="note-text">${escape(details.summary.reason)}</p></aside></div>
+  ${project && resources?`<section id="request-materials" class="project-section" tabindex="-1">
+    <div><h2>Evidence and results</h2><p class="hint">Current project links, selected by the owner. Check each source for reuse terms.</p>
+    <a href="${project.project_url}">Explore ${escape(project.name)}</a></div>${resources}</section>`:''}
   <section class="record-handoff" id="request-terms" tabindex="-1"><h2>${summaryLabels.expected_return}</h2><p class="note-text">${escape(details.summary.expected_return)}</p>
   <h3>${summaryLabels.checking_use}</h3><p class="note-text">${escape(details.summary.checking_use)}</p>
   <p>Publication ends <time>${escape(new Date(details.expires).toISOString())}</time>.</p>
@@ -86,7 +97,9 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     <a href="/connect#resume/research">Find my contributions</a></div>`:''}`
       : '<p>This route covers offers only. A research review is unavailable here.</p>'}
     <p><a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a> · <a href="/public-requests/${escape(value.id)}.json">Offer endpoint and terms (JSON)</a></p>` : ''}` : ''}
-  </section><details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
+  </section>
+  <p class="record-binding"><a href="#request-source">Check request publication and revision ${details.source.request.revision}</a></p>
+  <details><summary>Publisher and request fingerprints</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
   <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>
   <p id="request-source" tabindex="-1">Source work <code>${escape(details.source.request.work_id)}</code>, revision ${details.source.request.revision}, fingerprint <code>${escape(details.source.request.fingerprint)}</code>.</p>
   <p>Published <time>${escape(details.source.published_at)}</time>. Public material fingerprint: <code>${escape(details.source.publication_fingerprint)}</code>.</p>
@@ -95,12 +108,12 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   '<p>The publication has ended or its source or response authority is unavailable. No selected material is served here. Contact the project through an independently known route. This URL grants no access.</p>'}
   <p><a href="/public-requests/${escape(value.id)}.json">Read the same public record as JSON</a></p>
   <p class="hint">Withdrawal stops this service from serving selected material. It cannot recall copies already shared.</p>
-  </main>${publicFooter()}</body></html>`;
+  </main>${publicFooter()}${project?staticNavigation:''}</body></html>`;
 }
 export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200,env?:Environment,recipient=false):Response {
   return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value,env,recipient),{
     status,headers:{...publicHeaders,...(machine||'error' in value?{'Content-Type':'application/json; charset=utf-8'}:
-      {'Content-Security-Policy':publicHeaders['Content-Security-Policy']+readerPolicy,
+      {'Content-Security-Policy':publicHeaders['Content-Security-Policy']+readerPolicy+(value.available && value.project?navigationPolicy:''),
        Link:`</public-requests/${value.id}.json>; rel="alternate"; type="application/json"`})},
   });
 }

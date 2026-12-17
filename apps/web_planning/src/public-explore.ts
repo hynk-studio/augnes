@@ -4,6 +4,8 @@ import { studyPath } from './agentic-review-site';
 import { directoryEnabled, requestOrigin, type Environment } from './access';
 import { fail, Refusal } from './contract';
 import { escape } from './page';
+import { projectDiscovery } from './public-project';
+import { sharedPageMeta } from './public-project-page';
 import { directoryQuery, readDirectory } from './project-directory';
 import { directoryItems, publicSearch } from './project-directory-page';
 import { featuredResearchExample, findPublicStudies, renderSpecimen, studySpecimen } from './public-research';
@@ -37,6 +39,7 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
   const directory=await exploreDirectory(env,params,recipient);
   return {
     schema:'augnes.public-explore.v1',query:params.get('q')??'',open_requests_only:open,
+    project_overview:directory?projectDiscovery:null,
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
     studies,specimen:reading?studySpecimen(reading):null,
     directory,
@@ -70,6 +73,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     : 'No results for this search';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   ${publicMeta}<title>Explore · Augnes</title><link rel="stylesheet" href="/auth/style.css">
+  ${sharedPageMeta(env,open?'/explore?open=1':'/explore',open?'Open questions':'Explore public work',
+    open?'Find public questions accepting contributions.':'Explore published studies and public projects on Augnes.')}
   <link rel="alternate" type="application/json" href="${machine}"></head>
   <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
   <main class="public-entry" id="main" tabindex="-1">

@@ -420,30 +420,120 @@ words in the public name, purpose and keywords. A complete name match comes
 first, followed by a partial name match. First listing date and stable public ID
 break ties. The form and links work with JavaScript disabled.
 
-An agent can read `GET /public-projects.json`, optionally with `q`, `open=1`
-and the returned `cursor`. The HTML route at `/public-projects` uses the same
-query and returns the same ordering. Each page holds up to 20 projects. Follow
-`result_url` for the selected material or `request_url` for an open request.
-Relative links resolve on the directory origin.
+Choose a project name in Explore, Open questions or the directory. Share
+`/public-projects/{id}`, using the public listing ID. The same address works
+for a project without a request, and across edits. Read the owner's overview,
+open a result or follow a history entry to its sources. Dated histories run
+oldest first. A sequence with missing dates follows the owner's order. The
+overview and the expanded last entry let a reader start with recent work.
 
-From your own project, open **Manage public listing**. Write the public name
-and purpose, optionally add keywords and a result link, and review the fields
-before choosing **Publish listing**. To invite contributions through the
-directory, select a public request from this project that accepts applications.
-You can open the listing form from a publication with that request already
-selected. Review the public fields and confirm the listing.
-Closing that intake removes the request link. The published result stays
-discoverable until you edit or withdraw the listing. Withdrawal takes effect
-on fresh HTML and JSON reads. If another session changes the listing, review
-its current contents and your unsaved edit before submitting again. Existing
-projects and link-only publications start unlisted.
+#### Read as an agent
 
-Owner clients use `GET /api/project-listing` with their selected project
-header to read `{revision,listing}`. A project-scoped CSRF-protected POST
-accepts that revision and an explicit listing with `name`, `purpose`,
-`keywords`, `result_url` and `publication_id`. Use an empty string for
-optional keywords, null for absent links and `listing: null` to withdraw.
-Reread the state after a lost acknowledgement.
+Start from the HTML alternate JSON link, `/public-entry.json` or
+`/explore.json`. On a site with a directory, `project_overview` describes
+the detail routes. `GET /public-projects.json` accepts `q`, `open=1` and
+the returned `cursor`. The HTML list uses the same ordering and limit of
+20 projects. Resolve relative links on the origin that served the document.
+
+1. Follow `project_json_url` on a card or on a public request's `project`.
+   `GET /public-projects/{id}.json` returns `augnes.public-project.v1`.
+   Read `purpose`, `goal`, `status`, `highlight`, `uncertainty` and
+   `next_question` alongside `history`. Match a step's `resources` to the
+   page's resource IDs. Follow the public URL, checking its format, version,
+   access directions and terms. Empty fields mean the owner supplied no
+   information. A link alone conveys no license. The service does not fetch
+   the material or certify the claims.
+2. Check `request_status` (`open`, `none_listed` or `unavailable`).
+   When open, follow `open_request.request_json_url` for the latest terms.
+   Cards retain `open_question` (the full work requested) and add the shorter
+   `request_title`. The brief's `project` gives direct results, resources,
+   the project address and `return_routes`. This live association can change
+   independently of the brief's publication fingerprint. Save the listing
+   revision and source edition or digest when reporting what you read.
+3. Read `expected_return`, `checking_use` and `intake` before making an
+   offer. `return_routes` distinguishes a personal grant after approval from
+   an eligible registration's offer or permitted text review. A null `reply`
+   means there is no designated reply link. A listing grants no access to
+   private files. Check `next_actions` and the installation's `/connect` and
+   `/assistant-connections.json` when available. Existing WebMCP, MCP and file
+   handoff routes retain their own sign-in, consent and scope checks.
+
+#### Select what visitors see
+
+Open **Manage public listing** in your project. Write a name and one sentence
+about the project. Add a question, key result, limitations and next step as
+needed. **Use a goal from saved work** copies only the chosen text into the
+draft or a new history entry. Review that copy for private details. It stays
+separate from later private edits. Add a source once, link it to the relevant
+steps and optionally use it as the main result. Prefer a versioned URL or
+a link into the app. Give directions when only a landing page is available.
+
+Choose a request from **Manage public requests** or paste its link. Use
+**Preview as a visitor** to check the proposed page privately, then publish or
+update it. Without scripts, each preview makes room for another resource and
+history entry. Use the address on the saved listing as a link back from an
+external app. Existing listings immediately show the original introduction,
+any result and any currently accepting request. No private history is inferred.
+
+Closing intake or reaching capacity removes the association from fresh
+public reads. A separately published brief follows its own access, expiry
+and withdrawal rules. Revoking it leaves the listing and its selected
+materials in place. Withdrawing the listing removes the card, request
+association and both detail routes (404). Previously acquired copies and
+external sites remain outside the service. The directory, project and request
+retain `no-store` and `noindex, nofollow`. Canonical and sharing metadata
+omit search terms, cursors and campaign parameters.
+
+#### Owner API and compatibility
+
+Read `GET /api/project-listing` with the selected project header. The
+CSRF-protected POST takes `{revision,listing}`. Use `listing: null` to
+withdraw. Reread after an uncertain response. Resolve a revision conflict
+against the current selection before saving again.
+
+- Keep `name`, `purpose`, `keywords`, `result_url` and `publication_id`.
+  Use an empty string for absent keywords and null for absent links. Omitting
+  `overview` preserves an existing selection. Explicit `overview: null`
+  removes it.
+- A complete `overview` has text fields `goal`, `background`, `status`,
+  `highlight`, `uncertainty` and `next_question`, plus `history` and
+  `resources` arrays. Use empty strings and arrays for absent content.
+- Each resource has a unique local `id` (`r1` through `r9999`), `label`,
+  `kind` (`result`, `app`, `evidence`, `data`, `reproduction`, `document` or
+  `reference`), public `url`, `format`, `version`, `terms` and `directions`.
+  Use public HTTPS or an allowed Augnes study. Each history entry has a
+  `title`, optional ISO calendar `date` (or empty string), `question`, `work`,
+  `observation`, `decision`, `limits`, `next_question` and `resources` (an
+  array of distinct local resource IDs).
+- Up to 16 entries and 16 resources fit within 28,000 canonical UTF-8 bytes
+  for the listing and 32,768 bytes for the JSON request. Text has a
+  500-character ceiling, reduced to 160 for status, 120 for titles, names
+  and labels, 80 for format and version, and 240 for keywords. Links have a
+  1,000-character ceiling. The server supplies `updated_at` on changed
+  selections. Legacy rows report null until changed. `listed_at` retains
+  the first listing time.
+
+#### Rollout and recovery
+
+The existing listing material stores the optional overview and edit time.
+There is no new D1 migration, backfill or storage entitlement. Older readers
+require the original five fields. Before enabling writes, pause listing edits
+on all ingresses, retain a recoverable snapshot, update every Worker sharing
+the directory and verify old cards, detail links, applications and withdrawal
+on an isolated copy. Resume edits only after all readers understand the
+expanded shape. Check both the current and any legacy public host.
+
+Before any new-format writes, the prior release can read the original rows.
+Afterwards, keep a compatible reader during recovery. If a full downgrade is
+required, pause writers again, preserve the affected rows and first rehearse
+on a copy. With separate data-change authorization, project active material
+to the five original fields under the same owner, listing ID, exact material
+and revision checks, incrementing the revision. Preserve search keys and
+listing dates. Stop on any mismatch or lifecycle refusal. Verify the old
+directory, selected requests and result links before switching readers.
+To restore, upgrade readers first and restore saved material only for
+unchanged, still-listed, authorized rows, advancing revisions again. Never
+revive a withdrawal or overwrite an intervening edit.
 
 The existing migration owner applies `0015_public_project_directory.sql` and
 the operator enables `PUBLIC_PROJECT_DIRECTORY_MODE=owner-listed-v1` on the

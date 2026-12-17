@@ -191,7 +191,12 @@ export async function checkApplicationRaces({server, owner, seed, applicantClien
   const atCapacity = await publicRead(brief + '.json');
   assert.equal(atCapacity.intake, undefined);
   assert.deepEqual(atCapacity.intake_at_capacity, {status_url: before.intake.url});
-  const {intake, ...unchanged} = before;
+  const {intake, project, ...unchanged} = before;
+  assert.equal(project.name,listing.name);
+  assert.equal(atCapacity.project,undefined, 'a closed listing association must not extend the frozen brief');
+  const retained=await publicRead(project.project_json_url);
+  assert.equal(retained.open_request,null);
+  assert.equal(retained.name,listing.name);
   assert.deepEqual(atCapacity, {...unchanged, observed_at: atCapacity.observed_at, intake_at_capacity: {status_url: intake.url}});
   const html = await publicRead(brief);
   assert(html.includes(`href="${before.intake.url}">Check my application</a>`));

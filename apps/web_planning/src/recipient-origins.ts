@@ -47,6 +47,12 @@ export function recipientEnvironmentForOrigin(bindings: RecipientEnvironment, or
   return origin === primary ? pair.primary : pair.legacy;
 }
 
+// Public readers keep local links on the origin they visited. Shared
+// metadata on a configured former host points to the primary site.
+export function publicOrigin(env:RoutedOrigin) {
+  return env[recipientHosts]?.primary ?? env.APP_ORIGIN;
+}
+
 export function isProjectSiteOrigin(env: RoutedOrigin & PublicOrigins, origin: string) {
   const hosts = env[recipientHosts];
   if (origin === env.APP_ORIGIN || origin === env.PUBLIC_RECIPIENT_ORIGIN || origin === env.PUBLIC_PROJECT_REQUEST_ORIGIN ||

@@ -99,10 +99,11 @@ function material(p:Publication):Material {
   workRef(m.request);binding(m.expected);summary(m.summary);
   return m as Material;
 }
-// Directory cards reuse only the already disclosed question, with the same
+// Directory cards reuse the published title and required work, with the same
 // material and privacy validation as the public request page.
 export function publicQuestion(p:Publication) {
-  return material(p).summary.need;
+  const {title,need}=material(p).summary;
+  return {request_title:title,open_question:need};
 }
 function ownerView(s:Access,p:Publication) {
   const m=material(p);
