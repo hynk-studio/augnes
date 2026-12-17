@@ -5,18 +5,19 @@ import { z } from 'zod';
 import { HostError, openAgentConnection } from './agent-host-connection.mjs';
 import { projectReceipt, projectTools } from './agent-host-projects.mjs';
 import { researchTools } from './agent-host-research.mjs';
+import { withdrawalTools } from './agent-host-withdrawal.mjs';
 
 // Private child process, separate from the public App and the file reviewer.
 const connection = await openAgentConnection().catch(() => {
-  console.error('Check --origin, --issuer, --registration, the access token audience and scopes, consent options and evidence files.');
+  console.error('Check --origin, --issuer, --registration, the access token audience and scopes, profile options and evidence files.');
   process.exit(1);
 });
 const server = new McpServer({ name: 'augnes-independent-agent', version: '1.0.0' });
 const text = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
-function tool(name, description, fields, handle, writes = false) {
+function tool(name, description, fields, handle, writes = false, destructive = false) {
   server.registerTool(name, {
     description, inputSchema: z.object(fields).strict(),
-    annotations: { readOnlyHint: !writes, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    annotations: { readOnlyHint: !writes, destructiveHint: destructive, idempotentHint: true, openWorldHint: true },
   }, async args => {
     try { return text(await handle(args)); }
     catch (error) {
@@ -51,9 +52,10 @@ function prepare(kind, path, body, matches) {
   const confirmation = remember('operation', { path, input, matches, key });
   return { outcome: 'preview', kind, target: connection.resource + path, confirmation, input };
 }
-const register = connection.values.projects ? projectTools : researchTools;
+const closing = connection.values['withdraw-application'];
+const register = closing ? withdrawalTools : connection.values.projects ? projectTools : researchTools;
 register({ ...connection, tool, remember, lookup, reference, prepare });
-if (connection.values.write) tool('confirm_operation',
+if (connection.values.write && !closing) tool('confirm_operation',
   'Save only a reviewed preview. Copy its confirmation exactly. Keep the full input and operation ID. After response loss, reopen history before any retry.',
   { confirmation: reference, ...(connection.values.projects ? {
     view: z.enum(['full', 'receipt']).optional().describe('Choose receipt for a short acknowledgement without revision content.'),

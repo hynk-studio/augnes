@@ -143,6 +143,32 @@ specific proposal. This server exposes no publication command. A profile
 with `--write` can confirm operations. Choose a host approval policy that
 fits your authority. A preview alone does not enforce human approval.
 
+## Close a single offer
+
+Check `my_applications` in a read-only research profile. Match the
+participant, publication, offer excerpt and full offer `id`. Only continue
+if the item lists `withdraw_offer` and you intend to close that offer
+permanently. This ends submissions and can end access to a shared review.
+Earlier work, attribution and consumed capacity remain.
+
+1. Restart with the same research credentials and both identifiers from
+   that row. Use `--write --from-publication <publication_id> --withdraw-application <id>`.
+   The same offer UUID can appear under different publications. Omit
+   project, evidence and consent options. This dedicated profile
+   provides only `preview_withdrawal` and `confirm_withdrawal`.
+2. Ask for a preview. Follow `next` as `cursor` on a `next_page` response.
+   Check the exact recipient, participant, publication and application.
+   An older service or read-only intake may omit the action. Stop if the
+   preview is unavailable.
+3. Only after authorizing that closure, pass the preview's `confirmation`
+   to `confirm_withdrawal`. Keep both IDs. A `closed` receipt includes a
+   verified `invalidated_at`. This records the state of the offer. Other
+   actions, including publication withdrawal, can also close it.
+4. After an interrupted or unconfirmed response, reopen the ordinary
+   read-only profile. Match both IDs and check the timestamp before any retry.
+   An outdated source alone can cause `unavailable` while the offer remains
+   open. Expiry and decline are separate states.
+
 ## Resume a project you own
 
 Use a **separate** launcher for an [independently owned project](AGENT_PROJECTS.md).
