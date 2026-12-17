@@ -95,7 +95,20 @@ async function browser(root) {
     };
     const commands = async key => {
       await fill(page, {'#host':key});
-      return page.eval('Array.from(document.querySelectorAll(".setup-step pre"), el => el.textContent)');
+      return page.eval('Array.from(document.querySelectorAll("#instructions pre"), el => el.textContent)');
+    };
+    const resume = async (task, prompt, check) => {
+      await fill(page, {'#return-task':task});
+      const value = await readText(page, '#return-instructions pre');
+      assert.match(value, prompt);
+      assert.match(value, /use read tools only/);
+      assert.match(value, /Do not submit, retry or publish/);
+      assert.match(await readText(page, '#return-instructions ul'), check);
+      assert(!value.includes(origin) && !value.includes(palmer.id) && !value.includes(watch.id));
+      const count = requests.length;
+      await click(page, '#return-instructions button');
+      assert.equal(await page.eval('copies.at(-1)'), value);
+      assert.equal(requests.length, count);
     };
     const grid = async selector => {
       for (const width of [320,390,1360]) {
@@ -119,7 +132,7 @@ async function browser(root) {
     const catalog = '/assistant-connections.json';
     const meta = '/.well-known/oauth-protected-resource/api/agent-';
     await go('/');
-    await grid('.entry-intro .public-actions a');
+    await grid('.entry-intro .public-actions a, .entry-return a');
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
     await grid('.context-note .action-link, .search-line button');
@@ -161,11 +174,14 @@ async function browser(root) {
     assert.deepEqual(await page.eval('copies'),expected);
     assert(!expected.join('').includes(origin) && !expected.join('').includes(palmer.id));
     assert(!await page.eval('document.querySelector("main input, main textarea, main form") !== null'));
-    for (const skin of ['light','ink','blue']) {
+    const appearance = async skin => {
       await click(page,'.appearance-button');
       await click(page,'.appearance-dialog input[value="' + skin + '"]');
       await click(page,'.appearance-dialog button');
       await ready(page, 'document.documentElement.dataset.skin === "' + skin + '" && !document.querySelector("dialog")',skin);
+    };
+    for (const skin of ['light','ink','blue']) {
+      await appearance(skin);
       await grid('.connection-paths a, #host, .setup-step button');
     }
 
@@ -181,18 +197,79 @@ async function browser(root) {
     await checkRoute('#account','Open account overview');
     assert(await page.eval('document.querySelector("#host-setup").hidden'));
     await checkRoute('#research','Search all open questions');
+    // Existing work remains reachable without a current listing, a private
+    // browser sign-in or an identity passed in the URL.
+    await go('/');
+    const returning = requests.length;
+    await click(page, '.entry-return a[href="/connect#resume"]');
+    await ready(page, 'document.querySelector("#return-task")?.checkVisibility()', 'resume from home');
+    assert.deepEqual(requests.slice(returning).filter(r => r.includes('.json') || r.startsWith(meta)),
+      ['/public-entry.json',catalog,meta + 'applications']);
+    await resume('Decisions and next questions', /my_applications.*read_research/, /recheck_required.*inspect_follow_up/s);
+    await resume('Missing research receipt', /operation_id.*unconfirmed/, /original input/);
+    await resume('Changed client or author', /participant_id.*authentication/, /different author.*digest/s);
+    await resume('Short or missing history', /continue_with.*page_mismatch/, /index_window.restart.*remaining_bytes/s);
+    await page.eval('navigator.clipboard.writeText = async () => { throw new Error("copy denied") }');
+    await click(page, '#return-instructions button');
+    await ready(page, 'document.activeElement.matches("#return-instructions pre") && window.getSelection().toString() === document.activeElement.textContent', 'manual copy fallback');
+    await page.eval('navigator.clipboard.writeText = async value => copies.push(value)');
+    const pinned = await commands('pi');
+    assert(!pinned.join('').includes('--write'));
+    assert.match(await readText(page, '#instructions'), /--participant/);
+    for (const skin of ['light','ink','blue']) {
+      await appearance(skin);
+      await grid('.connection-mode a, .connection-paths a, #return-task, #return-instructions button, #return-instructions summary');
+    }
+    await click(page,'.connection-paths a[href="#resume/projects"]');
+    await ready(page, 'document.querySelector("#return-task").value === "Current plan and next steps"', 'projects');
+    assert.equal(await page.eval('document.activeElement.id'), 'route-title');
+    await resume('Current plan and next steps', /my_projects.*read_project.*resume.next_steps/, /list_project_work/);
+    await resume('Missing project receipt', /request_key.*receipt/, /offset.*limit/);
+    await resume('Earlier revisions', /project_history.*next_offset/, /full revisions/);
+    await click(page, '#return-instructions summary');
+    assert.match(await readText(page, '#return-instructions details'), /can_create_project/);
+    await grid('#return-task, #return-instructions button, #return-instructions summary');
+    await click(page, '#setup-link');
+    await ready(page,'location.hash === "#projects" && document.querySelector("#host").checkVisibility()', 'project setup');
+    assert(await page.eval('document.querySelector("#return-guide").hidden && !document.querySelector("#return-instructions pre")'));
+    await checkRoute('#resume/files', 'Local file tools');
+    await resume('Compare a saved return', /list_file_requests.*with_original.*read_exchange_text/, /new request/);
+    await resume('Missing file receipt', /lookup_file_return.*request_key/, /cleanup failed/);
+    await resume('What did my preview share?', /Do not run a comparison/, /preview-edit.*check_only.*full edited file/s);
+    await grid('#return-task, #return-instructions button, #host');
+    await checkRoute('#resume/account','Manage assistant connections');
+    assert(await page.eval('!!document.querySelector(\'#connection-brief a[href="/account/overview"]\') && document.querySelector("#return-guide").hidden'));
     await fixture.selected();
     assert(!Object.hasOwn((await fixture.visit(publication + '.json')).intake.agent, 'first_connection'));
     await checkRoute(research,'Only the registration selected');
+    await checkRoute('#resume/research','original registration');
+    assert(await page.eval('document.querySelector("#return-task").checkVisibility()'));
     await configure('paused');
     await checkRoute('#projects','Existing owners');
     assert.match(await readText(page, '#connection-options'), /Save a revision/);
     await checkRoute(research,'New registrations are paused');
+    for (const task of ['projects','research']) {
+      await checkRoute('#resume/' + task, 'Check the issuer');
+      await click(page, '#return-instructions summary');
+      const current = await readText(page, '#return-instructions details');
+      assert.match(await readText(page, '#connection-brief'), /paused/);
+      assert.match(current, task === 'projects' ? /save in the current actions/ : /submit_result/);
+      assert.doesNotMatch(current, /can_create_project/);
+    }
     await configure('read_only');
     await checkRoute('#projects','Read only');
     assert.doesNotMatch(await readText(page,'#connection-options'), /Save a revision|start a project/);
     await checkRoute(research,'not accepting independent offers');
     assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    for (const task of ['projects','research']) {
+      await checkRoute('#resume/' + task, 'Check the issuer');
+      await click(page, '#return-instructions summary');
+      assert.match(await readText(page, '#return-instructions details'), /Read only/);
+      assert.doesNotMatch(await page.eval('document.querySelector("#return-guide").textContent'),
+        /save in the current actions|can_create_project|submit_result/);
+      assert(!(await commands('hermes')).join('').includes('--write'));
+      assert.doesNotMatch(await page.eval('document.querySelector("#instructions").textContent'), /--write/);
+    }
 
     // Simulate skew between two reads, a missing capability, and a failed
     // metadata response without changing production settings or the database.
@@ -200,14 +277,32 @@ async function browser(root) {
     const mutate = (path, edit) => (route, response) => {
       if (route === path) return response.json().then(data => Response.json(edit(data)));
     };
+    change = mutate(publication + '.json', data => {
+      data.intake.agent.first_connection = false;
+      return data;
+    });
+    await checkRoute(research, 'No new place is confirmed');
+    assert.doesNotMatch(await readText(page, '#connection-options'), /New registrations can request/);
+    change = mutate(meta + 'projects', data => ({...data, first_connection:false}));
+    await checkRoute('#projects', 'No new owner place is confirmed');
+    await click(page, '#connection-options details:last-child summary');
+    assert.match(await readText(page, '#connection-options details:last-child'), /unobserved.*Unchecked until you authenticate/s);
     change = mutate(catalog, data => {
       const p = data.profiles.find(p => p.authority === 'independent_project_owner');
       data.profiles.push({...p, availability:'source_declaration'}, {...p,authority_scope:'account'});
       delete p.operations.resume_work;
       return data;
     });
-    await checkRoute('#projects', 'no matching independent project route');
+    await checkRoute('#resume/projects', 'no matching independent project route');
     assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    change = mutate(catalog, data => {
+      const p = data.profiles.find(p => p.authority_scope === 'own_offers');
+      data.profiles.push({...p, availability:'source_declaration'}, {...p,authority_scope:'account'});
+      delete p.operations.read_feedback;
+      return data;
+    });
+    await checkRoute('#resume/research', 'No matching research profile');
+    assert(await page.eval('document.querySelector("#return-guide").hidden && !document.querySelector("#return-instructions button")'));
     change = pathname => pathname === meta + 'projects' ? new Response(null,{status:503}) : undefined;
     await checkRoute('#files','private task setup');
     await go('/connect#projects');

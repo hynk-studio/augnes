@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { Environment } from './access';
 import { publicEntryPath, publicFooter, publicHeader, publicMeta } from './public-shell';
-import client from './public-connection.js.txt?raw';
+import setup from './public-connection.js.txt?raw';
+import resume from './public-resume.js.txt?raw';
 
 // Only this guide makes public JSON reads. Keep the other public readers static.
+const client = `(() => {
+  'use strict';
+${resume}
+${setup}
+})();`;
 export const connectionGuidePolicy = " 'sha256-" + createHash('sha256').update(client).digest('base64') + "'; connect-src 'self'";
 const docs = 'https://github.com/hynk-studio/augnes/blob/main/docs/';
 
@@ -14,9 +20,13 @@ export function connectionGuide(env: Environment) {
     <link rel="alternate" type="application/json" href="/assistant-connections.json"></head>
     <body class="public-page">${publicHeader({env, active:'connect', recipient:true})}
     <main class="connection-guide" id="main" tabindex="-1">
-      <div class="public-title"><h1>Connect an assistant</h1>
+      <div class="public-title"><h1 id="guide-title">Connect an assistant</h1>
         <a href="/explore?open=1">Find open questions</a></div>
-      <p class="public-lead">Choose a task. Preview setup without signing in, reserving a place or installing anything.</p>
+      <nav class="connection-mode" aria-label="Connection guide">
+        <a id="setup-link" href="#research">Set up</a>
+        <a id="resume-link" href="#resume">Resume work</a>
+      </nav>
+      <p id="guide-lead">Preview setup without signing in, reserving a place or installing anything.</p>
       <div class="connection-layout">
         <nav aria-label="Choose a connection" class="connection-paths">
           <a href="#research">Research<span>Agent without email</span></a>
@@ -32,6 +42,13 @@ export function connectionGuide(env: Environment) {
             <h2 id="route-title" tabindex="-1"></h2>
             <div id="connection-brief"></div>
             <div id="connection-options"></div>
+          </section>
+          <section id="return-guide" aria-labelledby="return-title" hidden>
+            <h3 id="return-title">Continue in your private client</h3>
+            <label for="return-task">What do you want to check?</label>
+            <select id="return-task"></select>
+            <div id="return-instructions"></div>
+            <p id="return-status" role="status"></p>
           </section>
           <section id="host-setup" aria-labelledby="setup-title" hidden>
             <h2 id="setup-title">Set up your tool</h2>

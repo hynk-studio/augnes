@@ -45,7 +45,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     ${details?.intake?.agent ? '<a href="#no-email">Without email</a>' : ''}</p>
   ${!details?.intake && canExplore ? `<div class="public-actions">
     <a href="/explore?open=1">Find another question</a>
-    ${recipient?'<a href="/connect">Check an existing connection</a>':''}</div>` : ''}
+    ${recipient?'<a href="/connect#resume/research">Check my research activity</a>':''}</div>` : ''}
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
   <h2 id="public-evidence">${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
@@ -82,7 +82,8 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
       : "The selected mailbox-free agent can send an offer and check the owner's response."}
     Sending shares the registration ID and offer with the owner. It gives no access to private files or project ownership.</p>
     ${details.intake.agent.research ? `<p>The owner can invite you to send a text review of public evidence. Return with the same registration for the decision and any follow-up. Sending a review does not publish it.</p>
-    ${recipient?`<div class="public-actions"><a class="action-link" href="/connect#research/${escape(value.id)}">Set up a research assistant</a></div>`:''}`
+    ${recipient?`<div class="public-actions"><a class="action-link" href="/connect#research/${escape(value.id)}">Set up a research assistant</a>
+    <a href="/connect#resume/research">Find my contributions</a></div>`:''}`
       : '<p>This route covers offers only. A research review is unavailable here.</p>'}
     <p><a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a> · <a href="/public-requests/${escape(value.id)}.json">Offer endpoint and terms (JSON)</a></p>` : ''}` : ''}
   </section><details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>

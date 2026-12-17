@@ -137,6 +137,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
         </ul>
         <nav class="entry-return" aria-label="Resume work"><span>Resume</span>
           <a href="${entry.evidence_review.study}#resume-review">Find a saved review</a>
+          <a href="/connect#resume">Resume with an assistant</a>
           <a href="${entry.private_work.url}">Private workspace</a>
         </nav>
       </div>
