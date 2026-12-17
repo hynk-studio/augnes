@@ -4,7 +4,7 @@ import { checkOwnerReview } from './web-planning-agent-review-checks.mjs';
 import { randomUUID } from 'node:crypto';
 import { researchFixture, independent, successor, collection, op, grant, feedback } from './web-planning-agent-research-fixture.mjs';
 import { advanceOwnerClock, ownerFixture, openProject, projects, offerFor } from './web-planning-agent-owner-fixture.mjs';
-import { headBinding, reference } from '../apps/web_planning/src/contract.ts';
+import { headBinding, reference, selectedWorkSourceInput } from '../apps/web_planning/src/contract.ts';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
 import { reviewDroughtSentences } from '../apps/web_planning/src/news-watch-drought.ts';
 import { sha256 } from '../apps/web_planning/src/agentic-review-data.mjs';
@@ -378,6 +378,27 @@ try {
   assert.equal(page2.publications.length,2);
   assert.equal(page2.next,null);
   console.log('Separate capacity fixture retained 12 closed rounds, one concurrent winner and 20 intake events.');
+  // The scoped review has ended. Start separate work using only the
+  // published observation. The prior analysis stays in its original thread.
+  assert.equal((await agent(third,clock)(research)).predecessor,null);
+  const credited=(await returning(research)).events[1];
+  assert.equal(credited.result_digest,digest);
+  assert.equal(credited.successor_consent,true);
+  assert.equal(credited.publication_consent,false);
+  const successorOwner=owner(third,clock);
+  const separate=await successorOwner(projects,{...openProject('Independent observation'),...study,
+    evidence:{text:facts[0].result,source:early.source_url}});
+  assert.equal(separate.subject.participant_id,fresh.subject.participant_id);
+  assert.notEqual(separate.project.project_id,first.project.project_id);
+  assert.deepEqual(separate.saved.sources.map(selectedWorkSourceInput).filter(n=>n.provenance==='imported_unverified'),
+    [{label:'Unclassified / needs review',text:facts[0].result,source:early.source_url,
+      provenance:'imported_unverified',observed_at:null}]);
+  for (const privateValue of [digest,contributor,offer.offer,first.project.project_id,first.saved.fingerprint])
+    assert(!JSON.stringify(separate.saved).includes(privateValue));
+  await successorOwner(project,undefined,404);
+  await nextOwner(projects+'/'+separate.project.project_id,undefined,404);
+  assert.equal((await returning(research)).result_attribution.participant_id,contributor);
+  console.log('Separate project from a public observation after permission expiry. Original attribution and sharing choices retained.');
   fixture.check();
 } finally { await server.close(); }
 

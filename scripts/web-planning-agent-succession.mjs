@@ -5,6 +5,9 @@ import { ownerFixture, openProject, projects, origin, issuer, plan, advanceOwner
 import { rebuildBetaUsage } from './web-planning-beta-reconcile.mjs';
 import { headBinding, reference, makeRevision, normalizePayload } from '../apps/web_planning/src/contract.ts';
 import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
+import { createContinuation } from '../apps/web_planning/src/continuation.ts';
+import { digestBytes } from '../apps/web_planning/src/files.ts';
+import { inspectAgentCustody } from './web-planning-agent-custody.mjs';
 import { append } from '../apps/web_planning/src/store.ts';
 
 const root=process.env.AUGNES_CANONICAL_TEMP_ROOT;
@@ -102,8 +105,13 @@ try {
   assert.equal((await c(transfers)).transfers[0].state,'expired');
   await c(transfers,choice(past),409);
   // Even withdrawn public requests can carry another party's history.
-  await c(transfers,{...current(),project_id:separate.project.project_id,
+  const publicRefusal=await c(transfers,{...current(),project_id:separate.project.project_id,
     expected:reference(separate.saved),expected_version:publicArchive.lifecycle_version},409);
+  assert.deepEqual(publicRefusal,{error:'transfer_unavailable'});
+  const custody=()=>inspectAgentCustody(server.db,{workspace_id:first.project.workspace_id,
+    participant_id:separate.subject.participant_id,expected_version:1},[]);
+  assert.deepEqual((await custody()).checkpoint.exclusions,
+    [{project_id:separate.project.project_id,reasons:['public_request']}]);
   await a(transfers,{...current(),confirm:''},422);
   await a(transfers,{...current(),to_participant_id:from},409);
   await a(transfers,{...current(),expires:Date.now()+39*day},422);
@@ -267,6 +275,41 @@ try {
   const rows=await sql('SELECT count(*) AS n FROM web_planning_agent_research WHERE operation_id=?',decision.operation_id).first();
   assert.equal(rows.n,1);
   console.log('Review after transfer and restore returned the complete receipt on the first POST and replay.');
+  // A restored private portfolio can carry a disclosure from another
+  // project, even though the ordinary owner route only accepts text.
+  const mixed=await c(projects,openProject('Archived collaboration'));
+  const target=mixed.project.project_id, workspace=first.project.workspace_id;
+  const principal=ownerPrincipal(workspace,separate.subject.participant_id);
+  const store={...mixed.project,DB:server.db,env:await server.mf.getBindings(),
+    principalHash:principal,ownerHash:principal};
+  const bytes=Buffer.from('A second author supplied this table.');
+  const file={name:'sample.txt',role:'source',bytes:bytes.length,digest:digestBytes(bytes)};
+  const contribution={workspace_id:workspace,project_id:id,author_ref:first.project.author_ref,
+    request:reference(updated.saved),grant_id:randomUUID(),disclosure_fingerprint:digestBytes(bytes),
+    brief:'Check the selected table.',next_action:'Return a count.',expires:Date.now()+day,
+    files:[{index:0,original:{file,media_type:'text/plain'}}]};
+  const imported=makeRevision(store,randomUUID(),{revision:0,fingerprint:null},randomUUID(),
+    {...normalizePayload(store,mixed.saved.definition,[]),files:[file],contribution_request:contribution},
+    new Date(Date.now()+31*day).toISOString());
+  await append(store,[],imported,undefined,[{digest:file.digest,bytes:file.bytes,data:bytes.toString('base64')}]);
+  await createContinuation(store,mixed.saved.work_id,{workspace_id:workspace,project_id:target,
+    grant_id:randomUUID(),expected:headBinding(mixed.saved),recipient:'reviewer@example.test',
+    obligation:'Read the archived measurements.',expires:Date.now()+day,max_updates:0,confirm:'share-this-work-history'});
+  const later=await advanceOwnerClock(root,server,180);
+  await setup(later.code);
+  const original=owner(third,{scope,...later.clock});
+  const version=(await original(projects)).projects.find(p=>p.project_id===target).lifecycle_version;
+  const closed=await original(projects+'/'+target+'/archive',{archived:true,expected_version:version});
+  const affected=(await custody()).checkpoint.exclusions.find(p=>p.project_id===target);
+  assert.deepEqual(affected.reasons,['continuation','file','contribution']);
+  const previousState=await records();
+  const denied=await original(transfers,{...offer(180,closed.lifecycle_version),project_id:target,
+    expected:reference(mixed.saved),to_participant_id:from},409);
+  assert.deepEqual(denied,{error:'transfer_unavailable'});
+  assert.deepEqual(await records(),previousState);
+  await owner(independent,later.clock)(projects+'/'+target,undefined,404);
+  assert.deepEqual((await original(projects+'/'+target+'/works/'+imported.work_id)).head,imported);
+  console.log('Private inspection distinguished withdrawn publication, contribution, file and expired access. Transfers refused without revealing the reasons.');
   fixture.check();
   console.log('Eight retained outbound proposals, isolated standby prerequisite, shifted expiry, withdrawn public round exclusion, storage limit and missing replay guard.');
   console.log('Three distinct owners. Optional selected transfer, two recovery proofs, consent, revocation, stale control and archived version refusal.');

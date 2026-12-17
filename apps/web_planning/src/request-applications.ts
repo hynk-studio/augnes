@@ -1,5 +1,5 @@
 import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment } from './access';
-import { connectionMatch, requireCurrentToken } from './agent-connection';
+import { agentWriteGate, requireCurrentToken } from './agent-connection';
 import { mayOffer, roundLimit } from './agent-round-policy';
 import { ownerPrincipal } from './agent-project-policy';
 import { admitsRegistration, agentApplicantKey, agentOfferPolicy, researchAvailability, storedAgentRegistration } from './agent-offer-policy';
@@ -175,15 +175,14 @@ export async function withdrawAgentOffer(s:ApplicationSubject, input:Input) {
   await requireApplications(s);
   const ownerScope=await applicantProject(s);
   requireCurrentToken(agent.expiresAt);
+  const actor=agentWriteGate(s.env.WORKSPACE_ID,agent);
   await s.DB.prepare(`${publications} UPDATE web_planning_request_application AS a
     SET invalidated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
     WHERE a.publication_id=? AND a.application_id=? AND a.applicant_hash=? AND a.applicant_login=?
-      AND a.agent_participant_id=? AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now}
-      AND ${now}<? AND EXISTS(SELECT 1 FROM web_planning_agent_connection WHERE ${connectionMatch})
+      AND a.agent_participant_id=? AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now}${actor.sql}
       AND EXISTS(SELECT 1 FROM scoped p WHERE p.publication_id=a.publication_id
         AND p.material_fingerprint=a.material_fingerprint${ownerScope})`)
-    .bind(...publicationScopeValues(s.env),s.publicationId,id,s.principalHash,s.login,agent.participantId,
-      agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId).run();
+    .bind(...publicationScopeValues(s.env),s.publicationId,id,s.principalHash,s.login,agent.participantId,...actor.args).run();
   const saved=await readApplicant(s,ownerScope);
   if(saved.application_id!==id || !saved.invalidated_at)fail('application_unavailable',409);
   return applicantResult(s,saved);
@@ -261,8 +260,8 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
   const limited=agent && agentOfferPolicy(s.env)?.intake;
   const proof=agent?.registrationAtOffer;
   const attribution=agent ? ',agent_participant_id'+(proof?',agent_registration_at_offer':'') : '';
-  const binding=agent ? ` AND p.issuer_hash<>? AND ${now}<? AND EXISTS (
-    SELECT 1 FROM web_planning_agent_connection WHERE ${connectionMatch})` :
+  const actor=agentWriteGate(s.env.WORKSPACE_ID,agent);
+  const binding=agent ? ` AND p.issuer_hash<>?${actor.sql}` :
     " AND json_extract(p.material,'$.authentication')<>'registered_agent'";
   await s.DB.prepare(`${publications} INSERT INTO web_planning_request_application
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires${attribution})
@@ -271,7 +270,7 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
       AND ${capacity}${ownerScope}${binding}${limited ? ` AND ${lifetimeCapacity}` : ''} ON CONFLICT DO NOTHING`)
     .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),...(agent?[agent.participantId]:[]),...(proof?[proof]:[]),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash,
-      ...(agent ? [ownerPrincipal(s.env.WORKSPACE_ID,agent.participantId),agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId] : []),...(limited?[s.principalHash]:[])).run();
+      ...(agent ? [ownerPrincipal(s.env.WORKSPACE_ID,agent.participantId),...actor.args] : []),...(limited?[s.principalHash]:[])).run();
   if(agent)requireCurrentToken(agent.expiresAt);
   const saved=await readApplicant(s,ownerScope);
   if(!saved.application_id)fail('application_unavailable',409);
@@ -306,14 +305,15 @@ export async function configureIntake(s:Access,workId:string,pub:string,input:In
     const view=await readPublicRequest(s.env,pub);
     if(!view.available||view.status!=='active')fail('application_unavailable',409);
   }
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   const table=input.enabled?'live':'scoped';
   await s.DB.prepare(`${publications} INSERT INTO web_planning_intake_event(publication_id,version,operation_id,enabled)
     SELECT p.publication_id,?,?,? FROM ${table} p WHERE p.publication_id=? AND p.project_id=? AND p.work_id=?
     AND p.issuer_hash=? AND p.material_fingerprint=? AND
-    COALESCE((SELECT MAX(version) FROM web_planning_intake_event WHERE publication_id=p.publication_id),0)=?
+    COALESCE((SELECT MAX(version) FROM web_planning_intake_event WHERE publication_id=p.publication_id),0)=?${actor.sql}
     ON CONFLICT DO NOTHING`)
     .bind(...publicationScopeValues(s.env),input.expected_version+1,op,Number(input.enabled),pub,s.project_id,workId,
-      s.principalHash,publication.row.material_fingerprint,input.expected_version).run();
+      s.principalHash,publication.row.material_fingerprint,input.expected_version,...actor.args).run();
   const saved=await byOperation();if(!saved)fail('intake_changed',409);
   return reconcile(saved);
 }
@@ -362,12 +362,13 @@ export async function expressAgentInterest(s:Access,workId:string,pub:string,inp
   if(status(prior)!=='pending')fail('application_unavailable',409);
 
   // A receipt of interest can be read repeatedly and conveys no file authority.
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   await s.DB.prepare(`${publications} UPDATE web_planning_request_application AS a SET owner_interested=1
     WHERE a.publication_id=? AND a.application_id=? AND a.applicant_hash=? AND a.applicant_login=?
       AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now} AND a.owner_interested=0
       AND EXISTS(SELECT 1 FROM live p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
-        AND p.issuer_hash=? AND p.material_fingerprint=a.material_fingerprint AND ${betaPublicationOwner(await betaProjectBindings(s.DB))})`)
-    .bind(...publicationScopeValues(s.env),pub,id,prior.applicant_hash,prior.applicant_login,workId,s.project_id,s.principalHash).run();
+        AND p.issuer_hash=? AND p.material_fingerprint=a.material_fingerprint AND ${betaPublicationOwner(await betaProjectBindings(s.DB))})${actor.sql}`)
+    .bind(...publicationScopeValues(s.env),pub,id,prior.applicant_hash,prior.applicant_login,workId,s.project_id,s.principalHash,...actor.args).run();
   const saved=await ownerApplication(s,workId,pub,id);
   if(saved.owner_interested!==1)fail('application_unavailable',409);
   return ownerView(s.env,saved);
@@ -417,6 +418,7 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
   }
   const decision=approve?'approved':'declined',table=approve?'accepting':'live';
   const quota=approve?approvalQuotaCondition(s,prior):'1';
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   const update=s.DB.prepare(`${publications} UPDATE web_planning_request_application AS a
     SET decision=?,decision_operation_id=?,decision_fingerprint=?,grant_id=?
     WHERE a.publication_id=? AND a.application_id=? AND a.decision IS NULL AND a.invalidated_at IS NULL AND a.expires>${now}
@@ -424,9 +426,9 @@ export async function decideApplication(s:Access,workId:string,pub:string,input:
       AND NOT EXISTS(SELECT 1 FROM web_planning_request_application other WHERE other.publication_id=a.publication_id AND other.decision_operation_id=?)
       AND EXISTS(SELECT 1 FROM ${table} p WHERE p.publication_id=a.publication_id AND p.work_id=? AND p.project_id=?
         AND p.material_fingerprint=a.material_fingerprint AND p.material_fingerprint=? AND p.issuer_hash=?
-        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash AND ${quota}${approve?await applicantProject(s):''})`)
+        AND p.issuer_hash!=a.applicant_hash AND p.original_recipient IS NOT a.applicant_hash AND ${quota}${approve?await applicantProject(s):''})${actor.sql}`)
     .bind(...publicationScopeValues(s.env),decision,op,digest,grantId,pub,id,prior.applicant_hash,prior.applicant_login,
-      approve?input.expires:prior.expires,op,workId,s.project_id,publication.row.material_fingerprint,s.principalHash);
+      approve?input.expires:prior.expires,op,workId,s.project_id,publication.row.material_fingerprint,s.principalHash,...actor.args);
   if(approve && prepared) {
     // Only this decision can install this freshly generated grant ID. A losing
     // UPDATE inserts nothing. A failed grant INSERT rolls back the decision.

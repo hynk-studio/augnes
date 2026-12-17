@@ -1,7 +1,7 @@
 import type { Environment } from './access';
 import { confirmControl, type Control } from './agent-control';
 import { verifiedRegistration } from './agent-offer-http';
-import { agentApplicantKey, agentOfferPolicy, registrationId } from './agent-offer-policy';
+import { agentApplicantKey, agentOfferPolicy, registrationId, storedAgentRegistration } from './agent-offer-policy';
 import { canonical, exact, fail, Refusal, UUID } from './contract';
 import { readJsonBody } from './request-json';
 import { boundedDatabase } from './store';
@@ -57,8 +57,10 @@ export async function agentControlResponse(request:Request,env:Environment,url:U
         canonical(requested)!==canonical(change)) fail('agent_not_admitted',403);
     const auth=await verifiedRegistration(request,confirm==='accept'||confirm==='recover'?target:active,scope);
     const {issuer,registration_id,...common}=change;
+    const suspended=active.intake?.suspended??[];
+    const restricted=(key:string)=>suspended.includes(storedAgentRegistration(key)??'');
     const result=await confirmControl(boundedDatabase(env.DB),env.WORKSPACE_ID,
-      {...common,target_key:agentApplicantKey(issuer,registration_id)}, {key:auth.login,expiresAt:auth.expiresAt},confirm);
+      {...common,target_key:agentApplicantKey(issuer,registration_id)}, {key:auth.login,expiresAt:auth.expiresAt},confirm,restricted);
     return Response.json(result,{headers});
   } catch (error) {
     const status=error instanceof Refusal?error.status:503;

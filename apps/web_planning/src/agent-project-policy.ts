@@ -1,3 +1,4 @@
+import { agentWriteGate, type AgentAuthority } from './agent-connection';
 import type { Environment } from './access';
 import { agentOfferPolicy, agentOfferSchemaReady, registrationId, type AgentIntake } from './agent-offer-policy';
 import { authorLimit, configuredPolicy } from './beta-enrollment';
@@ -78,19 +79,16 @@ export async function projectAvailability(db: Database, policy: ProjectPolicy, w
   return {vacancy:!!row.vacancy, metered, transfers:!!row.transfers, transferReady:!!row.transfers && metered};
 }
 
-export type OwnerAdmission = {
-  participantId: string; login: string; expiresAt: number; policy: ProjectPolicy; releasedSeat?:boolean;
-};
+export type OwnerAdmission = AgentAuthority & {policy:ProjectPolicy; releasedSeat?:boolean};
 
 // First select one workspace mapping, then allocate its seat, portfolio and
 // revision in the same D1 transaction. Losing a race creates no empty seat.
 export function ownerAdmission(db: Database, workspace: string, principal: string, project: string, grant: OwnerAdmission) {
-  const {participantId, login, expiresAt, policy} = grant;
+  const {participantId,policy}=grant;
+  const gate=agentWriteGate(workspace,grant);
   const candidate = 'workspace_id=? AND project_id=? AND owner_login_hash=?';
   return {
-    predicate:`EXISTS (SELECT 1 FROM web_planning_agent_connection WHERE workspace_id=?
-        AND participant_id=? AND connection_key=? AND (julianday('now')-2440587.5)*86400000<?)
-      AND ${configuredPolicy}
+    predicate:`${configuredPolicy}${gate.sql}
       AND (SELECT count(*) FROM web_planning_beta_portfolio WHERE workspace_id=? AND principal_hash=?)<?
       AND (EXISTS (SELECT 1 FROM web_planning_agent_owner JOIN web_planning_beta_projects
         USING(workspace_id,principal_hash) WHERE workspace_id=? AND participant_id=? AND principal_hash=?)
@@ -103,7 +101,7 @@ export function ownerAdmission(db: Database, workspace: string, principal: strin
         AND NOT EXISTS(SELECT 1 FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?)
         AND NOT EXISTS(SELECT 1 FROM web_planning_workspace WHERE workspace_id=? AND owner_login_hash=?)
         AND NOT EXISTS(SELECT 1 FROM web_planning_beta_portfolio WHERE workspace_id=? AND principal_hash=?)))`,
-    values:[workspace,participantId,login,expiresAt, workspace,principal,policy.max_projects,
+    values:[...gate.args,workspace,principal,policy.max_projects,
       workspace,participantId,principal,...(grant.releasedSeat?[workspace,participantId,principal]:[]), workspace,policy.seats,workspace,policy.max_owners,
       workspace,principal,workspace,principal,workspace,principal],
     statements:[

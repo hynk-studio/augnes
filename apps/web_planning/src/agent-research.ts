@@ -2,7 +2,7 @@ import { requireScope, type Access, type ApplicationSubject, type Environment } 
 import { collaborationMode, mayOffer } from './agent-round-policy';
 import { admitsRegistration, agentApplicantKey, agentOfferPolicy, researchAvailability, storedAgentRegistration } from './agent-offer-policy';
 import { controlSchema, credentialAtBinding } from './agent-control';
-import { requireCurrentToken } from './agent-connection';
+import { agentWriteGate, requireCurrentToken } from './agent-connection';
 import { canonical, canonicalBytes, fail, hash, type WorkRef } from './contract';
 import { ownerPublication, publications, publicationScopeValues, type listRegistrationApplications } from './request-applications';
 import { publicationHasCapacity } from './application-limits';
@@ -11,7 +11,7 @@ import { checkResearchStep, researchInput, researchLimit, researchPresets, resea
   type ResearchInput, type ResearchEvent } from './agent-research-contract';
 import type { Database } from './store';
 
-type Round = {expiresAt:number;fingerprint:string;availability:Awaited<ReturnType<typeof researchAvailability>>|undefined};
+type Round = {fingerprint:string;availability:Awaited<ReturnType<typeof researchAvailability>>|undefined};
 type Principal = {owner:Access;work:string;application:string;round?:Round} | {agent:ApplicationSubject};
 type Store = {DB:Database;env:Environment};
 type Thread = {
@@ -221,14 +221,13 @@ async function appendEvent(s:Store,t:AdmittedThread,who:Principal,events:Researc
   checkResearchStep(input,state);
   const result=input.kind==='result'? resultDigest(t,input):null;
   if (result && events.some(e=>e.kind==='result' && e.result_digest===result))fail('duplicate_result',409);
-  const values:(string|number)[]=[];
-  let gate='';
-  const expiry='agent' in who ? who.agent.agent!.expiresAt : who.round?.expiresAt;
-  if (expiry!==undefined) {
-    requireCurrentToken(expiry);
-    gate+=` AND ${now}<?`;
-    values.push(expiry);
-  }
+  const authority='agent' in who ? who.agent.agent : who.owner.agentAuthority;
+  if (!authority && ('agent' in who || who.round)) fail('agent_not_admitted',403);
+  const expiry=authority?.expiresAt;
+  if (expiry!==undefined) requireCurrentToken(expiry);
+  const actor=agentWriteGate(s.env.WORKSPACE_ID,authority);
+  const values=actor.args;
+  let gate=actor.sql;
   if ('agent' in who) gate+=` AND ${active}`;
   if (input.kind==='allow') {
     gate+=` AND ${active} AND ${intake}`;

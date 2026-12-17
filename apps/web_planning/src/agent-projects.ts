@@ -117,7 +117,7 @@ function scoped(s:Access, input:Body) {
 export async function projectRequest(env:Environment, grant:OwnerAdmission, path:string[], url:URL, body:Body|undefined,
   vacancy:boolean, metered:boolean, collaboration=false) {
   const {participantId,policy} = grant;
-  const entry = ownerEntry(env,participantId);
+  const entry = {...ownerEntry(env,participantId),agentAuthority:grant};
   const member = await membership(entry,participantId);
   if (!path.length) {
     if (body) return createPlan(entry,opening(body,participantId),{...grant,releasedSeat:member?.project_id===null});

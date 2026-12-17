@@ -1,3 +1,4 @@
+import type { AgentAuthority } from './agent-connection';
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { binding, canonical, exact, fail, FINGERPRINT, hash, UUID, type Binding, type Scope } from "./contract";
@@ -131,7 +132,7 @@ export function openRequestEnabled(env:Environment,publicRecipient:boolean) {
 // This context cannot be passed to a private work, project, or recipient reader.
 export interface ApplicationSubject {
   DB:Database; env:Environment; login:string; principalHash:string; publicationId:string;
-  agent?: { participantId:string; expiresAt:number; registrationAtOffer?:string };
+  agent?: AgentAuthority & {registrationAtOffer?:string};
 }
 export type ApplicantAccess = ApplicationSubject & {local:boolean; signout:string};
 

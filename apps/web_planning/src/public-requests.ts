@@ -1,3 +1,4 @@
+import { agentWriteGate } from './agent-connection';
 import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, workspaceConfigured, type Access, type Environment } from './access';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { acceptsAgentOffer, agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope,
@@ -189,6 +190,7 @@ export async function createPublicRequest(s:Access,id:string,input:Record<string
     if(m.expires>grant.expires) fail('invalid_public_request_expiry');
     grantFingerprint=grant.disclosure_fingerprint;
   }
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   const gate=round?roundGate(s,id,round):{sql:'',args:[]};
   const createdAt=new Date().toISOString();
   // Currentness, reply authority and erasure are checked by the committing SQL,
@@ -205,11 +207,11 @@ export async function createPublicRequest(s:Access,id:string,input:Record<string
       AND NOT EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND json_extract(envelope,'$.exchange.basis.fingerprint')=?)
       AND (? IS NULL OR EXISTS(SELECT 1 FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?
         AND disclosure_fingerprint=? AND revoked_at IS NULL AND expires>=? AND expires>${nowSql}))
-      AND ?>${nowSql}${gate.sql}
+      AND ?>${nowSql}${gate.sql}${actor.sql}
     ON CONFLICT DO NOTHING`).bind(publicationId,...scope(s),id,s.principalHash,grantId,grantFingerprint,encoded,fingerprint,createdAt,m.expires,
       ...scope(s),id,...scope(s),s.principalHash,s.author_ref,...scope(s),id,expected.revision,...scope(s),id,expected.revision,expected.fingerprint,
       ...scope(s),id,request.revision,request.fingerprint,...scope(s),id,request.fingerprint,
-      grantId,...scope(s),id,grantId,grantFingerprint,m.expires,m.expires,...gate.args).run();
+      grantId,...scope(s),id,grantId,grantFingerprint,m.expires,m.expires,...gate.args,...actor.args).run();
   const saved=await find(s,id,publicationId);
   if(!saved) fail(round?'agent_round_unavailable':'refresh_required',409);
   if(saved.material_fingerprint!==fingerprint || saved.issuer_hash!==s.principalHash) fail('altered_replay',409);
@@ -231,8 +233,9 @@ export async function listPublicRequests(s:Access,id:string,cursor='') {
 export async function revokePublicRequest(s:Access,id:string,input:Record<string,unknown>) {
   owner(s);await publicRequestsAvailable(s);exact(input,'workspace_id,project_id,publication_id');
   const publicationId=locator(s,id,input);
-  await s.DB.prepare(`UPDATE web_planning_public_request SET revoked_at=COALESCE(revoked_at,?) WHERE ${where}`)
-    .bind(new Date().toISOString(),...scope(s),id,publicationId).run();
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
+  await s.DB.prepare(`UPDATE web_planning_public_request SET revoked_at=COALESCE(revoked_at,?) WHERE ${where}${actor.sql}`)
+    .bind(new Date().toISOString(),...scope(s),id,publicationId,...actor.args).run();
   const p=await find(s,id,publicationId);if(!p) fail('public_request_unavailable',404);
   return ownerView(s,p);
 }

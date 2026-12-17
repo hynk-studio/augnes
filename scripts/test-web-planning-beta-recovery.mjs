@@ -9,6 +9,7 @@ import { fixtureScope, migrationPrefix, startLocal } from './web-planning-local-
 import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
 import { grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
+import { inspectAgentCustody } from './web-planning-agent-custody.mjs';
 import { credentialAnchor, confirmControl } from '../apps/web_planning/src/agent-control.ts';
 import { resolveAgentConnection } from '../apps/web_planning/src/agent-connection.ts';
 import { transfers } from '../apps/web_planning/src/agent-succession.ts';
@@ -187,7 +188,8 @@ async function recoverResearch(server,project,work,offer,participantId,saved) {
   const manage=input=>researchThread({DB,env},id,{owner:publisher,work,application:body.operation_id},
     input && {...identifiers(project),...input});
   const actor={DB,env,login:originalLogin,principalHash:hash(originalLogin),publicationId:id,
-    agent:{participantId,expiresAt:Date.now()+60_000}};
+    agent:{participantId,login:originalLogin,expiresAt:Date.now()+60_000,
+      controlVersion:(await credentialAnchor(DB,env.WORKSPACE_ID,originalLogin)).controlVersion}};
   const submit=input=>researchThread({DB,env},id,{agent:actor},input);
   if(saved) {
     assert.deepEqual(await submit(),saved.thread);
@@ -219,7 +221,8 @@ async function projectAfterUpgrade(server,participantId,prior) {
     BETA_AGENT_PROJECTS:JSON.stringify({mode:'open',eligible:[registration],max_owners:1,max_projects:1})};
   const policy=agentProjectPolicy(env);
   assert(policy);
-  const grant={policy,login:originalLogin,participantId,expiresAt:Date.now()+60000};
+  const grant={policy,login:originalLogin,participantId,expiresAt:Date.now()+60000,
+    controlVersion:(await credentialAnchor(server.db,env.WORKSPACE_ID,originalLogin)).controlVersion};
   const request=(path,body)=>projectRequest(env,grant,path,new URL(env.APP_ORIGIN),body,true,true);
   const input=prior?.input??{request_key:randomUUID(),name:'Source audit',purpose:'Check a dated estimate.',
     question:'Was the date saved?',evidence:{text:'Map edition 1',source:'Public archive'},
@@ -250,13 +253,18 @@ async function privateSuccession(server,previous) {
   const grants=[];
   for(const id of eligible) {
     const login=agentApplicantKey(agentIssuer,id);
-    const auth=await resolveAgentConnection(env,login,Date.now()+60_000,null,!!previous);
-    grants.push({...auth,login,policy});
-    if(previous)continue;
+    const admit=async()=>resolveAgentConnection(env,await credentialAnchor(server.db,env.WORKSPACE_ID,login),
+      Date.now()+60_000,null,!!previous);
+    const auth=await admit();
+    if(previous) {
+      grants.push({...auth,policy});
+      continue;
+    }
     const standby=agentApplicantKey(agentIssuer,id+'Reserve');
     const step={participant_id:auth.participantId,operation_id:randomUUID(),expected_version:0,action:'enroll',target_key:standby};
     for(const key of [login,standby]) await confirmControl(server.db,env.WORKSPACE_ID,step,
       {key,expiresAt:auth.expiresAt},key===login?'authorize':'accept');
+    grants.push({...await admit(),policy});
   }
   const [a,b]=grants;
   const call=(g,path,body)=>projectRequest(env,g,path,new URL(env.APP_ORIGIN),body,true,true);
@@ -321,7 +329,8 @@ async function recoverOffers(server,originals,participantId) {
   const participantId2=await server.db.prepare('SELECT participant_id FROM web_planning_agent_connection WHERE workspace_id=? AND connection_key=?')
     .bind(env.WORKSPACE_ID,otherLogin).first('participant_id');
   const expired={env,DB:server.db,publicationId:id,login:otherLogin,principalHash:hash(otherLogin),
-    agent:{participantId:participantId2,expiresAt:Date.now()-1000}};
+    agent:{participantId:participantId2,login:otherLogin,expiresAt:Date.now()-1000,
+      controlVersion:(await credentialAnchor(server.db,env.WORKSPACE_ID,otherLogin)).controlVersion}};
   assert.equal((await applicationStatus(expired)).available,true);
   await assert.rejects(submitApplication(expired,{...body,operation_id:randomUUID()}),error=>error.code==='agent_token_invalid');
   assert.equal((await applicationStatus(expired)).application,null);
@@ -603,6 +612,13 @@ try {
   assert.equal(checkpointUsage.creations.projects.used,1);
   const checkpointProjects=await listProjects(member);
   const moved=await privateSuccession(server);
+  const target={workspace_id:fixtureScope.workspace_id,participant_id:participantId,expected_version:1};
+  const custody=await inspectAgentCustody(server.db,target,[registration]);
+  assert.equal(custody.coverage,'unknown','An opaque standby requires separate operator review.');
+  assert.equal(custody.checkpoint.calls,3);
+  assert.equal(custody.checkpoint.events,3);
+  assert.equal(custody.checkpoint.projects,1);
+  assert.equal(custody.checkpoint.standby,true);
   const checkpoint = await snapshot(server.db);
   console.log('0021 → 0022: 15 active works, two legacy projects, one unused second slot, two legacy active invites, exact historical digests',JSON.stringify({original,usage,checkpointUsage,checkpoint}));
   assert.deepEqual(Object.keys(checkpoint).sort(),['web_planning_schema',...dataGroups.flat(),...bodyTables].sort());
@@ -643,13 +659,16 @@ try {
   }
   server = await startLocal({root:restoredRuntime,...flags,initialize:false,bindings:{...beta,BETA_ENROLLMENT:'paused'}});
   assert.deepEqual(await snapshot(server.db),checkpoint);
+  assert.deepEqual(await inspectAgentCustody(server.db,target,[registration]),custody);
+  console.log('Restored participant checkpoint agrees on control, seat, project, offer attribution, decisions and call counters. Opaque standby stays on hold.');
   await recoverOffers(server,offers,participantId);
   await recoverResearch(server,second.project,secondIssued.work,offers[0],participantId,savedResearch);
   await projectAfterUpgrade(server,participantId,agentProject);
   await privateSuccession(server,moved);
   await assert.rejects(credentialAnchor(server.db,fixtureScope.workspace_id,standby.target_key),
     error=>error.code==='agent_not_admitted');
-  assert.equal(await credentialAnchor(server.db,fixtureScope.workspace_id,originalLogin),originalLogin);
+  assert.deepEqual(await credentialAnchor(server.db,fixtureScope.workspace_id,originalLogin),
+    {login:originalLogin,participantId,controlVersion:1});
   console.log('Restored the same participant, ownership, project history and next action. Creation replay spent no second seat.');
   assert.deepEqual(await snapshot(server.db),checkpoint,'authenticated recovery and replay must preserve every table');
   console.log('0022 → 0023 → 0024 → 0025 and restore: three offers, two issuer-bound participants, nonzero metering, result and feedback, exact replay, no changed history');

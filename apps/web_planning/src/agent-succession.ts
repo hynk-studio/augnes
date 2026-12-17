@@ -1,3 +1,4 @@
+import { agentWriteGate } from './agent-connection';
 import type { Environment } from './access';
 import { recoveryReadiness } from './agent-control';
 import { admitsRegistration, agentApplicantKey, storedAgentRegistration } from './agent-offer-policy';
@@ -80,14 +81,25 @@ async function generations(env:Environment,g:OwnerAdmission,from:string,to:strin
 // Do not shift another participant's private material, a disclosure, or
 // either rolling creation allowance. These are also commit predicates.
 const now='(SELECT ms FROM web_planning_beta_clock)';
+// The offline custody check uses the same exclusions for a private
+// explanation. Do not return counterparties or reasons to transfer callers.
+export const transferHistoryChecks=[
+  'project_listing','return_publication','public_request','participation','beta_issuance',
+  'continuation','file','erased','beta_obligations','agent_research','revision',
+].map(table=>{
+  const contribution=table==='revision' ? ` AND (
+    json_type(b.envelope,'$.contribution_request') IS NOT NULL OR
+    json_type(b.envelope,'$.exchange.contributor') IS NOT NULL OR
+    json_type(b.envelope,'$.return_use.contributor') IS NOT NULL OR
+    json_type(b.envelope,'$.return_use.participant_feedback') IS NOT NULL OR
+    json_type(b.envelope,'$.continuation') IS NOT NULL)` : '';
+  return {reason:table==='revision'?'contribution':table,sql:`EXISTS (SELECT 1 FROM web_planning_${table} b
+    WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id${contribution})`};
+});
 const quiet=`p.archived=1 AND p.created_ms<=${now}-${day} AND p.initial_work_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM web_planning_beta_work b WHERE b.workspace_id=p.workspace_id
     AND b.project_id=p.project_id AND (b.created_ms IS NULL OR b.created_ms>${now}-${day} OR b.head_revision=0))
-  AND NOT EXISTS (SELECT 1 FROM web_planning_project_listing b WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id)
-  AND NOT EXISTS (SELECT 1 FROM web_planning_return_publication b WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id)
-  ${['public_request','participation','beta_issuance','continuation','file','erased','beta_obligations']
-    .map(table=>`AND NOT EXISTS (SELECT 1 FROM web_planning_${table} b
-      WHERE b.workspace_id=p.workspace_id AND b.project_id=p.project_id)`).join('\n  ')}`;
+  ${transferHistoryChecks.map(check=>'AND NOT '+check.sql).join('\n  ')}`;
 const guards=`(SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN
     ('web_planning_agent_transfer_apply','web_planning_agent_transfer_replay'))=2`;
 
@@ -148,6 +160,7 @@ export async function transfers(env:Environment,g:OwnerAdmission,body:Input|unde
     return {transfers:results.map(transferReceipt),policy:enabled?'private-project-v1':'paused',
       limits:{offers_per_owner:maxOffers,term_bytes:4096,max_days:7,minimum_creation_age_days:1},conditions};
   }
+  const actor=agentWriteGate(w,g);
   const {action,transfer_id:id}=body;
   if(!isId(id)) return invalid();
   const read=()=>db.prepare(`SELECT * FROM web_planning_agent_succession WHERE ${owned} AND transfer_id=?`)
@@ -182,13 +195,13 @@ export async function transfers(env:Environment,g:OwnerAdmission,body:Input|unde
       (workspace_id,transfer_id,project_id,from_id,to_id,from_version,to_version,lifecycle_version,
         creation_key,terms,digest,expires,offered_ms,state)
       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,ms,'offered' FROM web_planning_beta_clock
-      WHERE ms<? AND ?<=ms+${7*day} AND ${gate.sql}
+      WHERE ms<? AND ?<=ms+${7*day} AND ${gate.sql}${actor.sql}
         AND (SELECT count(*) FROM web_planning_agent_succession WHERE workspace_id=? AND from_id=?)<${maxOffers}
         AND NOT EXISTS(SELECT 1 FROM web_planning_agent_succession WHERE workspace_id=? AND project_id=?
           AND state='offered' AND expires>ms)
       ON CONFLICT DO NOTHING`).bind(...gate.values,w,id,proposal.project_id,me,target,versions.from_version,versions.to_version,
         proposal.expected_version,project.creation_key,text,hash(text),proposal.expires,proposal.expires,proposal.expires,
-        w,me,w,proposal.project_id).run();
+        ...actor.args,w,me,w,proposal.project_id).run();
     return match(await read());
   }
 
@@ -217,8 +230,8 @@ export async function transfers(env:Environment,g:OwnerAdmission,body:Input|unde
   }
   await db.prepare(`${prefix} UPDATE web_planning_agent_succession SET state=?,closed_ms=${now}
     WHERE workspace_id=? AND transfer_id=? AND digest=? AND from_id=? AND to_id=?
-      AND state='offered' AND offered_ms<=${now} AND expires>${now} AND ${now}<?${clause}`)
-    .bind(...values,state,w,id,prior.digest,prior.from_id,prior.to_id,g.expiresAt).run();
+      AND state='offered' AND offered_ms<=${now} AND expires>${now}${actor.sql}${clause}`)
+    .bind(...values,state,w,id,prior.digest,prior.from_id,prior.to_id,...actor.args).run();
   const result=await read();
   if(!result || result.state!==state || result.digest!==prior.digest) return unavailable();
   return transferReceipt(result);

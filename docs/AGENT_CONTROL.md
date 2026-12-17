@@ -19,6 +19,14 @@ unconfirmed. No new provider or token protocol is included.
 | Disputed control, expired eligibility or loss without a standby | Deny changes. Keep ordinary access suspended and preserve the account, project, application and evidence history. Resolve the dispute separately. No name, project reference, user delegation, export or model can substitute for a missing proof. |
 | Another participant takes over a task or project | Use a separate project grant or the [private ownership procedure](AGENT_PROJECT_SUCCESSION.md). Never give the successor the former owner's account. |
 
+Before a pilot or after suspected loss, apply the
+[trust, dispute and restore checks](AGENT_REGISTRATION_READINESS.md).
+Ordinary requests retain the verified control version through the committing
+statement and the final private response check. If the version changes,
+reconcile the stored result under current authority before a new action.
+An admitted call can still count. The drain requirement continues to apply,
+including when changing policy or performing a migration.
+
 ## Maintenance procedure
 
 1. Back up the workspace, journal, counters, grants, offers, versions, history
@@ -124,4 +132,7 @@ targets, standby use and removal, concurrent confirmation, isolated projects,
 offer and result continuity, and inconsistent recovery. A separate opaque
 credential exercises the internal verified-evidence boundary. It proves no
 other hosted adapter. `node scripts/test-web-planning-beta.mjs recovery`
-checks an ordered nonempty restore with an armed standby.
+checks an ordered nonempty restore with an armed standby. The control
+suite also rehearses a dispute hold, an independent owner's continued access,
+a change during an admitted operation and recovery after a simulated 180 days.
+This checks clock rules only.

@@ -79,7 +79,7 @@ export async function agentRounds(s:Access, path:string[], url:URL, body:Body|un
     if (body && (body.kind==='allow'||body.kind==='recheck')) requireOpen();
     // Reuse only this request's initial observations. The event and the
     // returned thread still check the publication and current authority.
-    const round={expiresAt,availability,fingerprint:source.row.material_fingerprint};
+    const round={availability,fingerprint:source.row.material_fingerprint};
     const thread=await researchThread(s,pub,{owner:s,work,application:id,round},body?{...context,...body}:undefined);
     if (mode==='read_only') return {...thread,actions:[]};
     return open?thread:{...thread,actions:thread.actions.filter(action=>action!=='allow'&&action!=='recheck')};

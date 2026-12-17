@@ -1,3 +1,4 @@
+import { agentWriteGate } from './agent-connection';
 import { applicationMode, directoryEnabled, emailApplicantMode, openRequestEnabled, seal, unseal, workspaceConfigured, type Access, type Environment } from './access';
 import { collaborationMode } from './agent-round-policy';
 import { agentOfferPolicy, agentOfferSchemaReady, researchAvailability } from './agent-offer-policy';
@@ -127,17 +128,18 @@ export async function saveListing(s:Access,input:unknown):Promise<ListingState> 
   const selected=publication ? `AND EXISTS(SELECT 1 FROM web_planning_public_request p
     WHERE p.workspace_id=w.workspace_id AND p.project_id=w.project_id AND p.issuer_hash=w.owner_login_hash
       AND p.publication_id=? AND json_extract(p.material,'$.issuer_ref')=w.author_ref)` : '';
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   const write=await s.DB.prepare(`INSERT INTO web_planning_project_listing
     (workspace_id,project_id,listing_id,issuer_hash,issuer_ref,revision,listed_at,material,search_name,search_text)
     SELECT w.workspace_id,w.project_id,?,w.owner_login_hash,w.author_ref,1,?,?,?,? FROM web_planning_workspace w
     WHERE ${ownerWhere} ${selected} AND (?=0 OR EXISTS(SELECT 1 FROM web_planning_project_listing d
-      WHERE d.workspace_id=w.workspace_id AND d.project_id=w.project_id AND d.revision=?))
+      WHERE d.workspace_id=w.workspace_id AND d.project_id=w.project_id AND d.revision=?))${actor.sql}
     ON CONFLICT(workspace_id,project_id) DO UPDATE SET revision=revision+1,material=excluded.material,
       search_name=excluded.search_name,search_text=excluded.search_text
     WHERE revision=? AND issuer_hash=excluded.issuer_hash AND issuer_ref=excluded.issuer_ref`)
     .bind(crypto.randomUUID(),new Date().toISOString(),material,listing?searchable(listing.name):null,
       listing?searchable([listing.name,listing.purpose,listing.keywords].join(' ')):null,...ownerValues(s),
-      ...(publication?[publication]:[]),expected,expected,expected).run();
+      ...(publication?[publication]:[]),expected,expected,...actor.args,expected).run();
   const result=await currentListing(s);
   if(result.revision===expected+1 && result.material===material)return ownerState(result);
   if(!write.meta.changes && publication && result.revision===expected)fail('invalid_listing_publication');
