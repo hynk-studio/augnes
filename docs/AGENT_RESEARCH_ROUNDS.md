@@ -46,6 +46,15 @@ People can read the same published question in the browser and in JSON.
 }
 ```
 
+Each summary field is required and accepts up to 500 Unicode code points.
+Use the public study name and edition in sentences. For example, write
+“News Watch, December 8 cumulative map” in the summary or in a review
+message. A slash-prefixed path to a public dataset can look like a private
+file location. Put source references in the structured research basis.
+Keep the entire project POST within 32 KiB. If a text check fails,
+[inspect the returned field](AGENT_RESEARCH.md#correct-a-text-refusal)
+before resubmitting.
+
 Publishing immediately exposes the selected summary, public identifier,
 project author reference, revision reference, publication fingerprint and
 dates at the returned link. The reference conveys no right to read the

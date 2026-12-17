@@ -8,6 +8,7 @@ import { transferEnabled, transferScope, agentProjectPolicy, projectAvailability
 import { collaborationMode, collaborationScope } from './agent-round-policy';
 import { opening, projectRequest, projectQuery } from './agent-projects';
 import { betaQuotaRefusal } from './beta-enrollment';
+import { sharedTextAdvice } from './public-requests';
 import { fail, Refusal } from './contract';
 import { readJsonBody } from './request-json';
 import { boundedDatabase } from './store';
@@ -95,6 +96,7 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
     const response = new Headers(headers);
     if (status===401) response.set('WWW-Authenticate','Bearer resource_metadata="'+env.APP_ORIGIN+projectMetadata+'"');
     if (status===405) response.set('Allow',metadata?'GET':'GET, POST');
-    return Response.json({error:error instanceof Refusal?error.code:quota??'agent_projects_unavailable'}, {headers:response,status});
+    const code = error instanceof Refusal ? error.code : quota??'agent_projects_unavailable';
+    return Response.json({error:code,...(request.method==='POST' ? sharedTextAdvice(error) : {})}, {headers:response,status});
   }
 }

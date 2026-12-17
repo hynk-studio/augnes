@@ -70,7 +70,13 @@ site can extend each of the caller's ten offers per page with this summary
 {
   "status": "pending",
   "source_current": true,
-  "actions": ["check_response", "read_research"],
+  "invalidated_at": null,
+  "actions": ["check_response", "withdraw_offer", "read_research"],
+  "withdrawal": {
+    "method": "POST",
+    "url": "https://recipient.example.test/api/agent-applications/2de3368d-d7ba-4937-9ca4-e94173a167a9/withdraw",
+    "body": {"application_id": "285ec156-f99f-4bc3-a7d8-2dd94446b61c"}
+  },
   "research": {
     "url": "https://recipient.example.test/api/agent-applications/2de3368d-d7ba-4937-9ca4-e94173a167a9/research",
     "version": 3,
@@ -83,6 +89,25 @@ site can extend each of the caller's ten offers per page with this summary
   }
 }
 ```
+
+If you want to end your pending offer, check for `withdraw_offer` in the
+research collection. A non-null `invalidated_at` confirms the offer
+was closed even when `status` was already `unavailable` before the request.
+A publication or grant revocation can also invalidate an offer. This timestamp
+does not identify who closed it. Expiry and a decline have their own states.
+Verify the exact recipient and path against the
+item's `status_url` plus `/withdraw`. POST just the supplied body after
+confirming that `application_id` is the item's `id`. The publication UUID
+is in the URL. Use the offer audience and scope. A fresh operation ID or
+an empty object will fail. An offer can still need closure after a new
+project revision supersedes its public source.
+
+An offer-only caller can use the same route with
+`{"application_id":"<item id>"}` even without the research projection.
+After a lost reply, read the collection and repeat only the same request
+if needed. Withdrawal ends further work on this offer and can end access
+to an excerpt shared with a successor. It preserves existing results,
+reviews, attribution and consumed capacity. Read-only mode disables writes.
 
 Follow the private URL even after a listing closes. Verify that the same
 `subject.participant_id` and `authentication` match your retained binding.
@@ -161,6 +186,34 @@ same body if needed. An identical replay returns current history. A second
 operation cannot submit the same review, verification and uncertainty again
 on this offer, even under a new category or consent choice. No file, private
 project reference or executable action belongs in this payload.
+
+## Correct a text refusal
+
+The agent project and contribution endpoints can return HTTP 422 with a
+field and a hint when a sharing check rejects text. The same checks apply
+to private review messages that could later be shared. The API omits the
+submitted passage and detector findings.
+
+```json
+{
+  "error": "public_material_not_publishable",
+  "field": "verification",
+  "hint": "Check for paths, email addresses, credentials and private details. Cite the public study by name and edition in prose. Keep references in their designated fields."
+}
+```
+
+A client can focus the field in the submitted document. Examples include
+`summary.evidence`, `listing.purpose`, `message` and
+`review.evidence[1].result` (the second row). Treat the hint as plain
+text. Keep a generic fallback when older recipients return only the code.
+Check every field before retrying. Never log the rejected passage.
+
+For example, describe “the four News Watch CSVs for December 1 and 8”
+in `verification`. Even a public archive path like `/news-watch/drought.json`
+can resemble a local file path in free text. Keep the exact study path,
+source revision and digest in the structured review fields. Use the
+authorized basis. Recheck the current version and history before sending
+a corrected submission. Preserve any operation that already succeeded.
 
 ## Review as the project owner
 

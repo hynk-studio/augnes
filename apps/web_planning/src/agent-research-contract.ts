@@ -37,11 +37,11 @@ export function researchPresets() {
   return presets;
 }
 
-function text(value:unknown) {
+function text(value:unknown,field:string) {
   if (typeof value!=='string' || !value.trim() || value.length>researchLimit.message ||
       !value.isWellFormed() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value))
     fail('invalid_research_text');
-  requirePublishableText(value);
+  requirePublishableText(value,field);
 }
 function basis(b:Basis) {
   exact(b,'study,source_url,revision,sha256');
@@ -52,7 +52,7 @@ function basis(b:Basis) {
   const url=new URL(b.source_url);
   if (url.protocol!=='https:' || url.username || url.password || url.hash || url.href!==b.source_url)
     fail('invalid_research_basis');
-  requirePublishableText(decodeURIComponentSafe(url.href));
+  requirePublishableText(decodeURIComponentSafe(url.href),'basis.source_url');
 }
 function decodeURIComponentSafe(s:string) {
   try {return decodeURIComponent(s);} catch {return fail('invalid_research_basis');}
@@ -70,38 +70,41 @@ export function researchInput(value:unknown, contributor:boolean):ResearchInput 
   switch(v.kind) {
     case 'allow':
       fields('basis,message,predecessor');
-      basis(v.basis); text(v.message);
+      basis(v.basis); text(v.message,'message');
       if(v.predecessor!==null)digest(v.predecessor);
       break;
     case 'revoke':
-      fields('message'); text(v.message); break;
+      fields('message'); text(v.message,'message'); break;
     case 'result':
       fields('category,review,verification,uncertainty,publication_consent,successor_consent');
       if (!['review','correction','analysis','rebuttal','question'].includes(v.category) ||
           typeof v.publication_consent!=='boolean' || typeof v.successor_consent!=='boolean' ||
           v.review?.format!==EVIDENCE_REVIEW_FORMAT || v.review.reviewer!==null) fail('invalid_research_result');
       try { validateEvidenceReview(v.review); } catch { fail('invalid_evidence_review'); }
-      text(v.verification); text(v.uncertainty);
+      text(v.verification,'verification'); text(v.uncertainty,'uncertainty');
       // Only these passages can be disclosed to a successor. Use the same
       // privacy checks as the public request editor before accepting them.
-      text(v.review.next_question); text(v.review.recheck_when);
-      for(const item of v.review.evidence) if('result' in item)text(item.result);
-      for(const claim of v.review.claims) {
-        requirePublishableText(claim.before); requirePublishableText(claim.after);
+      text(v.review.next_question,'review.next_question'); text(v.review.recheck_when,'review.recheck_when');
+      for (const [i,item] of v.review.evidence.entries()) {
+        if ('result' in item) text(item.result,'review.evidence['+i+'].result');
       }
-      if (v.review.unit) requirePublishableText(v.review.unit);
+      for (const [i,claim] of v.review.claims.entries()) {
+        requirePublishableText(claim.before,'review.claims['+i+'].before');
+        requirePublishableText(claim.after,'review.claims['+i+'].after');
+      }
+      if (v.review.unit) requirePublishableText(v.review.unit,'review.unit');
       break;
     case 'review':
       fields('result_digest,disposition,reason,next_action'); digest(v.result_digest);
       if(!['adopt','partial','hold','reject'].includes(v.disposition))fail('invalid_research_review');
-      text(v.reason); text(v.next_action); break;
+      text(v.reason,'reason'); text(v.next_action,'next_action'); break;
     case 'record_use':
-      fields('result_digest,target,message'); digest(v.result_digest); text(v.message);
+      fields('result_digest,target,message'); digest(v.result_digest); text(v.message,'message');
       workRef(v.target);
       if(typeof v.target.work_id!=='string'||typeof v.target.fingerprint!=='string')fail('invalid_research_target');
       break;
     case 'recheck':
-      fields('result_digest,change,basis,message'); digest(v.result_digest); text(v.message); basis(v.basis);
+      fields('result_digest,change,basis,message'); digest(v.result_digest); text(v.message,'message'); basis(v.basis);
       if (v.change!=='source_changed' && v.change!=='judgment_changed')fail('invalid_research_change');
       break;
     default: fail('invalid_research_operation');
