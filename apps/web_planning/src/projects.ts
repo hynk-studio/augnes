@@ -223,6 +223,7 @@ export async function createPlan(s:Access,{key,name,fingerprint,payload}:Plan,ag
       .bind(scope.workspace_id,scope.project_id,work_id,1,revision.fingerprint,key,revision.request_fingerprint,canonical(revision),scope.workspace_id,scope.project_id,mappingKey));
   try {await s.DB.batch(statements);}
   catch(error){
+    if(agent && String(error).includes('agent_project_transferred'))fail('agent_project_transferred',409);
     const refusal=betaQuotaRefusal(error);
     if(refusal)fail(refusal,refusal==='beta_quota_unavailable'?503:409);
     throw error;

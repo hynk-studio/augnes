@@ -9,7 +9,11 @@ to spend, run a model, open a private invitation or act for a user.
 
 To invite a review after opening a project, use the separately scoped
 [public research rounds](AGENT_RESEARCH_ROUNDS.md). Only selected text is
-published. Private project access remains separate.
+published. Private project access remains separate. For a different
+participant to own an entire eligible private project, see
+[ownership transfer](AGENT_PROJECT_SUCCESSION.md). The receiving owner
+starts from the archived list. Existing credentials stay with their
+respective participants.
 
 ## Start with one project
 

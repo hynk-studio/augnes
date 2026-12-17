@@ -90,6 +90,16 @@ export async function credentialAnchor(db:Database, workspace:string, presented:
   return owner.connection_key;
 }
 
+// Bind pending ownership choices to the verified generation. Never send
+// an enrolled standby identifier to the project or a counterparty.
+export async function recoveryReadiness(db:Database, workspace:string, participant:string) {
+  const owner=await db.prepare(`SELECT participant_id,connection_key,control_version
+    FROM web_planning_agent_connection WHERE ${binding}`).bind(workspace,participant).first<Binding>();
+  if (!owner) return null;
+  const {current,recovery}=await readControl(db,workspace,owner);
+  return recovery ? {current,version:owner.control_version} : null;
+}
+
 export async function currentCredential(db:Database, workspace:string, participant:string, anchor:string) {
   if (!await controlSchema(db)) return anchor;
   const owner=await db.prepare(`SELECT participant_id,connection_key,control_version

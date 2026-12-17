@@ -217,6 +217,40 @@ export const agentOwner=sqliteTable('web_planning_agent_owner',{
   foreignKey({columns:[t.workspace_id,t.principal_hash],foreignColumns:[betaAuthor.workspace_id,betaAuthor.principal_hash]}),
 ]);
 
+// Two owner seats confirm one private portfolio move. Historical revisions,
+// original authors and the first creation key remain independently bound.
+export const agentSuccession=sqliteTable('web_planning_agent_succession',{
+  workspace_id:text('workspace_id').notNull(),
+  transfer_id:text('transfer_id').notNull(),
+  project_id:text('project_id').notNull(),
+  from_id:text('from_id').notNull(),
+  to_id:text('to_id').notNull(),
+  from_version:integer('from_version').notNull(),
+  to_version:integer('to_version').notNull(),
+  lifecycle_version:integer('lifecycle_version').notNull(),
+  creation_key:text('creation_key').notNull(),
+  terms:text('terms').notNull(),
+  digest:text('digest').notNull(),
+  expires:integer('expires').notNull(),
+  offered_ms:integer('offered_ms').notNull(),
+  state:text('state').notNull(),
+  closed_ms:integer('closed_ms'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.transfer_id]}),
+  index('web_planning_agent_transfer_from').on(t.workspace_id,t.from_id,t.creation_key),
+  index('web_planning_agent_transfer_to').on(t.workspace_id,t.to_id),
+  index('web_planning_agent_transfer_project').on(t.workspace_id,t.project_id),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+  foreignKey({columns:[t.workspace_id,t.from_id],foreignColumns:[agentOwner.workspace_id,agentOwner.participant_id]}),
+  foreignKey({columns:[t.workspace_id,t.to_id],foreignColumns:[agentOwner.workspace_id,agentOwner.participant_id]}),
+  check('web_planning_agent_transfer_bounds',sql`${t.from_id}<>${t.to_id} AND ${t.from_version}>0 AND ${t.to_version}>0
+    AND ${t.lifecycle_version}>0 AND json_valid(${t.terms}) AND length(CAST(${t.terms} AS BLOB))<=4096
+    AND ${t.expires}>${t.offered_ms} AND ${t.expires}<=${t.offered_ms}+604800000
+    AND ((${t.state}='offered' AND ${t.closed_ms} IS NULL) OR
+      (${t.state} IN ('accepted','declined','cancelled') AND ${t.closed_ms} IS NOT NULL
+        AND ${t.closed_ms}>=${t.offered_ms} AND ${t.closed_ms}<${t.expires}))`),
+]);
+
 export const requestApplication=sqliteTable('web_planning_request_application',{
   publication_id:text('publication_id').notNull().references(()=>publicRequest.publication_id),
   application_id:text('application_id').notNull(),

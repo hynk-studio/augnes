@@ -4,11 +4,15 @@ import assert from 'node:assert/strict';
 import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
 import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
 import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
+import { transferReceipt } from '../apps/web_planning/src/agent-succession.ts';
+import { currentCredential } from '../apps/web_planning/src/agent-control.ts';
 import { researchHistory } from '../apps/web_planning/src/agent-research.ts';
 import { researchAvailability, storedAgentRegistration } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { hash } from '../apps/web_planning/src/contract.ts';
 
-const counts=`SELECT
+const transferTable=async db=>!!await db.prepare(
+  "SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_succession'").first();
+const counts=transfers=>`SELECT
   (SELECT count(*) FROM web_planning_beta_ready) AS ready,
   (SELECT count(*) FROM web_planning_beta_author) AS owners,
   (SELECT count(*) FROM web_planning_beta_usage) AS measured,
@@ -20,7 +24,12 @@ const counts=`SELECT
       AND b.principal_hash=w.owner_login_hash)) AS missing_projects,
   (SELECT count(*) FROM web_planning_beta_projects p JOIN web_planning_workspace w USING(workspace_id,project_id)
     WHERE NOT EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=p.workspace_id AND r.project_id=p.project_id
-      AND r.work_id=p.initial_work_id AND r.revision=1 AND w.creation_key='beta:'||r.request_key)
+      AND r.work_id=p.initial_work_id AND r.revision=1 AND (w.creation_key='beta:'||r.request_key
+      ${transfers?`OR (w.creation_key='beta:received:'||p.project_id AND EXISTS(
+        SELECT 1 FROM web_planning_agent_succession s JOIN web_planning_agent_owner a
+          ON s.workspace_id=a.workspace_id AND s.to_id=a.participant_id
+        WHERE s.workspace_id=p.workspace_id AND s.project_id=p.project_id AND s.state='accepted'
+          AND a.principal_hash=p.principal_hash AND s.creation_key='beta:'||r.request_key))`:''}))
     AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id
       AND (p.initial_work_id IS NULL OR p.initial_work_id=e.work_id))) AS unknown_origins,
   (SELECT count(*) FROM web_planning_beta_history_source h LEFT JOIN web_planning_beta_work w USING(workspace_id,project_id,work_id)
@@ -44,7 +53,43 @@ const counts=`SELECT
   (SELECT count(*) FROM web_planning_beta_inventory WHERE inventory_bytes<>stored_bytes) AS project_totals`;
 
 export async function auditBetaUsage(db) {
-  return db.prepare(counts).first();
+  return db.prepare(counts(await transferTable(db))).first();
+}
+
+async function verifyTransfers(db) {
+  const released=new Set();
+  if(!await transferTable(db)) return released;
+  assert.equal(await db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN
+    ('web_planning_agent_transfer_apply','web_planning_agent_transfer_replay')`).first('n'),2,'Missing transfer protections.');
+  const {results}=await db.prepare(`SELECT s.*,w.creation_key AS current_key,p.principal_hash,p.lifecycle_version AS current_version
+    FROM web_planning_agent_succession s JOIN web_planning_workspace w USING(workspace_id,project_id)
+    LEFT JOIN web_planning_beta_projects p USING(workspace_id,project_id)`).all();
+  const accepted=new Set();
+  for(const row of results) {
+    const {workspace_id:w,from_id:from,to_id:to,project_id:project}=row;
+    const {terms}=transferReceipt(row);
+    for(const [participant,version] of [[from,row.from_version],[to,row.to_version]]) {
+      const proof=await db.prepare(`SELECT connection_key,control_version FROM web_planning_agent_connection
+        WHERE workspace_id=? AND participant_id=?`).bind(w,participant).first();
+      assert(proof && proof.control_version>=version,'Missing transfer identity.');
+      await currentCredential(db,w,participant,proof.connection_key);
+    }
+    if(row.state!=='accepted')continue;
+    const key=w+'/'+project;
+    assert(!accepted.has(key),'Duplicate project transfer.');
+    accepted.add(key);
+    assert.equal(row.current_key,'beta:received:'+project);
+    assert.equal(row.principal_hash,ownerPrincipal(w,to));
+    assert(row.current_version>row.lifecycle_version);
+    const {work_id,revision,fingerprint}=terms.expected;
+    assert.equal(await db.prepare(`SELECT fingerprint FROM web_planning_revision
+      WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=?`)
+      .bind(w,project,work_id,revision).first('fingerprint'),fingerprint,'Missing transferred head.');
+    released.add(ownerPrincipal(w,from));
+  }
+  assert.equal(accepted.size,await db.prepare(
+    "SELECT count(*) AS n FROM web_planning_workspace WHERE creation_key GLOB 'beta:received:*'").first('n'));
+  return released;
 }
 
 async function verifyResearch(db) {
@@ -116,6 +161,7 @@ async function verifySources(db) {
   }
   assert.deepEqual({works,shares},inventory);
   await verifyResearch(db);
+  const released=await verifyTransfers(db);
   if(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_owner'").first()) {
     const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,o.principal_hash,
         EXISTS(SELECT 1 FROM web_planning_beta_projects b WHERE b.workspace_id=c.workspace_id
@@ -123,10 +169,10 @@ async function verifySources(db) {
       FROM web_planning_agent_connection c LEFT JOIN web_planning_agent_owner o USING(workspace_id,participant_id)`).all();
     for(const row of results) {
       const principal=ownerPrincipal(row.workspace_id,row.participant_id);
-      const seat=await db.prepare('SELECT 1 FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
+      const seat=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
         .bind(row.workspace_id,principal).first();
       assert.equal(row.principal_hash,seat?principal:null,'Incorrect agent membership');
-      assert.equal(!!row.bound,!!seat,'Missing agent project');
+      assert.equal(!!row.bound || (seat?.project_id===null && released.has(principal)),!!seat,'Missing agent project');
     }
     assert.equal(results.filter(row=>row.principal_hash).length,
       await db.prepare('SELECT count(*) AS n FROM web_planning_agent_owner').first('n'),'Missing agent registration');

@@ -1,3 +1,7 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { randomUUID } from 'node:crypto';
 import { researchFixture, independent } from './web-planning-agent-research-fixture.mjs';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
@@ -35,4 +39,33 @@ export async function ownerFixture(root) {
     BETA_AGENT_PROJECTS:JSON.stringify({...owners,...limits}),...options},script);
   const owner=(sub=independent,options={})=>agent(sub,{aud:origin+projects,scope:'augnes:projects',...options});
   return {...fixture,enable,owner};
+}
+
+// Advance the disposable Worker's Date, signed fixture tokens, SQLite
+// expressions and lifecycle view together. No production clock toggle,
+// history edits, time-based assertions on wall duration or live issuer.
+export async function advanceOwnerClock(root,server,days=31) {
+  assert(Number.isSafeInteger(days) && days>0);
+  const day=86_400_000;
+  const script=path.join(root,'round-test-clock.mjs');
+  await writeFile(script,`
+    import service from ${JSON.stringify(path.join(webRoot,'src/recipient-worker.ts'))};
+    const RealDate=Date;
+    globalThis.Date=class extends RealDate {
+      constructor(...args) {super(...(args.length?args:[RealDate.now()+${days*day}]));}
+      static now(){return RealDate.now()+${days*day};}
+    };
+    export default {fetch(request,env){
+      const DB={prepare:sql=>env.DB.prepare(sql.replaceAll("'now'","'now','+${days} days'")),
+        batch:items=>env.DB.batch(items)};
+      return service.fetch(request,{...env,DB});
+    }};
+  `);
+  const code=(await bundleWebPlanning(script,['workerd'])).code;
+  const {sql}=await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_clock'").first();
+  assert(sql.includes("'now'"));
+  await server.db.batch([server.db.prepare('DROP VIEW web_planning_beta_clock'),
+    server.db.prepare(sql.replace(/'now'(?:,'\+\d+ days')?/,`'now','+${days} days'`))]);
+  const iat=Math.floor((Date.now()+days*day)/1000);
+  return {code,clock:{iat,exp:iat+300}};
 }

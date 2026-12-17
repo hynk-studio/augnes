@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { writeFile } from 'node:fs/promises';
-import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
+import { randomUUID } from 'node:crypto';
 import { researchFixture, independent, successor, collection, op, grant, feedback } from './web-planning-agent-research-fixture.mjs';
-import { ownerFixture, openProject, projects, offerFor } from './web-planning-agent-owner-fixture.mjs';
+import { advanceOwnerClock, ownerFixture, openProject, projects, offerFor } from './web-planning-agent-owner-fixture.mjs';
 import { headBinding, reference } from '../apps/web_planning/src/contract.ts';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
 import { reviewDroughtSentences } from '../apps/web_planning/src/news-watch-drought.ts';
@@ -51,34 +49,6 @@ const counts=()=>server.db.prepare(`SELECT (SELECT count(*) FROM web_planning_ag
   (SELECT count(*) FROM web_planning_participation) AS grants,
   (SELECT count(*) FROM web_planning_request_application) AS offers,
   (SELECT count(*) FROM web_planning_agent_research) AS events`).first();
-
-// Advance the disposable Worker's Date, signed fixture tokens, SQLite
-// expressions and lifecycle view together. No production clock toggle,
-// history edits, time-based assertions on wall duration or live issuer.
-async function advance() {
-  const script=path.join(root,'round-test-clock.mjs');
-  await writeFile(script,`
-    import service from ${JSON.stringify(path.join(webRoot,'src/recipient-worker.ts'))};
-    const RealDate=Date;
-    globalThis.Date=class extends RealDate {
-      constructor(...args) {super(...(args.length?args:[RealDate.now()+${31*day}]));}
-      static now(){return RealDate.now()+${31*day};}
-    };
-    export default {fetch(request,env){
-      const DB={prepare:sql=>env.DB.prepare(sql.replaceAll("'now'","'now','+31 days'")),
-        batch:items=>env.DB.batch(items)};
-      return service.fetch(request,{...env,DB});
-    }};
-  `);
-  const code=(await bundleWebPlanning(script,['workerd'])).code;
-  const {sql}=await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_clock'").first();
-  assert(sql.includes("'now'"));
-  await server.db.batch([server.db.prepare('DROP VIEW web_planning_beta_clock'),
-    server.db.prepare(sql.replace("'now'","'now','+31 days'"))]);
-  await enable(options,{publications:[]},{},code);
-  const iat=Math.floor((Date.now()+31*day)/1000);
-  return {iat,exp:iat+300};
-}
 
 try {
   const source=await visit((await visit('/public-entry.json')).news_watch.archived_comparison_url);
@@ -250,7 +220,8 @@ try {
   assert(blocked.blockers.includes('application'));
   console.log('Two private owners. Public selected text, no file grant, offer, permission, partial judgment and separately saved use passed.');
 
-  const clock=await advance();
+  const {code,clock}=await advanceOwnerClock(root,server);
+  await enable(options,{publications:[]},{},code);
   const nextOwner=owner(independent,{scope,...clock}), returning=agent(successor,clock);
   assert.equal((await visit(direct+'.json')).status,'expired');
   const expired=await returning(apply);

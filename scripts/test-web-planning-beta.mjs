@@ -12,6 +12,7 @@ const checks = new Map([
   ['recovery', {script:'test-web-planning-beta-recovery.mjs', timeoutMs:120_000}],
   ['participant-tools', {script:'web-planning-beta-browser.mjs', args:['--participant-tools'], timeoutMs:180_000}],
   ['agent-research', {script:'web-planning-agent-research-browser.mjs', timeoutMs:120_000}],
+  ['agent-succession', {script:'web-planning-agent-succession.mjs', timeoutMs:120_000}],
   ['agent-rounds', {script:'web-planning-agent-rounds.mjs', timeoutMs:120_000}],
   ['agent-control', {script:'web-planning-agent-control.mjs', timeoutMs:120_000}],
   ['agent-projects', {script:'web-planning-agent-projects.mjs', timeoutMs:120_000}],
@@ -23,7 +24,7 @@ if (process.argv.length > 3 || (selected && !checks.has(selected))) {
 }
 const root = fileURLToPath(new URL('../', import.meta.url));
 for (const [name, {script, args=[], timeoutMs}] of checks) {
-  if (selected ? selected !== name : ['participant-tools','agent-research','agent-journey','agent-projects','agent-control','agent-rounds'].includes(name)) continue;
+  if (selected ? selected !== name : ['participant-tools','agent-research','agent-journey','agent-projects','agent-control','agent-rounds','agent-succession'].includes(name)) continue;
   const owner = createCanonicalTestResourceRoot('ag-suite-');
   try {
     for (const dir of ['home','runtime-state']) mkdirSync(path.join(owner.root,dir));

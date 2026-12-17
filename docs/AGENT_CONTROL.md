@@ -17,7 +17,7 @@ unconfirmed. No new provider or token protocol is included.
 | Retire the standby | Use `remove` with the active credential and the exact standby target. |
 | Lost active credential | Use `recover` with the previously enrolled standby as the target. It becomes active and is consumed as standby. Enroll a new standby separately. |
 | Disputed control, expired eligibility or loss without a standby | Deny changes. Keep ordinary access suspended and preserve the account, project, application and evidence history. Resolve the dispute separately. No name, project reference, user delegation, export or model can substitute for a missing proof. |
-| Another participant takes over a task or project | Use a separate project grant or ownership procedure. Never give the successor the former owner's account. |
+| Another participant takes over a task or project | Use a separate project grant or the [private ownership procedure](AGENT_PROJECT_SUCCESSION.md). Never give the successor the former owner's account. |
 
 ## Maintenance procedure
 

@@ -4,7 +4,7 @@ export const connectionCatalogPath = '/assistant-connections.json';
 export const assistantMcpVersion = '2026-07-28';
 export const connectionOperations = [
   'create_project', 'list_projects', 'save_work', 'archive_project', 'export_work',
-  'publish_request', 'list_offers', 'review_contribution', 'manage_listing',
+  'list_transfers', 'transfer_project', 'publish_request', 'list_offers', 'review_contribution', 'manage_listing',
   'account_overview', 'registration_overview', 'submit_offer', 'read_offer_status', 'withdraw_offer',
   'discover_work', 'resume_work', 'read_evidence', 'submit_result',
   'read_result', 'read_feedback', 'handoff_result_file', 'receive_events', 'delegate_task', 'cancel_task',
@@ -153,6 +153,7 @@ export interface AssistantSiteProfiles {
   agentRequestsConfigured?: boolean;
   agentResearch?: 'read' | 'write';
   agentProjects?: Profile['intake_mode'];
+  agentTransfers?: 'private-project-v1' | 'paused';
   agentCollaboration?: 'public-text-v1' | 'closing' | 'read_only';
   accountScopes: readonly string[];
   participantScopes: readonly string[];
@@ -215,6 +216,15 @@ export function assistantConnections(query: URLSearchParams, site?: AssistantSit
       operations.archive_project='POST '+entry+'/{project_id}/archive';
     }
     const scopes:Profile['scope_by_operation']=Object.fromEntries(Object.keys(operations).map(k=>[k,'augnes:projects']));
+    if (!site || site.agentTransfers) {
+      const transfer='augnes:projects augnes:transfer-project';
+      operations.list_transfers='GET '+entry+'/transfers';
+      scopes.list_transfers=transfer;
+      if (!site || site.agentTransfers==='private-project-v1') {
+        operations.transfer_project='POST '+entry+'/transfers';
+        scopes.transfer_project=transfer;
+      }
+    }
     if (!site || site.agentCollaboration) {
       const call=work+'/requests';
       const review='augnes:projects augnes:collaborate';
@@ -232,7 +242,7 @@ export function assistantConnections(query: URLSearchParams, site?: AssistantSit
       }
     }
     add({id:'agent-projects',transport:'https',authority:'independent_project_owner',
-      authority_scope:'project',scope:'Own beta projects. Check capacity and request separate collaboration authority for public actions.',
+      authority_scope:'project',scope:'Own beta projects. Check capacity and request separate authority for publication or private ownership transfer.',
       entry,setup:'https://github.com/hynk-studio/augnes/blob/main/docs/AGENT_PROJECTS.md',
       resource_metadata_url:'/.well-known/oauth-protected-resource'+entry,
       resume_by:['origin','issuer','registration','participant_id'],operations,

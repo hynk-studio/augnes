@@ -3,7 +3,8 @@ import { credentialAnchor } from './agent-control';
 import { checkAgentConnection, resolveAgentConnection } from './agent-connection';
 import { verifiedRegistration, registrationMetadata } from './agent-offer-http';
 import { firstConnectionAvailable } from './agent-offer-policy';
-import { agentProjectPolicy, projectAvailability, projectMetadata, projectPath, projectScope } from './agent-project-policy';
+import { transfers } from './agent-succession';
+import { transferEnabled, transferScope, agentProjectPolicy, projectAvailability, projectMetadata, projectPath, projectScope } from './agent-project-policy';
 import { collaborationMode, collaborationScope } from './agent-round-policy';
 import { opening, projectRequest, projectQuery } from './agent-projects';
 import { betaQuotaRefusal } from './beta-enrollment';
@@ -33,17 +34,23 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
       const ready = await projectAvailability(DB,policy,workspace);
       if (!ready) fail('agent_projects_migration_required',503);
       return Response.json({resource:policy.verification.resource,authorization_servers:[policy.verification.issuer],
-        scopes_supported:[projectScope,...(collaborationMode(env)?[collaborationScope]:[])],bearer_methods_supported:['header'],mode:ready.metered?policy.mode:'read_only',
+        scopes_supported:[projectScope,...(collaborationMode(env)?[collaborationScope]:[]),...(ready.transfers?[transferScope]:[])],bearer_methods_supported:['header'],mode:ready.metered?policy.mode:'read_only',
         ...(policy.eligible==='limited' ? {agent_registration:registrationMetadata(policy.verification)} : {}),
+        ...(ready.transfers ? {transfers:{url:policy.verification.resource+'/transfers',
+          mode:ready.transferReady && transferEnabled(env,policy)?'private-project-v1':'paused'}} : {}),
         eligibility:policy.eligible==='limited'?'limited':'selected', first_connection:policy.mode==='open' &&
           ready.metered && ready.vacancy && await firstConnectionAvailable(DB,workspace,policy.intake)}, {headers});
     }
     const {registration,login:presented,expiresAt,scopes} = await verifiedRegistration(request,policy.verification,projectScope);
     if (policy.eligible!=='limited' && !policy.eligible.includes(registration)) fail('agent_not_admitted',403);
+    const transfer=path[0]==='transfers';
+    if (transfer && (path.length!==1 || url.search)) fail('not_found',404);
+    if (transfer && !scopes.includes(transferScope)) fail('transfer_scope_required',403);
     const collaboration=path[1]==='listing' || path[3]==='requests';
     if (collaboration && !scopes.includes(collaborationScope)) fail('collaboration_scope_required',403);
     const ready = await projectAvailability(DB,policy,workspace);
     if (!ready) fail('agent_projects_migration_required',503);
+    if (transfer && !ready.transfers) fail('not_found',404);
     const login = await credentialAnchor(DB,workspace,presented);
     const post = request.method==='POST';
     const create = collection && post;
@@ -57,7 +64,7 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
     const subject = (participant_id:string|null) => ({kind:'registered_agent',participant_id,
       authentication:{issuer:policy.verification.issuer,registration_id:registration},
       executor:{host:'unknown',model:'unknown',controller:'unknown'},
-      authority:{scope:collaboration?projectScope+' '+collaborationScope:projectScope,user_delegation:'not_used',mode:ready.metered?policy.mode:'read_only'}});
+      authority:{scope:transfer?projectScope+' '+transferScope:collaboration?projectScope+' '+collaborationScope:projectScope,user_delegation:'not_used',mode:ready.metered?policy.mode:'read_only'}});
     if (!post && collection) projectQuery(url);
     if (!post && collection && !await DB.prepare('SELECT 1 FROM web_planning_agent_connection WHERE workspace_id=? AND connection_key=?')
         .bind(workspace,login).first()) {
@@ -70,7 +77,14 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
         AND (SELECT count(*) FROM web_planning_agent_owner WHERE workspace_id=?)<?`,
         values:[workspace,policy.seats,workspace,policy.max_owners]}) : undefined,
     },!create);
-    const state = await projectRequest(context,{...agent,login,policy},path,url,body,ready.vacancy,ready.metered,collaboration);
+    const grant={...agent,login,policy};
+    const state = transfer ? await transfers(context,grant,body,ready.transferReady) :
+      await projectRequest(context,grant,path,url,body,ready.vacancy,ready.metered,collaboration);
+    // A transfer may have completed since the first ownership read.
+    if (!collection && !transfer && !await DB.prepare(`SELECT 1 FROM web_planning_beta_projects p
+        JOIN web_planning_agent_owner a USING(workspace_id,principal_hash)
+        WHERE p.workspace_id=? AND p.project_id=? AND a.participant_id=?`)
+      .bind(workspace,path[0],agent.participantId).first()) fail('project_unavailable',404);
     await checkAgentConnection(context,login,agent);
     // Preserve the exact portable export contract, including its digest.
     if ('revisions' in state && 'fingerprint' in state) return Response.json(state,{headers});

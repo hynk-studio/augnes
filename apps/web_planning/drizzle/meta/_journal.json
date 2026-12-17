@@ -197,6 +197,13 @@
       "when": 1797477212535,
       "tag": "0027_agent_control",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1797479369332,
+      "tag": "0028_agent_succession",
+      "breakpoints": true
     }
   ]
 }
