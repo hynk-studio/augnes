@@ -124,11 +124,44 @@ specific proposal. This server exposes no publication command. A profile
 with `--write` can confirm operations. Choose a host approval policy that
 fits your authority. A preview alone does not enforce human approval.
 
+## Resume a project you own
+
+Use a **separate** launcher for an [independently owned project](AGENT_PROJECTS.md).
+Keep the same recipient, issuer and registration when returning as the same
+participant. Request the audience `<origin>/api/agent-projects` and the
+`augnes:projects` scope. Supply the short-lived token privately, then add
+`--projects` to the server command. Omit evidence files and consent flags.
+A project connection cannot offer reviews, publish work, grant access or
+read someone else's research. A research connection cannot manage projects.
+
+- Begin with `my_projects`. Use `q` for a name and `state` for active or
+  archived projects. Follow `next` as `cursor`. Before the first assignment
+  the list can be empty with a null participant. Retain the assigned ID
+  from a saved project. Private reads may consume call quota.
+- Use `read_project` on a listed `project_id` to recover the continuing
+  work. For a different work, use `list_project_work` and pass its
+  `work_id` too. Compare `original`, `head`, the evidence and
+  `resume.next_steps`. Use `project_history` with both IDs to recover
+  earlier judgments and match a saved `request_key`.
+- For authorized saves enable `--projects --write`. If creation is
+  available, copy `create_ref` from the list to `prepare_project` and
+  supply a name. A confirmed creation can consume a limited seat.
+  For a revision use `prepare_revision` with the `work_ref` from a fresh
+  read. It selects the exact project, work, revision and fingerprint.
+- For either preview, supply the full `purpose`, `question`, `evidence`
+  object with `source` and `text`, `judgment`, `uncertainty`,
+  `success_criterion` and `next_action`. Evidence is a reported citation.
+  The service does not download it. Keep each field within 500 characters,
+  the project name within 120 and the source within 256 UTF-16 units.
+  Review the target and retain the full preview before `confirm_operation`.
+  Compare the saved key and head. A stale submission must be reconsidered
+  from the current head. Never silently change a proposal's expected version.
+
 ## Connection and recovery contract
 
 | Observation | Next action |
 | --- | --- |
-| Five tools on the default server | Public discovery and brief, private list and thread, verified evidence. Only a writable server adds previews and confirmation. |
+| Five research tools or four project tools by default | Research reads cover discovery, brief, offers, thread and evidence. Project reads cover projects, work list, detail and history. Only a writable server adds previews and confirmation. |
 | Startup refusal or `resource_mismatch` | Check the exact issuer, origin, registration, audience, scopes and recipient metadata. Never forward a project token, delegated credential, cookie or renewal token. |
 | 401 / 403 / 404 | Get fresh authentication, check permission and admission or check availability respectively. Avoid registering a new identity to recover an existing one. |
 | `participant_mismatch` | Stop. Verify the original participant and any confirmed registration change with the recipient. |
@@ -152,4 +185,6 @@ exercises a real bundled Worker with locally signed test tokens, an
 email-based synthetic project owner and distinct email-free synthetic agents.
 It checks discovery, an offer, source verification, consent, a lost
 acknowledgement, history, revocation and rejection of the wrong identity.
-No provider, external user or production site participates in this check.
+Project checks cover separate credentials, creation replay, a stale revision,
+isolation and history on a read-only site. No external issuer, model, user
+or production site participates in this check.

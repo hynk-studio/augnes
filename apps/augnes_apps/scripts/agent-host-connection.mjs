@@ -23,10 +23,9 @@ function origin(value) {
 
 const registration = /^agent_reg_[A-Za-z0-9]{1,64}$/;
 const participant = /^[a-f0-9]{32}$/;
-const scopes = ['augnes:offer', 'augnes:contribute'];
 const next = {
   401: 'Obtain a fresh access token for this registration, issuer and audience. Restart the private server.',
-  403: 'Check registration, scopes, admission, permissions and service mode. A new participant may first need to offer on an open request.',
+  403: 'Check registration, scopes, admission, permissions and service mode for this resource.',
   404: 'Check the selected service, resource and participant. An unavailable item does not imply deletion.',
   409: 'Reopen the original work and compare versions, permission and operation ID before preparing a change.',
   413: 'Reduce the proposed text within the advertised limits.',
@@ -51,12 +50,15 @@ export async function openAgentConnection() {
   const { values } = parseArgs({ options: {
     origin: { type: 'string' }, issuer: { type: 'string' }, registration: { type: 'string' },
     participant: { type: 'string' }, evidence: { type: 'string', multiple: true, default: [] },
-    write: { type: 'boolean' }, 'permit-successor-consent': { type: 'boolean' },
+    projects: { type: 'boolean' }, write: { type: 'boolean' }, 'permit-successor-consent': { type: 'boolean' },
     'permit-publication-consent': { type: 'boolean' },
   } });
   const recipient = origin(values.origin);
   const issuer = origin(values.issuer);
-  const resource = recipient + '/api/agent-applications';
+  const resource = recipient + (values.projects ? '/api/agent-projects' : '/api/agent-applications');
+  const scopes = values.projects ? ['augnes:projects'] : ['augnes:offer', 'augnes:contribute'];
+  if (values.projects) requireValue(!values.evidence.length && !values['permit-successor-consent'] &&
+    !values['permit-publication-consent']);
   const token = process.env.AUGNES_AGENT_ACCESS_TOKEN;
   delete process.env.AUGNES_AGENT_ACCESS_TOKEN;
   requireValue(registration.test(values.registration) && (!('participant' in values) || participant.test(values.participant)));
@@ -110,8 +112,13 @@ export async function openAgentConnection() {
     const result = await send(resource + suffix, true, body);
     const { subject } = result;
     const id = subject?.participant_id;
+    // An empty project collection can precede the first assignment. Do
+    // not accept a missing binding after one has already been observed.
+    const unassigned = values.projects && !bound && !body && (!suffix || suffix.startsWith('?')) &&
+      id === null && Array.isArray(result.projects) && result.projects.length === 0;
     if (subject?.kind !== 'registered_agent' || subject.authentication?.issuer !== issuer ||
-        subject.authentication?.registration_id !== values.registration || typeof id !== 'string' || !participant.test(id) ||
+        subject.authentication?.registration_id !== values.registration ||
+        (!unassigned && (typeof id !== 'string' || !participant.test(id))) ||
         (bound && bound !== id))
       throw new HostError('participant_mismatch', 'Stop and verify the registration and participant with the original recipient.');
     bound = id;

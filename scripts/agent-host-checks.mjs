@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { adapter, withAgentHost } from './agent-host-fixture.mjs';
 import { independent, successor, grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
+import { plan, projects } from './web-planning-agent-owner-fixture.mjs';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
 import { calculateFits } from '../apps/web_planning/src/agentic-review-data.mjs';
 
@@ -29,7 +30,7 @@ async function session(config, run) {
   } finally { await client.close(); }
 }
 
-await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults }) => {
+await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, origin }) => {
   const basis = researchPresets()[0].basis;
   const writer = ['--write', '--evidence', palmer];
   const invite = async call => {
@@ -170,4 +171,85 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     });
   });
   console.log('PASS result recovery, decision, fresh references, read-only tools, isolation and token routing');
+
+  const enable = mode => fixture.configure({ BETA_AUTHOR_LIMIT: '4',
+    BETA_AGENT_INTAKE: JSON.stringify({ mode: 'open', publications: [], max_participants: 5,
+      daily_calls: 400, daily_calls_per_participant: 200, suspended: [] }),
+    BETA_AGENT_PROJECTS: JSON.stringify({ mode, eligible: 'limited', max_owners: 2, max_projects: 1 }) });
+  await enable('open');
+  const owner = (sub, options = []) => connection(sub, ['--projects', ...options], {
+    aud: origin + projects, scope: 'augnes:projects',
+  });
+  const baseline = calls.length;
+  for (const wrong of [connection(independent, ['--projects']), connection(independent, [], {
+    aud: origin + projects, scope: 'augnes:projects',
+  }), owner(independent, ['--write', '--permit-successor-consent'])]) {
+    await assert.rejects(session(wrong, () => assert.fail('wrong authority started')), /closed/i);
+  }
+  assert.equal(calls.length, baseline);
+  await session(owner('agent_reg_UnassignedOwner'), async (call, tools) => {
+    assert.equal(tools.length, 4);
+    assert(tools.every(t => t.annotations.readOnlyHint));
+    const empty = await call('my_projects');
+    assert.equal(empty.subject.participant_id, null);
+    assert.deepEqual(empty.projects, []);
+    assert(!('create_ref' in empty));
+  });
+  let created, revised;
+  await session(owner(independent, ['--write', '--participant', participant]), async call => {
+    const home = await call('my_projects');
+    assert.equal(home.subject.participant_id, participant);
+    assert.equal(home.can_create_project, true);
+    const initial = await call('prepare_project', { create_ref: home.create_ref, ...plan, name: 'Private sample check' });
+    assert.equal(initial.target, origin + projects);
+    const confirmation = { confirmation: initial.confirmation };
+    const receipt = await call('confirm_operation', confirmation);
+    created = receipt.result.saved;
+    assert.equal(created.request_key, initial.input.request_key);
+    assert.equal(created.revision, 1);
+    assert.equal(receipt.outcome, 'saved');
+    const replay = await call('confirm_operation', confirmation);
+    assert(replay.result.replayed);
+    assert.deepEqual(replay.result.saved, created);
+  });
+  await session(owner(independent, ['--write']), async call => {
+    const home = await call('my_projects', { q: 'sample', state: 'active' });
+    assert(!('create_ref' in home));
+    assert.equal(home.projects.length, 1);
+    const { project_id } = home.projects[0];
+    const work = await call('read_project', { project_id });
+    assert.deepEqual(work.head, created);
+    assert.deepEqual(work.original, created);
+    assert(work.resume && work.work_ref);
+    const list = await call('list_project_work', { project_id });
+    assert.equal(list.items[0].work_id, created.work_id);
+    const change = { ...plan, work_ref: work.work_ref,
+      judgment: 'All six within-group slopes are positive.', next_action: 'Check missing sex labels.' };
+    const follow = await call('prepare_revision', change);
+    const concurrent = await call('prepare_revision', { ...change, judgment: 'Different conclusion.' });
+    assert.deepEqual(follow.input.expected, { revision: created.revision, fingerprint: created.fingerprint });
+    const receipt = await call('confirm_operation', { confirmation: follow.confirmation });
+    revised = receipt.result.saved;
+    assert.equal(revised.request_key, follow.input.request_key);
+    assert.equal(revised.revision, 2);
+    assert.equal(revised.predecessor, created.fingerprint);
+    await call('confirm_operation', { confirmation: concurrent.confirmation }, /409/);
+  });
+  const selection = { project_id: created.project_id, work_id: created.work_id };
+  await session(owner(successor), async call => {
+    assert.deepEqual((await call('my_projects')).projects, []);
+    await call('read_project', selection, /404/);
+    await call('project_history', selection, /404/);
+  });
+  await enable('read_only');
+  await session(owner(independent, ['--write']), async call => {
+    const work = await call('read_project', selection);
+    assert.deepEqual(work.head, revised);
+    assert.deepEqual(work.original, created);
+    assert(!('work_ref' in work));
+    const history = await call('project_history', selection);
+    assert.deepEqual(history.revisions, [created, revised]);
+    assert.equal(history.subject.participant_id, participant);
+  });
+  console.log('PASS distinct audience, creation replay, same participant, stale revision, project isolation and saved history');
 });
