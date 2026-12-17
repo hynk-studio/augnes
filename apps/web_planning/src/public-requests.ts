@@ -2,13 +2,15 @@ import { applicationMode, emailApplicantMode, login, openRequestEnabled, project
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { acceptsAgentOffer, agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope,
   firstConnectionAvailable, researchAvailability, resultScope } from './agent-offer-policy';
+import { mayOffer, roundLimit } from './agent-round-policy';
 import { publicationHasCapacity } from './application-limits';
 import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
 import { detectPrivacyRedactionRuntimeGuardFindingsV01 } from '../../../lib/privacy/redaction-guard';
 
 const MODE = 'selected-public-request-v1';
-const schemaFor = (p:Publication) => p.grant_id===null ? 'augnes.public-request.v2' : 'augnes.public-request.v1';
+const schemaFor = (p:Publication) => p.grant_id!==null ? 'augnes.public-request.v1' :
+  JSON.parse(p.material).authentication==='registered_agent' ? 'augnes.public-request.v3' : 'augnes.public-request.v2';
 const SUMMARY_KEYS = 'project,title,purpose,need,reason,evidence,expected_return,checking_use';
 export interface PublicRequestSummary {
   project:string; title:string; purpose:string; need:string; reason:string;
@@ -16,7 +18,7 @@ export interface PublicRequestSummary {
 }
 interface Material {
   request:WorkRef; expected:Binding; grant_id:string|null; summary:PublicRequestSummary;
-  issuer_ref:string; authentication:'local_fixture_email'|'verified_ingress_email'; expires:number;
+  issuer_ref:string; authentication:'local_fixture_email'|'verified_ingress_email'|'registered_agent'; expires:number; follows?:string|null;
 }
 export interface Publication {
   publication_id:string; workspace_id:string; project_id:string; work_id:string;
@@ -73,10 +75,13 @@ function summary(value:unknown):PublicRequestSummary {
 function material(p:Publication):Material {
   let m:Record<string,any>;
   try { m=JSON.parse(p.material); } catch { fail('public_request_integrity',503); }
-  exact(m,'request,expected,grant_id,summary,issuer_ref,authentication,expires');
+  const round=m?.authentication==='registered_agent';
+  exact(m,'request,expected,grant_id,summary,issuer_ref,authentication,expires'+(round?',follows':''));
+  if (round && (m.grant_id!==null || m.follows!==null && (typeof m.follows!=='string' || !UUID.test(m.follows)) ||
+      !m.request || !m.expected || canonical(m.request)!==canonical({work_id:p.work_id,...m.expected}))) fail('public_request_integrity',503);
   if(hash(canonical(m))!==p.material_fingerprint || m.request?.work_id!==p.work_id || m.grant_id!==p.grant_id ||
     (p.grant_id===null ? p.grant_fingerprint!==null : !UUID.test(p.grant_id) || !FINGERPRINT.test(p.grant_fingerprint??'')) ||
-    !UUID.test(m.issuer_ref) || !['local_fixture_email','verified_ingress_email'].includes(m.authentication) ||
+    !UUID.test(m.issuer_ref) || !['local_fixture_email','verified_ingress_email','registered_agent'].includes(m.authentication) ||
     m.expires!==p.expires || !Number.isSafeInteger(p.expires) ||
     !Number.isFinite(Date.parse(p.created_at))) fail('public_request_integrity',503);
   workRef(m.request);binding(m.expected);summary(m.summary);
@@ -92,6 +97,7 @@ function ownerView(s:Access,p:Publication) {
   const origin=s.betaAuthor ? requestOrigin(s.env) : s.env.APP_ORIGIN;
   return {id:p.publication_id,work_id:p.work_id,request:m.request,expected:m.expected,grant_id:p.grant_id,
     summary:m.summary,issuer_ref:m.issuer_ref,created_at:p.created_at,expires:p.expires,revoked_at:p.revoked_at,
+    ...(m.authentication==='registered_agent'?{follows:m.follows}:{}),
     link:origin ? origin+'/public-requests/'+p.publication_id : null};
 }
 async function find(s:Access,id:string,publicationId:string) {
@@ -114,16 +120,38 @@ function validDisclosure(g:Grant,m:Pick<Material,'request'|'expected'>) {
   if(hash(canonical(d))!==g.disclosure_fingerprint) fail('participation_integrity',503);
   return canonical(d.request)===canonical(m.request) && canonical(d.expected)===canonical(m.expected);
 }
-export async function createPublicRequest(s:Access,id:string,input:Record<string,unknown>) {
+// A registered owner selects only public prose against a private revision.
+// It receives no exchange, designated recipient, upload or file capability.
+type Round={follows:string|null;expiresAt:number};
+function roundGate(s:Access,work:string,round:Round) {
+  const {follows,expiresAt}=round;
+  const owned=`q.workspace_id=? AND q.project_id=? AND q.work_id=? AND q.issuer_hash=?
+      AND json_extract(q.material,'$.authentication')='registered_agent'`;
+  const args=[...scope(s),work,s.principalHash];
+  return {
+    sql:` AND ${nowSql}<? AND (SELECT count(*) FROM web_planning_public_request
+      WHERE workspace_id=? AND project_id=?)<${roundLimit.requests}
+      AND NOT EXISTS(SELECT 1 FROM web_planning_public_request q WHERE ${owned}
+        AND json_extract(q.material,'$.follows') IS ?)
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM web_planning_public_request q WHERE ${owned}
+        AND q.publication_id=? AND (q.revoked_at IS NOT NULL OR q.expires<=${nowSql})))`,
+    args:[expiresAt,...scope(s),...args,follows,follows,...args,follows],
+  };
+}
+
+export async function createPublicRequest(s:Access,id:string,input:Record<string,unknown>,round?:Round) {
   owner(s);await publicRequestsAvailable(s);
   exact(input,'workspace_id,project_id,publication_id,request,expected,grant_id,summary,expires,confirm');
   const publicationId=locator(s,id,input),request=workRef(input.request),expected=binding(input.expected);
   const grantId=input.grant_id;
+  if (round && (grantId!==null || canonical(request)!==canonical({work_id:id,...expected}) || !s.betaProject ||
+      round.follows!==null && (typeof round.follows!=='string' || !UUID.test(round.follows)))) fail('invalid_agent_round');
   if(request.work_id!==id || grantId!==null && (typeof grantId!=='string' || !UUID.test(grantId))) fail('invalid_public_request');
   if(input.confirm!=='publish-selected-request') fail('confirmation_required');
   if(!Number.isSafeInteger(input.expires)) fail('invalid_public_request_expiry');
   const m:Material={request,expected,grant_id:grantId,summary:summary(input.summary),issuer_ref:s.author_ref,
-    authentication:s.local?'local_fixture_email':'verified_ingress_email',expires:Number(input.expires)};
+    authentication:round?'registered_agent':s.local?'local_fixture_email':'verified_ingress_email',
+    ...(round?{follows:round.follows}:{}),expires:Number(input.expires)};
   const encoded=canonical(m),fingerprint=hash(encoded),prior=await find(s,id,publicationId);
   if(prior) {
     if(prior.material_fingerprint!==fingerprint || prior.issuer_hash!==s.principalHash) fail('altered_replay',409);
@@ -139,7 +167,7 @@ export async function createPublicRequest(s:Access,id:string,input:Record<string
   }
   if(m.expires<=Date.now() || m.expires>Date.now()+90*86400000) fail('invalid_public_request_expiry');
   const chain=await readWork(s,id),r=chain[request.revision-1];
-  if(!r || r.exchange?.kind!=='request' || canonical(reference(r))!==canonical(request)) fail('exchange_request_unavailable',409);
+  if(!r || !round && r.exchange?.kind!=='request' || canonical(reference(r))!==canonical(request)) fail('exchange_request_unavailable',409);
   if(!sameBinding(headBinding(chain.at(-1)),expected)) fail('refresh_required',409);
   if(chain.some(v=>v.exchange?.basis?.fingerprint===request.fingerprint)) fail('exchange_already_answered',409);
   let grantFingerprint:string|null=null;
@@ -150,6 +178,7 @@ export async function createPublicRequest(s:Access,id:string,input:Record<string
     if(m.expires>grant.expires) fail('invalid_public_request_expiry');
     grantFingerprint=grant.disclosure_fingerprint;
   }
+  const gate=round?roundGate(s,id,round):{sql:'',args:[]};
   const createdAt=new Date().toISOString();
   // Currentness, reply authority and erasure are checked by the committing SQL,
   // not only by the preceding read. The public summary never changes work bytes.
@@ -160,17 +189,18 @@ export async function createPublicRequest(s:Access,id:string,input:Record<string
       AND EXISTS(SELECT 1 FROM web_planning_workspace WHERE workspace_id=? AND project_id=? AND owner_login_hash=? AND author_ref=?)
       AND (SELECT MAX(revision) FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=?)=?
       AND EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=? AND fingerprint=?)
-      AND EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=? AND fingerprint=? AND json_extract(envelope,'$.exchange.kind')='request')
+      AND EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=? AND fingerprint=?
+        ${round?'':"AND json_extract(envelope,'$.exchange.kind')='request'"})
       AND NOT EXISTS(SELECT 1 FROM web_planning_revision WHERE workspace_id=? AND project_id=? AND work_id=? AND json_extract(envelope,'$.exchange.basis.fingerprint')=?)
       AND (? IS NULL OR EXISTS(SELECT 1 FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?
         AND disclosure_fingerprint=? AND revoked_at IS NULL AND expires>=? AND expires>${nowSql}))
-      AND ?>${nowSql}
+      AND ?>${nowSql}${gate.sql}
     ON CONFLICT DO NOTHING`).bind(publicationId,...scope(s),id,s.principalHash,grantId,grantFingerprint,encoded,fingerprint,createdAt,m.expires,
       ...scope(s),id,...scope(s),s.principalHash,s.author_ref,...scope(s),id,expected.revision,...scope(s),id,expected.revision,expected.fingerprint,
       ...scope(s),id,request.revision,request.fingerprint,...scope(s),id,request.fingerprint,
-      grantId,...scope(s),id,grantId,grantFingerprint,m.expires,m.expires).run();
+      grantId,...scope(s),id,grantId,grantFingerprint,m.expires,m.expires,...gate.args).run();
   const saved=await find(s,id,publicationId);
-  if(!saved) fail('refresh_required',409);
+  if(!saved) fail(round?'agent_round_unavailable':'refresh_required',409);
   if(saved.material_fingerprint!==fingerprint || saved.issuer_hash!==s.principalHash) fail('altered_replay',409);
   return ownerView(s,saved);
 }
@@ -224,7 +254,8 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   if(await DB.prepare('SELECT 1 FROM web_planning_erased WHERE workspace_id=? AND project_id=? AND work_id=?')
     .bind(p.workspace_id,p.project_id,p.work_id).first()) return tombstone(p,'source_unavailable');
   const chain=await readWork(store,p.work_id),r=chain[m.request.revision-1];
-  if(!r || r.exchange?.kind!=='request' || canonical(reference(r))!==canonical(m.request)) return tombstone(p,'source_unavailable');
+  const ownerRound=m.authentication==='registered_agent';
+  if(!r || !ownerRound && r.exchange?.kind!=='request' || canonical(reference(r))!==canonical(m.request)) return tombstone(p,'source_unavailable');
   if(p.grant_id!==null) {
     const g=await DB.prepare('SELECT * FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND work_id=? AND grant_id=?')
       .bind(p.workspace_id,p.project_id,p.work_id,p.grant_id).first<Grant>();
@@ -264,12 +295,13 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   const accepting = enabled && current.has_capacity === 1;
   const applicationUrl = responseOrigin + '/apply/' + publicId;
   const policy = accepting && responseOrigin === env.APP_ORIGIN ? agentOfferPolicy(env) : null;
-  const research = policy && acceptsAgentOffer(policy,publicId) ? await researchAvailability(DB,env).catch(()=>null) : null;
-  const agent = policy && acceptsAgentOffer(policy, publicId) && await agentOfferSchemaReady(DB, policy).catch(()=>false) ? {
+  const offer = policy && mayOffer(env,policy,publicId,ownerRound);
+  const research = offer ? await researchAvailability(DB,env).catch(()=>null) : null;
+  const agent = policy && offer && (!ownerRound || research?.metered) && await agentOfferSchemaReady(DB, policy).catch(()=>false) ? {
     url: policy.resource + '/' + publicId, resource_metadata: env.APP_ORIGIN + agentMetadataPath,
     scope: agentOfferScope, admission: policy.intake ? 'limited_registration' as const : 'selected_registration' as const, shared_with_owner: ['offer', 'registration_id'],
     ...(policy.intake ? {intake_mode:policy.intake.mode, registration_type:'anonymous',
-      first_connection:await firstConnectionAvailable(DB,env.WORKSPACE_ID,policy.intake).catch(()=>false)} : {}),
+      first_connection:acceptsAgentOffer(policy,publicId) && await firstConnectionAvailable(DB,env.WORKSPACE_ID,policy.intake).catch(()=>false)} : {}),
     ...(research?.metered ? {research:{url:policy.resource+'/'+publicId+'/research',
       scopes:[agentOfferScope,resultScope],format:'augnes_evidence_review.v1',owner_permission_required:true,
       public_sources_only:true,automatically_published:false}} : {}),
@@ -280,14 +312,14 @@ export async function readPublicRequest(env:Environment,publicId:string,response
     issuer:{author_ref:m.issuer_ref,authentication:m.authentication,
       boundary:'This request was published by the authenticated project principal. This is attribution, not independently verified real-world or agent identity.'},
     expires:p.expires,observed_at:new Date().toISOString(),
-    ...(enabled && current.has_capacity === 0 ? {intake_at_capacity:{status_url:applicationUrl}} : {}),
-    ...(accepting ? {
+    ...(!ownerRound && enabled && current.has_capacity === 0 ? {intake_at_capacity:{status_url:applicationUrl}} : {}),
+    ...(accepting && (!ownerRound || agent) ? {
       intake: {
         schema: 'augnes.public-request-intake.v1',
-        url: applicationUrl,
-        sign_in: emailOnly ? 'verified_email' : 'configured_account',
+        url: ownerRound ? agent!.url : applicationUrl,
+        sign_in: ownerRound ? 'registered_agent' : emailOnly ? 'verified_email' : 'configured_account',
         requester_seat_required: false,
-        shared_with_owner: ['offer', 'verified_email'],
+        shared_with_owner: ownerRound ? ['offer','registration_id'] : ['offer', 'verified_email'],
         ...(agent ? { agent } : {}),
       },
     } : {}),

@@ -34,7 +34,7 @@ export async function researchFixture(root) {
       PUBLIC_RECIPIENT_ORIGIN:origin,REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',
       WORKOS_CLIENT_ID:fixtureClientId,WORKOS_ISSUER:fixtureIssuer,WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID(),
       WORKOS_AGENT_ISSUER:issuer,BETA_AGENT_RESEARCH:'public-review-v1'};
-    const configure=overrides=>server.setOptions({script:recipient.code,outboundService:issuerFixture.fetch,
+    const configure=(overrides,script=recipient.code)=>server.setOptions({script,outboundService:issuerFixture.fetch,
       bindings:{...initial,...overrides}});
     await configure({BETA_ENROLLMENT:'open'});
     const owner=await createBetaOwner(server,provider);
@@ -92,7 +92,8 @@ export async function researchFixture(root) {
       return response.headers.get('content-type')?.includes('application/json')?JSON.parse(text):text;
     };
     const agent=(sub=independent,overrides={})=>(route,body,status)=>visit(route,body,status,{sub,scope,...overrides});
-    return {server,configure,limited,selected,palmer,watch,agent,visit,
+    const emailApplication=id=>server.mf.dispatchFetch(origin+'/apply/'+id,{headers:{cookie:owner.session.cookies}});
+    return {server,configure,limited,selected,palmer,watch,agent,visit,emailApplication,
       check:()=>{assert.equal(issuerFixture.emailSignIns,exchanges);assert.equal(server.externalRequests(),0);}};
   } catch(error) {
     await server.close();

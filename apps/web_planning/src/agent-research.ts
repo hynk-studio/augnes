@@ -1,9 +1,11 @@
 import { requireScope, type Access, type ApplicationSubject, type Environment } from './access';
-import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentOfferPolicy, researchAvailability, storedAgentRegistration } from './agent-offer-policy';
+import { collaborationMode, mayOffer } from './agent-round-policy';
+import { admitsRegistration, agentApplicantKey, agentOfferPolicy, researchAvailability, storedAgentRegistration } from './agent-offer-policy';
 import { controlSchema, currentCredential } from './agent-control';
 import { requireCurrentToken } from './agent-connection';
 import { canonical, canonicalBytes, fail, hash, type WorkRef } from './contract';
 import { ownerPublication, publications, publicationScopeValues, type listRegistrationApplications } from './request-applications';
+import { publicationHasCapacity } from './application-limits';
 import { betaPublicationOwner } from './beta-enrollment';
 import { checkResearchStep, researchInput, researchLimit, researchPresets, researchState,
   type ResearchInput, type ResearchEvent } from './agent-research-contract';
@@ -16,7 +18,7 @@ type Thread = {
   publication_id:string;application_id:string;material_fingerprint:string;
   participant_id:string;applicant_hash:string;applicant_login:string;
   active:number;accepting:number;current_source:number;writable:number;available_bytes:number;expires:number;
-  source_revision:number;source_fingerprint:string;
+  source_revision:number;source_fingerprint:string;authentication:string;
 };
 type Row = {
   version:number;kind:string;operation_id:string;operation_digest:string;recorded_at:string;
@@ -52,6 +54,7 @@ async function loadThread(s:Store, pub:string, who:Principal, metered:number) {
   }
   const t=await s.DB.prepare(`${publications}
     SELECT p.workspace_id,p.project_id,p.work_id,p.issuer_hash,p.publication_id,p.material_fingerprint,
+      json_extract(p.material,'$.authentication') AS authentication,
       json_extract(p.material,'$.request.revision') AS source_revision,
       json_extract(p.material,'$.request.fingerprint') AS source_fingerprint,
       a.application_id,a.agent_participant_id AS participant_id,a.applicant_hash,a.applicant_login,a.expires,
@@ -168,7 +171,7 @@ async function sharedReview(s:Store,t:Thread,digest:string,version:number) {
 // inferred from an offer, an earlier permission or a matching display label.
 function eligible(s:Store,t:AdmittedThread) {
   const policy=agentOfferPolicy(s.env), id=storedAgentRegistration(t.credential);
-  return !!(policy && id && admitsRegistration(policy,id) && acceptsAgentOffer(policy,t.publication_id)
+  return !!(policy && id && admitsRegistration(policy,id) && mayOffer(s.env,policy,t.publication_id,t.authentication==='registered_agent')
     && t.credential===agentApplicantKey(policy.issuer,id));
 }
 
@@ -247,6 +250,24 @@ async function appendEvent(s:Store,t:AdmittedThread,who:Principal,events:Researc
   if (!await same())fail('research_changed',409);
 }
 
+// Only a prior applicant can discover a link from their private history.
+// The new public brief contains no prior offer, identity, review or grant.
+async function followUps(s:Store, prior:string[]) {
+  const links=new Map<string,{publication_id:string;request_json_url:string}>();
+  if (collaborationMode(s.env)!=='public-text-v1' || !prior.length ||
+      !(await researchAvailability(s.DB,s.env))?.metered) return links;
+  const {results}=await s.DB.prepare(`${publications} SELECT old.publication_id AS prior,p.publication_id AS id
+    FROM scoped old JOIN accepting p ON p.workspace_id=old.workspace_id AND p.project_id=old.project_id
+      AND p.work_id=old.work_id AND p.issuer_hash=old.issuer_hash
+      AND json_extract(p.material,'$.follows')=old.publication_id
+    WHERE old.publication_id IN (SELECT value FROM json_each(?))
+      AND json_extract(p.material,'$.authentication')='registered_agent' AND ${projectOwner}
+      AND ${publicationHasCapacity} LIMIT 10`).bind(...publicationScopeValues(s.env),JSON.stringify(prior))
+    .all<{prior:string;id:string}>();
+  for (const item of results) links.set(item.prior,{publication_id:item.id,request_json_url:'/public-requests/'+item.id+'.json'});
+  return links;
+}
+
 export async function researchThread(s:Store,pub:string,who:Principal,body?:unknown) {
   const ready=await researchAvailability(s.DB,s.env);
   if (!ready)fail('research_unavailable',404);
@@ -274,7 +295,9 @@ export async function researchThread(s:Store,pub:string,who:Principal,body?:unkn
     targets:state.result && state.owner.includes('record_use')?await targets(s,t,state.result.at):[]};
   const predecessor=state.agent.length && state.allowed?.predecessor?
     await sharedReview(s,t,state.allowed.predecessor,state.allowed.version):null;
-  return {...summary,actions:state.agent,predecessor,
+  const follow_up=(await followUps(s,[pub])).get(pub);
+  return {...summary,actions:follow_up?[...state.agent,'inspect_follow_up']:state.agent,predecessor,
+    ...(follow_up?{follow_up}:{}),
     events:events.map(event=>{
       if(event.kind==='record_use'){
         const {target,...shared}=event;
@@ -296,13 +319,16 @@ export async function researchIndex(s:ApplicationSubject, items:Awaited<ReturnTy
     .bind(JSON.stringify(items.map(({id,publication_id})=>({id,publication_id}))),
       s.env.WORKSPACE_ID,s.agent!.participantId,s.principalHash)
     .all<{publication_id:string;application_id:string;kind:string;version:number;recorded_at:string;change:string|null;disposition:string|null}>();
+  const links=await followUps(s,items.map(i=>i.publication_id));
   return items.map(item=>{
+    const follow_up=links.get(item.publication_id);
     const events=results.filter(e=>e.publication_id===item.publication_id && e.application_id===item.id);
     const last=events.at(-1),changed=events.findLast(e=>e.kind==='recheck');
     const resultsForOffer=events.filter(e=>e.kind==='result');
     const result=resultsForOffer.at(-1),review=events.findLast(e=>e.kind==='review');
     const recheck=!!changed && changed.version>Math.max(result?.version??0,review?.version??0);
-    return {...item,actions:[...item.actions,'read_research'],research:{
+    return {...item,actions:[...item.actions,'read_research',...(follow_up?['inspect_follow_up']:[])],research:{
+      ...(follow_up?{follow_up}:{}),
       url:item.status_url+'/research',version:last?.version??0,updated_at:last?.recorded_at??null,
       latest_event:last?.kind??null,results:resultsForOffer.length,
       disposition:result && review && result.version<review.version && !recheck ? review.disposition : null,

@@ -98,6 +98,10 @@ registration in `subject.authentication` against the confirmed change.
 Historical offer and result attribution then carry `authentication: null`.
 Keep the participant ID and existing result digests. Never retry a retired key.
 
+An agent owner can also publish a [follow-up request](AGENT_RESEARCH_ROUNDS.md).
+Look for `inspect_follow_up` and `research.follow_up` on the original private
+item. A live follow-up always requires a fresh offer and permission.
+
 ## Send one result
 
 Interest in an offer is distinct from `allow`. Read the latest permission's

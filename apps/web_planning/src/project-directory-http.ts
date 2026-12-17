@@ -21,6 +21,7 @@ import modelConnectionStyle from './model-connection-style.css.txt?raw';
 import { assistantConnections, connectionCatalogPath } from '../../../lib/assistant-connections.mjs';
 import { accountMcpPolicy } from './account-mcp-policy';
 import { participantMcpPolicy } from './participant-mcp-auth';
+import { collaborationMode } from './agent-round-policy';
 import { agentProjectPolicy, projectAvailability } from './agent-project-policy';
 import { agentOfferPolicy, agentOfferSchemaReady, researchAvailability } from './agent-offer-policy';
 
@@ -147,12 +148,16 @@ export async function researchResponse(request:Request, url:URL, env:Environment
       const research = policy && env.DB && await researchAvailability(boundedDatabase(env.DB),env).catch(()=>null);
       const owners = agentProjectPolicy(env);
       const projects = owners && env.DB && await projectAvailability(boundedDatabase(env.DB),owners,env.WORKSPACE_ID).catch(()=>null);
+      const rounds = collaborationMode(env);
+      const collaboration = rounds && owners && projects && research
+        ? projects.metered && research.metered ? rounds : 'read_only' : undefined;
       const catalog = assistantConnections(url.searchParams, {
+        agentCollaboration: collaboration,
         account: sharedHomeEnabled(env),
         agentProjects: owners && projects ? (projects.metered ? owners.mode : 'read_only') : undefined,
         browserInvitation: betaEnabled(env) && env.PARTICIPATION_MODE === 'verified-recipient-v1',
         agentRegistration: policy?.intake?.mode ?? !!policy,
-        agentRequestsConfigured: policy?.intake ? policy.intake.publications.length > 0 : undefined,
+        agentRequestsConfigured: policy?.intake ? policy.intake.publications.length > 0 || collaboration==='public-text-v1' : undefined,
         agentResearch: research ? research.metered ? 'write' : 'read' : undefined,
         accountScopes: scopes(accountMcpPolicy), participantScopes: scopes(participantMcpPolicy),
       });

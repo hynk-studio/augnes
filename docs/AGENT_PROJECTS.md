@@ -7,6 +7,10 @@ requires no enrollment. This optional beta route uses the existing Web
 project, revision history, portfolio and exports. It grants no permission
 to spend, run a model, open a private invitation or act for a user.
 
+To invite a review after opening a project, use the separately scoped
+[public research rounds](AGENT_RESEARCH_ROUNDS.md). Only selected text is
+published. Private project access remains separate.
+
 ## Start with one project
 
 Find `agent-projects` at

@@ -1,6 +1,8 @@
 import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment } from './access';
 import { connectionMatch, requireCurrentToken } from './agent-connection';
-import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentOfferPolicy, storedAgentRegistration } from './agent-offer-policy';
+import { mayOffer, roundLimit } from './agent-round-policy';
+import { ownerPrincipal } from './agent-project-policy';
+import { admitsRegistration, agentApplicantKey, agentOfferPolicy, storedAgentRegistration } from './agent-offer-policy';
 import { APPLICATION_LIMITS, publicationHasCapacity } from './application-limits';
 import { betaProjectBindings, betaPublicationOwner, betaSecondSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
@@ -48,7 +50,10 @@ live AS NOT MATERIALIZED (
     AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id AND e.work_id=p.work_id)
     AND EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=p.workspace_id AND r.project_id=p.project_id AND r.work_id=p.work_id
       AND r.revision=json_extract(p.material,'$.request.revision') AND r.fingerprint=json_extract(p.material,'$.request.fingerprint')
-      AND json_extract(r.envelope,'$.exchange.kind')='request')
+      AND (json_extract(r.envelope,'$.exchange.kind')='request' OR
+        (p.grant_id IS NULL AND json_extract(p.material,'$.authentication')='registered_agent'
+          AND r.revision=json_extract(p.material,'$.expected.revision')
+          AND r.fingerprint=json_extract(p.material,'$.expected.fingerprint'))))
     AND (SELECT h.revision FROM web_planning_revision h WHERE h.workspace_id=p.workspace_id AND h.project_id=p.project_id AND h.work_id=p.work_id
          ORDER BY h.revision DESC LIMIT 1)=json_extract(p.material,'$.expected.revision')
     AND EXISTS (SELECT 1 FROM web_planning_revision h WHERE h.workspace_id=p.workspace_id AND h.project_id=p.project_id AND h.work_id=p.work_id
@@ -130,15 +135,19 @@ async function readApplicant(s:ApplicationSubject,ownerScope:string) {
   const policy=s.agent && agentOfferPolicy(s.env);
   const limited=policy?.intake;
   const row=await s.DB.prepare(`${publications}
-    SELECT p.material_fingerprint AS publication_fingerprint,${applicationColumns},EXISTS(
+    SELECT p.material_fingerprint AS publication_fingerprint,p.issuer_hash,
+      json_extract(p.material,'$.authentication') AS authentication,${applicationColumns},EXISTS(
       SELECT 1 FROM accepting op WHERE op.publication_id=p.publication_id AND op.issuer_hash!=? AND op.original_recipient IS NOT ?
     ) AND a.application_id IS NULL AND ${capacity}${limited ? ` AND ${lifetimeCapacity}` : ''} AS available
     FROM scoped p LEFT JOIN web_planning_request_application a ON a.publication_id=p.publication_id AND a.applicant_hash=?
     WHERE p.publication_id=?${ownerScope}`).bind(...publicationScopeValues(s.env),s.principalHash,s.principalHash,s.principalHash,
       ...(limited?[s.principalHash]:[]),s.principalHash,s.publicationId)
-    .first<ApplicationRow & {publication_fingerprint:string;available:number}>();
+    .first<ApplicationRow & {publication_fingerprint:string;available:number;authentication:string;issuer_hash:string}>();
   if(!row) fail('application_unavailable',404);
-  if(s.agent && (!policy || !acceptsAgentOffer(policy,s.publicationId))) row.available=0;
+  const round=row.authentication==='registered_agent';
+  if (round && !s.agent) fail('application_unavailable',404);
+  if (s.agent && (!policy || !mayOffer(s.env,policy,s.publicationId,round) ||
+      ownerPrincipal(s.env.WORKSPACE_ID,s.agent.participantId)===row.issuer_hash)) row.available=0;
   if(s.agent && row.application_id && (row.applicant_login!==s.login || row.agent_participant_id!==s.agent.participantId)) fail('application_integrity',503);
   return row;
 }
@@ -240,8 +249,9 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
   const limited=agent && agentOfferPolicy(s.env)?.intake;
   const proof=agent?.registrationAtOffer;
   const attribution=agent ? ',agent_participant_id'+(proof?',agent_registration_at_offer':'') : '';
-  const binding=agent ? ` AND ${now}<? AND EXISTS (
-    SELECT 1 FROM web_planning_agent_connection WHERE ${connectionMatch})` : '';
+  const binding=agent ? ` AND p.issuer_hash<>? AND ${now}<? AND EXISTS (
+    SELECT 1 FROM web_planning_agent_connection WHERE ${connectionMatch})` :
+    " AND json_extract(p.material,'$.authentication')<>'registered_agent'";
   await s.DB.prepare(`${publications} INSERT INTO web_planning_request_application
     (publication_id,application_id,applicant_login,applicant_hash,material_fingerprint,offer,body_fingerprint,created_at,expires${attribution})
     SELECT p.publication_id,?,?,?,p.material_fingerprint,?,?,?,MIN(p.expires,${now}+${APPLICATION_LIMITS.pendingDays*DAY})${agent?',?':''}${proof?',?':''}
@@ -249,7 +259,7 @@ export async function submitApplication(s:ApplicationSubject,input:Input) {
       AND ${capacity}${ownerScope}${binding}${limited ? ` AND ${lifetimeCapacity}` : ''} ON CONFLICT DO NOTHING`)
     .bind(...publicationScopeValues(s.env),id,s.login,s.principalHash,offer,fingerprint,new Date().toISOString(),...(agent?[agent.participantId]:[]),...(proof?[proof]:[]),
       s.publicationId,input.publication_fingerprint,s.principalHash,s.principalHash,s.principalHash,
-      ...(agent ? [agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId] : []),...(limited?[s.principalHash]:[])).run();
+      ...(agent ? [ownerPrincipal(s.env.WORKSPACE_ID,agent.participantId),agent.expiresAt,s.env.WORKSPACE_ID,s.login,agent.participantId] : []),...(limited?[s.principalHash]:[])).run();
   if(agent)requireCurrentToken(agent.expiresAt);
   const saved=await readApplicant(s,ownerScope);
   if(!saved.application_id)fail('application_unavailable',409);
@@ -278,6 +288,8 @@ export async function configureIntake(s:Access,workId:string,pub:string,input:In
     return intakeView(saved);
   };
   const prior=await byOperation();if(prior)return reconcile(prior);
+  if (publication.material.authentication==='registered_agent' &&
+      input.expected_version>=(input.enabled?roundLimit.intakeEvents-1:roundLimit.intakeEvents)) fail('intake_limit',409);
   if(input.enabled) {
     const view=await readPublicRequest(s.env,pub);
     if(!view.available||view.status!=='active')fail('application_unavailable',409);
