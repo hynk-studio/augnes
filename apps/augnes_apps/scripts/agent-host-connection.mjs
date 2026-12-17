@@ -1,0 +1,121 @@
+import { parseArgs } from 'node:util';
+import { createHash } from 'node:crypto';
+import { readReviewFile } from './host-review-input.mjs';
+
+// Configuration belongs to the trusted launcher. A tool cannot choose a
+// recipient, a credential, an audience, an evidence path or a transport.
+export class HostError extends Error {
+  constructor(code, next, status) {
+    super(code);
+    this.info = { code, next, status };
+  }
+}
+
+function requireValue(value) {
+  if (!value) throw new Error('Invalid connection.');
+}
+
+function origin(value) {
+  const url = new URL(value);
+  requireValue(url.protocol === 'https:' && url.origin === value);
+  return value;
+}
+
+const registration = /^agent_reg_[A-Za-z0-9]{1,64}$/;
+const participant = /^[a-f0-9]{32}$/;
+const scopes = ['augnes:offer', 'augnes:contribute'];
+const next = {
+  401: 'Obtain a fresh access token for this registration, issuer and audience. Restart the private server.',
+  403: 'Check registration, scopes, admission, permissions and service mode. A new participant may first need to offer on an open request.',
+  404: 'Check the selected service, resource and participant. An unavailable item does not imply deletion.',
+  409: 'Reopen the original work and compare versions, permission and operation ID before preparing a change.',
+  413: 'Reduce the proposed text within the advertised limits.',
+  422: 'Check text, evidence and required fields against the selected version.',
+  429: 'Stop and wait for the service limit to reset.',
+};
+const unavailable = 'Check connectivity and recipient status. Compare saved history by the original key before any retry.';
+
+async function json(response) {
+  if (!response.headers.get('content-type')?.startsWith('application/json') || !response.body)
+    throw new Error('Missing JSON response.');
+  const chunks = [];
+  let size = 0;
+  for await (const bytes of response.body) {
+    if ((size += bytes.length) > 1024 * 1024) throw new Error('Response too large.');
+    chunks.push(bytes);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+export async function openAgentConnection() {
+  const { values } = parseArgs({ options: {
+    origin: { type: 'string' }, issuer: { type: 'string' }, registration: { type: 'string' },
+    participant: { type: 'string' }, evidence: { type: 'string', multiple: true, default: [] },
+    write: { type: 'boolean' }, 'permit-successor-consent': { type: 'boolean' },
+    'permit-publication-consent': { type: 'boolean' },
+  } });
+  const recipient = origin(values.origin);
+  const issuer = origin(values.issuer);
+  const resource = recipient + '/api/agent-applications';
+  const token = process.env.AUGNES_AGENT_ACCESS_TOKEN;
+  delete process.env.AUGNES_AGENT_ACCESS_TOKEN;
+  requireValue(registration.test(values.registration) && (!('participant' in values) || participant.test(values.participant)));
+  requireValue(values.write || !(values['permit-successor-consent'] || values['permit-publication-consent']));
+  requireValue(token && token.length <= 8185 && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(token));
+  // Unverified claims only prevent misrouting. The recipient verifies the
+  // signature, expiry, registration and current authority on every request.
+  const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+  requireValue(claims.iss === issuer && claims.sub === values.registration && claims.aud === resource &&
+    claims.act === undefined && typeof claims.scope === 'string' && scopes.every(s => claims.scope.split(' ').includes(s)));
+  const evidence = new Map();
+  requireValue(values.evidence.length <= 8);
+  for (const file of values.evidence) {
+    const bytes = await readReviewFile(file, 32768);
+    const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    requireValue(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(content) && !content.includes(token));
+    evidence.set(createHash('sha256').update(bytes).digest('hex'), { bytes: bytes.length, content });
+  }
+
+  async function send(url, authenticated, body) {
+    const headers = { accept: 'application/json' };
+    if (authenticated) headers.authorization = 'Bearer ' + token;
+    if (body) headers['content-type'] = 'application/json';
+    try {
+      const response = await fetch(url, { headers, redirect: 'error', credentials: 'omit',
+        method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+      const data = await json(response).catch(() => null);
+      if (!response.ok) {
+        const code = typeof data?.error === 'string' && /^[a-z_]{2,80}$/.test(data.error) ? data.error : 'recipient_error';
+        throw new HostError(code, next[response.status] ?? unavailable, response.status);
+      }
+      requireValue(data && typeof data === 'object' && !Array.isArray(data) && !JSON.stringify(data).includes(token));
+      return data;
+    } catch (error) {
+      if (error instanceof HostError) throw error;
+      throw new HostError('recipient_unavailable', unavailable);
+    }
+  }
+  const publicRead = path => send(recipient + path, false);
+  let bound = values.participant;
+  let advertised = false;
+  async function request(suffix = '', body) {
+    if (!advertised) {
+      const meta = await publicRead('/.well-known/oauth-protected-resource' + new URL(resource).pathname);
+      const advertises = (list, value) => Array.isArray(list) && list.includes(value);
+      if (meta.resource !== resource || !advertises(meta.authorization_servers, issuer) ||
+          !scopes.every(s => advertises(meta.scopes_supported, s)) || !advertises(meta.bearer_methods_supported, 'header'))
+        throw new HostError('resource_mismatch', 'Check the recipient, issuer and advertised scopes before reconnecting.');
+      advertised = true;
+    }
+    const result = await send(resource + suffix, true, body);
+    const { subject } = result;
+    const id = subject?.participant_id;
+    if (subject?.kind !== 'registered_agent' || subject.authentication?.issuer !== issuer ||
+        subject.authentication?.registration_id !== values.registration || typeof id !== 'string' || !participant.test(id) ||
+        (bound && bound !== id))
+      throw new HostError('participant_mismatch', 'Stop and verify the registration and participant with the original recipient.');
+    bound = id;
+    return result;
+  }
+  return { values, evidence, publicRead, request, resource };
+}
