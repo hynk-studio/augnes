@@ -1,0 +1,67 @@
+// Print a private configuration fragment. Only the existing stdio adapter opens
+// a Web session, under the invoking user's own access. No client files are edited.
+import { realpathSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { assertPreparationNode, inspectWebSetup } from './prepare-llama-connection.mjs';
+
+const hosts = ['pi', 'opencode', 'opencode-v2', 'claude-code', 'copilot', 'antigravity', 'cursor', 'cline', 'codex'];
+const help = `Usage: node scripts/assistant-host-config.mjs HOST SETUP_FILE HTTPS_ORIGIN
+HOST: ${hosts.join(', ')}
+Print one private Web file-review entry. Review it before adding it to the host.
+Use an existing task or participant setup and select its HTTPS origin independently.
+`;
+
+// A pure format conversion also lets local integration checks use the exact
+// client dialect without making test authentication a product option.
+export function hostConfig(host, { command, args, env }) {
+  if (!hosts.includes(host)) throw new Error(help);
+  // Several clients expand placeholders in strings, even inside JSON arrays.
+  for (const value of [command, ...args, ...Object.values(env)]) {
+    if (/[\x00-\x1f\x7f]|\$\{|\{(?:env|file):/iu.test(value))
+      throw new Error('Choose paths without control characters or host configuration placeholders.');
+  }
+  if (host === 'codex') {
+    const quote = JSON.stringify;
+    return `[mcp_servers.augnes]
+command = ${quote(command)}
+args = ${quote(args)}
+
+[mcp_servers.augnes.env]
+AUGNES_WEB_ORIGIN = ${quote(env.AUGNES_WEB_ORIGIN)}
+`;
+  }
+  if (host === 'opencode' || host === 'opencode-v2') {
+    const augnes = { type: 'local', command: [command, ...args], environment: env };
+    return { mcp: host === 'opencode' ? { augnes } : { servers: { augnes } } };
+  }
+  const server = { command, args, env };
+  if (host === 'pi') server.exposure = 'direct';
+  if (host === 'copilot') Object.assign(server, { type: 'local', tools: ['*'] });
+  if (host === 'cline') return { mcpServers: { augnes: { transport: { type: 'stdio', ...server } } } };
+  return { mcpServers: { augnes: server } };
+}
+
+export function prepareHostConfig(argv) {
+  assertPreparationNode();
+  const [host, filename, origin] = argv;
+  if (argv.length !== 3 || !hosts.includes(host) || !filename || !origin) throw new Error(help);
+  const { setupPath, digest } = inspectWebSetup(filename, origin);
+  const adapter = realpathSync(path.join(import.meta.dirname, '../apps/augnes_apps/scripts/file-review-stdio.mjs'));
+  return hostConfig(host, {
+    command: realpathSync(process.execPath), args: [adapter, setupPath, '--setup-sha256', digest],
+    env: { AUGNES_WEB_ORIGIN: origin },
+  });
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  try {
+    const args = process.argv.slice(2);
+    const config = args.length === 1 && args[0] === '--help' ? help : prepareHostConfig(args);
+    process.stdout.write(typeof config === 'string' ? config : JSON.stringify(config, null, 2) + '\n');
+  } catch (error) {
+    process.stderr.write((error.code && !/^[a-z_]+$/.test(error.code)
+      ? 'Check the selected files and the Augnes checkout.' : error.message) + '\n');
+    process.exitCode = 1;
+  }
+}

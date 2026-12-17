@@ -2,6 +2,8 @@
 
 ## Connect an assistant to Augnes
 
+For one private Web task, [prepare your assistant and return a first edit](ASSISTANT_FILE_REVIEW.md). The same task and receipt can be reopened by another authorized client.
+
 Start with the user's question. For “What projects am I involved in, where do they stand, and what can I do next?”, read the account overview. A signed-in person opens **Account overview** from their workspace. A hosted assistant uses the account MCP profile when the installation offers it. A local agent with the existing private Access connection can run `node apps/augnes_apps/scripts/file-exchange.mjs overview`. All three use the same Web projection for the principal and ingress that authenticated them. Its links reopen the original project, shared work or file invitation. [Account overview and connection setup](../apps/web_planning/README.md#account-overview)
 
 An unfamiliar client can follow `assistant_connections.url` from `/public-entry.json`. The catalogue lists operations by route, transport, authority scope and references to retain when resuming. The Web MCP HTTP resources include their protocol version, OAuth metadata URL and scope for each operation. A site route describes the installation's configuration. Each private call checks the current principal and grant. Entries marked `separate_setup` have their own connection, and the checkout inventory labels its entries `source_declaration`. Only the authenticated overview carries account activity.
