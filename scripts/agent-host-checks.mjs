@@ -246,9 +246,9 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
   const area = researchPresets()[1].basis;
   const entry = await fixture.visit('/public-entry.json');
   const { comparison } = await fixture.visit(entry.news_watch.archived_comparison_url);
-  const bytes = comparison.evidence.find(e => e.sha256 === area.sha256).csv;
+  const areaCsv = comparison.evidence.find(e => e.sha256 === area.sha256).csv;
   const tableFile = path.join(root, 'area.csv');
-  await writeFile(tableFile, bytes, { mode: 0o600, flag: 'wx' });
+  await writeFile(tableFile, areaCsv, { mode: 0o600, flag: 'wx' });
   await session(connection(independent, [...writer, '--evidence', tableFile]), async call => {
     const brief = await call('read_public_request', watch);
     const proposal = await call('prepare_offer', { offer_ref: brief.offer_ref, offer: 'Check the area column.' });
@@ -261,9 +261,9 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
   });
   await session(connection(independent, ['--evidence', tableFile]), async call => {
     const raw = await call('read_evidence', { ...watch, version: 1 });
-    assert.equal(raw.content, bytes);
+    assert.equal(raw.content, areaCsv);
     assert.deepEqual(raw.basis, area);
-    assert.deepEqual(raw.table, labeledTable(bytes));
+    assert.deepEqual(raw.table, labeledTable(areaCsv));
     assert.equal(raw.table.records[0].find(c => c.column === 'D1').value, '37.83');
     assert(!raw.evidence_ref);
     const page = await call('read_evidence', { ...watch, version: 1, page: 'first' });
