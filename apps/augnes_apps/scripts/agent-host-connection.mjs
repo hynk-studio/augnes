@@ -52,7 +52,8 @@ export async function openAgentConnection() {
     origin: { type: 'string' }, issuer: { type: 'string' }, registration: { type: 'string' },
     participant: { type: 'string' }, evidence: { type: 'string', multiple: true, default: [] },
     projects: { type: 'boolean' }, write: { type: 'boolean' }, 'permit-successor-consent': { type: 'boolean' },
-    'permit-publication-consent': { type: 'boolean' }, 'withdraw-application': { type: 'string', multiple: true },
+    'permit-publication-consent': { type: 'boolean' },
+    'withdraw-application': { type: 'string', multiple: true }, 'from-publication': { type: 'string', multiple: true },
   } });
   const recipient = origin(values.origin);
   const issuer = origin(values.issuer);
@@ -60,11 +61,14 @@ export async function openAgentConnection() {
   const scopes = values.projects ? ['augnes:projects'] : ['augnes:offer', 'augnes:contribute'];
   if (values.projects) requireValue(!values.evidence.length && !values['permit-successor-consent'] &&
     !values['permit-publication-consent']);
-  if ('withdraw-application' in values) {
-    const ids = values['withdraw-application'];
-    requireValue(values.write && !values.projects && ids.length === 1 && applicationId.test(ids[0]) &&
+  if ('withdraw-application' in values || 'from-publication' in values) {
+    requireValue(values.write && !values.projects &&
       !values.evidence.length && !values['permit-successor-consent'] && !values['permit-publication-consent']);
-    values['withdraw-application'] = ids[0];
+    for (const option of ['from-publication', 'withdraw-application']) {
+      const ids = values[option];
+      requireValue(ids?.length === 1 && applicationId.test(ids[0]));
+      values[option] = ids[0];
+    }
   }
   const token = process.env.AUGNES_AGENT_ACCESS_TOKEN;
   delete process.env.AUGNES_AGENT_ACCESS_TOKEN;

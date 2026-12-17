@@ -1,14 +1,13 @@
 import { z } from 'zod';
 import { applicationId, HostError } from './agent-host-connection.mjs';
 
-const reconcile = 'Reopen my_applications in a regular read-only profile. Match the original ID and check invalidated_at before any retry.';
+const reconcile = 'Reopen my_applications in a regular read-only profile. Match both publication and application IDs and check invalidated_at before any retry.';
 const unavailable = () => new HostError('withdrawal_unavailable', 'Check the exact offer, current withdrawal action and recipient mode.');
 
 // The service can report "unavailable" for a superseded source, even while
 // an offer remains open. Use the explicit action and verify the local path.
-export function withdrawalPath(resource, item, key) {
-  const publication = item?.publication_id;
-  if (typeof publication !== 'string' || !applicationId.test(publication)) throw unavailable();
+export function withdrawalPath(resource, item, key, publication) {
+  if (item?.publication_id !== publication || !applicationId.test(publication)) throw unavailable();
   const path = '/' + publication;
   const action = item.withdrawal;
   if (item.id !== key || item.invalidated_at !== null || typeof item.source_current !== 'boolean' ||
@@ -21,11 +20,14 @@ export function withdrawalPath(resource, item, key) {
 
 export function withdrawalTools({ values, resource, request, tool, remember, lookup, reference }) {
   const key = values['withdraw-application'];
+  const publication = values['from-publication'];
   async function page(cursor) {
     const list = await request(cursor ? '?cursor=' + cursor : '');
     if (list.schema !== 'augnes.agent-applications.v1' || !Array.isArray(list.items) ||
         (list.next !== null && (typeof list.next !== 'string' || !applicationId.test(list.next)))) throw unavailable();
-    const matches = list.items.filter(i => i.id === key);
+    // The Web primary key includes the publication. Different requests can
+    // carry the same application UUID, even for the same participant.
+    const matches = list.items.filter(i => i.publication_id === publication && i.id === key);
     if (matches.length > 1) throw unavailable();
     return { item: matches[0], next: list.next, participant_id: list.subject.participant_id };
   }
@@ -34,7 +36,7 @@ export function withdrawalTools({ values, resource, request, tool, remember, loo
     { cursor: z.string().regex(applicationId).optional() }, async ({ cursor }) => {
       const { item, next, participant_id } = await page(cursor);
       if (!item && next) return { outcome: 'next_page', next };
-      const path = withdrawalPath(resource, item, key);
+      const path = withdrawalPath(resource, item, key, publication);
       const { publication_id, offer_excerpt, source_current, status } = item;
       const confirmation = remember('withdrawal', { cursor, path, publication_id, participant_id });
       return { outcome: 'preview', target: resource + path, input: { application_id: key }, confirmation,
