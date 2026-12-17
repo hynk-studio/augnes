@@ -19,7 +19,7 @@ async function read(response, expected = 200) {
 
 // Open each page with just its own ingress identity. Write credentials must
 // come from that page; nothing is copied across origins or between principals.
-async function sessionAt(server, url, identity, project) {
+export async function sessionAt(server, url, identity, project) {
   const origin = new URL(url).origin;
   const entry = await server.mf.dispatchFetch(url, { headers: identity });
   const html = await read(entry);

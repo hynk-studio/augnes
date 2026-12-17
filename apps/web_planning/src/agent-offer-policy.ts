@@ -5,6 +5,7 @@ import type { Database } from './store';
 export const agentOfferPath = '/api/agent-applications';
 export const agentMetadataPath = '/.well-known/oauth-protected-resource' + agentOfferPath;
 export const agentOfferScope = 'augnes:offer';
+export const resultScope = 'augnes:contribute';
 const registrationId = /^agent_reg_[A-Za-z0-9]{1,64}$/;
 const storedRegistration = /^workos-agent\/[a-f0-9]{64}\/(agent_reg_[A-Za-z0-9]{1,64})$/;
 
@@ -90,4 +91,22 @@ export async function agentOfferSchemaReady(db: Database, policy?: AgentPolicy |
      WHERE name IN ('workspace_id','connection_key','participant_id'))=3
     AND (SELECT COUNT(*) FROM sqlite_master WHERE type='index'
      AND name IN ('web_planning_agent_participant','web_planning_application_history'))=2`).first();
+}
+
+// A missing growth meter must not hide an otherwise readable history.
+export async function researchAvailability(db: Database, env: Environment) {
+  if (env.BETA_AGENT_RESEARCH !== 'public-review-v1') return null;
+  return db.prepare(`SELECT
+    (EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='web_planning_agent_research_meter')
+      AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='web_planning_beta_inventory'
+        AND instr(sql,'web_planning_agent_research')>0)
+      AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='web_planning_beta_scope')
+      AND (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN
+        ('web_planning_agent_research_bytes','web_planning_agent_research_operation','web_planning_agent_research_result'))=3
+    ) AS metered
+    WHERE (SELECT COUNT(*) FROM pragma_table_info('web_planning_agent_research')
+      WHERE name IN ('workspace_id','project_id','publication_id','application_id','version','kind','operation_id',
+        'operation_digest','participant_id','applicant_hash','material_fingerprint','result_digest','payload','payload_bytes','recorded_at'))=15
+      AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='web_planning_beta_projects')`)
+    .first<{metered:number}>();
 }

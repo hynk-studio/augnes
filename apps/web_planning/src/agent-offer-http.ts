@@ -1,9 +1,11 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { checkAgentConnection, resolveAgentConnection } from './agent-connection';
 import type { Environment } from './access';
-import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentMetadataPath, agentOfferPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
+import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentMetadataPath, agentOfferPath, agentOfferPolicy,
+  agentOfferSchemaReady, agentOfferScope, researchAvailability, resultScope } from './agent-offer-policy';
 import { fail, hash, Refusal, UUID } from './contract';
 import { readJsonBody } from './handler';
+import { researchIndex, researchThread } from './agent-research';
 import { applicationStatus, firstAgentPublication, listRegistrationApplications, submitApplication, validateApplication, withdrawAgentOffer } from './request-applications';
 import { boundedDatabase } from './store';
 
@@ -39,7 +41,8 @@ export async function verifiedRegistration(request: Request, policy: Policy) {
     fail('agent_token_invalid', 401);
   if (!admitsRegistration(policy, payload.sub) || payload.act !== undefined ||
       typeof payload.scope !== 'string' || !payload.scope.split(' ').includes(agentOfferScope)) fail('agent_not_admitted', 403);
-  return { registration: payload.sub, login: agentApplicantKey(policy.issuer, payload.sub), expiresAt: payload.exp * 1000 };
+  return { registration: payload.sub, login: agentApplicantKey(policy.issuer, payload.sub), expiresAt: payload.exp * 1000,
+    contributes: payload.scope.split(' ').includes(resultScope) };
 }
 
 // Called only on the recipient Worker, after its origin and HTTPS checks. This
@@ -48,6 +51,7 @@ export async function agentOfferResponse(request: Request, env: Environment, url
   const metadata = url.pathname === agentMetadataPath;
   const collection = url.pathname === agentOfferPath;
   const withdrawal = url.pathname.endsWith('/withdraw');
+  const research = url.pathname.endsWith('/research');
   if (!metadata && !collection && !url.pathname.startsWith(agentOfferPath + '/')) return;
   const policy = agentOfferPolicy(env);
   try {
@@ -62,21 +66,25 @@ export async function agentOfferResponse(request: Request, env: Environment, url
         instructions: 'https://workos.com/docs/authkit/agent-registration', intake_mode: policy.intake.mode };
       return Response.json({ resource: policy.resource, authorization_servers: [policy.issuer],
         ...(registration ? { agent_registration: registration } : {}),
-        scopes_supported: [agentOfferScope], bearer_methods_supported: ['header'] }, { headers: responseHeaders });
+        scopes_supported: await researchAvailability(boundedDatabase(env.DB),env).catch(()=>null) ?
+          [agentOfferScope, resultScope] : [agentOfferScope], bearer_methods_supported: ['header'] }, { headers: responseHeaders });
     }
-    const publicationId = url.pathname.slice(agentOfferPath.length + 1, withdrawal ? -'/withdraw'.length : undefined);
+    const publicationId = url.pathname.slice(agentOfferPath.length + 1,
+      withdrawal ? -'/withdraw'.length : research ? -'/research'.length : undefined);
     if (!collection && !UUID.test(publicationId)) fail('not_found', 404);
     if (request.method === 'GET' ? withdrawal : collection || request.method !== 'POST') fail('method_not_allowed', 405);
-    const { registration, login, expiresAt } = await verifiedRegistration(request, policy);
+    const { registration, login, expiresAt, contributes } = await verifiedRegistration(request, policy);
+    if (research && env.BETA_AGENT_RESEARCH !== 'public-review-v1') fail('not_found',404);
+    if (research && !contributes) fail('research_scope_required',403);
     const DB = boundedDatabase(env.DB);
     if (!await agentOfferSchemaReady(DB, policy)) fail('agent_offer_migration_required', 503);
     const context = {env: {...env, DB}, DB};
     const cursor = url.searchParams.get('cursor');
     if (collection && ([...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length > 1 ||
         cursor !== null && !UUID.test(cursor))) fail('invalid_cursor', 400);
-    const body = request.method === 'POST' ? await readJsonBody(request, 8192) : null;
-    if (withdrawal && policy.intake?.mode === 'read_only') fail('agent_not_admitted', 403);
-    if (policy.intake && request.method === 'POST' && !withdrawal) {
+    const body = request.method === 'POST' ? await readJsonBody(request, research ? 32_768 : 8192) : undefined;
+    if (request.method === 'POST' && policy.intake?.mode === 'read_only') fail('agent_not_admitted', 403);
+    if (policy.intake && request.method === 'POST' && !withdrawal && !research) {
       if (!acceptsAgentOffer(policy, publicationId)) fail('agent_not_admitted', 403);
       validateApplication(body);
     }
@@ -84,11 +92,15 @@ export async function agentOfferResponse(request: Request, env: Environment, url
       intake: policy.intake,
       first: collection || !acceptsAgentOffer(policy, publicationId) ? undefined :
         () => firstAgentPublication(context, publicationId, hash(login), body?.publication_fingerprint),
-    } : null, withdrawal);
+    } : null, withdrawal || research);
     const applicant = {...context, login, principalHash: hash(login), publicationId, agent};
-    const state = collection ? await listRegistrationApplications(context, login, agent.participantId, cursor ?? '') :
+    const includeResearch = collection && contributes && !!await researchAvailability(DB,env).catch(()=>null);
+    const state = research ? await researchThread(context,publicationId,{agent:applicant},body) :
+      collection ? await listRegistrationApplications(context, login, agent.participantId, cursor ?? '',includeResearch) :
       withdrawal ? await withdrawAgentOffer(applicant, body) :
       request.method === 'GET' ? await applicationStatus(applicant) : await submitApplication(applicant, body);
+    const index = 'items' in state && includeResearch
+      ? await researchIndex(applicant,state.items) : null;
     await checkAgentConnection(context.env, login, agent);
 
     // Every returned offer matched both its saved participant and its original connection.
@@ -97,9 +109,11 @@ export async function agentOfferResponse(request: Request, env: Environment, url
     const basis = policy.intake ? 'independent_limited_registration' : 'independent_selected_registration';
     const subject = { kind: 'registered_agent', ...attribution,
       executor: { host: 'unknown', model: 'unknown', controller: 'unknown' },
-      authority: { basis, scope: agentOfferScope, user_delegation: 'not_used' } };
-    const hasOffers = 'items' in state ? state.items.length > 0 : !!state.application;
-    return Response.json({ ...state, subject, offer_attribution: hasOffers ? attribution : null }, { headers: responseHeaders });
+      authority: { basis, scope: research || index ? agentOfferScope+' '+resultScope : agentOfferScope, user_delegation: 'not_used' } };
+    const hasOffers = 'items' in state ? state.items.length > 0 : 'application' in state ? !!state.application : true;
+    return Response.json({ ...state, ...(index ? {items:index}:{}), subject, offer_attribution: hasOffers ? attribution : null,
+      ...(research && 'events' in state && state.events.some(e=>e.kind==='result') ? {result_attribution:attribution} : {}) },
+      { headers: responseHeaders });
   } catch (error) {
     const status = error instanceof Refusal ? error.status : 503;
     const headers = new Headers(responseHeaders);

@@ -48,6 +48,7 @@ export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3
   return projects.map(project => `<article class="context-note">
     <${heading}>${escape(project.name)}</${heading}>
     <p class="note-text">${escape(project.purpose)}</p>
+    ${project.open_question ? `<p class="note-text"><strong>Open request</strong> · ${escape(project.open_question)}</p>` : ''}
     ${project.keywords ? `<p>Keywords · ${escape(project.keywords)}</p>` : ''}
     <p><small>Listed <time datetime="${escape(project.listed_at)}">${escape(project.listed_at.slice(0, 10))}</time></small></p>
     ${project.result_url ? `<p><a href="${escape(project.result_url)}" rel="noreferrer">Open public result<span class="sr-only"> for ${escape(project.name)}</span></a></p>` : ''}
@@ -133,7 +134,7 @@ export function listingPage(access: Access, csrf: string, state: OwnerListing, f
     <label for="listing-request">Published request link or ID (optional)</label>
     <input id="listing-request" name="publication_id" autocapitalize="none" spellcheck="false"
       maxlength="1000" value="${escape(selectedRequest??fields?.publication_id)}" aria-describedby="request-hint">
-    <p id="request-hint" class="hint">Paste a public request link from this project on this site, or its ID. The directory links to the request while it accepts applications.</p>
+    <p id="request-hint" class="hint">Paste a public request link from this project on this site, or its ID. The directory shows the public question and link while the request accepts applications.</p>
     <p>Review the text and links above. Publishing makes these details searchable by anyone, including through the public JSON feed.</p>
     <button class="primary" type="submit">${listing ? 'Update public listing' : 'Publish listing'}</button>
   </form>`}

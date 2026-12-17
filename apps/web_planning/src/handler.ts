@@ -12,6 +12,9 @@ import { applicationPage, publicationPage, publicRequestResponse } from './publi
 import publicationClient from './publication-client.js.txt?raw';
 import applicantClient from './application-client.js.txt?raw';
 import applicationOwnerClient from './application-owner.js.txt?raw';
+import researchOwnerClient from './research-owner.js.txt?raw';
+import { researchThread } from './agent-research';
+import { researchAvailability } from './agent-offer-policy';
 import { applicationStatus, configureIntake, decideApplication, expressAgentInterest, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
 import { PARTICIPATION_EXPORT } from "./participation-contract";
 import { activeGrant, knownRecipient, createGrant, listGrants, participantContext, participantFeedbackView, participantFile, participantView, participantWrite, readParticipantReturnStatus, revokeGrant } from "./participation";
@@ -87,7 +90,7 @@ import historyClient from "./history-client.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
-const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient;
+const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = betaUsageClient + '\n' + continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
 const headers={"Cache-Control":"no-store, private","Vary":"Cookie, oai-authenticated-user-email","X-Web-Planning-Response":"1","X-Content-Type-Options":"nosniff",
@@ -447,12 +450,23 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/projects.js'&&request.method==='GET'&&!url.search)return new Response(betaUsageClient+'\n'+projectsClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
     }
     if(listingRoute) return await manageListing(request,access,listingPageId!==null);
+    const contributions=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications\/([a-f0-9-]{36})\/research$/);
+    if(contributions && contributions.slice(1).every(id=>UUID.test(id))){
+      const [,work,pub,application]=contributions;
+      if(url.search || !['GET','POST'].includes(request.method))fail('method_not_allowed',405);
+      if(request.method==='POST')requireCsrf(access,request);
+      return json(await researchThread(access,pub,{owner:access,work,application},
+        request.method==='POST'?await body(request,32_768):undefined));
+    }
     const applications=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications(?:\/(intake|decide|resolve|interest))?$/);
     if(applications && UUID.test(applications[1]) && UUID.test(applications[2])){
       const [,workId,pub,operation]=applications;
       if(request.method==='GET' && !operation){
         if([...url.searchParams.keys()].some(k=>k!=='cursor') || url.searchParams.getAll('cursor').length>1)fail('invalid_cursor');
-        return json(await listApplications(access,workId,pub,url.searchParams.get('cursor')??''));
+        const listing=await listApplications(access,workId,pub,url.searchParams.get('cursor')??'');
+        const research=listing.applications.some(a=>'applicant_kind' in a) &&
+          await researchAvailability(access.DB,env).catch(()=>null);
+        return json(research ? {...listing,research_enabled:true} : listing);
       }
       if(request.method!=='POST' || !operation || url.search)fail('method_not_allowed',405);
       requireCsrf(access,request);

@@ -175,7 +175,7 @@ export async function withdrawAgentOffer(s:ApplicationSubject, input:Input) {
   return applicantResult(s,saved);
 }
 
-export async function listRegistrationApplications(s:Context, registrationLogin:string, participantId:string, cursor:string) {
+export async function listRegistrationApplications(s:Context, registrationLogin:string, participantId:string, cursor:string, research=false) {
   const policy=agentOfferPolicy(s.env);
   const id=storedAgentRegistration(registrationLogin);
   if (!policy || !admitsRegistration(policy,id) || registrationLogin!==agentApplicantKey(policy.issuer,id)) fail('agent_not_admitted',403);
@@ -199,7 +199,7 @@ export async function listRegistrationApplications(s:Context, registrationLogin:
     const characters=[...row.offer.trim().replace(/\s+/gu,' ')];
     const excerpt=characters.length>160?characters.slice(0,159).join('')+'…':characters.join('');
     return {id:application.id,publication_id:row.publication_id,offer_excerpt:excerpt,status:application.status,
-      owner_interested:application.owner_interested,expires:application.expires,
+      owner_interested:application.owner_interested,expires:application.expires,...(research?{source_current:!!row.source_live}:{}),
       source_url:s.env.APP_ORIGIN+'/public-requests/'+row.publication_id,status_url:policy.resource+'/'+row.publication_id,
       actions:['check_response']};
   });
@@ -259,7 +259,7 @@ interface IntakeEvent {version:number;operation_id:string;enabled:number}
 function intakeView(row:IntakeEvent|null) {
   return {enabled:!!row?.enabled,version:row?.version??0,operation_id:row?.operation_id??null};
 }
-async function ownerPublication(s:Access,workId:string,pub:string) {
+export async function ownerPublication(s:Access,workId:string,pub:string) {
   await requireApplications(s);
   const publication=await ownedPublication(s,workId,pub);
   if(publication.row.issuer_hash!==s.principalHash || publication.material.issuer_ref!==s.author_ref) fail('scope_denied',403);

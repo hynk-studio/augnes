@@ -82,7 +82,7 @@ function hidden(form, name) {
   assert.notEqual(value, undefined, 'missing form field ' + name);
   return value;
 }
-async function ownerForm(server, owner, action, origin = server.origin, selectionPath = '') {
+export async function ownerForm(server, owner, action, origin = server.origin, selectionPath = '') {
   const route = '/project-listing/' + owner.project.project_id;
   assert(owner.session.html.includes(`href="${route}"`), 'ordinary project links to its listing form');
   const auth = owner.session.cookies.split('; ')[0];
@@ -148,7 +148,7 @@ async function emailLogin(server, provider, email, next = '/') {
   return cookiePair(callback.headers.getSetCookie().find(v => v.startsWith('__Host-augnes-recipient=')));
 }
 
-async function createBetaOwner(server, provider, email = 'new-owner@example.test', entry = '/') {
+export async function createBetaOwner(server, provider, email = 'new-owner@example.test', entry = '/') {
   const send = (path, cookie, init = {}) => server.mf.dispatchFetch(publicOrigin + path, { redirect: 'manual', ...init,
     headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
   const login = () => emailLogin(server, provider, email, entry);
@@ -676,6 +676,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(requests.specimen,null);
     assert.deepEqual(requests.directory.projects,(await directory(publicOrigin,'?open=1&q=openrefine')).projects);
     const openHtml=await (await visit('/explore?open=1&q=openrefine')).text();
+    const card=requests.directory.projects[0];
+    assert.equal(card.open_question, 'One independent replay.');
+    assert.equal(card.request_json_url,card.request_url+'.json');
+    assert(openHtml.includes(card.open_question));
     assert(openHtml.includes(publicA.name) && openHtml.includes(requests.directory.projects[0].request_url));
     assert(!openHtml.includes('id="study-results"') && !openHtml.includes('class="public-specimen"'));
     assert.equal(ranked.projects[2].result_url, publicC.result_url);
@@ -730,6 +734,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const resultOnly = (await search(publicOrigin, 'OpenRefine')).projects[0];
     assert.equal(resultOnly.result_url, publicA.result_url);
     assert.equal(resultOnly.request_url, null);
+    assert(!('open_question' in resultOnly) && !('request_json_url' in resultOnly));
     for (const id of [linked.id, linkOnly.id]) {
       for (const suffix of ['', '.json']) {
         const refused = await visit('/public-requests/' + id + suffix);

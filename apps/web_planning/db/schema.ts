@@ -353,3 +353,27 @@ export const betaIssuance=sqliteTable('web_planning_beta_issuance',{
   index('web_planning_issuance_window').on(t.workspace_id,t.project_id,t.issued_ms),
   check('web_planning_disclosure_size',sql`typeof(${t.disclosure_bytes})='integer' AND ${t.disclosure_bytes}>0`),
 ]);
+
+// Each event belongs to one exact application and retains its original
+// participant + issuer-bound applicant hash even after eligibility changes.
+export const agentResearch=sqliteTable('web_planning_agent_research',{
+  workspace_id:text('workspace_id').notNull(),project_id:text('project_id').notNull(),
+  publication_id:text('publication_id').notNull(),application_id:text('application_id').notNull(),
+  version:integer('version').notNull(), operation_id:text('operation_id').notNull(),
+  participant_id:text('participant_id').notNull(), applicant_hash:text('applicant_hash').notNull(),
+  material_fingerprint:text('material_fingerprint').notNull(),
+  kind:text('kind').notNull(), payload:text('payload').notNull(), payload_bytes:integer('payload_bytes').notNull(),
+  operation_digest:text('operation_digest').notNull(), result_digest:text('result_digest'),
+  recorded_at:text('recorded_at').notNull(),
+},t=>[
+  primaryKey({columns:[t.publication_id,t.application_id,t.version]}),
+  foreignKey({columns:[t.publication_id,t.application_id],foreignColumns:[requestApplication.publication_id,requestApplication.application_id]}),
+  unique('web_planning_agent_research_operation').on(t.publication_id,t.application_id,t.operation_id),
+  unique('web_planning_agent_research_result').on(t.publication_id,t.result_digest),
+  index('web_planning_agent_research_bytes').on(t.workspace_id,t.project_id,t.payload_bytes),
+  check('web_planning_agent_research_event',sql`typeof(${t.version})='integer' AND ${t.version} BETWEEN 1 AND 20
+    AND ${t.kind} IN ('allow','revoke','result','review','record_use','recheck')
+    AND (${t.kind}='result')=(${t.result_digest} IS NOT NULL)
+    AND json_valid(${t.payload}) AND json_extract(${t.payload},'$.kind') IS ${t.kind}
+    AND ${t.payload_bytes}=length(CAST(${t.payload} AS BLOB)) AND ${t.payload_bytes} BETWEEN 1 AND 24576`),
+]);

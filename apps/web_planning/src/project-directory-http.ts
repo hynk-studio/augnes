@@ -21,7 +21,7 @@ import modelConnectionStyle from './model-connection-style.css.txt?raw';
 import { assistantConnections, connectionCatalogPath } from '../../../lib/assistant-connections.mjs';
 import { accountMcpPolicy } from './account-mcp-policy';
 import { participantMcpPolicy } from './participant-mcp-auth';
-import { agentOfferPolicy, agentOfferSchemaReady } from './agent-offer-policy';
+import { agentOfferPolicy, agentOfferSchemaReady, researchAvailability } from './agent-offer-policy';
 
 // Reuse this fixed figure across reads without adding a client request.
 export const palmerPlot = renderPalmerPlot(csv);
@@ -143,11 +143,13 @@ export async function researchResponse(request:Request, url:URL, env:Environment
         }
       };
       const policy = agentOfferPolicy(env);
+      const research = policy && env.DB && await researchAvailability(boundedDatabase(env.DB),env).catch(()=>null);
       const catalog = assistantConnections(url.searchParams, {
         account: sharedHomeEnabled(env),
         browserInvitation: betaEnabled(env) && env.PARTICIPATION_MODE === 'verified-recipient-v1',
         agentRegistration: policy?.intake?.mode ?? !!policy,
         agentRequestsConfigured: policy?.intake ? policy.intake.publications.length > 0 : undefined,
+        agentResearch: research ? research.metered ? 'write' : 'read' : undefined,
         accountScopes: scopes(accountMcpPolicy), participantScopes: scopes(participantMcpPolicy),
       });
       catalog.profiles = await installedProfiles(catalog.profiles, env, recipient.canSignIn);
