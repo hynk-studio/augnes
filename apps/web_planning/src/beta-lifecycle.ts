@@ -1,3 +1,4 @@
+import { agentWriteGate } from './agent-connection';
 import type { Access } from './access';
 import { checkedWorkPage } from './work-list';
 import { binding, exact, fail, UUID } from './contract';
@@ -79,6 +80,7 @@ export async function selectContinuingPlan(s:Access,input:Record<string,unknown>
   const head=binding(input.expected), work=input.work_id, version=input.expected_version;
   if(typeof work!=='string'||!UUID.test(work)||!head.revision||typeof version!=='number'||!Number.isSafeInteger(version)||version<1)
     fail('invalid_plan_selection');
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   const result=await s.DB.prepare(`UPDATE web_planning_workspace SET continuation_work_id=?
     WHERE workspace_id=? AND project_id=? AND owner_login_hash=? AND continuation_work_id IS NOT ?
       AND EXISTS(SELECT 1 FROM web_planning_beta_ready)
@@ -87,9 +89,9 @@ export async function selectContinuingPlan(s:Access,input:Record<string,unknown>
         WHERE p.workspace_id=? AND p.project_id=? AND p.principal_hash=? AND p.lifecycle_version=?
           AND w.work_id=? AND w.head_revision=? AND w.archived=0 AND p.archived=0
           AND (SELECT r.fingerprint FROM web_planning_revision r WHERE r.workspace_id=w.workspace_id
-            AND r.project_id=w.project_id AND r.work_id=w.work_id ORDER BY r.revision DESC LIMIT 1)=?)`)
+            AND r.project_id=w.project_id AND r.work_id=w.work_id ORDER BY r.revision DESC LIMIT 1)=?)${actor.sql}`)
     .bind(work,s.workspace_id,s.project_id,s.principalHash,work,s.workspace_id,s.project_id,s.principalHash,
-      version,work,head.revision,head.fingerprint).run();
+      version,work,head.revision,head.fingerprint,...actor.args).run();
   if(result.meta.changes)return {continuation_work_id:work,project_version:version+1};
   const current=await workState(s,work);
   if(current?.project_archived)fail('beta_project_archived',409);
@@ -138,14 +140,15 @@ export async function changeArchive(s:Access,project:string,work:string|null,inp
   const blocked=`SELECT DISTINCT reason FROM web_planning_beta_obligations
     WHERE workspace_id=? AND project_id=?${item?' AND work_id=?':''}`;
   const scope=[s.env.WORKSPACE_ID,project,...(item?[work]:[])];
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   const result=await s.DB.prepare(`UPDATE ${item?'web_planning_beta_work':'web_planning_beta_portfolio'}
     SET archived=?, lifecycle_version=lifecycle_version+1${item?'':',archive_epoch=archive_epoch+1'}
     WHERE workspace_id=? AND project_id=? ${item?'AND work_id=?':''} AND archived<>?
       AND EXISTS(SELECT 1 FROM (${state}) WHERE version=? AND ready AND same_head
         ${item&&!target?'AND NOT project_archived':''}
         ${target?'':`AND (extra=0 OR work_count+extra<=works)${item?'':' AND project_count<projects'}`})
-      ${target?'AND NOT EXISTS('+blocked+')':''}`)
-    .bind(target,...scope,target,...args,expected,...(target?scope:[])).run();
+      ${target?'AND NOT EXISTS('+blocked+')':''}${actor.sql}`)
+    .bind(target,...scope,target,...args,expected,...(target?scope:[]),...actor.args).run();
   if(result.meta.changes)return {archived:!!target,lifecycle_version:expected+1};
 
   const current=await s.DB.prepare(state).bind(...args).first<LifecycleState>();

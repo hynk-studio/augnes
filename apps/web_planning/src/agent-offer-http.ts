@@ -85,7 +85,8 @@ export async function agentOfferResponse(request: Request, env: Environment, url
     if (research && !contributes) fail('research_scope_required',403);
     const DB = boundedDatabase(env.DB);
     if (!await agentOfferSchemaReady(DB, policy)) fail('agent_offer_migration_required', 503);
-    const login = await credentialAnchor(DB,env.WORKSPACE_ID,presented);
+    const anchor = await credentialAnchor(DB,env.WORKSPACE_ID,presented);
+    const {login}=anchor;
     const context = {env: {...env, DB}, DB};
     const cursor = url.searchParams.get('cursor');
     if (collection && ([...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length > 1 ||
@@ -99,7 +100,7 @@ export async function agentOfferResponse(request: Request, env: Environment, url
         fail('agent_not_admitted', 403);
       validateApplication(body);
     }
-    const agent = await resolveAgentConnection(context.env, login, expiresAt, policy.intake ? {
+    const agent = await resolveAgentConnection(context.env, anchor, expiresAt, policy.intake ? {
       intake: policy.intake,
       first: collection || !acceptsAgentOffer(policy, publicationId) ? undefined :
         () => firstAgentPublication(context, publicationId, hash(login), body?.publication_fingerprint),
@@ -113,7 +114,7 @@ export async function agentOfferResponse(request: Request, env: Environment, url
       request.method === 'GET' ? await applicationStatus(applicant) : await submitApplication(applicant, body);
     const index = 'items' in state && includeResearch
       ? await researchIndex(applicant,state.items) : null;
-    await checkAgentConnection(context.env, login, agent);
+    await checkAgentConnection(context.env, agent);
 
     // Every returned offer matched both its saved participant and its original connection.
     const authentication = { issuer: policy.issuer, registration_id: registration };

@@ -29,7 +29,7 @@ export async function controlSchema(db:Database) {
   return true;
 }
 
-async function readControl(db:Database, workspace:string, owner:Binding) {
+export async function readControl(db:Database, workspace:string, owner:Binding) {
   const {results}=await db.prepare(`SELECT * FROM web_planning_agent_control WHERE ${binding}
       AND version IS NOT NULL ORDER BY version LIMIT 33`).bind(workspace,owner.participant_id).all<Step>();
   if (owner.control_version!==results.length || results.length>32) unavailable();
@@ -66,7 +66,7 @@ async function readControl(db:Database, workspace:string, owner:Binding) {
 // A standby or retired key is reserved. It cannot mint a fresh participant,
 // fall back to the original binding or bypass the existing lifetime limits.
 export async function credentialAnchor(db:Database, workspace:string, presented:string) {
-  if (!await controlSchema(db)) return presented;
+  if (!await controlSchema(db)) return {login:presented,participantId:null,controlVersion:null};
   const {results}=await db.prepare(`SELECT participant_id,connection_key,control_version FROM web_planning_agent_connection
     WHERE workspace_id=? AND connection_key=?
     UNION SELECT c.participant_id,c.connection_key,c.control_version FROM web_planning_agent_control a
@@ -82,12 +82,12 @@ export async function credentialAnchor(db:Database, workspace:string, presented:
       UNION ALL SELECT 1 FROM web_planning_agent_control WHERE workspace_id=? AND target_key=?
         AND version IS NOT NULL LIMIT 1`).bind(workspace,workspace,presented).first();
     if (incomplete) unavailable();
-    return presented;
+    return {login:presented,participantId:null,controlVersion:0};
   }
   if (results.length!==1) unavailable();
   const owner=results[0];
   if ((await readControl(db,workspace,owner)).current!==presented) fail('agent_not_admitted',403);
-  return owner.connection_key;
+  return {login:owner.connection_key,participantId:owner.participant_id,controlVersion:owner.control_version};
 }
 
 // Bind pending ownership choices to the verified generation. Never send
@@ -124,7 +124,8 @@ const unused=`NOT EXISTS (SELECT 1 FROM web_planning_agent_connection WHERE work
 // bound to the exact operation and expires with the first proof or sooner.
 // No project ID, secret, bearer, renewal token or model is an input here.
 export async function confirmControl(db:Database, workspace:string, change:Control,
-    proof:{key:string;expiresAt:number}, confirm:'authorize'|'accept'|'recover'|'remove') {
+    proof:{key:string;expiresAt:number}, confirm:'authorize'|'accept'|'recover'|'remove',
+    restricted?:(key:string)=>boolean) {
   if (!await controlSchema(db)) return unavailable();
   requireCurrentToken(proof.expiresAt);
   const {participant_id:id,operation_id:op,expected_version:v,action,target_key:target}=change;
@@ -136,6 +137,9 @@ export async function confirmControl(db:Database, workspace:string, change:Contr
     WHERE ${binding}`).bind(workspace,id).first<Binding>();
   if (!owner) fail('agent_not_admitted',403);
   const {current,recovery}=await readControl(db,workspace,owner);
+  // Also check the source on a target confirmation. A prior authorization
+  // cannot clear a subsequent operator hold.
+  if (restricted?.(current)) fail('agent_not_admitted',403);
   const receipt=()=>db.prepare('SELECT * FROM web_planning_agent_control WHERE workspace_id=? AND operation_id=?')
     .bind(workspace,op).first<Step>();
   const prior=await receipt();

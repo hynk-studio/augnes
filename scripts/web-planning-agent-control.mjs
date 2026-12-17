@@ -1,7 +1,9 @@
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { collection, independent, successor, grant, feedback } from './web-planning-agent-research-fixture.mjs';
 import { ownerFixture, openProject, projects, origin, issuer, basis, palmerResult, offerFor } from './web-planning-agent-owner-fixture.mjs';
+import { checkSessions } from './web-planning-agent-session-checks.mjs';
 import { confirmControl, credentialAnchor } from '../apps/web_planning/src/agent-control.ts';
 
 const fixture=await ownerFixture(process.env.AUGNES_CANONICAL_TEMP_ROOT);
@@ -167,7 +169,7 @@ try {
   const activeKey=(await sql('SELECT target_key FROM web_planning_agent_control WHERE participant_id=? AND version=6',id).first()).target_key;
   await confirmControl(server.db,workspace_id,alt,proof(activeKey),'authorize');
   await confirmControl(server.db,workspace_id,alt,proof(alt.target_key),'accept');
-  assert.equal(await credentialAnchor(server.db,workspace_id,alt.target_key),
+  assert.equal((await credentialAnchor(server.db,workspace_id,alt.target_key)).login,
     (await sql('SELECT connection_key FROM web_planning_agent_connection WHERE participant_id=?',id).first()).connection_key);
   await migrated(project,undefined,403);
   console.log('Renewal, removal, paired rotation, standby recovery, two fixture issuers, independent opaque-proof boundary and restore refusal passed.',await state());
@@ -201,3 +203,5 @@ try {
   console.log('Final standby slot preserved after interrupted settlement. Fresh proof and identical replay accepted at 32 rows.');
   fixture.check();
 } finally {await server.close();}
+
+await checkSessions(path.join(process.env.AUGNES_CANONICAL_TEMP_ROOT,'sessions'));

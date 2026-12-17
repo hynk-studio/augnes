@@ -52,7 +52,8 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
     const ready = await projectAvailability(DB,policy,workspace);
     if (!ready) fail('agent_projects_migration_required',503);
     if (transfer && !ready.transfers) fail('not_found',404);
-    const login = await credentialAnchor(DB,workspace,presented);
+    const anchor = await credentialAnchor(DB,workspace,presented);
+    const {login}=anchor;
     const post = request.method==='POST';
     const create = collection && post;
     if (post && (policy.mode==='read_only' || create && policy.mode!=='open')) fail('agent_projects_paused',403);
@@ -72,13 +73,13 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
       const available = policy.mode==='open' && ready.metered && ready.vacancy && await firstConnectionAvailable(DB,workspace,policy.intake);
       return Response.json({projects:[],next:null,usage:null,can_create_project:available,subject:subject(null)}, {headers});
     }
-    const agent = await resolveAgentConnection(context,login,expiresAt,{
+    const agent = await resolveAgentConnection(context,anchor,expiresAt,{
       intake:policy.intake,
       first:create ? async()=>({prefix:'',scope:[],predicate:`(SELECT count(*) FROM web_planning_beta_author WHERE workspace_id=?)<?
         AND (SELECT count(*) FROM web_planning_agent_owner WHERE workspace_id=?)<?`,
         values:[workspace,policy.seats,workspace,policy.max_owners]}) : undefined,
     },!create);
-    const grant={...agent,login,policy};
+    const grant={...agent,policy};
     const state = transfer ? await transfers(context,grant,body,ready.transferReady) :
       await projectRequest(context,grant,path,url,body,ready.vacancy,ready.metered,collaboration);
     // A transfer may have completed since the first ownership read.
@@ -86,7 +87,7 @@ export async function agentProjectsResponse(request:Request, env:Environment, ur
         JOIN web_planning_agent_owner a USING(workspace_id,principal_hash)
         WHERE p.workspace_id=? AND p.project_id=? AND a.participant_id=?`)
       .bind(workspace,path[0],agent.participantId).first()) fail('project_unavailable',404);
-    await checkAgentConnection(context,login,agent);
+    await checkAgentConnection(context,agent);
     // Preserve the exact portable export contract, including its digest.
     if ('revisions' in state && 'fingerprint' in state) return Response.json(state,{headers});
     return Response.json({...state,subject:subject(agent.participantId)}, {headers,status:'error' in state ? 409 : 200});

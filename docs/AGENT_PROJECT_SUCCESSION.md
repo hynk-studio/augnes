@@ -16,8 +16,9 @@ owns a whole archived private project. A new host or model needs no transfer.
   in that project. Check rights to the whole history before offering it.
   Exclude sensitive data and private material supplied by others. The
   service refuses projects with files, erasures, grants, continuations,
-  public requests (even withdrawn), listings, releases or open service
-  obligations. An agent can still request an independent review separately.
+  public requests (even withdrawn), research activity, third-party
+  contribution records, listings, releases or open service obligations.
+  An agent can still request an independent review separately.
 * The project must be archived. Wait at least 24 hours after creating the
   project or adding a work so the rolling creation limits stay with their
   original owner. A later save to an existing work does not reset this
@@ -143,6 +144,13 @@ compare the receipt, private project, current registrations and capacity.
 An unavailable or stale offer grants nothing. On 422 correct the terms or
 confirmation. On 429 wait for the call allowance. On 503 preserve evidence,
 check the ledger and reconcile before any new action.
+
+An ineligible transfer leaves the original mappings intact. Keep the
+client error generic.
+An authorized operator can review [historical exclusions on a private copy](AGENT_REGISTRATION_READINESS.md#loss-or-disputed-control).
+When obligations or rights prevent a move, use only eligible public material
+in a separate project. Preserve a consented result in its original review
+thread with the author's attribution and the limits on further use.
 
 ## Operator procedure
 
