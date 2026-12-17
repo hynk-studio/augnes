@@ -1,4 +1,6 @@
 import { memberUsage, type ArchiveFilter } from './beta-lifecycle';
+import { ownerAdmission, type OwnerAdmission } from './agent-project-policy';
+import type { Payload, Scope } from './contract';
 import type { Access } from './access';
 import { betaEnrollment, betaProjectBindings, betaQuotaRefusal, currentBetaPrimary, type BetaBindings } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, makeRevision, normalizePayload, workRef, UUID } from './contract';
@@ -149,9 +151,22 @@ export async function createProject(s:Access,input:Record<string,unknown>){
   const material={name,purpose:input.purpose,judgment:input.judgment,unfinished,next_action,
     ...(hasCriterion ? {success_criterion:criterion} : {})};
   const fingerprint=hash(canonical(material)),key=String(input.request_key);
+  const {judgment}=input;
+  const payload=(scope:Scope)=>normalizePayload(scope,{goal:input.purpose,success_criteria:[criterion],non_goals:[]},[
+    {text:judgment.text,source:judgment.source,provenance:'derived_interpretation',observed_at:null,label:'New candidate'},
+    {text:unfinished,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Open question'},
+    {text:next_action,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Next check'},
+  ]);
+  return createPlan(s,{key,name,fingerprint,payload});
+}
+
+type Plan = {key:string;name:string;fingerprint:string;payload:(scope:Scope)=>Payload};
+export async function createPlan(s:Access,{key,name,fingerprint,payload}:Plan,agent?:OwnerAdmission){
+  if(!s.projectEntry || agent && !s.betaAuthor)fail('scope_denied',403);
   const mappingKey=s.betaAuthor ? 'beta:'+key : key;
   const bindings=s.betaAuthor ? await betaProjectBindings(s.DB) : undefined;
   const managed=bindings==='web_planning_beta_projects';
+  if(agent && !managed)fail('agent_projects_migration_required',503);
   async function acknowledge(row:ProjectRow,replayed:boolean) {
     if(row.creation_fingerprint!==fingerprint)fail('altered_replay',409);
     // Reconcile exactly the original request even after the continuing plan
@@ -168,26 +183,23 @@ export async function createProject(s:Access,input:Record<string,unknown>){
   if(prior)return acknowledge(prior,true);
   const scope={workspace_id:s.env.WORKSPACE_ID,project_id:crypto.randomUUID(),author_ref:crypto.randomUUID()};
   const work_id=crypto.randomUUID();
-  const payload=normalizePayload(scope,{goal:input.purpose,success_criteria:[criterion],non_goals:[]},[
-    {text:input.judgment.text,source:input.judgment.source,provenance:'derived_interpretation',observed_at:null,label:'New candidate'},
-    {text:unfinished,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Open question'},
-    {text:next_action,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Next check'},
-  ]);
-  const revision=makeRevision(scope,work_id,{revision:0,fingerprint:null},key,payload,new Date().toISOString());
+  const revision=makeRevision(scope,work_id,{revision:0,fingerprint:null},key,payload(scope),new Date().toISOString());
   // The mapping and its ordinary continuing work commit together. A repeated
   // key can never create another project, including simultaneous submissions.
   const hasSecondSlot=bindings==='web_planning_beta_project_bindings';
   const secondVacancy=`EXISTS (SELECT 1 FROM web_planning_beta_second_project slot WHERE
     slot.workspace_id=b.workspace_id AND slot.principal_hash=b.principal_hash AND slot.project_id IS NULL AND ${currentBetaPrimary})`;
-  const vacancy=s.betaAuthor ? `EXISTS (SELECT 1 FROM web_planning_beta_author b
+  const admission=agent && ownerAdmission(s.DB,scope.workspace_id,s.principalHash,scope.project_id,agent);
+  const vacancy=admission?.predicate ?? (s.betaAuthor ? `EXISTS (SELECT 1 FROM web_planning_beta_author b
     WHERE b.workspace_id=? AND b.principal_hash=? ${managed?`AND (b.project_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM web_planning_beta_portfolio p
-      WHERE p.workspace_id=b.workspace_id AND p.principal_hash=b.principal_hash))`:'AND (b.project_id IS NULL'+(hasSecondSlot?' OR '+secondVacancy:'')+')'})` : 'true';
+      WHERE p.workspace_id=b.workspace_id AND p.principal_hash=b.principal_hash))`:'AND (b.project_id IS NULL'+(hasSecondSlot?' OR '+secondVacancy:'')+')'})` : 'true');
   const statements=[
     s.DB.prepare(`INSERT INTO web_planning_workspace(singleton,workspace_id,project_id,author_ref,owner_login_hash,name,continuation_work_id,creation_key,creation_fingerprint)
       SELECT (SELECT COALESCE(MAX(singleton),1)+1 FROM web_planning_workspace),?,?,?,?,?,?,?,?
       WHERE ${vacancy} ON CONFLICT DO NOTHING`)
       .bind(scope.workspace_id,scope.project_id,scope.author_ref,s.principalHash,name,work_id,mappingKey,fingerprint,
-        ...(s.betaAuthor ? [scope.workspace_id,s.principalHash] : [])),
+        ...(admission?.values ?? (s.betaAuthor ? [scope.workspace_id,s.principalHash] : []))),
+    ...(admission?.statements ?? []),
   ];
   if(s.betaAuthor) {
     const candidate=`EXISTS (SELECT 1 FROM web_planning_workspace
@@ -216,6 +228,7 @@ export async function createProject(s:Access,input:Record<string,unknown>){
     throw error;
   }
   const row=await createdProject(s,mappingKey,bindings);
+  if(!row && agent)fail('agent_project_limit',409);
   if(!row && s.betaAuthor) {
     const member=await s.DB.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
       .bind(scope.workspace_id,s.principalHash).first<{project_id:string|null}>();

@@ -9,6 +9,8 @@ import { fixtureScope, migrationPrefix, startLocal } from './web-planning-local-
 import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
 import { grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
 import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
+import { agentProjectPolicy } from '../apps/web_planning/src/agent-project-policy.ts';
+import { projectRequest } from '../apps/web_planning/src/agent-projects.ts';
 import { researchThread } from '../apps/web_planning/src/agent-research.ts';
 import { agentApplicantKey } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { rebuildBetaUsage } from './web-planning-beta-reconcile.mjs';
@@ -49,7 +51,7 @@ const dataGroups = [
   // Otherwise a replay would allocate current seats and issue times.
   ['revision','erased','participation','continuation','public_request','project_listing'],
   ['intake_event','request_application','agent_research','return_publication','beta_author','beta_policy'],
-  ['beta_second_project','beta_default','beta_override','beta_portfolio'],
+  ['agent_owner','beta_second_project','beta_default','beta_override','beta_portfolio'],
   ['beta_work','beta_issuance'],
 ].map(group => group.map(name => 'web_planning_' + name));
 
@@ -204,6 +206,29 @@ async function recoverResearch(server,project,work,offer,participantId,saved) {
   const thread=await submit();
   assert.equal(thread.version,3);
   return {input,thread};
+}
+
+async function projectAfterUpgrade(server,participantId,prior) {
+  const env={...server.env,...applicationModes,DB:server.db,APP_ORIGIN:beta.PUBLIC_RECIPIENT_ORIGIN,
+    PUBLIC_PROJECT_REQUEST_ORIGIN:beta.PUBLIC_RECIPIENT_ORIGIN,REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',
+    WORKOS_AGENT_ISSUER:agentIssuer,BETA_AGENT_REGISTRATION:registration,BETA_AUTHOR_LIMIT:'3',
+    BETA_AGENT_PROJECTS:JSON.stringify({mode:'open',eligible:[registration],max_owners:1,max_projects:1})};
+  const policy=agentProjectPolicy(env);
+  assert(policy);
+  const grant={policy,login:originalLogin,participantId,expiresAt:Date.now()+60000};
+  const request=(path,body)=>projectRequest(env,grant,path,new URL(env.APP_ORIGIN),body,true,true);
+  const input=prior?.input??{request_key:randomUUID(),name:'Source audit',purpose:'Check a dated estimate.',
+    question:'Was the date saved?',evidence:{text:'Map edition 1',source:'Public archive'},
+    judgment:'Dated claim only.',uncertainty:'Exposure unknown.',success_criterion:'Compare two maps.',
+    next_action:'Check edition 2.',confirm:'create-private-project'};
+  const result=await request([],input);
+  assert.equal(result.replayed,!!prior);
+  const {projects}=await request([]);
+  assert.deepEqual(projects.map(p=>p.project_id),[result.project.project_id]);
+  const view=await request([projects[0].project_id]);
+  assert.deepEqual(view.head,result.saved);
+  if(prior)assert.deepEqual(view,prior.view);
+  return {input,view};
 }
 
 async function recoverOffers(server,originals,participantId) {
@@ -434,12 +459,20 @@ try {
   await assert.rejects(recoverResearch(server,second.project,secondIssued.work,offers[0],participantId),
     error=>error.code==='research_unavailable');
   await stop();
-  server=await startLocal({root:sourceRuntime,...flags});
+  server=await startLocal({root:sourceRuntime,...flags,migrationsFolder:await migrationPrefix(root,25)});
   const afterResearch=await snapshot(server.db);
   for(const [table,digest] of Object.entries(beforeResearch))assert.equal(afterResearch[table],digest,table+' changed during 0025');
   const savedResearch=await recoverResearch(server,second.project,secondIssued.work,offers[0],participantId);
   assert.equal(await server.db.prepare('SELECT count(*) AS n FROM web_planning_beta_inventory WHERE inventory_bytes<>stored_bytes').first('n'),0);
   console.log('0024 → 0025: prior digests intact. Added permission, contribution and review on an existing registration.');
+  const beforeOwnership=await snapshot(server.db);
+  await stop();
+  server=await startLocal({root:sourceRuntime,...flags});
+  const afterOwnership=await snapshot(server.db);
+  for(const [table,digest] of Object.entries(beforeOwnership))assert.equal(afterOwnership[table],digest,table+' changed during 0026');
+  assert.equal(afterOwnership.web_planning_agent_owner,hash(canonical([])));
+  const agentProject=await projectAfterUpgrade(server,participantId);
+  console.log('0025 → 0026 preserved previous rows. A participant opened one independent project in the shared pool.');
   const member={...owner(server),betaAuthor:true,lifecycle:true};
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
@@ -514,6 +547,8 @@ try {
   assert.deepEqual(await snapshot(server.db),checkpoint);
   await recoverOffers(server,offers,participantId);
   await recoverResearch(server,second.project,secondIssued.work,offers[0],participantId,savedResearch);
+  await projectAfterUpgrade(server,participantId,agentProject);
+  console.log('Restored the same participant, ownership, project history and next action. Creation replay spent no second seat.');
   assert.deepEqual(await snapshot(server.db),checkpoint,'authenticated recovery and replay must preserve every table');
   console.log('0022 → 0023 → 0024 → 0025 and restore: three offers, two issuer-bound participants, nonzero metering, result and feedback, exact replay, no changed history');
   assert.deepEqual((await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results,sourceLedger);

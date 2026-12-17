@@ -16,7 +16,7 @@ let keySet: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | un
 
 // Reverify on each request. The returned binding key conveys no permission
 // for a particular task; callers must check that separately.
-export async function verifiedRegistration(request: Request, policy: Policy) {
+export async function verifiedRegistration(request: Request, policy: Policy, scope = agentOfferScope) {
   if (request.headers.has('Cookie') || request.headers.has('x-web-planning-project') ||
       ['cross-site','same-site'].includes(request.headers.get('sec-fetch-site') ?? '')) fail('agent_token_only', 403);
   const authorization = request.headers.get('Authorization') ?? '';
@@ -40,9 +40,15 @@ export async function verifiedRegistration(request: Request, policy: Policy) {
       typeof payload.exp !== 'number' || !Number.isFinite(payload.exp * 1000) || payload.exp <= payload.iat || typeof payload.jti !== 'string' || !payload.jti)
     fail('agent_token_invalid', 401);
   if (!admitsRegistration(policy, payload.sub) || payload.act !== undefined ||
-      typeof payload.scope !== 'string' || !payload.scope.split(' ').includes(agentOfferScope)) fail('agent_not_admitted', 403);
-  return { registration: payload.sub, login: agentApplicantKey(policy.issuer, payload.sub), expiresAt: payload.exp * 1000,
+      typeof payload.scope !== 'string' || !payload.scope.split(' ').includes(scope)) fail('agent_not_admitted', 403);
+  return { registration: payload.sub, scopes: payload.scope.split(' '), login: agentApplicantKey(policy.issuer, payload.sub), expiresAt: payload.exp * 1000,
     contributes: payload.scope.split(' ').includes(resultScope) };
+}
+
+export function registrationMetadata(policy:Policy) {
+  return policy.intake && { type: 'anonymous',
+    endpoint: policy.issuer + '/agent/identity', token_endpoint: policy.issuer + '/oauth2/token',
+    instructions: 'https://workos.com/docs/authkit/agent-registration', intake_mode: policy.intake.mode };
 }
 
 // Called only on the recipient Worker, after its origin and HTTPS checks. This
@@ -61,9 +67,7 @@ export async function agentOfferResponse(request: Request, env: Environment, url
       if (policy.intake && !await agentOfferSchemaReady(boundedDatabase(env.DB), policy)) fail('agent_offer_migration_required', 503);
       // The issuer owns registration and exchange. A client checks the
       // individual brief before requesting a new anonymous registration.
-      const registration = policy.intake && { type: 'anonymous',
-        endpoint: policy.issuer + '/agent/identity', token_endpoint: policy.issuer + '/oauth2/token',
-        instructions: 'https://workos.com/docs/authkit/agent-registration', intake_mode: policy.intake.mode };
+      const registration = registrationMetadata(policy);
       return Response.json({ resource: policy.resource, authorization_servers: [policy.issuer],
         ...(registration ? { agent_registration: registration } : {}),
         scopes_supported: await researchAvailability(boundedDatabase(env.DB),env).catch(()=>null) ?

@@ -3,6 +3,7 @@
 export const connectionCatalogPath = '/assistant-connections.json';
 export const assistantMcpVersion = '2026-07-28';
 export const connectionOperations = [
+  'create_project', 'list_projects', 'save_work', 'archive_project', 'export_work',
   'account_overview', 'registration_overview', 'submit_offer', 'read_offer_status', 'withdraw_offer',
   'discover_work', 'resume_work', 'read_evidence', 'submit_result',
   'read_result', 'read_feedback', 'handoff_result_file', 'receive_events', 'delegate_task', 'cancel_task',
@@ -11,7 +12,7 @@ const transports = ['https', 'mcp_http', 'mcp_stdio', 'webmcp', 'cli', 'file', '
 // Required authority and its boundary describe the route. Discovery observes
 // neither a caller's grant nor a successful operation by a particular client.
 const authorities = [
-  'public_discovery', 'signed_in_account', 'independent_selected_registration', 'independent_limited_registration', 'user_delegated_assistant',
+  'independent_project_owner', 'public_discovery', 'signed_in_account', 'independent_selected_registration', 'independent_limited_registration', 'user_delegated_assistant',
   'browser_opt_in', 'private_access', 'work_loop', 'connected_project', 'configured_reviewer',
   'managed_delegation', 'local_file_setup', 'owner_file_handoff',
 ] as const;
@@ -150,6 +151,7 @@ export interface AssistantSiteProfiles {
   agentRegistration: boolean | NonNullable<Profile['intake_mode']>;
   agentRequestsConfigured?: boolean;
   agentResearch?: 'read' | 'write';
+  agentProjects?: Profile['intake_mode'];
   accountScopes: readonly string[];
   participantScopes: readonly string[];
 }
@@ -197,6 +199,26 @@ export function assistantConnections(query: URLSearchParams, site?: AssistantSit
       scopes.submit_result=scopes.read_result;
     }
     add({...profile,operations,scope_by_operation:scopes});
+  }
+  if (!site || site.agentProjects) {
+    const entry='/api/agent-projects';
+    const work=entry+'/{project_id}/works/{work_id}';
+    const operations:Profile['operations']={
+      list_projects:'GET '+entry, resume_work:'GET '+entry+'/{project_id}',
+      read_evidence:'GET '+work+'/history', export_work:'GET '+work+'/export',
+    };
+    if (!site || site.agentProjects==='open') operations.create_project='POST '+entry;
+    if (!site || site.agentProjects!=='read_only') {
+      operations.save_work='POST '+work;
+      operations.archive_project='POST '+entry+'/{project_id}/archive';
+    }
+    add({id:'agent-projects',transport:'https',authority:'independent_project_owner',
+      authority_scope:'project',scope:'Own private beta projects. Check eligibility and capacity before creation.',
+      entry,setup:'https://github.com/hynk-studio/augnes/blob/main/docs/AGENT_PROJECTS.md',
+      resource_metadata_url:'/.well-known/oauth-protected-resource'+entry,
+      resume_by:['origin','issuer','registration','participant_id'],operations,
+      intake_mode:site?.agentProjects,
+      scope_by_operation:Object.fromEntries(Object.keys(operations).map(k=>[k,'augnes:projects']))});
   }
   add(publicWork);
   if (!site || site.agentRegistration === true) addRegistration(registration);

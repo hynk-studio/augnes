@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
 import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
+import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
 import { researchHistory } from '../apps/web_planning/src/agent-research.ts';
 import { researchAvailability, storedAgentRegistration } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { hash } from '../apps/web_planning/src/contract.ts';
@@ -115,6 +116,21 @@ async function verifySources(db) {
   }
   assert.deepEqual({works,shares},inventory);
   await verifyResearch(db);
+  if(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_owner'").first()) {
+    const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,o.principal_hash,
+        EXISTS(SELECT 1 FROM web_planning_beta_projects b WHERE b.workspace_id=c.workspace_id
+          AND b.principal_hash=o.principal_hash) AS bound
+      FROM web_planning_agent_connection c LEFT JOIN web_planning_agent_owner o USING(workspace_id,participant_id)`).all();
+    for(const row of results) {
+      const principal=ownerPrincipal(row.workspace_id,row.participant_id);
+      const seat=await db.prepare('SELECT 1 FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
+        .bind(row.workspace_id,principal).first();
+      assert.equal(row.principal_hash,seat?principal:null,'Incorrect agent membership');
+      assert.equal(!!row.bound,!!seat,'Missing agent project');
+    }
+    assert.equal(results.filter(row=>row.principal_hash).length,
+      await db.prepare('SELECT count(*) AS n FROM web_planning_agent_owner').first('n'),'Missing agent registration');
+  }
 }
 
 // Rebuild derived values only. Never fabricate authority, archival decisions,

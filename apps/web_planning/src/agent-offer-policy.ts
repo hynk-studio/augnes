@@ -7,7 +7,7 @@ export const agentOfferPath = '/api/agent-applications';
 export const agentMetadataPath = '/.well-known/oauth-protected-resource' + agentOfferPath;
 export const agentOfferScope = 'augnes:offer';
 export const resultScope = 'augnes:contribute';
-const registrationId = /^agent_reg_[A-Za-z0-9]{1,64}$/;
+export const registrationId = /^agent_reg_[A-Za-z0-9]{1,64}$/;
 const storedRegistration = /^workos-agent\/[a-f0-9]{64}\/(agent_reg_[A-Za-z0-9]{1,64})$/;
 
 export type AgentIntake = {
