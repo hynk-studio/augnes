@@ -195,14 +195,16 @@ read someone else's research. A research connection cannot manage projects.
 
 When a client such as Cline shortens long responses, pass
 `"view": "receipt"` alongside the `confirmation` in `confirm_operation`.
-This option applies only to project saves. It changes the local reply
-after checking the full response. The default still returns the full
-revision. A short receipt includes the participant, replay status,
+In a project profile the server checks the full response before
+shortening the local reply. The default still returns the full revision.
+A short project receipt includes the participant, replay status,
 project and work IDs, request key, request and revision fingerprints,
 revision number, predecessor and recorded time. Creation also identifies
-the project's initial work.
+the project's initial work. For a [research result](#short-research-receipts)
+the same view returns an operation ID and a result digest. Use that
+publication's research history to recover it.
 
-If the response was cut off, keep the original preview. Reconnect and use
+If the project response was cut off, keep the original preview. Reopen
 `project_history` with `project_id`, `work_id`, the original `request_key`
 and `"view": "receipt"`. On creation, locate the project and its initial
 work in `my_projects` first. Check the exact key, participant and revision
