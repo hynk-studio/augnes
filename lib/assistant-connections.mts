@@ -149,6 +149,7 @@ export interface AssistantSiteProfiles {
   browserInvitation: boolean;
   agentRegistration: boolean | NonNullable<Profile['intake_mode']>;
   agentRequestsConfigured?: boolean;
+  agentResearch?: 'read' | 'write';
   accountScopes: readonly string[];
   participantScopes: readonly string[];
 }
@@ -186,9 +187,20 @@ export function assistantConnections(query: URLSearchParams, site?: AssistantSit
     if (Object.keys(operations).length) add({ ...profile, operations, scope_by_operation: scopes,
       protocol_version: assistantMcpVersion, resource_metadata_url: '/.well-known/oauth-protected-resource' + profile.entry });
   }
+  function addRegistration(profile:Profile) {
+    if (site && !site.agentResearch) return add(profile);
+    const path='/api/agent-applications/{publication_id}/research';
+    const operations={...profile.operations,read_result:'GET '+path,read_feedback:'GET '+path};
+    const scopes={...profile.scope_by_operation,read_result:'augnes:offer augnes:contribute',read_feedback:'augnes:offer augnes:contribute'};
+    if (!site || (site.agentResearch==='write' && profile.operations.submit_offer)) {
+      operations.submit_result='POST '+path;
+      scopes.submit_result=scopes.read_result;
+    }
+    add({...profile,operations,scope_by_operation:scopes});
+  }
   add(publicWork);
-  if (!site || site.agentRegistration === true) add(registration);
-  if (!site) add(limited);
+  if (!site || site.agentRegistration === true) addRegistration(registration);
+  if (!site) addRegistration(limited);
   else if (typeof site.agentRegistration === 'string') {
     const mode = site.agentRegistration;
     const route = { ...limited, intake_mode: mode };
@@ -200,8 +212,8 @@ export function assistantConnections(query: URLSearchParams, site?: AssistantSit
         delete operations.withdraw_offer;
         delete scopes.withdraw_offer;
       }
-      add({ ...route, operations, scope_by_operation: scopes });
-    } else add(route);
+      addRegistration({ ...route, operations, scope_by_operation: scopes });
+    } else addRegistration(route);
   }
   if (!site || site.account) add(account);
   addRemote(accountMcp, {account_overview: 'augnes:read-overview'}, site?.accountScopes);

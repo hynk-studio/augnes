@@ -7,6 +7,9 @@ import { bundleWebPlanning, webRoot } from './build-web-planning.mjs';
 import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
 import { fixtureScope, migrationPrefix, startLocal } from './web-planning-local-runtime.mjs';
 import { agentOfferFixture } from './web-planning-agent-offer-checks.mjs';
+import { grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
+import { researchPresets } from '../apps/web_planning/src/agent-research-contract.ts';
+import { researchThread } from '../apps/web_planning/src/agent-research.ts';
 import { agentApplicantKey } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { rebuildBetaUsage } from './web-planning-beta-reconcile.mjs';
 import { projectInput } from './web-planning-project-checks.mjs';
@@ -45,7 +48,7 @@ const dataGroups = [
   // Import the historical payload before its enrollment and portfolio.
   // Otherwise a replay would allocate current seats and issue times.
   ['revision','erased','participation','continuation','public_request','project_listing'],
-  ['intake_event','request_application','return_publication','beta_author','beta_policy'],
+  ['intake_event','request_application','agent_research','return_publication','beta_author','beta_policy'],
   ['beta_second_project','beta_default','beta_override','beta_portfolio'],
   ['beta_work','beta_issuance'],
 ].map(group => group.map(name => 'web_planning_' + name));
@@ -166,6 +169,41 @@ async function retainedOffers(server,project,issued) {
     if(login===originalLogin)originals.push({id,body});
   }
   return originals;
+}
+
+async function recoverResearch(server,project,work,offer,participantId,saved) {
+  const {id,body}=offer;
+  const DB=server.db;
+  const env={...server.env,...applicationModes,DB,APP_ORIGIN:beta.PUBLIC_RECIPIENT_ORIGIN,
+    PUBLIC_PROJECT_REQUEST_ORIGIN:beta.PUBLIC_RECIPIENT_ORIGIN,REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',
+    WORKOS_AGENT_ISSUER:agentIssuer,BETA_AGENT_REGISTRATION:registration,BETA_AGENT_RESEARCH:'public-review-v1'};
+  const publisher={...owner(server,project),env,betaAuthor:true,lifecycle:true};
+  const manage=input=>researchThread({DB,env},id,{owner:publisher,work,application:body.operation_id},
+    input && {...identifiers(project),...input});
+  const actor={DB,env,login:originalLogin,principalHash:hash(originalLogin),publicationId:id,
+    agent:{participantId,expiresAt:Date.now()+60_000}};
+  const submit=input=>researchThread({DB,env},id,{agent:actor},input);
+  if(saved) {
+    assert.deepEqual(await submit(),saved.thread);
+    assert.deepEqual(await submit(saved.input),saved.thread);
+    assert.deepEqual((await manage()).events,saved.thread.events);
+    return;
+  }
+  const {basis}=researchPresets()[0];
+  await manage(grant(0,basis));
+  const input=op(1,'result',{category:'question',review:{format:'augnes_evidence_review.v1',
+    study:basis.study,method:'sample_review',source:{revision:basis.revision,sha256:basis.sha256},
+    evidence:[{id:'sample',result:'The public table contains missing values.'}],unit:'',
+    claims:[{id:'availability',before:'All values are present.',after:'Some entries are missing.',
+      disposition:'revise',evidence_ids:['sample']}],reviewer:null,
+    next_question:'Which columns are complete?',recheck_when:'The source is corrected.'},
+    verification:'Checked the public data table.',uncertainty:'Reasons for omissions are unknown.',
+    publication_consent:false,successor_consent:false});
+  const result=(await submit(input)).events.at(-1);
+  await manage(feedback(2,result.result_digest,'hold','Please specify the measurement columns.'));
+  const thread=await submit();
+  assert.equal(thread.version,3);
+  return {input,thread};
 }
 
 async function recoverOffers(server,originals,participantId) {
@@ -381,7 +419,7 @@ try {
   await recoverOffers(server,offers,participantId);
   assert.deepEqual(await snapshot(server.db),beforeMetering,'selected mode still works on 0023');
   await stop();
-  server=await startLocal({root:sourceRuntime,...flags});
+  server=await startLocal({root:sourceRuntime,...flags,migrationsFolder:await migrationPrefix(root,24)});
   const metered=await snapshot(server.db,(table,row)=>{
     if(table!=='web_planning_agent_connection')return row;
     const {call_day,calls,...original}=row;
@@ -392,6 +430,16 @@ try {
   await server.db.prepare("UPDATE web_planning_agent_connection SET call_day=date('now'),calls=3 WHERE participant_id=?")
     .bind(participantId).run();
   console.log('0023 → 0024: selected lookup before upgrade, same bindings, empty new meters, nonzero count seeded for restore');
+  const beforeResearch=await snapshot(server.db);
+  await assert.rejects(recoverResearch(server,second.project,secondIssued.work,offers[0],participantId),
+    error=>error.code==='research_unavailable');
+  await stop();
+  server=await startLocal({root:sourceRuntime,...flags});
+  const afterResearch=await snapshot(server.db);
+  for(const [table,digest] of Object.entries(beforeResearch))assert.equal(afterResearch[table],digest,table+' changed during 0025');
+  const savedResearch=await recoverResearch(server,second.project,secondIssued.work,offers[0],participantId);
+  assert.equal(await server.db.prepare('SELECT count(*) AS n FROM web_planning_beta_inventory WHERE inventory_bytes<>stored_bytes').first('n'),0);
+  console.log('0024 → 0025: prior digests intact. Added permission, contribution and review on an existing registration.');
   const member={...owner(server),betaAuthor:true,lifecycle:true};
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
@@ -465,14 +513,20 @@ try {
   server = await startLocal({root:restoredRuntime,...flags,initialize:false,bindings:{...beta,BETA_ENROLLMENT:'paused'}});
   assert.deepEqual(await snapshot(server.db),checkpoint);
   await recoverOffers(server,offers,participantId);
+  await recoverResearch(server,second.project,secondIssued.work,offers[0],participantId,savedResearch);
   assert.deepEqual(await snapshot(server.db),checkpoint,'authenticated recovery and replay must preserve every table');
-  console.log('0022 → 0023 → 0024 and restore: three offers, two issuer-bound participants, nonzero metering, exact replay, no changed history');
+  console.log('0022 → 0023 → 0024 → 0025 and restore: three offers, two issuer-bound participants, nonzero metering, result and feedback, exact replay, no changed history');
   assert.deepEqual((await server.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results,sourceLedger);
   assert.deepEqual((await server.db.prepare(schemaQuery).all()).results,sourceSchema);
   assert.deepEqual((await server.db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
   assert.deepEqual((await server.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
   await server.db.prepare('UPDATE web_planning_beta_issuance SET disclosure_bytes=disclosure_bytes+1 WHERE grant_id=?')
     .bind(issued.grant.id).run();
+  const originalDigest=await server.db.prepare('SELECT operation_digest FROM web_planning_agent_research WHERE version=2').first('operation_digest');
+  const setDigest=value=>server.db.prepare('UPDATE web_planning_agent_research SET operation_digest=? WHERE version=2').bind(value).run();
+  await setDigest(hash('wrong source'));
+  await assert.rejects(rebuildBetaUsage(server.db),error=>error.code==='research_integrity');
+  await setDigest(originalDigest);
   const rebuilt=await rebuildBetaUsage(server.db);
   assert.equal(rebuilt.before.disclosures,1);
   assert.equal(rebuilt.after.disclosures,0);

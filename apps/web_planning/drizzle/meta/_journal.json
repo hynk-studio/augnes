@@ -176,6 +176,13 @@
       "when": 1797471177062,
       "tag": "0024_agent_intake",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797471809264,
+      "tag": "0025_agent_research",
+      "breakpoints": true
     }
   ]
 }

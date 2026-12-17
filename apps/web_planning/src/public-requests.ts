@@ -1,6 +1,7 @@
 import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, workspaceConfigured, type Access, type Environment } from './access';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
-import { acceptsAgentOffer, agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope, firstConnectionAvailable } from './agent-offer-policy';
+import { acceptsAgentOffer, agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope,
+  firstConnectionAvailable, researchAvailability, resultScope } from './agent-offer-policy';
 import { publicationHasCapacity } from './application-limits';
 import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
@@ -17,7 +18,7 @@ interface Material {
   request:WorkRef; expected:Binding; grant_id:string|null; summary:PublicRequestSummary;
   issuer_ref:string; authentication:'local_fixture_email'|'verified_ingress_email'; expires:number;
 }
-interface Publication {
+export interface Publication {
   publication_id:string; workspace_id:string; project_id:string; work_id:string;
   issuer_hash:string; grant_id:string|null; grant_fingerprint:string|null;
   material:string; material_fingerprint:string; created_at:string; expires:number; revoked_at:string|null;
@@ -80,6 +81,11 @@ function material(p:Publication):Material {
     !Number.isFinite(Date.parse(p.created_at))) fail('public_request_integrity',503);
   workRef(m.request);binding(m.expected);summary(m.summary);
   return m as Material;
+}
+// Directory cards reuse only the already disclosed question, with the same
+// material and privacy validation as the public request page.
+export function publicQuestion(p:Publication) {
+  return material(p).summary.need;
 }
 function ownerView(s:Access,p:Publication) {
   const m=material(p);
@@ -258,11 +264,15 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   const accepting = enabled && current.has_capacity === 1;
   const applicationUrl = responseOrigin + '/apply/' + publicId;
   const policy = accepting && responseOrigin === env.APP_ORIGIN ? agentOfferPolicy(env) : null;
+  const research = policy && acceptsAgentOffer(policy,publicId) ? await researchAvailability(DB,env).catch(()=>null) : null;
   const agent = policy && acceptsAgentOffer(policy, publicId) && await agentOfferSchemaReady(DB, policy).catch(()=>false) ? {
     url: policy.resource + '/' + publicId, resource_metadata: env.APP_ORIGIN + agentMetadataPath,
     scope: agentOfferScope, admission: policy.intake ? 'limited_registration' as const : 'selected_registration' as const, shared_with_owner: ['offer', 'registration_id'],
     ...(policy.intake ? {intake_mode:policy.intake.mode, registration_type:'anonymous',
       first_connection:await firstConnectionAvailable(DB,env.WORKSPACE_ID,policy.intake).catch(()=>false)} : {}),
+    ...(research?.metered ? {research:{url:policy.resource+'/'+publicId+'/research',
+      scopes:[agentOfferScope,resultScope],format:'augnes_evidence_review.v1',owner_permission_required:true,
+      public_sources_only:true,automatically_published:false}} : {}),
     requester_seat_required: false, private_file_access: false,
   } : null;
   return {schema:schemaFor(p),id:publicId,status,available:true as const,summary:m.summary,

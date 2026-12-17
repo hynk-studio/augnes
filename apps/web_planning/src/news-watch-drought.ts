@@ -136,9 +136,16 @@ export const droughtSentencePair = {
   label: 'U.S. Drought Monitor · December 1 and 8, 2026',
 };
 
+// A read-only example of published source material. It has no project,
+// owner decisions or local article draft attached.
+export function publicDroughtExample() {
+  const [previous,current]=droughtDates;
+  return readDroughtComparison(new URLSearchParams({question:droughtQuestion.id,previous,current}));
+}
+
 export function reviewDroughtSentences(): NewsWatchSentenceReview {
   const previous = '2026-12-01', current = '2026-12-08';
-  const result = readDroughtComparison(new URLSearchParams({question: droughtQuestion.id, previous, current}));
+  const result = publicDroughtExample();
   const provenance = 'Archived U.S. Drought Monitor area tables, checked against the separate class totals.';
   if (!result.comparison) return {...droughtSentencePair, provenance: result.message, claims: []};
   const comparison = result.comparison;

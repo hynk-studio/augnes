@@ -3,6 +3,7 @@ import { escape } from './page';
 import { newsWatchPath as path, publicFooter, publicHeader } from './public-shell';
 import { newsWatchHeading as heading, newsWatchFields as fields } from './news-watch-format';
 import client from './public-news-watch-draft.js.txt?raw';
+import { publicDroughtExample } from './news-watch-drought';
 
 const continuation = {
   url: '/#private-work',
@@ -20,6 +21,7 @@ export const newsWatchDraft = {
   goal: 'Track a story across editions',
   html: path,
   template_url: path + '.md',
+  archived_comparison_url: '/news-watch/drought.json',
   filename: 'news-watch-template.md',
   instructions: 'Save the Markdown locally and replace the three bracketed prompts. Reopen the file when the next check comes due.',
   markdown: article(field => `[${field.prompt}]`),
@@ -36,6 +38,8 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   <div class="public-title"><h1>Draft a News Watch edition</h1>
     <a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download blank template</a></div>
   <p class="public-lead">Track one question over time. No account or model needed. Download the Markdown to keep your work.</p>
+  <p>Try comparing the December 1 and 8, 2026 U.S. Drought Monitor editions.
+    <a href="${newsWatchDraft.archived_comparison_url}">Read the archived area tables and source checks (JSON)</a></p>
   <p id="draft-origin" role="status" hidden></p>
   <div class="edition-layout">
   <form id="edition" method="dialog">
@@ -76,12 +80,15 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   </main>${publicFooter()}</body></html>`;
 
 export function newsWatchDraftResponse(request: Request, url: URL, headers: Record<string,string>, enrollment?:string) {
-  if (![path, newsWatchDraft.template_url, scriptPath].includes(url.pathname)) return;
+  if (![path, newsWatchDraft.template_url, newsWatchDraft.archived_comparison_url, scriptPath].includes(url.pathname)) return;
   if (request.method !== 'GET' && request.method !== 'HEAD')
     return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, HEAD' } });
   const responseHeaders = new Headers(headers);
   let body: string;
-  if (url.pathname === newsWatchDraft.template_url) {
+  if (url.pathname === newsWatchDraft.archived_comparison_url) {
+    responseHeaders.set('Content-Type','application/json; charset=utf-8');
+    body = JSON.stringify(publicDroughtExample());
+  } else if (url.pathname === newsWatchDraft.template_url) {
     responseHeaders.set('Content-Type', 'text/markdown; charset=utf-8');
     responseHeaders.set('Content-Disposition', `attachment; filename="${newsWatchDraft.filename}"`);
     body = newsWatchDraft.markdown;

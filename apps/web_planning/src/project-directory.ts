@@ -3,7 +3,7 @@ import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './be
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
 import { isProjectSiteOrigin } from './recipient-origins';
-import { requirePublishableText } from './public-requests';
+import { publicQuestion, requirePublishableText, type Publication } from './public-requests';
 import { publicationHasCapacity, publications, publicationScope, publicationScopeValues } from './request-applications';
 import { boundedDatabase, type Database } from './store';
 
@@ -218,18 +218,21 @@ export async function readDirectory(env:Environment,params:URLSearchParams) {
   const rank=query?`CASE WHEN d.search_name=? THEN 0 WHEN instr(d.search_name,?)>0 THEN 1 ELSE 2 END`:'0';
   const match=query?`AND NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(d.search_text,term.value)=0)`:'';
   const next=after?(query?'AND (rank>? OR (rank=? AND (listed_at,id)<(?,?)))':'AND (listed_at,id)<(?,?)'):'';
+  const order=`ORDER BY ${query?'rank,':''}listed_at DESC,id DESC`;
   const rows=await db.prepare(`${scoped}, ranked AS (
-    SELECT d.listing_id AS id,d.listed_at,d.material,${rank} AS rank,${request} AS request_id
-    ${listedFrom} ${match})
-    SELECT id,listed_at,material,rank,request_id FROM ranked WHERE 1 ${open?'AND request_id IS NOT NULL':''} ${next}
-    ORDER BY ${query?'rank,':''}listed_at DESC,id DESC LIMIT ?`)
+    SELECT d.listing_id AS id,d.listed_at,d.material AS listing,${rank} AS rank,${request} AS request_id
+    ${listedFrom} ${match}), page AS (
+    SELECT * FROM ranked WHERE 1 ${open?'AND request_id IS NOT NULL':''} ${next} ${order} LIMIT ?)
+    SELECT page.*${apps?',p.*':''} FROM page
+      ${apps?'LEFT JOIN web_planning_public_request p ON p.publication_id=page.request_id':''} ${order}`)
     .bind(...publicationScopeValues(env),...(query?[query,query,JSON.stringify(query.split(' '))]:[]),
       ...(after?[...(query?[after.rank,after.rank]:[]),after.listed_at,after.id]:[]),pageSize+1)
-    .all<Cursor & {material:string;request_id:string|null}>();
+    .all<Cursor & Publication & {listing:string;request_id:string|null}>();
   const page=rows.results.slice(0,pageSize);
   const projects=page.map(row=>{
-    const {name,purpose,keywords,result_url}=listingMaterial(JSON.parse(row.material),{env,unavailable:'omit'});
+    const {name,purpose,keywords,result_url}=listingMaterial(JSON.parse(row.listing),{env,unavailable:'omit'});
     return {id:row.id,name,purpose,keywords,result_url,listed_at:row.listed_at,
+      ...(row.request_id ? {open_question:publicQuestion(row),request_json_url:'/public-requests/'+row.request_id+'.json'} : {}),
       request_url:row.request_id?'/public-requests/'+row.request_id:null};
   });
   const last=page.at(-1);

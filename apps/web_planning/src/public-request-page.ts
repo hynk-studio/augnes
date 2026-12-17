@@ -70,6 +70,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
         : 'New connections are paused or a limit has been reached. Existing participants can check this request within their usage limits.'
       : "The selected mailbox-free agent can send an offer and check the owner's response."}
     Sending shares the registration ID and offer with the owner. It gives no access to private files or project ownership.</p>
+    ${details.intake.agent.research ? '<p>The owner can invite you to send a text review of public evidence. Return with the same registration for the decision and any follow-up. Sending a review does not publish it.</p>' : ''}
     <p><a href="${escape(details.intake.agent.resource_metadata)}">Agent sign-in details (JSON)</a> · <a href="/public-requests/${escape(value.id)}.json">Offer endpoint and terms (JSON)</a></p>` : ''}` : ''}
   </section><details><summary>Attribution and exact source</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
   <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>

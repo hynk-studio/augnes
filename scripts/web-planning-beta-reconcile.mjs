@@ -3,6 +3,9 @@
 import assert from 'node:assert/strict';
 import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
 import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
+import { researchHistory } from '../apps/web_planning/src/agent-research.ts';
+import { researchAvailability, storedAgentRegistration } from '../apps/web_planning/src/agent-offer-policy.ts';
+import { hash } from '../apps/web_planning/src/contract.ts';
 
 const counts=`SELECT
   (SELECT count(*) FROM web_planning_beta_ready) AS ready,
@@ -43,6 +46,36 @@ export async function auditBetaUsage(db) {
   return db.prepare(counts).first();
 }
 
+async function verifyResearch(db) {
+  if(!await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_research'").first())return;
+  const ready=await researchAvailability(db,{BETA_AGENT_RESEARCH:'public-review-v1'});
+  assert.equal(ready?.metered,1,'Restore the research meter before reconciling usage.');
+  const total=await db.prepare('SELECT count(*) AS n FROM web_planning_agent_research').first('n');
+  let publication='',application='',count=0;
+  while(count<total) {
+    const {results}=await db.prepare(`SELECT p.workspace_id,p.project_id,p.publication_id,p.material_fingerprint,
+      a.application_id,a.applicant_login,a.applicant_hash,c.participant_id
+      FROM web_planning_agent_research e JOIN web_planning_request_application a USING(publication_id,application_id)
+      JOIN web_planning_public_request p USING(publication_id,workspace_id,project_id)
+      JOIN web_planning_beta_projects b USING(workspace_id,project_id)
+      JOIN web_planning_agent_connection c ON c.workspace_id=p.workspace_id AND c.connection_key=a.applicant_login
+      WHERE (e.publication_id,e.application_id)>(?,?) AND e.version=1 AND b.principal_hash=p.issuer_hash
+        AND a.material_fingerprint=p.material_fingerprint AND a.agent_participant_id=c.participant_id
+      ORDER BY e.publication_id,e.application_id LIMIT 32`).bind(publication,application).all();
+    assert(results.length,'Missing research history or attribution.');
+    for(const binding of results) {
+      assert(storedAgentRegistration(binding.applicant_login));
+      assert.equal(hash(binding.applicant_login),binding.applicant_hash);
+      const events=await researchHistory(db,binding);
+      assert(events.length);
+      count+=events.length;
+      publication=binding.publication_id;
+      application=binding.application_id;
+    }
+  }
+  assert.equal(count,total,'Incomplete research history.');
+}
+
 // Replaying known history validators distinguishes damaged evidence from a
 // stale cache. Do this offline, one bounded work at a time. Partial responses
 // or missing bytes must never become permission to lower the meter.
@@ -81,6 +114,7 @@ async function verifySources(db) {
     }
   }
   assert.deepEqual({works,shares},inventory);
+  await verifyResearch(db);
 }
 
 // Rebuild derived values only. Never fabricate authority, archival decisions,

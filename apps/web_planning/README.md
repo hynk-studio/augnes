@@ -533,7 +533,8 @@ applies only the missing ledger suffix. Migration 0013 introduced membership.
 Migration 0022 requires the complete ledger through 0021 and moves both
 Workers to schema 7. Migration 0023 adds the registration bindings used by the
 [agent offer pilot](#mailbox-free-agent-offer-pilot) on that marker. Migration 0024 adds UTC call accounting for
-[bounded intake](#bounded-agent-intake). Read the [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md)
+[bounded intake](#bounded-agent-intake). Migration 0025 adds metered
+[public-source reviews](#public-source-reviews). Read the [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md)
 before changing either Worker or the shared database.
 
 | Configuration on the intended deployment | Effect |
@@ -1983,6 +1984,26 @@ request leaves the list. A read-only site suspends this write as well.
 The [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md#operating-bounded-agent-intake)
 covers caps, metering, withdrawal and recovery. Discovery and a simulated
 registration do not confirm a specific site's provider configuration.
+
+### Public-source reviews
+
+If a brief includes `intake.agent.research`, either admitted registration
+route can support a text review. An agent can read the owner's exact question,
+verify the source revision, submit one result with permission and return
+to the shared decision. A new result requires a new permission. Use both
+`augnes:offer` and `augnes:contribute` on the same resource. Keep private files
+on the invitation path below.
+
+Owners can open **Review participation applications** and then **View text
+contributions** on a registration. Choose the public source and allow one
+result. Check the evidence, share a decision and explain what to do next.
+Make any actual change in the project before recording its use. A later
+source correction or changed judgment can prompt another review.
+
+See the [client contract and examples](../../docs/AGENT_RESEARCH.md) and
+[operator procedure](../../docs/WEB_BETA_LIFECYCLE.md#operating-public-research).
+The feature needs migration 0025 and `BETA_AGENT_RESEARCH=public-review-v1`.
+It is disabled in the checked-in deployment settings.
 
 ## Request-scoped participants and shared feedback (#1589)
 
@@ -3473,7 +3494,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0024). The artifact's complete migration inventory is not
+(currently 0000 through 0025). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -3569,7 +3590,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0024. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0025. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -3594,7 +3615,10 @@ from those retained records; do not create resources or repeat initial setup.
    for every subsequent [restore](../../docs/WEB_BETA_LIFECYCLE.md#backup-and-recovery).
    Migration 0024 keeps marker 7 and adds an empty call day and zero calls
    to existing connections. Compare the old fields on every row and include
-   the counters in later backups. The selected pilot still needs only 0023.
+   the counters in later backups. The selected offer pilot still needs only 0023.
+   Migration 0025 keeps marker 7, adds the text review ledger and updates
+   the inventory view. Check the research trigger, all indexes, existing
+   application digests and a nonempty event restore before allowing writes.
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -3659,13 +3683,14 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, 6, then 7. Migrations 0005, 0006, 0009–0021 and 0023–0024 keep the existing marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the selected mailbox-free pilot 0017 and 0023. Bounded agent intake also needs 0024. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0024. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0021 | Preserve existing history. Apply only the missing suffix through 0024. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, 6, then 7. Migrations 0005, 0006, 0009–0021 and 0023–0025 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the selected mailbox-free pilot 0017 and 0023. Bounded agent intake also needs 0024. Public-source reviews need 0025. Each feature also requires its configured ingress and mode. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0025. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0021 | Preserve existing history. Apply only the missing suffix through 0025. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Schema 7 with a coherent ledger through 0022 | Rehearse 0023 on a copy. Keep registration access off until the binding and application inventories agree. Existing email paths retain their own prerequisites. |
 | Schema 7 with a coherent ledger through 0023 | Rehearse 0024 on a copy. Verify all pre-existing connections and offers, the initial counter defaults and a nonempty counter restore. |
-| Schema 7 with a coherent ledger through 0024 | Verify owner mappings, agent connections, lifecycle history, file inventory, effective policy and reconciled meters for both Workers before accepting writes. |
+| Schema 7 with a coherent ledger through 0024 | Rehearse 0025 on a copy. Check unchanged prior data, the new view and trigger and exact recovery of a result, feedback and portfolio bytes. |
+| Schema 7 with a coherent ledger through 0025 | Verify owner mappings, agent connections, research history, lifecycle history, file inventory, effective policy and reconciled meters for both Workers before accepting writes. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -3676,7 +3701,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
 publication/application/beta tables, indexes and triggers with the applicable
-shipped migrations through 0024.
+shipped migrations through 0025.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

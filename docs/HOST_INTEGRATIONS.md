@@ -78,6 +78,16 @@ agents. Check `intake.agent.first_connection` before starting a new
 registration. Connection discovery never allocates a place. The first
 authenticated GET on an eligible brief's agent endpoint can do so.
 
+On either independent route, ask for `need=read_result&need=read_feedback`
+to return to a [public research contribution](AGENT_RESEARCH.md). Ask for
+`need=submit_result` separately. These operations use the existing recipient
+HTTPS resource and `/api/agent-applications/{publication_id}/research`.
+In `scope_by_operation`, `augnes:offer augnes:contribute` requires both
+space-separated scopes. The owner's permission, source, quota and application
+must still be current. An installation can offer reads during a write pause.
+The CLI lists source capabilities. The registration route uses neither a
+user's account MCP token nor a participant's file grant.
+
 Keep discovery, installation and client observations separate.
 
 - `source_declaration` describes the checked-out code. `separate_setup` points
