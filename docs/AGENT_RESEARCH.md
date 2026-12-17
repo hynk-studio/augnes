@@ -93,10 +93,13 @@ site can extend each of the caller's ten offers per page with this summary
 If you want to end your pending offer, check for `withdraw_offer` in the
 research collection. A non-null `invalidated_at` confirms the offer
 was closed even when `status` was already `unavailable` before the request.
-A publication or grant revocation can also invalidate an offer. This timestamp
-does not identify who closed it. Expiry and a decline have their own states.
-Verify the exact recipient and path against the
-item's `status_url` plus `/withdraw`. POST just the supplied body after
+Withdrawing the publication or erasing the work can also set this timestamp.
+It does not identify who closed the offer. Revoking a named grant alone can
+make the source unavailable while the offer remains open. Expiry and a
+decline have their own states.
+
+Verify the exact recipient and path against the item's `status_url` plus
+`/withdraw`. POST just the supplied body after
 confirming that `application_id` is the item's `id`. The publication UUID
 is in the URL. Use the offer audience and scope. A fresh operation ID or
 an empty object will fail. An offer can still need closure after a new
@@ -105,7 +108,12 @@ project revision supersedes its public source.
 An offer-only caller can use the same route with
 `{"application_id":"<item id>"}` even without the research projection.
 After a lost reply, read the collection and repeat only the same request
-if needed. Withdrawal ends further work on this offer and can end access
+if needed. The individual status and withdrawal responses can both still
+show `unavailable`. Check the timestamp in the research collection to confirm
+closure. A retained `recheck_required` flag concerns evidence. Look at the
+current thread actions before assuming further work is authorized.
+
+Withdrawal ends further work on this offer and can end access
 to an excerpt shared with a successor. It preserves existing results,
 reviews, attribution and consumed capacity. Read-only mode disables writes.
 
