@@ -40,8 +40,8 @@
     ],
     files: [
       ['Compare a saved return',
-        'Use list_file_requests for the selected task. Verify the origin, pinned setup, my role and current version. Help me select the return. Use the with_original option in read_exchange_text to compare both filenames, versions and digests. Include only feedback shared with me.',
-        'Follow the returned byte offsets for long text. A follow-up based on a returned file needs a new request and its own permissions.',
+        'Use list_file_requests for the selected task. Verify the origin, pinned setup, my role and current version. Help me select the return. Compare the filenames, versions and digests against the saved receipt and its original request. Use with_original in read_exchange_text only for .md, .markdown or .txt files up to 32 KiB each, without offset or find. For longer or other supported text, omit with_original and read each version separately from offset 0. Follow each next byte offset until complete. Include only feedback shared with me.',
+        'Stop if either text is incomplete or the receipt does not match. A follow-up based on a returned file needs a new request and its own permissions.',
         'If the setup changes, generate a fresh configuration. Keep owner and participant profiles separate.'],
       ['Missing file receipt',
         'Use lookup_file_return with the original request_key in this task and role. If saved, match the work, revision and manifest, then reopen the returned bytes with read_exchange_text and verify the digest. Leave an unknown outcome unresolved.',

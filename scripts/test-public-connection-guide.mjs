@@ -244,6 +244,13 @@ async function browser(root) {
     assert(await page.eval('document.querySelector("#return-guide").hidden && !document.querySelector("#return-instructions pre")'));
     await checkRoute('#resume/files', 'Local file tools');
     await resume('Compare a saved return', /list_file_requests.*with_original.*read_exchange_text/, /new request/);
+    const comparison = await readText(page, '#return-instructions pre');
+    assert.match(comparison, /32 KiB.*omit with_original.*offset 0.*next/);
+    await fill(page, {'#return-task':'Missing file receipt'});
+    const priorRequest = await readText(page, '#return-instructions pre');
+    await click(page, '.public-footer a[href="#top"]');
+    assert.equal(await page.eval('location.hash'), '#resume/files');
+    assert.equal(await readText(page, '#return-instructions pre'), priorRequest);
     await resume('Missing file receipt', /lookup_file_return.*request_key/, /cleanup failed/);
     await resume('What did my preview share?', /Do not run a comparison/, /preview-edit.*check_only.*full edited file/s);
     await grid('#return-task, #return-instructions button, #host');
