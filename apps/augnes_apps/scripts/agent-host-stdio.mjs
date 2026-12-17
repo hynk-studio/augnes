@@ -40,10 +40,14 @@ function remember(kind, value) {
   if (references.size > 32) references.delete(references.keys().next().value);
   return ref;
 }
-function lookup(kind, ref) {
+function lookup(kind, ref, recovery) {
   const entry = references.get(ref);
-  if (entry?.kind !== kind)
-    throw new HostError('unknown_reference', 'Check the original full operation ID in history. Read again for a new proposal.');
+  if (entry?.kind !== kind) {
+    const failure = new HostError('unknown_reference', recovery?.next ??
+      'Check the original full operation ID in history before preparing another operation.');
+    if (recovery) Object.assign(failure.info, { field: recovery.field, read_tool: recovery.read_tool });
+    throw failure;
+  }
   return entry.value;
 }
 function prepare(kind, path, body, matches) {

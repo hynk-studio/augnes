@@ -59,7 +59,10 @@ export function researchTools({ values, evidence, publicRead, request, resource,
       const selection = { publication_id, version, basis };
       const result = { ...selection, bytes: material.bytes, content: material.content };
       if (page) {
-        const previous = page === 'first' ? null : lookup('evidence_page', page);
+        const previous = page === 'first' ? null : lookup('evidence_page', page, {
+          field: 'page', read_tool: 'read_evidence',
+          next: 'Start read_evidence with page "first" in this session. Follow part.next on the same publication and version.',
+        });
         if (previous && (previous.publication_id !== publication_id || previous.version !== version ||
             previous.basis.sha256 !== basis.sha256 || previous.basis.revision !== basis.revision))
           throw new HostError('page_mismatch', 'Start again at the first page of the permitted evidence.');
@@ -81,11 +84,14 @@ export function researchTools({ values, evidence, publicRead, request, resource,
   tool('prepare_offer', 'Preview an offer for the public request you read. Confirming may consume a participant place and shares the offer and registration with the owner.',
     { offer_ref: reference.describe('Copy offer_ref from read_public_request. Use all 16 characters exactly.'),
       offer: required(500) }, async ({ offer_ref, offer }) => {
-      const { path, publication_fingerprint } = lookup('request', offer_ref);
+      const { path, publication_fingerprint } = lookup('request', offer_ref, {
+        field: 'offer_ref', read_tool: 'read_public_request',
+        next: 'Call read_public_request for the chosen publication. Copy its offer_ref from this session if available.',
+      });
       if (values.participant) await request();
       return prepare('offer', path, { publication_fingerprint, offer }, (saved, key) => saved.application?.id === key);
     });
-  tool('prepare_result', 'Preview one evidence-backed claim for the verified edition. Use a lowercase method identifier. Keep consent off unless the author explicitly agreed to this specific disclosure.',
+  tool('prepare_result', 'First call read_evidence and copy its evidence_ref. Preview one claim for that edition. Use a lowercase method identifier. Keep consent off unless the author explicitly agreed to this specific disclosure.',
     { evidence_ref: reference.describe('Copy evidence_ref from the complete read_evidence response. Only the 16-character handle works here.'),
       category: z.enum(['analysis', 'review', 'rebuttal', 'correction', 'question']),
       method: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), before: required(2000), after: required(2000),
@@ -94,7 +100,10 @@ export function researchTools({ values, evidence, publicRead, request, resource,
       publication_consent: z.boolean().optional().describe('Allow separate publication of this result. Defaults to false.') },
     ({ evidence_ref, category, method, before, after, evidence, verification, uncertainty, next_question, recheck_when,
       successor_consent = false, publication_consent = false }) => {
-      const { publication_id, version, basis } = lookup('evidence', evidence_ref);
+      const { publication_id, version, basis } = lookup('evidence', evidence_ref, {
+        field: 'evidence_ref', read_tool: 'read_evidence',
+        next: 'Call read_evidence with publication_id and version from read_research if submit_result is allowed. Copy evidence_ref from the complete or final page in this session. Never guess it.',
+      });
       if ((successor_consent && !values['permit-successor-consent']) ||
           (publication_consent && !values['permit-publication-consent']))
         throw new HostError('consent_not_enabled', 'Leave disclosure off or obtain specific permission from the contributor.');
