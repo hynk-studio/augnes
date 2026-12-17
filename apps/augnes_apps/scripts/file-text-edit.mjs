@@ -6,6 +6,15 @@ import { basename, dirname } from 'node:path';
 import { decodeExchangeText, replaceExchangePassage } from './exchange-text.mjs';
 import { digest } from './web-file-client.mjs';
 
+// Use the full permitted history, even when the displayed page ends before
+// a return. A closed invitation need not disclose why it closed.
+export function requestStatus(client, state, request) {
+  if (state.items.some(i => i.kind === 'return' && i.basis?.fingerprint === request.ref.fingerprint))
+    return 'return_recorded';
+  if (client.participant && state.can_submit !== true) return 'return_closed';
+  return 'unanswered';
+}
+
 export function textEdit({ item, file, bytes }, args) {
   if (item.kind !== 'request' || file.digest !== args.source_digest)
     throw new Error('Read the selected original and its exact digest first.');

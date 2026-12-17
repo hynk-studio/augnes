@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { decodeExchangeText } from './exchange-text.mjs';
-import { textEdit } from './file-text-edit.mjs';
+import { requestStatus, textEdit } from './file-text-edit.mjs';
 import { readReviewFile } from './host-review-input.mjs';
 import { digest } from './web-file-client.mjs';
 
@@ -32,8 +32,7 @@ export async function reviewFile(client, state, version, name, replyPath) {
   const listed = state.items.find(i => i.kind === 'request' && String(i.ref.revision) === version);
   if (!listed || listed.ref.work_id !== client.work_id || listed.files.filter(f => f.name === name).length !== 1)
     throw Error('Choose one listed request version and filename.');
-  if ((client.participant && state.can_submit !== true) ||
-      state.items.some(i => i.kind === 'return' && i.basis?.fingerprint === listed.ref.fingerprint))
+  if (requestStatus(client, state, listed) !== 'unanswered')
     throw Error('This request is closed or already answered. Check the existing return first.');
   const selected = await client.get(listed.ref.revision, name);
   const {item, file, bytes} = selected;
