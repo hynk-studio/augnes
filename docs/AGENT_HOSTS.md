@@ -97,6 +97,26 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
    `read_research` to see a later review. A saved proposal, the owner's
    decision, recorded use and publication are separate events.
 
+### Short research receipts
+
+On a client with a limited output window, add `"view": "receipt"` to
+`confirm_operation` **when confirming the result**. This uses the same
+preview and the same single submission. Omitting `view` or choosing
+`"full"` returns the thread. An offer keeps its usual response.
+
+Keep the full preview. Check the returned `key`, publication ID, fingerprint,
+application ID and participant. In `result.saved` compare the operation ID,
+source, predecessor digest and both consent choices. Record the result
+digest and time. `saved.version` is the event for this key. The thread's
+`result.version` can be later. The short receipt carries no review text,
+owner judgment or new permission.
+
+If a reply was lost or shortened, do not send a second confirmation to
+change its format. Reopen `read_research` on the original publication.
+Match the application and author, then compare the event with that
+operation ID to the complete preview. A key found in a fragment is
+insufficient. Keep the save unconfirmed until you can check it.
+
 ## Change hosts or authors
 
 Use a new profile, the same registration and a fresh access token. Start
