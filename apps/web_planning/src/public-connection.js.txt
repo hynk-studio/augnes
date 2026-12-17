@@ -13,6 +13,19 @@
     files:'One file request', account:'Your Web account' };
   let active;
 
+  // These links move focus inside the current guide. Keep the task fragment.
+  for (const anchor of document.querySelectorAll('.skip[href="#main"], .public-footer a[href="#top"]')) {
+    anchor.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = byId(anchor.hash.slice(1));
+      if (!target) return;
+      event.preventDefault();
+      target.tabIndex = -1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'start'});
+    });
+  }
+
   function add(parent, tag, text, className) {
     const element = document.createElement(tag);
     if (text) element.textContent = text;
