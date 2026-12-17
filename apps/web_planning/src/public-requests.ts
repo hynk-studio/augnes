@@ -1,4 +1,4 @@
-import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, type Access, type Environment } from './access';
+import { applicationMode, emailApplicantMode, login, openRequestEnabled, projectEntryEnabled, requestOrigin, requireScope, workspaceConfigured, type Access, type Environment } from './access';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { agentMetadataPath, agentOfferPolicy, agentOfferSchemaReady, agentOfferScope } from './agent-offer-policy';
 import { publicationHasCapacity } from './application-limits';
@@ -196,8 +196,7 @@ export async function readPublicRequest(env:Environment,publicId:string,response
   let origin:URL;
   try { origin=new URL(env.APP_ORIGIN); } catch { fail('workspace_not_configured',503); }
   if(origin.origin!==env.APP_ORIGIN || !(origin.protocol==='https:' || origin.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(origin.hostname)) ||
-    !UUID.test(env.WORKSPACE_ID) || !UUID.test(env.PROJECT_ID) || !UUID.test(env.AUTHOR_REF) || !login(env.OWNER_EMAIL) ||
-    typeof env.REQUEST_SECRET!=='string' || env.REQUEST_SECRET.length<32) fail('workspace_not_configured',503);
+    !workspaceConfigured(env)) fail('workspace_not_configured',503);
   const DB=boundedDatabase(env.DB);await tables(DB);
   const emailOnly=emailApplicantMode(env);
   if(emailOnly && !await betaSchemaReady(DB))fail('public_request_migration_required',503);

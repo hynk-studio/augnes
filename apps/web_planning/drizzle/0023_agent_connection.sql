@@ -9,6 +9,8 @@ CREATE UNIQUE INDEX `web_planning_agent_participant` ON `web_planning_agent_conn
 --> statement-breakpoint
 ALTER TABLE `web_planning_request_application` ADD `agent_participant_id` text;
 --> statement-breakpoint
+CREATE INDEX `web_planning_application_history` ON `web_planning_request_application` (`applicant_hash`,`publication_id`,`agent_participant_id`);
+--> statement-breakpoint
 -- Match the historical workos-agent/<issuer digest>/agent_reg_<id> login.
 INSERT INTO web_planning_agent_connection (workspace_id,connection_key)
 SELECT DISTINCT p.workspace_id,a.applicant_login

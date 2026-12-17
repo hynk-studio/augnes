@@ -139,7 +139,7 @@ export async function listRegistrationApplications(s:Context, registrationLogin:
   // Read in index order so LIMIT stops before the next page’s status checks.
   const {results}=await s.DB.prepare(`${publications} SELECT a.publication_id,a.application_id,a.applicant_login,a.agent_participant_id,a.offer,
     a.expires,a.decision,a.invalidated_at,a.grant_id,a.owner_interested,${applicationAvailability}
-    FROM web_planning_request_application a INDEXED BY web_planning_request_application_principal
+    FROM web_planning_request_application a INDEXED BY web_planning_application_history
     CROSS JOIN scoped p ON p.publication_id=a.publication_id
     WHERE a.publication_id>? AND a.applicant_hash=? AND a.applicant_login=?${ownerScope}
     ORDER BY a.publication_id LIMIT ?`)

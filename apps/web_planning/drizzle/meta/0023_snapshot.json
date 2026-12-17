@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cc7dbcfd-cde0-4246-8f8d-c4423e44c07a",
+  "id": "bbdff511-4739-4806-9d5c-c600deb7fe49",
   "prevId": "e91fd7ec-bcb4-4a73-9973-34a02348a206",
   "tables": {
     "web_planning_agent_connection": {
@@ -1806,6 +1806,15 @@
         }
       },
       "indexes": {
+        "web_planning_application_history": {
+          "name": "web_planning_application_history",
+          "columns": [
+            "applicant_hash",
+            "publication_id",
+            "agent_participant_id"
+          ],
+          "isUnique": false
+        },
         "web_planning_request_application_pending": {
           "name": "web_planning_request_application_pending",
           "columns": [

@@ -44,6 +44,10 @@ export function sitesPrincipal(request: Request, env: Environment): Principal {
   if (env.SITES_INGRESS_MODE !== "verified-private-sites" || !env.APP_ORIGIN?.startsWith("https://")) return {login:null};
   return {login:login(request.headers.get("oai-authenticated-user-email")),ingress:"sites"};
 }
+export function workspaceConfigured(env:Environment):boolean {
+  return !!login(env.OWNER_EMAIL) && UUID.test(env.WORKSPACE_ID) && UUID.test(env.PROJECT_ID) &&
+    UUID.test(env.AUTHOR_REF) && typeof env.REQUEST_SECRET==='string' && env.REQUEST_SECRET.length>=32;
+}
 export function projectEntryEnabled(env:Environment) { return env.PROJECT_ENTRY_MODE==='admitted-private-v1'; }
 export const mcpConnectionsPath = '/account/connections';
 export function mcpConnectionsEnabled(env:Environment) {
@@ -138,8 +142,7 @@ function authenticateRequest(request:Request,env:Environment,principal:Principal
   }
   let origin: URL;
   try { origin=new URL(env.APP_ORIGIN); } catch { refuse('configuration_origin','workspace_not_configured',503); }
-  if (origin.origin!==env.APP_ORIGIN || !login(env.OWNER_EMAIL) || !UUID.test(env.WORKSPACE_ID) || !UUID.test(env.PROJECT_ID) ||
-    !UUID.test(env.AUTHOR_REF) || typeof env.REQUEST_SECRET!=="string" || env.REQUEST_SECRET.length<32) refuse('configuration','workspace_not_configured',503);
+  if (origin.origin!==env.APP_ORIGIN || !workspaceConfigured(env)) refuse('configuration','workspace_not_configured',503);
   if(url.origin!==env.APP_ORIGIN) refuse('request_origin','same_origin_required',403);
   const requestOrigin=request.headers.get('origin');
   if(requestOrigin!==null && requestOrigin!==env.APP_ORIGIN) refuse('origin_header','same_origin_required',403);

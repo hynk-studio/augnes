@@ -67,7 +67,10 @@ Keep discovery, installation and client observations separate.
 - `source_declaration` describes the checked-out code. `separate_setup` points
   to a separately configured tool. `site_route` describes the site's enabled
   route after relevant configuration and schema checks. An unavailable
-  prerequisite can omit a private route. This catalogue issues no permissions.
+  prerequisite can omit a private route. A browser sign-in failure hides
+  browser routes independently of bearer-based clients. During a partial
+  migration the site can withhold the offer profile. Preserve existing
+  status links for recovery. This catalogue issues no permissions.
 - `client_evidence: "unobserved"` means the catalogue has no observation of
   the requesting client. A client can display its own dated result for an
   exact host/version, installation, profile, operation and test or live

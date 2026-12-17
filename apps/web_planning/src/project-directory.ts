@@ -1,4 +1,4 @@
-import { applicationMode, directoryEnabled, emailApplicantMode, login, openRequestEnabled, seal, unseal, type Access, type Environment } from './access';
+import { applicationMode, directoryEnabled, emailApplicantMode, openRequestEnabled, seal, unseal, workspaceConfigured, type Access, type Environment } from './access';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
 import { publicResearchPages } from './public-research';
@@ -35,8 +35,7 @@ async function requireSchema(db:Database) {
 
 function publicDatabase(env:Environment) {
   if(!directoryEnabled(env))fail('directory_unavailable',404);
-  if(!UUID.test(env.WORKSPACE_ID) || !UUID.test(env.PROJECT_ID) || !UUID.test(env.AUTHOR_REF) ||
-    !login(env.OWNER_EMAIL) || typeof env.REQUEST_SECRET!=='string' || env.REQUEST_SECRET.length<32)fail('workspace_not_configured',503);
+  if(!workspaceConfigured(env))fail('workspace_not_configured',503);
   return boundedDatabase(env.DB);
 }
 

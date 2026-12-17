@@ -200,6 +200,7 @@ export const requestApplication=sqliteTable('web_planning_request_application',{
   unique('web_planning_request_application_principal').on(t.publication_id,t.applicant_hash),
   unique('web_planning_request_application_operation').on(t.publication_id,t.decision_operation_id),
   unique('web_planning_request_application_grant').on(t.grant_id),
+  index('web_planning_application_history').on(t.applicant_hash,t.publication_id,t.agent_participant_id),
   index('web_planning_request_application_pending').on(t.applicant_hash,t.expires)
     .where(sql`${t.decision} IS NULL AND ${t.invalidated_at} IS NULL`),
   check('web_planning_request_application_offer',sql`length(${t.offer}) BETWEEN 1 AND 500`),

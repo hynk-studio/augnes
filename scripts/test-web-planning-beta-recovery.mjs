@@ -147,7 +147,7 @@ async function legacyPublication(server, project, issued) {
 }
 const agentIssuer='https://agent-authkit.example.test', registration='agent_reg_recovery';
 const originalLogin=agentApplicantKey(agentIssuer,registration);
-const otherIssuer='https://other.example.test';
+const otherIssuer='https://second-agent.example.test';
 const otherLogin=agentApplicantKey(otherIssuer,registration);
 
 // Seed the exact pre-0023 row shape. Two publications share one applicant.
@@ -175,8 +175,8 @@ async function recoverOffers(server,originals,participantId) {
   const bindings={...server.env,...applicationModes,APP_ORIGIN:origin,PUBLIC_PROJECT_REQUEST_ORIGIN:origin,
     REQUEST_APPLICATION_MODE:'verified-email-applicant-v1',WORKOS_AGENT_ISSUER:agentIssuer,BETA_AGENT_REGISTRATION:registration};
   await server.setOptions({script:recipient.code,bindings,outboundService:agent.fetch});
-  const call=(route,body)=>server.mf.dispatchFetch(origin+route,{
-    method:body?'POST':'GET',headers:{authorization:'Bearer '+agent.token({sub:registration}),'content-type':'application/json'},
+  const call=(route,body,iss=agentIssuer)=>server.mf.dispatchFetch(origin+route,{
+    method:body?'POST':'GET',headers:{authorization:'Bearer '+agent.token({sub:registration,iss}),'content-type':'application/json'},
     ...(body?{body:JSON.stringify(body)}:{})});
   const route='/api/agent-applications';
   if(!participantId) {
@@ -198,6 +198,22 @@ async function recoverOffers(server,originals,participantId) {
   assert.equal((await applicationStatus(expired)).available,true);
   await assert.rejects(submitApplication(expired,{...body,operation_id:randomUUID()}),error=>error.code==='agent_token_invalid');
   assert.equal((await applicationStatus(expired)).application,null);
+  // A well-formed but unrelated restored ID must not split attribution on
+  // another publication, even when no offer for that registration exists there.
+  const replace=to=>server.db.prepare('UPDATE web_planning_agent_connection SET participant_id=? WHERE workspace_id=? AND connection_key=?')
+    .bind(to,env.WORKSPACE_ID,otherLogin).run();
+  await replace(randomUUID().replaceAll('-',''));
+  try {
+    await server.setOptions({bindings:{...bindings,WORKOS_AGENT_ISSUER:otherIssuer}});
+    const response=await call(route+'/'+id,{...body,operation_id:randomUUID()},otherIssuer);
+    assert.equal(response.status,503);
+    assert.equal((await response.json()).error,'agent_connection_unavailable');
+    assert.equal(await server.db.prepare('SELECT 1 FROM web_planning_request_application WHERE publication_id=? AND applicant_hash=?')
+      .bind(id,hash(otherLogin)).first(),null);
+  } finally {
+    await replace(participantId2);
+    await server.setOptions({bindings});
+  }
   const page=await call(route);
   assert.equal(page.status,200);
   const data=await page.json();

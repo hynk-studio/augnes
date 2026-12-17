@@ -321,8 +321,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(reviewRoute.operations.submit_result,'augnes_submit_participant_review');
     assert.equal(reviewRoute.scope_by_operation.submit_result,'augnes:submit-review');
     assert.deepEqual(await profiles('?need=account_overview&need=submit_result'),[]);
-    await enterOwnerHost({...connected,PARTICIPANT_MCP_MODE:'workos-request-review-v1',
-      WORKOS_AGENT_ISSUER:mcpIssuer,BETA_AGENT_REGISTRATION:'agent_reg_demo'});
+    const configured = {...connected,PARTICIPANT_MCP_MODE:'workos-request-review-v1',
+      WORKOS_AGENT_ISSUER:mcpIssuer,BETA_AGENT_REGISTRATION:'agent_reg_demo'};
+    await enterOwnerHost(configured);
     const [offerRoute] = await profiles(offerQuery);
     assert.equal(offerRoute.authority, 'independent_selected_registration');
     assert.equal(offerRoute.authority_scope, 'own_offers');
@@ -346,6 +347,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     } finally {
       await server.setOptions({ d1Databases: { DB: 'web-planning-local-only' } });
     }
+    await enterOwnerHost({...configured,WORKOS_ISSUER:''});
+    assert.equal((await visit('/account/overview')).status,503);
+    const withoutSignIn = await profiles('');
+    assert.deepEqual(withoutSignIn.filter(p => p.availability === 'site_route').map(p => p.id),
+      ['public-explore','registered-agent','account-mcp','participant-mcp']);
     await enterOwnerHost(openEmailBeta);
     passed('Assistant catalogue discovers scoped capabilities on one route, separates local setup and reflects both optional OAuth resources');
     const study = await visit(review.study);
@@ -533,6 +539,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       await enterOwnerHost({ ...openEmailBeta, ...config });
       const unavailable = await (await visit(directoryLink)).text();
       assert(unavailable.includes('id="public-research"') && !unavailable.includes(createProjectAction));
+      if (config.WORKOS_CLIENT_ID === '') {
+        assert.deepEqual(await profiles('?authority=signed_in_account'), []);
+        assert.deepEqual(await profiles('?authority=browser_opt_in'), []);
+      }
       if (config.BETA_ENROLLMENT === 'paused') {
         const paused = await (await visit(entryLink)).json();
         assert.equal(paused.requester_enrollment.status, 'paused');
@@ -541,7 +551,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
           'the public draft and home explain the same paused owner enrollment');
       }
     }
-    await enterOwnerHost({ ...openEmailBeta, WORKSPACE_ID: 'unconfigured' });
+    await enterOwnerHost({ ...configured, WORKSPACE_ID: 'unconfigured' });
+    assert.deepEqual((await profiles('')).filter(p => p.availability === 'site_route').map(p => p.id), ['public-explore']);
     await checkEntryStatus('unavailable');
     const partial = await catalogue('?q=bills');
     assert.equal(partial.directory.status, 'unavailable');
@@ -552,14 +563,18 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(!partialPage.includes('id="empty-heading"'));
     assert(!partialPage.match(/<h2 id="project-results">[^<]*<span class="result-count">/));
 
-    await enterOwnerHost(openEmailBeta);
+    await enterOwnerHost(configured);
     const betaIndex = await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_project'").first();
     await server.db.prepare('DROP INDEX web_planning_beta_project').run();
     try {
       await checkEntryStatus('unavailable');
+      assert.deepEqual(await profiles('?need=submit_offer'), []);
+      assert.deepEqual(await profiles('?need=read_feedback'), []);
+      assert.deepEqual((await profiles(delegated)).map(p => p.id), ['account-mcp']);
       assert.equal((await visit(directoryLink)).status, 200);
     } finally {
       await server.db.prepare(betaIndex.sql).run();
+      await enterOwnerHost(openEmailBeta);
     }
     assert.equal(provider.codeExchangeCount, 0);
     const beta = await createBetaOwner(server, provider, 'new-owner@example.test', projectEntry);
