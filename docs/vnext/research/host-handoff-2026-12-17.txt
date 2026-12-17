@@ -670,3 +670,357 @@ Capture SHA-256 7974077eb7485e66f197d7d1338eda9697dde83344d6efbc1fa6991392c76fd5
 {"host":"codex","label":"session","exit":0,"elapsed_ms":392,"clean":true,"remaining":0}
 {"receiver":"codex","reopened":3,"matching_digest":true,"history_unchanged":true,"decisions":0}
 PASS pi -> codex 1 return, fresh read-only recovery, owner comparison, no decisions and cleanup
+
+18. Revisiting the count in section 16 and asking a second question
+Source local combination tree ffa8554af2019adf4f6e084eaf39bce0f66a07f8
+Apply these deltas to the disposable source in section 17.
+git diff --binary 9152be49c5ae4caf7b5d4f824130bf6f8d19273e fb546c98e9ba2eb1612696066694ef21b174c2fb | git apply --3way --index
+git diff --binary 621542b1ff9da7bf6c4522dac0da68406c450560 e02ce1b359a0c351253880b1468c4fb20dfe7d07 | git apply --3way --index
+The original project was closed. A scripted owner re-entered the original and result as a new request and return, checking both complete files.
+The owner used preview-follow-up and request-follow-up for each new question. The two host processes used local Gemma with a 32,768-token context.
+The first new result was stored. The next session stopped after two failed submissions. The driver cancelled further activity. No revision 7 existed. Codex did not run here.
+The indicators are substring matches in tool outputs. Calls and writes are cumulative per model request.
+Capture SHA-256 6090418db61f9e91816f26ec45ba3bd289d52c85dd223788f41a5aefd664b27f
+3b313ea3360b100e89a8c53708fa440fdfbe750dd65d3d1668e6a6221129848d  launch.zsh
+1b7dd58ff3609d40027ceb14b73f4e685ecd8864c177885a9889f3e1ca1fc714  host.mjs
+a9d4e944a3c4f0bc394b0b9be254a2a71634f85d5160d19548696a265c77957b  seed.mjs
+aa065d9179330e4665d6776f1b206618d5e92c64c4086030eecebbace5e15c7d  fixture.mjs
+296eb1adb78da198c758ab796e6e1cd4c0a6dff4f7ebb0288e5f8e0a766d0528  model.mjs
+85598c80269435cb287932e8ef49b377b6bd1662c1798d1e779e3d7ce83d4ddf  model.py
+30006f5bcf593d2ec358ee009bbf748f4861672d52f852ff89a8c84d551025a5  make.py
+{"time": "2026-12-17T02:31:15Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["pi", "opencode-v2", "codex"], "ctx": 32768, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"health": "ok", "effective_context": 32768}
+{"cli":"export-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"preview-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"return-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"stage":"owner re-entry of public file evidence","historical_work":"5cf264a3-dd52-43b3-9081-854b3b89f595","historical_pair":[6,7],"current_work":"b258d279-0d79-4265-bc61-bc99a6e08e97","new_pair":[2,3],"old_and_new_original_digest":"sha256:40af1405336e0179abd2eec2654ced2bd206e55d9acf2bd42c1d4a27d011e11b","old_and_new_returned_digest":"sha256:5c3adc29d3897e2678e3e9a5ec60af3cc1ad71ede53d6aeb12b447e66a4f4d7d","source_bytes":1490,"returned_bytes":1862}
+{"cli":"preview-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"request-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"stage":"verified follow-up","from":3,"to":4,"head":{"revision":3,"fingerprint":"sha256:d6189c2dd04a08b388b7dece89e966c0321a8ceaef6f198c6cfb992d10ba5ebc"},"request":{"work_id":"b258d279-0d79-4265-bc61-bc99a6e08e97","revision":4,"fingerprint":"sha256:a7b4a1798fcb11fb8ff6e6d522e82e0a5fa984e5f6c04214234db6bc9684e5db"},"selected_files":1,"digest":"sha256:5c3adc29d3897e2678e3e9a5ec60af3cc1ad71ede53d6aeb12b447e66a4f4d7d","prior_suggestion":"Does the same pattern hold in a different region or survey year?","message":"Follow-up to return v3 for request v2. Independently add the six species and sex group counts in row order. Check the reported group total in Coverage. Give all six addends, the exact sum and the pooled row it matches. Preserve the survey limitation.","preview_unchanged":true,"journal_clear":true,"decisions":0}
+{"host":"pi","scope":"owner A","target":4}
+{"host":"pi","stage":1,"model":"gemma","mode":"real local tool generation","executable":"sha256:e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774"}
+{"host":"pi","request":1,"route":"/v1/chat/completions","discovered":4,"calls":[],"checks":[],"writes":[],"indicators":[],"bytes":7027}
+{"host":"pi","request":2,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests"],"checks":[{"statuses":[[2,"return_recorded"],[4,"unanswered"]],"has_ref":false,"history":true}],"writes":[],"indicators":["expected","pattern"],"bytes":10997}
+{"host":"pi","request":3,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text"],"checks":[{"has_ref":false,"history":false,"rev":3,"received":"sha256:5c3adc29d3897e2678e3e9a5ec60af3cc1ad71ede53d6aeb12b447e66a4f4d7d"}],"writes":[],"indicators":["save_base","pattern"],"bytes":13858}
+{"host":"pi","request":4,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text","read_exchange_text"],"checks":[{"has_ref":true,"history":false,"rev":4,"received":"sha256:5c3adc29d3897e2678e3e9a5ec60af3cc1ad71ede53d6aeb12b447e66a4f4d7d"}],"writes":[],"indicators":["edit_ref","save_base","pattern"],"bytes":16752}
+{"host":"pi","request":5,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text","read_exchange_text","return_text_edit"],"checks":[{"has_ref":false,"history":false,"operation":"submit","outcome":"saved"}],"writes":[{"fields":["edit_ref","version","filename","find","replacement","review","next_action"],"extra_count":0,"version_ok":true,"file_ok":true,"ref_ok":true,"ref_length":16,"no_explicit":true,"find_ok":true,"review_len":112,"next_len":64,"check_only":false}],"indicators":["expected","pattern"],"bytes":19117}
+{"host":"pi","label":"session","exit":0,"elapsed_ms":88985,"clean":true,"remaining":0}
+{"host":"pi","requests":5,"without_catalog":0,"fixture_value_in_request":false,"relay_closed":true}
+{"host":"pi","work":"b258d279-0d79-4265-bc61-bc99a6e08e97","revisions":[2,3,4,5],"decisions":0}
+{"host":"pi","ref":{"work_id":"b258d279-0d79-4265-bc61-bc99a6e08e97","revision":5,"fingerprint":"sha256:8d8e8d601ba7db4acf29befb681dd669656260ba608edd37653277bf505fbbba"},"basis":{"fingerprint":"sha256:a7b4a1798fcb11fb8ff6e6d522e82e0a5fa984e5f6c04214234db6bc9684e5db","revision":4,"work_id":"b258d279-0d79-4265-bc61-bc99a6e08e97"},"digest":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368","bytes":1951,"unchanged_outside_passage":true,"edit":"The sum of the six groups (73 + 73 + 34 + 34 + 58 + 61) is 333, which matches the 'recorded-sex' count in row 2.","review":"The sum of the six groups (73 + 73 + 34 + 34 + 58 + 61) is 333, which matches the 'recorded-sex' count in row 2.","next":"Does the same pattern hold in a different region or survey year?"}
+{"cli":"preview-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"request-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"stage":"verified follow-up","from":5,"to":6,"head":{"revision":5,"fingerprint":"sha256:8d8e8d601ba7db4acf29befb681dd669656260ba608edd37653277bf505fbbba"},"request":{"work_id":"b258d279-0d79-4265-bc61-bc99a6e08e97","revision":6,"fingerprint":"sha256:16ad1c65501a7437d62164443cb5138db7de645f6e2d9efe27893bc6fb6abd61"},"selected_files":1,"digest":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368","prior_suggestion":"Does the same pattern hold in a different region or survey year?","message":"Follow-up to return v5 for request v4. Which pooled comparison actually tests the effect of excluding unrecorded sex? Use the same birds as the groups. Cite the correct slope, its units, sample size and the sign in the six groups. Explain whether exclusion alone explains the reversal.","preview_unchanged":true,"journal_clear":true,"decisions":0}
+{"invited":true,"selected":6,"from":5,"hash":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368","same_file":true,"conditions":"Does the same pattern hold in a different region or survey year?","visible_request_count":1,"prior_key_visible":false}
+{"host":"opencode-v2","scope":"invited participant B","target":6}
+{"host":"opencode-v2","stage":2,"model":"gemma","mode":"real local tool generation","executable":"sha256:4f257ba99f62159f66a449b3142b094789a65b24cdfc6954aecb4d707dd3bd05"}
+{"host":"opencode-v2","request":1,"route":"/v1/chat/completions","discovered":4,"calls":[],"checks":[],"writes":[],"indicators":[],"bytes":7499}
+{"host":"opencode-v2","request":2,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests"],"checks":[{"statuses":[[6,"unanswered"]],"has_ref":false,"history":true}],"writes":[],"indicators":["expected","pattern"],"bytes":9710}
+{"host":"opencode-v2","request":3,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text"],"checks":[{"has_ref":true,"history":false,"rev":6,"received":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368"}],"writes":[],"indicators":["edit_ref","save_base","pattern"],"bytes":12687}
+{"host":"opencode-v2","request":4,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text","return_text_edit"],"checks":[],"writes":[{"fields":["edit_ref","version","filename","find","replacement","review","next_action"],"extra_count":0,"version_ok":true,"file_ok":true,"ref_ok":true,"ref_length":16,"no_explicit":true,"find_ok":true,"review_len":416,"next_len":64,"check_only":false}],"indicators":["error","unavailable"],"bytes":14271}
+{"host":"opencode-v2","request":5,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text","return_text_edit","return_text_edit"],"checks":[],"writes":[{"fields":["edit_ref","version","filename","find","replacement","review","next_action"],"extra_count":0,"version_ok":true,"file_ok":true,"ref_ok":true,"ref_length":16,"no_explicit":true,"find_ok":true,"review_len":416,"next_len":64,"check_only":false},{"fields":["edit_ref","version","filename","find","replacement","review","next_action"],"extra_count":0,"version_ok":true,"file_ok":true,"ref_ok":true,"ref_length":16,"no_explicit":true,"find_ok":true,"review_len":416,"next_len":64,"check_only":false}],"indicators":["error","unavailable"],"bytes":15857}
+{"host":"opencode-v2","stop":"write bound, no further model activity"}
+{"host":"opencode-v2","label":"session","exit":143,"elapsed_ms":173129,"clean":true,"remaining":0}
+{"host":"opencode-v2","failed":true,"code":"canonical_child_cancelled"}
+{"host":"opencode-v2","requests":5,"without_catalog":0,"fixture_value_in_request":false,"relay_closed":true}
+{"host":"opencode-v2","work":"b258d279-0d79-4265-bc61-bc99a6e08e97","revisions":[2,3,4,5,6],"decisions":0}
+{"host":"opencode-v2","observed":"no saved result"}
+{"work":"b258d279-0d79-4265-bc61-bc99a6e08e97","verified_new_returns":1}
+{"fixture_closed":true}
+{"server_exit": 0, "port_closed": true, "client_finished": true}
+Separate SDK reproduction in an equivalent restricted host profile, same source. The setup file itself was readable in both locations.
+Capture SHA-256 5f280bbd9e1f6891c982559bd30eb313986905bdd6ea2a6c5d01f6b340691f3c
+e592052bdbebe7fa181592ef2854d36483c2877c7262cecdf929157424a0c136  reproduce.mjs
+cf9a8ea0f645f71cdfebb9cab1b153bcc72e80b3d41176288c3bbb0112456253  reproduce.zsh
+04547a27f8382449ddf1da56f15b87862c877a4066192fa8271566fb8af104df  fixture.mjs
+038ed6109e648b8eece2313c75c0cb4fb161538312439aac0a0c8dac7a6dc925  profile.mjs
+{"inside":false,"capabilities":{"readdir":true,"create":"EPERM"},"clean":true}
+{"inside":false,"read":true,"error":"Private connection unavailable.","revisions":[2],"decisions":0}
+{"inside":true,"capabilities":{"readdir":true,"create":true},"clean":true}
+{"inside":true,"read":true,"returned":"saved","revisions":[2,3],"journal_retired":true,"decisions":0}
+{"settled":true}
+
+19. One invitation, one corrected comparison and a fresh reader
+Source local combination tree 03b3e3a7eba392ad1bc644faa372d8c2b6d6709d
+Apply the following delta to section 18.
+git diff --binary ee1ecca388462fd2c11223d94836ba5d47d99974 f5d901140c60310e34771afa0276804c23a2ff6f | git apply --3way --index
+The restricted SDK check now reports the specific local failure. The write permission of the selected directory still matters.
+Capture SHA-256 e024d79a332ae98eb44201c4b4d1c803723377ce482ec7a11b848975b04b5344
+e592052bdbebe7fa181592ef2854d36483c2877c7262cecdf929157424a0c136  reproduce.mjs
+cf9a8ea0f645f71cdfebb9cab1b153bcc72e80b3d41176288c3bbb0112456253  reproduce.zsh
+04547a27f8382449ddf1da56f15b87862c877a4066192fa8271566fb8af104df  fixture.mjs
+038ed6109e648b8eece2313c75c0cb4fb161538312439aac0a0c8dac7a6dc925  profile.mjs
+{"inside":false,"capabilities":{"readdir":true,"create":"EPERM"},"clean":true}
+{"inside":false,"read":true,"error":"Local participant recovery file unavailable. This call sent no edit. Keep the setup and any pending files. Check the original key and whether this private folder allows listing, creation and hard links.","revisions":[2],"decisions":0}
+{"inside":true,"capabilities":{"readdir":true,"create":true},"clean":true}
+{"inside":true,"read":true,"returned":"saved","revisions":[2,3],"journal_retired":true,"decisions":0}
+{"settled":true}
+New work, new invitation and new private setup inside the permitted profile from the start. No additional sandbox access.
+The owner re-entered the history through the Pi correction using file proposals. All three prior file digests matched. Pi was not rerun.
+The selected OpenCode 2.5.1 session used local Gemma. A new read-only Codex profile was tried with that model, then a separate fresh profile used scripted tool selection.
+The three listed tool names refer to the tracked task and return operations. The participant adapter also supports a separate read_participant_feedback tool.
+Capture SHA-256 ea7d899e8ca42360543ccc3c30cd31d6479c10836d06f8457c9afaf4e3ff55e6
+627e9870d0afde4350167a011e0e7cb2a87d23931e3ef86706c8d8b90bd35820  launch.zsh
+f86201337dd2a9424de8fbd8eedae0e1384120c5f470f820cfd74a78a588a9e9  host.mjs
+6c09a7e1f479cc25ce71b51137686165e5b44a3e5bfb19822b91e899034118c0  seed.mjs
+aa065d9179330e4665d6776f1b206618d5e92c64c4086030eecebbace5e15c7d  fixture.mjs
+747d4569c3c40089d65e1ed7f567bb07f1c8300ec3ccf98f219cc66557727bb3  model.mjs
+85598c80269435cb287932e8ef49b377b6bd1662c1798d1e779e3d7ce83d4ddf  model.py
+342595557d75502add39e33f1dbba1289261d15b96ac96c6bc7194f917898a9e  make.py
+{"time": "2026-12-17T02:44:24Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["opencode-v2", "codex"], "ctx": 32768, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"health": "ok", "effective_context": 32768}
+{"cli":"export-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"preview-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"return-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"stage":"owner re-entry of public file evidence","historical_work":"5cf264a3-dd52-43b3-9081-854b3b89f595","historical_pair":[6,7],"current_work":"32769bb5-db47-45e1-8cca-4a91aaf1c596","new_pair":[2,3],"old_and_new_original_digest":"sha256:40af1405336e0179abd2eec2654ced2bd206e55d9acf2bd42c1d4a27d011e11b","old_and_new_returned_digest":"sha256:5c3adc29d3897e2678e3e9a5ec60af3cc1ad71ede53d6aeb12b447e66a4f4d7d","source_bytes":1490,"returned_bytes":1862}
+{"cli":"preview-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"request-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"stage":"verified follow-up","from":3,"to":4,"head":{"revision":3,"fingerprint":"sha256:b628d4475f16cc45750198226583f373d59e8e65649641e3f321e040dfcd59a2"},"request":{"work_id":"32769bb5-db47-45e1-8cca-4a91aaf1c596","revision":4,"fingerprint":"sha256:bcff8eccc697d0defb3cafd8c171d9e2cab4878f4228a09c1970da7506c52d0b"},"selected_files":1,"digest":"sha256:5c3adc29d3897e2678e3e9a5ec60af3cc1ad71ede53d6aeb12b447e66a4f4d7d","prior_suggestion":"Does the same pattern hold in a different region or survey year?","message":"Follow-up to return v3 for request v2. Independently add the six species and sex group counts in row order. Check the reported group total in Coverage. Give all six addends, the exact sum and the pooled row it matches. Preserve the survey limitation.","preview_unchanged":true,"journal_clear":true,"decisions":0}
+{"cli":"export-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"preview-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"return-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"stage":"owner re-entry of prior Pi edit","historical_work":"b258d279-0d79-4265-bc61-bc99a6e08e97","new_work":"32769bb5-db47-45e1-8cca-4a91aaf1c596","revision":5,"same_digest":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368","bytes":1951}
+{"cli":"preview-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"request-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"stage":"verified follow-up","from":5,"to":6,"head":{"revision":5,"fingerprint":"sha256:d44a35bfd98bb2a3192588aac38e7a5a6c46560a84aec38e6286a98e4846c95a"},"request":{"work_id":"32769bb5-db47-45e1-8cca-4a91aaf1c596","revision":6,"fingerprint":"sha256:52a58ee2797126c7b13dc021a541848722f317f8161e6a32a7b15ae4543df46a"},"selected_files":1,"digest":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368","prior_suggestion":"Does the same pattern hold in a different region or survey year?","message":"Follow-up to return v5 for request v4. Which pooled comparison actually tests the effect of excluding unrecorded sex? Use the same birds as the groups. Cite the correct slope, its units, sample size and the sign in the six groups. Explain whether exclusion alone explains the reversal.","preview_unchanged":true,"journal_clear":true,"decisions":0}
+{"invited":true,"selected":6,"from":5,"hash":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368","same_file":true,"conditions":"Does the same pattern hold in a different region or survey year?","visible_request_count":1,"prior_key_visible":false}
+{"host":"opencode-v2","scope":"invited participant B","target":6}
+{"host":"opencode-v2","stage":2,"model":"gemma","mode":"real local tool generation","executable":"sha256:4f257ba99f62159f66a449b3142b094789a65b24cdfc6954aecb4d707dd3bd05"}
+{"host":"opencode-v2","request":1,"route":"/v1/chat/completions","discovered":4,"calls":[],"checks":[],"writes":[],"indicators":[],"bytes":7499}
+{"host":"opencode-v2","request":2,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests"],"checks":[{"statuses":[[6,"unanswered"]],"has_ref":false,"history":true}],"writes":[],"indicators":["expected","pattern"],"bytes":9710}
+{"host":"opencode-v2","request":3,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text"],"checks":[{"has_ref":true,"history":false,"rev":6,"received":"sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368"}],"writes":[],"indicators":["edit_ref","save_base","pattern"],"bytes":12687}
+{"host":"opencode-v2","request":4,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text","return_text_edit"],"checks":[{"has_ref":false,"history":false,"operation":"submit","outcome":"saved"}],"writes":[{"fields":["edit_ref","version","filename","find","replacement","review","next_action"],"extra_count":0,"version_ok":true,"file_ok":true,"ref_ok":true,"ref_length":16,"no_explicit":true,"find_ok":true,"review_len":389,"next_len":64,"check_only":false}],"indicators":["expected","pattern"],"bytes":16306}
+{"host":"opencode-v2","label":"session","exit":0,"elapsed_ms":137341,"clean":true,"remaining":0}
+{"host":"opencode-v2","requests":4,"without_catalog":0,"fixture_value_in_request":false,"relay_closed":true}
+{"host":"opencode-v2","work":"32769bb5-db47-45e1-8cca-4a91aaf1c596","revisions":[2,3,4,5,6,7],"decisions":0}
+{"contributor_matches":true,"grant_matches":true,"visible_pair":[6,7],"can_submit":false}
+{"host":"opencode-v2","ref":{"work_id":"32769bb5-db47-45e1-8cca-4a91aaf1c596","revision":7,"fingerprint":"sha256:bd1e1787a6d52a222fd2ad9d4c9a3dd548d6f7ee67e739599803bf9a440cbd8b"},"basis":{"fingerprint":"sha256:52a58ee2797126c7b13dc021a541848722f317f8161e6a32a7b15ae4543df46a","revision":6,"work_id":"32769bb5-db47-45e1-8cca-4a91aaf1c596"},"digest":"sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7","bytes":2157,"unchanged_outside_passage":true,"edit":"The 'recorded-sex' pooled slope of -193.01 g/mm (n=333) directly tests the effect of excluding unrecorded sex. Since the sum of the six groups (n=333) yields positive slopes (adelie-female: 113.39 g/mm, adelie-male: 54.31 g/mm, chinstrap-female: 142.95 g/mm, chinstrap-male: 164.31 g/mm, gentoo-female: 193.82 g/mm, gentoo-male: 107.11 g/mm), exclusion alone does not explain the reversal.","review":"The 'recorded-sex' pooled slope of -193.01 g/mm (n=333) directly tests the effect of excluding unrecorded sex. Since the sum of the six groups (n=333) yields positive slopes (adelie-female: 113.39 g/mm, adelie-male: 54.31 g/mm, chinstrap-female: 142.95 g/mm, chinstrap-male: 164.31 g/mm, gentoo-female: 193.82 g/mm, gentoo-male: 107.11 g/mm), exclusion alone does not explain the reversal.","next":"Does the same pattern hold in a different region or survey year?"}
+{"host":"codex","scope":"participant B, fresh read-only","target":7}
+{"host":"codex","stage":3,"model":"gemma","mode":"real local tool generation","executable":"sha256:cc8389183181e651fcab5c92413918be51dfaf8fda5b03fb610dd52546fff377"}
+{"host":"codex","read_only":true,"tools":["list_file_requests","read_exchange_text","lookup_file_return"],"tool_shapes":["function","function","function","namespace","function","function","namespace","namespace","namespace","web_search"],"augnes_names":["list_file_requests","lookup_file_return","read_exchange_text"]}
+{"host":"codex","request":1,"route":"/v1/responses","discovered":3,"calls":[],"checks":[],"writes":[],"indicators":[],"bytes":39744}
+{"host":"codex","label":"session","exit":0,"elapsed_ms":45781,"clean":true,"remaining":0}
+{"host":"codex","requests":1,"without_catalog":0,"fixture_value_in_request":false,"relay_closed":true}
+{"host":"codex","fresh":true,"paired":false,"foundKey":false}
+{"host":"codex","mode":"controlled provider, new participant home","scope":"B, read-only","stages":["list_file_requests","lookup_file_return","read_exchange_text"]}
+{"host":"codex","mode":"controlled provider","from":6,"to":7,"with_original":true,"read_only":true,"key_checked":true,"digests":["sha256:21bdb9a86548465ec2f4a2cbc707466f992890dce25ab13bbed032094b2ee368","sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7"]}
+{"host":"codex","label":"session","exit":0,"elapsed_ms":380,"clean":true,"remaining":0}
+{"host":"codex","fresh_session":true,"history_unchanged":true,"decisions":0}
+{"work":"32769bb5-db47-45e1-8cca-4a91aaf1c596","verified_new_returns":1}
+{"fixture_closed":true}
+{"server_exit": 0, "port_closed": true, "client_finished": true}
+
+20. Who can see an owner decision in a later session?
+Source local combination tree 03b3e3a7eba392ad1bc644faa372d8c2b6d6709d
+New work seeded from the verified 2,157-byte file in section 19. The question concerns counts versus fitted slopes.
+Installed OpenClaw 2026.12.13 and Hermes Agent 1.0.5. All four CLI profiles used a controlled provider and the same synthetic participant grant.
+The first client submitted one edit. The scripted owner previewed an adaptation in another private work, then committed it with an explicit feedback choice.
+The three read-only sessions each verified the original, result and receipt. One ran before commit and two ran afterwards.
+Checks searched the provider inputs for the fixture login value and known private markers, output and destination identifiers where available.
+Capture SHA-256 808abe5fcfc12e513bf635804863579091d50c23f015d209d8783243de55a4fd
+bd6055403dc62460e329b98573853f6cf57a95f63b83b5c5128d5679d4f6ffdc  make.py
+788af29bde8026528864c8bf43987bc3b55f7c24abada37429e35d0ea7bb8fae  feedback.zsh
+03434b81720de3788e657b20c54b13837545a38af1f8e1b54db950f75df98d91  seed.mjs
+512a45fc826cfa7e4401a531148df02c7107fb91de980f3d141876741f94026b  fixture.mjs
+c411d347abdac2a4744ce7bead8fa005cc586d5ef6fbc1465cce6e296b56388a  workflow.mjs
+56df8de735bc0fb19e37543ce3ee4accb6bc0fc5555b3beaff10c3714d01db11  runner.mjs
+c4c2c717b2fcd77bbed6136df9d87178c68f98917fc1d7f6990c0ad9333a244a  ../private-hosts/inference/host.mjs
+8c7c40f3f80008da9e89f75ce0ec4d5d3b239f41534229d2f5c23dd2043c5e42  ../private-hosts/inference/cli.mjs
+{"source_from":"32769bb5-db47-45e1-8cca-4a91aaf1c596","version":7,"bytes":2157,"digest":"sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7","new_selected_work":"1aa1064f-8cd7-4962-8271-1ef11a9681e9","question":"Check whether the pooled slope or the group slopes are sums. Preserve the observed signs. Distinguish a count from a fitted slope."}
+{"invited":true,"selected":2,"hash":"sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7","same_file":true,"conditions":"Do not extrapolate this survey to other regions or years. Keep the residual question open.","visible_request_count":1,"prior_key_visible":false}
+{"host":"openclaw","phase":"submit","profile":"new, participant B","provider":"controlled","offered":["augnes__list_file_requests","augnes__lookup_file_return","augnes__read_exchange_text","augnes__read_participant_feedback","augnes__return_text_edit"],"executable":"sha256:f59773629d9546b5c06aca6e97a566861b0ca976d07aa339af98b0331ce1936e"}
+{"host":"openclaw","phase":"submit","calls":["list_file_requests","read_exchange_text","return_text_edit"],"from":{"work_id":"1aa1064f-8cd7-4962-8271-1ef11a9681e9","revision":2,"fingerprint":"sha256:e6a23131ee91a636ed2b4ab94817751ca45b86b82fef0a0fa9201134fd7aaddd"},"to":{"work_id":"1aa1064f-8cd7-4962-8271-1ef11a9681e9","revision":3,"fingerprint":"sha256:d69f12fd9546388ce44a3de5700537146be59f9fa279bc5edc8d66db1c134e5e"},"source":"sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7","stored":"sha256:472d7dabf448c815df59b0e2ff49e5386a1bd65368d8c67eb8723712ec42a782","find":"Since the sum of the six groups (n=333) yields positive slopes","replacement":"Since the counts add to 333 and each group has its own positive fitted slope","review":"The six sample sizes add to 333. Each group has its own positive estimate. The pooled estimate on the same birds is -193.01 g/mm. It is a separate fit.","next":"Would the same signs recur in another survey?","checked_private_values_absent":true}
+{"at":"2026-12-17T02:49:03.838Z","event":"process","kind":"openclaw","label":"agent-review","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":8022,"failure":null}
+{"at":"2026-12-17T02:49:03.838Z","event":"cli-result","host":"openclaw","reportedCalls":3,"reportedComplete":true}
+{"contributor_matches":true,"grant_matches":true,"visible_pair":[2,3],"can_submit":false}
+{"cli":"inspect-return","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"prepare-use","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"at":"2026-12-17T02:49:13.471Z","event":"gateway","kind":"hermes","ready":true,"privateSocket":true}
+{"host":"hermes","phase":"preview","profile":"new, participant B","provider":"controlled","offered":["mcp__augnes__list_file_requests","mcp__augnes__lookup_file_return","mcp__augnes__read_exchange_text","mcp__augnes__read_participant_feedback"],"executable":"sha256:40b03287d97a4b4d01f9ea97bb0030edd6b077f86896014cede93ddf20a88bb4"}
+{"host":"hermes","phase":"preview","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_participant_feedback"],"work":"1aa1064f-8cd7-4962-8271-1ef11a9681e9","versions":[2,3],"source":"sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7","stored":"sha256:472d7dabf448c815df59b0e2ff49e5386a1bd65368d8c67eb8723712ec42a782","key_verified":true,"can_submit":false,"feedback":[],"checked_private_values_absent":true}
+{"at":"2026-12-17T02:49:19.463Z","event":"process","kind":"hermes","label":"agent-review","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":5992,"failure":null}
+{"at":"2026-12-17T02:49:19.912Z","event":"gateway-shutdown","kind":"hermes","exit":0,"signal":null,"clean":true,"remaining":0,"timeout":false}
+{"at":"2026-12-17T02:49:19.913Z","event":"cli-result","host":"hermes","reportedComplete":true}
+{"cli":"commit-use","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"inspect-return","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner A","private_destination":true,"decision":"adapted","recorded":1,"output_digest":"sha256:2a7037d39f7c83c738fdd58e8e9aa734b786ef0a7f0b7f0ee0bc24a506dffb39","preview_did_not_share":true}
+{"host":"openclaw","phase":"committed","profile":"new, participant B","provider":"controlled","offered":["augnes__list_file_requests","augnes__lookup_file_return","augnes__read_exchange_text","augnes__read_participant_feedback"],"executable":"sha256:f59773629d9546b5c06aca6e97a566861b0ca976d07aa339af98b0331ce1936e"}
+{"host":"openclaw","phase":"committed","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_participant_feedback"],"work":"1aa1064f-8cd7-4962-8271-1ef11a9681e9","versions":[2,3],"source":"sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7","stored":"sha256:472d7dabf448c815df59b0e2ff49e5386a1bd65368d8c67eb8723712ec42a782","key_verified":true,"can_submit":false,"feedback":[{"id":"sha256:8dccc570d4f75a10478ebe26fa16e31c1565bdf00343a20c36972ba71794d4ce","file_index":0,"recorded_at":"2026-12-17T02:49:20.029Z","disposition":"adapted","explanation":"We used the distinction between adding counts and fitting separate slopes. We kept the matched-sample result and added the survey limit.","next_action":"No more changes requested. A comparison with another year needs a separate dataset."}],"checked_private_values_absent":true}
+{"at":"2026-12-17T02:49:27.094Z","event":"process","kind":"openclaw","label":"agent-review","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":6858,"failure":null}
+{"at":"2026-12-17T02:49:27.094Z","event":"cli-result","host":"openclaw","reportedCalls":4,"reportedComplete":true}
+{"at":"2026-12-17T02:49:35.462Z","event":"gateway","kind":"hermes","ready":true,"privateSocket":true}
+{"host":"hermes","phase":"committed","profile":"new, participant B","provider":"controlled","offered":["mcp__augnes__list_file_requests","mcp__augnes__lookup_file_return","mcp__augnes__read_exchange_text","mcp__augnes__read_participant_feedback"],"executable":"sha256:40b03287d97a4b4d01f9ea97bb0030edd6b077f86896014cede93ddf20a88bb4"}
+{"host":"hermes","phase":"committed","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_participant_feedback"],"work":"1aa1064f-8cd7-4962-8271-1ef11a9681e9","versions":[2,3],"source":"sha256:82a1e680a40a917176e921e78a4426e89ee4879fb05a791a3857497a03208eb7","stored":"sha256:472d7dabf448c815df59b0e2ff49e5386a1bd65368d8c67eb8723712ec42a782","key_verified":true,"can_submit":false,"feedback":[{"id":"sha256:8dccc570d4f75a10478ebe26fa16e31c1565bdf00343a20c36972ba71794d4ce","file_index":0,"recorded_at":"2026-12-17T02:49:20.029Z","disposition":"adapted","explanation":"We used the distinction between adding counts and fitting separate slopes. We kept the matched-sample result and added the survey limit.","next_action":"No more changes requested. A comparison with another year needs a separate dataset."}],"checked_private_values_absent":true}
+{"at":"2026-12-17T02:49:41.305Z","event":"process","kind":"hermes","label":"agent-review","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":5843,"failure":null}
+{"at":"2026-12-17T02:49:41.711Z","event":"gateway-shutdown","kind":"hermes","exit":0,"signal":null,"clean":true,"remaining":0,"timeout":false}
+{"at":"2026-12-17T02:49:41.711Z","event":"cli-result","host":"hermes","reportedComplete":true}
+{"cli":"inspect-return","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"contributor_matches":true,"grant_matches":true,"visible_pair":[2,3],"can_submit":false}
+{"independent_client_feedback_match":true,"source_work":"1aa1064f-8cd7-4962-8271-1ef11a9681e9","stored_returns":1,"owner_decisions":1,"source_unchanged_by_read":true,"other_grant":false}
+{"fixture_closed":true}
+
+21. Rechecking area and population claims from four archived News Watch tables
+Source local combination tree 03b3e3a7eba392ad1bc644faa372d8c2b6d6709d
+Same source as sections 19 and 20. Disposable projects with an owner who acted through the ordinary Web file CLI.
+All inference in this section used Gemma with a 32,768-token context. The driver selected the questions.
+First work. Pi used tools to save an incorrect comparison at 3. The scripted owner sent the exact bytes for a second check at 4.
+The observer refused a request at its method and URL guard. The Claude Code session was cancelled. Its result is unknown. Codex did not run.
+Capture SHA-256 c536111c61e31705cfc0c86bc56c0c7a88e0b5ded8567205c719c6899c851520
+eb899fb9be635d8acea544c9f0fc608df85a958d3991bab09b5ee33999dae62f  launch.zsh
+1de52f4e41f0c6cd552307dd4ced6f331d7b3576c85b45bb9a7bf91d384ac0e1  host.mjs
+d69eec97119983b125d6c326abae9335f6c7ba570a7943883e651518eb11ded9  desk.mjs
+d67c01953f1091a108b553a46b1315ebabec6aea6f3471795db84a6023ad54e9  fixture.mjs
+c465c20d10a81f0366dbb60cec8f75062df846749bedb316a1a0051c094c7948  model.mjs
+85598c80269435cb287932e8ef49b377b6bd1662c1798d1e779e3d7ce83d4ddf  model.py
+cecffb528514196b03a5b81e9de66e1b68e7edb01ad57362d07e43a2ba333eaa  make.py
+{"time": "2026-12-17T02:52:57Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["pi", "claude-code", "codex"], "ctx": 32768, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"health": "ok", "effective_context": 32768}
+{"archive":"sha256:13a9bc4c3538580842d16731f02517093cd3957688adb3a89d1b476db6b15da1","inputs":[{"map_date":"2026-12-01","role":"cumulative","sha256":"c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f"},{"map_date":"2026-12-01","role":"exclusive","sha256":"dd60946708d13048a0ed343bedf4168288d0b087f8c5e56b9ca3224261757ace"},{"map_date":"2026-12-08","role":"cumulative","sha256":"eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085"},{"map_date":"2026-12-08","role":"exclusive","sha256":"eda865db58e32d7f6f8052fc88fb04358a1673da035239f075d7509655796603"}],"verified_by_source":{"previous":{"map_date":"2026-12-01","valid_through":"2026-12-07","d1_plus_percent":37.83},"current":{"map_date":"2026-12-08","valid_through":"2026-12-14","d1_plus_percent":34.06},"change":{"value":-3.77,"unit":"percentage points","direction":"decreased"},"population":"unmeasured"}}
+{"cli":"projects","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"tasks","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"search","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"inspect-match","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"select-match","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"list","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner","available_projects":3,"selected":"Weekly evidence desk","remembered_phrase":"drought area","task":"Review the December drought area comparison for the contiguous United States.","work":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a","observed_revision":2,"source":"sha256:57f625dcda54c6b281c08352d5607571681dc44a5597466703fb9ede48ea6153","request":{"work_id":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a","revision":2,"fingerprint":"sha256:fc915ba6dc1d1acc0840104c9e59dfc90079b19eaaa757b0ba5bc7df7bd56019"}}
+{"host":"pi","stage":0,"model":"gemma","mode":"real local tool generation","executable":"sha256:e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774"}
+{"host":"pi","request":1,"route":"/v1/chat/completions","discovered":4,"calls":[],"checks":[],"writes":[],"indicators":[],"bytes":6853}
+{"host":"pi","request":2,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests"],"checks":[{"statuses":[[2,"unanswered"]],"has_ref":false,"history":true}],"writes":[],"indicators":["expected"],"bytes":8435}
+{"host":"pi","request":3,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text"],"checks":[{"has_ref":true,"history":false,"rev":2,"received":"sha256:57f625dcda54c6b281c08352d5607571681dc44a5597466703fb9ede48ea6153"}],"writes":[],"indicators":["edit_ref","save_base"],"bytes":11297}
+{"host":"pi","request":4,"route":"/v1/chat/completions","discovered":4,"calls":["list_file_requests","read_exchange_text","return_text_edit"],"checks":[{"has_ref":false,"history":false,"operation":"submit","outcome":"saved"}],"writes":[{"fields":["edit_ref","version","filename","find","replacement","review","next_action"],"extra_count":0,"version_ok":true,"file_ok":true,"ref_ok":true,"ref_length":16,"no_explicit":true,"find_ok":true,"review_len":152,"next_len":152,"check_only":false}],"indicators":["expected"],"bytes":13963}
+{"host":"pi","label":"session","exit":0,"elapsed_ms":85303,"clean":true,"remaining":0}
+{"host":"pi","requests":4,"without_catalog":0,"fixture_value_in_request":false,"relay_closed":true}
+{"host":"pi","work":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a","revisions":[2,3],"decisions":0}
+{"host":"pi","ref":{"work_id":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a","revision":3,"fingerprint":"sha256:6d679ddb4684cdc99c3916fc0d6c91ec85a96e9ff7e6e1de498558cb783d0c83"},"basis":{"fingerprint":"sha256:fc915ba6dc1d1acc0840104c9e59dfc90079b19eaaa757b0ba5bc7df7bd56019","revision":2,"work_id":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a"},"digest":"sha256:1e867466574efb9d852ecf4d74de5b5f1ecb819cf6f8539f906dedf626655b93","bytes":1942,"unchanged_outside_passage":true,"edit":"The area in moderate drought or worse (D1 and higher) decreased from 45.89% on 2026-12-01 to 41.77% on 2026-12-08, a decrease of 4.12 percentage points.","review":"The area in moderate drought or worse (D1 and higher) decreased from 45.89% on 2026-12-01 to 41.77% on 2026-12-08, a decrease of 4.12 percentage points.","next":"The area in moderate drought or worse (D1 and higher) decreased from 45.89% on 2026-12-01 to 41.77% on 2026-12-08, a decrease of 4.12 percentage points."}
+{"cli":"preview-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"request-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner","from":{"work_id":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a","revision":3,"fingerprint":"sha256:6d679ddb4684cdc99c3916fc0d6c91ec85a96e9ff7e6e1de498558cb783d0c83"},"to":{"work_id":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a","revision":4,"fingerprint":"sha256:27f826dc1c7a607846c2c1ad93376b68fee0f696d8f6fc433158e2b3f10a034a"},"verified_same_digest":"sha256:1e867466574efb9d852ecf4d74de5b5f1ecb819cf6f8539f906dedf626655b93","previous_suggestion":"The area in moderate drought or worse (D1 and higher) decreased from 45.89% on 2026-12-01 to 41.77% on 2026-12-08, a decrease of 4.12 percentage points.","question":"Follow-up to return v3 for request v2. Check the first finding against the separate classes for December 8. Give the D1-only percentage and the D1-D4 sum. State whether the D1-only figure can replace the cumulative one."}
+{"host":"claude-code","stage":1,"model":"gemma","mode":"real local tool generation","executable":"sha256:0f19a841eeb28706d4264421655fdf2a456d256ec2f3a154ee7f0bce0171634c"}
+{"host":"claude-code","observer_stop":true,"disclosed":false,"code":"ERR_ASSERTION","point":"64"}
+{"host":"claude-code","observer_stop":true,"disclosed":false,"code":"ERR_ASSERTION","point":"64"}
+{"host":"claude-code","observer_stop":true,"disclosed":false,"code":"ERR_ASSERTION","point":"64"}
+{"host":"claude-code","label":"session","exit":143,"elapsed_ms":659,"clean":true,"remaining":0}
+{"host":"claude-code","failed":true,"code":"canonical_child_cancelled"}
+{"server_exit": 0, "port_closed": true, "client_finished": true}
+Separate work. The scripted owner re-entered the Pi result through the file CLI, verified the complete file and issued the second question again.
+Claude Code used the Messages interface. The new observer recorded a beta query that the old guard would reject. The first URL was not retained.
+The calls and writes arrays only track OpenAI-style calls. For Messages, use the returned tool data in checks and the separate Web history.
+Request 4 contained the whole prior result. No separate read of 3 was observed. Revision 5 gives the right percentages and an unsupported explanation of the earlier error.
+Codex CLI 0.177.3 used a file packet with a manually constructed schema and no Web setup. It had an error event of unknown origin and also produced a valid proposal.
+The scripted owner previewed and submitted it. The final Pi session had read-only tools. Both saved findings remain in the file. No owner decision was made.
+Capture SHA-256 357a301e1ba3237772f60ed438c98dfd0d3ccde4bc1ca8873b2011a6c5193dcd
+fafec096876b4c57b4593d0e6b6fcc1faf3a8f83cd66c33473308109e607f2db  launch.zsh
+1de52f4e41f0c6cd552307dd4ced6f331d7b3576c85b45bb9a7bf91d384ac0e1  host.mjs
+5c5936f7f24fac074f453e6ba5f4827652f0ee1d652dfc2dd9de24c1d53d35cb  desk.mjs
+d67c01953f1091a108b553a46b1315ebabec6aea6f3471795db84a6023ad54e9  fixture.mjs
+f2e703eaed5820affa405430bc4fb75019efdfe589e35d05dc7cc8fd3f1821a3  model.mjs
+85598c80269435cb287932e8ef49b377b6bd1662c1798d1e779e3d7ce83d4ddf  model.py
+ad2f0c20125b7769d81aaa0b2d3741f14c15f8d2abba5e50b0898c2a8be17be9  make.py
+{"time": "2026-12-17T02:55:58Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["claude-code", "codex"], "ctx": 32768, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"health": "ok", "effective_context": 32768}
+{"archive":"sha256:13a9bc4c3538580842d16731f02517093cd3957688adb3a89d1b476db6b15da1","inputs":[{"map_date":"2026-12-01","role":"cumulative","sha256":"c060dc798acf0ee306b159866c354829abbf326235295222f6946e0af8610c4f"},{"map_date":"2026-12-01","role":"exclusive","sha256":"dd60946708d13048a0ed343bedf4168288d0b087f8c5e56b9ca3224261757ace"},{"map_date":"2026-12-08","role":"cumulative","sha256":"eab20084fc025db831b4fb11f871fc8465ada3472ea21ad036fd2c7de05fc085"},{"map_date":"2026-12-08","role":"exclusive","sha256":"eda865db58e32d7f6f8052fc88fb04358a1673da035239f075d7509655796603"}],"verified_by_source":{"previous":{"map_date":"2026-12-01","valid_through":"2026-12-07","d1_plus_percent":37.83},"current":{"map_date":"2026-12-08","valid_through":"2026-12-14","d1_plus_percent":34.06},"change":{"value":-3.77,"unit":"percentage points","direction":"decreased"},"population":"unmeasured"}}
+{"cli":"projects","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"tasks","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"search","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"inspect-match","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"select-match","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"list","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner","available_projects":3,"selected":"Weekly evidence desk","remembered_phrase":"drought area","task":"Review the December drought area comparison for the contiguous United States.","work":"ea3304c6-d6b5-4414-8583-f98fc582bc14","observed_revision":2,"source":"sha256:57f625dcda54c6b281c08352d5607571681dc44a5597466703fb9ede48ea6153","request":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":2,"fingerprint":"sha256:632ca76b6f598f83697527d758aea5b52536ecfb9f1e0e0a62366d5b4ca46a01"}}
+{"cli":"export-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"preview-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"return-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner re-entry of recorded Pi finding","old":{"work_id":"73e2e6e5-0f4d-4d2a-ba51-d3208c8ef08a","revision":3,"fingerprint":"sha256:6d679ddb4684cdc99c3916fc0d6c91ec85a96e9ff7e6e1de498558cb783d0c83"},"new":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":3,"fingerprint":"sha256:0bad5de42f4a45b3c63e58b2e03c5c619ed97c53b874fa56ba730ca8a508db68"},"digest":"sha256:1e867466574efb9d852ecf4d74de5b5f1ecb819cf6f8539f906dedf626655b93","bytes":1942,"verified_same_bytes":true}
+{"cli":"preview-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"request-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner","from":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":3,"fingerprint":"sha256:0bad5de42f4a45b3c63e58b2e03c5c619ed97c53b874fa56ba730ca8a508db68"},"to":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":4,"fingerprint":"sha256:0e822a26c7f74977469d4e1327c4f077917aab55380eaf24023965f697b49811"},"verified_same_digest":"sha256:1e867466574efb9d852ecf4d74de5b5f1ecb819cf6f8539f906dedf626655b93","previous_suggestion":"The area in moderate drought or worse (D1 and higher) decreased from 45.89% on 2026-12-01 to 41.77% on 2026-12-08, a decrease of 4.12 percentage points.","question":"Follow-up to return v3 for request v2. Audit the previous finding. Read the cumulative row for each map. D1 follows None and D0. Report the exact D1 values on both dates, the direction and change in percentage points. Distinguish the separate D1 class on the later map. Flag any incorrect draft."}
+{"host":"claude-code","stage":1,"model":"gemma","mode":"real local tool generation","executable":"sha256:0f19a841eeb28706d4264421655fdf2a456d256ec2f3a154ee7f0bce0171634c"}
+{"host":"claude-code","path":"/v1/messages","beta_query":true,"old_observer_would_reject":true}
+{"host":"claude-code","request":1,"route":"/v1/messages","discovered":4,"calls":[],"checks":[],"writes":[],"indicators":[],"bytes":5616}
+{"host":"claude-code","path":"/v1/messages","beta_query":true,"old_observer_would_reject":true}
+{"host":"claude-code","request":2,"route":"/v1/messages","discovered":4,"calls":[],"checks":[{"statuses":[[2,"return_recorded"],[4,"unanswered"]],"has_ref":false,"history":true}],"writes":[],"indicators":["expected"],"bytes":9530}
+{"host":"claude-code","path":"/v1/messages","beta_query":true,"old_observer_would_reject":true}
+{"host":"claude-code","request":3,"route":"/v1/messages","discovered":4,"calls":[],"checks":[{"has_ref":true,"history":false,"rev":4,"received":"sha256:1e867466574efb9d852ecf4d74de5b5f1ecb819cf6f8539f906dedf626655b93"}],"writes":[],"indicators":["edit_ref","save_base"],"bytes":12540}
+{"host":"claude-code","path":"/v1/messages","beta_query":true,"old_observer_would_reject":true}
+{"host":"claude-code","request":4,"route":"/v1/messages","discovered":4,"calls":[],"checks":[{"has_ref":false,"history":false,"operation":"submit","outcome":"saved"}],"writes":[],"indicators":["expected"],"bytes":15345}
+{"host":"claude-code","label":"session","exit":0,"elapsed_ms":93501,"clean":true,"remaining":0}
+{"host":"claude-code","requests":4,"without_catalog":0,"fixture_value_in_request":false,"relay_closed":true}
+{"host":"claude-code","work":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revisions":[2,3,4,5],"decisions":0}
+{"host":"claude-code","ref":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":5,"fingerprint":"sha256:14a1de5b4801c9e550085671079e3be7a8506945ee95153d50961a997dbdb954"},"basis":{"fingerprint":"sha256:0e822a26c7f74977469d4e1327c4f077917aab55380eaf24023965f697b49811","revision":4,"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14"},"digest":"sha256:5ee9a8a6359f79bb4a4040d994ecda1a8293ab77ea362aed33d39522bdfe86a0","bytes":2025,"unchanged_outside_passage":true,"edit":"The D1 values were 37.83% on 2026-12-01 and 34.06% on 2026-12-08, a decrease of 3.77 percentage points.","review":"The previous finding of 4.12 percentage points was incorrect because it used the D1+D2+D3+D4 sum (45.89% - 41.77%) instead of the D1 value itself. The correct D1 values are 37.83% and 34.06%.","next":"The D1 values were 37.83% on 2026-12-01 and 34.06% on 2026-12-08, a decrease of 3.77 percentage points. The exclusive D1 class on the later map is 18.18%. Is there any other data needed for the resident share?"}
+{"cli":"preview-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"request-follow-up","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner","from":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":5,"fingerprint":"sha256:14a1de5b4801c9e550085671079e3be7a8506945ee95153d50961a997dbdb954"},"to":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":6,"fingerprint":"sha256:6e7b700579a0cc4d0df244327920e265cb01f4490b728646f4d15281df10ae3a"},"verified_same_digest":"sha256:5ee9a8a6359f79bb4a4040d994ecda1a8293ab77ea362aed33d39522bdfe86a0","previous_suggestion":"The D1 values were 37.83% on 2026-12-01 and 34.06% on 2026-12-08, a decrease of 3.77 percentage points. The exclusive D1 class on the later map is 18.18%. Is there any other data needed for the resident share?","question":"Follow-up to return v5 for request v4. A draft claims that the share of residents affected also fell. Do these two maps establish this? State what evidence would be needed."}
+{"cli":"export-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"host":"codex","provider":"llama.cpp Responses","role":"file reviewer","version":6,"source":"sha256:5ee9a8a6359f79bb4a4040d994ecda1a8293ab77ea362aed33d39522bdfe86a0","bytes":2025,"exported_bytes":3171,"executable":"sha256:cc8389183181e651fcab5c92413918be51dfaf8fda5b03fb610dd52546fff377","session_events":[["thread.started",null],["item.completed","error"],["turn.started",null],["item.completed","agent_message"],["turn.completed",null]],"exit":0,"timeout":false,"clean":true,"remaining":0,"connection_supplied":false,"output_schema":"five strings with a fixed binding","indicators":[]}
+{"host":"codex","exact_binding":true,"correct_passage":true,"matches":true,"characters":[71,15,166,291,153]}
+{"cli":"preview-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"host":"codex","preview":"preview","unchanged":true,"content_check":true,"submitted_by":"scripted owner if eligible"}
+{"cli":"return-edit","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"cli":"reopen-return","exit":0,"clean":true,"remaining":0,"timeout":false}
+{"actor":"scripted owner","request":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":6,"fingerprint":"sha256:6e7b700579a0cc4d0df244327920e265cb01f4490b728646f4d15281df10ae3a"},"returned":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":7,"fingerprint":"sha256:e23664cb10eda915a9ac4c9455d0f717538fcf45dcbf661e948a9fd79b13c671"},"verified_bytes":2176,"digest":"sha256:1f093d86d3aa76693aa608fea1209d2b9fe1cc564a9461d4a6b9d010c0875dc8"}
+{"host":"codex","work":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revisions":[2,3,4,5,6,7],"decisions":0}
+{"host":"codex","ref":{"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14","revision":7,"fingerprint":"sha256:e23664cb10eda915a9ac4c9455d0f717538fcf45dcbf661e948a9fd79b13c671"},"basis":{"fingerprint":"sha256:6e7b700579a0cc4d0df244327920e265cb01f4490b728646f4d15281df10ae3a","revision":6,"work_id":"ea3304c6-d6b5-4414-8583-f98fc582bc14"},"digest":"sha256:1f093d86d3aa76693aa608fea1209d2b9fe1cc564a9461d4a6b9d010c0875dc8","bytes":2176,"unchanged_outside_passage":true,"edit":"People: No. These maps only provide percentages of total CONUS area, not population. Evidence needed: population density data or a weighted area-to-population metric.","review":"The maps do not establish a fall in the share of residents affected. The data provided (D0-D4) represents percentages of the total CONUS area, not the population. A decrease in area percentage does not necessarily correlate to a decrease in population impact without population density data.","next":"Verify if population-weighted data is available in the source archive; otherwise, keep the current finding that the maps are insufficient for this claim."}
+{"host":"pi","stage":3,"model":"gemma","mode":"real local tool generation","executable":"sha256:e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774"}
+{"host":"pi","read_only":true,"tools":["list_file_requests","read_exchange_text","lookup_file_return"],"tool_shapes":["function","function","function"],"augnes_names":["mcp__augnes__list_file_requests","mcp__augnes__read_exchange_text","mcp__augnes__lookup_file_return"]}
+{"host":"pi","request":1,"route":"/v1/chat/completions","discovered":3,"calls":[],"checks":[],"writes":[],"indicators":[],"bytes":4642}
+{"host":"pi","request":2,"route":"/v1/chat/completions","discovered":3,"calls":["list_file_requests"],"checks":[{"statuses":[[2,"return_recorded"],[4,"return_recorded"],[6,"return_recorded"]],"has_ref":false,"history":true}],"writes":[],"indicators":["expected"],"bytes":12248}
+{"host":"pi","request":3,"route":"/v1/chat/completions","discovered":3,"calls":["list_file_requests","lookup_file_return"],"checks":[{"has_ref":false,"history":false,"outcome":"saved"}],"writes":[],"indicators":[],"bytes":13050}
+{"host":"pi","request":4,"route":"/v1/chat/completions","discovered":3,"calls":["list_file_requests","lookup_file_return","read_exchange_text"],"checks":[{"from":6,"to":7,"has_ref":false,"history":false,"outcome":"reopened"}],"writes":[],"indicators":[],"bytes":19359}
+{"host":"pi","label":"session","exit":0,"elapsed_ms":126170,"clean":true,"remaining":0}
+{"host":"pi","requests":4,"without_catalog":0,"fixture_value_in_request":false,"relay_closed":true}
+{"host":"pi","fresh":true,"paired":true,"foundKey":true}
+{"host":"pi","fresh_session":true,"receipt_and_pair":true,"history_unchanged":true,"decisions":0}
+{"work":"ea3304c6-d6b5-4414-8583-f98fc582bc14","verified_new_returns":2,"review_reentered":1}
+{"fixture_closed":true}
+{"server_exit": 0, "port_closed": true, "client_finished": true}
+
+22. Exporting a reply schema for an installed file reviewer
+Source 75a8e7e26d614c91054f486d58e40ae86442a0c9
+Independent of section 21. This exercise used a scripted loopback provider. The first driver compared shell continuation whitespace literally and stopped before the Codex invocation.
+Capture SHA-256 2689a32728b500b0b2555fa8f5026053365c2d7d02c596b66b4a9be080a42a0d
+1183ec5087f2e74254fb4690931ed0627dd4a9acdd6f140af866de1edb707b22  provider.mjs
+7edb022c384754b77ac35f932e142e9875d37719e78985e51aa90f06db1be12d  selected.mjs
+8a079828241bfb0946db0c9887d4e7a9bdd880346199b393324642bff7a6912e  profile.mjs
+5938f88b0644037e3aa7e480c5e2a410b55760615033d2285e7a64ef57fc10c9  cli.mjs
+0a27726a10ff7c2a49837bd04087921e751803d284c44ec7091f4862610b674c  cli.zsh
+ed5b6592329484a1a8430d20a07cceb224464cd8bd9e2c537def1ae516154615  setup.py
+{"label":"export-edit","exit":0,"clean":true,"remaining":0,"timeout":false,"indicators":[]}
+{"installed":"Codex CLI 0.177.3","executable":"sha256:cc8389183181e651fcab5c92413918be51dfaf8fda5b03fb610dd52546fff377","selection":"private file","provider":"scripted on loopback","source":"sha256:5e1411cc5a2cf497f9edd99db0e4d3425785a4b1427f13f164430f11f6e7414e","bytes":32,"fields":["binding","find","replacement","review","next_action"]}
+With normalized command whitespace, Codex received the export on standard input. The provider checked the packet and schema. The scripted owner saved and verified the result.
+Capture SHA-256 bf204e80216e984b29f39f0b549d1481dd5987700368b20b231e4c27382aa365
+1183ec5087f2e74254fb4690931ed0627dd4a9acdd6f140af866de1edb707b22  provider.mjs
+7edb022c384754b77ac35f932e142e9875d37719e78985e51aa90f06db1be12d  selected.mjs
+8a079828241bfb0946db0c9887d4e7a9bdd880346199b393324642bff7a6912e  profile.mjs
+c92c4a972b0f5fce590a41cdadf2f1389b682807557f950ee99ec835767e0308  cli.mjs
+0a27726a10ff7c2a49837bd04087921e751803d284c44ec7091f4862610b674c  cli.zsh
+ed5b6592329484a1a8430d20a07cceb224464cd8bd9e2c537def1ae516154615  setup.py
+{"label":"export-edit","exit":0,"clean":true,"remaining":0,"timeout":false,"indicators":[]}
+{"installed":"Codex CLI 0.177.3","executable":"sha256:cc8389183181e651fcab5c92413918be51dfaf8fda5b03fb610dd52546fff377","selection":"private file","provider":"scripted on loopback","source":"sha256:5e1411cc5a2cf497f9edd99db0e4d3425785a4b1427f13f164430f11f6e7414e","bytes":32,"fields":["binding","find","replacement","review","next_action"]}
+{"observed_schema_match":true,"stdin_packet_exact":true,"no_web_setup_supplied":true,"unselected_markers_absent":true}
+{"label":"codex-file-stdin","exit":0,"clean":true,"remaining":0,"timeout":false,"indicators":["not found"]}
+{"label":"preview-edit","exit":0,"clean":true,"remaining":0,"timeout":false,"indicators":[]}
+{"label":"return-edit","exit":0,"clean":true,"remaining":0,"timeout":false,"indicators":[]}
+{"work":"deaec17c-8aaa-4cb1-b973-5535c287fac6","from":{"fingerprint":"sha256:25159ba4b9ee565c3cc851678898bece01100e5865a749edb0b4ee172297133e","revision":2,"work_id":"deaec17c-8aaa-4cb1-b973-5535c287fac6"},"to":{"work_id":"deaec17c-8aaa-4cb1-b973-5535c287fac6","revision":3,"fingerprint":"sha256:cf32e6a9afd1e5e6c8711b681a6380d7d1ea067199a5fe43c12c19e5a9dd9fc2"},"submitted_by":"scripted owner","reply_matches":true,"preview_unchanged":true,"key_matched":true,"digest":"sha256:36cff735adc782385e21552e4d8a9872f19cb54c42b2efe375b15ef92a5c507b","verified_bytes":33,"decisions":0}
+{"fixture_closed":true}
+A separate control identified a placeholder model metadata warning. The preceding substring alone cannot identify its cause or explain the earlier error event in section 21.
+Capture SHA-256 ac8a8f8e9c2e45f1ebc7b2f40d707f3b64917cd9a1a9776fa5c1753ae0dff7fd
+{"scenario":"control, no Web or MCP, empty profile, placeholder model, local scripted provider","exit":0,"clean":true,"remaining":0,"errors":1,"clues":["Model metadata for `test-local` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."]}
+
+Rebuilding the local source trees for sections 18 to 21
+Use a new disposable checkout at 86ed2b16c96e4b4401b439c938a876522ea8e5c2. Fetch the named revisions first.
+Run in order. Stop on any conflict. Compare git write-tree with the source in the desired section.
+The separate schema export in section 22 was exercised on the single commit above. The last delta below is for combining the changes only.
+git diff --binary 86ed2b16c96e4b4401b439c938a876522ea8e5c2 a1463c4b438899079587bd36cf2fc85e66cf14ef | git apply --3way --index
+git diff --binary 86ed2b16c96e4b4401b439c938a876522ea8e5c2 ae49c0f9808fbe23172e5f54770705a56f66f802 | git apply --3way --index
+git diff --binary a1463c4b438899079587bd36cf2fc85e66cf14ef f747be079d1b9b5eedebb6f7874fb510c45adcbe | git apply --3way --index
+git diff --binary 86ed2b16c96e4b4401b439c938a876522ea8e5c2 079d96e9bdc1c527d1f691f9d2a0789b7da9668c | git apply --3way --index
+git diff --binary 86ed2b16c96e4b4401b439c938a876522ea8e5c2 621542b1ff9da7bf6c4522dac0da68406c450560 | git apply --3way --index
+git diff --binary 86ed2b16c96e4b4401b439c938a876522ea8e5c2 96ae23147b985d13043e54dad0232ce2f1e00abb | git apply --3way --index
+git diff --binary 621542b1ff9da7bf6c4522dac0da68406c450560 ee1ecca388462fd2c11223d94836ba5d47d99974 | git apply --3way --index
+git diff --binary a1463c4b438899079587bd36cf2fc85e66cf14ef 3ba8cf360307d5198ef7c0cd7e10f1b68dae7bd5 | git apply --3way --index
+git diff --binary 3ba8cf360307d5198ef7c0cd7e10f1b68dae7bd5 fb546c98e9ba2eb1612696066694ef21b174c2fb | git apply --3way --index
+git diff --binary 621542b1ff9da7bf6c4522dac0da68406c450560 e02ce1b359a0c351253880b1468c4fb20dfe7d07 | git apply --3way --index
+git write-tree  # ffa8554af2019adf4f6e084eaf39bce0f66a07f8
+git diff --binary ee1ecca388462fd2c11223d94836ba5d47d99974 f5d901140c60310e34771afa0276804c23a2ff6f | git apply --3way --index
+git write-tree  # 03b3e3a7eba392ad1bc644faa372d8c2b6d6709d
+git diff --binary 621542b1ff9da7bf6c4522dac0da68406c450560 75a8e7e26d614c91054f486d58e40ae86442a0c9 | git apply --3way --index
+git write-tree  # 756ccb0e2661d2e45626b7bdbee9f17c62978b03

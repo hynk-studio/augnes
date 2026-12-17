@@ -5,12 +5,13 @@ clients each continued another host’s work and saved a follow-up in a
 controlled Augnes project. All eight used private file tools. Two also used
 the participant service over HTTP. All identities were synthetic.
 
-A local model also chose its own tool calls in three separate projects.
+A local model also chose its own tool calls in separate projects.
 In one, OpenCode 2, GitHub Copilot CLI and Cline saved successive findings.
 In another, Pi and OpenClaw worked as the owner. A different participant
 used Hermes to check the selected evidence. A fresh Pi session on that
 participant’s grant reopened the returned text and its original. The saved
-answer contained a counting error. The execution record preserves it.
+answer contained a counting error. A later Pi review corrected it. The record
+preserves both answers.
 
 **What the result supports.** A researcher can move a question, evidence,
 a proposed answer and the next question between these clients. The owner
@@ -213,6 +214,25 @@ showed five metadata requests that the initial observer would reject.
 It did not identify which condition tripped the combined guard. The
 completed project used an observer that also handled those local requests.
 
+### Correcting a finding and seeing how the owner used it
+
+The earlier test projects were temporary. In three new projects, a scripted
+owner carried over the selected files and verified their **complete bytes**
+against the previous results. These were new work IDs. No session, grant or
+decision moved with the file.
+
+| Stage | What a new reader could verify |
+| --- | --- |
+| Check the count, section 18 | Pi with Gemma replaced the incorrect count with all six addends and 333. The owner selected that exact return for a new question. The invited OpenCode session could read it but failed twice to return an edit. The history stopped at request 6. |
+| Check the comparison, section 19 | With a fresh setup in a writable private directory, OpenCode 2 with Gemma saved 7 on the first edit. It cited −193.01 g/mm for the 333 birds and all six positive slopes. A fresh Codex session with Gemma did not recover the pair. Another fresh Codex session with scripted calls recovered the key and verified both files. |
+| Check the wording and the owner’s response, section 20 | OpenCode’s phrase “the sum of the six groups” was ambiguous. OpenClaw returned a clarification. The counts add to 333. Each slope comes from its own fit. With a scripted provider, Hermes saw no shared decision during preview. After the scripted owner saved an adaptation, new OpenClaw and Hermes profiles saw exactly the same shared explanation and next step. |
+
+The last exercise used one participant grant and scripted calls throughout.
+The owner saved the adaptation in a separate private work. Both readers
+recovered the same original and answer. Neither could submit again. The
+checked private destination, output and rationale markers were absent from
+the observed provider inputs. This was a test decision with synthetic users.
+
 ### Switching hosts and switching people over HTTP
 
 With one synthetic participant, OpenClaw's agent CLI read all 15,241 CSV
@@ -235,6 +255,39 @@ neither participant could use the other's grant. A 503 after storage was
 resolved by the original key in the other client. Only one return existed.
 [Handler procedure and results](https://github.com/hynk-studio/augnes/blob/ae49c0f9808fbe23172e5f54770705a56f66f802/docs/RECIPIENT_HOST_HANDOFF.md#what-the-isolated-clients-did)
 
+### A second task from the News Watch archive
+
+Did the share of residents affected fall along with the share of land in
+drought? The scripted owner used a remembered phrase, `drought area`, to
+find a task among three projects.
+Its brief included the [four archived area tables](../apps/web_planning/src/news-watch-drought-archive.json),
+their digests, two dates, a draft claim and the open question. Each step
+used the same general file workflow and a local Gemma model.
+
+1. Pi saved an incorrect decrease of 4.12 percentage points. The observer
+   stopped the next client. A scripted owner re-entered the exact 1,942-byte
+   result in a **new work**, then asked for a check of the separate classes.
+2. Claude Code read request 4 with that full text and saved 5. For the
+   contiguous US, moderate drought or worse went from **37.83% to 34.06%**
+   of area on 1 and 8 December 2026, a fall of **3.77 percentage points**.
+   The second map’s D1-only share was 18.18%. Summing the separate D1–D4
+   classes gives 34.06%. The explanation Claude Code offered for Pi’s error
+   does not match the tables. Both the old claim and the check remain visible.
+3. The owner selected that file again for request 6. Codex CLI reviewed
+   a file packet without Web access and proposed an edit. Area alone
+   cannot establish a change in the share of residents affected. That
+   requires population data for the mapped areas. The scripted owner
+   previewed the proposal, saved 7 and reopened it. A fresh read-only Pi
+   session verified the key and recovered both versions. No one approved
+   the findings.
+
+See section 21 for the two work IDs, the observer failure and the later
+results. The Codex run used a manually prepared schema. It recorded an
+unexplained error event before returning the proposal. This file review
+did not exercise Codex MCP tools. In a separate scripted check, the
+[structured export](https://github.com/hynk-studio/augnes/blob/75a8e7e26d614c91054f486d58e40ae86442a0c9/docs/FILE_EDIT_HANDOFF.md#in-a-client-with-structured-output)
+supplied the matching schema directly to the installed CLI (section 22).
+
 ## Reproduce the observations
 
 Start from a clean checkout of the indicated source. Use an isolated home,
@@ -242,7 +295,8 @@ disposable data and trusted client executables. Keep test identities out of
 real accounts. The revisions below share [this main snapshot](https://github.com/hynk-studio/augnes/commit/86ed2b16c96e4b4401b439c938a876522ea8e5c2).
 See the [recorded outputs](vnext/research/host-handoff-2026-12-17.txt) for
 work references, digests, calls, failures and cleanup. New work IDs and keys
-will differ.
+will differ. For sections 18–21, the end of the record lists the patches
+in order and the tree IDs to check in a disposable checkout.
 
 1. **Installed stdio clients.** Follow the [pinned installation and commands](https://github.com/hynk-studio/augnes/blob/f747be079d1b9b5eedebb6f7874fb510c45adcbe/docs/ASSISTANT_HANDOFF_CHECK.md#run-the-check).
    Four series produced twelve returns and twelve fresh recoveries.
@@ -311,6 +365,20 @@ will differ.
    also contained the two test changes in [#1942](https://github.com/hynk-studio/augnes/pull/1942)
    and [#1944](https://github.com/hynk-studio/augnes/pull/1944). It had no
    remote branch. No ChatGPT client participated in this trial.
+6. **Follow-up and shared feedback.** [Preview the next question](https://github.com/hynk-studio/augnes/blob/e02ce1b359a0c351253880b1468c4fb20dfe7d07/docs/FILE_EDIT_HANDOFF.md#continue-from-a-returned-file)
+   about one returned file. Confirm that the source version, proposed message
+   and selected file are correct before sending. Invite a new participant
+   only if intended. To check who sees a decision, [preview the owner’s use](../apps/web_planning/README.md#request-scoped-participants-and-shared-feedback-1589)
+   with an explicit message to the participant. In a separate read-only
+   participant session, run `read_participant_feedback` before and after the
+   owner saves. Compare the disposition, explanation and next action.
+7. **Another subject.** Use the two dates above and the cumulative and
+   exclusive CSVs from the archive. Include their source revision, scope
+   and digests in one text. Ask separately for the change, a check using
+   non-overlapping classes and the evidence needed for a population claim.
+   For each new question, select the preceding return, verify its digest
+   and keep any disagreement visible. Use a file packet for the third
+   reviewer. Confirm the exact saved file and reopen it with the original.
 
 ## What a connection UI can report
 
@@ -336,9 +404,9 @@ the current user's permission. For HTTP, look up invitations with
 `account-mcp`, then check `participant-mcp` and its `scope_by_operation`
 for the requested action. Keep each resource's login separate.
 
-When [the catalogue advertises authority](https://github.com/hynk-studio/augnes/blob/722e236f5efdcb83fdc6a99439f4d65baef3cb6a/lib/assistant-connections.mts),
+When [the catalogue advertises authority](https://github.com/hynk-studio/augnes/blob/5add04bb6bf95c8584b9e30e5cdec6231379fd90/lib/assistant-connections.mts),
 the private profile uses `authority: local_file_setup` and
-`authority_scope: task_or_invitation`. A [public research registration](https://github.com/hynk-studio/augnes/blob/722e236f5efdcb83fdc6a99439f4d65baef3cb6a/docs/AGENT_RESEARCH.md)
+`authority_scope: task_or_invitation`. A [public research registration](https://github.com/hynk-studio/augnes/blob/5add04bb6bf95c8584b9e30e5cdec6231379fd90/docs/AGENT_RESEARCH.md)
 has its own permissions. A client should display the operations actually
 offered after connecting, even if the source catalogue lists more.
 
@@ -355,6 +423,8 @@ offered after connecting, even if the source catalogue lists more.
 | Copying long hashes fails | On a server with [session edit references](https://github.com/hynk-studio/augnes/blob/ee1ecca388462fd2c11223d94836ba5d47d99974/apps/augnes_apps/README.md#private-web-file-review), use the full request read’s top-level `edit_ref` with the same version and filename. Omit `source_digest` and `save_base` when using this reference. After restart or expiry, check pending returns by their durable keys first. |
 | The client rejects edit arguments | Keep `review` and `next_action` to 1–500 characters each. Put detailed figures in `replacement`. The edited UTF-8 file must still fit the 32 KiB limit. Count before sending. |
 | The user wants a preview | File `preview-edit` renders the edit locally after reading Web data. Stdio `check_only` sends the complete edit and review to Web for comparison. Key-only `lookup_file_return` needs no edited bytes. |
+| A participant can read but the [local recovery file is unavailable](https://github.com/hynk-studio/augnes/blob/f5d901140c60310e34771afa0276804c23a2ff6f/apps/augnes_apps/README.md#private-web-file-review) | This invocation sent no edit. Preserve the setup and existing journals. Check any earlier key. The private setup folder must support listing, creation, hard links and removal for returns. If Web confirms `saved` but cleanup is pending, keep the receipt and reconcile the exact operation without resubmitting. |
+| No shared feedback appears | A preview is private. Empty feedback leaves the decision unknown. Keep the owner’s conditions, participant’s suggestion and explicitly shared follow-up separate. |
 | The response was lost | Retain the original key and any private pending journal. The owner stdio route has no journal. `saved` identifies the stored return. `unknown` leaves it unconfirmed. Resolve the original operation before any eligible retry. Never infer a failed write from a timeout alone. |
 | An owner wants to review a different participant’s work | Use the permitted history. Match the returned `basis` to the original `ref` and read the two exact files. The participant’s return key is scoped to their grant. An unknown key stays unresolved. |
 | A successor needs the text for their own return | [Reopen both versions](https://github.com/hynk-studio/augnes/blob/079d96e9bdc1c527d1f691f9d2a0789b7da9668c/apps/augnes_apps/README.md#private-web-file-review) with the permitted setup, key and two filenames. `reopened` verifies both byte sequences. For `unsupported`, inspect available pages or use the authorized download. A receipt alone contains a manifest. |
