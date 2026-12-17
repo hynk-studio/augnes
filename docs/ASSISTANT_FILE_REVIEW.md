@@ -56,8 +56,9 @@ node scripts/assistant-host-config.mjs pi "$TASK" "$ORIGIN" --read-only
 These are configuration options. A listed entry alone cannot confirm access.
 The host may prefix the following tool names. The read-only entry above offers
 `list_file_requests`, `read_exchange_text` and `lookup_file_return`.
-A participant also gets `read_participant_feedback`. The optional `--images`
-flag works with either mode. A read-only server leaves out `return_text_edit`,
+A participant also gets `read_participant_feedback`. For PNGs, append
+`--images` to the server arguments in the generated entry. This works in
+either mode. A read-only server leaves out `return_text_edit`,
 including its comparison mode. Check that the tool is absent after restart.
 
 This limit applies only to this server process. It leaves Web permissions and

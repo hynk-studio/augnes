@@ -346,7 +346,7 @@ if(String(args[0]).endsWith('/resolve')){
     const retained=await journals();assert.equal(retained.length,1);assert.equal(retained[0].record.body.request_key,requestKey);
     const freshDir=path.join(dir,'new-session');await mkdir(freshDir);
     const freshSetup=path.join(freshDir,'task.json');await writeFile(freshSetup,await readFile(setup),{mode:0o600});
-    const fresh=await connect('read-only-recovery',true,freshSetup,true);
+    const fresh=await connect('read-only-recovery',true,freshSetup,true,['--read-only']);
     try{
       const lookup=async key=>{
         const result=await fresh.client.callTool({name:'lookup_file_return',arguments:{request_key:key}});
