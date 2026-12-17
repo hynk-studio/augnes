@@ -46,6 +46,8 @@ try {
   const server = {command, args, env};
   for (const name of ['cursor', 'antigravity']) assert.deepEqual(generate(name), {mcpServers: {augnes: server}});
   assert.deepEqual(generate('pi').mcpServers.augnes, {...server, exposure: 'direct'});
+  assert.deepEqual(generate('openclaw'), {mcp: {servers: {augnes: {transport: 'stdio', ...server}}}});
+  assert.deepEqual(generate('hermes'), {mcp_servers: {augnes: server}});
   assert.deepEqual(generate('copilot').mcpServers.augnes, {...server, type: 'local', tools: ['*']});
   assert.deepEqual(generate('cline').mcpServers.augnes.transport, {...server, type: 'stdio'});
   const local = {type: 'local', command: [command, ...args], environment: env};
@@ -57,7 +59,8 @@ try {
   assert.equal(JSON.parse(codex.match(/^AUGNES_WEB_ORIGIN = (.*)$/m)[1]), origin);
   assert(!codex.includes(privateValue));
   const cli = path.join(import.meta.dirname, 'assistant-host-config.mjs');
-  assert.deepEqual(JSON.parse(await launch(command, [cli, 'pi', setup, origin], {})), generate('pi'));
+  for (const host of ['pi', 'openclaw', 'hermes'])
+    assert.deepEqual(JSON.parse(await launch(command, [cli, host, setup, origin], {})), generate(host));
   await launch(command, [cli, 'pi', setup, 'https://another.example.test'], {}, /does not match/);
   assert.throws(() => generate('missing'), /Usage/);
   assert.throws(() => prepareHostConfig(['pi', setup, origin, 'ignored']), /Usage/);
@@ -76,6 +79,8 @@ try {
   await launch(command, args, env, /Task setup changed/);
   const rebound = generate('pi').mcpServers.augnes;
   assert.notEqual(rebound.args.at(-1), sha);
+  assert.deepEqual(generate('openclaw').mcp.servers.augnes.args, rebound.args);
+  assert.deepEqual(generate('hermes').mcp_servers.augnes.args, rebound.args);
   await launch(command, rebound.args, rebound.env);
   await writeFile(setup, JSON.stringify({...participant, work_id: randomUUID()}));
   assert.throws(() => generate('claude-code'), {code: 'invalid_participant_setup'});

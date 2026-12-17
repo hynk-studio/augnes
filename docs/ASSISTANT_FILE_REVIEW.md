@@ -41,6 +41,8 @@ node scripts/assistant-host-config.mjs pi "$TASK" "$ORIGIN"
 
 | Host argument | Where to use the fragment | First check |
 | --- | --- | --- |
+| [`openclaw`](https://docs.openclaw.ai/tools/mcp) | Merge `mcp.servers.augnes` into a private OpenClaw configuration on the machine running the tools. | `openclaw mcp probe augnes --json` |
+| [`hermes`](https://hermesagent.com/docs/user-guide/features/mcp) | Use the generated JSON as YAML in the active profile’s `config.yaml`. Merge just the `augnes` entry under `mcp_servers`. | `hermes mcp test augnes` |
 | [`pi`](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md) | `~/.pi/agent/mcp.json` or a trusted private `.pi/mcp.json`. The entry sets direct exposure. | `pi mcp list --json` |
 | [`opencode`](https://opencode.ai/docs/migrate-v1/) | OpenCode 1.x `opencode.json` under `mcp.augnes` | `opencode mcp list` |
 | [`opencode-v2`](https://opencode.ai/docs/mcp-servers/) | OpenCode 2.x `opencode.json` under `mcp.servers.augnes`. Choose by client version. | Check the effective configuration privately, then ask the client to list requests. |
@@ -64,6 +66,29 @@ The host may prefix the following tool names. An owner setup exposes
 This private server has no account-wide search. Use the
 [account overview](HOST_INTEGRATIONS.md#connect-an-assistant-to-augnes)
 to find a different project before selecting another setup.
+
+### Using a private profile with OpenClaw or Hermes
+
+Use a profile where only you can invoke these tools. The local process
+uses the selected machine’s Web login. Check which agents, channels and
+other users can reach it before you add the entry. Never add an owner
+setup to a shared gateway. For a public invitation, keep the separate
+[HTTP setup](../apps/web_planning/README.md#remote-mcp-lookup-of-a-participants-file-return)
+and the recipient’s own authorization.
+
+Run the first check in the table with the same profile you plan to use.
+It starts the configured local command. If discovery works but the agent
+cannot find the tools, check the profile’s MCP permissions and active tool
+set. If the first read fails, check the service process’s PATH, home and
+private Web access. Select the intended profile again for a fresh session.
+
+If Hermes reports that a new conversation is already too long, check the
+[minimum context requirement](https://hermesagent.com/docs/getting-started/quickstart).
+Hermes 1.0.5 refused our 32,768-token test profile before calling a tool.
+Use a model and server that support at least 64,000 tokens, and set the
+profile to the server’s actual capacity. For example, a supported local
+llama.cpp server can use `--ctx-size 65536` with `model.context_length`
+set to `65536` in Hermes.
 
 ## Return and resume
 
