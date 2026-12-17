@@ -111,6 +111,7 @@ Capture SHA-256 9d30ce1528e40ae40aa67773b5966485eb8708f39bbfc08a6bf19bb7487a1df7
 {"at":"2026-12-17T00:25:27.181Z","event":"cleanup","fixture":"closed","profiles":"removed"}
 
 4. Host tool handlers. Separate participant and grant checks, then lost acknowledgement
+OpenClaw 2026.12.13 and Hermes Agent v1.0.5 (e84079c39520fd83a678a41cbeaab2c01dc4c114)
 Source ae49c0f9808fbe23172e5f54770705a56f66f802
 Capture SHA-256 5a7b1f661e71ba6cd0446953c8c5ae36498dc6e89617bae159568f37f615c562
 
@@ -133,6 +134,20 @@ node --import tsx scripts/assistant-hosts/handoff.mjs hermes "$OPENCLAW" "$HERME
 hermes augnes_read_participant_request 403 oauth-0
 openclaw augnes_lookup_participant_file_return 403 bearer
 PASS hermes submission, cross-host recovery, owner readback and grant revocation
+
+OpenClaw 2026.12.8 and Hermes Agent v1.0.2 (750c82d8c6ea29fe0d431cd71d4baef86692eb64)
+Earlier version pair, same handler procedure
+Capture SHA-256 9618ea06b78ea0c5f46a19e2264ecd6f1b66d9dba48b13abd2be1d4f451689db
+Thu Dec 17 00:08:52 UTC 2026
+Head ae49c0f9808fbe23172e5f54770705a56f66f802
+Saved review at r3 sha256:a04652e1f2cfa81ba108cc8202b444856b32535bdf54d718cd5135fd025444d7 from r2 15241 source bytes sha256:f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93
+Saved review at r5 sha256:e3dff816c9d41d15751232633e29136265e809a5cda28761bed3845dab29be92 from r4 15241 source bytes sha256:f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93
+openclaw augnes_lookup_participant_file_return 403 bearer
+Saved review at r7 sha256:751017abfcb74b472c0dfd9c0bb0c0ae4ad4c3b66066024ccf459996b8951991 from r6 15241 source bytes sha256:f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93
+hermes augnes_read_participant_request 403 oauth-0
+PASS OpenClaw → Hermes (same participant) → OpenClaw (different participant), [ 3, 5, 7 ] owner readback, no adoption
+exit=0
+Thu Dec 17 00:09:43 UTC 2026
 
 5. Tool discovery without account login. Config, loader, adapter and lockfile matched
 Source files in b5c71a886a6559a24abe32110cfc5ddae35dad45

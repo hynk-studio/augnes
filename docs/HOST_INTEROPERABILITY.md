@@ -45,9 +45,10 @@ complete work in their real environment. **No L6 result was measured.**
 
 The CLI runs used macOS 27.2.1 arm64, Node 24.22.1, local Workers, disposable
 D1 databases and new profiles. For private stdio, a synthetic Web owner
-session replaced the installation's normal Access login. A deterministic
-local provider chose the tool calls for the L5 checks. The installed hosts
-performed the calls. The model trial below is separate.
+session replaced the installation's normal Access login. In the controlled
+CLI sessions, a local provider scripted the calls and installed hosts
+performed them. For the separate HTTP handler checks, a test driver called
+the installed tools directly. The local model trial is described below.
 
 | Host and observed version | Connection and highest observed level | Evidence and limit |
 | --- | --- | --- |
@@ -57,11 +58,11 @@ performed the calls. The model trial below is separate.
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) 1.0.128 | Private stdio, L5 | Started one series and checked Pi's answer in another. No paid service calls. |
 | [Codex CLI](https://developers.openai.com/codex/mcp/) 0.177.3 | Private stdio, L5 | Continued Copilot's analysis. The installed Companion and native repository route have [separate records](HOST_INTEGRATIONS.md#existing-integrations-by-task). |
 | [Cline CLI](https://cline.bot/cli) 3.0.77 | Private stdio, L5 | Reopened Codex's result and checked coverage. The tested CLI needs the process under `transport`. No editor extension trial. |
-| [OpenClaw](https://docs.openclaw.ai/tools/mcp) 2026.12.13 and 2026.12.8 | MCP HTTP, L5 with test bearers | Separate account and invitation resources. The newer CLI ran an agent session. Installed handlers verified the follow-up by a different participant. Native OAuth refused the loopback destination. |
-| [Hermes Agent](https://hermesagent.com/docs/user-guide/features/mcp) 1.0.5 and 1.0.2 | MCP HTTP, L5 with authorization code and PKCE | Controlled issuer and simulated consent. Fresh credentials, lookup, review, refresh and logout were exercised across checks. The newer CLI ran a chat session. |
+| [OpenClaw](https://docs.openclaw.ai/tools/mcp) 2026.12.13 and 2026.12.8 | MCP HTTP, L5 via installed handlers with test bearers | Both versions checked the handoff to a different participant. The 2026.12.13 agent CLI started the review and reopened its own return. Native OAuth refused the loopback destination. |
+| [Hermes Agent](https://hermesagent.com/docs/user-guide/features/mcp) 1.0.5 and 1.0.2 | MCP HTTP, L5 via installed handlers with PKCE | Controlled issuer and simulated consent. Both versions checked lookup, review, refresh and logout. The 1.0.5 chat CLI continued the OpenClaw result. |
 | [Google Antigravity CLI](https://antigravity.google/docs/cli/mcp/) 1.5.32 | Private stdio, L1 | The ACP session attempt created four tool schemas from the user configuration. Session creation stopped at authentication. |
 | [Cursor CLI](https://cursor.com/guides/coding-agent-mcp) 2026.12.15-99da7c2 | Private stdio, L1 | Four tools listed after profile approval. The task prompt required a Cursor login. No editor trial. |
-| [ChatGPT Chat](HOST_INTEGRATIONS.md#palmer-branch-evidence), hosted version unrecorded | Historical owner-assisted L3 by file | On 8 December a signed-in chat returned both judgments and eight citations. The owner saved and reopened the review. The new one-file path has local evidence only. |
+| [ChatGPT Chat](HOST_INTEGRATIONS.md#palmer-branch-evidence), hosted version unrecorded | Owner-assisted file review outside the host scale | On 8 December a signed-in chat returned both judgments and eight citations. The owner saved and reopened the review. The new one-file path has local evidence only. |
 | [ChatGPT Dots](https://developers.openai.com/plugins/build/mcp-events) and [Meta Muse](https://www.meta.com/help/superintelligence/1687253048996149/) | Unrated | Candidate plugin and connector behavior was simulated. No installed version, vendor session, event delivery or tool invocation was verified. |
 
 ## How the same question moved across hosts
@@ -110,7 +111,8 @@ invitation and saved the group analysis at revision 5. All 17 tool results
 observed by the scripted provider matched the Worker responses. The provider
 computed the fits. The scripted owner compared both downloads.
 
-A separate run through installed host tool handlers went further. The owner
+Both version pairs continued further through their installed tool handlers.
+The owner
 shared the CSV and selected previous answer with a **different participant**
 in OpenClaw. That reviewer saved the coverage check at revision 7. The
 participants could not use each other's grants. In a separate interruption
@@ -181,4 +183,4 @@ tool discovery, verified read, saved return and owner decision.
 | A page or request has advanced | Follow the returned cursor or UTF-8 byte offset. Keep `work_id`, `ref`, `basis`, file digest and `save_base` distinct. On `refresh_required`, reread before proposing a new operation. |
 | A user wants a preview | File `preview-edit` renders the edit locally after reading Web data. Stdio `check_only` sends the complete edit and review to Web for comparison. Key-only `lookup_file_return` needs no edited bytes. |
 | The response was lost | Retain the original key and private pending journal. `saved` identifies the stored return. `unknown` leaves it unconfirmed. Resolve the original operation before any eligible retry. Never infer a failed write from a timeout alone. |
-| A successor needs the text | [Reopen both versions](https://github.com/hynk-studio/augnes/blob/079d96e9bdc1c527d1f691f9d2a0789b7da9668c/apps/augnes_apps/README.md#L268-L303) with the permitted setup, key and two filenames. `reopened` verifies both byte sequences. For `unsupported`, inspect available pages or use the authorized download. A receipt alone contains a manifest. |
+| A successor needs the text | [Reopen both versions](https://github.com/hynk-studio/augnes/blob/079d96e9bdc1c527d1f691f9d2a0789b7da9668c/apps/augnes_apps/README.md#private-web-file-review) with the permitted setup, key and two filenames. `reopened` verifies both byte sequences. For `unsupported`, inspect available pages or use the authorized download. A receipt alone contains a manifest. |
