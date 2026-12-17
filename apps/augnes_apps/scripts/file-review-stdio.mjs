@@ -7,7 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { digest, openFileTask } from './web-file-client.mjs';
 import { fileReturnOutputSchema, renderFileReturn } from './file-return-result.mjs';
-import { decodeExchangeText, editableExchangeName } from './exchange-text.mjs';
+import { decodeExchangeText, editableExchangeName, invalidExchangeText } from './exchange-text.mjs';
 import { pendingTextEdits, requestStatus, textEdit } from './file-text-edit.mjs';
 import originalPng from './exchange-image.cjs';
 
@@ -140,7 +140,12 @@ tool('return_text_edit', 'Return one unique literal edit to a request. Use edit_
     check_only: z.boolean().optional().describe('True sends the complete edited file and review to the selected Web service for comparison without saving a new return. Use lookup_file_return for a key-only check.') }, false,
   async (client, args) => {
     const original = await client.get(args.version, args.filename);
-    const {h, exactBody} = textEdit(original, editArguments(args, original));
+    const {h, exactBody, edited} = textEdit(original, editArguments(args, original));
+    const field = invalidExchangeText(exactBody);
+    if (field) throw Error('Check the ' + field + ' before returning an edit.');
+    // Older versions could save non-text replacements. Preserve exact checks
+    // of those operations, but never journal or submit another such edit.
+    if (!args.check_only) decodeExchangeText(edited, args.filename);
     const journal=setup+'.review-pending.'+h+'.json';
     const record=JSON.stringify({setup_digest:setupDigest,body:exactBody}),owned=[];
     let resumeOriginal = false;

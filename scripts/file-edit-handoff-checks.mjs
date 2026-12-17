@@ -584,6 +584,24 @@ globalThis.fetch = async (...args) => {
   };
   const pendingNames = async () =>
     (await readdir(root)).filter((n) => n.startsWith(path.basename(restricted.setup) + '.review-pending.'));
+  // A refused proposal must leave the participant free to send the corrected
+  // edit below. Even an exact check cannot reconcile a malformed Web body.
+  await restricted.withHost(async (call) => {
+    const { edit_ref } = await call('read_exchange_text', selection);
+    for (const [change, reason] of [
+      [{ review: ' \t\n' }, /message/],
+      [{ next_action: '\u2003' }, /next action/],
+      [{ review: 'check\u007f' }, /message/],
+      [{ next_action: 'look\u000bhere' }, /next action/],
+      [{ replacement: 'arrival\u0000' }, /non-text/],
+    ]) {
+      const refusal = await call('return_text_edit', { ...selection, ...patch, edit_ref, ...change }, /./);
+      assert.deepEqual(await pendingNames(), []);
+      assert.match(refusal, reason);
+    }
+    assert.deepEqual(await restricted.history(), restricted.initial);
+  });
+  console.log('PASS invalid participant messages and edits leave no recovery file or return');
   await writeFile(legacy, 'PRIVATE_CORRUPT_RECORD');
   await restricted.withHost(async (call) => {
     const message = await call('return_text_edit', args, /recovery record/);

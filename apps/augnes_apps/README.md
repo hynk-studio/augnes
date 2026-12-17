@@ -299,6 +299,12 @@ with `check_only: true`. The server clears only the matching journal once
 it confirms the save. For a new proposal, read the request again and review
 the current head.
 
+Give a nonblank review and next action. Avoid control characters and keep
+the result readable as text. A rejected local input creates no new journal.
+Before switching between the file client and stdio, check pending operations
+with the client that created them. Keep older unresolved drafts and their
+original keys even if a corrected proposal would pass validation.
+
 For participant edits, choose a persistent private setup folder accessible
 to this server. It must support listing, creating, linking and removing files
 beside the setup. A sandbox that allows only the setup file to be read can
