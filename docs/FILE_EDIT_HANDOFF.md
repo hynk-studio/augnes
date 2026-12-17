@@ -100,6 +100,7 @@ node "$CLI" "$TASK" get 3 notice.md "$HOME/private/saved-notice.md"
 | The response was lost | Keep the private `.pending` journal. Check the original key with `return-status`. Use `node "$CLI" "$TASK" check` to reconcile the pending operation. A key-only `unknown` leaves the outcome open. Retry only the original eligible operation. |
 | A participant edit is already pending on stdio | Resolve that operation on its original connection first. Keep all recovery files. |
 
-Run `node --import tsx scripts/test-file-edit-handoff.mjs` with the root and
-Web planning dependencies to check both roles on a disposable Web project.
+Run `node --import tsx scripts/test-file-edit-handoff.mjs` with dependencies installed
+at the root, in `apps/augnes_apps` and in `apps/web_planning` to compare both
+roles and the stdio return key on a disposable Web project.
 The test uses scripted replies and no hosted chat account.
