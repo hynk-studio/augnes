@@ -315,6 +315,21 @@ async function run() {
     await writeNewDownload(args[2], bytes);
     return file;
   }
+  if (action === 'export-edit' || action === 'preview-edit') {
+    if (args.length !== 3) throw Error('Use ' + action + ' REQUEST_VERSION NAME ' +
+      (action === 'export-edit' ? 'NEW_REQUEST.json.' : 'REPLY.json.'));
+    const { reviewFile } = await import('./file-edit-handoff.mjs');
+    const state = await client.list();
+    if (action === 'export-edit') {
+      const packet = await reviewFile(client, state, args[0], args[1]);
+      await newJson(args[2], packet);
+      return {outcome:'exported', version:packet.request.version, filename:packet.file.name, digest:packet.file.digest};
+    }
+    const {preview,body} = await reviewFile(client, state, ...args);
+    const invalid = invalidExchangeText(body);
+    if (invalid) throw Error('Check the ' + invalid + ' in the reply.');
+    return preview;
+  }
   await mkdir(pendingDir,{recursive:true,mode:0o700});
   const pending = await pendingFiles();
   let operation, journal, journalText, transfer;
@@ -324,7 +339,17 @@ async function run() {
   } else {
     if (pending.length) throw new Error('Check the previous pending file save first.');
     const state = await client.list();
-    if(action==='scope'){
+    if (action === 'return-edit') {
+      if (args.length !== 4) throw Error('Use return-edit REQUEST_VERSION NAME REPLY.json PREVIEW_CONFIRMATION.');
+      const { reviewFile } = await import('./file-edit-handoff.mjs');
+      const { pendingTextEdits } = await import('./file-text-edit.mjs');
+      if (client.participant && (await pendingTextEdits(setup)).length)
+        throw Error('Resolve the pending participant edit with its original connection first.');
+      const {preview,body} = await reviewFile(client, state, args[0], args[1], args[2]);
+      if (invalidExchangeText(body) || preview.confirmation !== args[3])
+        throw Error('Check the exact reply with preview-edit before sending.');
+      operation = {work_id:client.work_id, setup_digest:client.setupDigest, body};
+    } else if(action==='scope'){
       if(client.participant||args.length!==2)throw Error('Use an owner task: scope REQUEST_VERSION SCOPE.json.');
       const selected=state.items.find(r=>r.kind==='request'&&r.ref.revision===Number(args[0]));
       if(!selected)throw Error('Select a listed request version.');

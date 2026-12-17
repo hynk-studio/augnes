@@ -1,0 +1,105 @@
+# Review one text file in a chat
+
+You can use a file-capable chat such as ChatGPT to propose an edit to a
+specific Augnes Web request. The chat needs only the exported JSON. The
+authenticated person who previews and submits a reply remains responsible
+for the return. A separate contributor should use their own invitation and
+login. Submitting a return leaves adoption to the owner.
+
+## Choose what to share
+
+Use an existing [private task or participant setup](../apps/web_planning/README.md#connect-a-local-or-hosted-assistant)
+from the intended Web installation, with its own approved Access login. Use
+the supported [Node version](../.node-version) in a trusted checkout.
+Keep the setup and working files in a private directory outside repositories
+and synced folders. In this example, the request at revision 2 asks to clarify
+the arrival time in `notice.md`. Substitute the values from your own list.
+
+```sh
+CLI=apps/augnes_apps/scripts/file-exchange.mjs
+TASK="$HOME/private/task.json"
+export AUGNES_WEB_ORIGIN=https://work.example.org
+node "$CLI" "$TASK" list
+node "$CLI" "$TASK" export-edit 2 notice.md "$HOME/private/request.json"
+```
+
+Read `request.json` before sharing. It contains the request version,
+message, next action, one selected filename, its exact text, size and
+digest, instructions and an opaque binding. The command excludes the
+connection setup, login, other files and project history. The selected
+text and messages themselves may be confidential. Share only if the
+recipient and provider are permitted to read them.
+
+The original and the edited file must be UTF-8 Markdown or plain text
+(`.md`, `.markdown` or `.txt`) up to 32 KiB each. An existing output path
+will not be overwritten. Use the [ordinary file workflow](../apps/web_planning/README.md#ask-for-work-on-files-and-collect-the-return)
+for larger files or several changes.
+
+## Ask for a proposal
+
+Attach only `request.json` to the chat. You can ask
+
+> Read the request and check it against the selected text. Give me a
+> reply.json file containing one proposed edit. Preserve the binding.
+> Explain the evidence for the edit and any uncertainty in the review.
+> Leave the next question in next_action. If the evidence is insufficient,
+> tell me what is missing and leave the file alone.
+
+A reply contains exactly five string fields. The following example uses a
+placeholder. Copy the entire binding from the request. Keep the reply within
+64 KiB of UTF-8 JSON. The review and next action each allow 1–500 characters.
+
+```json
+{
+  "binding": "COPY_THE_REQUEST_BINDING_HERE",
+  "find": "Doors at 18:00.",
+  "replacement": "Arrive at 18:00.",
+  "review": "The request identifies opening time as arrival time. Travel time is unknown.",
+  "next_action": "Confirm travel time."
+}
+```
+
+## Inspect, submit and reopen
+
+Save the reply as a new private file. Inspect the proposal with your original
+setup. The preview reads the current request and original from Web, applies
+one unique literal replacement locally and displays the entire edited text.
+It does not send the proposed edit to Web.
+
+```sh
+REPLY="$HOME/private/reply.json"
+node "$CLI" "$TASK" preview-edit 2 notice.md "$REPLY"
+```
+
+Check the access role, work, request, original passage, edited file, review
+and next action. Retain the preview's `request_key` privately. To authorize
+this exact submission, copy its `confirmation` into the command below. The
+hash checks the reviewed proposal and source. It cannot authenticate a
+person or demonstrate that someone read the preview.
+
+```sh
+node "$CLI" "$TASK" return-edit 2 notice.md "$REPLY" 'PASTE_PREVIEW_CONFIRMATION'
+node "$CLI" "$TASK" return-status 'PASTE_REQUEST_KEY'
+```
+
+Only `saved` confirms a stored result. Compare the work, revision and file
+digest with the preview. In a new session, use the same authorized setup and
+key. Download the returned version into a new path to verify its bytes. For
+a result at revision 3, run
+
+```sh
+node "$CLI" "$TASK" get 3 notice.md "$HOME/private/saved-notice.md"
+```
+
+| What happened | What to do |
+| --- | --- |
+| The reply refers to another request or the work advanced | Keep the old evidence. Reopen the work and export a new request if a review is still needed. |
+| The selected passage is missing or repeats | Include enough original text to select it once. Preserve line endings. |
+| The reply changed after preview | Inspect the exact new edit before using its new confirmation. |
+| The invitation closed or access ended | Check the original return with the permitted account. Ask the owner for a new request when needed. |
+| The response was lost | Keep the private `.pending` journal. Check the original key with `return-status`. Use `node "$CLI" "$TASK" check` to reconcile the pending operation. A key-only `unknown` leaves the outcome open. Retry only the original eligible operation. |
+| A participant edit is already pending on stdio | Resolve that operation on its original connection first. Keep all recovery files. |
+
+Run `node --import tsx scripts/test-file-edit-handoff.mjs` with the root and
+Web planning dependencies to check both roles on a disposable Web project.
+The test uses scripted replies and no hosted chat account.

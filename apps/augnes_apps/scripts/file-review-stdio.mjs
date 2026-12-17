@@ -1,13 +1,14 @@
-import { readFile, open, unlink, readdir, link } from 'node:fs/promises';
-import { createHash, randomUUID } from 'node:crypto';
-import { dirname, basename, join } from 'node:path';
+import { readFile, open, unlink, link } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { digest, openFileTask } from './web-file-client.mjs';
 import { fileReturnOutputSchema, renderFileReturn } from './file-return-result.mjs';
-import { decodeExchangeText, editableExchangeName, replaceExchangePassage } from './exchange-text.mjs';
+import { decodeExchangeText, editableExchangeName } from './exchange-text.mjs';
+import { pendingTextEdits, textEdit } from './file-text-edit.mjs';
 import originalPng from './exchange-image.cjs';
 
 // Opt-in private adapter. The host receives selected Web exchange material only.
@@ -74,22 +75,12 @@ tool('return_text_edit', 'Return one unique literal edit to a listed original. O
     next_action: z.string().min(1).max(500),
     check_only: z.boolean().optional().describe('Set true only to look up an earlier submission with the same arguments. A lookup sends no edit.') }, false,
   async (client, args) => {
-    const { item, file, bytes } = await client.get(args.version, args.filename);
-    if (item.kind !== 'request' || file.digest !== args.source_digest) throw new Error('Read the selected original and its exact digest first.');
-    const source = decodeExchangeText(bytes, file.name);
-    const edited = Buffer.from(replaceExchangePassage(source, args.find, args.replacement));
-    const body = { expected: args.save_base, kind: 'return', basis: item.ref, message: args.review, next_action: args.next_action,
-      files: [{ name: file.name, media_type: file.media_type, bytes: edited.length, digest: digest(edited), data: edited.toString('base64') }] };
-    // Stable UUID-shaped idempotency key for this exact source, edit and observed save base.
-    const h = createHash('sha256').update(JSON.stringify(body)).digest('hex');
-    const request_key = [h.slice(0,8), h.slice(8,12), '4'+h.slice(13,16), '8'+h.slice(17,20), h.slice(20,32)].join('-');
-    const exactBody={...body,request_key},legacy=setup+'.review-pending.json',journal=setup+'.review-pending.'+h+'.json';
+    const {h, exactBody} = textEdit(await client.get(args.version, args.filename), args);
+    const journal=setup+'.review-pending.'+h+'.json';
     const record=JSON.stringify({setup_digest:setupDigest,body:exactBody}),owned=[];
     let resumeOriginal = false;
     if(client.participant){
-      const prefix=basename(setup)+'.review-pending.';
-      const names=(await readdir(dirname(setup))).filter(name=>name===basename(legacy) ||
-        (name.startsWith(prefix) && /^[a-f0-9]{64}\.json$/.test(name.slice(prefix.length))));
+      const names = await pendingTextEdits(setup);
       let conflict;
       for(const name of names){
         const path=join(dirname(setup),name);let prior;
