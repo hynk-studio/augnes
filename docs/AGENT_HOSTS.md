@@ -47,8 +47,13 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
 
 4. Start read-only. Ask the assistant to find open questions, read one
    public brief and explain what evidence the owner needs. No bearer is sent
-   on those two public reads. Use `my_applications` to reconnect. A limited
-   registration without a first offer may see a refusal on this private read.
+   on those two public reads. The default tools cannot submit an offer or
+   save a result. Use `my_applications` to reconnect only with an authorized
+   registration. On a selected service a first private list can establish
+   a durable participant binding even if empty. Limited authenticated reads
+   use call quota and may be refused before a first offer. The server checks
+   `--participant` against the response. A mismatch prevents returning that
+   response to the host but cannot undo the request or its effects.
 5. To propose an offer, enable `--write` in the launcher and restart. Use
    `find_open_requests`, then `read_public_request` with a listed
    `publication_id`. Use its `offer_ref` with `prepare_offer`. Check the

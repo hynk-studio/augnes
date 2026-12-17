@@ -32,7 +32,7 @@ export function researchTools({ values, evidence, publicRead, request, resource,
         brief.offer_ref = remember('request', { path, publication_fingerprint: brief.source.publication_fingerprint });
       return brief;
     });
-  tool('my_applications', 'Reconnect with the current registration. List your offers, decisions and changes. Follow next as cursor.',
+  tool('my_applications', 'List your offers, decisions and changes. A first selected read can create a participant binding. Limited reads use quota. A participant pin is checked after the response. Follow next as cursor.',
     { cursor: id.optional() }, ({ cursor }) => request(cursor ? '?cursor=' + cursor : ''));
   async function thread(publication_id) {
     const result = await request('/' + publication_id + '/research');

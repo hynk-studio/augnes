@@ -110,12 +110,44 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     assert.deepEqual(state.actions, []);
     assert.equal(state.events.filter(e => e.kind === 'result').length, 1);
   });
+  await fixture.palmer.owner(first, grant(5, basis));
+  let shared;
+  await session(connection(independent, [...writer, '--permit-successor-consent']), async call => {
+    const read = await call('read_evidence', { ...publication, version: 6 });
+    const { rows } = await calculateFits(Buffer.from(read.content));
+    const proposal = await call('prepare_result', { ...fields, evidence_ref: read.evidence_ref,
+      before: fields.next_question, after: 'The recorded-sex pool still has a negative slope.',
+      evidence: 'Recorded-sex slope for ' + rows[1].n + ' birds: ' + rows[1].slope + ' g/mm.',
+      next_question: 'Which other factors might change this trend?', successor_consent: true });
+    const confirmed = await call('confirm_operation', { confirmation: proposal.confirmation });
+    assert.equal(confirmed.outcome, 'saved');
+    shared = confirmed.result.events.at(-1);
+    assert.equal(confirmed.key, proposal.input.operation_id);
+    assert.equal(shared.operation_id, confirmed.key);
+    assert.match(shared.result_digest, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(confirmed.result.result_attribution.participant_id, participant);
+    assert.equal(shared.successor_consent, true);
+    assert.equal(shared.publication_consent, false);
+    assert.deepEqual(shared.review, proposal.input.review);
+  });
+  await session(connection(independent), async call => {
+    const current = await call('read_research', publication);
+    assert.deepEqual(current.events.at(-1), shared);
+    assert.equal(current.result_attribution.participant_id, participant);
+  });
   await session(connection(successor, writer), async call => {
     const second = await invite(call);
     const thread = await call('read_research', publication);
     assert.equal(thread.predecessor, null);
     assert.notEqual(thread.subject.participant_id, participant);
     await fixture.palmer.owner(second, grant(0, basis, digest), 409);
+    await fixture.palmer.owner(second, grant(0, basis, shared.result_digest));
+    const handoff = await call('read_research', publication);
+    assert.equal(handoff.predecessor.result_digest, shared.result_digest);
+    assert.deepEqual(handoff.predecessor.review, shared.review);
+    for (const hidden of [participant, first, lostKey, digest, shared.operation_id]) assert(!JSON.stringify(handoff).includes(hidden));
+    await fixture.palmer.owner(second, op(1, 'revoke', { message: 'Sharing has ended.' }));
+    assert.equal((await call('read_research', publication)).predecessor, null);
   });
   await session(connection(successor, ['--participant', participant]), call => call('my_applications', {}, /participant_mismatch/));
   await session(connection(independent, [], { exp: 1 }), call => call('my_applications', {}, /401/));
@@ -125,6 +157,17 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     await assert.rejects(session(connection(independent, [], bad), () => assert.fail('server started')), /closed/i);
   }
   assert.equal(calls.length, before);
-  assert.equal(calls.filter(c => c.method === 'POST').length, 4);
+  assert.equal(calls.filter(c => c.method === 'POST').length, 5);
+  console.log('PASS saved review ID, digest, credit, separate consents, selected predecessor and end of sharing');
+  const selected = 'agent_reg_SelectedResearcher';
+  await fixture.selected(selected);
+  await session(connection(selected), async call => {
+    const mine = await call('my_applications');
+    assert.deepEqual(mine.items, []);
+    assert.match(mine.subject.participant_id, /^[0-9a-f]{32}$/);
+    await session(connection(selected, ['--participant', mine.subject.participant_id]), async read => {
+      assert.deepEqual((await read('my_applications')).subject, mine.subject);
+    });
+  });
   console.log('PASS result recovery, decision, fresh references, read-only tools, isolation and token routing');
 });
