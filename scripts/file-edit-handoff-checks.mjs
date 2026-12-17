@@ -170,7 +170,7 @@ globalThis.fetch = async (...args) => {
     }
     // An MCP check makes a network request with the edited bytes. Keep this
     // separate from the file preview which renders the edit locally.
-    async function withHost(inspect, drop = false) {
+    async function withHost(inspect, preload) {
       signal.throwIfAborted();
       const require = createRequire(script);
       const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
@@ -184,7 +184,7 @@ globalThis.fetch = async (...args) => {
             cwd: root,
             env,
             args: [
-              ...(drop ? ['--import', lost] : []),
+              ...(preload ? ['--import', preload] : []),
               path.join(path.dirname(script), 'file-review-stdio.mjs'),
               setup,
             ],
@@ -539,6 +539,72 @@ globalThis.fetch = async (...args) => {
   });
   await revoked.run(edit('return-edit', before.confirmation), /./);
   assert.deepEqual(await revoked.history(), revoked.initial);
+  const restricted = await seed(true);
+  const legacy = restricted.setup + '.review-pending.json';
+  const args = {
+    ...selection,
+    ...patch,
+    source_digest: digest(original),
+    save_base: restricted.initial.head,
+  };
+  const pendingNames = async () =>
+    (await readdir(root)).filter((n) => n.startsWith(path.basename(restricted.setup) + '.review-pending.'));
+  await writeFile(legacy, 'PRIVATE_CORRUPT_RECORD');
+  await restricted.withHost(async (call) => {
+    const message = await call('return_text_edit', args, /recovery record/);
+    assert(!message.includes(root) && !message.includes('PRIVATE_CORRUPT_RECORD'));
+  });
+  assert.equal(await readFile(legacy, 'utf8'), 'PRIVATE_CORRUPT_RECORD');
+  await unlink(legacy);
+  // Deterministic filesystem errors on both sides of the Web save, also
+  // when the test process has permission to write to read-only directories.
+  async function blockLocalOperation(method) {
+    const preload = path.join(root, method + '.mjs');
+    await writeFile(
+      preload,
+      `import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const method = ${JSON.stringify(method)};
+const original = fs[method];
+fs[method] = async (...args) => {
+  const target = args[method === 'link' ? 1 : 0];
+  if (String(target).includes('.review-pending.') && String(target).endsWith('.json'))
+    throw Object.assign(Error('PRIVATE_PATH ' + target), {code: 'EPERM'});
+  return original(...args);
+};
+syncBuiltinESMExports();`,
+    );
+    return preload;
+  }
+  const plannedKey = await restricted.withHost(async (call) => {
+    const checked = await call('return_text_edit', { ...args, check_only: true });
+    assert.equal(checked.outcome, 'unknown');
+    const message = await call('return_text_edit', args, /Local participant recovery/);
+    assert(!message.includes(root) && !message.includes('PRIVATE_PATH'));
+    assert.deepEqual(await pendingNames(), []);
+    assert.deepEqual(await restricted.history(), restricted.initial);
+    return checked.request_key;
+  }, await blockLocalOperation('link'));
+  await restricted.withHost(async (call) => {
+    const result = await call('return_text_edit', args);
+    assert.equal(result.outcome, 'saved');
+    assert.equal(result.request_key, plannedKey);
+    assert.equal(result.item.files[0].digest, digest(expected));
+    assert.match(result.message, /cleanup is unconfirmed/);
+    assert(!JSON.stringify(result).includes(root));
+    const [journal] = await pendingNames();
+    assert.equal(JSON.parse(await readFile(path.join(root, journal))).body.request_key, plannedKey);
+  }, await blockLocalOperation('unlink'));
+  await restricted.withHost(async (call) => {
+    assert.equal((await call('lookup_file_return', { request_key: plannedKey })).outcome, 'saved');
+    assert.equal((await pendingNames()).length, 1);
+    const result = await call('return_text_edit', { ...args, check_only: true });
+    assert.equal(result.outcome, 'saved');
+    assert.equal(result.request_key, plannedKey);
+    assert.deepEqual(await pendingNames(), []);
+    assert.equal((await restricted.history()).items.length, 2);
+  });
+  console.log('PASS local recovery failure before sending, saved receipt after cleanup failure and fresh reconciliation');
   // A lost stdio acknowledgement must keep the same full operation in
   // the participant journal. A new process recovers only by its durable key.
   const recovered = await seed(true);
@@ -557,7 +623,7 @@ globalThis.fetch = async (...args) => {
     assert.deepEqual(retained.body.expected, planned.save_base);
     assert(!JSON.stringify(retained).includes(edit_ref));
     return short;
-  }, true);
+  }, lost);
   await recovered.withHost(async (call) => {
     const result = await call('lookup_file_return', { request_key: planned.request_key });
     assert.equal(result.outcome, 'saved');

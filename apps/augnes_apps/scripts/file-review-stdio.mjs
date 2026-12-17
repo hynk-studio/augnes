@@ -145,30 +145,40 @@ tool('return_text_edit', 'Return one unique literal edit to a request. Use edit_
     const record=JSON.stringify({setup_digest:setupDigest,body:exactBody}),owned=[];
     let resumeOriginal = false;
     if(client.participant){
-      const names = await pendingTextEdits(setup);
-      let conflict;
-      for(const name of names){
-        const path=join(dirname(setup),name);let prior;
-        try{prior=JSON.parse(await readFile(path,'utf8'));}catch(e){if(e.code==='ENOENT')continue;throw e;}
-        if(prior.setup_digest!==setupDigest)throw Error('Pending return belongs to a different task setup. Keep '+path);
-        if(JSON.stringify(prior.body)===JSON.stringify(exactBody))owned.push(path);
-        else conflict=path;
-      }
-      resumeOriginal = owned.length > 0;
-      if(!owned.length && conflict)throw Error('Resolve the original arguments first. The complete pending return is retained at '+conflict);
-      if(!owned.length && !args.check_only){
-        // Publish complete, immutable bytes at an operation-owned name. Concurrent
-        // processes may retain different returns; one acknowledgement cannot clear another.
-        const tmp=journal+'.'+randomUUID()+'.tmp',file=await open(tmp,'wx',0o600);
-        try{
-          await file.writeFile(record);await file.sync();
-          await link(tmp,journal).catch(async e=>{
-            if(e.code!=='EEXIST')throw e;
-            if(await readFile(journal,'utf8')!==record)throw Error('The pending return changed. Keep its original recovery file.');
-            resumeOriginal = true;
-          });
-        }finally{await file.close();await unlink(tmp);}
-        owned.push(journal);
+      try {
+        const names = await pendingTextEdits(setup);
+        let conflict = false;
+        for(const name of names){
+          const path=join(dirname(setup),name);let prior;
+          try{prior=JSON.parse(await readFile(path,'utf8'));}catch(e){if(e.code==='ENOENT')continue;throw e;}
+          if (prior?.setup_digest !== setupDigest) throw Error('Pending return belongs to a different task setup. Keep the original recovery file.');
+          if(JSON.stringify(prior.body)===JSON.stringify(exactBody))owned.push(path);
+          else conflict = true;
+        }
+        resumeOriginal = owned.length > 0;
+        if(!owned.length && conflict)throw Error('Resolve the original arguments first. Keep the pending return beside the participant setup.');
+        if(!owned.length && !args.check_only){
+          // Publish complete, immutable bytes at an operation-owned name. Concurrent
+          // processes may retain different returns; one acknowledgement cannot clear another.
+          const tmp=journal+'.'+randomUUID()+'.tmp',file=await open(tmp,'wx',0o600);
+          try{
+            await file.writeFile(record);await file.sync();
+            await link(tmp,journal).catch(async e=>{
+              if(e.code!=='EEXIST')throw e;
+              if(await readFile(journal,'utf8')!==record)throw Error('The pending return changed. Keep its original recovery file.');
+              resumeOriginal = true;
+            });
+          }finally{await file.close();await unlink(tmp);}
+          owned.push(journal);
+        }
+      } catch (error) {
+        // These failures precede the comparison or submission. Any earlier
+        // invocation still needs its own receipt and recovery material.
+        if (error instanceof SyntaxError)
+          throw Error('Unreadable participant recovery record. Keep the original files and check the pending return by key.');
+        if (error.code)
+          throw Error('Local participant recovery file unavailable. This call sent no edit. Keep the setup and any pending files. Check the original key and whether this private folder allows listing, creation and hard links.');
+        throw error;
       }
     }
     const result = resumeOriginal && !args.check_only
@@ -176,9 +186,16 @@ tool('return_text_edit', 'Return one unique literal edit to a request. Use edit_
     if (!args.check_only && result.outcome === 'unknown' && result.retry_allowed === false) throw Error('refresh_required');
     // No new writer uses the legacy name. Existing legacy bytes remain readable
     // until their exact operation is reconciled; new records never reuse that name.
-    if(client.participant && result.outcome==='saved')for(const path of owned)
-      await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e;});
     const reply = { ...result, operation: args.check_only ? 'check' : 'submit' };
+    if (client.participant && result.outcome === 'saved') {
+      for (const path of owned) {
+        try { await unlink(path); }
+        catch (error) {
+          if (error.code !== 'ENOENT')
+            reply.message = 'Web confirmed the saved return. Local recovery file cleanup is unconfirmed. Keep the original key and files. Do not resubmit. Reconcile with the exact check after restoring folder access.';
+        }
+      }
+    }
     if (args.check_only && result.outcome === 'unknown') {
       reply.message = 'This status check did not submit an edit. The server has not confirmed a saved return for these arguments.';
     }
