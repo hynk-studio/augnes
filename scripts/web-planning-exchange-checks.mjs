@@ -86,7 +86,7 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
   assert.equal(JSON.stringify((await owner.request(route)).data).includes(original.toString('base64')),false);
   const host = new Client({name:'scripted-file-recipient',version:'1'});
   const transport = new StdioClientTransport({command:process.execPath,args:[path.join(apps,'scripts/file-review-stdio.mjs'),setup],env,stderr:'pipe'});
-  let returned;
+  let returned, reopened;
   try {
     await host.connect(transport);
     assert.deepEqual((await host.listTools()).tools.map(t=>t.name).sort(),['list_file_requests','lookup_file_return','read_exchange_text','return_text_edit']);
@@ -109,6 +109,26 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
     const missing=randomUUID();
     assert.deepEqual(await cli('unknown-return-status',['return-status',missing]),{outcome:'unknown',work_id:task.work_id,request_key:missing});
     assert.match(await cli('invalid-return-status',['return-status','invalid-key'],false),/return request key/);
+    const pair = { version: returned.ref.revision, filename: originalName,
+      with_original: { request_key: returned.request_key, filename: originalName } };
+    reopened = await call('read_exchange_text', pair);
+    assert.equal(reopened.outcome, 'reopened');
+    assert.deepEqual(reopened.request.ref, sent.ref);
+    assert.deepEqual(reopened.returned.ref, returned.ref);
+    assert.deepEqual(reopened.returned.file, stored.artifacts[0]);
+    assert.equal(reopened.request.text, original.toString());
+    assert.equal(reopened.returned.text, original.toString().replace(edit.find, edit.replacement));
+    assert.equal(reopened.returned.next_action, edit.next_action);
+    assert.deepEqual(await call('read_exchange_text', { ...pair, with_original: { ...pair.with_original, request_key: missing } }),
+      { outcome: 'unknown', work_id: task.work_id, request_key: missing });
+    for (const invalid of [{ version: sent.ref.revision }, { offset: 0 }, { find: '' }, { filename: zipName },
+      { with_original: { request_key: returned.request_key } }]) {
+      assert((await host.callTool({ name: 'read_exchange_text', arguments: { ...pair, ...invalid } })).isError);
+    }
+    const unsupported = await call('read_exchange_text', { ...pair, with_original: { ...pair.with_original, filename: zipName } });
+    assert.equal(unsupported.outcome, 'unsupported');
+    assert.equal(unsupported.side, 'request');
+    assert.equal(unsupported.returned, undefined);
     assert.deepEqual((await call('return_text_edit',{...edit,check_only:true})).item,returned);
     assert.deepEqual((await call('return_text_edit',edit)).item,returned);
     assert.ok((await host.callTool({name:'return_text_edit',arguments:{...edit,replacement:'conflicting edit'}})).isError);
@@ -223,9 +243,52 @@ export async function checkFileExchanges({ start, client, newWork, save, root, p
   assert.equal((await recovered.request(route+'/resolve',addition)).status,403);
   // Answer an explicitly selected request after another request and return.
   // Looking up its version must not consume the subsequent CLI arguments.
-  const answer=await cli('return-later-request',['return',String(accepted.data.item.ref.revision),'Read the later original.','Use its returned file.',originalPath]);
+  const large = path.join(dir, 'long.txt'), invalid = path.join(dir, 'invalid.md');
+  await writeFile(large, Buffer.alloc(32769, 65));
+  await writeFile(invalid, Buffer.from([255]));
+  const answer=await cli('return-later-request',['return',String(accepted.data.item.ref.revision),'Read the later original.','Use its returned file.',
+    originalPath,path.join(dir,'return.md'),large,invalid]);
   assert.deepEqual(answer.item.basis,accepted.data.item.ref);
   assert.equal(answer.item.message,'Read the later original.');assert.equal(answer.item.next_action,'Use its returned file.');
+  // Same filename, different original. A fresh CLI must follow the saved key even
+  // when another reply references the same returned bytes under a different name.
+  const reopen = (key, name) => ['reopen-return', key, originalName, name];
+  assert.deepEqual(await cli('reopen-earlier', reopen(returned.request_key, originalName), true, alternate), reopened);
+  const later = await cli('reopen-later', reopen(answer.item.request_key, 'return.md'));
+  assert.deepEqual(later.request.ref, answer.item.basis);
+  assert.equal(later.request.text, 'different');
+  assert.equal(later.returned.text, reopened.returned.text);
+  assert.equal(later.returned.file.name, 'return.md');
+  for (const [name, reason] of [['long.txt', 'whole_text_unavailable'], ['invalid.md', 'unsupported_text_encoding']]) {
+    const unavailable = await cli('reopen-unsupported', reopen(answer.item.request_key, name));
+    assert.deepEqual([unavailable.outcome, unavailable.side, unavailable.reason], ['unsupported', 'returned', reason]);
+    assert(!unavailable.request && !unavailable.returned);
+  }
+  // Introduce disagreements after the actual Worker response. Keep the stored
+  // records unchanged and require the client to refuse a misleading pair.
+  const gate = path.join(dir, 'reopen-response.mjs'), fault = path.join(dir, 'reopen-fault');
+  await writeFile(gate, `import { readFile } from 'node:fs/promises';
+const fetchOriginal = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  const response = await fetchOriginal(url, init), path = new URL(url).pathname;
+  const mode = await readFile(${JSON.stringify(fault)}, 'utf8');
+  if (mode === 'bytes' && path === ${JSON.stringify(answer.item.files[1].download)}) {
+    const data = new Uint8Array(await response.arrayBuffer());
+    data[0] ^= 1;
+    return new Response(data, { headers: response.headers });
+  }
+  if (mode === 'bytes' || path !== ${JSON.stringify(route)}) return response;
+  const history = await response.json(), reply = history.items.at(-1);
+  if (mode === 'basis') reply.basis.fingerprint = history.items[0].ref.fingerprint;
+  if (mode === 'manifest') reply.files[0].bytes++;
+  return Response.json(history, { headers: { 'x-web-planning-response': '1' } });
+};`);
+  for (const [mode, error] of [['basis', /original request/], ['manifest', /receipt/], ['bytes', /File digest mismatch/]]) {
+    await writeFile(fault, mode);
+    assert.match(await cli('reopen-' + mode, reopen(answer.item.request_key, 'return.md'), false, alternate, gate), error);
+  }
+  assert.deepEqual((await owner.request(route)).data.head, answer.head);
+  passed('return pair: fresh CLI and MCP recover exact original and reply across later work, preserve bytes and refuse ambiguous or unsupported input');
   const erase=await owner.request('/api/work/'+task.work_id+'/erase',{expected:answer.head,confirm:'erase-whole-work'});assert.equal(erase.status,200);
   assert.equal((await owner.request(route+'/save',addition)).status,410);
   passed('file exchange: fresh CLI, separate MCP recipient, exact Korean/BOM/CRLF and ZIP bytes, content-dependent return, replay, isolation, recovery and erasure');
