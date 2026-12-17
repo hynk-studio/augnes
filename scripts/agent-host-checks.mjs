@@ -78,6 +78,10 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
     const { publication_id } = directory.projects[0];
     const brief = await call('read_public_request', { publication_id });
     assert.equal(brief.summary.need, directory.projects[0].open_question);
+    const other = (brief.offer_ref[0] === '0' ? '1' : '0') + brief.offer_ref.slice(1);
+    const wrong = await call('prepare_offer', { offer_ref: other, offer: 'Check the trend.' }, /unknown_reference/);
+    assert.equal(wrong.field, 'offer_ref');
+    assert.equal(wrong.read_tool, 'read_public_request');
     const proposal = await call('prepare_offer', { offer_ref: brief.offer_ref, offer: 'I can verify the grouped trend.' });
     assert.equal(proposal.outcome, 'preview');
     const receipt = await call('confirm_operation', { confirmation: proposal.confirmation });
@@ -126,7 +130,12 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
       verification: 'Fitted the pooled sample and species and sex groups.',
       uncertainty: 'Some birds have no recorded sex.', next_question: 'Does restricting the pool reverse the sign?',
       recheck_when: 'An updated measurement table becomes available.' };
-    await call('prepare_result', { ...fields, evidence_ref: previousPage }, /unknown_reference/);
+    const attempts = calls.length;
+    const wrong = await call('prepare_result', { ...fields, evidence_ref: previousPage }, /unknown_reference/);
+    assert.equal(wrong.field, 'evidence_ref');
+    assert.equal(wrong.read_tool, 'read_evidence');
+    assert(!JSON.stringify(wrong).includes(previousPage));
+    assert.equal(calls.length, attempts);
     await call('prepare_result', { ...fields, evidence_ref: basis.sha256 }, /evidence_ref/);
     const paged = await call('prepare_result', { ...fields, evidence_ref: part.evidence_ref });
     assert.deepEqual(paged.input.review.source, { revision: basis.revision, sha256: basis.sha256 });
@@ -154,7 +163,9 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
   });
   console.log('PASS public discovery, signed offer, permission, verified Palmer CSV, consent and lost receipt');
   await session(connection(independent, [...writer, '--participant', participant]), async call => {
-    await call('confirm_operation', stale, /unknown_reference/);
+    const expired = await call('confirm_operation', stale, /unknown_reference/);
+    assert.equal(expired.read_tool, undefined);
+    assert.equal(expired.field, undefined);
     const mine = await call('my_applications');
     const state = await call('read_research', { publication_id: mine.items[0].publication_id });
     assert.equal(state.result_attribution.participant_id, participant);
@@ -174,7 +185,9 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults })
   });
   await session(connection(independent, [...writer, '--permit-successor-consent']), async call => {
     const read = await call('read_evidence', { ...publication, version: 4 });
-    await call('read_evidence', { ...publication, version: 4, page: previousPage }, /unknown_reference/);
+    const wrong = await call('read_evidence', { ...publication, version: 4, page: previousPage }, /unknown_reference/);
+    assert.equal(wrong.field, 'page');
+    assert.equal(wrong.read_tool, 'read_evidence');
     const part = await call('read_evidence', { ...publication, version: 4, page: 'first' });
     const edit = { ...fields, evidence_ref: read.evidence_ref, successor_consent: true };
     await call('prepare_result', { ...edit, publication_consent: true }, /consent_not_enabled/);

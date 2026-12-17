@@ -77,6 +77,12 @@ exec /absolute/path/to/node /absolute/path/to/augnes/apps/augnes_apps/scripts/ag
    `evidence_ref` with `prepare_result`. The example below illustrates the
    fields. Replace the reference and write your own assessment.
 
+   If a valid-looking handle fails with `unknown_reference`, check
+   `field` and `read_tool`. For a missing `evidence_ref`, follow the
+   permission check above and read the complete evidence again. For
+   `page`, restart at `"first"`. For `offer_ref`, reopen the public brief.
+   A missing confirmation needs a receipt check before any new proposal.
+
    For small, unquoted CSV and TSV tables, a `table` view can pair column
    labels with the original cell strings. Check the heading, unit, date and
    meaning against `content` before computing a change. For example, a
