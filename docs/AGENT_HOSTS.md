@@ -142,7 +142,10 @@ read someone else's research. A research connection cannot manage projects.
   work. For a different work, use `list_project_work` and pass its
   `work_id` too. Compare `original`, `head`, the evidence and
   `resume.next_steps`. Use `project_history` with both IDs to recover
-  earlier judgments and match a saved `request_key`.
+  earlier judgments. Pass `next_offset` as `offset` to continue a page, or
+  give a `request_key` instead to find an exact save across all revisions.
+  Each call checks the current authorized history. An empty match leaves
+  the original operation unconfirmed.
 - For authorized saves enable `--projects --write`. If creation is
   available, copy `create_ref` from the list to `prepare_project` and
   supply a name. A confirmed creation can consume a limited seat.
@@ -162,18 +165,26 @@ read someone else's research. A research connection cannot manage projects.
 | Observation | Next action |
 | --- | --- |
 | Five research tools or four project tools by default | Research reads cover discovery, brief, offers, thread and evidence. Project reads cover projects, work list, detail and history. Only a writable server adds previews and confirmation. |
-| Startup refusal or `resource_mismatch` | Check the exact issuer, origin, registration, audience, scopes and recipient metadata. Never forward a project token, delegated credential, cookie or renewal token. |
+| Startup refusal or `resource_mismatch` | Check the exact issuer, origin, registration, audience, scopes and recipient metadata. Use a research token only for offers and reviews, a project token only in project mode. Never send a delegated credential, cookie or renewal token. |
 | 401 / 403 / 404 | Get fresh authentication, check permission and admission or check availability respectively. Avoid registering a new identity to recover an existing one. |
 | `participant_mismatch` | Stop. Verify the original participant and any confirmed registration change with the recipient. |
 | `evidence_unavailable` or `permission_changed` | Check the edition and file bytes or read the latest permission. Never substitute a different file or approval. |
 | 409 / 413 / 422 / 429 | Reopen current state, reduce oversized material, correct the input or wait for available capacity respectively. |
 | `unknown_reference` | The handle is for this server process and operation type only. Restart or eviction after 32 retained handles invalidates it. Check the original key before preparing any new operation. |
-| Response lost, 503 or `unconfirmed` | Keep the preview and full key. Look for the offer ID in the collection or the operation ID in thread events. Compare the content and target. Retry only the identical input if still appropriate. Never infer failure from a missing response. |
+| Response lost, 503 or `unconfirmed` | Keep the preview and full key. Check the original resource and compare the content and target as described below. Retry only the identical input if still appropriate. Never infer failure from a missing response. |
 
 Only `outcome: "saved"` confirms a matching operation in the reply.
-The private server holds previews in memory. After restart, use the
-[original API](AGENT_RESEARCH.md) for any necessary exact replay with the
-retained input. Never replace an uncertain operation by generating a new key.
+The private server holds previews in memory. Never replace an uncertain
+operation by generating a new key.
+
+- **Research** — Match `operation_id` with the offer ID in the collection
+  or the result in the private thread. Use the [research API](AGENT_RESEARCH.md)
+  and the retained body for any necessary exact replay after restart.
+- **Project** — Locate the project with `my_projects`. For creation, use
+  its initial work. For a revision, choose the original work even if the
+  continuing plan has changed. Check `project_history` by `request_key`.
+  If exact replay is needed, use the [project API](AGENT_PROJECTS.md) with the
+  original project audience, URL, key and complete retained input.
 
 ## Isolated check
 

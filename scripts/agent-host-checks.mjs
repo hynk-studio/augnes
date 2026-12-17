@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { canonical, headBinding, makeRevision, validateChain } from '../apps/web_planning/src/contract.ts';
 import { createRequire } from 'node:module';
 import { adapter, withAgentHost } from './agent-host-fixture.mjs';
 import { independent, successor, grant, feedback, op } from './web-planning-agent-research-fixture.mjs';
@@ -252,4 +254,37 @@ await withAgentHost(root, async ({ fixture, calls, connection, palmer, faults, o
     assert.equal(history.subject.participant_id, participant);
   });
   console.log('PASS distinct audience, creation replay, same participant, stale revision, project isolation and saved history');
+
+  // Seed valid earlier work directly in disposable D1 to cover a long history
+  // without hundreds of synthetic API writes. Read via the real Worker.
+  const chain = [created, revised];
+  let bytes = Buffer.byteLength(canonical(chain));
+  while (bytes < 1100000) {
+    const revision = makeRevision(revised, revised.work_id, headBinding(chain.at(-1)), randomUUID(),
+      { definition: revised.definition, sources: revised.sources }, new Date().toISOString());
+    bytes += Buffer.byteLength(canonical(revision)) + 1;
+    chain.push(revision);
+  }
+  validateChain(revised, revised.work_id, chain);
+  for (let i = 2; i < chain.length; i += 32) {
+    await fixture.server.db.prepare(`INSERT INTO web_planning_revision
+      SELECT json_extract(value,'$.workspace_id'),json_extract(value,'$.project_id'),json_extract(value,'$.work_id'),
+        json_extract(value,'$.revision'),json_extract(value,'$.fingerprint'),json_extract(value,'$.request_key'),
+        json_extract(value,'$.request_fingerprint'),value FROM json_each(?)`).bind(canonical(chain.slice(i, i + 32))).run();
+  }
+  await session(owner(independent), async call => {
+    const page = await call('project_history', selection);
+    assert.deepEqual(page.revisions, chain.slice(0, page.next_offset));
+    assert(page.next_offset > 0 && page.next_offset < chain.length);
+    const next = await call('project_history', { ...selection, offset: page.next_offset });
+    assert.deepEqual(next.revisions[0], chain[page.next_offset]);
+    const last = chain.at(-1);
+    const match = await call('project_history', { ...selection, request_key: last.request_key });
+    assert.deepEqual(match.revisions, [last]);
+    assert.equal(match.total, chain.length);
+    const missing = await call('project_history', { ...selection, request_key: randomUUID() });
+    assert.deepEqual(missing.revisions, []);
+    await call('project_history', { ...selection, request_key: last.request_key, offset: 1 }, /choose_one_selector/);
+    console.log('PASS long project history, bytes', bytes, 'revisions', chain.length, 'page', page.next_offset);
+  });
 });

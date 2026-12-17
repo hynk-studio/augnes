@@ -34,13 +34,13 @@ const next = {
 };
 const unavailable = 'Check connectivity and recipient status. Compare saved history by the original key before any retry.';
 
-async function json(response) {
+async function json(response, limit) {
   if (!response.headers.get('content-type')?.startsWith('application/json') || !response.body)
     throw new Error('Missing JSON response.');
   const chunks = [];
   let size = 0;
   for await (const bytes of response.body) {
-    if ((size += bytes.length) > 1024 * 1024) throw new Error('Response too large.');
+    if ((size += bytes.length) > limit) throw new Error('Response too large.');
     chunks.push(bytes);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -85,7 +85,10 @@ export async function openAgentConnection() {
     try {
       const response = await fetch(url, { headers, redirect: 'error', credentials: 'omit',
         method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-      const data = await json(response).catch(() => null);
+      // A Web work history can contain 1,400,000 canonical bytes plus
+      // subject and envelope fields. Page it locally before tool delivery.
+      const history = values.projects && authenticated && url.endsWith('/history');
+      const data = await json(response, history ? 1500000 : 1024 * 1024).catch(() => null);
       if (!response.ok) {
         const code = typeof data?.error === 'string' && /^[a-z_]{2,80}$/.test(data.error) ? data.error : 'recipient_error';
         throw new HostError(code, next[response.status] ?? unavailable, response.status);
