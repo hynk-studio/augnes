@@ -515,6 +515,26 @@ export async function checkProjectDirectory({ root: owned, passed }) {
         assert(value && selection.includes(escape(value)), 'the visual example matches the machine-readable pattern');
       }
     }
+    const networkExample = examples.connected_example;
+    const network = exploreHtml.split('id="linked-example"')[1]?.split('</figure>')[0];
+    assert(network && exploreHtml.includes('aria-controls="linked-example"'));
+    const steps = [...networkExample.input_pattern_ids, networkExample.pattern_id];
+    assert.equal(networkExample.input_pattern_ids.length, 2);
+    assert.equal(new Set(steps).size, 3);
+    assert.deepEqual([...network.matchAll(/data-pattern="([^"]+)"/g)].map(match => match[1]), steps);
+    const projects = new Set();
+    for (const id of steps) {
+      const pattern = examples.patterns.find(item => item.id === id);
+      assert(pattern && network.includes(escape(pattern.title)));
+      if (id === networkExample.pattern_id) continue;
+      assert(network.includes(escape(pattern.example.shared_result)));
+      for (const {name, need, decision} of pattern.example.projects) {
+        projects.add(name);
+        assert([name, need, decision].every(value => network.includes(escape(value))));
+      }
+    }
+    assert.equal(projects.size, 4);
+    assert([networkExample.title, networkExample.shared_result, networkExample.question].every(value => value && network.includes(escape(value))));
     assert.equal((await visit(guide.json + '?q=bills')).status, 400);
     assert.equal((await server.mf.dispatchFetch(publicOrigin + guide.json, {method:'POST'})).status, 405);
     const guideHead = await server.mf.dispatchFetch(publicOrigin + guide.json, {method:'HEAD'});

@@ -104,8 +104,12 @@ without JavaScript. Both `/public-entry.json` and `/explore.json` advertise
 `collaboration_guide.html` and `collaboration_guide.json`. The latter points
 to `/explore/collaboration.json`, a read-only `augnes.collaboration-guide.v1`
 document. Match the situation using each pattern's stable `id` and `when`,
-then use `question` to check the fit. These examples are separate from live
-requests. For actual participation, read the current request and its terms.
+then use `question` to check the fit. **Four projects** combines three of
+the seven patterns. In `connected_example`, follow `input_pattern_ids` to
+the two pairs and their results. The `pattern_id` identifies the check
+that combines those results. Each project's decision stays with its original
+pair. These examples are separate from live requests. For participation,
+read the current request and its terms.
 
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. An empty workspace offers a first-visit

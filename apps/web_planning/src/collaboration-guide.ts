@@ -99,41 +99,81 @@ const patterns: Pattern[] = [
   },
 ];
 
+// Each input supplies its two projects, their own decisions and the result to check.
+const connectedExample = {
+  title: 'A step-free route to a trail festival',
+  input_pattern_ids: ['shared_prerequisite', 'shared_observation'],
+  pattern_id: 'joint_validation',
+  shared_result: 'Routes that pass the same step-free test from bus stop to trail entrance',
+  question: 'If an elevator stops working, which routes and plans need another check?',
+};
+
 export const collaborationGuide = {
   schema: 'augnes.collaboration-guide.v1',
   purpose: 'examples_only',
   html: collaborationLinks.html,
   scope: 'Each project decides how to use the shared result. Examples grant no access or spending authority.',
-  patterns,
+  patterns, connected_example: connectedExample,
 };
 
-const branches = `<svg aria-hidden="true" class="project-branches" viewBox="0 0 400 36" preserveAspectRatio="none">
-  <path d="M100 4 V9 Q100 18 109 18 H175 Q184 18 184 27 V36"/>
-  <path d="M300 4 V9 Q300 18 291 18 H225 Q216 18 216 27 V36"/>
-</svg>`;
+const branches = `<div class="project-branches" aria-hidden="true">
+  <svg viewBox="0 0 400 36" preserveAspectRatio="none">
+    <path d="M100 1 V7 Q100 18 111 18 H165 Q176 18 176 29 V35"/>
+    <path d="M300 1 V7 Q300 18 289 18 H235 Q224 18 224 29 V35"/>
+  </svg>
+</div>`;
 
-function exampleView({ id, title, when, example, question }: Pattern) {
-  const pair = (decision: boolean) => example.projects.map(project =>
-    `<div><strong>${escape(project.name)}</strong>${escape(decision ? project.decision : project.need)}</div>`).join('');
+function projectPair({ projects }: Pattern['example'], field: 'need' | 'decision') {
+  return `<div class="project-pair">${projects.map(project =>
+    `<div><strong>${escape(project.name)}</strong>${escape(project[field])}</div>`).join('')}</div>`;
+}
+
+function exampleView({ id, title, when, example, question }: Pattern, index: number) {
   return `<figure class="collaboration-flow" id="example-${id}">
-    <figcaption>Example · ${escape(title)}<span>${escape(when)}</span></figcaption>
-    <div class="project-pair">${pair(false)}</div>
+    <figcaption><small>Example ${String(index + 1).padStart(2, '0')}</small>
+      ${escape(title)}<span>${escape(when)}</span></figcaption>
+    ${projectPair(example, 'need')}
     ${branches}
     <div class="shared-result" id="result-${id}"><strong>Shared result</strong>${escape(example.shared_result)}</div>
     ${branches}
-    <div class="project-pair">${pair(true)}</div>
-    <p>${escape(question)}</p>
+    ${projectPair(example, 'decision')}
+    <p><span aria-hidden="true">?</span>${escape(question)}</p>
+  </figure>`;
+}
+
+function linkedView() {
+  const pattern = (id: string) => patterns.find(item => item.id === id)!;
+  const inputs = connectedExample.input_pattern_ids.map(pattern);
+  const result = ({ id, title }: Pattern, text: string) =>
+    `<div class="shared-result" data-pattern="${id}"><strong>${escape(title)}</strong>${escape(text)}</div>`;
+  return `<figure class="collaboration-flow linked-flow" id="linked-example">
+    <figcaption><small>Three patterns</small>${escape(connectedExample.title)}</figcaption>
+    <div class="linked-pairs">${inputs.map(input => `<div>
+      ${projectPair(input.example, 'need')}${branches}${result(input, input.example.shared_result)}
+    </div>`).join('')}</div>
+    ${branches}${result(pattern(connectedExample.pattern_id), connectedExample.shared_result)}
+    <div class="linked-pairs decisions">${inputs.map(({ example }) => `<div>
+      ${branches}${projectPair(example, 'decision')}
+    </div>`).join('')}</div>
+    <p><span aria-hidden="true">?</span>${escape(connectedExample.question)}</p>
   </figure>`;
 }
 
 export const collaborationView = `<section class="collaboration-guide" aria-labelledby="collaboration">
   <div class="public-title"><h2 id="collaboration" tabindex="-1">Seven ways to collaborate</h2>
-    <a href="${collaborationLinks.json}" type="application/json">Guide for agents (JSON)</a></div>
-  <p>Choose a situation to see what two projects could share and what each would decide separately.</p>
-  <div class="collaboration-options" role="group" aria-labelledby="collaboration">
+    <a href="${collaborationLinks.json}" type="application/json" aria-label="Guide for agents (JSON)"><span>Guide for agents ·&nbsp;</span>JSON</a></div>
+  <div class="guide-intro">
+    <p>See what projects can share and what each decides separately.</p>
+    <div class="guide-mode" role="group" aria-label="Example size">
+      <label><input name="guide-mode" type="radio" value="pair" aria-controls="paired-examples" checked>Two projects</label>
+      <label><input name="guide-mode" type="radio" value="network" aria-controls="linked-example">Four projects</label>
+    </div>
+  </div>
+  <div class="collaboration-options" id="paired-examples" role="group" aria-labelledby="collaboration">
     ${patterns.map((pattern, index) => `<label>
       <input type="radio" name="collaboration" value="${pattern.id}" aria-controls="example-${pattern.id}" aria-describedby="result-${pattern.id}"${index === 0 ? ' checked' : ''}>
       <span><strong>${escape(pattern.title)}</strong><span>${escape(pattern.when)}</span></span>
-    </label>${exampleView(pattern)}`).join('')}
+    </label>${exampleView(pattern, index)}`).join('')}
   </div>
+  ${linkedView()}
 </section>`;
